@@ -1209,12 +1209,37 @@ proposed only together with send.
    the value names Orca's own window, and Orca's own guidance for
    another agent is "use orca orchestration send; never type into its
    input".
-2. Whether listing only panes with an Orca session id is acceptable, or
-   panes without one should be listed by pane key and vanish on restart.
-3. Whether terminal agents are worth the second kind of session before
-   any of this ADR has been run against a real Orca. The proposal is to
-   do the read side (list, show, read) first, after device acceptance
-   of the chat side, and send only after decision 1.
+   Until the owner answers, this is treated as refused, and no send is
+   offered.
+2. Decided: only panes with an Orca session id are listed.
+3. Decided: no terminal-agent code before the chat side has been
+   accepted against a real Orca. Then the read side (list, show, read)
+   first, and send only after decision 1.
+
+**`orchestration.send` is not an alternative to decision 1.** It is
+Orca's mail between agents, not a way to give an agent the user's
+prompt, and a controller that is neither a pane nor an Orca session has
+no sender identity for it. Read from the 1.4.278 bundle
+(`out/cli/orchestration/messages/message-send-handler.js`,
+`out/cli/orchestration/identity/terminal-identity.js`,
+`out/shared/orchestration/orchestration-mutation-request.js`,
+`out/shared/orchestration/orchestration-session-caller-codes.js`, the
+bundled skill guide's "Messaging agents", and the host chunk):
+
+| Question | What the bundle shows | Left for a running instance |
+|---|---|---|
+| Method and parameters | `orchestration.send`, permission `workspace`: `{to?, subject, from?, body?, type?, priority?, threadId?, payload?, senderPaneKey?, run?, chat?, item?, files?, on?, onClient?}`. `type` is one of `status` (the default), `dispatch`, `question`, `handoff`, `merge_ready` and the worker lifecycle types | |
+| `client.type` | None. The caller is `from`: a terminal handle, checked against that pane's live process, or the Orca session id that Orca injected into the calling agent's environment | Whether the host accepts a request with no `from`; its handler then records the sender as `unknown`, while the CLI refuses before sending ("never guess a worker for an identity-less subprocess") |
+| What Muster would need beyond the control route | A sender identity. Naming some pane's handle as `from` makes Muster speak as that pane's agent and, per the CLI's own refusal text, "would consume that pane's mailbox" | |
+| Receipt | A message id, and a request id that can be replayed or looked up (`completed`, `pending`, `absent`; "absent is not proof that nothing happened"). The guide: "the receipt means the mail was stored, not that the agent read it or started work" | |
+| Reaching a terminal agent | By its terminal handle only (the handle changes when Orca restarts); its Orca session id is refused (`session_caller_terminal_agent`). The mailbox is "live terminal-only": the mail is lost when the terminal closes | |
+| Target mid-turn or not ready | Orca never types the message into the agent's input. Once the agent's status shows it takes input (idle or working) Orca types a short note, and the agent reads the mail by running `orca orchestration check` itself; until then the mail waits and the receipt carries a `recipient_delivery_held` warning | Whether an agent that is working acts on the note before its turn ends |
+
+So what arrives is a letter from another agent with a sender header,
+which the agent may read when it chooses to; nothing confirms a turn
+started. It could carry a note to a terminal agent, but it is not the
+user's message in that agent's conversation, and Muster would have to
+borrow an agent's identity to post it. It is not proposed.
 
 ## Alternatives
 
