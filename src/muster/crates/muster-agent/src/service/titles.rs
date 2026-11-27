@@ -3,16 +3,16 @@
 use crate::*;
 
 impl AgentService {
-    // Codex's index is read on every scan. A viewer opened before its rename
+    // An app's index of names is read on every scan. A viewer opened before its rename
     // must not replace that current name with the original prompt.
     pub(crate) fn refine_catalog_title(d: &mut Discovered, title: String, custom: bool) {
-        if d.provider != crate::codex::PROVIDER || d.meta.title.starts_with("session ") {
+        if !d.provider.driver().index_titles() || d.meta.title.starts_with("session ") {
             d.meta.title = title;
             d.custom_title = custom;
         }
     }
 
-    /// Codex uses its current index; transcript-named providers use their viewer.
+    /// An app with an index of names uses it; transcript-named apps use their viewer.
     pub(crate) fn title_locked<'a>(inner: &'a Inner, d: &'a Discovered) -> &'a str {
         if let Some(title) = inner
             .sections
@@ -21,7 +21,7 @@ impl AgentService {
         {
             return title;
         }
-        if d.provider == crate::codex::PROVIDER {
+        if d.provider.driver().index_titles() {
             return &d.meta.title;
         }
         inner
@@ -55,9 +55,7 @@ impl AgentService {
     /// unique desktop row ambiguous. This grants no write authority.
     pub fn native_navigation_title(&self, id: &str) -> Option<(String, bool)> {
         let target = self.session(id)?;
-        if target.provider == "claude" {
-            // Local Claude navigates only through UUID mapping, including when
-            // titles are duplicated, renamed, absent, or unreadable.
+        if Provider::parse(&target.provider).is_some_and(|p| !p.driver().navigates_by_title()) {
             return Some((String::new(), false));
         }
         let unique = self

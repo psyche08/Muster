@@ -41,16 +41,10 @@ impl AgentService {
         max_bytes: u64,
     ) -> Result<muster_proto::v1::FileContent, Error> {
         if path.starts_with("muster-delivered:") {
-            let record = self
-                .inner
-                .lock()
-                .unwrap()
-                .catalog
-                .get(id)
-                .cloned()
-                .filter(|d| d.provider == crate::claude::PROVIDER)
-                .ok_or_else(|| Error::NotFound("Claude session not found".into()))?;
-            let delivered = claude_cards::delivered_file(&record.path, path)?;
+            let record = self.inner.lock().unwrap().catalog.get(id).cloned();
+            let delivered = record
+                .and_then(|d| d.provider.driver().delivered_file(&d.path, path))
+                .ok_or_else(|| Error::NotFound("Claude session not found".into()))??;
             let parent = delivered
                 .parent()
                 .ok_or_else(|| Error::Invalid("Invalid attachment path".into()))?;

@@ -112,6 +112,198 @@ impl crate::provider::AppDriver for Driver {
     fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
         config.claude_home.as_ref()
     }
+
+    fn after_scan(&self, config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
+        if let Some(root) = &config.claude_desktop {
+            let mut found: Vec<_> = rows
+                .iter()
+                .filter(|r| r.provider == PROVIDER)
+                .cloned()
+                .collect();
+            apply_desktop_relationships(root, &mut found);
+            let (known, archived) = desktop_sessions(root);
+            for d in &mut found {
+                if archived.contains(&d.id) {
+                    d.archived = true;
+                    d.meta.archived = true;
+                }
+                d.muster_archivable = d.launch != "desktop" && !known.contains(&d.id);
+            }
+            rows.retain(|r| r.provider != PROVIDER);
+            rows.extend(found);
+        } else {
+            for d in rows.iter_mut().filter(|d| d.provider == PROVIDER) {
+                d.muster_archivable = d.launch != "desktop";
+            }
+        }
+    }
+
+    fn refresh_title(
+        &self,
+        d: &mut Discovered,
+        _cached: Option<&Discovered>,
+        known: Option<&Discovered>,
+        unchanged: Option<&Discovered>,
+    ) {
+        // A Claude name lives in its transcript, and the head holds
+        // only the first one. Start from what a scan or a viewer last
+        // knew about this file, then look for a later rename.
+        if let Some(known) = unchanged {
+            d.meta.title = known.meta.title.clone();
+            d.custom_title = known.custom_title;
+            return;
+        }
+        let mut prior = (d.meta.title.clone(), d.custom_title);
+        if let Some(known) = known
+            && !(d.custom_title && !known.custom_title)
+            && !known.meta.title.starts_with("session ")
+        {
+            prior = (known.meta.title.clone(), known.custom_title);
+        }
+        (d.meta.title, d.custom_title) = refreshed_title(&d.path, prior);
+    }
+
+    fn navigates_by_title(&self) -> bool {
+        // Local Claude navigates only through UUID mapping, including when
+        // titles are duplicated, renamed, absent, or unreadable.
+        false
+    }
+
+    fn queued(
+        &self,
+        _config: &crate::AgentConfig,
+        reader: &mut crate::queue::Reader,
+        session: &Discovered,
+    ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
+        crate::queue::read_claude(reader, &session.path, &session.id)
+    }
+
+    fn queue_follows_desktop_input(&self) -> bool {
+        true
+    }
+
+    fn question_reader(
+        &self,
+        path: &Path,
+        session: &str,
+    ) -> Option<crate::provider::QuestionReader> {
+        let mut file = crate::claude_cards::TrackedFile::new(path, session);
+        let session = session.to_owned();
+        Some(Box::new(move |path: &Path| file.read(path, &session)))
+    }
+
+    fn delivered_file(
+        &self,
+        transcript: &Path,
+        link: &str,
+    ) -> Option<Result<PathBuf, crate::Error>> {
+        Some(crate::claude_cards::delivered_file(transcript, link))
+    }
+
+    fn controller_knows_process(&self) -> bool {
+        // The worker registers itself; see `observe`.
+        false
+    }
+
+    fn desktop_input(
+        &self,
+        session: &str,
+        entrypoint: Option<&str>,
+        archived: bool,
+    ) -> Result<(), crate::Error> {
+        if archived {
+            return Err(crate::Error::Unavailable(format!(
+                "Claude Code session {} is archived, so Claude.app no longer lists it; unarchive it there first. Nothing was sent.",
+                &session[..8.min(session.len())]
+            )));
+        }
+        desktop_input(session, entrypoint, || {
+            desktop_registry().is_some_and(|root| desktop_registry_knows(&root, session))
+        })
+    }
+
+    fn side_chat(&self) -> Option<crate::provider::SideChat> {
+        let ask: crate::provider::SideChat = crate::side_chat::claude_answer;
+        Some(ask)
+    }
+}
+
+/// What the app's verified workers say about their sessions: each one
+/// registers the session it serves and whether it is busy.
+pub(crate) fn observe(
+    registrations: Vec<(
+        crate::claude_runtime::Registration,
+        crate::controller::ProcessState,
+    )>,
+    catalog: &HashMap<String, Discovered>,
+    reader: &mut crate::recency::ActivityReader,
+    observed: &mut HashMap<String, crate::RuntimeObservation>,
+) {
+    for (registration, process_state) in registrations {
+        let Some(d) = catalog
+            .get(&registration.session)
+            .filter(|d| d.provider == PROVIDER)
+        else {
+            continue;
+        };
+        let (transcript, timestamp) = reader.read(
+            &registration.session,
+            &d.path,
+            d.provider,
+            registration.process.start,
+            false,
+        );
+        // An assistant end_turn finishes its reply, not the worker's
+        // lifecycle: Stop hooks, queued continuations and approvals can
+        // still be active. A verified busy/waiting worker owns that phase.
+        let active_after_reply = transcript == SessionState::Idle
+            && matches!(
+                registration.activity,
+                SessionState::Running | SessionState::WaitingApproval
+            );
+        let activity = if active_after_reply
+            || (registration.status_unix >= timestamp
+                && registration.activity != SessionState::Unknown)
+        {
+            registration.activity
+        } else {
+            transcript
+        };
+        // Claude's inline subagents share this verified worker, but not its
+        // turn state: a parent can be idle while background work continues.
+        // Only provider-declared children and records from this launch count.
+        for child in catalog.values().filter(|child| {
+            child.provider == PROVIDER
+                && child.hidden
+                && !child.archived
+                && child.parent_id.as_deref() == Some(registration.session.as_str())
+        }) {
+            observed.insert(
+                child.id.clone(),
+                crate::RuntimeObservation {
+                    observed: std::time::Instant::now(),
+                    activity: reader
+                        .read(
+                            &child.id,
+                            &child.path,
+                            child.provider,
+                            registration.process.start,
+                            true,
+                        )
+                        .0,
+                    process_state,
+                },
+            );
+        }
+        observed.insert(
+            registration.session,
+            crate::RuntimeObservation {
+                observed: std::time::Instant::now(),
+                activity,
+                process_state,
+            },
+        );
+    }
 }
 
 /// The transcript record grammar (`profiles/claude.toml`).

@@ -80,6 +80,34 @@ impl crate::provider::AppDriver for Driver {
     }
 }
 
+/// What the running app reported about its own sessions: where each one
+/// works, and whether it is busy. The store holds no process binding.
+pub(crate) fn observe(
+    runtime: &crate::catdesk_app::Runtime,
+    catalog: &HashMap<String, Discovered>,
+    observed: &mut HashMap<String, crate::RuntimeObservation>,
+    projects: &mut Vec<(String, PathBuf)>,
+) {
+    for session in &runtime.sessions {
+        if let Some(project) = &session.project {
+            projects.push((session.id.clone(), project.clone()));
+        }
+        if catalog
+            .get(&session.id)
+            .is_some_and(|d| d.provider == PROVIDER)
+        {
+            observed.insert(
+                session.id.clone(),
+                crate::RuntimeObservation {
+                    observed: std::time::Instant::now(),
+                    activity: runtime.activity(session),
+                    process_state: crate::controller::ProcessState::Running,
+                },
+            );
+        }
+    }
+}
+
 /// The store inside the app's data directory.
 pub const DB: &str = "catpaw-memory.db";
 

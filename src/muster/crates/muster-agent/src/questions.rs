@@ -30,7 +30,7 @@ pub type Source = std::sync::Arc<dyn Fn() -> Option<Snapshot> + Send + Sync>;
 
 #[derive(Default)]
 struct PendingReader {
-    claude: Option<crate::claude_cards::TrackedFile>,
+    tracked: Option<crate::provider::QuestionReader>,
     jsonl: Option<(std::path::PathBuf, crate::recency::FileStamp, Snapshot)>,
 }
 type SharedReader = std::sync::Arc<std::sync::Mutex<PendingReader>>;
@@ -69,11 +69,11 @@ impl PendingReaders {
         } else {
             &source.path
         };
-        if cards(source.provider) {
-            return reader
-                .claude
-                .get_or_insert_with(|| crate::claude_cards::TrackedFile::new(path, id))
-                .read(path, id);
+        if reader.tracked.is_none() {
+            reader.tracked = source.provider.driver().question_reader(path, id);
+        }
+        if let Some(read) = reader.tracked.as_mut() {
+            return read(path);
         }
         let stamp = crate::recency::FileStamp::read(path);
         if let Some((old_path, old_stamp, value)) = &reader.jsonl

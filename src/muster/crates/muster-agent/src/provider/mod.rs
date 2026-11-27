@@ -6,12 +6,17 @@
 use std::any::{Any, TypeId};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
 
 use crate::AgentConfig;
+use crate::Error;
 use crate::discovery::Changes;
 use crate::jsonl::Hooks;
 use crate::model::Provider;
+use crate::questions;
+use crate::queue;
 use crate::receipt::Receipt;
 use crate::viewer::Discovered;
 
@@ -56,6 +61,17 @@ impl ScanState {
             .expect("a value is stored under its own type")
     }
 }
+
+/// Reads the question cards of one session's transcript at the path it is
+/// given, keeping what it learned between reads.
+pub(crate) type QuestionReader = Box<dyn FnMut(&Path) -> Option<questions::Snapshot> + Send>;
+
+/// The answer to a side question, on its way.
+pub(crate) type SideAnswer<'a> = Pin<Box<dyn Future<Output = Result<String, Error>> + Send + 'a>>;
+
+/// Asks an app's own CLI, at the path given, a question about a session
+/// without adding to that session.
+pub(crate) type SideChat = for<'a> fn(&'a Path, &'a Discovered, &'a str) -> SideAnswer<'a>;
 
 /// One app's code. Every method has the answer of an app that needs none.
 pub(crate) trait AppDriver: Send + Sync {
@@ -125,6 +141,91 @@ pub(crate) trait AppDriver: Send + Sync {
     /// text the transcript records.
     fn display_prompt<'a>(&self, text: &'a str) -> Cow<'a, str> {
         Cow::Borrowed(text)
+    }
+
+    /// Finish the app's rows among `rows` with what its transcripts do not
+    /// say: who is whose child, what the app archived, and whether the app
+    /// lists the session at all (Muster archives the ones it does not).
+    fn after_scan(&self, _config: &AgentConfig, _rows: &mut Vec<Discovered>) {}
+
+    /// Settle the title of a transcript row. `cached` is the row the last
+    /// scan had under this id, `known` that row when it is the same file,
+    /// and `unchanged` that row when the file has not changed since.
+    fn refresh_title(
+        &self,
+        _row: &mut Discovered,
+        _cached: Option<&Discovered>,
+        _known: Option<&Discovered>,
+        _unchanged: Option<&Discovered>,
+    ) {
+    }
+
+    /// Whether the app keeps session names in an index that every scan
+    /// reads, so a scanned title is current and a viewer's is not.
+    fn index_titles(&self) -> bool {
+        false
+    }
+
+    /// Whether a session's title finds its row in the app's window. An app
+    /// that maps its rows to session ids needs no title.
+    fn navigates_by_title(&self) -> bool {
+        true
+    }
+
+    /// The prompts waiting in the app's queue for `session`.
+    fn queued(
+        &self,
+        _config: &AgentConfig,
+        _reader: &mut queue::Reader,
+        _session: &Discovered,
+    ) -> Result<Vec<queue::QueuedMessage>, Error> {
+        Ok(Vec::new())
+    }
+
+    /// Whether the app shows a queued prompt's controls only in a
+    /// conversation it has open, so they follow `desktop_input`.
+    fn queue_follows_desktop_input(&self) -> bool {
+        false
+    }
+
+    /// A reader of the question cards in `session`'s transcript, for an
+    /// app whose cards need more than one pass over the file can tell.
+    fn question_reader(&self, _path: &Path, _session: &str) -> Option<QuestionReader> {
+        None
+    }
+
+    /// The file behind a link the app's transcript at `transcript` gave to
+    /// something it delivered; `None` when the app delivers no files.
+    fn delivered_file(&self, _transcript: &Path, _link: &str) -> Option<Result<PathBuf, Error>> {
+        None
+    }
+
+    /// Whether a finished turn of a watched session gets a suggested
+    /// next prompt.
+    fn predicts(&self) -> bool {
+        false
+    }
+
+    /// Whether the controller attached to a session knows the state of the
+    /// process behind it, when the operating system reported nothing.
+    fn controller_knows_process(&self) -> bool {
+        true
+    }
+
+    /// Whether the app can be typed into for `session`: an app may show
+    /// only some of the sessions its transcripts hold.
+    fn desktop_input(
+        &self,
+        _session: &str,
+        _entrypoint: Option<&str>,
+        _archived: bool,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    /// How to ask the app's CLI a side question; `None` when it has no way.
+    fn side_chat(&self) -> Option<SideChat> {
+        None
     }
 }
 

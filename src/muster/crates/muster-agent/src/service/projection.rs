@@ -137,7 +137,7 @@ impl AgentService {
             runtime.process_state
         } else {
             controller
-                .filter(|_| d.provider != crate::claude::PROVIDER)
+                .filter(|_| d.provider.driver().controller_knows_process())
                 .map(|c| c.process_state())
                 .unwrap_or_else(|| {
                     if inner.exited.contains(id) {

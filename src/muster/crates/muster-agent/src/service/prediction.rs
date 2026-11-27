@@ -30,7 +30,7 @@ impl AgentService {
             let inner = self.inner.lock().unwrap();
             match inner.catalog.get(&id) {
                 Some(d)
-                    if d.provider == crate::codex::PROVIDER
+                    if d.provider.driver().predicts()
                         && !d.hidden
                         && inner.watching.contains_key(&id) =>
                 {

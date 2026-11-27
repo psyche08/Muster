@@ -69,38 +69,8 @@ impl AgentService {
         changes: &discovery::Changes,
     ) -> Vec<Discovered> {
         let mut out = sources.lock().unwrap().update(config, changes);
-        if let Some(root) = &config.claude_desktop {
-            let mut found: Vec<_> = out
-                .iter()
-                .filter(|r| r.provider == crate::claude::PROVIDER)
-                .cloned()
-                .collect();
-            claude::apply_desktop_relationships(root, &mut found);
-            let (known, archived) = claude::desktop_sessions(root);
-            for d in &mut found {
-                if archived.contains(&d.id) {
-                    d.archived = true;
-                    d.meta.archived = true;
-                }
-                d.muster_archivable = d.launch != "desktop" && !known.contains(&d.id);
-            }
-            out.retain(|r| r.provider != crate::claude::PROVIDER);
-            out.extend(found);
-        } else {
-            for d in out
-                .iter_mut()
-                .filter(|d| d.provider == crate::claude::PROVIDER)
-            {
-                d.muster_archivable = d.launch != "desktop";
-            }
-        }
-        // Codex lists interactive threads, CLI ones included; `codex exec`
-        // runs are never in its sidebar.
-        for d in out
-            .iter_mut()
-            .filter(|d| d.provider == crate::codex::PROVIDER)
-        {
-            d.muster_archivable = d.launch == "exec";
+        for provider in Provider::all() {
+            provider.driver().after_scan(config, &mut out);
         }
         for d in out
             .iter_mut()
@@ -138,33 +108,10 @@ impl AgentService {
                         .unwrap_or(0)
                 }
             };
-            // Codex names come from its session index, read every scan.
-            // Keep a title a viewer refined (first prompt) when it has none.
-            if d.provider == crate::codex::PROVIDER {
-                if let Some(known) = cache.get(&d.id)
-                    && d.meta.title.starts_with("session ")
-                    && !known.meta.title.starts_with("session ")
-                {
-                    d.meta.title = known.meta.title.clone();
-                }
-            } else if d.provider == crate::claude::PROVIDER {
-                // A Claude name lives in its transcript, and the head holds
-                // only the first one. Start from what a scan or a viewer last
-                // knew about this file, then look for a later rename.
-                if let Some(known) = unchanged {
-                    d.meta.title = known.meta.title.clone();
-                    d.custom_title = known.custom_title;
-                    continue;
-                }
-                let mut prior = (d.meta.title.clone(), d.custom_title);
-                if let Some(known) = known
-                    && !(d.custom_title && !known.custom_title)
-                    && !known.meta.title.starts_with("session ")
-                {
-                    prior = (known.meta.title.clone(), known.custom_title);
-                }
-                (d.meta.title, d.custom_title) = claude::refreshed_title(&d.path, prior);
-            }
+            let cached = cache.get(&d.id);
+            d.provider
+                .driver()
+                .refresh_title(d, cached, known, unchanged);
         }
         out
     }

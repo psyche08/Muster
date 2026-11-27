@@ -8,30 +8,23 @@ impl AgentService {
         let Some(discovered) = discovered.filter(|d| !d.hidden) else {
             return Ok(Vec::new());
         };
-        if discovered.provider == crate::claude::PROVIDER {
-            let mut messages = queue::read_claude(
-                &mut self.queue_reader.lock().unwrap(),
-                &discovered.path,
-                session,
-            )?;
-            // Only a conversation open in Claude.app shows the row controls.
-            if !messages.is_empty() && self.require_desktop_input(session).is_err() {
-                for message in &mut messages {
-                    message.can_send = false;
-                    message.can_delete = false;
-                }
+        let driver = discovered.provider.driver();
+        let mut messages = driver.queued(
+            &self.config,
+            &mut self.queue_reader.lock().unwrap(),
+            &discovered,
+        )?;
+        // Only a conversation open in the app shows the row controls.
+        if driver.queue_follows_desktop_input()
+            && !messages.is_empty()
+            && self.require_desktop_input(session).is_err()
+        {
+            for message in &mut messages {
+                message.can_send = false;
+                message.can_delete = false;
             }
-            return Ok(messages);
         }
-        if discovered.provider != crate::codex::PROVIDER {
-            return Ok(Vec::new());
-        }
-        let home = self
-            .config
-            .codex_home
-            .as_ref()
-            .ok_or_else(|| Error::Unavailable("Codex queue unavailable".into()))?;
-        queue::read_session(&mut self.queue_reader.lock().unwrap(), home, session)
+        Ok(messages)
     }
 
     pub fn queue_source(self: &Arc<Self>, session: &str) -> queue::Source {
@@ -107,18 +100,21 @@ impl AgentService {
             Option<questions::Snapshot>,
         );
         let cache: Mutex<Option<Cache>> = Mutex::new(None);
-        let claude: Mutex<Option<claude_cards::TrackedFile>> = Mutex::new(None);
+        let tracked: Mutex<Option<crate::provider::QuestionReader>> = Mutex::new(None);
         Arc::new(move || {
             let agent = agent.upgrade()?;
             let mut d = agent.inner.lock().ok()?.catalog.get(&session)?.clone();
             if codex_history::is(&d) {
                 d.path = codex_history::receipt_rollout(&d)?;
             }
-            if d.provider == crate::claude::PROVIDER {
-                let mut reader = claude.lock().ok()?;
-                return reader
-                    .get_or_insert_with(|| claude_cards::TrackedFile::new(&d.path, &session))
-                    .read(&d.path, &session);
+            {
+                let mut reader = tracked.lock().ok()?;
+                if reader.is_none() {
+                    *reader = d.provider.driver().question_reader(&d.path, &session);
+                }
+                if let Some(read) = reader.as_mut() {
+                    return read(&d.path);
+                }
             }
             let meta = std::fs::metadata(&d.path).ok()?;
             let key = (d.path.clone(), meta.modified().ok()?, meta.len());

@@ -21,23 +21,8 @@ impl AgentService {
         let mut reader = self.activity_reader.lock().unwrap();
         let mut observed = HashMap::new();
         let mut projects = Vec::new();
-        for session in catdesk.iter().flat_map(|r| r.sessions.iter()) {
-            if let Some(project) = &session.project {
-                projects.push((session.id.clone(), project.clone()));
-            }
-            if catalog
-                .get(&session.id)
-                .is_some_and(|d| d.provider == crate::catdesk::PROVIDER)
-            {
-                observed.insert(
-                    session.id.clone(),
-                    RuntimeObservation {
-                        observed: Instant::now(),
-                        activity: catdesk.as_ref().unwrap().activity(session),
-                        process_state: ProcessState::Running,
-                    },
-                );
-            }
+        if let Some(runtime) = &catdesk {
+            crate::catdesk::observe(runtime, &catalog, &mut observed, &mut projects);
         }
         for (process, path) in files {
             // Codex's paginated history lists a thread from its shared SQLite
@@ -56,71 +41,7 @@ impl AgentService {
                 );
             }
         }
-        for (registration, process_state) in claude {
-            let Some(d) = catalog
-                .get(&registration.session)
-                .filter(|d| d.provider == crate::claude::PROVIDER)
-            else {
-                continue;
-            };
-            let (transcript, timestamp) = reader.read(
-                &registration.session,
-                &d.path,
-                d.provider,
-                registration.process.start,
-                false,
-            );
-            // An assistant end_turn finishes its reply, not the worker's
-            // lifecycle: Stop hooks, queued continuations and approvals can
-            // still be active. A verified busy/waiting worker owns that phase.
-            let active_after_reply = transcript == SessionState::Idle
-                && matches!(
-                    registration.activity,
-                    SessionState::Running | SessionState::WaitingApproval
-                );
-            let activity = if active_after_reply
-                || (registration.status_unix >= timestamp
-                    && registration.activity != SessionState::Unknown)
-            {
-                registration.activity
-            } else {
-                transcript
-            };
-            // Claude's inline subagents share this verified worker, but not its
-            // turn state: a parent can be idle while background work continues.
-            // Only provider-declared children and records from this launch count.
-            for child in catalog.values().filter(|child| {
-                child.provider == crate::claude::PROVIDER
-                    && child.hidden
-                    && !child.archived
-                    && child.parent_id.as_deref() == Some(registration.session.as_str())
-            }) {
-                observed.insert(
-                    child.id.clone(),
-                    RuntimeObservation {
-                        observed: Instant::now(),
-                        activity: reader
-                            .read(
-                                &child.id,
-                                &child.path,
-                                child.provider,
-                                registration.process.start,
-                                true,
-                            )
-                            .0,
-                        process_state,
-                    },
-                );
-            }
-            observed.insert(
-                registration.session,
-                RuntimeObservation {
-                    observed: Instant::now(),
-                    activity,
-                    process_state,
-                },
-            );
-        }
+        crate::claude::observe(claude, &catalog, &mut reader, &mut observed);
         reader.retain(|id| observed.contains_key(id));
         let changed = {
             let mut inner = self.inner.lock().unwrap();

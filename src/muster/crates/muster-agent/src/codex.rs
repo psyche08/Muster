@@ -147,6 +147,57 @@ impl crate::provider::AppDriver for Driver {
     fn display_prompt<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
         display_prompt(text)
     }
+
+    fn after_scan(&self, _config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
+        // Codex lists interactive threads, CLI ones included; `codex exec`
+        // runs are never in its sidebar.
+        for d in rows.iter_mut().filter(|d| d.provider == PROVIDER) {
+            d.muster_archivable = d.launch == "exec";
+        }
+    }
+
+    fn refresh_title(
+        &self,
+        d: &mut Discovered,
+        cached: Option<&Discovered>,
+        _known: Option<&Discovered>,
+        _unchanged: Option<&Discovered>,
+    ) {
+        // Codex names come from its session index, read every scan.
+        // Keep a title a viewer refined (first prompt) when it has none.
+        if let Some(known) = cached
+            && d.meta.title.starts_with("session ")
+            && !known.meta.title.starts_with("session ")
+        {
+            d.meta.title = known.meta.title.clone();
+        }
+    }
+
+    fn index_titles(&self) -> bool {
+        true
+    }
+
+    fn queued(
+        &self,
+        config: &crate::AgentConfig,
+        reader: &mut crate::queue::Reader,
+        session: &Discovered,
+    ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
+        let home = config
+            .codex_home
+            .as_ref()
+            .ok_or_else(|| crate::Error::Unavailable("Codex queue unavailable".into()))?;
+        crate::queue::read_session(reader, home, &session.id)
+    }
+
+    fn predicts(&self) -> bool {
+        true
+    }
+
+    fn side_chat(&self) -> Option<crate::provider::SideChat> {
+        let ask: crate::provider::SideChat = crate::side_chat::codex_answer;
+        Some(ask)
+    }
 }
 
 /// The rollout record grammar (`profiles/codex.toml`).
