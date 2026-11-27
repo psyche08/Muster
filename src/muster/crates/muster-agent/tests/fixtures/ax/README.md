@@ -19,6 +19,7 @@ to prove that each app's profile finds its controls (ARCHITECTURE §3.6.4).
 | `claude-code-transcript.dump` | Claude app in Code mode, one Claude Code session, idle; menu bar left out | 2026-11-24, Muster 1.1.47 |
 | `claude-code-files-panel.dump` | Claude app in Code mode, one Claude Code session, idle, a Markdown file open in the side panel; menu bar left out | 2026-11-25, Muster 1.1.47 dev build |
 | `codex-desktop-long.dump` | ChatGPT app in Codex mode, a conversation of 38 user messages, idle, empty composer; menu bar left out | 2026-11-25, Muster 1.1.47 dev build |
+| `orca-home-empty.dump` | Orca app (`com.stablyai.orca` 1.4.278), empty home: no project, no workspace, no open agent; menu bar left out. Evidence for ADR 0340, not replayed by a test yet | 2026-11-27, Muster 1.1.48 |
 
 `claude-code-transcript.dump`, `claude-code-files-panel.dump` and
 `codex-desktop-long.dump` leave out the menu bar, whose recent-items menu

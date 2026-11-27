@@ -1,0 +1,113 @@
+AXApplication title="Orca"
+  AXWindow/AXStandardWindow title="Orca"
+    AXGroup title="Orca"
+      AXGroup
+        AXGroup
+          AXGroup
+            AXGroup
+              AXGroup
+                AXWebArea title="Orca" url="file:///Applications/Orca.app/Contents/Resources/app.asar/out/renderer/index.htm…"
+                  AXGroup
+                    AXGroup id="root"
+                      AXGroup desc="Orca"
+                        AXStaticText value="Orca"
+                      AXButton desc="Toggle sidebar"
+                      AXButton desc="Go back"
+                      AXButton desc="Go forward"
+                      AXGroup
+                        AXGroup id="workspace-list-region"
+                          AXButton desc="Search bots, workspaces, and browser tabs"
+                          AXGroup
+                            AXButton title="Tasks"
+                            AXButton desc="text-1"
+                            AXButton desc="text-2"
+                          AXButton title="Automations"
+                          AXButton title="text-3"
+                            AXStaticText value="value-1"
+                            AXStaticText value="New"
+                          AXGroup
+                            AXGroup
+                              AXButton desc="text-4"
+                              AXStaticText value="Bots"
+                          AXGroup
+                            AXButton desc="Collapse Projects"
+                            AXStaticText value="Projects"
+                          AXGroup
+                            AXCheckBox/AXToggleButton desc="View activity"
+                              AXGroup id="_r_f_"
+                                AXGroup desc="text-5"
+                                  AXStaticText value="0"
+                          AXPopUpButton desc="Workspace options" id="radix-_r_m_"
+                          AXPopUpButton desc="Add project" id="radix-_r_p_"
+                          AXButton desc="New workspace"
+                          AXGroup
+                            AXStaticText value="No workspaces found"
+                          AXGroup/AXApplicationStatus id="id0000000000001"
+                          AXGroup
+                            AXButton desc="Settings"
+                            AXPopUpButton desc="Help" id="id0000000002"
+                            AXButton desc="Reveal current. Nothing is open"
+                            AXCheckBox/AXToggleButton desc="Workspace board"
+                        AXGroup
+                        AXGroup
+                      AXGroup
+                        AXGroup
+                          AXImage desc="Orca logo" url="link-1"
+                          AXHeading title="ORCA"
+                            AXStaticText value="ORCA"
+                          AXGroup
+                            AXStaticText value="Add a project to get started."
+                          AXButton title="Add project"
+                          AXButton title="Create workspace"
+                          AXStaticText value="Create workspace"
+                          AXStaticText value="value-2"
+                          AXStaticText value="value-3"
+                          AXStaticText value="value-4"
+                          AXStaticText value="value-2"
+                          AXStaticText value="value-5"
+                          AXStaticText value="value-6"
+                          AXStaticText value="value-7"
+                          AXStaticText value="value-2"
+                          AXStaticText value="value-5"
+                          AXStaticText value="value-8"
+                          AXGroup
+                            AXGroup
+                              AXButton title="text-6"
+                        AXCheckBox/AXToggleButton desc="Show floating workspace"
+                      AXGroup
+                        AXGroup
+                          AXButton desc="text-7"
+                            AXGroup
+                          AXButton desc="Agents"
+                          AXButton desc="text-8"
+                          AXButton desc="text-9"
+                        AXButton desc="Toggle right sidebar"
+                        AXStaticText value="Select a workspace to browse files"
+                        AXGroup
+                      AXGroup/AXApplicationStatus id="id0000000000003"
+                      AXGroup
+                        AXGroup
+                          AXPopUpButton desc="Usage" id="id0000000004"
+                            AXStaticText value="value-9"
+                            AXGroup
+                              AXImage
+                              AXStaticText value="value-10"
+                              AXStaticText value="value-11"
+                            AXGroup
+                              AXImage
+                              AXStaticText value="2"
+                              AXStaticText value="value-11"
+                          AXButton desc="text-10"
+                        AXButton desc="Plugins"
+                        AXPopUpButton desc="text-11" id="id0000000005"
+                        AXPopUpButton title="text-12"
+                        AXPopUpButton desc="text-13"
+                        AXPopUpButton desc="text-14"
+                        AXPopUpButton desc="text-15" id="id0000000006"
+                      AXGroup
+                    AXGroup/AXLandmarkRegion desc="text-16"
+              AXGroup
+    AXButton/AXCloseButton
+    AXButton/AXFullScreenButton
+      AXGroup
+    AXButton/AXMinimizeButton
