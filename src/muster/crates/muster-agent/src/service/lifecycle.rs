@@ -99,7 +99,7 @@ impl AgentService {
                         .unwrap()
                         .watching
                         .keys()
-                        .filter(|id| cli::is_cli(id))
+                        .filter(|id| Domain::of(id) == Domain::Cli)
                         .cloned()
                         .collect();
                     for id in watched {

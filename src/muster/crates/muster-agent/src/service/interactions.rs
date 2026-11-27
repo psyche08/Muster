@@ -135,7 +135,7 @@ impl AgentService {
     }
 
     pub fn pending(&self, id: &str) -> Vec<PendingInteraction> {
-        if cli::is_cli(id) {
+        if Domain::of(id) == Domain::Cli {
             return self.cli.as_ref().map(|o| o.pending(id)).unwrap_or_default();
         }
         let (controller, discovered) = {

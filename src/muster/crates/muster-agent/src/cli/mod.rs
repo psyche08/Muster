@@ -12,9 +12,7 @@ use tokio::sync::broadcast;
 
 /// The deployed session namespace is also used by saved bindings and older peers.
 pub fn is_cli(id: &str) -> bool {
-    id.split_once(':').is_some_and(|(prefix, _)| {
-        prefix == "orca" || muster_core::apps::native_cli(prefix).is_some()
-    })
+    crate::session_ref::Domain::of(id) == crate::session_ref::Domain::Cli
 }
 fn invalid() -> Error {
     Error::Unavailable("Invalid native CLI session record".into())

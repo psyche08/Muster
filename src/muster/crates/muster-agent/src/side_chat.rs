@@ -174,11 +174,10 @@ async fn claude(program: &Path, parent: &str, cwd: &Path, input: &str) -> Result
 }
 
 pub fn parent(id: &str) -> Option<&str> {
-    let (parent, child) = id.strip_prefix("btw:")?.split_once(':')?;
-    (crate::viewer::is_uuid(parent)
-        && child.len() == 32
-        && child.bytes().all(|b| b.is_ascii_hexdigit()))
-    .then_some(parent)
+    match crate::session_ref::SessionRef::parse(id) {
+        crate::session_ref::SessionRef::SideChat { parent, .. } => Some(parent),
+        _ => None,
+    }
 }
 pub fn is_child(id: &str) -> bool {
     parent(id).is_some()

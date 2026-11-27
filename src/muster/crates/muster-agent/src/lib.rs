@@ -56,6 +56,7 @@ pub mod receipt;
 mod recency;
 mod search;
 mod sections;
+pub mod session_ref;
 pub mod side_chat;
 pub mod text;
 pub mod transcript;
@@ -75,6 +76,7 @@ use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessSta
 use crate::desktop_chat::{ChatApp, ChatKey, ChatLine, ChatTranscript};
 pub use crate::model::{AgentMessage, AgentSession, PendingInteraction};
 use crate::model::{ControllerKind, Message, MessageKind, Provider, Role, SessionState};
+use crate::session_ref::{Domain, SessionRef};
 use crate::viewer::{Discovered, Viewer};
 
 mod config;

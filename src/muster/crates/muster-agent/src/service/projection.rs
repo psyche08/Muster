@@ -120,14 +120,11 @@ impl AgentService {
     }
 
     pub(crate) fn project_summary(inner: &Inner, id: &str) -> Option<AgentSession> {
-        if side_chat::is_child(id) {
-            return inner.sides.as_ref()?.rows.get(id).cloned();
-        }
-        if desktop_chat::app_of(id).is_some() {
-            return Self::project_chat(inner, id);
-        }
-        if cloud::is_cloud(id) {
-            return Self::project_cloud(inner, id);
+        match SessionRef::parse(id) {
+            SessionRef::SideChat { .. } => return inner.sides.as_ref()?.rows.get(id).cloned(),
+            SessionRef::Chat { .. } => return Self::project_chat(inner, id),
+            SessionRef::Cloud { .. } => return Self::project_cloud(inner, id),
+            SessionRef::Cli { .. } | SessionRef::App { .. } => {}
         }
         let d = inner.catalog.get(id)?;
         let open = inner.open.get(id);
@@ -228,26 +225,21 @@ impl AgentService {
 
     /// Resolve the provider for access checks without constructing a detail tree.
     pub fn session_provider(&self, id: &str) -> Option<String> {
-        if cli::is_cli(id) {
-            return self.cli.as_ref()?.session_provider(id);
-        }
-        if let Some(app) = desktop_chat::app_of(id) {
-            return Some(app.provider().as_str().into());
-        }
-        let inner = self.inner.lock().unwrap();
-        if side_chat::is_child(id) {
-            return Some(inner.sides.as_ref()?.rows.get(id)?.provider.clone());
-        }
-        let provider = if cloud::is_cloud(id) {
-            inner.cloud.get(id)?.provider
-        } else {
-            inner.catalog.get(id)?.provider
+        let provider = match SessionRef::parse(id) {
+            SessionRef::Cli { .. } => return self.cli.as_ref()?.session_provider(id),
+            SessionRef::Chat { app, .. } => app.provider(),
+            SessionRef::SideChat { .. } => {
+                let inner = self.inner.lock().unwrap();
+                return Some(inner.sides.as_ref()?.rows.get(id)?.provider.clone());
+            }
+            SessionRef::Cloud { .. } => self.inner.lock().unwrap().cloud.get(id)?.provider,
+            SessionRef::App { .. } => self.inner.lock().unwrap().catalog.get(id)?.provider,
         };
         Some(provider.as_str().into())
     }
 
     pub fn session(&self, id: &str) -> Option<AgentSession> {
-        if cli::is_cli(id) {
+        if Domain::of(id) == Domain::Cli {
             return self.cli.as_ref()?.session(id);
         }
         Self::project_locked(&self.inner.lock().unwrap(), id)

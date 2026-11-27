@@ -56,7 +56,7 @@ impl ChatApp {
     }
 
     fn prefix(self) -> String {
-        format!("{}-chat-", self.provider().as_str())
+        crate::session_ref::chat_prefix(self)
     }
 }
 
@@ -98,9 +98,10 @@ pub fn new_session_id(app: ChatApp) -> String {
 
 /// The app a chat session id belongs to; `None` for transcript sessions.
 pub fn app_of(session: &str) -> Option<ChatApp> {
-    ChatApp::ALL
-        .into_iter()
-        .find(|app| session.starts_with(&app.prefix()) && session.len() > app.prefix().len())
+    match crate::session_ref::SessionRef::parse(session) {
+        crate::session_ref::SessionRef::Chat { app, .. } => Some(app),
+        _ => None,
+    }
 }
 
 pub fn is_new_session(session: &str) -> bool {

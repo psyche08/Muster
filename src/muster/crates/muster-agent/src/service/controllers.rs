@@ -154,12 +154,12 @@ impl AgentService {
         if let Some(controller) = inner.controllers.get(id) {
             return Ok(controller.clone());
         }
-        if cloud::is_cloud(id) {
+        if Domain::of(id) == Domain::Cloud {
             return Err(Error::Unavailable(
                 "a cloud session takes prompts only; answer it in the provider's web app".into(),
             ));
         }
-        if desktop_chat::app_of(id).is_some() {
+        if Domain::of(id) == Domain::Chat {
             return Err(Error::Unavailable(
                 "no Accessibility controller: open this conversation from the desktop chat list"
                     .into(),

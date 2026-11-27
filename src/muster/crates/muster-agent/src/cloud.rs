@@ -27,7 +27,7 @@ use crate::profile::{Cloud, CloudApi, field};
 use crate::text::clip;
 
 /// Cloud session ids carry the provider: `cloud:claude:session_…`.
-pub const PREFIX: &str = "cloud:";
+pub const PREFIX: &str = crate::session_ref::CLOUD_PREFIX;
 /// Sessions per page of the Claude list, and how many pages one listing reads.
 const PAGE: usize = 100;
 const MAX_PAGES: usize = 5;
@@ -51,14 +51,10 @@ pub fn session_id(provider: Provider, remote: &str) -> String {
 
 /// The provider and the provider's own id behind a cloud session id.
 pub fn parse(id: &str) -> Option<(Provider, &str)> {
-    let rest = id.strip_prefix(PREFIX)?;
-    let (provider, remote) = rest.split_once(':')?;
-    let provider = Provider::parse(provider)?;
-    let safe = !remote.is_empty()
-        && remote
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-    safe.then_some((provider, remote))
+    match crate::session_ref::SessionRef::parse(id) {
+        crate::session_ref::SessionRef::Cloud { provider, remote } => Some((provider, remote)),
+        _ => None,
+    }
 }
 
 pub fn is_cloud(id: &str) -> bool {

@@ -23,13 +23,13 @@ impl AgentService {
     /// Refuses before any unlock or Accessibility work when no desktop input
     /// channel exists. Claude records which client wrote a session.
     pub fn require_desktop_input(&self, id: &str) -> Result<(), Error> {
-        if cli::is_cli(id) {
+        if Domain::of(id) == Domain::Cli {
             return Err(Error::Unavailable(
                 "CLI sessions use their native provider process".into(),
             ));
         }
         self.require_writable(id)?;
-        if cloud::is_cloud(id) {
+        if Domain::of(id) == Domain::Cloud {
             return Err(Error::Unavailable(
                 "a cloud session is not driven through a desktop app".into(),
             ));
@@ -89,7 +89,7 @@ impl AgentService {
                 .map_or(0, Discovered::modified_unix);
             self.archive
                 .archive(&session.id, session.updated_unix.max(modified))?;
-            if cli::is_cli(&session.id) {
+            if Domain::of(&session.id) == Domain::Cli {
                 let _ = self.events.send(Event::ListChanged);
             } else {
                 self.rescan().await;
@@ -174,7 +174,7 @@ impl AgentService {
     }
 
     pub fn check_send_target(&self, id: &str) -> Result<(), Error> {
-        let summary = if cli::is_cli(id) {
+        let summary = if Domain::of(id) == Domain::Cli {
             self.cli.as_ref().and_then(|c| c.session(id))
         } else {
             Self::project_summary(&self.inner.lock().unwrap(), id)
@@ -184,7 +184,7 @@ impl AgentService {
                 "This session has ended; its history is read-only".into(),
             ));
         }
-        if side_chat::is_child(id) {
+        if Domain::of(id) == Domain::SideChat {
             return Err(Error::Unavailable(
                 "Use the side chat action for this conversation".into(),
             ));
@@ -197,7 +197,7 @@ impl AgentService {
         if text.trim().is_empty() {
             return Err(Error::Invalid("empty message".into()));
         }
-        if cloud::is_cloud(id) {
+        if Domain::of(id) == Domain::Cloud {
             let (source, remote) = self.cloud_source(id)?;
             if !self.inner.lock().unwrap().cloud.contains_key(id) {
                 return Err(Error::NotFound(format!("session {id}")));
@@ -271,7 +271,7 @@ impl AgentService {
 
     pub async fn interrupt(&self, id: &str) -> Result<(), Error> {
         self.require_writable(id)?;
-        if cloud::is_cloud(id) {
+        if Domain::of(id) == Domain::Cloud {
             let (source, _) = self.cloud_source(id)?;
             return Err(Error::Unavailable(format!(
                 "{} does not offer interrupting a turn",

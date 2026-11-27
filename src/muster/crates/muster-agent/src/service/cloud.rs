@@ -122,7 +122,10 @@ impl AgentService {
             let watching_cloud = {
                 let inner = self.inner.lock().unwrap();
                 read.retain(|id, _| inner.cloud.contains_key(id));
-                inner.watching.keys().any(|id| cloud::is_cloud(id))
+                inner
+                    .watching
+                    .keys()
+                    .any(|id| Domain::of(id) == Domain::Cloud)
             };
             let wait = if watching_cloud {
                 Duration::from_secs(2)
