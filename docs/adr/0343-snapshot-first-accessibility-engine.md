@@ -585,6 +585,10 @@ Progress of step 5a, in the order it lands:
   verification takes its areas from a frame capture under it.
 - `surface::page` names the one page a window shows, from a frame
   capture; the navigation restore asks it what to return to.
+- `sidebar::links` names the pressable controls of a window that open a
+  page by its URL, and `sidebar::page_rows` the rows of a page without a
+  landmark; the navigation restore and CatDesk's list read through them.
+  With these no navigation or list path walks the app outside a capture.
 - Still to do in 5a: route 3 of D12 once a recording shows a collapsed
   parent.
 - Found by the device run at `b0d37c58`, not caused by it, and left for
@@ -768,6 +772,21 @@ writes to the user's apps, so it waits for the owner's consent. Open
 until then, and not to be observed before: what each app shows for an id
 it no longer has (archived or deleted); whether Codex opens a new window
 for a thread route; whether `open -g` brings the app to the front.
+Before the dispatch is switched on:
+
+- The route's arm gets the foreground and restore bracket the exact
+  dispatch had before ADR 0208 (`restore::dispatch`, `note_foreground`).
+  Today it calls `navigate` bare, which is right only while that is the
+  stub.
+- What `AXWindows` lists for a window on another Space and for a
+  full-screen window is not known here: no recording shows either, and
+  nothing was looked up. `sole_window` adds the focused and the main
+  window to the list, which covers the one window in use, not a second
+  one on another Space. It has to be observed (read-only) before the
+  switch; a window `AXWindows` leaves out would make `sole_window` say
+  yes with two windows.
+- The three observations above, which write.
+
 A second piece of row evidence was looked for and not found: on the
 current Codex build no attribute of any node of the list holds a thread
 id (265 nodes, 107 rows, read-only). The row's "copy link" that the
@@ -1023,6 +1042,8 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `9c58932c` id route for a row that cannot be named, switched off | `select` has a third ready state: a session whose row cannot be named, in an app with one window, is opened by its id route, once, and proven in the bound window. The macOS host says it dispatches no route, so nothing changes in production: no new AX read, the same refusal | None while it is off | When it is switched on, with the owner's consent: one such session in Codex and in Claude is opened and proven; an id the app no longer has; whether a new window opens; whether the app comes to the front; with two windows the refusal that names them |
 | `3184a53e` renderer refresh on a frame capture | The web areas a navigation's verification asks to refresh come from one frame capture under `plan::outer_web_areas` instead of a walk that asked each node for its role: the same outermost areas, in document order where the walk was breadth first, so with more than eight the eight may differ | `outer_web_areas_on_device` on Claude and ChatGPT: the capture and the old walk name the same web areas | Covered by any navigation to a session that is not displayed |
 | `781951ab` shown page on a frame capture | The page a window shows, which a navigation records before it leaves and checks before it restores, is `surface::page` on one `LiveHost` frame capture: a batched read per node, nothing read below a web area that names a page. As before, a window names a page only when the look is complete and finds exactly one | None of its own; the capture is the one `discovery_on_device` exercises | A navigation away from a displayed session and its restoration, in Claude and in Codex: the session shown before is shown again |
+| `5bb05674` return links on a shell capture | The controls a navigation restore may press to return to a page by its URL come from `sidebar::links` on one `LiveHost` shell capture of the window: a batched read per node, and the press action asked of the matches only, where a walk asked every node for its role, URL and actions. A node the app cannot read ends the look with no link, where the walk went past it | None of its own: reading them is part of a restoration | The restoration of a navigation away from a Chat page, and from a session in a single window: the page shown before is shown again; nothing is pressed when two controls open it |
+| `19f644cc` page rows on a capture | CatDesk's rows are found by `sidebar::page_rows` on one list capture of the page: the press action is asked of the ancestors of a matching text only, and a row's labels are read from the capture. The same trace lines; the stop reads "node limit" or "time limit" where it read `node_limit` or `time_limit`. A node the app cannot read makes the look incomplete | With CatDesk running: `single_window_sidebar_on_device` lists the session's row as before | A navigation to a CatDesk session by its row |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored
@@ -1044,6 +1065,7 @@ Read checks run so far (2026-11-27, integration session, on
 | ChatGPT (Codex), displayed session, at `38ec850a` | One look before the warm-up resolved in 44 ms. Frame 14 nodes in 0 ms, 1 web area, resolved, one view. Controls 745 nodes in 27 ms, 1 composer, button `other`. `scan_surface` 29 ms |
 | Claude, displayed session, at `6aacc604` | One look before the warm-up resolved in 214 ms. Frame 19 nodes in 3 ms, 2 web areas, 1 resolved, 1 kept, one view. Controls 106 nodes in 3 ms, 1 composer, button `other`. `scan_surface` 6 ms. The look in one piece against the captures read one by one: same view, same composer, button `other` both, 0 stale both. Both found no submit, the composer being empty, so the comparison of submit candidates compared nothing |
 | ChatGPT (Codex), displayed session, at `6aacc604` | One look before the warm-up resolved in 45 ms. Frame 14 nodes in 0 ms, 1 web area, resolved, one view. Controls 745 nodes in 27 ms, 1 composer, button `other`. `scan_surface` 29 ms. Same view, same composer, button `other` both, 0 stale both; no submit on either side, as for Claude |
+| Claude and ChatGPT (Codex), outer web areas, at `a0a34093` | Claude: the capture names 2 web areas in 18 nodes, complete, 1 ms; the walk made before names the same 2 in 18 nodes, 8 ms. Codex: 1 web area in 14 nodes, under 1 ms; the walk the same one, 13 ms |
 | Claude, session list, at `b0d37c58` | Background look: one pass, 1 area, 104 rows, 1 candidate, the "more" control present, complete, 2 questions asked outside a walk, 47 ms; the captures read one by one found the same element. The look in front found no area in two passes, as the old steps did, and compared nothing |
 | ChatGPT (Codex), session list, at `b0d37c58` | With the thread's title: one pass, 1 area, 107 rows, 1 candidate, no "more" control, complete, 1 question, 44 ms; same element one by one. Without a title: 0 candidates of 107 rows on both sides, since no row carries the thread's id |
 | Claude, discovery, at `1e16c185` | 1 session shown; the walk discovery made before names the same one: 2 web areas, 1,409 nodes, complete, 84 ms. First look of the process 1,024 ms, the next 3 ms |
@@ -1078,30 +1100,35 @@ Two things these runs show that a reader of them must know:
   budget, as here; with cold files it ends as `unproven:budget`, as the
   `registry_first` figures of the earlier rows show.
 
-- The first discovery of a process costs far more than the next
-  (1,024 ms against 3 ms on Claude, 234 ms against under 1 ms on Codex).
+- The first discovery of a process costs more than the next. Measured
+  by part at `a0a34093`: on Claude the registry read 199 ms, the first
+  request to the app with the two activation attributes 238 ms, the
+  window selection under 1 ms, and then a look 13 ms and the next 3 ms;
+  on Codex no registry, 251 ms, under 1 ms, then 13 ms and under 1 ms.
+  So the first look is the process's first Accessibility request to the
+  app, about a quarter of a second, plus the registry's first read for
+  Claude. An earlier run measured 1,024 ms for Claude's first look in
+  one piece; that figure was not reproduced and its cause is not known.
   `discover` keeps nothing between calls: every call sets the two
   activation attributes, selects the window and captures the frame. What
-  is paid once lives outside it. In the process that looks: its first
-  request to the app sets up the accessibility connection, and for Claude
-  the first lookup parses every registry file (`claude_identity`'s cache,
-  keyed by path, modification time and size; later lookups list and stat
-  the files and parse only a changed one). In the app: Chromium builds
-  its tree when a client first asks. The daemon is one process that
-  ticks every 3 s (`agent_bridge.rs`), so it pays the first two once per
-  daemon start and the third once per app launch; a tick costs the
-  second figure. A test binary is a new process each run and pays the
-  process's share every time. The run did not split the first look;
-  `discovery_on_device` now prints the registry read, the activation,
-  the window selection and the look separately.
+  is paid once lives outside it: the looking process's connection to the
+  app, and `claude_identity`'s cache of parsed registry files, keyed by
+  path, modification time and size (later lookups list and stat the
+  files and parse only a changed one). The daemon is one process that
+  ticks every 3 s (`agent_bridge.rs`), so it pays both once per daemon
+  start, and the connection again when an app restarts; a tick costs
+  the last figure. A test binary is a new process each run and pays
+  them every time.
 - Not exercised on a device: two windows or two panes that show
   sessions, a Claude conversation the registry does not map, an
   incomplete capture. The daemon-level check of `1e16c185` in the table
   above waits for an installed build.
 - No recording shows Claude's split view, two sessions side by side in
-  one window. Every Claude recording has one conversation web area, a
-  child of the app shell's web area. Whether a second pane is a sibling
-  web area, a nested one or part of the same page is not known; the
+  one window. In all eight Claude recordings the conversation's web
+  area is an outermost one, beside the app shell's and not below it
+  (checked by parent chain), and there is one of it. Whether a second
+  pane is another web area beside it, one nested in it or part of the
+  same page is not known; the
   frame rule reads nothing below a web area that shows a conversation,
   so a nested pane would be seen by neither discovery nor the session
   scan. A read-only recording of that state is to be taken before any
