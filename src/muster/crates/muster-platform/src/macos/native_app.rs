@@ -791,22 +791,25 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
         ))
     }
     fn refresh_renderer(&self, budget: Duration) -> Result<(), Error> {
+        use muster_agent::ax_engine::host::{AxHost, Reading};
         let started = std::time::Instant::now();
-        let mut areas = Vec::new();
-        self.root.walk_pruned(|node| {
-            if started.elapsed() >= budget {
-                return ax::Visit::Stop;
-            }
-            if node.role() == "AXWebArea" {
-                areas.push(node.clone());
-                return if areas.len() >= 8 {
-                    ax::Visit::Stop
-                } else {
-                    ax::Visit::Skip
-                };
-            }
-            ax::Visit::Descend
-        });
+        // The window's outermost web areas from one frame capture: a
+        // batched read per node, nothing below a web area (ADR 0343 D2).
+        // A capture that stopped early still names the areas it met.
+        let mut host = super::ax_capture::LiveHost::new(self.root.clone());
+        let Ok(capture) = host.capture(
+            None,
+            Reading::Frame,
+            budget.min(ax::WALK_BUDGET),
+            &mut muster_agent::ax_engine::plan::outer_web_areas(),
+        ) else {
+            return Ok(());
+        };
+        let areas: Vec<Element> = (0..capture.tree.nodes.len())
+            .filter(|&index| capture.tree.nodes[index].role == "AXWebArea")
+            .take(8)
+            .filter_map(|index| host.element(capture.node_ref(index)?).cloned())
+            .collect();
         for area in areas {
             self.check()?;
             if started.elapsed() >= budget {
@@ -3315,6 +3318,60 @@ mod inspection_tests {
         assert!(found.iter().all(|session| walked.contains(session)));
         assert!(walked.iter().all(|session| found.contains(session)));
         assert!(!found.is_empty(), "no session is shown; nothing compared");
+    }
+
+    /// The web areas a navigation asks to refresh: the frame capture
+    /// against the walk made before (one request per node, breadth
+    /// first). Read-only; no renderer is queried. Prints counts and times.
+    #[test]
+    #[ignore = "needs an unlocked Mac and a running provider"]
+    fn outer_web_areas_on_device() {
+        use muster_agent::ax_engine::host::{AxHost, Reading};
+        let provider = std::env::var("MUSTER_DISCOVER_TEST_PROVIDER").unwrap();
+        let profile = profiles()
+            .into_iter()
+            .find(|p| p.provider() == provider)
+            .unwrap();
+        let pids = app_pids(profile);
+        let [pid] = pids.as_slice() else {
+            panic!("need one signed provider")
+        };
+        let app = Element::application(*pid);
+        app.enable_manual_accessibility();
+        let root = super::super::session_window::for_provider(&app, &provider).unwrap();
+        let mut walked = Vec::new();
+        let (nodes, stop, old) = root.walk_pruned(|node| {
+            if node.role() == "AXWebArea" {
+                walked.push(node.clone());
+                return ax::Visit::Skip;
+            }
+            ax::Visit::Descend
+        });
+        let mut host = super::super::ax_capture::LiveHost::new(root.clone());
+        let capture = host
+            .capture(
+                None,
+                Reading::Frame,
+                ax::WALK_BUDGET,
+                &mut muster_agent::ax_engine::plan::outer_web_areas(),
+            )
+            .unwrap();
+        let captured: Vec<Element> = (0..capture.tree.nodes.len())
+            .filter(|&index| capture.tree.nodes[index].role == "AXWebArea")
+            .filter_map(|index| host.element(capture.node_ref(index)?).cloned())
+            .collect();
+        eprintln!(
+            "provider={provider} capture=(web_areas={} nodes={} complete={}, {} ms) walk=(web_areas={} nodes={nodes} {stop}, {old} ms)",
+            captured.len(),
+            capture.tree.nodes.len(),
+            capture.complete(),
+            host.elapsed_of(&capture).as_millis(),
+            walked.len()
+        );
+        assert!(capture.complete() && stop == "complete");
+        assert_eq!(captured.len(), walked.len());
+        assert!(captured.iter().all(|area| walked.contains(area)));
+        assert!(!captured.is_empty());
     }
 
     /// Looks at the session list as a navigation does, then reads it once

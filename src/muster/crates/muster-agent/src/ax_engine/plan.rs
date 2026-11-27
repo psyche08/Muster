@@ -38,6 +38,19 @@ pub fn controls(controls: &Controls) -> impl FnMut(&AxTree, usize) -> Descent + 
     }
 }
 
+/// The web areas of a window, outermost only: each is kept and nothing
+/// below it is read. A renderer is asked to refresh through its outermost
+/// area, so the areas nested in one are not wanted.
+pub fn outer_web_areas() -> impl FnMut(&AxTree, usize) -> Descent {
+    |tree, index| {
+        if tree.nodes[index].role == "AXWebArea" {
+            Descent::Keep
+        } else {
+            Descent::Enter
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,6 +85,28 @@ AXWebArea title="Session - Claude Code"
             .map(|i| origin[i])
             .collect();
         assert_eq!(kept, [5, 8, 10]);
+    }
+
+    #[test]
+    fn the_outer_web_areas_are_kept_and_nothing_below_them_is_read() {
+        // Claude's window: two blank areas and the app shell, which holds
+        // the conversation's own area.
+        let dump = include_str!("../../tests/fixtures/ax/claude-code.dump");
+        let source = Capture::recorded(tree(dump), 1);
+        let (capture, origin) = replay(&source, 0, NODE_LIMIT, 2, outer_web_areas());
+        assert!(capture.complete());
+        let areas: Vec<_> = (0..origin.len())
+            .filter(|&i| capture.tree.nodes[i].role == "AXWebArea")
+            .collect();
+        assert_eq!(areas.len(), 3);
+        assert!(areas.iter().all(|&i| capture.facts[i].kept));
+        assert!(
+            areas
+                .iter()
+                .all(|&i| capture.tree.nodes[i].children.is_empty())
+        );
+        // The shell's area holds most of the window and is not entered.
+        assert!(capture.tree.nodes.len() < source.tree.nodes.len() / 2);
     }
 
     #[test]
