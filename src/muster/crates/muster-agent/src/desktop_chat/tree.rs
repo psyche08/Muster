@@ -56,7 +56,7 @@ impl AxTree {
         out
     }
 
-    pub(super) fn ancestors(&self, mut i: usize) -> impl Iterator<Item = usize> + '_ {
+    pub fn ancestors(&self, mut i: usize) -> impl Iterator<Item = usize> + '_ {
         std::iter::from_fn(move || {
             let parent = self.nodes.get(i)?.parent?;
             i = parent;
@@ -64,7 +64,7 @@ impl AxTree {
         })
     }
 
-    pub(super) fn inside(&self, i: usize, root: usize) -> bool {
+    pub fn inside(&self, i: usize, root: usize) -> bool {
         i == root || self.ancestors(i).any(|a| a == root)
     }
 

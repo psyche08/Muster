@@ -3,6 +3,7 @@
 //! the NetHelper XPC client.
 
 pub mod ax;
+mod ax_port;
 pub mod blackout;
 pub mod bundle;
 pub mod codesign;

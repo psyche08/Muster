@@ -626,15 +626,22 @@ impl Element {
         &self,
         mut visit: impl FnMut(&Element) -> Visit,
     ) -> (usize, &'static str, u128) {
+        // One walk at a time per target process, the most urgent first
+        // (ADR 0343 D1). Waiting for the turn is not the walk's own time.
+        let mut turn = super::ax_port::Turn::take(self);
         let started = Instant::now();
         let mut queue = std::collections::VecDeque::from([self.clone()]);
         let mut seen: Vec<Element> = Vec::new();
-        while let Some(node) = queue.pop_front() {
+        let stop = loop {
+            let Some(node) = queue.pop_front() else {
+                break "complete";
+            };
             if seen.len() >= MAX_NODES {
-                return (seen.len(), "node_limit", started.elapsed().as_millis());
+                break "node_limit";
             }
-            if started.elapsed() > WALK_BUDGET {
-                return (seen.len(), "time_limit", started.elapsed().as_millis());
+            turn.checkpoint();
+            if turn.walked(started) > WALK_BUDGET {
+                break "time_limit";
             }
             if seen.contains(&node) {
                 continue;
@@ -643,12 +650,10 @@ impl Element {
             match visit(&node) {
                 Visit::Descend => queue.extend(node.children()),
                 Visit::Skip => {}
-                Visit::Stop => {
-                    return (seen.len(), "visitor_stop", started.elapsed().as_millis());
-                }
+                Visit::Stop => break "visitor_stop",
             }
-        }
-        (seen.len(), "complete", started.elapsed().as_millis())
+        };
+        (seen.len(), stop, turn.walked(started).as_millis())
     }
 
     /// A false visitor result prunes only that branch. Unlike `walk_report`,
@@ -657,7 +662,8 @@ impl Element {
         &self,
         visit: impl FnMut(&Element) -> bool,
     ) -> (usize, &'static str, u128) {
-        muster_agent::native_tree::walk_pruned(
+        let mut turn = super::ax_port::Turn::take(self);
+        muster_agent::native_tree::walk_pruned_paced(
             self.clone(),
             MAX_NODES,
             WALK_BUDGET,
@@ -689,6 +695,7 @@ impl Element {
                 )
             },
             visit,
+            || turn.checkpoint(),
         )
     }
 
