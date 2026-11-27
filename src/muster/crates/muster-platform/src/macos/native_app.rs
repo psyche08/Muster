@@ -2059,7 +2059,7 @@ impl NativeAppController {
                     == Some(self.session.as_str())
         };
         use super::ax_port::with_priority;
-        if !with_priority(priority, &valid) {
+        if !with_priority(priority, valid) {
             return false;
         }
         let controls = self.profile.controls();
@@ -2084,7 +2084,7 @@ impl NativeAppController {
             }
             return false;
         }
-        if !with_priority(priority, &valid) {
+        if !with_priority(priority, valid) {
             return false;
         }
         let stop = tree
