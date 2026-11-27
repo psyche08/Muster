@@ -209,6 +209,9 @@ pub mod replay {
         /// Recording nodes the app does not offer a press on. A recording
         /// does not state actions, so every other node can be pressed.
         pub unpressable: Vec<usize>,
+        /// How many captures the host holds the nodes of; the oldest is
+        /// given up first. Unbounded unless a test sets it.
+        pub hold: usize,
     }
 
     impl ReplayHost {
@@ -225,6 +228,7 @@ pub mod replay {
                 gone: Vec::new(),
                 places: HashMap::new(),
                 unpressable: Vec::new(),
+                hold: usize::MAX,
             }
         }
 
@@ -370,6 +374,10 @@ pub mod replay {
                 |tree, index| descent(tree, index),
             );
             self.origins.insert(capture.epoch, (self.scene, nodes));
+            while self.origins.len() > self.hold {
+                let oldest = self.origins.keys().copied().min();
+                oldest.and_then(|epoch| self.origins.remove(&epoch));
+            }
             Ok(capture)
         }
 

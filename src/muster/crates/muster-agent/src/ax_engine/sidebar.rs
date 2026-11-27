@@ -343,6 +343,12 @@ pub struct Listing {
     pub provider_unavailable: bool,
     /// Every capture of the last pass covered its plan.
     pub complete: bool,
+    /// Why an area could not be captured at all: the host no longer held
+    /// the shell. The look ended there and is not complete.
+    pub failure: Option<AxFailure>,
+    /// How many times the host was asked about a node outside a walk
+    /// (`pressable`, `same`): only about rows that matched, so few.
+    pub asked: usize,
     /// What was read, in order: two passes when the first found no list
     /// beside the main landmark.
     pub passes: Vec<Pass>,
@@ -353,8 +359,15 @@ pub struct Listing {
 /// the conversation it shows, `by_url` a row's URL to the session it
 /// opens. Each capture has `budget` to itself.
 ///
-/// Fails only as a capture fails (`AxHost::capture`). A capture that
-/// stopped early leaves the listing not `complete`.
+/// Fails only when the shell cannot be captured (`AxHost::capture`). A
+/// capture that stopped early leaves the listing not `complete`, and so
+/// does an area the host could not capture at all (`failure`).
+///
+/// A host holds the elements of a few captures. A pass needs the shell
+/// until its last area is read, and every area it kept a node of: with
+/// more such areas than the host holds, the look ends not complete, and a
+/// node of a capture the host gave up has no element. Neither says the
+/// session is not listed.
 pub fn list<H: AxHost + ?Sized>(
     host: &mut H,
     controls: &Controls,
@@ -445,17 +458,27 @@ fn pass<H: AxHost + ?Sized>(
         // never a submit.
         let in_chat = rules.claude_sidebar && in_chat_page(&shell.tree, at);
         chat_page |= in_chat;
-        let area = host.capture(
+        let area = match host.capture(
             shell.node_ref(at),
             Reading::List,
             budget,
             &mut |_: &AxTree, _: usize| Descent::Enter,
-        )?;
+        ) {
+            Ok(area) => area,
+            Err(failure) => {
+                listing.failure = Some(failure);
+                listing.complete = false;
+                break;
+            }
+        };
         let found = rows(rules.controls, &area, in_chat, query, &mut *by_url);
         // A capture does not say what can be pressed; the app is asked
         // about the rows that matched only.
-        let pressable =
-            |host: &mut H, index: usize| area.node_ref(index).filter(|&node| host.pressable(node));
+        let mut asked = 0usize;
+        let mut pressable = |host: &mut H, index: usize| {
+            asked += 1;
+            area.node_ref(index).filter(|&node| host.pressable(node))
+        };
         let before = (
             listing.candidates.len(),
             code_mode.len(),
@@ -475,10 +498,19 @@ fn pass<H: AxHost + ?Sized>(
             let Some(row) = pressable(&mut *host, index) else {
                 continue;
             };
-            if !listing.candidates.iter().any(|&seen| host.same(seen, row)) {
+            let mut listed = false;
+            for &seen in &listing.candidates {
+                listing.asked += 1;
+                if host.same(seen, row) {
+                    listed = true;
+                    break;
+                }
+            }
+            if !listed {
                 listing.candidates.push(row);
             }
         }
+        listing.asked += asked;
         listing.complete &= area.complete();
         record.areas.push(Walk::of(&area));
         let after = (
@@ -508,6 +540,7 @@ fn pass<H: AxHost + ?Sized>(
 mod tests {
     use super::*;
     use crate::ax_engine::capture::{Facts, replay};
+    use crate::ax_engine::failure::Kind;
     use crate::ax_engine::host::replay::{Fault, ReplayHost};
     use crate::ax_engine::plan::NODE_LIMIT;
     use crate::desktop_chat::tests::tree;
@@ -916,6 +949,47 @@ AXApplication title="Claude"
         // Each area counts the row; it is one control.
         assert_eq!(found.rows, 2);
         assert_eq!(origins(&host, &found.candidates), [Some(5)]);
+    }
+
+    #[test]
+    fn a_host_that_gave_up_the_shell_ends_the_look_incomplete() {
+        const THREE: &str = r#"
+AXApplication title="Claude"
+  AXWindow title="Claude"
+    AXWebArea url="file:///shell"
+      AXGroup/AXLandmarkNavigation desc="One"
+        AXLink title="Wanted Idle"
+          AXStaticText value="Wanted"
+          AXStaticText value="Idle"
+      AXGroup/AXLandmarkNavigation desc="Two"
+        AXLink title="Wanted Idle"
+          AXStaticText value="Wanted"
+          AXStaticText value="Idle"
+      AXGroup/AXLandmarkNavigation desc="Three"
+        AXLink title="Wanted Idle"
+          AXStaticText value="Wanted"
+          AXStaticText value="Idle"
+"#;
+        // Every area keeps a row, so nothing is given back, and the host
+        // holds two captures: the second area pushes the shell out.
+        let mut host = ReplayHost::new(vec![tree(THREE)]);
+        host.hold = 2;
+        let found = listed(&mut host, false, "Wanted");
+        assert_eq!(found.failure.map(|failure| failure.kind), Some(Kind::Stale));
+        assert!(!found.complete);
+        assert_eq!(found.navigation, 3);
+        assert_eq!(host.log.len(), 3);
+        // The rows read before are still held.
+        assert_eq!(origins(&host, &found.candidates), [Some(4), Some(8)]);
+
+        // A host that holds enough reads all three.
+        let mut host = ReplayHost::new(vec![tree(THREE)]);
+        let found = listed(&mut host, false, "Wanted");
+        assert!(found.complete && found.failure.is_none());
+        assert_eq!(found.candidates.len(), 3);
+        // Three rows asked whether they press, and the later two compared
+        // with those before them.
+        assert_eq!(found.asked, 3 + 1 + 2);
     }
 
     #[test]

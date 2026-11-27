@@ -572,12 +572,11 @@ Progress of step 5a, in the order it lands:
   row can be pressed and whether two areas list the same row. A flow
   gives back the captures it found nothing in, so a host that holds the
   elements of a few captures is enough for a window with many areas. The
-  flow is tested on `ReplayHost`; the navigation's look at the sidebar
-  moves onto it next. The rows of an app without a landmark (`pages`)
-  are still read by the platform.
-- Still to do in 5a: the navigation's look on `sidebar::list`, discovery
-  and the periodic observation on captures, and route 3 of D12 once a
-  recording shows a collapsed parent.
+  flow is tested on `ReplayHost`, and the navigation's look at the
+  sidebar is this flow on one `LiveHost`. The rows of an app without a
+  landmark (`pages`) are still read by the platform.
+- Still to do in 5a: discovery and the periodic observation on captures,
+  and route 3 of D12 once a recording shows a collapsed parent.
 
 Ordering against ADR 0341, which is implemented in parallel:
 
@@ -942,6 +941,7 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `38ec850a` live host | The session scan reads its frame through `LiveHost`: the same walk, attributes and budget; the web areas are looked up by node reference. No intended difference | `displayed_session_surface_and_controls_on_device` on Claude and Codex: `web_areas`, `resolved`, `kept`, `views` and the stop as at `4dd0d258`, `aligned` without a wrong node (run, see below); its new `look_once` line shows what one look gets before this process has read the registry | none |
 | `659315bb` controls through the host | The control scan captures through `LiveHost` and reads the submit candidates again with `controls::refresh`: the same walk, attributes, budget and rule. No intended difference | `displayed_session_surface_and_controls_on_device` on Claude and Codex: `composers`, `sends`, `candidates`, `stale`, `button` and `aligned` as at `38ec850a` | Covered by the send, queue and stop checks of `d7f26c7e` |
 | `6aacc604` session scan on the look flow | The session scan is `surface::sight` on one `LiveHost`: frame, views, window facts, controls and the second read of the submit candidates are decided in Shared Rust. Same captures, budgets, errors and log lines; the trace lines of the frame are written after the controls are read | `displayed_session_surface_and_controls_on_device` on Claude and Codex: its `compare` line says `view=same composer=same sends=same`, equal buttons and equal `stale` between the look in one piece and the captures read one by one | Covered by the send, queue and stop checks of `d7f26c7e`; with one Codex thread in two windows the view in the main window is used |
+| `b0d37c58` session list on the list flow | A navigation's look at the sidebar, and the return row of a restoration, are `sidebar::list` on one `LiveHost`. Same captures, readings, budgets and trace lines; the lines of a pass are written once the look is over. A listed control whose element the host no longer holds, and an area the host could not capture, make the look incomplete and never read as a session that is not listed. One new trace line, `look passes=N asked=M`: the passes and the questions asked of the app outside a walk | `session_list_look_on_device` on Claude (in front and with `MUSTER_SIDEBAR_TEST_BACKGROUND=1`) and on ChatGPT (Codex): `list` and `by_hand` agree on areas, candidates, `more` and `complete`; `asked` stays in the order of the rows that matched. Read-only, no press | One navigation to a session that is not displayed, in Claude Code and in Codex |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored
