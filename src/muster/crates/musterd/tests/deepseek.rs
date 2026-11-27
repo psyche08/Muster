@@ -67,6 +67,7 @@ async fn daemon_with_home(
         claude_home: None,
         catdesk_home: None,
         deepseek_home: Some(home),
+        orca: Default::default(),
         claude_desktop: None,
         rescan: Duration::from_millis(100),
         ..Default::default()

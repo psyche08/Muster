@@ -6,6 +6,7 @@ fn isolated_config() -> AgentConfig {
         claude_desktop: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         poll: Duration::from_millis(10),
         rescan: Duration::from_millis(20),
         ..Default::default()
@@ -195,6 +196,7 @@ async fn slow_poll_releases_catalog_and_cannot_overwrite_replaced_viewer() {
         claude_desktop: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
         ..Default::default()

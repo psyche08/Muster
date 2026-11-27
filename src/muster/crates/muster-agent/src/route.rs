@@ -149,7 +149,8 @@ pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
 pub enum Route {
     /// The app's window, through Accessibility.
     Accessibility,
-    /// Muster's plugin inside the app.
+    /// A local interface the app serves: Muster's plugin inside it, or
+    /// the app's own runtime.
     Plugin,
     /// The provider's API.
     Cloud,
@@ -367,12 +368,14 @@ mod tests {
             let route = route(Domain::App, "claude");
             assert_eq!(route.route_for(capability), route.route());
         }
+        assert_eq!(route(Domain::App, "orca-ide").route(), Route::Plugin);
+        assert!(!route(Domain::App, "orca-ide").route().needs_accessibility());
         // The plugin route is the driver's answer, and it agrees with the
-        // profile that records the plugin.
+        // profile that records the app's local interface.
         for provider in Provider::all() {
             assert_eq!(
                 provider.driver().route() == Route::Plugin,
-                provider.profile().plugin.is_some(),
+                provider.profile().local_interface(),
                 "{}",
                 provider.as_str()
             );

@@ -3779,21 +3779,18 @@ mod setup_permission_tests {
         }
     }
 
-    /// Only DeepSeek Harness is driven through Muster's plugin: the route
-    /// answers what "the profile has a plugin" answered.
+    /// An app is on the plugin route exactly when its profile records a
+    /// local interface the app serves: Muster's plugin inside it, or a
+    /// runtime of its own.
     #[test]
-    fn the_plugin_route_is_the_profile_with_a_plugin() {
+    fn the_plugin_route_is_the_profile_with_a_local_interface() {
         use muster_agent::route::Route;
         for app in muster_agent::profile::APPS.iter() {
             assert_eq!(
                 Route::of_app(app.provider()) == Route::Plugin,
-                app.plugin.is_some(),
+                app.plugin.is_some() || app.runtime.is_some(),
                 "{}",
                 app.provider()
-            );
-            assert_eq!(
-                Route::of_app(app.provider()) == Route::Plugin,
-                app.provider() == "deepseek"
             );
         }
         assert_ne!(Route::of_app("unknown"), Route::Plugin);

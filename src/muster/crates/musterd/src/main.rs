@@ -211,6 +211,14 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
     if args.no_agent {
         config.agent = None;
     }
+    // Orca's sessions are read where this Mac keeps them. Its control route
+    // stays off: nothing here turns it on (ADR 0340).
+    if let Some(agent) = config.agent.as_mut() {
+        agent.orca = muster_agent::orca_ide::Settings {
+            home: muster_agent::orca_ide::store::home(),
+            rpc: false,
+        };
+    }
     // Codex composer suggestions: one short-lived app-server per completed
     // turn of a watched session.
     if let Some(agent) = config.agent.as_mut() {

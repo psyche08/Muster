@@ -176,6 +176,7 @@ mod tests {
             claude_desktop: None,
             catdesk_home: None,
             deepseek_home: None,
+            orca: Default::default(),
             ..Default::default()
         }
     }

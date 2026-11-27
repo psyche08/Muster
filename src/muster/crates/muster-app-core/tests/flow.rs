@@ -337,6 +337,7 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
         claude_home: Some(dir_a.path().join("claude")),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
