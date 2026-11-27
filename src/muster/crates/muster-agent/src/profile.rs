@@ -689,6 +689,14 @@ pub struct Plugin {
     pub questions: bool,
 }
 
+/// An app's own local runtime interface: the app serves its sessions on
+/// it, and a file in the app's home describes where (`orca_ide::rpc`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Runtime {
+    /// The descriptor file's name, under the app's home.
+    pub descriptor: &'static str,
+}
+
 /// One desktop app, as compiled from `profiles/<provider>.toml`.
 #[derive(Debug)]
 pub struct App {
@@ -714,6 +722,9 @@ pub struct App {
     /// Muster's plugin inside the app, through which its sessions are
     /// driven instead (DeepSeek Harness).
     pub plugin: Option<&'static Plugin>,
+    /// The app's own runtime interface, through which its sessions are
+    /// driven instead (Orca).
+    pub runtime: Option<&'static Runtime>,
     /// The Chat mode's controls, if the app has one.
     pub chat: Option<&'static ChatControls>,
     /// The app's cloud sessions, if the profile declares them.
@@ -729,9 +740,16 @@ impl App {
     /// Whether the engine drives the app through Accessibility: its profile
     /// records its controls, its GUI process and its session key. Only such
     /// an app is scanned for windows; the others are viewed, or driven
-    /// through their [`Plugin`].
+    /// through their [`Plugin`] or [`Runtime`].
     pub fn driven(&self) -> bool {
         self.controls.is_some()
+    }
+
+    /// Whether the app's sessions are driven through a local interface the
+    /// app serves, Muster's plugin inside it or a runtime of its own, and
+    /// never through its windows.
+    pub fn local_interface(&self) -> bool {
+        self.plugin.is_some() || self.runtime.is_some()
     }
 
     /// The agent conversation's controls; [`Controls::UNRECORDED`] for an
@@ -2103,9 +2121,26 @@ AXWebArea title="Session - Claude Code"
             assert_eq!(a.capabilities.chat, a.chat.is_some());
             assert_eq!(
                 a.capabilities.questions,
-                a.controls().questions.is_some() || a.plugin.is_some_and(|p| p.questions)
+                a.controls().questions.is_some()
+                    || a.plugin.is_some_and(|p| p.questions)
+                    || (a.runtime.is_some() && a.capabilities.questions)
             );
-            assert_eq!(a.capabilities.queue, a.controls().queue.is_some());
+            assert_eq!(
+                a.capabilities.queue,
+                a.controls().queue.is_some() || (a.runtime.is_some() && a.capabilities.queue)
+            );
+            // At most one way to drive an app.
+            assert!(
+                [
+                    a.controls.is_some(),
+                    a.plugin.is_some(),
+                    a.runtime.is_some()
+                ]
+                .iter()
+                .filter(|way| **way)
+                .count()
+                    <= 1
+            );
             assert!(!a.executable.is_empty() && !a.lock.is_empty());
             // What finds and drives windows comes together, or not at all.
             assert_eq!(a.driven(), a.gui.is_some());
@@ -2141,7 +2176,7 @@ AXWebArea title="Session - Claude Code"
         let app = &DEEPSEEK_APP;
         assert!(!app.driven() && app.gui.is_none() && app.session_key.is_none());
         assert!(CLAUDE_APP.driven() && CODEX_APP.driven() && CATDESK_APP.driven());
-        assert!(APPS.iter().all(|a| a.plugin.is_none() || !a.driven()));
+        assert!(APPS.iter().all(|a| !a.local_interface() || !a.driven()));
         assert_eq!(
             app.plugin,
             Some(&Plugin {

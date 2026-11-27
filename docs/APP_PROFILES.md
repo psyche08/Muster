@@ -6,7 +6,10 @@ including the record grammar of the two JSONL sources (step 3). Since
 2026-10-31 DeepSeek Harness is the first app added as a profile (step 5),
 viewed ([ADR 0073](adr/0073-deepseek-harness-session-viewing.md)) and driven
 through Muster's plugin inside it rather than Accessibility
-([ADR 0074](adr/0074-deepseek-harness-plugin-control.md)).
+([ADR 0074](adr/0074-deepseek-harness-plugin-control.md)). Orca has a
+profile too: its chats are read from its own store, and a `[runtime]` table
+names the local interface the app itself serves
+([ADR 0340](adr/0340-orca-app-provider.md)).
 
 A profile describes one desktop app whose sessions Muster views and
 controls: who it is, how its windows and sessions are found, what its
@@ -29,7 +32,7 @@ target's local Accessibility allowlist.
 | File | Content |
 |---|---|
 | `vocabulary.toml` | `[labels]`: named label lists shared by profiles, referred to as `"$name"` |
-| `claude.toml`, `codex.toml`, `catdesk.toml`, `deepseek.toml` | One app each; the file name is its agent provider |
+| `claude.toml`, `codex.toml`, `catdesk.toml`, `deepseek.toml`, `orca-ide.toml` | One app each; the file name is its agent provider |
 | `build.rs` | Takes every `profiles/<provider>.toml` as an app, in scan order (`ORDER`, then by name), validates every file, writes `$OUT_DIR/profiles.rs`: the `Controls`, `ChatControls`, `Records`, `Cloud` and `App` statics |
 
 The build fails with the file and table named when a field is unknown, a
@@ -46,7 +49,7 @@ given. Wherever `labels` appears it is either a list of strings or
 
 | Field | Values | Meaning |
 |---|---|---|
-| `provider` | `[a-z0-9-]+` | The agent provider; must equal the file name and a `muster_core::apps` entry (`CLAUDE`, `CODEX`, `CATDESK`, `DEEPSEEK`), which holds labels, bundle id and signing team |
+| `provider` | `[a-z0-9-]+` | The agent provider; must equal the file name and a `muster_core::apps` entry (`CLAUDE`, `CODEX`, `CATDESK`, `DEEPSEEK`, `ORCA_IDE`), which holds labels, bundle id and signing team |
 | `doc` | text | The generated static's documentation |
 | `executable` | path suffix | The main executable, e.g. `Claude.app/Contents/MacOS/Claude` (libproc lookup) |
 | `gui` | `executable`, `command-socket` | Which processes show windows: every process running the executable, or only the one the app's owner-only command socket reports (CatDesk's helpers run the same binary). Required with `[controls]`, forbidden without |
@@ -78,12 +81,16 @@ ChatGPT and Claude remain AX-controlled Apps, with no event-only Hook plugin.
 | `files` | The session's working tree, files and git history can be browsed |
 | `model_options` | Native agent and Chat modes offer model and effort choices |
 
-Without a `[controls]` table, `model_options` must be false and there is
-no `[chat]`; `send`, `respond` and `interrupt` then need a `[plugin]` table:
-an app is driven only through controls its profile records or through
-Muster's plugin inside it, never both. Three more capabilities follow
-from the tables present and cannot be declared separately: `questions` (a `[controls.questions]` table, or `[plugin]` with `questions = true`), `queue`
-(`[controls.queue]`) and `chat` (`[chat]`). The daemon rejects an operation
+A profile has at most one of `[controls]`, `[plugin]` and `[runtime]`: an
+app is driven through controls its profile records, through Muster's plugin
+inside it, or through the interface the app itself serves, never two of
+them. `send`, `respond` and `interrupt` need one of the three. `[chat]`
+needs `[controls]`; `model_options` needs `[controls]` or `[runtime]`.
+Three more capabilities follow from the tables present and cannot be
+declared separately: `questions` (a `[controls.questions]` table, or
+`[plugin]` or `[runtime]` with `questions = true`), `queue`
+(`[controls.queue]`, or `[runtime]` with `queue = true`) and `chat`
+(`[chat]`). The daemon rejects an operation
 the profile does not declare before any queue, lock, unlock or ledger entry
 ("CatDesk does not offer queued messages"), and `muster-app-core` projects
 the declared set into `ChatView.can_interrupt`, `can_choose_model` and
@@ -207,12 +214,35 @@ Accessibility-driven session; only the Accessibility steps are skipped.
 | `protocol` | 1 or more | The wire protocol the plugin speaks; a plugin reporting another is not used |
 | `questions` | bool | Question cards are answered through it (the `questions` capability) |
 
+### `[runtime]`: the app's own local interface (optional)
+
+The app's sessions are driven through an interface the app itself serves
+on this Mac, which Muster finds through a descriptor file the app writes
+into its data directory while it runs (`muster_agent::orca_ide`; Orca,
+[ADR 0340](adr/0340-orca-app-provider.md)). Nothing of Muster's runs
+inside the app. It excludes `[controls]` and `[plugin]`, needs no
+`[source]` table, and the app's windows are never scanned. Every exchange
+is bound to the serving process, verified against the app's signing
+requirement, and the daemon's rules apply as for `[plugin]`. Like
+`[plugin]` it puts the app on `Route::Plugin`.
+
+| Field | Values | Meaning |
+|---|---|---|
+| `descriptor` | relative path | The file under the app's home that names the running instance and its socket (`orca-runtime.json`); no leading `/`, no `..` |
+| `questions` | bool | Question cards are answered through it (the `questions` capability) |
+| `queue` | bool, optional | Messages are queued and their queue is managed through it (the `queue` capability); false when absent |
+
+A profile declares only what the build carries out. Orca's declares no
+capability yet: its sessions are listed and read, and the interface is not
+wired to a controller.
+
 ### `[controls]`: the agent conversation
 
 Optional. Without it the app's windows are never driven: the daemon never
 scans them (`App::driven()` is false) and `App::controls()` answers with
 `Controls::UNRECORDED`, whose selectors match nothing. Its sessions are then
-viewed, or driven through its `[plugin]` (DeepSeek Harness).
+viewed, or driven through its `[plugin]` (DeepSeek Harness) or `[runtime]`
+(Orca).
 
 | Field | Values | Meaning |
 |---|---|---|

@@ -201,6 +201,7 @@ async fn lists_reads_and_follows_deepseek_sessions() {
         claude_desktop: None,
         catdesk_home: None,
         deepseek_home: Some(home.into()),
+        orca: Default::default(),
         poll: Duration::from_millis(50),
         rescan: Duration::from_millis(200),
         ..Default::default()
@@ -446,6 +447,7 @@ async fn drives_a_session_through_the_plugin() {
         claude_desktop: None,
         catdesk_home: None,
         deepseek_home: Some(home.into()),
+        orca: Default::default(),
         poll: Duration::from_millis(50),
         rescan: Duration::from_millis(200),
         ..Default::default()

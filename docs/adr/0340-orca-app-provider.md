@@ -263,38 +263,48 @@ request to the provider-architecture session is either a `Route::AppRpc`
 variant or a statement that `Plugin` means "app-owned local interface";
 the Orca branch does not add the variant itself.
 
-### 6. Profile draft
+### 6. Profile
+
+`profiles/orca-ide.toml`, in the schema of `docs/APP_PROFILES.md`:
 
 ```toml
 [app]
 provider = "orca-ide"
-bundle_id = "com.stablyai.orca"
-team_id = "6CX3WHS9HZ"
 executable = "Orca.app/Contents/MacOS/Orca"
-minimum_version = "1.4.278"
+source = "sqlite"
+lock = "Orca"
 
 [capabilities]
-send = true
-respond = true
-questions = true
-queue = true
-interrupt = true
-model_options = true
-attachments = ["structured-image"]
-create = true
+send = false
+respond = false
+interrupt = false
+files = false
 
-[source]
-kind = "orca-ide"          # driver-owned; home defaults to
-                           # ~/Library/Application Support/orca
-
-# No [controls]: nothing is driven through accessibility.
-# No [chat], no [cloud].
+[runtime]
+descriptor = "orca-runtime.json"
+questions = false
+queue = false
 ```
 
-Key names follow the existing profiles and will be aligned with the
-final `[capabilities]` schema of ADR 0341. Per-session narrowing (a
-terminal agent, an agent without `imagePrompts`, an unverified Orca
-version) is applied by the driver on top of the profile.
+`[runtime]` is a table of its own, not DeepSeek Harness's `[plugin]`:
+nothing of Muster's runs inside Orca, there is no socket path or protocol
+number to record, and the rules of `[plugin]` stay as they are. It names
+the descriptor file under the app's home. A profile has at most one of
+`[controls]`, `[plugin]` and `[runtime]`; `questions` and `queue` are
+declared inside `[runtime]`; the generated `App` carries
+`runtime: Option<&'static Runtime>`. An app with `[plugin]` or `[runtime]`
+is on `Route::Plugin`, which now reads "a local interface the app serves".
+
+Bundle id and signing team are in `muster_core::apps::ORCA_IDE`, as for
+every app. The profile has no key for a minimum version, creation or
+attachments: the version gate is the runtime's protocol range and
+capability strings (section 5), creation is the driver's `creation_rank`,
+and attachments have no profile key in any app.
+
+Each capability is declared only in the commit that carries it out, so the
+values above are false until the controller lands. Per-session narrowing (a
+terminal agent, an unverified Orca version) is applied by the driver on top
+of the profile.
 
 ### 7. Accessibility selectors
 
@@ -518,6 +528,39 @@ Not proposed: creating an Orca workspace or adding a project remotely,
 and choosing model or effort for an Orca chat (until the option keys are
 confirmed).
 
+### 13. Operation coverage by stage
+
+What "all agent operations" comes to for Orca, per kind of session and per
+stage. **B2** is the stage being implemented; **B3** needs the protocol
+change of section 12 or client work; **later** has no schedule and says
+why. "Done" means merged and covered by unit tests against synthetic
+stores and a scripted socket peer; nothing in this table has run against a
+real Orca (see "To confirm on a running instance"), and every RPC row
+stays switched off until the owner agrees to the use of the instance's
+credential.
+
+| Operation | Chat session | Terminal agent |
+|---|---|---|
+| List, watch | B2, done (store) | B3: open panes through RPC `agent.list` |
+| History, updates | B2, done (journal) | B3: `agent.read`, last 100 entries, marked partial |
+| State (running, waiting, idle) | B2: persisted state done; live state with the link | B3 |
+| Send text | B2 (link and controller step) | B3: `terminal.send`, never confirmed |
+| Approval | B2 (link and controller step) | later: a TUI prompt has no structured form |
+| Question cards | B2 (link and controller step) | later: as approval |
+| Interrupt | B2 (link and controller step) | B3: the interrupt key through `terminal.send` |
+| Lookup of an unknown send | B2: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
+| Queue: list, send now, delete, edit | B3: needs a queue row constructor outside the Orca module | later: unsupported by Orca |
+| Model, effort, modes | B3: option keys are unconfirmed | later: unsupported by Orca |
+| Create | B2 (creation step): direct request to an unlocked Mac, Orca's default agent | later: not offered |
+| Create with a chosen agent, agent listing | B3 (section 12, protocol change) | later: not offered |
+| Open in the app, rename, close | B3 | B3: close only |
+| Archive, delete | later: Orca has no archive and delete is permanent | later |
+| Attachments (image) | B3 | later: unsupported by Orca |
+| Files and Git of the workspace | B3: `files` is not declared yet | B3 |
+| Sub-agent rows | B3: shown read-only under the parent | later |
+| Usage | later: no persisted usage field is confirmed | later |
+| Completions, compact | later: result shapes unconfirmed | later |
+
 ## Alternatives
 
 - **Drive the window through accessibility.** It could not be recorded
@@ -634,6 +677,15 @@ capability that depends on it is declared.
 - The payload of a queue card in `journal_queue_cards`.
 - How a home chat is told from a workspace chat; whether usage is
   persisted.
+- Whether a revised journal row keeps its `sequence` or takes a new one.
+  The viewer assumes neither: it compares the count and revision sum of
+  the rows it has read and starts over when they differ.
+- That `journal_items.kind` equals the payload's `body.kind` for approval,
+  question and turn rows (the pending-prompt query filters on the column).
+- Whether a sub-agent's approval or question is written on a root row or
+  only under the sub-agent; only root rows are offered for an answer.
+- That the id of the user message Orca journals for a send equals the
+  `clientOperationId` of that send.
 
 Plan:
 

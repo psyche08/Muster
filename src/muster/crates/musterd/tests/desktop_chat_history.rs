@@ -21,6 +21,7 @@ async fn desktop_chat_history_recovers_after_observation_over_local_rpc() {
         claude_desktop: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         ..Default::default()
     });
     let socket = config.socket_path();

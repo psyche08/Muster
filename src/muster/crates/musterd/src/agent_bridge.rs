@@ -338,7 +338,7 @@ pub async fn hold(
     #[cfg(target_os = "macos")]
     if drives_desktop(daemon.platform().as_ref())
         && let Some(profile) =
-            muster_agent::profile::app(app.provider()).filter(|p| p.plugin.is_none())
+            muster_agent::profile::app(app.provider()).filter(|p| !p.local_interface())
     {
         muster_agent::control_guard::spawn_blocking_async(async move {
             if let muster_agent::local_input::Owner::Process(front) =
