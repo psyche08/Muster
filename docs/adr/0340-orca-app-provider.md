@@ -637,10 +637,10 @@ Around the session:
 | Operation | Status | How, or why not |
 |---|---|---|
 | Files and Git of the working directory | Read | Read by the daemon from the session's directory, with the switch on or off (`route::APART_FROM_CONTROL`). A session whose record gives no directory (a folder workspace without a launch directory) has no tab in the clients, and the daemon answers "the session has no working directory" |
-| Terminal in the working directory | Read | Not the app's: a Muster terminal in the session's directory, offered where the record gives one |
+| Terminal in the working directory | Read | Not the app's: a Muster terminal in the session's directory, offered where the record gives one. For a session without a directory the daemon refuses to start or restart one ("Session working directory is missing or unavailable") and nothing is created |
 | Chat mode (list, open) | No | Orca has no chat mode beside its agent sessions |
 | Side chat | No | Forks a Claude Code or Codex CLI session; an Orca chat is neither |
-| Inspect the window, question diagnostics | No | Accessibility tools; Orca is never read through Accessibility (decision 10.2) |
+| Inspect the window, question diagnostics | No | Accessibility tools; Orca is never read through Accessibility (decision 10.2). The owner's own diagnostics follow the same rule; see section 14 |
 | The look after a failed send (vision) | No | As inspect; a send's outcome comes from Orca's record |
 | Cloud sessions | No | Orca has none |
 
@@ -890,6 +890,21 @@ by the list: the list only refuses.
   Accessibility. For Orca (and DeepSeek Harness) the grant is not asked:
   a Mac that never granted it can still serve Orca's sessions once the
   entry is there.
+
+- The diagnostics of the Mac's own user (`muster debug`). Three of them
+  read the windows of whatever process they are given, by pid or by
+  app name: `ax-dump`, `ax-windows` and `ax-sessions`. They would have
+  read Orca, which no profile rule stops, so the daemon refuses them by
+  name before the platform is asked: "Orca is never read through
+  Accessibility (ADR 0340); nothing was read". A pid counts as Orca's
+  when its executable is inside `Orca.app`, helper processes included.
+  The others start no read of Orca: `ax-select-session` on an Orca
+  session takes the app's queue and then finds no driven profile for
+  it (`native_app::profiles()` holds driven apps only) and ends with
+  "this session is not visible in its native app"; `ax-question` and
+  the remote `locked-inspect` reach a controller that has no window
+  diagnostic; `ax-chat`, `ax-chat-options` and `ax-chat-mode` take
+  Claude or ChatGPT only.
 
 The profile test `an_app_with_an_owners_switch_is_never_found_by_its_windows`
 holds the first two: an app with a `[runtime]` switch records no `gui`,

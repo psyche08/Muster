@@ -1644,10 +1644,23 @@ async fn dispatch(
                     .await?;
                     format!("AX selected {} ({})", matches[0].title, matches[0].id)
                 }
-                _ => daemon
-                    .platform()
-                    .debug(&r.what, &r.arg)
-                    .map_err(Error::Invalid)?,
+                _ => {
+                    #[cfg(target_os = "macos")]
+                    let bundle_of = muster_platform::macos::procs::process_bundle;
+                    #[cfg(not(target_os = "macos"))]
+                    let bundle_of = |_: u32| None;
+                    if let Some(app) = never_read_through_accessibility(&r.what, &r.arg, bundle_of)
+                    {
+                        return Err(Error::Invalid(format!(
+                            "{} is never read through Accessibility (ADR 0340); nothing was read",
+                            app.app.agent_label
+                        )));
+                    }
+                    daemon
+                        .platform()
+                        .debug(&r.what, &r.arg)
+                        .map_err(Error::Invalid)?
+                }
             };
             Resp::DebugText(v1::DebugText { text })
         }
@@ -3341,6 +3354,41 @@ fn chat_app(provider: &str) -> Result<muster_agent::desktop_chat::ChatApp, Error
 
 /// For local diagnostics: a desktop app with a Chat mode, by any name a
 /// person types for it (`Claude`, `ChatGPT`, `codex`).
+/// The app an Accessibility diagnostic (`muster debug ax-dump`,
+/// `ax-windows`, `ax-sessions`) would read although it is never read
+/// through Accessibility: one whose sessions are served by a runtime of
+/// its own behind an owner's switch (Orca, ADR 0340 decision 10.2). `arg`
+/// names the target as the diagnostic takes it, a pid or an app's name;
+/// `bundle_of` says which application bundle a pid's executable is in, so
+/// that the app's helper processes are the app as well.
+fn never_read_through_accessibility(
+    what: &str,
+    arg: &str,
+    bundle_of: impl Fn(u32) -> Option<std::path::PathBuf>,
+) -> Option<&'static muster_agent::profile::App> {
+    if !matches!(what, "ax-dump" | "ax-windows" | "ax-sessions") {
+        return None;
+    }
+    let target = arg.split_whitespace().next().unwrap_or_default();
+    let bundle = target.parse::<u32>().ok().and_then(bundle_of);
+    muster_agent::profile::APPS
+        .iter()
+        .copied()
+        .filter(|app| app.runtime.is_some_and(|runtime| runtime.switch.is_some()))
+        .find(|app| {
+            // `Orca.app/Contents/MacOS/Orca`: the bundle's directory, and
+            // the name a diagnostic takes for it.
+            let directory = app.executable.split('/').next().unwrap_or_default();
+            let name = directory.strip_suffix(".app").unwrap_or(directory);
+            match &bundle {
+                Some(bundle) => bundle
+                    .components()
+                    .any(|part| part.as_os_str() == directory),
+                None => !name.is_empty() && target.eq_ignore_ascii_case(name),
+            }
+        })
+}
+
 fn chat_app_named(name: &str) -> Option<muster_agent::desktop_chat::ChatApp> {
     muster_core::apps::chat_app(name)
         .and_then(|app| muster_agent::desktop_chat::ChatApp::from_provider(app.provider))
@@ -3921,6 +3969,36 @@ mod setup_permission_tests {
             respond("queued:1", 0),
         ] {
             assert_eq!(undeclared(caps, &request), None, "{request:?}");
+        }
+    }
+
+    /// A diagnostic that reads an app's windows by pid or by name refuses
+    /// Orca, its helper processes included, and no other app.
+    #[test]
+    fn an_accessibility_diagnostic_refuses_an_app_that_is_never_read_that_way() {
+        use std::path::PathBuf;
+        let bundle_of = |pid: u32| match pid {
+            41 => Some(PathBuf::from("/Applications/Orca.app")),
+            42 => Some(PathBuf::from(
+                "/Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app",
+            )),
+            43 => Some(PathBuf::from("/Applications/Claude.app")),
+            _ => None,
+        };
+        let refused = |what: &str, arg: &str| {
+            never_read_through_accessibility(what, arg, bundle_of).map(|app| app.provider())
+        };
+        for what in ["ax-dump", "ax-windows", "ax-sessions"] {
+            for arg in ["Orca", "orca", "41", "42", "41 10,20", "Orca 10,20"] {
+                assert_eq!(refused(what, arg), Some("orca-ide"), "{what} {arg}");
+            }
+            for arg in ["", "Claude", "ChatGPT", "43", "44", "Orca.app"] {
+                assert_eq!(refused(what, arg), None, "{what} {arg}");
+            }
+        }
+        // Diagnostics that read no window of a named process.
+        for what in ["procs", "locked-use", "ax-chat"] {
+            assert_eq!(refused(what, "Orca"), None, "{what}");
         }
     }
 
