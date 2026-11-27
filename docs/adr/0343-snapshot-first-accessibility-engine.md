@@ -508,6 +508,24 @@ preserving or fixes named classes with replay tests.
 9. Chat mode flows, last, because `muster-platform/src/native_chat.rs` also
    builds for Windows.
 
+Progress of step 5a, in the order it lands:
+
+- The control scan of a conversation, the session scan from the
+  application and the session list scan each read a capture and decide in
+  `ax_engine` (`controls`, `surface`, `sidebar`). The platform asks the app
+  only what a capture does not hold: the enabled state of a submit control
+  again after the walk, and whether a matched row can be pressed.
+- A capture walk reads each node in one batched request, in document order,
+  and tells a repeated element by its hash.
+- `surface::TreeState` names a tree the app has not built; the readiness
+  step that acts on it is not wired yet.
+- `claude-code-sidebar.dump` records the current Claude sidebar. It shows
+  two gaps that the routes of D12 close: the list sits inside the
+  conversation's web area, which a foreground look leaves out, and its
+  "Show more sessions" control is not the profile's "more" control.
+- Still to do in 5a: `AxHost` and `ReplayHost`, discovery and the periodic
+  observation on captures, the readiness step, D12.
+
 Ordering against ADR 0341, which is implemented in parallel:
 
 - `muster-agent/src/lib.rs` is being split into `service/*`. This work does
