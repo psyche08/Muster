@@ -9,6 +9,7 @@
 //! between reading and writing; nothing is retried after a write that may
 //! have taken effect. Locked-screen operation depends on the P0 check.
 
+use muster_agent::ax_engine::surface::Look;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -694,6 +695,8 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
             self.session,
             self.resolver,
             Some(self.trace),
+            // Navigation polls this within its own budget.
+            Look::Poll,
         ) {
             Ok(surface) => Ok(Some(surface)),
             Err(Error::NotFound(_)) => Ok(None),
@@ -1005,7 +1008,10 @@ fn find_surface(
     session: &str,
     resolver: &Resolver,
 ) -> Result<Surface, Error> {
-    find_surface_traced(profile, app, session, resolver, None)
+    // An operation and an attach wait for the app; the periodic look of an
+    // attached session does not (ADR 0343 D5).
+    let look = Look::of(super::ax_port::priority());
+    find_surface_traced(profile, app, session, resolver, None, look)
 }
 
 /// OS facts about the windows that hold several views of one conversation:
@@ -1041,6 +1047,9 @@ enum SurfaceScan {
     /// No view shows the session and the app has not built its tree, so
     /// that proves nothing yet (ADR 0343 D5). With the empty web areas met.
     NotReady(muster_agent::ax_engine::surface::TreeState, Vec<Element>),
+    /// A conversation on screen whose session could not be proven, with
+    /// the reason's name and the nodes the frame read (ADR 0343 D13).
+    Unproven(&'static str, usize),
     Failed(Error),
 }
 
@@ -1056,18 +1065,20 @@ fn find_surface_traced(
     session: &str,
     resolver: &Resolver,
     trace: Option<&Trace>,
+    look: Look,
 ) -> Result<Surface, Error> {
     use muster_agent::native_scan::{SCAN_RETRY_PAUSE, repeat_scan};
     let mut attempts = 0;
-    // Looks that found a tree the app had not built.
-    let mut unready = 0;
+    // Looks that found a tree the app had not built, and looks that could
+    // not prove which session is on screen.
+    let (mut unready, mut unproven) = (0, 0);
     loop {
         attempts += 1;
         match scan_surface(profile, app, session, resolver, trace) {
             Ok(surface) => return Ok(surface),
             Err(SurfaceScan::NotReady(state, empty)) => {
                 unready += 1;
-                let pause = state.look_again(unready);
+                let pause = state.look_again(unready, look);
                 if let Some(trace) = trace {
                     trace.record(format_args!(
                         "tree={} look={unready} again={}",
@@ -1075,9 +1086,26 @@ fn find_surface_traced(
                         pause.is_some()
                     ));
                 }
+                // Ask the app for its tree again and have the renderer
+                // serialize what it holds (a read-only hit test, ADR 0007).
+                // Nothing is activated, raised or opened. Every caller does
+                // this; only one that waits also looks again here.
+                if let Some(process) = app.pid().map(Element::application) {
+                    process.enable_manual_accessibility();
+                    for area in &empty {
+                        process.query_renderer(area);
+                    }
+                }
                 let Some(pause) = pause else {
                     use muster_agent::ax_engine::failure::{AxFailure, Context, Kind};
-                    log::info!(
+                    // A periodic look says so every period: not at info.
+                    let level = if look == Look::Settle {
+                        log::Level::Info
+                    } else {
+                        log::Level::Debug
+                    };
+                    log::log!(
+                        level,
                         "{} tree={}",
                         AxFailure::new(Kind::TreeNotReady, "session_scan").line(&Context {
                             provider: Some(profile.provider()),
@@ -1093,19 +1121,35 @@ fn find_surface_traced(
                         "session {session} is not open in the app"
                     )));
                 };
-                // The readiness step: ask the app for its tree again, have
-                // the renderer serialize what it holds (a read-only hit
-                // test, ADR 0007), and look again. Nothing is activated,
-                // raised or opened.
-                if let Some(process) = app.pid().map(Element::application) {
-                    process.enable_manual_accessibility();
-                    for area in &empty {
-                        process.query_renderer(area);
-                    }
-                }
                 std::thread::sleep(pause);
                 // Not one of the walks a failed node read may repeat.
                 attempts -= 1;
+            }
+            Err(SurfaceScan::Unproven(reason, nodes)) => {
+                unproven += 1;
+                let out_of_time = reason == muster_agent::claude_identity::Unproven::Budget.name();
+                if look.identity_again(unproven, out_of_time) {
+                    // The lookup cached what it read; this look finishes it.
+                    attempts -= 1;
+                    continue;
+                }
+                // A conversation is on screen and its session is not known:
+                // nothing says the target is elsewhere, so nothing navigates.
+                use muster_agent::ax_engine::failure::{AxFailure, Context, Kind};
+                let failure = AxFailure::new(Kind::IdentityUnproven, "session_scan");
+                log::warn!(
+                    "{} reason={reason}",
+                    failure.line(&Context {
+                        provider: Some(profile.provider()),
+                        session: Some(session),
+                        nodes: Some(nodes),
+                        attempts: Some(unproven),
+                        ..Default::default()
+                    })
+                );
+                return Err(failure.into_error(format!(
+                    "The session the app shows could not be identified ({reason}); not sent"
+                )));
             }
             Err(SurfaceScan::Incomplete(stop)) if repeat_scan(stop, attempts) => {
                 log::info!(
@@ -1279,26 +1323,7 @@ fn scan_surface(
                 .into());
         }
         Views::Unproven(reason) => {
-            // A conversation is on screen and its session is not known:
-            // nothing says the target is elsewhere, so nothing navigates.
-            use muster_agent::ax_engine::failure::{AxFailure, Context, Kind};
-            let failure = AxFailure::new(Kind::IdentityUnproven, "session_scan");
-            log::warn!(
-                "{} reason={reason}",
-                failure.line(&Context {
-                    provider: Some(profile.provider()),
-                    session: Some(session),
-                    nodes: Some(capture.tree.nodes.len()),
-                    elapsed_ms: Some(elapsed.as_millis()),
-                    web_areas: Some(areas.len()),
-                    ..Default::default()
-                })
-            );
-            return Err(failure
-                .into_error(format!(
-                    "The session the app shows could not be identified ({reason}); not sent"
-                ))
-                .into());
+            return Err(SurfaceScan::Unproven(reason, capture.tree.nodes.len()));
         }
         Views::NotOpen => {
             let state = surface::TreeState::of(&capture, areas);
@@ -2629,7 +2654,19 @@ impl Controller for NativeAppController {
             return Ok(false);
         }
         let generation = self.input_generation();
-        let fresh = match self.fresh_surface() {
+        // The service asks this repeatedly: its next question is the
+        // further look.
+        let fresh = self.operation_root().and_then(|root| {
+            find_surface_traced(
+                self.profile,
+                &root,
+                &self.session,
+                &self.resolver,
+                None,
+                Look::Poll,
+            )
+        });
+        let fresh = match fresh {
             Ok(surface)
                 if surface.composer.is_some()
                     || muster_agent::native_navigation::restore::Navigation::inspection()
@@ -3252,6 +3289,7 @@ mod inspection_tests {
             Ok(surface) => surface,
             Err(SurfaceScan::Incomplete(stop)) => panic!("scan incomplete: {}", stop.describe()),
             Err(SurfaceScan::NotReady(state, _)) => panic!("tree not ready: {}", state.name()),
+            Err(SurfaceScan::Unproven(reason, _)) => panic!("identity unproven: {reason}"),
             Err(SurfaceScan::Failed(_)) => panic!("scan failed"),
         };
         eprintln!(

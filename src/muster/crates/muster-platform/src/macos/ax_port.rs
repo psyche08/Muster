@@ -28,6 +28,11 @@ thread_local! {
 /// Runs `work` with this thread's walks at `priority`. A walk is an
 /// operation unless its caller says otherwise, so forgetting this costs
 /// politeness, never a user's send.
+/// The priority of this thread's walks now.
+pub fn priority() -> Priority {
+    PRIORITY.with(Cell::get)
+}
+
 pub fn with_priority<T>(priority: Priority, work: impl FnOnce() -> T) -> T {
     struct Restore(Priority);
     impl Drop for Restore {
