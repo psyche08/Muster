@@ -23,7 +23,9 @@ use sha2::{Digest, Sha256};
 
 use super::create::{self, Launched};
 use super::journal::{self, Prompt, Turn};
+use super::options::{self, Choices};
 use super::rpc::{self, CallError, Request};
+use super::source;
 use super::store::{self, Lease};
 use crate::app_link::Host;
 use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessState};
@@ -167,6 +169,9 @@ struct Snapshot {
     /// The store's stamp at the read; `None` when the read failed, so the
     /// next refresh reads again.
     stamp: Option<(SystemTime, u64)>,
+    /// Whether the session records were read. A chat they show at rest has
+    /// no view, and is idle only when they were read.
+    catalog: bool,
     views: HashMap<String, View>,
 }
 
@@ -182,7 +187,7 @@ impl Snapshot {
     fn state(&self, session: &str) -> SessionState {
         match self.views.get(session) {
             Some(view) => view.state,
-            None if self.stamp.is_some() => SessionState::Idle,
+            None if self.catalog => SessionState::Idle,
             None => SessionState::Unknown,
         }
     }
@@ -358,6 +363,7 @@ impl Bridge {
                 log::debug!(target: "agent", "Orca's session store is not read: {error}");
                 return Snapshot {
                     stamp: None,
+                    catalog: false,
                     views: previous.views.clone(),
                 };
             }
@@ -407,6 +413,7 @@ impl Bridge {
         }
         Snapshot {
             stamp: stamp.filter(|_| whole),
+            catalog: true,
             views,
         }
     }
@@ -540,17 +547,37 @@ impl Bridge {
         directory: &str,
         text: &str,
     ) -> Result<Launched, Error> {
-        let Some((link, _)) = self.live(&at) else {
+        self.create_as(at, operation, directory, text, None)
+    }
+
+    /// The agents a chat can be started under in the Orca workspace at
+    /// `directory`. Two reads; nothing is created. Blocking.
+    pub fn agents(&self, at: &Serving, directory: &str) -> Result<Vec<create::Offered>, Error> {
+        let Some((link, _)) = self.live(at) else {
             return Err(Error::Unavailable(
-                "Orca is no longer running in the launch that was read; nothing was created".into(),
+                "Orca is no longer running in the launch that was read".into(),
             ));
         };
-        let host = Launch(at.process);
-        let shown = match link.call(&host, &Request::worktree_show(directory)?, TIMEOUT) {
+        let (_, installed) = Self::workspace(&link, &Launch(at.process), directory)?;
+        Ok(installed.offered())
+    }
+
+    /// The workspace at `directory` and the agents installed for it.
+    fn workspace(
+        link: &rpc::Link,
+        host: &Launch,
+        directory: &str,
+    ) -> Result<(create::Workspace, create::Installed), Error> {
+        let shown = match link.call(host, &Request::worktree_show(directory)?, TIMEOUT) {
             Ok(shown) => shown,
+            Err(CallError::Refused(refusal)) if refusal.code == "selector_not_found" => {
+                return Err(Error::Unavailable(
+                    "Orca has no workspace at this directory; nothing was created".into(),
+                ));
+            }
             Err(CallError::Refused(refusal)) => {
                 return Err(Error::Unavailable(format!(
-                    "Orca has no workspace at this directory ({}); nothing was created",
+                    "Orca refused to look the workspace up ({}); nothing was created",
                     refusal.code
                 )));
             }
@@ -559,13 +586,34 @@ impl Bridge {
         let workspace = create::workspace(&shown)?;
         let found = link
             .call(
-                &host,
+                host,
                 &Request::installed_agents(&workspace.id, workspace.host.as_deref())?,
                 TIMEOUT,
             )
             .map_err(unread)?;
         let installed = create::installed(&found)?;
-        let agent = installed.default_agent()?;
+        Ok((workspace, installed))
+    }
+
+    /// [`Bridge::create`] under `agent` rather than Orca's default. The
+    /// agent must be one Orca lists as installed and enabled for the
+    /// workspace; no other agent is started in its place.
+    pub fn create_as(
+        &self,
+        at: Serving,
+        operation: &str,
+        directory: &str,
+        text: &str,
+        agent: Option<&str>,
+    ) -> Result<Launched, Error> {
+        let Some((link, _)) = self.live(&at) else {
+            return Err(Error::Unavailable(
+                "Orca is no longer running in the launch that was read; nothing was created".into(),
+            ));
+        };
+        let host = Launch(at.process);
+        let (workspace, installed) = Self::workspace(&link, &host, directory)?;
+        let agent = installed.chosen(agent)?;
         let id = rpc::operation_id(now_ms(), mark("muster.orca.launch", directory, operation))?;
         let replay = link.host().offers(rpc::LAUNCH_REPLAY_REQUIRED);
         let request = Request::launch(&id, agent, &workspace.id, text, replay)?;
@@ -809,6 +857,22 @@ impl Chat {
             .await
             .map_err(|e| Error::UnknownOutcome(e.to_string()))?
     }
+
+    /// Reads the chat's model and effort choices; nothing is changed.
+    async fn choices(&self) -> Result<Choices, Error> {
+        let request = Request::options(&self.session)?;
+        let (bridge, at) = (self.bridge.clone(), self.at.clone());
+        let result = tokio::task::spawn_blocking(move || bridge.operate(&at, &request, TIMEOUT))
+            .await
+            .map_err(|e| Error::Unavailable(e.to_string()))?
+            .map_err(unread)?;
+        options::parse(&result)
+    }
+
+    async fn set_option(&self, key: &str, value: &str) -> Result<(), Error> {
+        let request = Request::set_option(&self.session, &fresh_id()?, key, value)?;
+        self.change(request).await.map(|_| ())
+    }
 }
 
 #[async_trait]
@@ -998,6 +1062,81 @@ impl Controller for Chat {
             &replies,
         )?;
         self.change(request).await.map(|_| ())
+    }
+
+    /// The choices come from Orca each time, and a choice is set by the
+    /// value Orca listed under the name. Orca applies it to the next turn.
+    async fn model_options(
+        &self,
+        set: Option<(&str, &str)>,
+    ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
+        let mut choices = self.choices().await?;
+        let (model, effort) = set.unwrap_or_default();
+        if !model.is_empty() {
+            let value = choices.model(model)?.to_owned();
+            self.set_option(options::MODEL, &value).await?;
+            // The efforts offered are those of the model now chosen.
+            choices = self.choices().await?;
+        }
+        if !effort.is_empty() {
+            let set = match choices.effort(effort) {
+                Ok(value) => self.set_option(options::EFFORT, value).await,
+                Err(error) => Err(error),
+            };
+            match set {
+                Ok(()) => choices = self.choices().await?,
+                // The first of the two changes was made.
+                Err(Error::Invalid(why) | Error::Unavailable(why)) if !model.is_empty() => {
+                    return Err(Error::Conflict(format!(
+                        "The model was changed; the effort was not: {why}"
+                    )));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(choices.shown(&self.session))
+    }
+
+    async fn queued_action(
+        &self,
+        interaction: &str,
+        action: crate::queue::Action,
+    ) -> Result<(), Error> {
+        // The queue is read again: Orca is told the message id its store
+        // has now, and a row that changed since it was shown is not found.
+        let (db, session) = (self.bridge.db.clone(), self.session.clone());
+        let rows = tokio::task::spawn_blocking(move || source::queued(&db, &session, true))
+            .await
+            .map_err(|e| Error::Unavailable(e.to_string()))??;
+        let card = rows
+            .into_iter()
+            .find(|(_, row)| row.id == interaction)
+            .map(|(card, _)| card)
+            .ok_or_else(|| {
+                Error::NotFound("This queued message changed or was already sent".into())
+            })?;
+        let id = fresh_id()?;
+        let request = match action {
+            crate::queue::Action::SendNow => {
+                Request::queued_message_send(&self.session, &id, &card.message_id)?
+            }
+            crate::queue::Action::Delete => {
+                Request::queued_message_delete(&self.session, &id, &card.message_id)?
+            }
+        };
+        let result = self.change(request).await?;
+        if action == crate::queue::Action::SendNow {
+            return Ok(());
+        }
+        match result["deleted"].as_bool() {
+            Some(true) => Ok(()),
+            Some(false) => Err(Error::Conflict(
+                "Orca no longer held this message in its queue".into(),
+            )),
+            None => Err(Error::UnknownOutcome(
+                "Orca did not say whether the message was deleted".into(),
+            )),
+        }
     }
 
     async fn interrupt(&self) -> Result<(), Error> {
@@ -1706,6 +1845,132 @@ mod tests {
         assert_eq!(orca.params(0)["turnId"], "t-1");
     }
 
+    #[tokio::test]
+    async fn a_queued_message_is_sent_now_or_deleted_by_the_id_orca_gave_it() {
+        use crate::queue::Action;
+        let orca = Orca::start(
+            &[STRUCTURED, QUEUED_MESSAGES],
+            Box::new(|request| {
+                Some(match request["method"].as_str().unwrap() {
+                    "agentSession.queuedMessageDelete" => json!({"ok": true, "value": {
+                        "deleted": request["params"]["messageId"] == "q-1",
+                        "messageId": request["params"]["messageId"]}}),
+                    _ => json!({"ok": true, "value": {}}),
+                })
+            }),
+        );
+        orca.running_chat();
+        for (id, position) in [("q-1", 1), ("q-2", 2)] {
+            orca.sql(&format!(
+                "INSERT INTO journal_queue_cards
+                    (session_id, epoch, message_id, revision, state, position, payload_json)
+                 VALUES ('{SESSION}', 'epoch-1', '{id}', 1, 'waiting', {position},
+                    '{{\"body\": \"message {id}\"}}')"
+            ));
+        }
+        let (_bridge, chat) = orca.chat();
+        let rows = source::queued(&orca.db, SESSION, true).unwrap();
+        let (first, second) = (rows[0].1.id.clone(), rows[1].1.id.clone());
+
+        chat.queued_action(&first, Action::SendNow).await.unwrap();
+        chat.queued_action(&first, Action::Delete).await.unwrap();
+        assert_eq!(
+            orca.methods(),
+            [
+                "agentSession.queuedMessageSend",
+                "agentSession.queuedMessageDelete"
+            ]
+        );
+        assert_eq!(orca.params(0)["messageId"], "q-1");
+        assert_eq!(orca.params(1)["messageId"], "q-1");
+        // Orca no longer held this one.
+        assert!(matches!(
+            chat.queued_action(&second, Action::Delete).await,
+            Err(Error::Conflict(_))
+        ));
+
+        // A row that was edited since it was shown is not acted on.
+        orca.sql("UPDATE journal_queue_cards SET revision = 2 WHERE message_id = 'q-1'");
+        assert!(matches!(
+            chat.queued_action(&first, Action::SendNow).await,
+            Err(Error::NotFound(_))
+        ));
+        assert_eq!(orca.methods().len(), 3);
+    }
+
+    fn model_choices() -> Script {
+        Box::new(|request| {
+            Some(match request["method"].as_str().unwrap() {
+                "agentSession.options" => json!({"current": {"model": "model-a"},
+                    "models": [
+                        {"id": "model-a", "label": "Model A", "efforts": ["low"]},
+                        {"id": "model-b", "label": "Model B",
+                         "efforts": [{"id": "high", "label": "High"}]}]}),
+                _ => json!({"ok": true, "value": {}}),
+            })
+        })
+    }
+
+    #[tokio::test]
+    async fn a_model_and_an_effort_are_set_by_the_values_orca_listed() {
+        let orca = Orca::start(&[STRUCTURED], model_choices());
+        orca.running_chat();
+        let (_bridge, chat) = orca.chat();
+        let shown = chat.model_options(None).await.unwrap();
+        assert_eq!(shown.session, SESSION);
+        assert_eq!(shown.models.len(), 2);
+        assert!(shown.models[0].selected);
+        assert_eq!(shown.efforts[0].name, "low");
+        assert_eq!(orca.methods(), ["agentSession.options"]);
+
+        // A name Orca did not list changes nothing.
+        assert!(matches!(
+            chat.model_options(Some(("Model C", ""))).await,
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            chat.model_options(Some(("", "High"))).await,
+            Err(Error::Invalid(_))
+        ));
+        assert!(!orca.methods().iter().any(|m| m == "agentSession.setOption"));
+
+        let before = orca.methods().len();
+        chat.model_options(Some(("Model B", ""))).await.unwrap();
+        assert_eq!(
+            orca.methods()[before..],
+            [
+                "agentSession.options",
+                "agentSession.setOption",
+                "agentSession.options"
+            ]
+        );
+        let set = orca.params(before + 1);
+        assert_eq!(
+            (&set["key"], &set["value"]),
+            (&json!("model"), &json!("model-b"))
+        );
+
+        let before = orca.methods().len();
+        chat.model_options(Some(("", "low"))).await.unwrap();
+        let set = orca.params(before + 1);
+        assert_eq!(
+            (&set["key"], &set["value"]),
+            (&json!("effort"), &json!("low"))
+        );
+    }
+
+    #[tokio::test]
+    async fn model_choices_of_a_shape_not_read_are_not_offered() {
+        let orca = Orca::start(&[STRUCTURED], Box::new(|_| Some(json!({"options": []}))));
+        orca.running_chat();
+        let (_bridge, chat) = orca.chat();
+        assert!(matches!(
+            chat.model_options(Some(("Model A", ""))).await,
+            Err(Error::Unavailable(_))
+        ));
+        assert_eq!(orca.methods(), ["agentSession.options"]);
+    }
+
     #[test]
     fn a_send_whose_record_cannot_be_written_stays_held() {
         let orca = Orca::start(&SENDS, accepted());
@@ -1931,6 +2196,40 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_is_created_under_a_named_agent_only_if_orca_offers_it() {
+        let orca = Orca::start(&LAUNCH, creating(chat_started));
+        let (bridge, chat) = orca.chat();
+        let offered: Vec<_> = bridge
+            .agents(&chat.at, "/Users/example/project")
+            .unwrap()
+            .into_iter()
+            .map(|agent| (agent.id, agent.default))
+            .collect();
+        assert_eq!(
+            offered,
+            [("codex".to_owned(), true), ("claude".to_owned(), false)]
+        );
+        let create = |agent| {
+            bridge.create_as(
+                chat.at.clone(),
+                "op-1",
+                "/Users/example/project",
+                "hello",
+                Some(agent),
+            )
+        };
+        assert!(matches!(create("goose"), Err(Error::Unavailable(_))));
+        assert!(!orca.methods().iter().any(|m| m == "agent.launch"));
+
+        create("claude").unwrap();
+        let methods = orca.methods();
+        assert_eq!(methods.last().unwrap(), "agent.launch");
+        let launch = serde_json::to_string(&orca.params(methods.len() - 1)).unwrap();
+        assert!(launch.contains("\"claude\""), "{launch}");
+        assert!(!launch.contains("\"codex\""), "{launch}");
+    }
+
+    #[test]
     fn a_chat_is_created_in_the_workspace_under_orcas_default_agent() {
         let orca = Orca::start(&LAUNCH, creating(chat_started));
         let (bridge, chat) = orca.chat();
@@ -2068,6 +2367,25 @@ mod tests {
             panic!("the scripted Orca is read");
         };
         assert_eq!(snapshot.stamp, None);
+    }
+
+    #[test]
+    fn one_unreadable_chat_leaves_the_idle_ones_idle() {
+        const OTHER: &str = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        let orca = Orca::start(&[STRUCTURED, RECORDED], accepted());
+        orca.running_chat();
+        let idle = record(OTHER, lease("released", false, true, 1), settled("success"));
+        add_record(&orca.db, OTHER, &idle);
+        let (bridge, chat) = orca.chat();
+        orca.sql("DROP TABLE journal_items");
+        read(&bridge, &Machine);
+        assert_eq!(chat.state(), SessionState::Unknown);
+        let other = Chat::new(OTHER.into(), chat.at.clone(), bridge.clone());
+        assert_eq!(other.state(), SessionState::Idle);
+        bridge
+            .send(&chat.at, OTHER, Some("op-1".into()), "hello", None)
+            .unwrap();
+        assert_eq!(orca.methods(), ["agentSession.send"]);
     }
 
     #[test]

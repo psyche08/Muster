@@ -45,6 +45,32 @@ impl Action {
 }
 
 impl QueuedMessage {
+    /// A message an app holds in its own queue, as the app's store names
+    /// it. `source` is the app's id for the message. `token` is what the
+    /// row's identity follows from: when it changes (an edit), the row gets
+    /// a new interaction id, and an action rendered for the old row finds
+    /// nothing. `actionable` offers both row actions.
+    pub(crate) fn held(
+        provider: Provider,
+        position: usize,
+        source: &str,
+        token: &str,
+        text: String,
+        actionable: bool,
+    ) -> Self {
+        Self {
+            provider,
+            id: format!(
+                "queued:{position:03}:{}",
+                hex::encode(Sha256::digest(token))
+            ),
+            source_id: format!("{}:{source}", provider.as_str()),
+            client_source_id: None,
+            text,
+            can_send: actionable,
+            can_delete: actionable,
+        }
+    }
     fn identities(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.source_id.as_str()).chain(self.client_source_id.as_deref())
     }

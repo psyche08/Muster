@@ -23,6 +23,7 @@ use crate::viewer::Discovered;
 pub mod create;
 pub mod journal;
 pub mod live;
+pub mod options;
 pub mod rpc;
 pub mod source;
 pub mod store;
@@ -101,6 +102,19 @@ impl crate::provider::AppDriver for Driver {
 
     fn viewer(&self, session: &Discovered) -> Option<Box<dyn crate::viewer::Viewer>> {
         Some(Box::new(source::OrcaViewer::open(session)))
+    }
+
+    /// The messages Orca holds in the session's queue, read from its
+    /// store. Their actions go through the runtime interface, so a row
+    /// offers them only while that route's switch is on.
+    fn queued(
+        &self,
+        config: &crate::AgentConfig,
+        _reader: &mut crate::queue::Reader,
+        session: &Discovered,
+    ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
+        let rows = source::queued(&session.path, &session.id, config.orca.rpc)?;
+        Ok(rows.into_iter().map(|(_, row)| row).collect())
     }
 
     /// Nothing is typed into Orca's window, so no transcript is tailed for

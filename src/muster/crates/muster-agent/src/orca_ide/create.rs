@@ -127,7 +127,50 @@ pub fn installed(result: &Value) -> Result<Installed, Error> {
     })
 }
 
+/// An agent a chat can be started under.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offered {
+    pub id: String,
+    /// What a creation that names no agent starts.
+    pub default: bool,
+}
+
 impl Installed {
+    /// The agents a creation may name, as Orca listed them: installed and
+    /// not turned off. None is the default where a creation that names no
+    /// agent would be refused.
+    pub fn offered(&self) -> Vec<Offered> {
+        let default = self.default_agent().ok();
+        let mut offered: Vec<Offered> = Vec::new();
+        for agent in self.agents.iter().filter(|agent| self.usable(agent)) {
+            if !offered.iter().any(|known| known.id == *agent) {
+                offered.push(Offered {
+                    id: agent.clone(),
+                    default: default == Some(agent.as_str()),
+                });
+            }
+        }
+        offered
+    }
+
+    /// The agent a creation starts: the one it names, which must be
+    /// installed and enabled, or Orca's default when it names none.
+    /// Another agent is never started in place of the one asked for.
+    pub fn chosen(&self, agent: Option<&str>) -> Result<&str, Error> {
+        let Some(agent) = agent else {
+            return self.default_agent();
+        };
+        self.agents
+            .iter()
+            .find(|found| *found == agent && self.usable(agent))
+            .map(String::as_str)
+            .ok_or_else(|| {
+                Error::Unavailable(
+                    "Orca does not offer this agent in the workspace; nothing was created".into(),
+                )
+            })
+    }
+
     fn usable(&self, agent: &str) -> bool {
         self.agents.iter().any(|found| found == agent)
             && !self.disabled.iter().any(|off| off == agent)
@@ -291,6 +334,39 @@ mod tests {
                 .unwrap(),
             "brand-new"
         );
+    }
+
+    #[test]
+    fn a_named_agent_is_started_only_if_orca_offers_it() {
+        let found = found(&["claude", "codex", "goose"], Some("codex"), &["goose"]);
+        assert_eq!(found.chosen(None).unwrap(), "codex");
+        assert_eq!(found.chosen(Some("claude")).unwrap(), "claude");
+        // Turned off, not installed, and the "no agent" setting's name.
+        for agent in ["goose", "aider", "blank", ""] {
+            assert!(matches!(
+                found.chosen(Some(agent)),
+                Err(Error::Unavailable(_))
+            ));
+        }
+        let offered: Vec<_> = found
+            .offered()
+            .into_iter()
+            .map(|agent| (agent.id, agent.default))
+            .collect();
+        assert_eq!(
+            offered,
+            [("claude".to_owned(), false), ("codex".to_owned(), true)]
+        );
+    }
+
+    #[test]
+    fn an_agent_can_be_named_where_orca_starts_none_by_default() {
+        let found = found(&["claude", "claude"], Some("blank"), &[]);
+        assert!(found.chosen(None).is_err());
+        assert_eq!(found.chosen(Some("claude")).unwrap(), "claude");
+        let offered = found.offered();
+        assert_eq!(offered.len(), 1);
+        assert!(!offered[0].default);
     }
 
     #[test]
