@@ -565,8 +565,19 @@ Progress of step 5a, in the order it lands:
   tested on `ReplayHost`, and the session scan is this flow on one
   `LiveHost` that spans the frame and the controls; the platform keeps
   the log lines, the errors and the elements.
-- Still to do in 5a: the session list on a flow of its own, discovery and the periodic observation on captures, and route 3
-  of D12 once a recording shows a collapsed parent.
+- `sidebar::list` is one look at the session list as a flow on `AxHost`:
+  the shell, each area that holds a list, the rows that name the
+  session, and the second pass into the main landmark when no list is
+  found beside it. The host answers what a capture cannot say: whether a
+  row can be pressed and whether two areas list the same row. A flow
+  gives back the captures it found nothing in, so a host that holds the
+  elements of a few captures is enough for a window with many areas. The
+  flow is tested on `ReplayHost`; the navigation's look at the sidebar
+  moves onto it next. The rows of an app without a landmark (`pages`)
+  are still read by the platform.
+- Still to do in 5a: the navigation's look on `sidebar::list`, discovery
+  and the periodic observation on captures, and route 3 of D12 once a
+  recording shows a collapsed parent.
 
 Ordering against ADR 0341, which is implemented in parallel:
 

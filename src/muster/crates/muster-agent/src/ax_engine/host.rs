@@ -140,6 +140,20 @@ pub trait AxHost {
     /// Where the window of each of `views` sits among the app's windows,
     /// in the order given. Facts only; `native_scan::choose_view` decides.
     fn places(&mut self, views: &[NodeRef]) -> Vec<ViewPlace>;
+
+    /// Whether the app says `node` can be pressed. A capture does not say
+    /// it, so a flow asks about the few nodes it would press; a node whose
+    /// capture the host no longer holds cannot be.
+    fn pressable(&mut self, node: NodeRef) -> bool;
+
+    /// Whether two nodes, of one capture or of two, are the same element
+    /// of the app: areas that overlap list one row twice.
+    fn same(&mut self, a: NodeRef, b: NodeRef) -> bool;
+
+    /// The flow keeps no node of `capture`. A host holds the elements of a
+    /// few captures only, so a flow that reads many gives back those it
+    /// found nothing in; their nodes are stale afterwards.
+    fn release(&mut self, capture: &Capture);
 }
 
 #[cfg(test)]
@@ -192,6 +206,9 @@ pub mod replay {
         /// Window facts per recording node of a view; a view not named
         /// sits in a window that cannot be placed.
         pub places: HashMap<usize, ViewPlace>,
+        /// Recording nodes the app does not offer a press on. A recording
+        /// does not state actions, so every other node can be pressed.
+        pub unpressable: Vec<usize>,
     }
 
     impl ReplayHost {
@@ -207,6 +224,7 @@ pub mod replay {
                 log: Vec::new(),
                 gone: Vec::new(),
                 places: HashMap::new(),
+                unpressable: Vec::new(),
             }
         }
 
@@ -225,6 +243,18 @@ pub mod replay {
             self.origins
                 .get(&capture.epoch)
                 .and_then(|(_, origin)| origin.get(index).copied())
+        }
+
+        /// The scene and the recording's node `node` was read from, while
+        /// its capture is held.
+        fn source(&self, node: NodeRef) -> Option<(usize, usize)> {
+            let (scene, origin) = self.origins.get(&node.epoch())?;
+            Some((*scene, *origin.get(node.index())?))
+        }
+
+        /// The recording's node `node` was read from.
+        pub fn origin_of(&self, node: NodeRef) -> Option<usize> {
+            self.source(node).map(|(_, at)| at)
         }
     }
 
@@ -289,7 +319,13 @@ pub mod replay {
             if children.is_ok() && !recorded.children.is_empty() {
                 children = Ok(Some(recorded.children.clone()));
             }
-            Ok((self.reading.of(recorded), Facts::default(), children))
+            // A list walk asks whether a choice is enabled, and a
+            // recording states it for every node.
+            let facts = Facts {
+                enabled: (self.reading == Reading::List).then_some(recorded.enabled),
+                ..Default::default()
+            };
+            Ok((self.reading.of(recorded), facts, children))
         }
         fn expand(&mut self, children: Vec<usize>) -> Vec<usize> {
             children
@@ -366,6 +402,21 @@ pub mod replay {
                         })
                 })
                 .collect()
+        }
+
+        fn pressable(&mut self, node: NodeRef) -> bool {
+            self.source(node).is_some_and(|(scene, at)| {
+                scene == self.scene && !self.gone.contains(&at) && !self.unpressable.contains(&at)
+            })
+        }
+
+        fn same(&mut self, a: NodeRef, b: NodeRef) -> bool {
+            let (a, b) = (self.source(a), self.source(b));
+            a.is_some() && a == b
+        }
+
+        fn release(&mut self, capture: &Capture) {
+            self.origins.remove(&capture.epoch);
         }
     }
 
