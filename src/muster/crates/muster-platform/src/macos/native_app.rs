@@ -651,14 +651,15 @@ fn scan_sidebar_in(
             let by_id = row_id.as_deref() == Some(session);
             let node_title = key.title.as_deref().unwrap_or_default();
             let description = field(2).unwrap_or_default();
-            let standalone = (standalone_title
-                && title_is_unique
-                && role == "AXButton"
-                && node_title != title
-                && description != title
-                && (!profile.requires_exact_navigation()
-                    || node_title.is_empty()
-                    || node_title.contains(title)))
+            let standalone = muster_agent::native_sidebar::reads_row_labels(
+                standalone_title,
+                title,
+                title_is_unique,
+                &role,
+                node_title,
+                &description,
+                profile.requires_exact_navigation(),
+            )
             .then(|| muster_agent::native_sidebar::read_label(node));
             let by_title = row_id.is_none()
                 && (!profile.requires_exact_navigation() || key.url.is_none())

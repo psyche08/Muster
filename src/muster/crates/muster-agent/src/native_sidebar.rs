@@ -112,6 +112,29 @@ pub fn read_label<N: LabelNode>(control: &N) -> (Option<Vec<String>>, usize, usi
     (Some(labels), seen.len(), skipped, "complete")
 }
 
+/// Whether a row's passive child labels are read to find its exact title.
+/// A row already named exactly `expected` needs no read. A session row is a
+/// button or, since Claude 6.28899, a link whose name joins the title with
+/// its status and pull-request labels (ADR 0343); a link was once never
+/// read, so such a row could not match. With `exact_navigation` a named row
+/// is read only when its name contains the title.
+pub fn reads_row_labels(
+    standalone_title: bool,
+    expected: &str,
+    unique: bool,
+    role: &str,
+    title: &str,
+    description: &str,
+    exact_navigation: bool,
+) -> bool {
+    standalone_title
+        && unique
+        && matches!(role, "AXButton" | "AXLink")
+        && title != expected
+        && description != expected
+        && (!exact_navigation || title.is_empty() || title.contains(expected))
+}
+
 /// Whether a sidebar row names `expected`. With `standalone_title` (see
 /// [`crate::profile::SessionList`]), a row whose name carries a status also
 /// matches through one exact title plus recognized status/provenance text.
@@ -253,6 +276,64 @@ mod tests {
     }
 
     const TITLE: &str = "示例应用导航任务续";
+
+    #[test]
+    fn a_link_row_named_with_its_status_and_badge_is_read_and_matches() {
+        // Recorded shape, Claude 6.28899.6: AXLink > AXGroup > three texts.
+        let name = format!("{TITLE} Unread response Merged · 2 pull requests");
+        let labels: Vec<String> = [
+            "Merged · 2 pull requests".into(),
+            "Unread response".into(),
+            TITLE.into(),
+        ]
+        .into();
+        for role in ["AXLink", "AXButton"] {
+            assert!(reads_row_labels(
+                true, TITLE, true, role, &name, &name, true
+            ));
+        }
+        assert!(title_matches(
+            true,
+            TITLE,
+            true,
+            &name,
+            &name,
+            Some(&labels)
+        ));
+        // Without the read the same row cannot match: the old behaviour.
+        assert!(!title_matches(true, TITLE, true, &name, &name, None));
+        // Rows that need no read, or must not be read.
+        assert!(!reads_row_labels(
+            true, TITLE, true, "AXLink", TITLE, "", true
+        ));
+        assert!(!reads_row_labels(
+            true, TITLE, true, "AXRow", &name, "", true
+        ));
+        assert!(!reads_row_labels(
+            true, TITLE, false, "AXLink", &name, "", true
+        ));
+        assert!(!reads_row_labels(
+            false, TITLE, true, "AXLink", &name, "", true
+        ));
+        let other = "另一个任务 Running";
+        assert!(!reads_row_labels(
+            true, TITLE, true, "AXLink", other, "", true
+        ));
+        assert!(reads_row_labels(
+            true, TITLE, true, "AXLink", other, "", false
+        ));
+        // An unknown label beside the title still refuses the row.
+        let unknown: Vec<String> = ["Beta".into(), TITLE.into()].into();
+        let named = format!("{TITLE} Beta");
+        assert!(!title_matches(
+            true,
+            TITLE,
+            true,
+            &named,
+            "",
+            Some(&unknown)
+        ));
+    }
 
     #[test]
     fn delegated_claude_row_retains_its_exact_title_with_status_and_provenance() {
