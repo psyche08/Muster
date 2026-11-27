@@ -406,6 +406,16 @@ The main session reviewed sections 1 to 9 and decided:
    the credential anyway. The socket's peer must be the pid the file
    names and must satisfy Orca's signing requirement before anything is
    written.
+   The host repeats the signature and launch-time check on every
+   refresh of the link (every two seconds). A controller call between two
+   refreshes is checked inside `muster-agent` instead: the socket's peer
+   must be the pid of the launch the last refresh verified, and the
+   signature is not asked again. A refresh that finds the process ended,
+   or no longer satisfying the requirement, drops the link, and every
+   later call is refused before it writes. The residual window is
+   therefore one refresh period, in which a process that took over the
+   same pid and the same socket would be written to; taking the pid
+   needs the verified process to end first, which the next refresh sees.
 6. **Order of work.** B1: the store reader, the history projection and
    the RPC client, each with unit tests, none of it wired. B2, after the
    `AppDriver` and capability steps of ADR 0341 merge: the registry
