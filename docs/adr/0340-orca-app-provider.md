@@ -384,13 +384,22 @@ The main session reviewed sections 1 to 9 and decided:
    checked before any protocol change is proposed (see Verification).
 5. **Platforms.** macOS only in the first version. The code compiles on
    every target; elsewhere the route reports itself unavailable. Peer
-   process and code-signature checks are `muster-platform` code behind
-   the `Platform` trait; `muster-agent` declares the interface
-   (`rpc::Verifier`) and calls no system API for them.
+   process and code-signature checks are `muster-platform` code
+   (`macos::codesign`, `macos::local_socket`); `muster-agent` asks them of
+   the one host interface every app link uses (`app_link::Host`: `verify`,
+   `private_file`, `socket_peer`). The runtime file is then opened once,
+   without following a link, and the open handle is checked again (regular
+   file, owned by this user, no access for anyone else) before its content
+   is read, so the path cannot be exchanged between the check and the
+   read. What remains is a file the same user rewrites after the check:
+   that is Orca's own right, and a process running as the user can read
+   the credential anyway. The socket's peer must be the pid the file
+   names and must satisfy Orca's signing requirement before anything is
+   written.
 6. **Order of work.** B1: the store reader, the history projection and
    the RPC client, each with unit tests, none of it wired. B2, after the
    `AppDriver` and capability steps of ADR 0341 merge: the registry
-   entry, `orca-ide.toml`, the driver, the `Verifier` implementation and
+   entry, `orca-ide.toml`, the driver, the host's two socket answers and
    the capability-matrix row.
 7. **Scope.** As section 2. Usage, input assistance, delete and archive
    are not built.

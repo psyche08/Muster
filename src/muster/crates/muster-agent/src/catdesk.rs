@@ -32,6 +32,10 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    fn viewer(&self, session: &Discovered) -> Option<Box<dyn crate::viewer::Viewer>> {
+        Some(Box::new(CatdeskViewer::open(session)))
+    }
+
     fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
         config
             .catdesk_home
