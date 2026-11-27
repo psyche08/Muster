@@ -3407,7 +3407,9 @@ mod inspection_tests {
         let session = std::env::var("MUSTER_SIDEBAR_TEST_SESSION").unwrap();
         // Without a title a row is matched by its id only.
         let title = std::env::var("MUSTER_SIDEBAR_TEST_TITLE").unwrap_or_default();
-        // "1": the look a background navigation of Claude makes.
+        // "1": the look a background navigation makes. An app whose
+        // profile binds an operation to a window is looked at that way
+        // with or without it.
         let background = std::env::var("MUSTER_SIDEBAR_TEST_BACKGROUND").as_deref() == Ok("1");
         let profile = profiles()
             .into_iter()
@@ -3429,7 +3431,9 @@ mod inspection_tests {
                     .and_then(muster_agent::native_sidebar::codex_thread_id)
             })
         };
-        let one_window = background;
+        // As production does (`sidebar_only`): a look rooted at the window
+        // an operation is bound to reads that window only.
+        let one_window = background || root != app;
         let unique = !title.is_empty();
         let short = &session[..8.min(session.len())];
 

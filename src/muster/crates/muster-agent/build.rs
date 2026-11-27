@@ -321,6 +321,9 @@ struct SessionsSpec {
 struct InWindowSpec {
     /// What the sidebar's landmark is named.
     sidebars: Vec<String>,
+    /// Identifiers of a node that is the sidebar whatever it is named.
+    #[serde(default)]
+    identifiers: Vec<String>,
     /// The heading of the app's "unavailable" alert.
     unavailable: Option<String>,
 }
@@ -778,9 +781,13 @@ pub static {name}_CLOUD: Cloud = Cloud {{
                         if rule.sidebars.is_empty() {
                             at.fail("sessions.in_window.sidebars names no landmark");
                         }
+                        if rule.identifiers.iter().any(String::is_empty) {
+                            at.fail("sessions.in_window.identifiers holds an empty identifier");
+                        }
                         format!(
-                            "Some(InWindow {{ sidebars: {}, unavailable: {} }})",
+                            "Some(InWindow {{ sidebars: {}, identifiers: {}, unavailable: {} }})",
                             list(&rule.sidebars),
+                            list(&rule.identifiers),
                             match &rule.unavailable {
                                 Some(heading) => format!("Some({})", lit(heading)),
                                 None => "None".into(),
@@ -1077,6 +1084,20 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             .unwrap_or_else(|| format!("The {} desktop app.", app.provider));
         if let Some(controls) = &file.controls {
             self.controls(at, &name, &doc, controls);
+        }
+        // One profile states where its Chat conversations live twice: for
+        // the page a navigation returns to and for the Chat mode itself.
+        // The two cannot differ.
+        let page = file
+            .controls
+            .as_ref()
+            .and_then(|controls| controls.pages.as_ref()?.chat.as_ref())
+            .map(|page| &page.segment);
+        let mode = file.chat.as_ref().map(|chat| &chat.url.segment);
+        if let Some((page, mode)) = page.zip(mode).filter(|(page, mode)| page != mode) {
+            at.in_table("controls").fail(format!(
+                "pages.chat.segment {page:?} differs from [chat.url] segment {mode:?}"
+            ));
         }
         let chat = match &file.chat {
             Some(chat) => {
