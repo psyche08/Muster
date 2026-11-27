@@ -727,7 +727,8 @@ shows a session that only search could reach.
 
 Still missing: a recording with a child session under an expanded and a
 collapsed parent; a recording after pressing `Show more sessions`; a Codex
-session that fails with "did not expose".
+session that fails with "did not expose"; Claude's split view with two
+sessions in one window.
 
 ### D13. What a web area shows has three answers
 
@@ -989,6 +990,8 @@ Read checks run so far (2026-11-27, integration session, on
 | ChatGPT (Codex), displayed session, at `6aacc604` | One look before the warm-up resolved in 45 ms. Frame 14 nodes in 0 ms, 1 web area, resolved, one view. Controls 745 nodes in 27 ms, 1 composer, button `other`. `scan_surface` 29 ms. Same view, same composer, button `other` both, 0 stale both; no submit on either side, as for Claude |
 | Claude, session list, at `b0d37c58` | Background look: one pass, 1 area, 104 rows, 1 candidate, the "more" control present, complete, 2 questions asked outside a walk, 47 ms; the captures read one by one found the same element. The look in front found no area in two passes, as the old steps did, and compared nothing |
 | ChatGPT (Codex), session list, at `b0d37c58` | With the thread's title: one pass, 1 area, 107 rows, 1 candidate, no "more" control, complete, 1 question, 44 ms; same element one by one. Without a title: 0 candidates of 107 rows on both sides, since no row carries the thread's id |
+| Claude, discovery, at `1e16c185` | 1 session shown; the walk discovery made before names the same one: 2 web areas, 1,409 nodes, complete, 84 ms. First look of the process 1,024 ms, the next 3 ms |
+| ChatGPT (Codex), discovery, at `1e16c185` | 1 session shown; the old walk names the same one: 1 web area, 758 nodes, complete, 39 ms. First look of the process 234 ms, the next under 1 ms |
 
 These cover the shell and list captures of `ae12fab3` with a row matched by
 URL id and by title. `displayed_session_surface_and_controls_on_device`
@@ -1018,6 +1021,35 @@ Two things these runs show that a reader of them must know:
   the system's file cache the first look resolves inside the 250 ms
   budget, as here; with cold files it ends as `unproven:budget`, as the
   `registry_first` figures of the earlier rows show.
+
+- The first discovery of a process costs far more than the next
+  (1,024 ms against 3 ms on Claude, 234 ms against under 1 ms on Codex).
+  `discover` keeps nothing between calls: every call sets the two
+  activation attributes, selects the window and captures the frame. What
+  is paid once lives outside it. In the process that looks: its first
+  request to the app sets up the accessibility connection, and for Claude
+  the first lookup parses every registry file (`claude_identity`'s cache,
+  keyed by path, modification time and size; later lookups list and stat
+  the files and parse only a changed one). In the app: Chromium builds
+  its tree when a client first asks. The daemon is one process that
+  ticks every 3 s (`agent_bridge.rs`), so it pays the first two once per
+  daemon start and the third once per app launch; a tick costs the
+  second figure. A test binary is a new process each run and pays the
+  process's share every time. The run did not split the first look;
+  `discovery_on_device` now prints the registry read, the activation,
+  the window selection and the look separately.
+- Not exercised on a device: two windows or two panes that show
+  sessions, a Claude conversation the registry does not map, an
+  incomplete capture. The daemon-level check of `1e16c185` in the table
+  above waits for an installed build.
+- No recording shows Claude's split view, two sessions side by side in
+  one window. Every Claude recording has one conversation web area, a
+  child of the app shell's web area. Whether a second pane is a sibling
+  web area, a nested one or part of the same page is not known; the
+  frame rule reads nothing below a web area that shows a conversation,
+  so a nested pane would be seen by neither discovery nor the session
+  scan. A read-only recording of that state is to be taken before any
+  rule is written for it.
 
 Known state these checks will show: a foreground look in Claude leaves out
 the conversation's web area and so finds no list. That is intended; a

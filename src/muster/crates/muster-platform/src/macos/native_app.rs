@@ -3254,14 +3254,35 @@ mod inspection_tests {
                     })
             })
         };
-        // The first look pays for what the later ones find ready (the
-        // app's accessibility, the registry); the second is a tick's cost.
+        // The first look pays for what the later ones find ready. Each
+        // part is done once by hand first, so the line says where the
+        // time of a process's first look goes; the second look is a
+        // tick's cost.
+        let timed = |work: &mut dyn FnMut()| {
+            let started = std::time::Instant::now();
+            work();
+            started.elapsed().as_millis()
+        };
+        // An id no conversation has: the lookup reads the whole registry.
+        let registry = timed(&mut || {
+            if provider == "claude" {
+                let _ = cli_session_for("local_00000000-0000-4000-8000-000000000000");
+            }
+        });
+        let app = Element::application(*pid);
+        let activation = timed(&mut || app.enable_manual_accessibility());
+        let mut root = None;
+        let window = timed(&mut || {
+            root = super::super::session_window::for_provider(&app, &provider).ok();
+        });
+        let root = root.unwrap();
         let started = std::time::Instant::now();
         let first = discover(profile, *pid, &resolver);
         let cold = started.elapsed();
+        eprintln!(
+            "provider={provider} first=(registry {registry} ms, activation {activation} ms, window {window} ms)"
+        );
 
-        let app = Element::application(*pid);
-        let root = super::super::session_window::for_provider(&app, &provider).unwrap();
         let (mut walked, mut areas) = (Vec::new(), 0usize);
         let (nodes, stop, old) = root.walk_report(|node| {
             if node.role() == "AXWebArea" {
@@ -3275,7 +3296,7 @@ mod inspection_tests {
         let found = discover(profile, *pid, &resolver);
         let warm = started.elapsed();
         eprintln!(
-            "provider={provider} discover=(sessions={}, first {} ms, again {} ms) walk=(sessions={} web_areas={areas} nodes={nodes} {stop}, {old} ms)",
+            "provider={provider} discover=(sessions={}, after the parts {} ms, again {} ms) walk=(sessions={} web_areas={areas} nodes={nodes} {stop}, {old} ms)",
             found.len(),
             cold.as_millis(),
             warm.as_millis(),
