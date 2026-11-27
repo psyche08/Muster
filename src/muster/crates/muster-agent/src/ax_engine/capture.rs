@@ -38,6 +38,9 @@ pub struct Facts {
     /// A static text whose text the app did not state: neither a value nor
     /// a title could be read. It is not an empty label.
     pub unread_text: bool,
+    /// AXExpanded stated as false: a disclosure that is closed. Only a
+    /// form walk asks.
+    pub collapsed: bool,
 }
 
 /// A node of one capture. It names nothing in any other capture (D4).

@@ -64,37 +64,52 @@ pub(super) fn control_node(values: &[Option<CFType>]) -> Option<(AxNode, Facts)>
 /// the plan enters the node.
 type Read = capture::Read<CFType>;
 
-/// Reads `names`, which begin as `Reading::Shell` does. An attribute the
-/// app does not state is empty; a request the app did not answer, and
-/// children it answered with an error, are not an empty node.
+/// Reads `names`, which begin as `Reading::Shell` does and go on as
+/// `Reading::List` and `Reading::Form` do. An attribute the app does not
+/// state, or that the reading does not ask for, is empty; a request the
+/// app did not answer, and children it answered with an error, are not an
+/// empty node.
 fn named(element: &Element, names: &[&str]) -> Result<Read, ScanStop> {
     let mut values = element
         .attributes_checked(names)
         .map_err(|code| ScanStop::NodeRead(Some(code)))?;
     let value = |i: usize| values.get(i).and_then(|v| v.as_ref().ok()?.as_ref());
     let text = |i: usize| value(i).and_then(ax::value_string);
+    // A form is found by the texts of its nodes, so a form walk takes as a
+    // label only what is text: a number, a checkbox's state or a scroll
+    // bar's position, would be a label that no node carried before.
+    let form = names.len() > 10;
+    let label = |i: usize| {
+        if form {
+            value(i).and_then(ax::value_text)
+        } else {
+            text(i)
+        }
+    };
     let role = text(0).unwrap_or_default();
-    let title = text(2);
-    let stated = text(8);
+    let title = label(2);
+    let stated = label(8);
     let facts = Facts {
         enabled: value(9).and_then(ax::value_bool),
         unread_text: names.len() > 8
             && role == "AXStaticText"
             && title.is_none()
             && stated.is_none(),
+        collapsed: value(11).and_then(ax::value_bool) == Some(false),
         ..Default::default()
     };
     let node = AxNode {
         role,
         subrole: text(1).unwrap_or_default(),
         title: title.unwrap_or_default(),
-        description: text(3).unwrap_or_default(),
+        description: label(3).unwrap_or_default(),
         url: text(4).unwrap_or_default(),
         identifier: text(5)
             .filter(|id| !id.is_empty())
             .or_else(|| text(6))
             .unwrap_or_default(),
         value: stated.unwrap_or_default(),
+        placeholder: text(10).unwrap_or_default(),
         enabled: facts.enabled.unwrap_or(false),
         ..Default::default()
     };
@@ -131,7 +146,7 @@ fn read(reading: Reading, element: &Element) -> Result<Read, ScanStop> {
             let children = values.get_mut(3).and_then(Option::take);
             Ok((node, Facts::default(), Ok(children)))
         }
-        Reading::Shell | Reading::List => named(element, reading.attributes()),
+        Reading::Shell | Reading::List | Reading::Form => named(element, reading.attributes()),
         Reading::Controls => {
             let values = element
                 .try_attributes(reading.attributes())

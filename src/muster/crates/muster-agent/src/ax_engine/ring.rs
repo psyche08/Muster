@@ -85,6 +85,7 @@ impl Shot {
                 Reading::Shell => "shell",
                 Reading::List => "list",
                 Reading::Controls => "controls",
+                Reading::Form => "form",
             },
             stop: capture.stop,
             nodes,
