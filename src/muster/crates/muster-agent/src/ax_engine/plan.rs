@@ -38,6 +38,22 @@ pub fn controls(controls: &Controls) -> impl FnMut(&AxTree, usize) -> Descent + 
     }
 }
 
+/// A conversation's web area as a question form is looked for in it.
+///
+/// A form sits in the transcript or beside the composer, so both are read.
+/// The panels beside the conversation hold none where the profile says so
+/// (ADR 0307) and are kept as single nodes. These are the nodes the walk
+/// this replaces read.
+pub fn form(controls: &Controls) -> impl FnMut(&AxTree, usize) -> Descent + '_ {
+    move |tree, index| {
+        if controls.skips_panel(&tree.nodes[index].subrole, in_region(tree, index)) {
+            Descent::Keep
+        } else {
+            Descent::Enter
+        }
+    }
+}
+
 /// The web areas of a window, outermost only: each is kept and nothing
 /// below it is read. A renderer is asked to refresh through its outermost
 /// area, so the areas nested in one are not wanted.
@@ -85,6 +101,25 @@ AXWebArea title="Session - Claude Code"
             .map(|i| origin[i])
             .collect();
         assert_eq!(kept, [5, 8, 10]);
+    }
+
+    #[test]
+    fn a_form_walk_reads_the_transcript_and_keeps_the_panels() {
+        let source = Capture::recorded(tree(DUMP), 1);
+        let (capture, origin) = replay(&source, 0, NODE_LIMIT, 2, form(&CLAUDE));
+        assert!(capture.complete());
+        // Left out: the preview's editor and the panel's button. The
+        // message is read: a form sits among the messages.
+        assert_eq!(origin, [0, 1, 2, 3, 4, 5, 6, 7, 8, 10]);
+        let kept: Vec<_> = (0..origin.len())
+            .filter(|&i| capture.facts[i].kept)
+            .map(|i| origin[i])
+            .collect();
+        assert_eq!(kept, [8, 10]);
+        // An app without panel rules is read whole.
+        let (capture, origin) = replay(&source, 0, NODE_LIMIT, 3, form(&CODEX));
+        assert_eq!(origin.len(), source.tree.nodes.len());
+        assert!(capture.facts.iter().all(|f| !f.kept));
     }
 
     #[test]

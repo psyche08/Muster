@@ -23,9 +23,10 @@ pub enum Enabled {
 }
 
 /// Which attributes a walk reads of each node. A walk reads no more than
-/// its purpose needs: only `List` reads a value, so only a session list
-/// may be read with it, never a subtree that can hold a draft or a
-/// transcript.
+/// its purpose needs. `List` and `Form` read a value: a session list may
+/// be read with `List`, never a subtree that can hold a draft or a
+/// transcript; `Form` is for the one walk that must read a conversation's
+/// texts, the look for a question form while a question is answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reading {
     /// Role, subrole, title and URL: enough to tell a web area and the
@@ -42,6 +43,13 @@ pub enum Reading {
     /// What finds a control: role, subrole, title, description,
     /// placeholder and the enabled state.
     Controls,
+    /// What finds a question form: `List`, the placeholder a composer may
+    /// be told by, and whether a disclosure is collapsed. A form is found
+    /// by its prompt and option texts, which an app states as values, so
+    /// this reads the texts of the conversation it walks. Nothing of it is
+    /// kept after the answer, and none of it enters a log or the
+    /// diagnostic ring.
+    Form,
 }
 
 impl Reading {
@@ -74,6 +82,21 @@ impl Reading {
                 "AXValue",
                 "AXEnabled",
             ],
+            // `List`, then what only a form is read for.
+            Self::Form => &[
+                "AXRole",
+                "AXSubrole",
+                "AXTitle",
+                "AXDescription",
+                "AXURL",
+                "AXIdentifier",
+                "AXDOMIdentifier",
+                "AXChildren",
+                "AXValue",
+                "AXEnabled",
+                "AXPlaceholderValue",
+                "AXExpanded",
+            ],
             Self::Controls => &[
                 "AXRole",
                 "AXTitle",
@@ -97,13 +120,16 @@ impl Reading {
         };
         match self {
             Self::Frame => seen.url.clone_from(&node.url),
-            Self::Shell | Self::List => {
+            Self::Shell | Self::List | Self::Form => {
                 seen.url.clone_from(&node.url);
                 seen.description.clone_from(&node.description);
                 seen.identifier.clone_from(&node.identifier);
-                if self == Self::List {
+                if self != Self::Shell {
                     seen.value.clone_from(&node.value);
                     seen.enabled = node.enabled;
+                }
+                if self == Self::Form {
+                    seen.placeholder.clone_from(&node.placeholder);
                 }
             }
             Self::Controls => {
@@ -323,10 +349,12 @@ pub mod replay {
             if children.is_ok() && !recorded.children.is_empty() {
                 children = Ok(Some(recorded.children.clone()));
             }
-            // A list walk asks whether a choice is enabled, and a
-            // recording states it for every node.
+            // A list walk and a form walk ask whether a choice is
+            // enabled, and a recording states it for every node. It does
+            // not state whether a disclosure is collapsed.
             let facts = Facts {
-                enabled: (self.reading == Reading::List).then_some(recorded.enabled),
+                enabled: matches!(self.reading, Reading::List | Reading::Form)
+                    .then_some(recorded.enabled),
                 ..Default::default()
             };
             Ok((self.reading.of(recorded), facts, children))
@@ -529,6 +557,7 @@ AXApplication title="App"
                 Reading::Shell,
                 Reading::List,
                 Reading::Controls,
+                Reading::Form,
             ] {
                 let seen = reading.of(&full);
                 let asks = |name: &str| reading.attributes().contains(&name);
@@ -550,7 +579,12 @@ AXApplication title="App"
             }
             let (shell, list) = (Reading::Shell.attributes(), Reading::List.attributes());
             assert_eq!(shell, &list[..shell.len()]);
-            // Only the reading of a session list copies a value.
+            // The adapter reads a form's answers by the positions of a
+            // list's, then its own two.
+            let form = Reading::Form.attributes();
+            assert_eq!(list, &form[..list.len()]);
+            assert_eq!(&form[list.len()..], ["AXPlaceholderValue", "AXExpanded"]);
+            // Only a session list and a question form copy a value.
             assert!(!Reading::Shell.attributes().contains(&"AXValue"));
             assert!(!Reading::Controls.attributes().contains(&"AXValue"));
         }

@@ -888,6 +888,17 @@ fn cf_range(location: usize, length: usize) -> Result<CFType, AXError> {
     Ok(unsafe { CFType::wrap_under_create_rule(raw) })
 }
 
+/// A value the app states as text: a string or a URL, as `Element::string`
+/// reads one. A number is not text: a checkbox's 1 is no label.
+pub fn value_text(value: &CFType) -> Option<String> {
+    if let Some(s) = value.downcast::<CFString>() {
+        return Some(s.to_string());
+    }
+    value
+        .downcast::<CFURL>()
+        .map(|u| u.get_string().to_string())
+}
+
 /// A string, URL or number attribute value as text.
 pub fn value_string(value: &CFType) -> Option<String> {
     if let Some(s) = value.downcast::<CFString>() {
