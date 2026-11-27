@@ -1475,12 +1475,12 @@ fn find_controls_with_budget(
         // candidate the app destroyed meanwhile answers "invalid": it can
         // press nothing and must not make the live control ambiguous. Its
         // unreadable state otherwise refused the send as "found 2".
-        for index in 0..elements.len() {
+        for (index, element) in elements.iter().enumerate() {
             if !pressable(&capture.tree.nodes[index]) {
                 continue;
             }
             let facts = &mut capture.facts[index];
-            match elements[index].attribute_result("AXEnabled") {
+            match element.attribute_result("AXEnabled") {
                 Ok(value) => facts.enabled = ax::value_bool(&value),
                 Err(ax::INVALID_ELEMENT) => {
                     facts.enabled = None;
