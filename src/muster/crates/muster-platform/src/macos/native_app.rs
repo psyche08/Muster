@@ -382,18 +382,34 @@ pub fn discover(profile: &AppProfile, pid: u32, resolver: &Resolver) -> Vec<Stri
     let Ok(root) = super::session_window::for_provider(&app, profile.provider()) else {
         return Vec::new();
     };
-    let mut sessions = Vec::new();
-    super::ax_port::with_priority(super::ax_port::Priority::Discovery, || {
-        root.walk(|node| {
-            if node.role() == "AXWebArea"
-                && let Some(id) = resolver(&WebAreaKey::of(node))
-            {
-                sessions.push(id);
-            }
-            true
-        })
+    // One frame capture (ADR 0343 D2, D8): a batched read per node, and
+    // nothing below a web area that shows a conversation.
+    let mut host = super::ax_capture::LiveHost::new(root);
+    let shown = super::ax_port::with_priority(super::ax_port::Priority::Discovery, || {
+        muster_agent::ax_engine::surface::shown(
+            &mut host,
+            // As the session scan keys an area: a conversation whose
+            // session is not known is kept, and its content not read.
+            |node: &muster_agent::desktop_chat::AxNode| area_key(profile, resolver, node),
+            ax::WALK_BUDGET,
+        )
     });
-    sessions
+    match shown {
+        Ok(shown) => {
+            if let Some(stop) = shown.stop {
+                log::debug!(
+                    "native_app discover provider={} incomplete stop={} nodes={} web_areas={} sessions={}",
+                    profile.provider(),
+                    stop.describe(),
+                    shown.nodes,
+                    shown.areas,
+                    shown.sessions.len()
+                );
+            }
+            shown.sessions
+        }
+        Err(_) => Vec::new(),
+    }
 }
 
 /// What one look at the session list found: rows naming the session, the
