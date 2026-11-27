@@ -687,6 +687,13 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
     fn sidebar_only(&self) -> bool {
         self.root != self.app || matches!(self.console, NativeConsole::Background(_))
     }
+    fn dispatches_routes(&self) -> bool {
+        // Not switched on (ADR 0343 D12): `navigate` dispatches nothing.
+        false
+    }
+    fn sole_window(&self) -> bool {
+        super::session_window::sole(&self.app, &self.root)
+    }
     fn inspection_idle(&self) -> Option<Duration> {
         self.inspect_uncovered.then(super::input::user_input_idle)
     }

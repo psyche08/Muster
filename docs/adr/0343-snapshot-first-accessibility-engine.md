@@ -594,7 +594,8 @@ Progress of step 5a, in the order it lands:
     not. The refusal now has its own text and presses nothing: a list
     with rows, none of which names a session by id, cannot show the row
     of a session without a usable title. Reaching such a session needs a
-    route by its id, which is still open.
+    route by its id: decided under D12 for an app with one window, and
+    not switched on.
   - The look with `claude_sidebar` off finds no area in Claude's window.
     No production caller makes it: Claude's root is always one window,
     so every look at its list is the background look. The flag is a
@@ -720,6 +721,53 @@ The whole navigation keeps its 10 s budget.
    restore does today.
 6. Otherwise a definite `NotListed` with the list's counts and a diagnostic
    capture (D9).
+
+**The exact route under a bound window, for a row that cannot be named.**
+ADR 0208 binds a Codex or Claude operation to one window and removed the
+route by id with it: "Dispatching an application-wide URL cannot
+guarantee which window receives it." That reason is about an app with two
+windows. With one window there is no other window the URL could reach,
+and since ADR 0208 a session whose title is missing or shared has had no
+route at all on a build whose rows carry no id. For that case alone this
+ADR supersedes the sentence of ADR 0208; everywhere else it stands.
+
+The decision is in Shared Rust (`native_navigation::select`), as a third
+ready state beside "visible" and "sidebar":
+
+- It is reached only from a complete list that cannot name the session's
+  row (rows, none identified by id, title missing or shared), when the
+  host says it dispatches routes and the session has an id route. It is
+  never a shortcut when a title can find the row, and never a fallback
+  after a title found none: that session is not listed, and the refusal
+  says so as before.
+- The host states whether the bound window is the app's only window that
+  can hold a session (`sole_window`: read-only, minimised windows counted,
+  dialogs and floating windows not, false when the windows cannot be
+  read). It is read at the look and again at the dispatch. With a second
+  window the navigation refuses, nothing dispatched, with a text that says
+  closing the other window would let the session be reached.
+- One dispatch, never repeated. After it the bound window must still be
+  the root and still the only window, and the session must be proven in
+  it within the verification budget. A window that appeared is a
+  conflict and nothing of it is used. A session that is not shown in
+  time is refused with a text that says a route was dispatched and the
+  window may show something else now. Restoration is that of a sidebar
+  press (ADR 0203).
+- No row is chosen by position or recency in any branch.
+
+**The dispatch is not switched on.** The macOS host answers that it
+dispatches no route, so production behaves as before: the refusal for a
+row that cannot be named. Its `navigate` is still the stub of ADR 0208.
+Switching it on is one platform function and a device acceptance that
+writes to the user's apps, so it waits for the owner's consent. Open
+until then, and not to be observed before: what each app shows for an id
+it no longer has (archived or deleted); whether Codex opens a new window
+for a thread route; whether `open -g` brings the app to the front.
+A second piece of row evidence was looked for and not found: on the
+current Codex build no attribute of any node of the list holds a thread
+id (265 nodes, 107 rows, read-only). The row's "copy link" that the
+Windows adapter uses needs a menu, a press and the clipboard per row,
+and is not proposed.
 
 The app's own search or quick-open is not a route. It needs keyboard focus
 in the app and typed text, which background paths forbid, and nothing here
@@ -967,6 +1015,7 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `b0d37c58` session list on the list flow | A navigation's look at the sidebar, and the return row of a restoration, are `sidebar::list` on one `LiveHost`. Same captures, readings, budgets and trace lines; the lines of a pass are written once the look is over. A listed control whose element the host no longer holds, and an area the host could not capture, make the look incomplete and never read as a session that is not listed. One new trace line, `look passes=N asked=M`: the passes and the questions asked of the app outside a walk | `session_list_look_on_device` on Claude (in front and with `MUSTER_SIDEBAR_TEST_BACKGROUND=1`) and on ChatGPT (Codex): `list` and `by_hand` agree on areas, candidates, `more` and `complete`; `asked` stays in the order of the rows that matched. Read-only, no press | One navigation to a session that is not displayed, in Claude Code and in Codex |
 | `1e16c185` discovery on a frame capture | The periodic look for shown sessions is `surface::shown` on one `LiveHost`: a frame capture keyed as the session scan keys it. A web area nested in a conversation's view is no longer seen, and a session shown twice is named once | The daemon log after a start with Claude and ChatGPT open: each displayed session attaches as before (`desktop shows session`), and no new `AX attach` warning | None |
 | `58e1b458` refusal for a session without a usable title | A complete look at a list with rows, none identified by id, for a session whose title is missing or shared, refuses with "cannot tell this session's row from the others" and no longer presses the control that lists older rows. Every other refusal keeps its text | None: the refusal is decided in Shared Rust and replayed | None; nothing is pressed |
+| `%SHA%` id route for a row that cannot be named, switched off | `select` has a third ready state: a session whose row cannot be named, in an app with one window, is opened by its id route, once, and proven in the bound window. The macOS host says it dispatches no route, so nothing changes in production: no new AX read, the same refusal | None while it is off | When it is switched on, with the owner's consent: one such session in Codex and in Claude is opened and proven; an id the app no longer has; whether a new window opens; whether the app comes to the front; with two windows the refusal that names them |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored
