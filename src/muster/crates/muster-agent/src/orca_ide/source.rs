@@ -82,7 +82,10 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
             custom_title: false,
             entrypoint: None,
             launch: "",
-            muster_archivable: false,
+            // Orca has no archive, so Muster keeps its own (ADR 0212): the
+            // chat leaves Muster's list until Orca records it anew, and
+            // nothing of Orca's is written or asked.
+            muster_archivable: true,
         })
         .collect();
     let children: Vec<Discovered> = journal::subagents(db)?
@@ -105,6 +108,7 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
                     state: SessionState::Unknown,
                     ..parent.meta.clone()
                 },
+                muster_archivable: false,
                 ..parent.clone()
             })
         })
@@ -532,6 +536,68 @@ mod tests {
         assert!(revised.reset);
         assert_eq!(texts(&revised), ["looking again", "found it"]);
         assert!(!own.poll().unwrap().reset);
+    }
+
+    #[tokio::test]
+    async fn muster_archives_a_chat_in_its_own_catalog_until_orca_records_it_anew() {
+        use muster_proto::v1::{AgentOrganizeRequest, agent_organize_request::Action};
+        let dir = tempfile::tempdir().unwrap();
+        let db = new_store(dir.path());
+        add_record(&db, SESSION, &chat());
+        add_item(&db, SESSION, "item-1", 1, 1, "one");
+        add_subagent_item(&db, "agent-1", "sub-1", 2, "looking");
+        // The owner's switch is off: the archive is Muster's alone.
+        let service = crate::AgentService::start(crate::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            catdesk_home: None,
+            deepseek_home: None,
+            orca: crate::orca_ide::Settings {
+                home: Some(dir.path().to_owned()),
+                control: Default::default(),
+            },
+            ..Default::default()
+        });
+        service.rescan().await;
+        let listed = || {
+            let rows = service.list(Some(crate::orca_ide::PROVIDER), 0);
+            rows.iter().any(|row| row.id == SESSION)
+        };
+        assert!(listed());
+        let shown = service.session(SESSION).unwrap();
+        assert!(shown.muster_archivable && !shown.archived);
+        assert_eq!(shown.subagents.len(), 1);
+        let child = &shown.subagents[0];
+        assert!(child.read_only && !child.muster_archivable);
+
+        let archive = |session: &str| AgentOrganizeRequest {
+            session: session.into(),
+            action: Action::Archive as i32,
+            ..Default::default()
+        };
+        assert!(!service.archives_in_muster(&archive(&child.id)));
+        assert!(service.archives_in_muster(&archive(SESSION)));
+        let stamp = || store::session(&db, SESSION).unwrap().unwrap().updated_ms;
+        let before = stamp();
+        assert_eq!(service.organize(archive(SESSION)).await.unwrap(), SESSION);
+        assert!(!listed());
+        assert_eq!(stamp(), before);
+
+        // Orca records the chat anew: it is listed again.
+        let later = SystemTime::now() + Duration::from_secs(120);
+        let later = later.duration_since(UNIX_EPOCH).unwrap().as_millis() as i64;
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute(
+                "UPDATE agent_session_records
+                 SET record_json = json_set(record_json, '$.updatedAt', ?1)
+                 WHERE session_id = ?2",
+                params![later, SESSION],
+            )
+            .unwrap();
+        service.rescan().await;
+        assert!(listed());
     }
 
     #[test]

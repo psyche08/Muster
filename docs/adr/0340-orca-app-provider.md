@@ -193,7 +193,7 @@ columns start empty and are filled as phase B lands.
 | | usage | unsupported until a persisted usage field is confirmed | unsupported | – | – | – | – |
 | Lifecycle | running, waiting, idle, unknown, exited | section 3 state mapping | `agent.list` `state` | – | – | – | – |
 | | close | RPC `agentSession.close` (stops the runtime, keeps the record) | RPC `terminal.stop` | lease `released` in a later read | – | – | – |
-| | delete, archive | not exposed: delete is permanent and Orca has no archive | not exposed | – | – | – | – |
+| | delete, archive | delete is not exposed: it is permanent. Orca has no archive; Muster's own archive hides a chat in Muster only (section 13) | not exposed | – | – | – | – |
 | | rename | RPC `agentSession.rename` | unsupported | `conversationName` in a later read | – | – | – |
 | Send | text | RPC `agentSession.send`, `delivery:"queue-if-active"` | RPC `terminal.send` | chat: `agentSession.sendRecorded{clientMessageId}` is true, then the user item appears in the journal; turn completion is a separate observation. Terminal: accepted only; marked unconfirmed | – | – | – |
 | | queue while a turn runs | same call; the reply says queued | unsupported | queued item id in `history.queuedMessages` | – | – | – |
@@ -427,8 +427,8 @@ The main session reviewed sections 1 to 9 and decided:
    `AppDriver` and capability steps of ADR 0341 merge: the registry
    entry, `orca-ide.toml`, the driver, the host's two socket answers and
    the capability-matrix row.
-7. **Scope.** As section 2. Usage, input assistance, delete and archive
-   are not built.
+7. **Scope.** As section 2. Usage, input assistance and delete are not
+   built; archive was added later as Muster's own (section 13).
 8. **Store reads.** `mode=ro` and `query_only`, no checkpoint, no
    transaction held across calls, and a store version above the verified
    one is refused.
@@ -628,7 +628,7 @@ Creating and organising:
 | Create with a model or an effort | No | Refused by name; they are set on the chat afterwards |
 | Create from the scheduler, dispatch or Locked Use | No | Refused by name: creation is a direct request to an unlocked Mac |
 | Pin, move, sections | No | Orca's sidebar has none of them |
-| Archive | No | Orca has no archive. Muster's own archive (hiding a session in Muster) is Open |
+| Archive | Read | Orca has no archive; Muster keeps its own (ADR 0212), which hides the chat in Muster only. See below |
 | Rename, delete | No | Muster has no such request for any app; Orca's delete is permanent |
 | Open the chat in Orca's window | Open | Orca has `agentSession.reveal`; Muster has no such request for any app |
 
@@ -663,7 +663,16 @@ What "Open" would take, in the order proposed:
    digits, `-`, `_`, `.`, at most 128 bytes) gets no row. The row shapes
    are from the 1.4.278 bundle and schema only; no store with sub-agent
    rows has been read (see "To confirm on a running instance").
-3. **Muster's own archive** for Orca's sessions.
+3. **Muster's own archive** for Orca's sessions. Done. A listed chat is
+   offered Archive, and the request is kept in Muster's own archive file
+   (ADR 0212): nothing is written to Orca's store and nothing is asked
+   of its runtime, so it needs neither the owner's switch, Accessibility
+   nor Locked Use, and the chat stays as it was in Orca's own window.
+   The chat leaves Muster's list until the `updatedAt` of its record is
+   later than the archive, when it is listed again; Muster has no
+   unarchive of its own. A sub-agent's row is not offered it. A
+   controller already attached to the chat is not detached by it, and a
+   prompt the chat is waiting on stays in Orca.
 4. **Sending on a locked Mac without unlocking it.** Shared with
    DeepSeek Harness; it changes Locked Use and needs its own decision.
 5. **Terminal agents.** A second kind of session with its own reads and
@@ -1111,6 +1120,9 @@ capability that depends on it is declared.
   question and turn rows (the pending-prompt query filters on the column).
 - Whether a sub-agent's approval or question is written on a root row or
   only under the sub-agent; only root rows are offered for an answer.
+- That Orca moves a record's `updatedAt` forward when the chat is used
+  again (a new turn), which is what lists a chat archived in Muster
+  again.
 - Sub-agent rows in a real store: that a sub-agent's rows are visible
   (`hidden = 0`) rows with `producer_agent_id` set and the same id in the
   payload's `agentId`; what `producer_agent_id` holds for a background
