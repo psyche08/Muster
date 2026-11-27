@@ -188,6 +188,7 @@ a profile-only app needs no driver code:
 | `desktop_input`, `controller_knows_process`, `predicts`, `delivered_file`, `side_chat` | the Claude arm of `require_desktop_input` and of the process-state projection, the Codex-only prediction, Claude's delivered files, the two side-chat CLIs |
 | `sections`, `organizer` | the string matches in `sections::read_changed` and `organization.rs` |
 | `route` | "the profile has `[plugin]`" as the test for plugin-driven sessions |
+| `link`, `creation_rank` | the DeepSeek-only loop in the daemon; the literal list of apps a session can be created in |
 | `hooks` | the hand-written map from provider to JSONL hooks |
 
 Record-level differences (image blocks, compaction records, typed slash
@@ -530,17 +531,20 @@ entries, and one Codex-named lookup by title in `titles.rs`.
   handler's tests assert `undeclared` and `cloud_undeclared` by signature,
   and the predicates sit beside the Locked Use admission checks, which a
   refactor verified only by compilation should not reorder.
-- **The DeepSeek plugin loop is not generalized.** Whether a session is
-  plugin-driven is the driver's answer, but `agent_bridge::deepseek_plugin`
-  and its signed-host check are still DeepSeek's. Moving the control link
-  behind the driver touches `muster-platform` types and the signature
-  verification; it belongs with the application-interface decision for
-  Orca.
+- **A link's protocol stays with its app.** The daemon's loop is generic
+  (`agent_bridge::app_links` reads every link a driver supplies, on the
+  link's period, with a host that checks the registry's signing
+  requirement), and `app_link::Host` is the one host interface, with two
+  answers a socket-served app needs (a file private to the user, the peer
+  of a Unix socket) that no host gives yet. `deepseek_app` keeps its
+  `Link`, its controller and its task contract, and `deepseek_desktop`
+  and plugin-side creation still name DeepSeek.
 - **`muster-app-core` keeps its mode exclusions.** `offers` and
   `can_organize` read the shared capability set and `provider_title` the
   registry, but `can_*` still excludes `cloud`, `cli`, `orca`, `sidechat`
   and `chat` by mode string, the composer placeholders are literals, and
-  the family rule and the desktop-creation list name their providers. The
+  the family rule names its providers. (The desktop-creation list is
+  `route::creatable()`, the drivers' answer.) The
   capability set for Chat and SideChat sessions is the app profile's, as
   the daemon applies it today; narrowing it would change what the daemon
   refuses.
@@ -559,8 +563,8 @@ The checklist in §10 holds for an app read from a JSONL or SQLite source
 and driven through Accessibility or its own plugin: a registry entry, a
 profile, optionally a driver and its line in `provider/drivers.rs`, and
 fixtures. An app with a sidebar adds its reader to `sections.rs` and an
-`Organizer`; an app driven through a plugin of its own still needs its
-loop in `agent_bridge`.
+`Organizer`; an app driven through an interface of its own returns its
+`AppLink` from the driver.
 
 ### Verification
 
