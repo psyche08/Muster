@@ -66,24 +66,15 @@ fn from_url(provider: &str, raw: &str) -> Option<Page> {
         _ => None,
     }
 }
+/// The page `window` shows, when it shows exactly one: one frame capture,
+/// decided in Shared Rust (ADR 0343 D2, D3).
 fn selection(provider: &str, window: &Element) -> Option<Page> {
-    let mut pages = Vec::new();
-    let (_, stop, _) = window.walk_pruned_report(|n| {
-        if n.role() == "AXWebArea"
-            && let Some(page) = n.string("AXURL").and_then(|u| from_url(provider, &u))
-        {
-            if !pages.contains(&page) {
-                pages.push(page);
-            }
-            return false;
-        }
-        true
-    });
-    if stop == "complete" && pages.len() == 1 {
-        pages.pop()
-    } else {
-        None
-    }
+    let mut host = super::ax_capture::LiveHost::new(window.clone());
+    muster_agent::ax_engine::surface::page(
+        &mut host,
+        |node: &muster_agent::desktop_chat::AxNode| from_url(provider, &node.url),
+        super::ax::WALK_BUDGET,
+    )
 }
 // The provider may not allocate a session UUID before a failed creation.
 // The signed process's new-window/page handles can prove an unchanged form.
