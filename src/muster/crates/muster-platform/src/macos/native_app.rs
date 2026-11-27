@@ -1038,6 +1038,9 @@ fn view_places(app: &Element, views: &[Element]) -> Vec<muster_agent::native_sca
 enum SurfaceScan {
     /// The control scan stopped early; Shared Rust decides whether to repeat.
     Incomplete(muster_agent::native_scan::ScanStop),
+    /// No view shows the session and the app has not built its tree, so
+    /// that proves nothing yet (ADR 0343 D5). With the empty web areas met.
+    NotReady(muster_agent::ax_engine::surface::TreeState, Vec<Element>),
     Failed(Error),
 }
 
@@ -1056,10 +1059,54 @@ fn find_surface_traced(
 ) -> Result<Surface, Error> {
     use muster_agent::native_scan::{SCAN_RETRY_PAUSE, repeat_scan};
     let mut attempts = 0;
+    // Looks that found a tree the app had not built.
+    let mut unready = 0;
     loop {
         attempts += 1;
         match scan_surface(profile, app, session, resolver, trace) {
             Ok(surface) => return Ok(surface),
+            Err(SurfaceScan::NotReady(state, empty)) => {
+                unready += 1;
+                let pause = state.look_again(unready);
+                if let Some(trace) = trace {
+                    trace.record(format_args!(
+                        "tree={} look={unready} again={}",
+                        state.name(),
+                        pause.is_some()
+                    ));
+                }
+                let Some(pause) = pause else {
+                    use muster_agent::ax_engine::failure::{AxFailure, Context, Kind};
+                    log::info!(
+                        "{} tree={}",
+                        AxFailure::new(Kind::TreeNotReady, "session_scan").line(&Context {
+                            provider: Some(profile.provider()),
+                            session: Some(session),
+                            attempts: Some(unready),
+                            ..Default::default()
+                        }),
+                        state.name()
+                    );
+                    // To the caller this is what it was before the state
+                    // had a name: no view of the session.
+                    return Err(Error::NotFound(format!(
+                        "session {session} is not open in the app"
+                    )));
+                };
+                // The readiness step: ask the app for its tree again, have
+                // the renderer serialize what it holds (a read-only hit
+                // test, ADR 0007), and look again. Nothing is activated,
+                // raised or opened.
+                if let Some(process) = app.pid().map(Element::application) {
+                    process.enable_manual_accessibility();
+                    for area in &empty {
+                        process.query_renderer(area);
+                    }
+                }
+                std::thread::sleep(pause);
+                // Not one of the walks a failed node read may repeat.
+                attempts -= 1;
+            }
             Err(SurfaceScan::Incomplete(stop)) if repeat_scan(stop, attempts) => {
                 log::info!(
                     "native_app scan of {}: controls stopped early ({}); walking again after attempt {attempts}",
@@ -1196,7 +1243,18 @@ fn scan_surface(
                 ))
                 .into());
         }
-        Views::NotOpen => Vec::new(),
+        Views::NotOpen => {
+            let state = surface::TreeState::of(&capture, areas);
+            if state.may_pass() {
+                let empty = areas
+                    .iter()
+                    .take(8)
+                    .map(|area| elements[area.index].clone())
+                    .collect();
+                return Err(SurfaceScan::NotReady(state, empty));
+            }
+            Vec::new()
+        }
         Views::One(view) => vec![elements[view].clone()],
         Views::Several(views) => views.iter().map(|&view| elements[view].clone()).collect(),
     };
@@ -3112,6 +3170,7 @@ mod inspection_tests {
         let surface = match scan_surface(profile, &root, &session, &resolver, None) {
             Ok(surface) => surface,
             Err(SurfaceScan::Incomplete(stop)) => panic!("scan incomplete: {}", stop.describe()),
+            Err(SurfaceScan::NotReady(state, _)) => panic!("tree not ready: {}", state.name()),
             Err(SurfaceScan::Failed(_)) => panic!("scan failed"),
         };
         eprintln!(

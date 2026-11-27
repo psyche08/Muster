@@ -6,6 +6,8 @@
 //! keys. A web area that names a conversation is kept and not read below;
 //! its controls are a region capture of their own. The walk therefore never
 //! pays for a transcript it does not need.
+use std::time::Duration;
+
 use crate::ax_engine::capture::{Capture, Descent};
 use crate::desktop_chat::{AxNode, AxTree};
 use crate::native_scan::{ScanStop, descend_web_area};
@@ -87,6 +89,10 @@ pub fn views(capture: &Capture, areas: &[Area], session: &str) -> Views {
     }
 }
 
+/// The pauses of the readiness step, one before each further look.
+pub const READINESS_PAUSES: [Duration; 2] =
+    [Duration::from_millis(100), Duration::from_millis(250)];
+
 /// Whether the app's Accessibility tree was built when a frame capture was
 /// taken (ADR 0343 D5). Chromium builds a window's tree on demand: until it
 /// has, a window holds no web area, or web areas without content, and
@@ -132,12 +138,25 @@ impl TreeState {
     pub fn may_pass(self) -> bool {
         matches!(self, Self::NoWebArea | Self::WebAreaEmpty)
     }
+
+    /// The pause before looking again, after `looks` looks that each found
+    /// a state that may pass and this one last. `None` when another look
+    /// cannot help or the readiness step is spent: the step is short, since
+    /// a window that really holds no conversation looks the same.
+    pub fn look_again(self, looks: usize) -> Option<Duration> {
+        if !self.may_pass() {
+            return None;
+        }
+        READINESS_PAUSES.get(looks.checked_sub(1)?).copied()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ax_engine::capture::replay;
+    use crate::ax_engine::host::replay::ReplayHost;
+    use crate::ax_engine::host::{AxHost, Reading};
     use crate::ax_engine::plan::NODE_LIMIT;
     use crate::desktop_chat::tests::tree;
 
@@ -263,6 +282,69 @@ mod tests {
         assert_eq!(state(named, NODE_LIMIT), TreeState::Ready);
         assert!(TreeState::NoWebArea.may_pass() && TreeState::WebAreaEmpty.may_pass());
         assert!(!TreeState::Ready.may_pass() && !TreeState::Unknown.may_pass());
+    }
+
+    /// The readiness step as the adapter runs it, on a replayed app: looks
+    /// until a view is found, the state cannot pass or the step is spent.
+    fn settle(host: &mut ReplayHost, session: &str) -> (Views, TreeState, Vec<Duration>) {
+        let mut pauses = Vec::new();
+        loop {
+            let mut areas = Areas::new(by_url);
+            let capture = host
+                .capture(
+                    None,
+                    Reading::Frame,
+                    Duration::from_secs(2),
+                    &mut |t: &AxTree, i: usize| areas.descent(t, i),
+                )
+                .unwrap();
+            let found = views(&capture, areas.seen(), session);
+            let state = TreeState::of(&capture, areas.seen());
+            let pause = (found == Views::NotOpen)
+                .then(|| state.look_again(pauses.len() + 1))
+                .flatten();
+            let Some(pause) = pause else {
+                return (found, state, pauses);
+            };
+            pauses.push(pause);
+            // The app builds its tree while the step waits.
+            host.advance();
+        }
+    }
+
+    const SKELETON: &str = "AXApplication title=\"App\"\n  AXWindow title=\"One\"\n    AXGroup\n";
+    const HOLLOW: &str = "AXApplication title=\"App\"\n  AXWindow title=\"One\"\n    AXWebArea url=\"file:///shell\"\n";
+
+    #[test]
+    fn a_tree_built_during_the_readiness_step_resolves_inside_it() {
+        let mut host = ReplayHost::new(vec![tree(SKELETON), tree(HOLLOW), tree(CLAUDE)]);
+        let (found, state, pauses) = settle(&mut host, SESSION);
+        assert!(matches!(found, Views::One(_)), "{found:?}");
+        assert_eq!(state, TreeState::Ready);
+        assert_eq!(pauses, READINESS_PAUSES);
+        assert_eq!(host.log.len(), 3);
+    }
+
+    #[test]
+    fn a_tree_that_stays_unbuilt_ends_the_step_with_its_state() {
+        let mut host = ReplayHost::new(vec![tree(SKELETON), tree(HOLLOW)]);
+        let (found, state, pauses) = settle(&mut host, SESSION);
+        assert_eq!(found, Views::NotOpen);
+        assert_eq!(state, TreeState::WebAreaEmpty);
+        assert_eq!(pauses, READINESS_PAUSES);
+        // The first look and one after each pause, and no more.
+        assert_eq!(host.log.len(), 3);
+    }
+
+    #[test]
+    fn a_built_tree_without_the_session_is_not_looked_at_again() {
+        let mut host = ReplayHost::new(vec![tree(CLAUDE)]);
+        let (found, state, pauses) = settle(&mut host, "id-of-another");
+        assert_eq!((found, state), (Views::NotOpen, TreeState::Ready));
+        assert!(pauses.is_empty());
+        assert_eq!(host.log.len(), 1);
+        assert_eq!(TreeState::NoWebArea.look_again(0), None);
+        assert_eq!(TreeState::Unknown.look_again(1), None);
     }
 
     #[test]

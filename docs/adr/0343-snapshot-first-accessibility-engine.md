@@ -517,8 +517,10 @@ Progress of step 5a, in the order it lands:
   again after the walk, and whether a matched row can be pressed.
 - A capture walk reads each node in one batched request, in document order,
   and tells a repeated element by its hash.
-- `surface::TreeState` names a tree the app has not built; the readiness
-  step that acts on it is not wired yet.
+- `surface::TreeState` names a tree the app has not built. The session
+  scan runs the readiness step of D5 on it: two further looks, 100 ms and
+  250 ms apart. The step is short because a window that holds no
+  conversation looks the same; its failure stays "not open" to callers.
 - `claude-code-sidebar.dump` records the current Claude sidebar. It shows
   two gaps that the routes of D12 close: the list sits inside the
   conversation's web area, which a foreground look leaves out, and its
@@ -807,6 +809,7 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `762f08f5` hash dedupe | A repeated element is told by hash, then equality | Covered by the checks above | none |
 | `ae12fab3` session list | Shell capture plus one capture per list area; press is asked of matched rows only; a failed batch read ends the look as incomplete; a label read has no time budget; an empty identifier falls back to the DOM identifier; the Code choice is matched by title or description | Claude background look (`sidebar_only`) finds the target row inside the conversation's web area; Codex finds a row by its thread URL and one by its title; trace lines show the node counts | Navigate to a session by row in each app; expand "more" where the profile's control exists; from a Claude Chat page, the Code choice is pressed once and the session then found |
 | `44bf746c` shared walk loop | The live walk and the replay of a recording run one loop in Shared Rust; no intended difference in what is read or when it stops | Covered by the checks above: every control, session and list scan passes through it | Covered by the checks above |
+| `READY` readiness step | When no view shows the session and the frame holds no web area, or only empty ones, the scan sets the two activation attributes again, hit-tests the empty web areas and looks again after 100 ms and 250 ms; a tree that stays unbuilt ends as before ("not open") with one `tree_not_ready` log line | A displayed session attaches as before with no added delay (`displayed_session_surface_and_controls_on_device` reports `tree=ready`); after an app restart the first attach of its displayed session succeeds | none |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored
