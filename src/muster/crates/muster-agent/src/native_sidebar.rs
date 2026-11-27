@@ -135,6 +135,13 @@ pub fn reads_row_labels(
         && (!exact_navigation || title.is_empty() || title.contains(expected))
 }
 
+/// Whether a title can find a session's row at all: it is stated, and no
+/// other session of the app carries it. A title that fails this matches
+/// no row, however many rows read the same.
+pub fn title_usable(title: &str, unique: bool) -> bool {
+    unique && !title.trim().is_empty()
+}
+
 /// Whether a sidebar row names `expected`. With `standalone_title` (see
 /// [`crate::profile::SessionList`]), a row whose name carries a status also
 /// matches through one exact title plus recognized status/provenance text.
@@ -148,7 +155,7 @@ pub fn title_matches(
     description: &str,
     standalone_text: Option<&[String]>,
 ) -> bool {
-    if !unique || expected.trim().is_empty() {
+    if !title_usable(expected, unique) {
         return false;
     }
     if title == expected || description == expected {

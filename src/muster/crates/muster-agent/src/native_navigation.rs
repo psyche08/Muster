@@ -11,7 +11,28 @@ pub struct Sidebar<C> {
     pub rows: usize,
     pub navigation: usize,
     pub complete: bool,
+    /// The session's title can find its row (`native_sidebar::title_usable`).
+    pub title_usable: bool,
+    /// Rows that say which session they open, by an id of their own.
+    pub identified: usize,
 }
+
+impl<C> Sidebar<C> {
+    /// A complete look at a list with rows, none of which can be the
+    /// session's: no row names a session by id, and the title is missing
+    /// or shared. Showing older rows changes nothing about that, and the
+    /// session may well be listed.
+    fn unnameable(&self) -> bool {
+        self.complete
+            && self.candidates.is_empty()
+            && self.rows > 0
+            && self.identified == 0
+            && !self.title_usable
+    }
+}
+
+/// The refusal for a session whose row cannot be told from the others.
+pub const UNNAMEABLE: &str = "The desktop app's list cannot tell this session's row from the others: its title is missing or shared with another session; nothing was submitted";
 
 #[async_trait::async_trait]
 pub trait Host: Send + Sync {
@@ -169,6 +190,10 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
             check()?;
         }
         Ready::Sidebar(mut sidebar) => {
+            // Not "not listed": nothing is pressed, older rows included.
+            if sidebar.unnameable() {
+                return Err(Error::Unavailable(UNNAMEABLE.into()));
+            }
             for _ in 0..budget.expansions {
                 if !sidebar.complete || !sidebar.candidates.is_empty() {
                     break;
@@ -268,6 +293,7 @@ mod tests {
         recent_input: bool,
         ambiguous_rows: bool,
         incomplete: bool,
+        untitled: bool,
         input_on_dispatch: bool,
         slow_surface: bool,
         slow_verification: bool,
@@ -321,6 +347,8 @@ mod tests {
                 rows: page + 1,
                 navigation: 1,
                 complete: !self.incomplete,
+                title_usable: !self.untitled,
+                identified: 0,
             })
         }
         fn requires_exact_route(&self) -> bool {
@@ -458,6 +486,39 @@ mod tests {
         assert!(select(&h, budget()).await.is_err());
         assert_eq!(h.presses.load(SeqCst), 1); // one in-window expansion
         assert_eq!(h.dispatches.load(SeqCst), 0);
+    }
+    #[tokio::test]
+    async fn a_session_without_a_usable_title_is_refused_by_that_name_and_presses_nothing() {
+        // The list has rows and a "more" control; no row can be the
+        // session's, so nothing is pressed and the refusal says why.
+        let h = Fixture {
+            background: true,
+            exact: true,
+            no_rows: true,
+            untitled: true,
+            pages: 1,
+            ..Default::default()
+        };
+        let Err(Error::Unavailable(text)) = select(&h, budget()).await else {
+            panic!("an unnameable session was selected");
+        };
+        assert_eq!(text, UNNAMEABLE);
+        assert_eq!(h.presses.load(SeqCst) + h.dispatches.load(SeqCst), 0);
+
+        // With a usable title the same list is searched to its end, and
+        // the session is then not exposed.
+        let h = Fixture {
+            background: true,
+            exact: true,
+            no_rows: true,
+            pages: 1,
+            ..Default::default()
+        };
+        let Err(Error::Unavailable(text)) = select(&h, budget()).await else {
+            panic!("a session that is not listed was selected");
+        };
+        assert!(text.contains("did not expose this session"), "{text}");
+        assert_eq!(h.presses.load(SeqCst), 1);
     }
     #[tokio::test]
     async fn visible_target_needs_no_navigation_or_sidebar() {
