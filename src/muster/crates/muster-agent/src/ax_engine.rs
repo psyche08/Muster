@@ -7,3 +7,4 @@ pub mod failure;
 pub mod frame;
 pub mod plan;
 pub mod port;
+pub mod surface;
