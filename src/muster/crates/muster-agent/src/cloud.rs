@@ -1074,7 +1074,7 @@ mod tests {
 
     fn claude_source(home: &Path, http: Arc<FakeHttp>) -> Source {
         Source::new(
-            Provider::Claude,
+            crate::claude::PROVIDER,
             crate::profile::cloud("claude").unwrap(),
             home.into(),
             http,
@@ -1083,7 +1083,7 @@ mod tests {
 
     fn codex_source(home: &Path, http: Arc<FakeHttp>) -> Source {
         Source::new(
-            Provider::Codex,
+            crate::codex::PROVIDER,
             crate::profile::cloud("codex").unwrap(),
             home.into(),
             http,
@@ -1092,9 +1092,9 @@ mod tests {
 
     #[test]
     fn ids_carry_the_provider_and_refuse_unsafe_remote_ids() {
-        let id = session_id(Provider::Claude, "session_01AB");
+        let id = session_id(crate::claude::PROVIDER, "session_01AB");
         assert_eq!(id, "cloud:claude:session_01AB");
-        assert_eq!(parse(&id), Some((Provider::Claude, "session_01AB")));
+        assert_eq!(parse(&id), Some((crate::claude::PROVIDER, "session_01AB")));
         assert!(is_cloud("cloud:codex:task_e_123"));
         assert!(!is_cloud("cloud:codex:"));
         assert!(!is_cloud("cloud:codex:a/b"));

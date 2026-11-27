@@ -6,7 +6,7 @@ impl AgentService {
     // Codex's index is read on every scan. A viewer opened before its rename
     // must not replace that current name with the original prompt.
     pub(crate) fn refine_catalog_title(d: &mut Discovered, title: String, custom: bool) {
-        if d.provider != Provider::Codex || d.meta.title.starts_with("session ") {
+        if d.provider != crate::codex::PROVIDER || d.meta.title.starts_with("session ") {
             d.meta.title = title;
             d.custom_title = custom;
         }
@@ -21,7 +21,7 @@ impl AgentService {
         {
             return title;
         }
-        if d.provider == Provider::Codex {
+        if d.provider == crate::codex::PROVIDER {
             return &d.meta.title;
         }
         inner

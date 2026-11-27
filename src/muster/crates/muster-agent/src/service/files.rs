@@ -48,7 +48,7 @@ impl AgentService {
                 .catalog
                 .get(id)
                 .cloned()
-                .filter(|d| d.provider == Provider::Claude)
+                .filter(|d| d.provider == crate::claude::PROVIDER)
                 .ok_or_else(|| Error::NotFound("Claude session not found".into()))?;
             let delivered = claude_cards::delivered_file(&record.path, path)?;
             let parent = delivered

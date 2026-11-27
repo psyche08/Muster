@@ -9,17 +9,12 @@ impl AgentService {
         let Some(http) = &config.cloud_http else {
             return Vec::new();
         };
-        Provider::ALL
-            .iter()
+        Provider::all()
             .filter_map(|provider| {
                 let cloud = provider.profile().cloud?;
-                let home = match provider {
-                    Provider::Codex => config.codex_home.clone(),
-                    Provider::Claude => config.claude_home.clone(),
-                    Provider::Catdesk | Provider::Deepseek => None,
-                }?;
+                let home = config.home(provider)?.clone();
                 Some(Arc::new(cloud::Source::new(
-                    *provider,
+                    provider,
                     cloud,
                     home,
                     http.clone(),

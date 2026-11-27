@@ -27,7 +27,7 @@ impl AgentService {
             }
             if catalog
                 .get(&session.id)
-                .is_some_and(|d| d.provider == Provider::Catdesk)
+                .is_some_and(|d| d.provider == crate::catdesk::PROVIDER)
             {
                 observed.insert(
                     session.id.clone(),
@@ -59,7 +59,7 @@ impl AgentService {
         for (registration, process_state) in claude {
             let Some(d) = catalog
                 .get(&registration.session)
-                .filter(|d| d.provider == Provider::Claude)
+                .filter(|d| d.provider == crate::claude::PROVIDER)
             else {
                 continue;
             };
@@ -90,7 +90,7 @@ impl AgentService {
             // turn state: a parent can be idle while background work continues.
             // Only provider-declared children and records from this launch count.
             for child in catalog.values().filter(|child| {
-                child.provider == Provider::Claude
+                child.provider == crate::claude::PROVIDER
                     && child.hidden
                     && !child.archived
                     && child.parent_id.as_deref() == Some(registration.session.as_str())

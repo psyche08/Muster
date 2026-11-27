@@ -41,12 +41,12 @@ impl AgentService {
                 .get(id)
                 .map(|d| (d.provider, d.entrypoint.clone(), d.archived))
         };
-        match entry {
-            Some((Provider::Claude, _, true)) => Err(Error::Unavailable(format!(
+        match entry.filter(|(provider, ..)| *provider == crate::claude::PROVIDER) {
+            Some((_, _, true)) => Err(Error::Unavailable(format!(
                 "Claude Code session {} is archived, so Claude.app no longer lists it; unarchive it there first. Nothing was sent.",
                 &id[..8.min(id.len())]
             ))),
-            Some((Provider::Claude, entrypoint, false)) => {
+            Some((_, entrypoint, false)) => {
                 claude::desktop_input(id, entrypoint.as_deref(), || {
                     claude::desktop_registry()
                         .is_some_and(|root| claude::desktop_registry_knows(&root, id))

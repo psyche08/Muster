@@ -8,7 +8,7 @@ impl AgentService {
         let Some(discovered) = discovered.filter(|d| !d.hidden) else {
             return Ok(Vec::new());
         };
-        if discovered.provider == Provider::Claude {
+        if discovered.provider == crate::claude::PROVIDER {
             let mut messages = queue::read_claude(
                 &mut self.queue_reader.lock().unwrap(),
                 &discovered.path,
@@ -23,7 +23,7 @@ impl AgentService {
             }
             return Ok(messages);
         }
-        if discovered.provider != Provider::Codex {
+        if discovered.provider != crate::codex::PROVIDER {
             return Ok(Vec::new());
         }
         let home = self
@@ -114,7 +114,7 @@ impl AgentService {
             if codex_history::is(&d) {
                 d.path = codex_history::receipt_rollout(&d)?;
             }
-            if d.provider == Provider::Claude {
+            if d.provider == crate::claude::PROVIDER {
                 let mut reader = claude.lock().ok()?;
                 return reader
                     .get_or_insert_with(|| claude_cards::TrackedFile::new(&d.path, &session))

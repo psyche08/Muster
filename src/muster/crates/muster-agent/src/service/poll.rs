@@ -207,7 +207,7 @@ impl AgentService {
                         }
                         predict = turn_changed
                             && inner.watching.contains_key(&id)
-                            && source.provider == Provider::Codex;
+                            && source.provider == crate::codex::PROVIDER;
                     }
                     Ok((_, None)) => {}
                     Err(error) => log::debug!("poll {id}: {error}"),

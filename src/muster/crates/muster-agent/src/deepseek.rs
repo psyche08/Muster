@@ -19,6 +19,9 @@ use crate::jsonl::Hooks;
 use crate::model::{Message, MessageKind, Provider, Role, SessionMeta, title_from};
 use crate::viewer::{Discovered, is_uuid};
 
+/// DeepSeek Harness, as the provider of its sessions.
+pub const PROVIDER: Provider = Provider::of(&crate::profile::DEEPSEEK_APP);
+
 /// The session format this build reads; another generation is skipped.
 const FORMAT: u64 = 4;
 
@@ -99,7 +102,7 @@ impl Hooks for DeepseekHooks {
 
 /// The app's state directory, when it holds sessions.
 pub fn home() -> Option<PathBuf> {
-    let records = Provider::Deepseek.profile().records?;
+    let records = crate::deepseek::PROVIDER.profile().records?;
     let home = crate::jsonl::home(records)?;
     home.join("sessions").is_dir().then_some(home)
 }
@@ -234,7 +237,7 @@ fn session(home: &Path, dir: &Path, archived: &HashSet<String>) -> Option<Discov
     let is_archived = archived.contains(&id);
     let mut found = Discovered {
         id,
-        provider: Provider::Deepseek,
+        provider: crate::deepseek::PROVIDER,
         path,
         modified,
         size: stat.len(),

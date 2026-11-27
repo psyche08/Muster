@@ -39,7 +39,7 @@ pub const NOTICE: Duration = Duration::from_secs(3 * 60);
 /// desktop composer runs slash commands only from its suggestion menu; sending
 /// the same text would reach the model as an ordinary prompt.
 pub fn typed_command(provider: &str) -> bool {
-    provider == Provider::Claude.as_str()
+    provider == crate::claude::PROVIDER.as_str()
 }
 
 /// Whether `session` is a writable desktop Code conversation that has been
@@ -117,53 +117,51 @@ pub fn compacted(path: &Path, provider: Provider) -> bool {
 /// `Some(true)` for a compaction record, `Some(false)` for a conversation
 /// message, `None` for anything else (metadata, the command's own records).
 fn compaction(record: &Value, provider: Provider) -> Option<bool> {
-    match provider {
-        Provider::Claude => {
-            if (record["type"] == "system" && record["subtype"] == "compact_boundary")
-                || record["isCompactSummary"] == true
-            {
-                return Some(true);
-            }
-            if record["isMeta"] == true || record["isSidechain"] == true {
-                return None;
-            }
-            let message = &record["message"];
-            match message["role"].as_str()? {
-                "assistant" => Some(false),
-                "user" => {
-                    let content = &message["content"];
-                    let text = match content {
-                        Value::String(text) => text.clone(),
-                        Value::Array(parts) => {
-                            if parts.iter().any(|p| p["type"] == "tool_result") {
-                                return Some(false);
-                            }
-                            parts
-                                .iter()
-                                .filter(|p| p["type"] == "text")
-                                .filter_map(|p| p["text"].as_str())
-                                .collect::<Vec<_>>()
-                                .join("\n")
+    if provider == crate::claude::PROVIDER {
+        if (record["type"] == "system" && record["subtype"] == "compact_boundary")
+            || record["isCompactSummary"] == true
+        {
+            return Some(true);
+        }
+        if record["isMeta"] == true || record["isSidechain"] == true {
+            return None;
+        }
+        let message = &record["message"];
+        match message["role"].as_str()? {
+            "assistant" => Some(false),
+            "user" => {
+                let content = &message["content"];
+                let text = match content {
+                    Value::String(text) => text.clone(),
+                    Value::Array(parts) => {
+                        if parts.iter().any(|p| p["type"] == "tool_result") {
+                            return Some(false);
                         }
-                        _ => return None,
-                    };
-                    // `/compact` and its output are recorded as command tags.
-                    (!crate::claude::user_text(&text).is_empty()).then_some(false)
-                }
-                _ => None,
+                        parts
+                            .iter()
+                            .filter(|p| p["type"] == "text")
+                            .filter_map(|p| p["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    }
+                    _ => return None,
+                };
+                // `/compact` and its output are recorded as command tags.
+                (!crate::claude::user_text(&text).is_empty()).then_some(false)
             }
+            _ => None,
         }
-        Provider::Codex => {
-            if record["type"] == "compacted" {
-                return Some(true);
-            }
-            let payload = &record["payload"];
-            (record["type"] == "response_item"
-                && payload["type"] == "message"
-                && matches!(payload["role"].as_str(), Some("user" | "assistant")))
-            .then_some(false)
+    } else if provider == crate::codex::PROVIDER {
+        if record["type"] == "compacted" {
+            return Some(true);
         }
-        _ => None,
+        let payload = &record["payload"];
+        (record["type"] == "response_item"
+            && payload["type"] == "message"
+            && matches!(payload["role"].as_str(), Some("user" | "assistant")))
+        .then_some(false)
+    } else {
+        None
     }
 }
 
@@ -282,18 +280,24 @@ mod tests {
     #[test]
     fn a_claude_compaction_is_the_newest_record_until_the_conversation_continues() {
         let file = transcript(CLAUDE_COMPACTED);
-        assert!(compacted(file.path(), Provider::Claude));
+        assert!(compacted(file.path(), crate::claude::PROVIDER));
 
         let mut continued = CLAUDE_COMPACTED.to_vec();
         continued.push(r#"{"type":"user","message":{"role":"user","content":"Next step?"}}"#);
-        assert!(!compacted(transcript(&continued).path(), Provider::Claude));
+        assert!(!compacted(
+            transcript(&continued).path(),
+            crate::claude::PROVIDER
+        ));
 
         let mut answered = CLAUDE_COMPACTED.to_vec();
         answered.push(r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Continuing."}]}}"#);
-        assert!(!compacted(transcript(&answered).path(), Provider::Claude));
+        assert!(!compacted(
+            transcript(&answered).path(),
+            crate::claude::PROVIDER
+        ));
 
         let plain = transcript(&CLAUDE_COMPACTED[..2]);
-        assert!(!compacted(plain.path(), Provider::Claude));
+        assert!(!compacted(plain.path(), crate::claude::PROVIDER));
     }
 
     #[test]
@@ -304,11 +308,11 @@ mod tests {
         let tokens = r#"{"type":"event_msg","payload":{"type":"token_count"}}"#;
         assert!(compacted(
             transcript(&[user, compaction, tokens]).path(),
-            Provider::Codex
+            crate::codex::PROVIDER
         ));
         assert!(!compacted(
             transcript(&[compaction, user]).path(),
-            Provider::Codex
+            crate::codex::PROVIDER
         ));
     }
 
@@ -316,7 +320,7 @@ mod tests {
     fn a_missing_transcript_is_not_compacted() {
         assert!(!compacted(
             Path::new("/nonexistent/transcript.jsonl"),
-            Provider::Claude
+            crate::claude::PROVIDER
         ));
     }
 }

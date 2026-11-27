@@ -195,7 +195,7 @@ impl JsonlViewer {
         hooks: &'static dyn Hooks,
     ) -> Self {
         let mut reader = Reader::new(discovered.provider, records, hooks, discovered.meta.clone());
-        if discovered.provider == Provider::Deepseek {
+        if discovered.provider == crate::deepseek::PROVIDER {
             // sessions/<project>/<session>/session.v4.jsonl[.zstd]
             reader.attachment_home = discovered
                 .path
@@ -208,7 +208,7 @@ impl JsonlViewer {
         // Only a separately discovered child file may include sidechain records.
         // A mixed parent transcript must keep filtering its embedded sidechains.
         reader.sidechain =
-            discovered.provider == Provider::Claude && discovered.parent_id.is_some();
+            discovered.provider == crate::claude::PROVIDER && discovered.parent_id.is_some();
         // A log of Zstandard frames is decoded as it is read.
         let tail = if discovered.path.extension().is_some_and(|e| e == "zstd") {
             Tail::zstd(&discovered.path)
@@ -347,7 +347,7 @@ impl Reader {
             self.calls.insert(call_id.clone(), name.clone());
         }
         let args = first(value, rule.arguments);
-        if self.provider == Provider::Claude {
+        if self.provider == crate::claude::PROVIDER {
             self.cards.call(&call_id, &name, args);
         }
         let text = format!("{name} {}", clip(&compact(args), 16_384));
@@ -369,7 +369,7 @@ impl Reader {
         let rule = &self.records.tool_result;
         let call_id = field(value, rule.id).as_str().unwrap_or("").to_string();
         let name = self.calls.remove(&call_id).unwrap_or_else(|| "tool".into());
-        if self.provider == Provider::Claude {
+        if self.provider == crate::claude::PROVIDER {
             if let Some(body) = self.cards.result(&call_id, value, metadata) {
                 return Some(Self::message_of(
                     at,
@@ -415,14 +415,16 @@ impl Reader {
     }
 
     fn image_message(&self, block: &Value, at: &RecordAt<'_>, id: String, role: Role) -> Message {
-        let preview = match self.provider {
-            Provider::Claude => crate::inline_image::claude(block),
-            Provider::Codex => crate::inline_image::codex(block, None),
-            Provider::Deepseek => self
-                .attachment_home
+        let preview = if self.provider == crate::claude::PROVIDER {
+            crate::inline_image::claude(block)
+        } else if self.provider == crate::codex::PROVIDER {
+            crate::inline_image::codex(block, None)
+        } else if self.provider == crate::deepseek::PROVIDER {
+            self.attachment_home
                 .as_deref()
-                .and_then(|root| crate::inline_image::deepseek(block, root)),
-            Provider::Catdesk => None,
+                .and_then(|root| crate::inline_image::deepseek(block, root))
+        } else {
+            None
         };
         let caption = if preview.is_some() {
             "Image"
@@ -547,7 +549,7 @@ impl Reader {
                             } else {
                                 messages.push(m);
                             }
-                        } else if self.provider == Provider::Claude && kind == "fallback" {
+                        } else if self.provider == crate::claude::PROVIDER && kind == "fallback" {
                             messages.push(Self::message_of(
                                 &at,
                                 block_id(i),

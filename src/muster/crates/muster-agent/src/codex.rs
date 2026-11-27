@@ -15,6 +15,9 @@ use crate::profile::Records;
 use crate::text::{is_wrapper, strip_hidden_blocks};
 use crate::viewer::{Discovered, HeadCache, head_records, is_uuid};
 
+/// Codex, as the provider of its sessions.
+pub const PROVIDER: Provider = Provider::of(&crate::profile::CODEX_APP);
+
 /// The rollout record grammar (`profiles/codex.toml`).
 pub fn records() -> &'static Records {
     crate::profile::CODEX_APP
@@ -265,7 +268,7 @@ fn discover(
                 .unwrap_or_else(|| format!("session {}", &id[..8.min(id.len())]));
             out.push(Discovered {
                 id,
-                provider: Provider::Codex,
+                provider: crate::codex::PROVIDER,
                 modified,
                 size: meta.len(),
                 archived,
@@ -522,9 +525,21 @@ mod tests {
                 .text,
             "path\\\nnext"
         );
-        assert!(crate::receipt::text_matches(Provider::Codex, plain, rich));
-        assert!(!crate::receipt::text_matches(Provider::Claude, plain, rich));
-        assert!(crate::receipt::text_matches(Provider::Claude, plain, plain));
+        assert!(crate::receipt::text_matches(
+            crate::codex::PROVIDER,
+            plain,
+            rich
+        ));
+        assert!(!crate::receipt::text_matches(
+            crate::claude::PROVIDER,
+            plain,
+            rich
+        ));
+        assert!(crate::receipt::text_matches(
+            crate::claude::PROVIDER,
+            plain,
+            plain
+        ));
         assert_eq!(crate::claude::HOOKS.text(Role::User, plain), plain);
         let indented = display_prompt("a&#x20;\\\n&#x20;b");
         assert_eq!(indented, "a \n b");
@@ -549,12 +564,12 @@ mod tests {
         let queued = crate::queue::QueuedMessage::test("synthetic", rich);
         assert_eq!(queued.interaction("thread").prompt, plain);
         assert!(crate::queue::display_matches(
-            Some(Provider::Codex),
+            Some(crate::codex::PROVIDER),
             plain,
             rich
         ));
         assert!(!crate::receipt::text_matches(
-            Provider::Codex,
+            crate::codex::PROVIDER,
             plain,
             "第一行\\\nsecond…"
         ));

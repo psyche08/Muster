@@ -1,5 +1,5 @@
 //! Temporary provider forks. A client names a catalog session, never a path or executable.
-use crate::{Discovered, Error, Provider};
+use crate::{Discovered, Error};
 use muster_proto::v1::AgentSession;
 use serde::Serialize;
 
@@ -66,7 +66,7 @@ pub(crate) async fn ask(source: &Discovered, r: &Question) -> Result<String, Err
         || !crate::viewer::is_uuid(&source.id)
         || source.hidden
         || source.archived
-        || !matches!(source.provider, Provider::Codex | Provider::Claude)
+        || ![crate::codex::PROVIDER, crate::claude::PROVIDER].contains(&source.provider)
     {
         return Err(Error::Unavailable(
             "Side chat requires a local Codex or Claude Code conversation".into(),
@@ -83,7 +83,7 @@ pub(crate) async fn ask(source: &Discovered, r: &Question) -> Result<String, Err
                 source.provider.as_str()
             ))
         })?;
-    let answer = if source.provider == Provider::Codex {
+    let answer = if source.provider == crate::codex::PROVIDER {
         crate::prediction::side_answer(
             &program,
             &source.id,

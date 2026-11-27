@@ -21,6 +21,9 @@ use crate::model::{Message, MessageKind, Provider, Role, SessionMeta, SessionSta
 use crate::text::{clip, compact, strip_hidden_blocks};
 use crate::viewer::{Discovered, Polled, Viewer};
 
+/// CatDesk, as the provider of its sessions.
+pub const PROVIDER: Provider = Provider::of(&crate::profile::CATDESK_APP);
+
 /// The store inside the app's data directory.
 pub const DB: &str = "catpaw-memory.db";
 
@@ -178,7 +181,7 @@ pub(crate) fn scan_db(db: &Path) -> rusqlite::Result<Vec<Discovered>> {
             .unwrap_or_default();
         out.push(Discovered {
             id: id.to_ascii_lowercase(),
-            provider: Provider::Catdesk,
+            provider: crate::catdesk::PROVIDER,
             path: db.to_path_buf(),
             modified: time_ms(updated),
             size: count,
@@ -246,7 +249,7 @@ impl CatdeskViewer {
 
 impl Viewer for CatdeskViewer {
     fn provider(&self) -> Provider {
-        Provider::Catdesk
+        crate::catdesk::PROVIDER
     }
     fn meta(&self) -> &SessionMeta {
         &self.meta
@@ -835,7 +838,7 @@ pub(crate) mod tests {
         assert!(found[0].archived);
         assert_eq!(found[1].id, S1);
         assert_eq!(found[1].meta.title, "Sandbox 查询接口接入指南");
-        assert_eq!(found[1].provider, Provider::Catdesk);
+        assert_eq!(found[1].provider, crate::catdesk::PROVIDER);
         assert_eq!(found[1].size, 1);
         assert!(!found[1].archived);
     }

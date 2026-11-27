@@ -33,6 +33,21 @@ pub struct AgentConfig {
     pub muster_archive: Option<PathBuf>,
 }
 
+impl AgentConfig {
+    /// Where `provider` keeps its sessions on this machine, if configured.
+    pub fn home(&self, provider: Provider) -> Option<&PathBuf> {
+        [
+            (codex::PROVIDER, &self.codex_home),
+            (claude::PROVIDER, &self.claude_home),
+            (catdesk::PROVIDER, &self.catdesk_home),
+            (deepseek::PROVIDER, &self.deepseek_home),
+        ]
+        .into_iter()
+        .find(|(named, _)| *named == provider)
+        .and_then(|(_, home)| home.as_ref())
+    }
+}
+
 impl std::fmt::Debug for AgentConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AgentConfig")

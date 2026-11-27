@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(
             SessionRef::parse("cloud:claude:session_1"),
             SessionRef::Cloud {
-                provider: Provider::Claude,
+                provider: crate::claude::PROVIDER,
                 remote: "session_1"
             }
         );

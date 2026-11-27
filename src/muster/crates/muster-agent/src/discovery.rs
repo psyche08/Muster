@@ -165,7 +165,7 @@ impl Sources {
             let paths = scoped_paths(changes, &roots);
             replace_paths(
                 &mut self.rows,
-                Provider::Codex,
+                crate::codex::PROVIDER,
                 &paths,
                 codex::scan_paths(home, &mut heads.0, &paths),
             );
@@ -174,7 +174,7 @@ impl Sources {
                 for row in self
                     .rows
                     .iter_mut()
-                    .filter(|r| r.provider == Provider::Codex)
+                    .filter(|r| r.provider == crate::codex::PROVIDER)
                 {
                     if let Some(title) = titles.get(&row.id).filter(|s| !s.is_empty()) {
                         row.meta.title = title.clone();
@@ -208,7 +208,7 @@ impl Sources {
             let paths = scoped_paths(&changes, &[home.join("projects")]);
             replace_paths(
                 &mut self.rows,
-                Provider::Claude,
+                crate::claude::PROVIDER,
                 &paths,
                 claude::scan_paths(home, &mut heads.1, &paths),
             );
@@ -216,10 +216,10 @@ impl Sources {
         if let Some(home) = &config.catdesk_home {
             if store_changed(changes, home, catdesk::DB) {
                 if let Ok(found) = catdesk::scan_db(&home.join(catdesk::DB)) {
-                    self.rows.retain(|r| r.provider != Provider::Catdesk);
+                    self.rows.retain(|r| r.provider != crate::catdesk::PROVIDER);
                     self.rows.extend(found);
                 } else if !home.join(catdesk::DB).exists() {
-                    self.rows.retain(|r| r.provider != Provider::Catdesk);
+                    self.rows.retain(|r| r.provider != crate::catdesk::PROVIDER);
                 }
             }
         }
@@ -239,7 +239,7 @@ impl Sources {
             }
             replace_paths(
                 &mut self.rows,
-                Provider::Deepseek,
+                crate::deepseek::PROVIDER,
                 &paths,
                 deepseek::scan_paths(home, &paths),
             );
@@ -250,11 +250,11 @@ impl Sources {
         let mut rows = self.rows.clone();
         let claude = claude::newest(
             rows.iter()
-                .filter(|r| r.provider == Provider::Claude)
+                .filter(|r| r.provider == crate::claude::PROVIDER)
                 .cloned()
                 .collect(),
         );
-        rows.retain(|r| r.provider != Provider::Claude);
+        rows.retain(|r| r.provider != crate::claude::PROVIDER);
         rows.extend(claude);
         // Keep all source candidates so deleting the newest rollout exposes an
         // older segment. Apply the existing migrated-store precedence to output.
@@ -265,14 +265,14 @@ impl Sources {
             .collect();
         let files: BTreeSet<_> = rows
             .iter()
-            .filter(|r| r.provider == Provider::Codex && !codex_history::is(r))
+            .filter(|r| r.provider == crate::codex::PROVIDER && !codex_history::is(r))
             .map(|r| r.id.clone())
             .collect();
         rows.retain(|r| {
             if codex_history::is(r) {
                 paginated.contains(&r.id) || !files.contains(&r.id)
             } else {
-                r.provider != Provider::Codex || !paginated.contains(&r.id)
+                r.provider != crate::codex::PROVIDER || !paginated.contains(&r.id)
             }
         });
         rows

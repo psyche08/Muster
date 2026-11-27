@@ -132,10 +132,12 @@ fn scan(
             !d.archived
                 && d.provider.as_str() == session.provider
                 && !d.hidden
-                && matches!(
-                    d.provider,
-                    crate::Provider::Codex | crate::Provider::Claude | crate::Provider::Deepseek
-                )
+                && [
+                    crate::codex::PROVIDER,
+                    crate::claude::PROVIDER,
+                    crate::deepseek::PROVIDER,
+                ]
+                .contains(&d.provider)
         }) else {
             partial = true;
             continue;
@@ -320,7 +322,7 @@ mod transcript_tests {
         .unwrap();
         let d = Discovered {
             id: "session".into(),
-            provider: Provider::Claude,
+            provider: crate::claude::PROVIDER,
             path,
             modified: std::time::SystemTime::now(),
             size: 0,
@@ -395,7 +397,7 @@ mod transcript_tests {
         std::fs::write(&path, log).unwrap();
         let d = Discovered {
             id: id.into(),
-            provider: Provider::Deepseek,
+            provider: crate::deepseek::PROVIDER,
             path,
             modified: std::time::SystemTime::now(),
             size: 0,

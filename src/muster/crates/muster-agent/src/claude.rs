@@ -16,6 +16,9 @@ use crate::profile::Records;
 use crate::text::{is_wrapper, strip_hidden_blocks};
 use crate::viewer::{Discovered, HeadCache, head_records, is_uuid};
 
+/// Claude Code, as the provider of its sessions.
+pub const PROVIDER: Provider = Provider::of(&crate::profile::CLAUDE_APP);
+
 /// The transcript record grammar (`profiles/claude.toml`).
 pub fn records() -> &'static Records {
     crate::profile::CLAUDE_APP
@@ -214,7 +217,7 @@ fn discover(
             let archived = archived.contains(&id) || head.archived;
             found.push(Discovered {
                 id,
-                provider: Provider::Claude,
+                provider: crate::claude::PROVIDER,
                 modified,
                 size: meta.len(),
                 archived,

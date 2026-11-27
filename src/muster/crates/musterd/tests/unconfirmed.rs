@@ -175,7 +175,7 @@ impl Controller for DelayedReceipt {
         self.guard.admit()?;
         let receipt = muster_agent::receipt::Receipt::new(
             &self.transcript,
-            muster_agent::model::Provider::Codex,
+            muster_agent::codex::PROVIDER,
             text,
         )
         .unwrap();
