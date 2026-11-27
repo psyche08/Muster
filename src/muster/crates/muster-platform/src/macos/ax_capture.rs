@@ -143,28 +143,6 @@ fn read(reading: Reading, element: &Element) -> Result<Read, ScanStop> {
     }
 }
 
-/// Walks the app's shell looking for its session lists, under the plan of
-/// `ax_engine::sidebar::Shell`. Never reads a value: a draft or a
-/// transcript the plan enters is not copied.
-pub(super) fn shell(root: &Element, descent: impl FnMut(&AxTree, usize) -> Descent) -> Walked {
-    walk(
-        root,
-        ax::WALK_BUDGET,
-        |element| read(Reading::Shell, element),
-        descent,
-    )
-}
-
-/// Walks one session list whole, with the texts its rows are named by.
-pub(super) fn list(root: &Element) -> Walked {
-    walk(
-        root,
-        ax::WALK_BUDGET,
-        |element| read(Reading::List, element),
-        |_, _| Descent::Enter,
-    )
-}
-
 /// A live app as the source of a walk: `read` reads a node and its
 /// `AXChildren` value in one request, or says why the walk must stop.
 struct Live<R> {
@@ -228,14 +206,19 @@ fn walk(
 /// a shell and the captures below it, a few at a time.
 const HELD: usize = 8;
 
+/// How many walks a host remembers the time of.
+const WALKS: usize = 64;
+
 /// A running app as the engine's host (ADR 0343 D8): each capture is one
 /// walk of this file, and a node of a capture the host still holds can be
 /// walked below or handed to an action.
 pub(super) struct LiveHost {
     app: Element,
-    /// Per held capture, oldest first: its epoch, its elements and the
-    /// walk's own time.
-    held: Vec<(u64, Vec<Element>, Duration)>,
+    /// Per held capture, oldest first: its epoch and its elements.
+    held: Vec<(u64, Vec<Element>)>,
+    /// Per capture of this host, its epoch and the walk's own time. Kept
+    /// after the capture is released, for the traces that report it.
+    walks: Vec<(u64, Duration)>,
 }
 
 impl LiveHost {
@@ -245,6 +228,7 @@ impl LiveHost {
         Self {
             app,
             held: Vec::new(),
+            walks: Vec::new(),
         }
     }
 
@@ -253,17 +237,22 @@ impl LiveHost {
     pub fn element(&self, node: NodeRef) -> Option<&Element> {
         self.held
             .iter()
-            .find(|(epoch, ..)| *epoch == node.epoch())
-            .and_then(|(_, elements, _)| elements.get(node.index()))
+            .find(|(epoch, _)| *epoch == node.epoch())
+            .and_then(|(_, elements)| elements.get(node.index()))
     }
 
     /// The time the walk of `capture` took, without its wait for a turn
-    /// at the app; zero for a capture the host no longer holds.
+    /// at the app; zero for a capture of another host.
     pub fn elapsed_of(&self, capture: &Capture) -> Duration {
-        self.held
+        self.elapsed(capture.epoch)
+    }
+
+    /// As `elapsed_of`, for a capture known by its epoch only.
+    pub fn elapsed(&self, epoch: u64) -> Duration {
+        self.walks
             .iter()
-            .find(|(epoch, ..)| *epoch == capture.epoch)
-            .map_or(Duration::ZERO, |(.., elapsed)| *elapsed)
+            .find(|(walk, _)| *walk == epoch)
+            .map_or(Duration::ZERO, |(_, elapsed)| *elapsed)
     }
 }
 
@@ -288,8 +277,11 @@ impl AxHost for LiveHost {
         if self.held.len() == HELD {
             self.held.remove(0);
         }
-        self.held
-            .push((walked.capture.epoch, walked.elements, walked.elapsed));
+        if self.walks.len() == WALKS {
+            self.walks.remove(0);
+        }
+        self.walks.push((walked.capture.epoch, walked.elapsed));
+        self.held.push((walked.capture.epoch, walked.elements));
         Ok(walked.capture)
     }
 
@@ -322,5 +314,21 @@ impl AxHost for LiveHost {
             ];
         }
         super::native_app::view_places(&self.app, &elements)
+    }
+
+    fn pressable(&mut self, node: NodeRef) -> bool {
+        self.element(node)
+            .is_some_and(|element| element.has_action("AXPress"))
+    }
+
+    fn same(&mut self, a: NodeRef, b: NodeRef) -> bool {
+        match (self.element(a), self.element(b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => false,
+        }
+    }
+
+    fn release(&mut self, capture: &Capture) {
+        self.held.retain(|(epoch, _)| *epoch != capture.epoch);
     }
 }
