@@ -1249,11 +1249,32 @@ fn scan_surface(
     let mut areas = surface::Areas::new(|node: &muster_agent::desktop_chat::AxNode| {
         area_key(profile, resolver, node)
     });
-    let super::ax_capture::Walked {
-        capture,
-        elements,
-        elapsed,
-    } = super::ax_capture::frame(app, |tree, index| areas.descent(tree, index));
+    use muster_agent::ax_engine::host::{AxHost, Reading};
+    let mut host = super::ax_capture::LiveHost::new(app.clone());
+    let capture = host
+        .capture(
+            None,
+            Reading::Frame,
+            ax::WALK_BUDGET,
+            &mut |tree: &muster_agent::desktop_chat::AxTree, index: usize| {
+                areas.descent(tree, index)
+            },
+        )
+        .map_err(|failure| failure.into_error("The app could not be read; not sent"))?;
+    let elapsed = host.elapsed;
+    // The element a node of this frame was read from.
+    let element = |index: usize| -> Result<Element, SurfaceScan> {
+        use muster_agent::ax_engine::failure::{AxFailure, Kind};
+        capture
+            .node_ref(index)
+            .and_then(|node| host.element(node))
+            .cloned()
+            .ok_or_else(|| {
+                AxFailure::new(Kind::Stale, "session_scan")
+                    .into_error("The app changed while it was read; not sent")
+                    .into()
+            })
+    };
     let areas = areas.seen();
     let found = surface::views(&capture, areas, session);
     if let Some(trace) = trace {
@@ -1352,14 +1373,17 @@ fn scan_surface(
                 let empty = areas
                     .iter()
                     .take(8)
-                    .map(|area| elements[area.index].clone())
-                    .collect();
+                    .map(|area| element(area.index))
+                    .collect::<Result<_, _>>()?;
                 return Err(SurfaceScan::NotReady(state, empty));
             }
             Vec::new()
         }
-        Views::One(view) => vec![elements[view].clone()],
-        Views::Several(views) => views.iter().map(|&view| elements[view].clone()).collect(),
+        Views::One(view) => vec![element(view)?],
+        Views::Several(views) => views
+            .iter()
+            .map(|&view| element(view))
+            .collect::<Result<_, _>>()?,
     };
     let web_area = match views.len() {
         0 => {
@@ -3200,6 +3224,21 @@ mod inspection_tests {
             (sampled, gone, wrong)
         };
 
+        // What the periodic look gets from a registry this process has not
+        // read yet: one look, which nothing repeats (`Look::Once`).
+        let started = std::time::Instant::now();
+        let once = match scan_surface(profile, &root, &session, &resolver, None) {
+            Ok(_) => "resolved".to_string(),
+            Err(SurfaceScan::Incomplete(stop)) => format!("incomplete:{}", stop.describe()),
+            Err(SurfaceScan::NotReady(state, _)) => format!("not_ready:{}", state.name()),
+            Err(SurfaceScan::Unproven { reason, .. }) => format!("unproven:{reason}"),
+            Err(SurfaceScan::Failed(_)) => "failed".to_string(),
+        };
+        eprintln!(
+            "provider={provider} session={short} look_once=({once}, {} ms)",
+            started.elapsed().as_millis()
+        );
+
         // A registry read for the first time by this process may spend its
         // budget; each call goes further. Shown, and not a failure.
         if provider == "claude" {
@@ -3228,8 +3267,33 @@ mod inspection_tests {
         let mut areas = surface::Areas::new(|node: &muster_agent::desktop_chat::AxNode| {
             area_key(profile, &resolver, node)
         });
-        let frame =
-            super::super::ax_capture::frame(&root, |tree, index| areas.descent(tree, index));
+        // The frame as production reads it, through the live host.
+        let frame = {
+            use muster_agent::ax_engine::host::{AxHost, Reading};
+            let mut host = super::super::ax_capture::LiveHost::new(root.clone());
+            let capture = host
+                .capture(
+                    None,
+                    Reading::Frame,
+                    ax::WALK_BUDGET,
+                    &mut |tree: &muster_agent::desktop_chat::AxTree, index: usize| {
+                        areas.descent(tree, index)
+                    },
+                )
+                .unwrap();
+            let elements = (0..capture.tree.nodes.len())
+                .map(|index| {
+                    host.element(capture.node_ref(index).unwrap())
+                        .unwrap()
+                        .clone()
+                })
+                .collect();
+            super::super::ax_capture::Walked {
+                elements,
+                elapsed: host.elapsed,
+                capture,
+            }
+        };
         let areas = areas.seen().to_vec();
         let views = surface::views(&frame.capture, &areas, &session);
         let state = surface::TreeState::of(&frame.capture, &areas);
