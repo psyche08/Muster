@@ -610,6 +610,64 @@ Progress of step 5a, in the order it lands:
     so every look at its list is the background look. The flag is a
     profile rule in disguise and goes when the profile states it.
 
+### Plan for steps 5b to 9
+
+Written at `16363f94`, when step 5a had nothing left that needs neither a
+recording nor a write. Each part below says what it removes or replaces,
+which failure it closes, and what it needs before it can be implemented:
+
+- **(n)** nothing: replay tests on recordings the repository holds, and a
+  read-only device row where a running app can show the state.
+- **(r)** a recording only the owner can make, because the app must be
+  left in a state that someone has to bring about. The dump itself reads.
+- **(w)** a write on a device: the part changes what is pressed or typed,
+  and cannot be accepted without doing it once on a real session.
+
+A part marked (r) or (w) is not started before the owner answers.
+
+| Part | Removes or replaces | Failure it closes | Needs |
+|---|---|---|---|
+| 5b. Send and clear machines | The controller's cached `Surface` and its element references; the draft, submit and receipt sequence becomes a machine in `muster-agent` that acts on node references of a fresh capture | Stale references (41,086 recovered rescans, each a full walk); sends that stop before the press | (w) an idle send, a send while a turn runs, a Codex queue send and one Stop, in Claude Code and in Codex |
+| 6.1 List placement as a profile rule | The `claude_sidebar` argument that `native_app.rs` derives from the provider's name and passes through `scan_sidebar` into `sidebar::Rules`. The profile's `[controls]` states that the list sits in the conversation's web area; the look reads it from there | No user-visible failure. It removes the look that cannot find Claude's list, one of the causes a "0 matches" result could have, and one provider-name branch | (n) |
+| 6.2 Claude question form, reading | `fresh_question_tree` and `question_snapshot` in `native_questions.rs`, which snapshot the whole web area with values on every step of a form; replaced by a region capture and a shared resolver that returns node references | Question forms on long conversations that end at the node limit or on a stale element between steps | (n) for the reading, on `claude-code-question.dump`; answering stays on today's presses until 5b |
+| 6.3 Codex question form | The same for Codex, whose field ignores writes (ADR 0098) | "Question could not be answered" in Codex, named as its own class | (r) Codex with a question pending |
+| 6.4 Approvals and the periodic observation | `native_chat::approval_snapshot`: every node of the conversation, values included, up to 12,000 nodes every period; replaced by the controls capture for stop and draft and a region capture for the card (`ax_engine::observe` decides already) | The largest log volume of the census: background scans at the node limit on Codex and Claude, and the AX channel they take from operations | (r) a permission card pending in Claude Code and in Codex |
+| 6.5 Queue | `native_queue.rs` reading queued messages by walking children of the composer region | Queue actions refused on a long Codex conversation | (r) Codex with one message queued while a turn runs |
+| 6.6 Options | `native_options.rs`: eleven whole-window snapshots (`native_chat::snapshot`) around the model and effort menus | Option changes that time out or act on a menu that closed | (r) the model menu open in Claude Code and in Codex |
+| 6.7 Organisation | `native_organization.rs`: nine whole-window snapshots around a row's menu (rename, archive, pin) | Organisation actions on the wrong or a vanished menu | (r) a row's menu open in Claude Code and in Codex |
+| 6.8 Creation | The two walks of `native_create.rs` and its 24 branches on the provider's name; the new-session page read as a capture, the differences as profile data | Creation that cannot prove an empty form; the provider-name branches | (r) the new-session page of Claude Code and of Codex with its project picker closed and open. `claude-chat-new.dump` and `chatgpt-chat-new.dump` cover Chat only |
+| 6.9 Interruption | The Stop press on a cached element; pressed on a node reference of the controls capture | A Stop that reports success on a stale button | (w) one Stop of a running turn; lands with 5b |
+| 7. Diagnostic ring | Nothing is removed. A failed look keeps its captures, content-free (roles, subroles, counts, stops, times), in a bounded ring in the daemon's data directory | Failures that cannot be told apart afterwards ("0 matches", "not open"); the next census becomes a query | (n), once the integration session passes the data directory to the controller factory |
+| 8.1 Page URLs and window scope as profile data | `navigation_restore::from_url`, which matches on the provider's name, and `session_window::scoped`; the profile states the page URL forms and whether an operation is bound to one window | No user-visible failure; a new Electron app then needs profile data only (D10) | (n) for `from_url`. The window scope is a field outside `[controls]`, to be agreed with the provider-architecture work |
+| 8.2 Provider-name guard | Nothing; a test that fails when code in this work's files compares a provider's name | Keeps 6.1, 6.8 and 8.1 from growing back | (n), after 8.1 and 6.8 |
+| 8.3 Remove the live `AxQuery` | `impl AxQuery for Element`: selectors then run on captures only | A decision made on live elements, which no replay can test | (w): only after 5b and every part of 6 |
+| 9.1 Chat mode, reading | The whole-window snapshot in `muster-platform/src/native_chat.rs` for the Chat page's state; region captures on the three Chat recordings | Chat reads at the node limit | (n) on macOS. The file also builds for Windows, which this work cannot compile; the integration session cross-checks |
+| 9.2 Chat mode, sending | The Chat send and mode switch on cached elements | Chat sends that stop before the press | (w) one Chat send in ChatGPT and in Claude |
+| Orca | A profile for Orca.app written from recordings; no engine code | Orca operations, which have no profile | (r) Orca with a session open, with a turn running and with a question pending. `orca-home-empty.dump` shows the empty home only |
+
+Order of the parts that need nothing: 6.1, 8.1 (`from_url`), 6.2, 9.1, 7,
+then 8.2. Each is one commit with replay tests and, where an app can show
+the state without being touched, a read-only device row.
+
+What the owner is asked for. The times are estimates of the owner's own
+time, not measured. A recording is `muster debug ax-dump <App>` on the Mac
+that shows the state, which only reads; the dump is redacted before it
+enters the repository.
+
+| Wanted | What it unblocks | Owner's time |
+|---|---|---|
+| Recording: a permission card pending in Claude Code, and one in Codex | 6.4: the background observation stops reading whole conversations every period | 5 min each: start a command that asks, leave the card, dump, answer it |
+| Recording: Claude's split view, two sessions side by side | Whether discovery and the session scan see the second pane; no rule is written before | 3 min |
+| Recording: a child session under an expanded and under a collapsed parent in Claude | D12 route 3, the session behind a collapsed parent | 5 min |
+| Recording: Codex with a question pending; Codex with one message queued | 6.3 and 6.5 | 5 min each |
+| Recording: the model menu open, and a row's menu open, in Claude Code and in Codex | 6.6 and 6.7 | 10 min for the four |
+| Recording: the new-session page of Claude Code and of Codex, project picker closed and open | 6.8 | 10 min |
+| Recording: Orca with a session open, running, and with a question (Orca is on one Mac only) | The Orca profile | 15 min |
+| Observation, read-only: `AXWindows` with a second window on another Space and with a full-screen window | Whether `sole_window` can be trusted before the id route is switched on | 5 min, with the integration session running the test |
+| Write smoke, with consent: in dedicated sessions of Claude Code and Codex, an idle send, a send while a turn runs, a Codex queue send, one Stop, one navigation to a session that is not displayed and back | 5b, 6.9, and the write column of every row of "Pending device checks" up to here, the stricter return links of `5bb05674` among them | 30 to 45 min, once an installed build holds the branch |
+| Write smoke, with consent: the id route for a session whose title is shared, in an app with one window; an id the app no longer has | Switching the id route on (D12) | 15 min |
+| Write smoke, with consent: one Chat send in ChatGPT and in Claude; one CatDesk navigation by row | 9.2; the page rows of `19f644cc`, which have replay evidence only since CatDesk was not running on the development Mac | 15 min |
+
 Ordering against ADR 0341, which is implemented in parallel:
 
 - `muster-agent/src/lib.rs` is being split into `service/*`. This work does
@@ -1042,8 +1100,8 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `9c58932c` id route for a row that cannot be named, switched off | `select` has a third ready state: a session whose row cannot be named, in an app with one window, is opened by its id route, once, and proven in the bound window. The macOS host says it dispatches no route, so nothing changes in production: no new AX read, the same refusal | None while it is off | When it is switched on, with the owner's consent: one such session in Codex and in Claude is opened and proven; an id the app no longer has; whether a new window opens; whether the app comes to the front; with two windows the refusal that names them |
 | `3184a53e` renderer refresh on a frame capture | The web areas a navigation's verification asks to refresh come from one frame capture under `plan::outer_web_areas` instead of a walk that asked each node for its role: the same outermost areas, in document order where the walk was breadth first, so with more than eight the eight may differ | `outer_web_areas_on_device` on Claude and ChatGPT: the capture and the old walk name the same web areas | Covered by any navigation to a session that is not displayed |
 | `781951ab` shown page on a frame capture | The page a window shows, which a navigation records before it leaves and checks before it restores, is `surface::page` on one `LiveHost` frame capture: a batched read per node, nothing read below a web area that names a page. As before, a window names a page only when the look is complete and finds exactly one | None of its own; the capture is the one `discovery_on_device` exercises | A navigation away from a displayed session and its restoration, in Claude and in Codex: the session shown before is shown again |
-| `5bb05674` return links on a shell capture | The controls a navigation restore may press to return to a page by its URL come from `sidebar::links` on one `LiveHost` shell capture of the window: a batched read per node, and the press action asked of the matches only, where a walk asked every node for its role, URL and actions. A node the app cannot read ends the look with no link, where the walk went past it | None of its own: reading them is part of a restoration | The restoration of a navigation away from a Chat page, and from a session in a single window: the page shown before is shown again; nothing is pressed when two controls open it |
-| `19f644cc` page rows on a capture | CatDesk's rows are found by `sidebar::page_rows` on one list capture of the page: the press action is asked of the ancestors of a matching text only, and a row's labels are read from the capture. The same trace lines; the stop reads "node limit" or "time limit" where it read `node_limit` or `time_limit`. A node the app cannot read makes the look incomplete | With CatDesk running: `single_window_sidebar_on_device` lists the session's row as before | A navigation to a CatDesk session by its row |
+| `5bb05674` return links on a shell capture | The controls a navigation restore may press to return to a page by its URL come from `sidebar::links` on one `LiveHost` shell capture of the window: a batched read per node, and the press action asked of the matches only, where a walk asked every node for its role, URL and actions. A node the app cannot read ends the look with no link, where the walk went past it | None of its own: reading them is part of a restoration | The restoration of a navigation away from a Chat page, and from a session in a single window: the page shown before is shown again; nothing is pressed when two controls open it. The look is stricter than the walk it replaces, so the smoke also shows that a restoration is not refused where it succeeded before |
+| `19f644cc` page rows on a capture | CatDesk's rows are found by `sidebar::page_rows` on one list capture of the page: the press action is asked of the ancestors of a matching text only, and a row's labels are read from the capture. The same trace lines; the stop reads "node limit" or "time limit" where it read `node_limit` or `time_limit`. A node the app cannot read makes the look incomplete | With CatDesk running: `single_window_sidebar_on_device` lists the session's row as before. Not run: CatDesk was not running on the development Mac, so this has replay evidence only | A navigation to a CatDesk session by its row |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored
