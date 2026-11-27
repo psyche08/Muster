@@ -388,7 +388,10 @@ when the provider also declares the rollout a subagent; ordinary forks remain
 independent sessions. Claude children are discovered in
 `projects/<project>/<parent UUID>/subagents/agent-<agent ID>.jsonl`, with IDs
 scoped to the parent. Only these separate child files read `isSidechain`
-messages; parent transcripts retain their sidechain filtering.
+messages; parent transcripts retain their sidechain filtering. Orca keeps a
+sub-agent's rows in its chat's journal: each producer with visible rows is a
+child `orca-subagent:<session>:<sub-agent>` whose history is those rows
+(ADR 0340, section 13).
 
 Shared Rust projects the relationship and read-only flag, scopes navigation to
 the same device, hides composer/approval/interrupt controls, and rejects

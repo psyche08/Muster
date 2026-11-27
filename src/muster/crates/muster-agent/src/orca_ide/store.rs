@@ -337,7 +337,7 @@ pub(crate) mod tests {
                ordinal INTEGER NOT NULL, revision INTEGER NOT NULL, sequence INTEGER NOT NULL,
                sequence_index INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
                root INTEGER NOT NULL DEFAULT 1, subagent_row INTEGER NOT NULL DEFAULT 0,
-               lifecycle_state TEXT, live_work INTEGER NOT NULL DEFAULT 0, kind TEXT,
+               producer_agent_id TEXT, lifecycle_state TEXT, live_work INTEGER NOT NULL DEFAULT 0, kind TEXT,
                payload_json TEXT NOT NULL,
                PRIMARY KEY(session_id, epoch, item_id));
              CREATE TABLE journal_queue_cards (session_id TEXT NOT NULL, epoch TEXT NOT NULL,
