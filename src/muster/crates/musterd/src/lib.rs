@@ -152,7 +152,8 @@ pub fn control_allowed(
     policy: &muster_core::LocalPolicy,
     app: &muster_agent::profile::App,
 ) -> bool {
-    app.runtime.is_none() || policy.ax_allowlist.iter().any(|id| id == app.app.bundle_id)
+    app.runtime.and_then(|runtime| runtime.switch).is_none()
+        || policy.ax_allowlist.iter().any(|id| id == app.app.bundle_id)
 }
 
 pub type SignerFactory = Arc<dyn Fn(&Store) -> anyhow::Result<SharedSigner> + Send + Sync>;

@@ -351,7 +351,7 @@ impl Daemon {
                 muster_agent::profile::APPS
                     .iter()
                     .filter(|app| self.control_allowed(app))
-                    .filter_map(|app| Some(app.runtime?.switch.to_string())),
+                    .filter_map(|app| app.runtime?.switch.map(str::to_string)),
             );
             services.push("agent.side_chat.v1".to_string());
             services.push("agent.attachments".to_string());

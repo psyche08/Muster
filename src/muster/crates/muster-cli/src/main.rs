@@ -144,7 +144,10 @@ enum Command {
         /// did not start.
         #[arg(long)]
         offer_tasks: Option<bool>,
-        /// Let the Accessibility controller drive this app (bundle id, e.g. com.catpaw.cowork)
+        /// Let the Accessibility controller drive this app (bundle id, e.g. com.catpaw.cowork).
+        /// For Orca (com.stablyai.orca), which is not driven through
+        /// Accessibility, the entry lets Muster use the credential Orca
+        /// keeps on this Mac to control its sessions.
         #[arg(long = "ax-allow")]
         ax_allow: Vec<String>,
         /// Stop the Accessibility controller from driving this app (bundle id)

@@ -702,8 +702,9 @@ pub struct Runtime {
     /// The service a machine advertises while its owner lets Muster use
     /// the interface. The interface carries a credential the app wrote
     /// for its own clients, so the profile's capabilities hold only on a
-    /// machine that advertises it (`route::capabilities_on`).
-    pub switch: &'static str,
+    /// machine that advertises it (`route::capabilities_on`). `None`: the
+    /// interface needs no such consent.
+    pub switch: Option<&'static str>,
 }
 
 /// One desktop app, as compiled from `profiles/<provider>.toml`.
@@ -2164,6 +2165,30 @@ AXWebArea title="Session - Claude Code"
         assert_eq!(chat_app("claude").map(App::provider), Some("claude"));
         assert!(chat_app("catdesk").is_none() && app("chatgpt").is_none());
         assert_eq!(capabilities("nobody"), None);
+    }
+
+    /// The owner's consent for such an app is an entry in the list of
+    /// apps Muster may drive (ADR 0340, section 14). The entry must not
+    /// let anything look for the app's windows: what does is chosen by
+    /// these fields.
+    #[test]
+    fn an_app_with_an_owners_switch_is_never_found_by_its_windows() {
+        let switched: Vec<_> = APPS
+            .iter()
+            .filter(|a| a.runtime.is_some_and(|runtime| runtime.switch.is_some()))
+            .collect();
+        assert_eq!(
+            switched.iter().map(|a| a.provider()).collect::<Vec<_>>(),
+            ["orca-ide"]
+        );
+        for a in switched {
+            assert!(!a.driven() && a.local_interface(), "{}", a.provider());
+            assert!(
+                a.gui.is_none() && a.session_key.is_none(),
+                "{}",
+                a.provider()
+            );
+        }
     }
 
     /// The strategies each app was accepted with on devices.

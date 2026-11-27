@@ -780,16 +780,51 @@ this Mac's `LocalPolicy::ax_allowlist`. That list is the repository's
 existing per-app, per-Mac consent: it is stored with the local policy,
 is not part of the roster, starts with Claude and Codex only, and is
 changed by `policy.set`, which the daemon accepts from the local socket
-alone (`muster policy --ax-add com.stablyai.orca`, or the Mac app's
+alone (`muster policy --ax-allow com.stablyai.orca`, or the Mac app's
 policy screen). No request from another device changes it. The daemon
 already required the entry for every operation on an app's sessions and
 for creation; for Orca the entry is now also what lets the daemon read
 the runtime file at all. Nothing in the repository or the installer adds
 it.
 
+**The entry gives no Accessibility on Orca.** Decision 10.2 stands.
+What reads an app through Accessibility is chosen by the profile, never
+by the list: the list only refuses.
+
+- The window scan, discovery and the controllers go over
+  `native_app::profiles()`, the apps whose profile records controls
+  (`App::driven`). Orca's records none.
+- Every other path that finds an app's windows starts from
+  `native_app::app_pids`, which is empty for a profile without `gui`:
+  the foreground and idle checks of `agent_bridge`, the vision capture,
+  the platform's creation and navigation restoration, and the lock
+  screen's process match (which goes over `profiles()` first).
+- Creation and every session operation of an app with a local interface
+  leave the Accessibility path before it starts
+  (`native_create::run` at `local_interface()`, the handler's
+  `plugin_session`), as for DeepSeek Harness.
+- The list's other readers (`scheduler::preflight`, the unattended
+  Locked Use lease, the navigation return) only refuse an app that is
+  not on it. With the entry they let a request for Orca continue to the
+  same route as above.
+
+The profile test `an_app_with_an_owners_switch_is_never_found_by_its_windows`
+holds the first two: an app with a `[runtime]` switch records no `gui`,
+no controls and no session key.
+
+**An entry that is already there.** A Mac whose list has
+`com.stablyai.orca` before it runs this build has the route on from the
+first start of this build. That is accepted: no build before this one
+gave the entry any effect, so nobody added it for another purpose. No
+released build knows Orca as an app at all, and on the integration
+branch the control route was built only in tests until this step
+(`Settings::rpc` was set nowhere in the daemon). The entry can only have
+been typed by the owner, by bundle id, on that Mac. `muster policy
+--ax-allow` now says what the entry means for Orca.
+
 **Off is nothing.** `orca_ide::Settings::control` is a question the
-daemon answers from the policy each time it is asked, so a change takes
-effect without a restart. While the answer is no:
+daemon answers from the policy it holds in memory (no file is read), so
+a change takes effect without a restart. While the answer is no:
 
 - the link reads no runtime file, asks the host nothing and opens no
   socket; a link that was live gives up its launch at the next read, and
@@ -801,6 +836,30 @@ effect without a restart. While the answer is no:
   Mac", before the desktop queue, the console lock, Locked Use or the
   ledger;
 - reading Orca's sessions and history from its store is unchanged.
+
+**One answer per request.** The handler's checks all come before the
+request is handed to the controller. The link then reads the switch once,
+when the operation starts (`Bridge::leave`), and everything the
+operation does goes by that answer: the write, the question about a lost
+reply, the repeat of a launch, both changes of a model-and-effort
+request. A switch turned off between the handler and the link refuses
+with nothing written. A switch turned off after the link started is not
+seen by that operation, so nothing is refused for the switch after a
+write went out.
+
+**Turned off while a send is unconfirmed.** The send ends as it would
+have: confirmed if Orca's record shows the message, "unknown outcome"
+if not. After that, while the switch is off:
+
+- the daemon keeps the hold on that chat, and Orca is not asked;
+- a question about the send answers "not shown", never "not sent", and
+  the hold cannot be released (releasing needs Orca's answer);
+- a client sees the unknown-outcome report of that send, and every new
+  request on the chat is refused by name as turned off;
+- the owner sees in Orca itself whether the message arrived.
+
+Turned on again, the next question or send on that chat first asks Orca
+for its record and settles the hold from it. Nothing is sent twice.
 
 **What a Mac offers is the profile under a condition.** The profile now
 declares what the control route offers (send, respond, questions,
