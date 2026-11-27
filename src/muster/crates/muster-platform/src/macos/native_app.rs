@@ -405,10 +405,16 @@ struct SidebarScan {
     more: Option<Element>,
     provider_unavailable: bool,
     complete: bool,
+    /// Times the shell was read, and questions asked of the app outside a
+    /// walk.
+    passes: usize,
+    asked: usize,
 }
 
 /// Read-only: finds the controls that name `session` in the app's session
-/// list (see the profile's `SessionList`).
+/// list (see the profile's `SessionList`). The look itself, which areas
+/// are read and what their rows mean, is `ax_engine::sidebar::list` on one
+/// live host (ADR 0343 D8); this keeps the trace lines and the elements.
 #[allow(clippy::too_many_arguments)]
 fn scan_sidebar(
     profile: &AppProfile,
@@ -420,62 +426,21 @@ fn scan_sidebar(
     trace: &Trace,
     claude_sidebar: bool,
 ) -> SidebarScan {
-    use muster_agent::profile::SessionList;
-    let outside_main = matches!(
-        profile.controls().sessions,
-        SessionList::Sidebar {
-            outside_main: true,
-            ..
-        }
-    );
-    let scan = |skip_main| {
-        scan_sidebar_in(
-            profile,
-            app,
-            session,
-            title,
-            title_is_unique,
-            resolver,
-            trace,
-            claude_sidebar,
-            skip_main,
-        )
-    };
-    match scan(outside_main) {
-        // No list beside the main landmark: the sidebar is hidden, an alert
-        // stands in for it, or the app moved it. Read the main landmark too,
-        // as before (ADR 0307).
-        found if outside_main && found.navigation == 0 => scan(false),
-        found => found,
-    }
-}
-
-/// One walk of [`scan_sidebar`]; with `skip_main`, not into the main
-/// landmark.
-#[allow(clippy::too_many_arguments)]
-fn scan_sidebar_in(
-    profile: &AppProfile,
-    app: &Element,
-    session: &str,
-    title: &str,
-    title_is_unique: bool,
-    resolver: &Resolver,
-    trace: &Trace,
-    claude_sidebar: bool,
-    skip_main: bool,
-) -> SidebarScan {
     use muster_agent::ax_engine::sidebar;
     use muster_agent::profile::SessionList;
     let controls = profile.controls();
-    // One capture of the app's shell finds the areas that hold a session
-    // list, and one capture of each such area holds its rows; what they
-    // mean is decided in Shared Rust (ADR 0343 D2, D3).
-    let mut shell = sidebar::Shell::new(
-        sidebar::Rules {
-            controls,
-            claude_sidebar,
-            skip_main,
-        },
+    let mut host = super::ax_capture::LiveHost::new(app.clone());
+    let query = sidebar::Query {
+        session,
+        title,
+        title_is_unique,
+        exact_navigation: profile.requires_exact_navigation(),
+    };
+    let listing = sidebar::list(
+        &mut host,
+        controls,
+        claude_sidebar,
+        &query,
         |node: &muster_agent::desktop_chat::AxNode| {
             let part = |text: &String| (!text.is_empty()).then(|| text.clone());
             resolver(&WebAreaKey {
@@ -483,112 +448,130 @@ fn scan_sidebar_in(
                 title: part(&node.title),
             })
         },
+        |raw: &str| {
+            if profile.provider() == "codex" {
+                muster_agent::native_sidebar::codex_thread_id(raw)
+            } else {
+                resolver(&WebAreaKey {
+                    url: Some(raw.to_owned()),
+                    title: None,
+                })
+            }
+        },
+        ax::WALK_BUDGET,
     );
-    let app_walk = super::ax_capture::shell(app, |tree, index| shell.descent(tree, index));
-    let describe = |walked: &super::ax_capture::Walked| {
+    let listing = match listing {
+        Ok(listing) => listing,
+        Err(failure) => {
+            // The shell itself was not captured: no area, no row, and
+            // nothing proven.
+            log::warn!(
+                "native_app sidebar: the shell was not read ({})",
+                failure.kind.name()
+            );
+            trace.record(format_args!("sidebar_look_failed={}", failure.kind.name()));
+            return SidebarScan {
+                candidates: Vec::new(),
+                rows: 0,
+                navigation: 0,
+                more: None,
+                provider_unavailable: false,
+                complete: false,
+                passes: 0,
+                asked: 0,
+            };
+        }
+    };
+    if let Some(failure) = listing.failure {
+        // An area was not captured at all. The look is not complete; a
+        // list that stopped early says so on its own `area_walk` line.
+        let what = match failure.kind {
+            muster_agent::ax_engine::failure::Kind::Stale => "changed while it was read",
+            _ => "could not be read",
+        };
+        log::warn!("native_app sidebar: a session list {what}");
+        trace.record(format_args!("sidebar_area_failed={}", failure.kind.name()));
+    }
+    let describe = |walk: &sidebar::Walk| {
         format!(
             "({}, {}, {})",
-            walked.capture.tree.nodes.len(),
-            walked
-                .capture
-                .stop
+            walk.nodes,
+            walk.stop
                 .map_or_else(|| "complete".to_string(), |stop| stop.describe()),
-            walked.elapsed.as_millis()
+            host.elapsed(walk.epoch).as_millis()
         )
     };
-    let mut complete = app_walk.capture.complete();
-    let navigation_count = shell.navigation.len();
-    trace.record(format_args!(
-        "navigation_areas={navigation_count} conversation_views={} transcripts={} main_skipped={} app_walk={} (nodes, stop, ms)",
-        shell.conversation_views,
-        shell.transcripts,
-        shell.mains,
-        describe(&app_walk)
-    ));
+    let last = listing.passes.len().saturating_sub(1);
+    for (at, pass) in listing.passes.iter().enumerate() {
+        trace.record(format_args!(
+            "navigation_areas={} conversation_views={} transcripts={} main_skipped={} app_walk={} (nodes, stop, ms)",
+            pass.navigation,
+            pass.conversation_views,
+            pass.transcripts,
+            pass.mains,
+            describe(&pass.shell)
+        ));
+        for area in &pass.areas {
+            trace.record(format_args!(
+                "area_walk={} (nodes, stop, ms)",
+                describe(area)
+            ));
+        }
+        // A pass that is read again found no area, so no row.
+        if at != last {
+            trace.record(format_args!("rows=0 candidates=0"));
+        }
+    }
+    let mut complete = listing.complete;
+    let mut rows = listing.rows;
     let mut candidates: Vec<Element> = Vec::new();
-    let mut rows = 0usize;
-    let mut more = None;
-    let mut code_mode = Vec::new();
-    let mut chat_page = false;
+    // A node without its element can be neither pressed nor counted: the
+    // look then proves nothing, as an incomplete one.
+    let mut missing = 0usize;
     if controls.sessions == SessionList::PageRows {
-        for &at in &shell.navigation {
-            let (found, finished) =
-                catdesk_rows(&app_walk.elements[at], title, title_is_unique, trace);
+        for &page in &listing.pages {
+            let Some(page) = host.element(page) else {
+                missing += 1;
+                continue;
+            };
+            let (found, finished) = catdesk_rows(page, title, title_is_unique, trace);
             candidates.extend(found);
             complete &= finished;
         }
         rows = candidates.len();
     } else {
-        let query = sidebar::Query {
-            session,
-            title,
-            title_is_unique,
-            exact_navigation: profile.requires_exact_navigation(),
-        };
-        for &at in &shell.navigation {
-            // A Chat sidebar lists different conversations, even when titles
-            // collide. Its Code radio is a bounded in-app preparation step,
-            // never a submit.
-            let in_chat = claude_sidebar && sidebar::in_chat_page(&app_walk.capture.tree, at);
-            chat_page |= in_chat;
-            let area = super::ax_capture::list(&app_walk.elements[at]);
-            let found = sidebar::rows(controls, &area.capture, in_chat, &query, |raw| {
-                if profile.provider() == "codex" {
-                    muster_agent::native_sidebar::codex_thread_id(raw)
-                } else {
-                    resolver(&WebAreaKey {
-                        url: Some(raw.to_owned()),
-                        title: None,
-                    })
-                }
-            });
-            // A capture does not say what can be pressed; the app is asked
-            // about the rows that matched only.
-            let pressable = |index: &&usize| area.elements[**index].has_action("AXPress");
-            rows += found.rows;
-            code_mode.extend(
-                found
-                    .code_mode
-                    .iter()
-                    .filter(pressable)
-                    .map(|&index| area.elements[index].clone()),
-            );
-            if more.is_none() {
-                more = found
-                    .more
-                    .iter()
-                    .find(pressable)
-                    .map(|&index| area.elements[index].clone());
+        for &row in &listing.candidates {
+            match host.element(row) {
+                Some(row) => candidates.push(row.clone()),
+                None => missing += 1,
             }
-            for &index in found.candidates.iter().filter(pressable) {
-                let row = &area.elements[index];
-                if !candidates.contains(row) {
-                    candidates.push(row.clone());
-                }
-            }
-            complete &= area.capture.complete();
-            trace.record(format_args!(
-                "area_walk={} (nodes, stop, ms)",
-                describe(&area)
-            ));
         }
     }
-    if chat_page {
-        candidates.clear();
-        more = match code_mode.as_slice() {
-            [radio] if navigation_count == 1 => Some(radio.clone()),
-            _ => None,
-        };
-        rows = 0;
+    let more = match listing.more {
+        Some(node) => {
+            let element = host.element(node).cloned();
+            missing += usize::from(element.is_none());
+            element
+        }
+        None => None,
+    };
+    if missing > 0 {
+        log::warn!("native_app sidebar: the host no longer holds {missing} listed controls");
+        trace.record(format_args!("sidebar element_missing={missing}"));
+        complete = false;
     }
     trace.record(format_args!("rows={rows} candidates={}", candidates.len()));
+    let (passes, asked) = (listing.passes.len(), listing.asked);
+    trace.record(format_args!("look passes={passes} asked={asked}"));
     SidebarScan {
         candidates,
         rows,
-        navigation: navigation_count,
-        provider_unavailable: shell.provider_unavailable,
+        navigation: listing.navigation,
+        provider_unavailable: listing.provider_unavailable,
         more,
         complete,
+        passes,
+        asked,
     }
 }
 
@@ -3207,6 +3190,176 @@ mod inspection_tests {
         assert!(scan.complete && scan.navigation == 1 && scan.candidates.len() == 1);
         assert!(selected.contains(&scan.candidates[0]));
         assert!(super::super::session_window::root(&app).unwrap() == selected);
+    }
+
+    /// Looks at the session list as a navigation does, then reads it once
+    /// more capture by capture and compares what the two found. Presses
+    /// nothing, writes nothing, moves no focus. Prints counts and times.
+    #[test]
+    #[ignore = "needs an unlocked Mac and a running provider"]
+    fn session_list_look_on_device() {
+        use muster_agent::ax_engine::capture::Descent;
+        use muster_agent::ax_engine::host::{AxHost, Reading};
+        use muster_agent::ax_engine::sidebar;
+        use muster_agent::desktop_chat::{AxNode, AxTree};
+        use muster_agent::profile::SessionList;
+
+        let provider = std::env::var("MUSTER_SIDEBAR_TEST_PROVIDER").unwrap();
+        let session = std::env::var("MUSTER_SIDEBAR_TEST_SESSION").unwrap();
+        // Without a title a row is matched by its id only.
+        let title = std::env::var("MUSTER_SIDEBAR_TEST_TITLE").unwrap_or_default();
+        // "1": the look a background navigation of Claude makes.
+        let background = std::env::var("MUSTER_SIDEBAR_TEST_BACKGROUND").as_deref() == Ok("1");
+        let profile = profiles()
+            .into_iter()
+            .find(|p| p.provider() == provider)
+            .unwrap();
+        let pids = app_pids(profile);
+        let [pid] = pids.as_slice() else {
+            panic!("need one signed provider")
+        };
+        let app = Element::application(*pid);
+        app.enable_manual_accessibility();
+        let root = super::super::session_window::for_provider(&app, &provider).unwrap();
+        let resolver: Resolver = if provider == "claude" {
+            claude_resolver()
+        } else {
+            Arc::new(|key| {
+                key.url
+                    .as_deref()
+                    .and_then(muster_agent::native_sidebar::codex_thread_id)
+            })
+        };
+        let claude_sidebar = background && provider == "claude";
+        let unique = !title.is_empty();
+        let short = &session[..8.min(session.len())];
+
+        let trace = Trace::new("sidebar_test", &provider, &session);
+        let started = std::time::Instant::now();
+        let scan = scan_sidebar(
+            profile,
+            &root,
+            &session,
+            &title,
+            unique,
+            &resolver,
+            &trace,
+            claude_sidebar,
+        );
+        eprintln!(
+            "provider={provider} session={short} list=(passes={} areas={} rows={} candidates={} more={} complete={} asked={}, {} ms)",
+            scan.passes,
+            scan.navigation,
+            scan.rows,
+            scan.candidates.len(),
+            scan.more.is_some(),
+            scan.complete,
+            scan.asked,
+            started.elapsed().as_millis()
+        );
+
+        // The same look, one capture at a time.
+        let controls = profile.controls();
+        let outside_main = matches!(
+            controls.sessions,
+            SessionList::Sidebar {
+                outside_main: true,
+                ..
+            }
+        );
+        let resolve = |node: &AxNode| -> Option<String> {
+            let part = |text: &String| (!text.is_empty()).then(|| text.clone());
+            resolver(&WebAreaKey {
+                url: part(&node.url),
+                title: part(&node.title),
+            })
+        };
+        let by_url = |raw: &str| -> Option<String> {
+            if provider == "codex" {
+                muster_agent::native_sidebar::codex_thread_id(raw)
+            } else {
+                resolver(&WebAreaKey {
+                    url: Some(raw.to_owned()),
+                    title: None,
+                })
+            }
+        };
+        let query = sidebar::Query {
+            session: &session,
+            title: &title,
+            title_is_unique: unique,
+            exact_navigation: profile.requires_exact_navigation(),
+        };
+        let mut host = super::super::ax_capture::LiveHost::new(root.clone());
+        let (mut areas, mut rows, mut more, mut complete, mut chat) = (0, 0, false, true, false);
+        let mut found_rows: Vec<Element> = Vec::new();
+        for skip_main in [outside_main, false] {
+            let mut plan = sidebar::Shell::new(
+                sidebar::Rules {
+                    controls,
+                    claude_sidebar,
+                    skip_main,
+                },
+                &resolve,
+            );
+            let shell = host
+                .capture(
+                    None,
+                    Reading::Shell,
+                    ax::WALK_BUDGET,
+                    &mut |tree: &AxTree, index: usize| plan.descent(tree, index),
+                )
+                .unwrap();
+            areas = plan.navigation.len();
+            complete = shell.complete();
+            for &at in &plan.navigation {
+                let in_chat = claude_sidebar && sidebar::in_chat_page(&shell.tree, at);
+                chat |= in_chat;
+                let area = host
+                    .capture(
+                        shell.node_ref(at),
+                        Reading::List,
+                        ax::WALK_BUDGET,
+                        &mut |_: &AxTree, _: usize| Descent::Enter,
+                    )
+                    .unwrap();
+                let found = sidebar::rows(controls, &area, in_chat, &query, &by_url);
+                rows += found.rows;
+                complete &= area.complete();
+                let pressable = |index: &usize| {
+                    area.node_ref(*index)
+                        .and_then(|node| host.element(node))
+                        .filter(|element| element.has_action("AXPress"))
+                        .cloned()
+                };
+                more |= found.more.iter().any(|index| pressable(index).is_some());
+                for row in found.candidates.iter().filter_map(pressable) {
+                    if !found_rows.contains(&row) {
+                        found_rows.push(row);
+                    }
+                }
+                host.release(&area);
+            }
+            if !(skip_main && areas == 0) {
+                break;
+            }
+        }
+        eprintln!(
+            "provider={provider} session={short} by_hand=(areas={areas} rows={rows} candidates={} more={more} complete={complete} chat={chat})",
+            found_rows.len()
+        );
+        assert_eq!(scan.navigation, areas);
+        assert_eq!(scan.complete, complete);
+        if chat {
+            // A Chat page lists no session of Code.
+            assert!(scan.candidates.is_empty() && scan.rows == 0);
+        } else {
+            // The list may gain a row between two looks; its matches and
+            // its "more" control do not change by themselves.
+            assert_eq!(scan.candidates.len(), found_rows.len());
+            assert!(scan.candidates.iter().all(|row| found_rows.contains(row)));
+            assert_eq!(scan.more.is_some(), more);
+        }
     }
 
     /// Reads the displayed session as an attach does, and nothing more:

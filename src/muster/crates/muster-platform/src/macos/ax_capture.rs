@@ -143,28 +143,6 @@ fn read(reading: Reading, element: &Element) -> Result<Read, ScanStop> {
     }
 }
 
-/// Walks the app's shell looking for its session lists, under the plan of
-/// `ax_engine::sidebar::Shell`. Never reads a value: a draft or a
-/// transcript the plan enters is not copied.
-pub(super) fn shell(root: &Element, descent: impl FnMut(&AxTree, usize) -> Descent) -> Walked {
-    walk(
-        root,
-        ax::WALK_BUDGET,
-        |element| read(Reading::Shell, element),
-        descent,
-    )
-}
-
-/// Walks one session list whole, with the texts its rows are named by.
-pub(super) fn list(root: &Element) -> Walked {
-    walk(
-        root,
-        ax::WALK_BUDGET,
-        |element| read(Reading::List, element),
-        |_, _| Descent::Enter,
-    )
-}
-
 /// A live app as the source of a walk: `read` reads a node and its
 /// `AXChildren` value in one request, or says why the walk must stop.
 struct Live<R> {
