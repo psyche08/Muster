@@ -38,10 +38,47 @@ pub struct Settings {
     /// Orca's data directory ([`store::home`]); `None` reads nothing.
     pub home: Option<PathBuf>,
     /// The switch of the control route. Turning it on is the owner's
-    /// decision to let Muster use Orca's local credential (ADR 0340); the
-    /// read-only source does not depend on it.
-    pub rpc: bool,
+    /// decision to let Muster use Orca's local credential (ADR 0340,
+    /// section 14); the read-only source does not depend on it.
+    pub control: Switch,
 }
+
+/// Whether this machine's owner lets Muster use Orca's control route:
+/// asked each time something is about to use it, so that the owner's
+/// change holds from then on. The default answers no.
+#[derive(Clone, Default)]
+pub struct Switch(Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>);
+
+impl Switch {
+    /// The switch whose state `ask` reads.
+    pub fn by(ask: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self(Some(std::sync::Arc::new(ask)))
+    }
+
+    /// A switch that is on, for a caller that has no owner to ask: tests.
+    pub fn on() -> Self {
+        Self::by(|| true)
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.0.as_ref().is_some_and(|ask| ask())
+    }
+}
+
+impl std::fmt::Debug for Switch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.is_on() { "on" } else { "off" })
+    }
+}
+
+/// Two switches are equal while they answer the same.
+impl PartialEq for Switch {
+    fn eq(&self, other: &Self) -> bool {
+        self.is_on() == other.is_on()
+    }
+}
+
+impl Eq for Switch {}
 
 /// Orca's code: its store, its history reader and its route.
 pub struct Driver;
@@ -113,7 +150,7 @@ impl crate::provider::AppDriver for Driver {
         _reader: &mut crate::queue::Reader,
         session: &Discovered,
     ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
-        let rows = source::queued(&session.path, &session.id, config.orca.rpc)?;
+        let rows = source::queued(&session.path, &session.id, config.orca.control.is_on())?;
         Ok(rows.into_iter().map(|(_, row)| row).collect())
     }
 
@@ -131,17 +168,14 @@ impl crate::provider::AppDriver for Driver {
         )))
     }
 
-    /// The live link, only where Orca's data directory is known and the
-    /// owner turned the control route on.
+    /// The live link, where Orca's data directory is known. It carries
+    /// the owner's switch and reads nothing while that is off.
     fn link(
         &self,
         config: &crate::AgentConfig,
     ) -> Option<std::sync::Arc<dyn crate::app_link::AppLink>> {
         let home = config.orca.home.clone()?;
-        config
-            .orca
-            .rpc
-            .then(|| live::Bridge::new(home) as std::sync::Arc<dyn crate::app_link::AppLink>)
+        Some(live::Bridge::new(home, config.orca.control.clone()))
     }
 
     fn route(&self) -> crate::route::Route {
@@ -157,14 +191,27 @@ mod tests {
     use crate::provider::AppDriver;
 
     #[test]
-    fn the_link_exists_only_with_a_home_and_the_switch_on() {
+    fn the_link_exists_where_orca_has_a_home() {
         let mut config = crate::AgentConfig::default();
         assert!(DRIVER.link(&config).is_none());
+        assert!(!config.orca.control.is_on());
         config.orca.home = Some(PathBuf::from("/data/orca"));
-        assert!(DRIVER.link(&config).is_none());
-        config.orca.rpc = true;
         assert!(DRIVER.link(&config).is_some());
-        config.orca.home = None;
-        assert!(DRIVER.link(&config).is_none());
+    }
+
+    #[test]
+    fn a_switch_answers_what_its_owner_says_now() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        assert!(!Switch::default().is_on());
+        let allowed = Arc::new(AtomicBool::new(false));
+        let switch = Switch::by({
+            let allowed = allowed.clone();
+            move || allowed.load(Ordering::SeqCst)
+        });
+        assert!(!switch.is_on());
+        allowed.store(true, Ordering::SeqCst);
+        assert!(switch.clone().is_on());
+        assert_eq!(switch, Switch::on());
     }
 }

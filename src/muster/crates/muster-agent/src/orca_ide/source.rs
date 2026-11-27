@@ -293,8 +293,16 @@ mod tests {
         let found = scan(&db).unwrap();
         let discovered = &found[0];
         let rows = |rpc: bool| {
+            let control = if rpc {
+                crate::orca_ide::Switch::on()
+            } else {
+                crate::orca_ide::Switch::default()
+            };
             let config = crate::AgentConfig {
-                orca: crate::orca_ide::Settings { home: None, rpc },
+                orca: crate::orca_ide::Settings {
+                    home: None,
+                    control,
+                },
                 ..Default::default()
             };
             let mut reader = crate::queue::Reader::default();

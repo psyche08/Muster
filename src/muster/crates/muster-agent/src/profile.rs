@@ -699,6 +699,11 @@ pub struct Plugin {
 pub struct Runtime {
     /// The descriptor file's name, under the app's home.
     pub descriptor: &'static str,
+    /// The service a machine advertises while its owner lets Muster use
+    /// the interface. The interface carries a credential the app wrote
+    /// for its own clients, so the profile's capabilities hold only on a
+    /// machine that advertises it (`route::capabilities_on`).
+    pub switch: &'static str,
 }
 
 /// One desktop app, as compiled from `profiles/<provider>.toml`.
