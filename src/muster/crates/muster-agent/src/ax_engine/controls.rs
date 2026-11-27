@@ -87,6 +87,10 @@ pub fn resolve(controls: &Controls, capture: &Capture) -> Found {
         None => candidates.clone(),
     };
     let enabled = |index: usize| capture.facts.get(index).and_then(|f| f.enabled);
+    // Electron rebuilds the composer and its controls around a write. A
+    // submit it destroyed can press nothing, so it must not make the live
+    // one ambiguous.
+    let gone = |index: usize| capture.facts.get(index).is_some_and(|f| f.gone);
     let mut send = Vec::new();
     let mut scoped_stops = Vec::new();
     if controls.queue.is_some() {
@@ -104,6 +108,7 @@ pub fn resolve(controls: &Controls, capture: &Capture) -> Found {
     } else {
         send = (0..nodes.len()).filter(|&i| nodes[i].submit).collect();
     }
+    send.retain(|&i| !gone(i));
     let states: Vec<_> = send.iter().map(|&i| enabled(i)).collect();
     let send = actionable_submits(&states)
         .into_iter()
@@ -424,6 +429,32 @@ AXWebArea title="Session"
         let found = resolve(&CLAUDE, &capture);
         assert_eq!(found.send, [4], "the only submit stays, disabled");
         assert_eq!(found.button, ComposerButton::Other);
+    }
+
+    /// A submit the app destroyed around a write does not make the live
+    /// one ambiguous.
+    #[test]
+    fn a_destroyed_submit_is_not_a_candidate() {
+        let dump = r#"
+AXWebArea title="Session"
+  AXGroup/AXLandmarkMain
+    AXGroup
+      AXTextArea title="Prompt" desc="Prompt"
+      AXButton title="Send" desc="Send"
+      AXButton title="Send" desc="Send"
+"#;
+        let source = Capture::recorded(tree(dump), 1);
+        let (mut capture, _) = replay(&source, 0, 100, 2, plan::controls(&CLAUDE));
+        capture.facts[4].enabled = Some(true);
+        capture.facts[5].enabled = Some(true);
+        assert_eq!(resolve(&CLAUDE, &capture).send, [4, 5]);
+        capture.facts[4] = crate::ax_engine::capture::Facts {
+            gone: true,
+            ..Default::default()
+        };
+        let found = resolve(&CLAUDE, &capture);
+        assert_eq!(found.send, [5]);
+        assert_eq!(found.button, ComposerButton::Submit);
     }
 
     /// A capture that stopped early names the candidates it saw and

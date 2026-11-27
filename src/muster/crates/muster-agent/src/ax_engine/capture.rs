@@ -29,6 +29,9 @@ pub struct Facts {
     pub focused: Option<bool>,
     /// The plan kept this node without reading below it.
     pub kept: bool,
+    /// The element answered "invalid" when it was read again after the
+    /// walk: the app destroyed it. It can be pressed no longer.
+    pub gone: bool,
 }
 
 /// A node of one capture. It names nothing in any other capture (D4).
