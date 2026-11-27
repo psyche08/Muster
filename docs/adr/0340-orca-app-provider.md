@@ -634,6 +634,82 @@ How the controller works:
   signature is checked again at the next read, as for DeepSeek Harness's
   plugin.
 
+What the write path holds to (B2 step 5):
+
+- **What counts as an answer.** A session mutation's result is read only
+  in the two shapes Orca's code writes: `{ok: true, value: {...}}` and
+  `{ok: false, refusal: {...}}`. Any other result leaves the outcome
+  unknown. A cancel is done only on `cancelled: true`, a message is
+  recorded only on `recorded: true`, and a launch only when its result
+  names the chat.
+- **What a refusal proves.** A refusal says "nothing was changed" only
+  for a code Orca gives before it starts the operation: the dispatcher's
+  `method_not_found`, `method_not_supported`, `forbidden`,
+  `invalid_argument`, `bad_request`, `runtime_source_mismatch` and
+  `runtime_source_unverifiable`, and the admission codes
+  `structured_agent_session_unsupported`,
+  `agent_session_operation_conflict` (Orca's own comment: it proves no
+  outcome was produced), `agent_session_operation_capacity`,
+  `agent_session_identity_required`, and
+  `agent_session_operation_invalid` with the reason `operationIdInvalid`.
+  The list was read from Orca 1.4.278's installed code (admission order:
+  fingerprint, ledger, lease). Every other refusal, the generic
+  `runtime_error` and `agent_launch_surface_unavailable` included, leaves
+  the outcome unknown: a send then keeps its hold on the chat and Orca is
+  asked once whether it has the message. A code or reason that is not a
+  short identifier is not kept, and a refusal's message is bounded. A
+  read that fails (`worktree.show`, `preflight.installedAgents`) changed
+  nothing and is reported that way.
+- **One unconfirmed send per chat.** Whether a chat holds an unconfirmed
+  send and taking that hold are one step under one lock, so two sends
+  that arrive together write one message. The hold is given back only on
+  a way out that provably wrote nothing. A send Orca confirmed whose
+  record Muster cannot write stays held and is reported as an unknown
+  outcome; it is never reported as not sent. This lock lives in the
+  daemon's memory and covers one daemon lifetime. Across a restart the
+  guards are the daemon's operation ledger and Orca's own record: before
+  a send is written, `agent_session_command_receipts` is read for the
+  operation's mark, in every status. A row there is the send, nothing is
+  written again, and `sendRecorded` is asked for each id found (at most
+  four). A receipts table that cannot be read stops the send before it
+  is written.
+- **Authority.** `rpc::Link::call` marks the delivery attempt, then asks
+  `control_guard` whether the caller still has authority, then writes;
+  nothing above it checks earlier.
+- **One call, one bound.** The limit of a call covers connecting, writing
+  and reading, keepalive lines included; keepalives are counted and a
+  reply is bounded in size. A request cut off after its first byte has
+  an unknown outcome. The name in the runtime file must itself be a
+  socket inside Orca's data directory, with no `..` on the way, and a
+  runtime file larger than Orca writes is not read.
+- **What a chat is bound to.** A controller is bound to the launch and to
+  the `runtimeId` the link was read on. When the same launch serves
+  another runtime, the controller reports itself ended, drives nothing,
+  and the next read replaces it; what was read under the old runtime is
+  not carried over.
+- **A chat that cannot be read is not idle.** When a chat's waiting
+  prompts cannot be read, its state is unknown, no turn is named for an
+  interrupt, and the store is read again at the next refresh whether or
+  not its stamp changed. On an Orca without its queue such a chat takes
+  no send.
+- **A launch that ends.** The launch that served the runtime is
+  remembered while the runtime cannot be read, so its exit still
+  detaches its controllers. What a launch showed is reported resolved
+  before its controllers are detached, and both before the next launch's
+  controllers are attached.
+
+Not testable without root: the refusal of a runtime file owned by another
+user. On a system that is not Unix the link has no transport
+(`rpc::exchange` answers "not sent"), `live::Launch` names no socket peer,
+and the tests of `live` and of the link are compiled for Unix only.
+
+Follow-up for DeepSeek Harness's bridge (`deepseek_app.rs`, not changed
+on this branch), which has the same patterns: resolving a launch's
+interactions before its controllers detach; confirming a send's record
+outside the lock and keeping the send held when that fails; consulting a
+record that outlives the daemon before a send is written; the order mark,
+check, write; and logging a refresh that panicked.
+
 ## Alternatives
 
 - **Drive the window through accessibility.** It could not be recorded
@@ -764,6 +840,19 @@ capability that depends on it is declared.
   `sendRecorded` answers `{recorded}` for that id after a restart of Orca.
 - That `agentSession.cancel` answers `cancelled: false` only when nothing
   was stopped.
+- That the codes listed in section 13 are all given before the operation
+  starts, and that no other refusal of a send or a launch is (in
+  particular `agent_launch_surface_unavailable`).
+- That `agent.launch` answers with the bare result and not the
+  `{ok, value}` wrapper of a session mutation; a wrapped answer is read
+  as an unknown outcome.
+- That `sendRecorded` answers the bare `{recorded}`; the wrapped form is
+  accepted as well.
+- That a row in `agent_session_command_receipts` in any status
+  (`pending`, `succeeded`, `failed`, `unknown`) means Orca took the
+  operation, and that a failed one may still have recorded the message.
+- That Orca writes a new `runtimeId` whenever it starts its runtime anew,
+  also inside one launch.
 
 Plan:
 

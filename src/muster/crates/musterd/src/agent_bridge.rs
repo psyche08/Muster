@@ -132,16 +132,22 @@ pub(crate) async fn app_links(agent: Arc<AgentService>) {
             requirement: app.requirement(),
         });
         let agent = agent.clone();
+        let name = provider.as_str().to_owned();
         loops.spawn(async move {
             let mut tick = tokio::time::interval(link.period());
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tick.tick().await;
                 let (agent, link, host) = (agent.clone(), link.clone(), host.clone());
-                let _ = tokio::task::spawn_blocking(move || {
+                let read = tokio::task::spawn_blocking(move || {
                     link.refresh(&agent, &*host);
                 })
                 .await;
+                // A read that panicked is tried again at the next tick; it
+                // is not lost without a trace.
+                if let Err(error) = read {
+                    log::error!("{name}: reading the app's local interface failed: {error}");
+                }
             }
         });
     }
