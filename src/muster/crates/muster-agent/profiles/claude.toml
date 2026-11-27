@@ -151,6 +151,16 @@ prefix = "Show "
 suffix = " more in Recents"
 names = ["Show more sessions"]
 
+# A look that reads one window only (an operation bound to a window, or an
+# inspection while Claude is not in front) reads inside the conversation's
+# web area: the sidebar is a complementary landmark there, beside landmarks
+# that hold tools and approval controls, and only the one named here lists
+# sessions (recorded 2026-11-27). While the service cannot be reached the
+# page is an alert with this heading.
+[controls.sessions.in_window]
+sidebars = ["Sidebar", "侧边栏", "側邊欄"]
+unavailable = "Claude is temporarily unavailable"
+
 # A prompt sent while a turn runs waits in the conversation as an unread
 # message whose toolbar ("Message actions") offers Send now, which stops the
 # current step so Claude reads it next, and Cancel and edit message, which

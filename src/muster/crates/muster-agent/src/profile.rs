@@ -117,10 +117,37 @@ pub enum SessionList {
         /// The control that lists older sessions, pressed when the session
         /// is not among the rows shown.
         more: Option<More>,
+        /// How a look that reads one window only finds the list; `None`:
+        /// as any other look does.
+        in_window: Option<InWindow>,
     },
     /// Pressable rows of the main window's page, which has no landmark,
     /// found from the text reading the title.
     PageRows,
+}
+
+/// How a look that reads one window only finds the session list: an
+/// operation bound to a window, or an inspection of an app that is not in
+/// front. Such a look reads inside the conversation's web area, where an
+/// app may place its sidebar beside landmarks that hold tools and approval
+/// controls (Claude, recorded 2026-11-27).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InWindow {
+    /// What the sidebar's landmark is named. No other landmark is a list.
+    pub sidebars: &'static [&'static str],
+    /// The heading of the alert the app shows in place of its page while
+    /// its service cannot be reached.
+    pub unavailable: Option<&'static str>,
+}
+
+impl InWindow {
+    /// Whether a node is the session sidebar: the app shell's, or a
+    /// navigation or complementary landmark named as one.
+    pub fn lists(&self, identifier: &str, subrole: &str, name: &str) -> bool {
+        identifier == "app-shell-sidebar"
+            || (matches!(subrole, "AXLandmarkComplementary" | "AXLandmarkNavigation")
+                && self.sidebars.contains(&name))
+    }
 }
 
 /// The control that reveals more of a session list. Builds name it
@@ -845,6 +872,14 @@ impl Controls {
     /// Whether `node`, whose subrole is `subrole`, is one of the groups in
     /// `transcript_regions`. A scan for controls or session rows keeps the
     /// node itself and skips everything below it.
+    /// The rule for a look that reads one window only, if the app has one.
+    pub fn in_window(&self) -> Option<InWindow> {
+        match self.sessions {
+            SessionList::Sidebar { in_window, .. } => in_window,
+            SessionList::PageRows => None,
+        }
+    }
+
     pub fn is_transcript_region(&self, subrole: &str, node: &impl AxQuery) -> bool {
         subrole == "AXApplicationGroup"
             && [node.title(), node.description()]
@@ -1218,6 +1253,28 @@ AXWebArea title="Session - Claude Code"
         assert!(!outside_main(&CODEX));
     }
 
+    /// A look that reads one window only takes Claude's list from the
+    /// landmark named as the sidebar, and from no other landmark of the
+    /// session page. Codex and CatDesk have no such rule.
+    #[test]
+    fn only_the_named_sidebar_is_the_list_of_a_look_at_one_window() {
+        let rule = CLAUDE.in_window().unwrap();
+        assert!(rule.lists("", "AXLandmarkComplementary", "Sidebar"));
+        assert!(rule.lists("", "AXLandmarkNavigation", "侧边栏"));
+        assert!(rule.lists("app-shell-sidebar", "", ""));
+        assert!(!rule.lists("", "AXLandmarkComplementary", "Session details"));
+        assert!(!rule.lists(
+            "",
+            "AXLandmarkNavigation",
+            "Repository and pull request controls"
+        ));
+        assert!(!rule.lists("", "AXButton", "Sidebar"));
+        assert_eq!(rule.unavailable, Some("Claude is temporarily unavailable"));
+        assert_eq!(CODEX.in_window(), None);
+        assert_eq!(CATDESK.in_window(), None);
+        assert_eq!(Controls::UNRECORDED.in_window(), None);
+    }
+
     /// `muster_platform::macos::ax::MAX_NODES`: what the platform's control
     /// and sidebar walks read at most before reporting an incomplete scan.
     const PLATFORM_NODE_LIMIT: usize = 4096;
@@ -1344,7 +1401,10 @@ AXWebArea title="Session - Claude Code"
         (0..tree.nodes.len())
             .filter(|&i| {
                 let n = &tree.nodes[i];
-                crate::native_sidebar::claude_session_sidebar(&n.identifier, &n.subrole, n.label())
+                CLAUDE
+                    .in_window()
+                    .unwrap()
+                    .lists(&n.identifier, &n.subrole, n.label())
             })
             .collect()
     }
@@ -1491,11 +1551,11 @@ AXWebArea title="Session - Claude Code"
                     {
                         return false;
                     }
-                    if crate::native_sidebar::claude_session_sidebar(
-                        &n.identifier,
-                        &n.subrole,
-                        n.label(),
-                    ) {
+                    if CLAUDE
+                        .in_window()
+                        .unwrap()
+                        .lists(&n.identifier, &n.subrole, n.label())
+                    {
                         navigation.push(i);
                         return false;
                     }

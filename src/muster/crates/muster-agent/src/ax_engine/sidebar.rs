@@ -16,17 +16,26 @@ use crate::ax_engine::host::{AxHost, Reading};
 use crate::desktop_chat::{AxNode, AxTree};
 use crate::native_scan::{ScanStop, descend_web_area};
 use crate::native_sidebar::{self, LabelNode};
-use crate::profile::{Controls, SessionList};
+use crate::profile::{Controls, InWindow, SessionList};
 
 /// How one look at the session list reads the shell.
 #[derive(Clone, Copy)]
 pub struct Rules<'a> {
     pub controls: &'a Controls,
-    /// Background inspection of Claude: only the landmark named as the
-    /// sidebar is a list, and the app's "unavailable" alert is looked for.
-    pub claude_sidebar: bool,
+    /// The look reads one window only: an operation bound to a window, or
+    /// an inspection of an app that is not in front. The profile's
+    /// `in_window` rule, where the app has one, then says which landmark
+    /// is the list.
+    pub one_window: bool,
     /// The main landmark is kept and not read (ADR 0307).
     pub skip_main: bool,
+}
+
+impl Rules<'_> {
+    /// The profile's rule for this look, when it reads one window only.
+    fn in_window(&self) -> Option<InWindow> {
+        self.one_window.then(|| self.controls.in_window()).flatten()
+    }
 }
 
 /// The shell plan and its record.
@@ -39,7 +48,7 @@ pub struct Shell<'a, R> {
     pub conversation_views: usize,
     pub transcripts: usize,
     pub mains: usize,
-    /// Claude shows its "temporarily unavailable" alert.
+    /// The app shows the alert its profile names as "unavailable".
     pub provider_unavailable: bool,
 }
 
@@ -80,6 +89,7 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
             }
             return Descent::Enter;
         };
+        let in_window = self.rules.in_window();
         // A transcript never holds the session list, and a long one would
         // use up the node ceiling before the list is reached (ADR 0307).
         if self
@@ -99,7 +109,7 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
         // may have them left out: where one web area holds both the list
         // and the conversation, leaving it out hides the list (ADR 0091).
         if separate_conversation_views
-            && !self.rules.claude_sidebar
+            && in_window.is_none()
             && node.role == "AXWebArea"
             && !descend_web_area((self.resolve)(node).is_some())
         {
@@ -111,9 +121,9 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
             "AXLandmarkComplementary" | "AXLandmarkNavigation"
         );
         let shell_sidebar = node.identifier == "app-shell-sidebar";
-        if self.rules.claude_sidebar {
+        if let Some(rule) = in_window {
             if node.role == "AXHeading"
-                && node.title == "Claude is temporarily unavailable"
+                && rule.unavailable == Some(node.title.as_str())
                 && node
                     .parent
                     .is_some_and(|p| tree.nodes[p].subrole == "AXApplicationAlert")
@@ -121,14 +131,10 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
                 self.provider_unavailable = true;
                 return Descent::Keep;
             }
-            // Claude nests its sidebar inside the conversation's web area,
-            // beside landmarks that hold tools and approval controls.
+            // The sidebar sits inside the conversation's web area, beside
+            // landmarks that hold tools and approval controls.
             if (shell_sidebar || landmark)
-                && native_sidebar::claude_session_sidebar(
-                    &node.identifier,
-                    &node.subrole,
-                    node.label(),
-                )
+                && rule.lists(&node.identifier, &node.subrole, node.label())
             {
                 self.navigation.push(index);
                 return Descent::Keep;
@@ -532,7 +538,7 @@ pub struct Listing {
 pub fn list<H: AxHost + ?Sized>(
     host: &mut H,
     controls: &Controls,
-    claude_sidebar: bool,
+    one_window: bool,
     query: &Query,
     mut resolve: impl FnMut(&AxNode) -> Option<String>,
     mut by_url: impl FnMut(&str) -> Option<String>,
@@ -550,7 +556,7 @@ pub fn list<H: AxHost + ?Sized>(
             host,
             Rules {
                 controls,
-                claude_sidebar,
+                one_window,
                 skip_main,
             },
             query,
@@ -617,7 +623,7 @@ fn pass<H: AxHost + ?Sized>(
         // A Chat sidebar lists different conversations, even when titles
         // collide. Its Code choice is a bounded in-app preparation step,
         // never a submit.
-        let in_chat = rules.claude_sidebar && in_chat_page(&shell.tree, at);
+        let in_chat = rules.in_window().is_some() && in_chat_page(&shell.tree, at);
         chat_page |= in_chat;
         let area = match host.capture(
             shell.node_ref(at),
@@ -765,7 +771,7 @@ mod tests {
             &source,
             Rules {
                 controls: &CODEX,
-                claude_sidebar: false,
+                one_window: false,
                 skip_main: false,
             },
             |_| None,
@@ -790,12 +796,34 @@ mod tests {
         assert!(rows.code_mode.is_empty());
     }
 
+    /// Reading one window only changes nothing for an app whose profile
+    /// has no `in_window` rule: the rule decides, not the kind of look.
+    #[test]
+    fn a_look_at_one_window_reads_codex_as_any_other_look() {
+        let source = Capture::recorded(tree(CODEX_DUMP), 1);
+        let look = |one_window| {
+            shell(
+                &source,
+                Rules {
+                    controls: &CODEX,
+                    one_window,
+                    skip_main: false,
+                },
+                |_| None,
+            )
+        };
+        let (bound, free) = (look(true), look(false));
+        assert_eq!(bound.navigation, free.navigation);
+        assert_eq!(bound.origin, free.origin);
+        assert!(!bound.unavailable);
+    }
+
     #[test]
     fn claude_reads_the_lists_beside_the_main_landmark_only() {
         let source = Capture::recorded(tree(CLAUDE_DUMP), 1);
         let rules = Rules {
             controls: &CLAUDE,
-            claude_sidebar: false,
+            one_window: false,
             skip_main: true,
         };
         let look = shell(&source, rules, |_| None);
@@ -826,13 +854,13 @@ mod tests {
     fn a_conversation_view_of_its_own_is_left_out_with_what_it_holds() {
         // This recording nests the lists in the conversation's web area. A
         // look that may leave conversation views out therefore finds none:
-        // only the background look (`claude_sidebar`) reads inside the view.
+        // only a look at one window (`one_window`) reads inside the view.
         let source = Capture::recorded(tree(CLAUDE_DUMP), 1);
         let look = shell(
             &source,
             Rules {
                 controls: &CLAUDE,
-                claude_sidebar: false,
+                one_window: false,
                 skip_main: true,
             },
             by_url,
@@ -858,7 +886,7 @@ mod tests {
             &source,
             Rules {
                 controls: &CLAUDE,
-                claude_sidebar: true,
+                one_window: true,
                 skip_main: true,
             },
             by_url,
@@ -909,7 +937,7 @@ AXApplication title="Claude"
             &source,
             Rules {
                 controls: &CLAUDE,
-                claude_sidebar: true,
+                one_window: true,
                 skip_main: true,
             },
             by_url,
@@ -996,11 +1024,11 @@ AXApplication title="Claude"
 "#;
     const LONG: Duration = Duration::from_secs(2);
 
-    fn listed(host: &mut ReplayHost, claude_sidebar: bool, title: &str) -> Listing {
+    fn listed(host: &mut ReplayHost, one_window: bool, title: &str) -> Listing {
         list(
             host,
             &CLAUDE,
-            claude_sidebar,
+            one_window,
             &query("none", title),
             |_| None,
             |_| None,
