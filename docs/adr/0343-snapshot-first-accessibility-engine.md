@@ -544,13 +544,19 @@ Progress of step 5a, in the order it lands:
 - `ax_engine::host` holds the reading half of `AxHost` and a `ReplayHost`
   that plays scenes of recordings with injected faults. A reading states
   which attributes a walk copies; only the list reading copies a value.
-  The platform does not implement the trait yet: the scans above still
-  call `ax_capture` directly.
+  A reading also states how strict it is: the frame goes past a node it
+  cannot read, the others stop there, in the replay as in the live walk.
+- `ax_capture::LiveHost` is the platform's `AxHost`. It keeps the elements
+  of its last eight captures, so a node of one of them can be walked below
+  or handed to an action; a node of an older capture is `Stale`. The
+  session scan reads its frame through it. The control scan and the
+  session list still call `ax_capture` directly.
 - `host::Reading` owns the attribute names each walk reads; the live
   walks ask for them and a test ties `Reading::of` to them, so the replay
   and the live walk cannot drift apart.
-- Still to do in 5a: the platform's `AxHost`, discovery and the periodic
-  observation on captures, the readiness step, D12.
+- Still to do in 5a: the control scan and the session list through the
+  host, discovery and the periodic observation on captures, routes 1 and
+  3 of D12.
 
 Ordering against ADR 0341, which is implemented in parallel:
 
@@ -908,6 +914,7 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `f2e59bd6` session identity | Registry entries are read for six fields; a bad file no longer voids the registry; an unproven lookup ends the session scan as `identity_unproven` instead of "not open"; a conversation's web area is never entered by the frame walk | `displayed_session_surface_and_controls_on_device` on Claude: `views=one`, a frame walk of tens of nodes, `registry_first` and `registry` states and times; on Codex unchanged | none |
 | `638049c6` looks by path | The readiness pauses run only for attach and operations; a poll and the periodic look nudge and return; a lookup out of time gets one more look except in the periodic look; the live walks take their attribute lists from `Reading` | The device test passes on both apps as before; with a cold registry an attach succeeds on its first try | none |
 | `8e0dab37` more control | Claude's "more" rule also matches the whole name `Show more sessions`; a background navigation whose target has no row now presses it, under the bounds the counted form already had. The `identity_unproven` line carries `elapsed_ms` and `web_areas` again | `single_window_sidebar_on_device` still lists one session list and one matching row | In a Claude window whose list ends in `Show more sessions`, navigate in the background to a session below the fold: one press, more rows, the session opens and its id is verified; with a session that is not listed, the navigation ends as "did not expose this session in its sidebar" after a press that adds no row |
+| `38ec850a` live host | The session scan reads its frame through `LiveHost`: the same walk, attributes and budget; the web areas are looked up by node reference. No intended difference | `displayed_session_surface_and_controls_on_device` on Claude and Codex: same frame counts as at `4dd0d258`, `aligned` without a wrong node; its new `look_once` line shows what one look gets before the registry is read | none |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored

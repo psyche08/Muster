@@ -18,7 +18,10 @@ use crate::desktop_chat::{AxNode, AxTree};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reading {
     /// Role, subrole, title and URL: enough to tell a web area and the
-    /// conversation it shows.
+    /// conversation it shows. The one reading that never stops at a node:
+    /// one that cannot be read is a node without a role and without
+    /// children. A frame only finds web areas, and the capture of the one
+    /// it finds is strict.
     Frame,
     /// What names a part of the app's shell: `Frame`, the description and
     /// the identifier.
@@ -106,9 +109,10 @@ pub trait AxHost {
     /// One bounded walk in document order below `root`, a node of an
     /// earlier capture of this host, or below the application.
     ///
-    /// A walk that stopped early is a capture with its `stop` set. The
-    /// call fails only when there is nothing to walk: `root` names a node
-    /// of a capture the host no longer holds, or one the app has replaced.
+    /// A walk that stopped early is a capture with its `stop` set. A root
+    /// the app has destroyed since fails its read as any node does. The
+    /// call fails only when `root` names a node of a capture the host no
+    /// longer holds, or of an app state the host knows is gone.
     fn capture(
         &mut self,
         root: Option<NodeRef>,
@@ -222,6 +226,8 @@ pub mod replay {
         fn read(&mut self, node: &usize) -> Result<Read<Vec<usize>>, ScanStop> {
             self.clock += self.per_read;
             let (capture, at) = (self.capture, *node);
+            // A frame reads what it can and goes on (`Reading::Frame`).
+            let lenient = self.reading == Reading::Frame;
             let mut children = Ok(None);
             for fault in self.faults {
                 match *fault {
@@ -230,6 +236,9 @@ pub mod replay {
                         node: n,
                         code,
                     } if c == capture && n == at => {
+                        if lenient {
+                            return Ok((AxNode::default(), Facts::default(), Ok(None)));
+                        }
                         return Err(ScanStop::NodeRead(Some(code)));
                     }
                     Fault::Children {
@@ -237,6 +246,13 @@ pub mod replay {
                         node: n,
                         code,
                     } if c == capture && n == at => {
+                        if lenient {
+                            return Ok((
+                                self.reading.of(&self.tree.nodes[at]),
+                                Facts::default(),
+                                Ok(None),
+                            ));
+                        }
                         children = Err(ScanStop::NodeRead(Some(code)));
                     }
                     _ => {}
@@ -478,6 +494,36 @@ AXApplication title="App"
             assert_eq!(list.tree.nodes.len(), 2);
             let (_, list) = look(&mut host);
             assert!(list.complete());
+        }
+
+        #[test]
+        fn a_frame_goes_past_a_node_it_cannot_read() {
+            let mut host = host();
+            host.fault(Fault::Read {
+                capture: 1,
+                node: 3,
+                code: -25202,
+            });
+            host.fault(Fault::Children {
+                capture: 2,
+                node: 3,
+                code: -25204,
+            });
+            // Unread: no role and nothing below it; its siblings follow.
+            let frame = host
+                .capture(None, Reading::Frame, LONG, &mut enter)
+                .unwrap();
+            assert!(frame.complete());
+            assert_eq!(frame.tree.nodes.len(), 6);
+            assert_eq!(frame.tree.nodes[3].role, "");
+            assert_eq!(frame.tree.nodes[4].subrole, "AXLandmarkMain");
+            // Children unread: the node itself is kept as read.
+            let frame = host
+                .capture(None, Reading::Frame, LONG, &mut enter)
+                .unwrap();
+            assert!(frame.complete());
+            assert_eq!(frame.tree.nodes.len(), 6);
+            assert_eq!(frame.tree.nodes[3].subrole, "AXLandmarkNavigation");
         }
 
         #[test]
