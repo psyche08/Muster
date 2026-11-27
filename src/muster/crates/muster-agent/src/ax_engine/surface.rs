@@ -406,6 +406,45 @@ pub fn shown<H: AxHost + ?Sized>(
     })
 }
 
+/// The one page a window shows, for the restoration of a navigation:
+/// `resolve` names the page of a web area, and nothing below such an
+/// area is read. `None` when the capture is incomplete or failed, and
+/// when the window shows no page or two different ones: a page that was
+/// not seen whole is not a page to return to.
+pub fn page<H: AxHost + ?Sized, P: PartialEq>(
+    host: &mut H,
+    mut resolve: impl FnMut(&AxNode) -> Option<P>,
+    budget: Duration,
+) -> Option<P> {
+    let mut pages: Vec<P> = Vec::new();
+    let frame = host
+        .capture(
+            None,
+            Reading::Frame,
+            budget,
+            &mut |tree: &AxTree, index: usize| {
+                let node = &tree.nodes[index];
+                if node.role != "AXWebArea" {
+                    return Descent::Enter;
+                }
+                let Some(page) = resolve(node) else {
+                    return Descent::Enter;
+                };
+                if !pages.contains(&page) {
+                    pages.push(page);
+                }
+                Descent::Keep
+            },
+        )
+        .ok()?;
+    host.release(&frame);
+    if frame.complete() && pages.len() == 1 {
+        pages.pop()
+    } else {
+        None
+    }
+}
+
 fn sighting(frame: Capture, areas: Vec<Area>, sight: Sight) -> Sighting {
     Sighting {
         frame,
@@ -713,6 +752,41 @@ AXApplication title="App"
         assert_eq!(found.stop, Some(ScanStop::TimeLimit));
         assert!(found.sessions.is_empty());
         assert_eq!(found.nodes, 2);
+    }
+
+    #[test]
+    fn a_window_names_its_page_only_when_it_shows_exactly_one_whole() {
+        const ONE: &str = r#"
+AXWindow title="One"
+  AXWebArea url="file:///shell"
+    AXWebArea title="A" url="https://claude.ai/epitaxy/s1"
+      AXGroup
+        AXStaticText value="a transcript"
+    AXWebArea title="A" url="https://claude.ai/epitaxy/s1"
+"#;
+        const TWO: &str = r#"
+AXWindow title="One"
+  AXWebArea title="A" url="https://claude.ai/epitaxy/s1"
+  AXWebArea title="B" url="https://claude.ai/epitaxy/s2"
+"#;
+        const NONE: &str = r#"
+AXWindow title="One"
+  AXWebArea title="Home" url="https://claude.ai/new"
+    AXGroup
+"#;
+        let budget = Duration::from_secs(2);
+        // One page, shown by two areas; the transcript is not read.
+        let mut host = ReplayHost::new(vec![tree(ONE)]);
+        assert_eq!(page(&mut host, by_url, budget).as_deref(), Some("s1"));
+        assert_eq!(host.log, [(Reading::Frame, 0)]);
+        for dump in [TWO, NONE] {
+            let mut host = ReplayHost::new(vec![tree(dump)]);
+            assert_eq!(page(&mut host, by_url, budget), None);
+        }
+        // A capture out of time names no page, whatever it met.
+        let mut host = ReplayHost::new(vec![tree(ONE)]);
+        host.per_read = Duration::from_millis(700);
+        assert_eq!(page(&mut host, by_url, budget), None);
     }
 
     const TWO_WINDOWS: &str = r#"

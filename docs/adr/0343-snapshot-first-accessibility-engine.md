@@ -583,6 +583,8 @@ Progress of step 5a, in the order it lands:
 - `plan::outer_web_areas` keeps each outermost web area of a window and
   reads nothing below it. The renderer refresh of a navigation's
   verification takes its areas from a frame capture under it.
+- `surface::page` names the one page a window shows, from a frame
+  capture; the navigation restore asks it what to return to.
 - Still to do in 5a: route 3 of D12 once a recording shows a collapsed
   parent.
 - Found by the device run at `b0d37c58`, not caused by it, and left for
@@ -1020,6 +1022,7 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `58e1b458` refusal for a session without a usable title | A complete look at a list with rows, none identified by id, for a session whose title is missing or shared, refuses with "cannot tell this session's row from the others" and no longer presses the control that lists older rows. Every other refusal keeps its text | None: the refusal is decided in Shared Rust and replayed | None; nothing is pressed |
 | `9c58932c` id route for a row that cannot be named, switched off | `select` has a third ready state: a session whose row cannot be named, in an app with one window, is opened by its id route, once, and proven in the bound window. The macOS host says it dispatches no route, so nothing changes in production: no new AX read, the same refusal | None while it is off | When it is switched on, with the owner's consent: one such session in Codex and in Claude is opened and proven; an id the app no longer has; whether a new window opens; whether the app comes to the front; with two windows the refusal that names them |
 | `3184a53e` renderer refresh on a frame capture | The web areas a navigation's verification asks to refresh come from one frame capture under `plan::outer_web_areas` instead of a walk that asked each node for its role: the same outermost areas, in document order where the walk was breadth first, so with more than eight the eight may differ | `outer_web_areas_on_device` on Claude and ChatGPT: the capture and the old walk name the same web areas | Covered by any navigation to a session that is not displayed |
+| `781951ab` shown page on a frame capture | The page a window shows, which a navigation records before it leaves and checks before it restores, is `surface::page` on one `LiveHost` frame capture: a batched read per node, nothing read below a web area that names a page. As before, a window names a page only when the look is complete and finds exactly one | None of its own; the capture is the one `discovery_on_device` exercises | A navigation away from a displayed session and its restoration, in Claude and in Codex: the session shown before is shown again |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored
