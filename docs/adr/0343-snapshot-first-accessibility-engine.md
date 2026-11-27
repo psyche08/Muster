@@ -1,0 +1,746 @@
+# ADR 0343: Snapshot-first Accessibility engine with one port per target process
+
+- Date: 2026-11-27
+- Status: Proposed; failure census and design recorded, implementation not started
+- Related: ADR 0007, ADR 0010, ADR 0017, ADR 0018, ADR 0020, ADR 0027,
+  ADR 0045, ADR 0055, ADR 0056, ADR 0058, ADR 0062, ADR 0091, ADR 0093,
+  ADR 0095, ADR 0115, ADR 0129, ADR 0131, ADR 0194, ADR 0208, ADR 0216,
+  ADR 0220, ADR 0307, ADR 0341, `docs/AGENT_CONTROL_DESIGN.md` §8,
+  `docs/architecture/agent-halo.md` §3.6.4
+
+## Context
+
+Operations on the ChatGPT app (Codex mode and Chat mode), the Claude app (Code
+mode and Chat mode) and, next, Orca keep failing through Accessibility (AX).
+Earlier ADRs each repaired one observed failure. ADR 0093 proposed a shared
+Rust AX executor and ADR 0095 built its navigation part; the rest of the AX
+code still decides inside `muster-platform` on live elements. This ADR records
+a census of the failures, the state of the code, and one mechanism for every
+AX flow. It is the implementation ADR for the AX executor of ADR 0093 and
+`AGENT_CONTROL_DESIGN.md` §8.
+
+### Evidence base
+
+| Source | Period | Notes |
+|---|---|---|
+| Archived daemon log, Mac-B | 2026-09-25 to 11-16 | 21 MB |
+| Archived daemon log, Mac-C | 2026-09-26 to 11-16 | 15 MB |
+| Current daemon logs, Mac-A, Mac-B, Mac-C | 2026-11-16 to 11-27 | read in place, read-only |
+| Operation ledgers, Mac-A, Mac-B, Mac-C | all rows | counts by kind and status only |
+| Local AX dumps of both apps | 2026-11-27 | unlocked Mac-A, not committed |
+| ADRs, `docs/validation/`, `AGENT_CONTROL_DESIGN.md` | | |
+
+Mac-A, Mac-B and Mac-C are labels local to this ADR. On 2026-11-27 all three
+ran macOS 27.2.1, Muster 1.1.48 and ChatGPT 26.1120.50957. Claude was
+6.28899.6 on Mac-A and Mac-C and 7.37095.0 on Mac-B. Orca 1.4.278 is installed
+on Mac-B only.
+
+Limits of the evidence, which every number below inherits:
+
+- No AX module ever logged at ERROR. Every failure is a WARN or INFO line.
+- Provider app versions were never logged, and the Muster build changed almost
+  daily (about 119 distinct builds per host). A change on a date cannot be
+  pinned on an app update, a selector drift or a localisation.
+- The log does not say whether a window was minimised, occluded or on another
+  Space, why a cached surface went stale, why a sidebar had no match, or
+  whether an unknown send was delivered.
+- Most handler lines carry no mode. Code mode versus Chat mode is inferred
+  from the session id shape.
+- Step traces (`AX diagnostic`) exist on 26 days only.
+- The current-log period includes 2026-11-16, the last day of the archived
+  logs, so that day is counted in both tables for Mac-B and Mac-C.
+- Many lines are one operation retried by its requester. Counts are lines
+  unless they say "operations".
+
+### Census: outcomes by operation
+
+Ledger rows, all time, all routes (the ledger does not separate AX from other
+routes for `agent.send`):
+
+| Operation | Host | Applied | Rejected | Unknown |
+|---|---|---:|---:|---:|
+| `agent.send` | Mac-A | 838 | 93 | 15 (+3 pending) |
+| `agent.send` | Mac-B | 268 | 62 | 21 |
+| `agent.send` | Mac-C | 196 | 38 | 17 |
+| `agent.respond` | Mac-A | 160 | 60 | 5 |
+| `agent.respond` | Mac-B | 89 | 58 | 2 |
+| `agent.respond` | Mac-C | 12 | 35 | 0 |
+| `agent.native_create` | Mac-A | 99 | 309 | 12 |
+| `agent.native_create` | Mac-B | 4 | 5 | 0 |
+| `agent.native_create` | Mac-C | 12 | 25 | 0 |
+
+A send that fails while Muster is still selecting the session is refused
+before these rows show an AX stage, so the ledger understates navigation
+failures. The stage tables below come from the logs.
+
+### Census: failures by app, operation and stage
+
+Archived logs, 2026-09-25 to 11-16 (Mac-B / Mac-C). "Codex" is the ChatGPT app
+in Codex mode; "Claude" is the Claude app in Code mode.
+
+| Class | Stage | Mac-B | Mac-C | App split and notes |
+|---|---|---:|---:|---|
+| Cached surface stale, rescanned (INFO, recovered) | identity check | 24,701 | 16,385 | Mac-B: 23,636 Codex; one session rescanned 20,365 times at a 1.2 s cadence on 10-08 and 10-09 |
+| Session scan stopped at 4,096 nodes | background observation | 1,173 | 16,086 | all Codex; every 3.5 s from the poll loop; 11-02 to 11-11 |
+| Control scan stopped at 4,096 nodes | background observation | 0 | 182 | Codex |
+| Scan stopped at the 2 s time limit | scan | 35 | 85 | Mac-B: 33 Claude. Mac-C 10-28: 237 to 1,790 nodes in 2 s, 32 scans with no web area |
+| Node read failed, -25202, walk repeated | scan | 29 | 45 | all recovered within three walks |
+| -25204 / -25212 | scan | 0 / 1 | 2 / 0 | |
+| Sidebar: no row matched | select | 47 | n/a | 0 matches each time; never a true ambiguity |
+| Sidebar: no navigation area | select | 14 | n/a | |
+| Pressed row never showed its session in 3 s | verify selection | 16 | n/a | |
+| Desktop changed after session preparation | attach | 34 | 24 | mostly the week of 11-02 |
+| Session not open in the app | attach | 12 | 11 | |
+| Duplicate views of one session | scan | 0 | 14 | one Codex session, "4 views", 10-27 |
+| Composer or Send not found or ambiguous | locate controls | 24 | 12 | six times "found 2" |
+| Draft readback not exact after 4 s | draft echo | 43 | n/a | Codex 34 of 163 attempts, Claude 9 of 139; saw empty 22, different 13, placeholder 7; `composer_changes=0`; none after 10-22 |
+| Local input or control guard stopped the operation | any | 72 | 42 | by design |
+| Receipt missing after the press | receipt | 7 | 7 | then 18 / 16 refusals from the unconfirmed-write latch |
+| Question controls not found in time | respond | 36 | 18 | |
+| Question editor or focus refusals | respond | 14 | 8 | |
+| Creation refused | create | 8 | 25 | Mac-C clustered on 10-27 and 10-29 |
+| Locked Use watchdog or cover stopped the operation | any | 38 | 492 | outside this ADR's scope |
+| Accessibility permission not granted | any | 2 | 8 | |
+| Process restarted or signature changed | any | 0 | 4 | |
+
+Current logs, 2026-11-16 to 11-27:
+
+| Class | Stage | Mac-A | Mac-B | Mac-C | Notes |
+|---|---|---:|---:|---:|---|
+| "No usable desktop session window" | select | 2,654 Claude, 465 Codex lines | 3 | 10 | 25 distinct operations on Mac-A; the rest are repeats from callers without an operation id |
+| "did not expose this session in its sidebar" | select | 169 send operations (Claude), 4 (Codex), 82 inspection lines | 3 + 27 | 3 + 20 | |
+| "cannot uniquely select (complete=false)" | select | 109 send operations | 0 | 0 | Claude; the scan was incomplete |
+| Control scan stopped at 4,096 nodes | observation, select | 1,150 lines (Claude) | 0 | 18,591 lines (Codex) | 11 operations refused on Mac-A |
+| Session scan stopped at 4,096 nodes | observation | 0 | 275 | 845 | Codex |
+| Scan stopped at the 2 s time limit | scan | 24 | 0 | 0 | |
+| -25202 walk repeated / -25204 | scan | 58 / 4 | 17 / 0 | 4 / 0 | |
+| Send reached the composer and was confirmed | receipt | 243 Claude, 44 Codex | 40 Codex | 4 Claude, 10 Codex | |
+| Send stopped between composer and press | draft stages | 11 Claude, 3 Codex | 1 | 1 | |
+| Receipt missing after the press | receipt | 11 Claude, 3 Codex | 2 | 0 | |
+| Question panel not located in time | respond | 11 (+1 unknown) | 0 | 0 | Claude |
+| Creation: Accessibility step timed out or form incomplete | create | 29 | 0 | 0 | Claude |
+| Creation refused by foreground policy | create | 117 | 0 | 0 | policy, not AX (ADR 0220) |
+| Creation refused: folder or project not listed | create | 16 | 0 | 0 | data, not AX |
+
+Coverage gaps: the ChatGPT app's Chat mode appears only as returns to Codex
+mode (53 started, 48 ready on Mac-C) and five unsupported-catalog lines on
+test targets. The Claude app's Chat mode has no failure line at all. CatDesk
+has none. Those modes are barely used through Muster, so the census cannot
+say they work.
+
+### What the census shows
+
+1. **No single root cause.** The classes above have different causes and
+   moved over time. Draft readback dominated until 10-22 and has not been seen
+   since (38 later attempts on Mac-B, one failure on Mac-A and one on Mac-B
+   after 11-16). The cause of that drop is not established; a Muster build
+   dated 10-23 lines up with it, but sends also became rarer.
+2. **Today most failures happen before the composer is touched.** On Mac-A
+   since 11-16 about 300 distinct send operations failed while selecting the
+   session, against 287 sends that reached the composer. Of those that reached
+   it, 91% were confirmed, 5% lost the receipt and 4% stopped before the press.
+3. **The tree-size limit is still the largest log volume**, and it moved to
+   Codex: 18,591 control-scan stops on Mac-C in eleven days. ADR 0307 gave
+   only Claude region rules and said to revisit Codex when this appeared.
+4. **Background observation repeats a walk that cannot succeed.** The poll
+   loop repeats a full scan every 1 to 3.5 s for hours, with one WARN each.
+   On Mac-C this was about 107 minutes of AX walks in the archived period.
+   These walks share the target's AX channel with user operations.
+5. **Cached element references go stale constantly.** 41,086 recovered
+   rescans show that a retained `Surface` rarely survives. The recovery is a
+   full application walk plus a control walk.
+6. **A "0 matches" sidebar result has several possible causes** that the log
+   cannot separate: a virtualised or collapsed list, a title that the row
+   grammar rejects (ADR 0010, ADR 0213, ADR 0224), a scan cut short, or a
+   renderer that has not built the list. Evidence for any one of them is thin.
+   One hint of selector drift: on Mac-B, after Claude 7.37095.0 was installed
+   on 11-25, 32 of 36 sidebar reads found no candidate row, against 3 of 27
+   before. The trace line has no provider field and the sessions may really
+   have been absent, so this is a lead to check with a recording, not a
+   finding.
+7. **A slow or empty tree is a state of its own.** Scans that read a few
+   hundred nodes in 2 s, or find no web area, mean the app's AX tree was not
+   ready. The engine has no name for that state, so it surfaces as "no usable
+   window", "not open in the app" or a time limit.
+8. **Error classes are lost before they reach the caller.** Example:
+   `session_window::selected` reads `AXWindows` with `unwrap_or_default()`, so
+   a failed read and an app with no windows both become "No usable desktop
+   session window". Only walk-level node reads keep their AX code.
+9. **Chromium behaviour that no document explains** remains: a sidebar press
+   that does not switch the view (ADR 0007), Claude ignoring `AXPress` on
+   Submit (ADR 0017), Codex ignoring writes to its question field (ADR 0098).
+   This ADR does not claim to fix those; it makes each one a named, recorded
+   failure class.
+
+### State of the code
+
+- `muster-platform::macos::ax::Element` wraps one `AXUIElement` with a 0.25 s
+  messaging timeout. Walks cost two IPC calls per node, or one for the batched
+  control walk. Limits: 4,096 nodes, 2 s, 4,096 children.
+- **Nothing serialises AX calls to one process.** The poll loop of every
+  attached controller, interaction refresh, discovery and user operations all
+  call the same target from different `spawn_blocking` workers.
+- **Selectors are evaluated twice**: on live elements (`impl AxQuery for
+  Element`, one IPC per attribute, used by Code mode) and on `AxTree`
+  snapshots (Chat mode, tests). Fixtures prove the snapshot path only.
+- **Element references are cached across operations**:
+  `NativeAppController.surface`, the model-option list, and the window hint.
+  `check_identity` revalidates the cache and rescans on failure. While the
+  screen is locked it returns early and trusts the retained elements.
+- **The send state machine lives in the platform crate** (`native_app.rs`,
+  3,365 lines): prepare, focus, clear, write, echo, validate, receipt. Its
+  policies were moved to `muster_agent::native_send`, but the sequencing,
+  retries and error mapping are platform code. The echo loop runs a full
+  surface scan every 50 ms.
+- **Per-app branches in the platform crate**: about 25 comparisons with
+  `"codex"`, `"claude"` or `"catdesk"` in `native_app.rs`, `native_create.rs`,
+  `navigation_restore.rs` and `session_window::scoped`.
+- **Three different budget mechanisms**: `native_scan::repeat_scan`,
+  `native_step::Step`, and ad hoc loops with `thread::sleep`.
+- **Errors** are `muster_agent::Error` variants built from message strings at
+  the failure site. Whether a failure may be retried is decided separately at
+  each site.
+- **Activation**: `enable_manual_accessibility` sets `AXManualAccessibility`
+  and `AXEnhancedUserInterface`. No ADR measures its effect, and readiness
+  after it is not awaited as a step.
+- The shared pattern this ADR generalises already exists twice:
+  `native_navigation::Host` (ADR 0095) and Chat mode's snapshot, decide and
+  press flow, which also runs on Windows.
+
+### Baseline test failure assigned to this work
+
+`musterd --test attachments`
+`platform_without_desktop_control_never_selects_through_accessibility` fails
+on the integration branch at 249d00d4. Reading the code gives this cause; it
+has not been confirmed by a run. Commit 1a5760bb added a macOS-only block to
+`hold()` in `musterd/src/agent_bridge.rs` that reads the host's real
+foreground window through `muster_platform::macos::input::quiet_foreground`
+before asking the injected platform whether it drives the desktop. With the
+test's platform, and the Claude app frontmost on the build Mac, that call
+returns "The foreground window is unavailable" before `chat_options` can
+refuse for lack of desktop control. This is a defect in the product code, not
+in the test: a platform without desktop control must not read the host's
+Accessibility state. The fix is to make that block conditional on
+`drives_desktop(...)`. The file belongs to another workstream.
+
+## Decision
+
+Replace per-flow, live-element AX code with one engine. The platform crate
+reads bounded snapshots and performs single, revalidated actions. Shared Rust
+decides everything else on the snapshot.
+
+### D1. One AX port per target process
+
+`muster-platform::macos` gets an `AxPort` for each bound process identity
+(pid and start time). It owns one worker thread, and every AX call to that
+process runs on it.
+
+- Requests carry a priority (user operation, interaction refresh, background
+  observation, discovery) and an absolute deadline. A request whose deadline
+  has passed when it reaches the front is not started.
+- A capture checks for a waiting higher-priority request between nodes.
+  Background and discovery captures yield to it and report `Preempted`.
+- The messaging timeout is set per request from the remaining budget, capped
+  at the present 0.25 s.
+- Observation is shared per process. Controllers of sessions in the same app
+  subscribe to one observation schedule instead of each walking the app.
+- A capture that stops at a limit for an unchanged frame is not repeated at
+  the poll cadence. It backs off up to 60 s and logs once per episode.
+- The port ends with the process identity. It is not a queue of business
+  operations: admission, the provider queue and Locked Use stay where they
+  are, above it.
+
+### D2. One capture format, read under a plan
+
+A capture is an `AxTree` plus its stop reason, node and time counts, the
+frame it was taken in, and an epoch. `AxNode` gains the facts the live path
+reads today (`focused`, tri-state `enabled`, `minimized`, `main`, DOM
+identifier) so that one node type serves every resolver.
+
+Shared Rust gives the platform a capture plan: the attribute set and a
+pruning visitor over node facts, built from the profile's region rules. The
+platform has no profile knowledge. Three plans replace today's walks:
+
+1. **Frame**: application, windows, and web areas with their keys. A few
+   dozen nodes. It names the window state and the readiness state (D5).
+2. **Region**: one subtree chosen from the frame, such as the composer
+   region, the session list, a question panel or a queue. Skipped regions are
+   recorded as skipped.
+3. **Diagnostic**: the full tree up to the diagnostic limit, never used for a
+   decision.
+
+A selection still requires a complete capture of its region and exactly one
+match (ADR 0056, ADR 0307). The 4,096-node ceiling is not raised. Region
+rules that Claude has (`outside_main`, `skip_panels`, `transcript_regions`)
+become available to every profile, and Codex gets rules from the
+`codex-desktop-long` recording and one new recording of a session that hits
+the limit.
+
+### D3. Decisions on the snapshot only
+
+A new `muster_agent::ax_engine` module family holds pure resolvers from a
+capture to a decision: session surface and view choice, composer, send and
+stop controls, session rows, approval cards, question forms, queue rows,
+pickers and creation forms. They use the one selector interpreter on
+`AxNode`. `impl AxQuery for Element` is deleted once its last caller is gone,
+and `agent-halo.md` §3.6.4 is updated to say so. Every fixture then exercises
+the code that runs in production.
+
+### D4. No element reference outlives its capture
+
+A `NodeRef` names a node of one capture. The platform keeps the matching
+elements only as long as that capture is held. An action is two steps on the
+port, with nothing else interleaved:
+
+1. **Arm**: re-read the target in one batched call and compare its
+   fingerprint (role, labels, enabled state) and its ancestry to the bound web
+   area with the capture. A mismatch is a transient `Stale` and nothing is
+   performed.
+2. **Fire**: Shared Rust runs its final guards, calls
+   `control_guard::delivery_attempt()` where the action may deliver, and the
+   platform performs exactly one `AXUIElementPerformAction`, value write or
+   posted key pair.
+
+The controller's cached `Surface`, cached option elements and window hint
+elements are removed. Each operation starts from a fresh frame. A locked
+screen without a Locked Use transaction is the definite state `ScreenLocked`
+(ADR 0131), not a reason to trust retained elements. Echo and receipt waits
+take fresh region captures, because a stale but living composer answers reads
+with old values.
+
+### D5. Readiness and activation are a step
+
+The frame capture classifies the target: `NoProcess`, `ScreenLocked`,
+`NoWindows`, `OnlyMinimized`, `NoWebArea`, `WebAreaEmpty`, `Ready`. A failed
+read of `AXWindows` is an error with its code, never `NoWindows`.
+
+When the frame is not `Ready` and the cause may pass, the engine runs a
+bounded readiness step: set `AXManualAccessibility` and
+`AXEnhancedUserInterface` again, issue the read-only hit-test nudge (ADR
+0007), and re-capture the frame with backoff inside the step's budget. A
+frame that stays unready is the transient failure `TreeNotReady`, reported
+with the last state. Background paths still never activate, raise or open
+anything (ADR 0205, ADR 0220). Window choice keeps ADR 0058, ADR 0208 and
+ADR 0216.
+
+The effect of the two activation attributes on each app is measured as part
+of acceptance (see Verification), because no document records it.
+
+### D6. `AXObserver` is a wake-up hint at most
+
+Decisions come only from captures. Notifications may later shorten a wait by
+waking a bounded capture early; polling stays, as `AGENT_CONTROL_DESIGN.md`
+§8 requires. Observers are not part of the first implementation. The census
+shows no failure that needs them, and Chromium's notifications are not
+reliable enough to be evidence.
+
+### D7. One failure taxonomy
+
+Every engine failure is an `AxFailure` with:
+
+- a **class**: `Transient` (nothing was changed; the step may repeat inside
+  its budget), `Definite` (the operation cannot proceed and nothing was
+  delivered), or `UnknownOutcome` (a delivering action may have happened);
+- a **kind**, such as `Stale`, `NodeRead`, `NodeLimit`, `TimeLimit`,
+  `Preempted`, `TreeNotReady`, `ScreenLocked`, `NoWindows`, `NotFound`,
+  `Ambiguous`, `IncompleteRegion`, `DraftMismatch`, `LocalInput`,
+  `BindingChanged`, `ReceiptMissing`, `PermissionMissing`;
+- the **stage**, and the **AX code** when there is one.
+
+Rules: a transient failure is repeated only by the step that saw it and only
+inside that step's budget; nothing is repeated after `delivery_attempt()`;
+`NodeLimit` and `TimeLimit` are never repeated for the same plan (ADR 0056).
+One `Step` type carries every budget, with `control_guard` checked before and
+after each read (ADR 0194).
+
+`AxFailure` maps onto the existing `muster_agent::Error` variants, so the
+`Controller` trait and the `Error` enum keep their signatures. Each failure
+writes one structured line with the operation, provider, mode, stage, kind,
+class, code, node and time counts, frame state, and the app's bundle version,
+which closes the gaps listed under "Limits of the evidence".
+
+### D8. State machines move to Shared Rust
+
+Send, clear, navigation (already there), approval responses, question
+answers, model options, queue actions, organisation, creation, interruption
+and the Chat mode flows become async functions in `muster-agent` over one
+trait:
+
+```text
+AxHost: frame, capture(plan), arm(node) -> Armed, fire(Armed, action),
+        nudge, reassert_activation, input_generation, process_state,
+        lock_state, now
+```
+
+`muster-platform` implements `AxHost` on the port. A `ReplayHost` in
+`muster-agent` tests implements it from recorded dumps with a script of
+changes and injected faults, so each state machine runs on Linux CI.
+`native_navigation::Host` is folded into `AxHost`.
+
+### D9. Diagnostics are captured at the failure
+
+On a `Definite` or `UnknownOutcome` failure of a user operation, and on the
+first failure of a background episode, the engine writes the captures it
+decided on to a bounded ring directory in the fixture dump format. Redaction
+runs in Shared Rust before anything touches the disk, with the rules of
+`redact-ax-dump.py`: structure, roles, DOM identifiers and profile strings
+are kept; other text becomes stable placeholders. The ring is size- and
+rate-limited. A captured failure can then be reviewed and added as a fixture.
+
+### D10. A new Electron app needs profile data only
+
+The per-app branches in the platform crate become profile fields: window
+scoping, session-list anchors and unavailable-state markers, row key kind,
+the mode gate, creation form description, question editor behaviour, and the
+diagnostic vocabulary. A test fails when an engine module or a
+`muster-platform::macos` AX module contains a provider name. Orca then plugs
+in with a `[controls]` table and recordings.
+
+ADR 0341 (provider registry and session routes) leaves these branches to this
+work. Their destinations:
+
+| Branch today | Destination |
+|---|---|
+| `profile::App::requires_exact_navigation` (`== "claude"`) | a `[controls.sessions]` field, `title_fallback = false`, read by the navigation machine |
+| `session_window::scoped` (`"claude" \| "codex"`) | a `[controls]` field, `window_scope = "session"`; the frame applies it |
+| `native_app.rs`: Codex page rows, the Claude sidebar-only path and unavailable alert, the resolver choice | `[controls.sessions]` fields for the row key kind, the list anchors and the unavailable marker; the web-area key rule comes from the profile's session key table |
+| `navigation_restore.rs`: resolver by provider, Claude empty-list case | the same session key table; an `empty_list_is_home` field |
+| `native_create.rs` and `native_create/` (about 30 comparisons) | a `[controls.create]` table: new-page selector, empty-form marker, project or folder picker description, background route kind, route URL template; the creation machine in `muster-agent` interprets it |
+| `macos/native_chat.rs`, `muster-platform/src/native_chat.rs` | already driven by `[chat]`; the remaining provider checks move into `[chat]` fields in step 9 |
+| `muster-platform/src/windows/provider.rs` | not touched by this work; it cannot be built on the available Mac |
+
+Each field is mandatory for a profile that declares the capability it serves,
+as ADR 0091 did for `separate_conversation_views`, so a new app cannot inherit
+another app's layout by omission.
+
+### D11. The binding is the port's identity, not a new stored object
+
+ADR 0341 leaves the `Binding` of `AGENT_CONTROL_DESIGN.md` (process identity,
+start generation, adapter epoch) to this ADR. It is implemented inside the
+engine and not persisted:
+
+- process identity and start time are the key of the `AxPort`, checked when
+  the port is opened and again at Arm;
+- the adapter epoch is the capture epoch of D2; a `NodeRef` or an `Armed`
+  action from an older epoch is refused;
+- the verified-surface token of ADR 0095 keeps its meaning and carries the
+  port identity and the frame epoch it was proven in.
+
+No ledger column or wire field is added. If a later ADR needs a durable
+binding for restart recovery, it can store these three values.
+
+### Invariants kept
+
+Nothing in this design relaxes the engine rules of `agent-halo.md` §3.6.4:
+process signature and start-time binding; the user-input generation check;
+an empty draft and exact readback before submitting; `control_guard`; one
+press per delivery attempt; no replay after an unknown write; a receipt
+confirms a send; the Locked Use authorisation chain and relock; the target's
+AX allowlist. Arm and Fire add a check before each action and remove none.
+Blocking AX work stays registered and drained before relock; the port's
+worker is part of that drain. Locked Use itself is not changed.
+
+### Failure class to fix to test
+
+| Class | Fix | Replay test |
+|---|---|---|
+| Background scan storms at the node limit | D1 shared observation and backoff; D2 region plans; Codex region rules | long Codex and Claude recordings: region capture completes under the ceiling; an unchanged frame is not re-captured at the poll cadence |
+| Control scan over the limit during an operation | D2 region plans | files-panel and long-transcript recordings resolve one composer |
+| Time limit with few nodes; no web area | D5 readiness step, `TreeNotReady` | script: skeleton tree, then full tree, resolves inside the budget; a tree that stays a skeleton fails as transient with its state |
+| "No usable desktop session window" | D5 frame states; read errors keep their code | scripts for no windows, only minimised, read error, locked |
+| Stale cached surface | D4 no cached references | script replaces the web area between operations; next operation succeeds without a recovery path |
+| -25202 during a walk | D7 transient `NodeRead` inside the step budget | fault injection on a node read; three walks at most |
+| Sidebar row present but not matched | link rows are label-read (fixed before step 1); resolver on the list region | unit test of the recorded row shape; a recording of the current Claude sidebar resolves each row by its title |
+| Session not rendered in the sidebar | D12 routes | one script per route: archived, behind the more control, under a collapsed parent, exact route; each checks the identity proof and the restore |
+| Sidebar scan incomplete | D2 list region plan; D7 separates `NotFound`, `IncompleteRegion`, `TreeNotReady`; D9 capture | injected stop gives `IncompleteRegion`, never a press |
+| Pressed row did not show the session | D4 Arm; fresh frames while verifying; no second press | script: view switches late, and never |
+| Composer or Send ambiguous | D3 resolvers with ADR 0062 ancestry | running-draft recordings; two-editor script |
+| Draft readback mismatch | D8 send machine: clear, write, fresh region echo, nudge | scripts: merged write, placeholder as value, rebuilt composer, late echo |
+| Send control replaced before the press | D4 Arm gives `Stale`; re-resolve once before any delivery attempt | script swaps the control between capture and Arm |
+| Receipt missing | unchanged rule: `UnknownOutcome`, latch | script without a receipt; no second press |
+| Question controls not found | D2 question panel plan; D7 kinds | question recording; paged script |
+| Creation step timeouts | D8 creation machine with one `Step` budget | form scripts; policy refusals stay definite |
+| Local input during an operation | unchanged; classified `LocalInput` | generation bump at each stage: before the press definite, after it unknown |
+| Per-app branch blocks a new app | D10 | provider-name guard test; a synthetic third profile drives the send machine |
+
+### Implementation order
+
+Each step is committed and verified on its own. A step is either behaviour
+preserving or fixes named classes with replay tests.
+
+1. `AxPort`: serialise existing call paths per process, with priorities and
+   deadlines. Behaviour preserving except for ordering.
+2. Capture format, plans and the frame; pure resolvers; resolver parity tests
+   against today's results on every fixture.
+3. `AxFailure`, the single `Step`, the structured failure line.
+4. Readiness step and frame states; `session_window` on the frame.
+5. a. `AxHost` and `ReplayHost`; navigation, the session list and background
+   observation on the engine, with region plans, shared observation and
+   backoff, and the routes of D12.
+   b. Send and clear machines in `muster-agent`; controller without cached
+   elements.
+6. Approvals, questions, options, queue, organisation, creation and
+   interruption on the engine.
+7. Diagnostic ring.
+8. Per-app branches to profile data; the provider-name guard; remove the
+   live `AxQuery` implementation.
+9. Chat mode flows, last, because `muster-platform/src/native_chat.rs` also
+   builds for Windows.
+
+Ordering against ADR 0341, which is implemented in parallel:
+
+- `muster-agent/src/lib.rs` is being split into `service/*`. This work does
+  not edit `lib.rs` until that split is on the integration branch; the
+  diagnostic directory of D9 is wired afterwards in `service/control.rs`.
+- `model::Provider` becomes a handle to a profile, and about 13
+  `Provider::Xxx` call sites in this work's platform files change
+  mechanically. Steps 1 to 5 add new modules and touch the send path only, so
+  they can start first; steps 6 and 8, which rewrite the files holding those
+  call sites, start after that change is merged.
+- `Controller` is not changed by either ADR. A route is chosen per capability
+  by ADR 0341; this engine serves whatever capabilities a profile routes to
+  AX, so an app that mixes an application interface with AX needs nothing
+  further here.
+- `questions.rs`, `queue.rs` and `receipt.rs` are shared files. This work
+  changes only the parts that interpret AX captures and names each such
+  change when it asks for verification.
+
+## Checkpoint decisions
+
+The design was accepted on 2026-11-27 with the adjustments below. Where they
+differ from the text above, they win.
+
+### Baseline fix first
+
+`hold()` in `musterd/src/agent_bridge.rs` reads the foreground only when the
+platform drives the desktop. This is the first commit of the implementation.
+
+### Order follows today's failures
+
+Selection fails most today, so step 5 is split: navigation, the session list
+and background observation move to the engine first (5a), the send machine
+second (5b). The implementation order above shows the split.
+
+### Why a listed session had no matching row
+
+A read-only check on Mac-A on 2026-11-27 (Claude 6.28899.6) compared a fresh
+`ax-dump` of the sidebar with the ten sessions that most often failed with
+"did not expose this session in its sidebar" since 11-24 (206 of 211 lines):
+
+| Finding | Sessions | Lines |
+|---|---:|---:|
+| Listed in the sidebar now, non-archived | 8 | 189 |
+| Archived in the app's registry; never listed | 1 | 15 |
+| A session started by another session; not rendered in the dump | 1 | 4 |
+
+The sidebar walk in those failures was complete (for example 638 nodes, 91
+rows, 0 candidates). The dump shows why a listed row did not match:
+
+- Session rows are now `AXLink` elements. In the recordings of 11-24 and
+  11-25 the rows that carry a status were `AXButton`.
+- Of 81 link rows, 31 are named with more than the title: the title joined
+  with a status (`Running`, `Unread response`), a pull-request badge or a
+  provenance label. The row's children hold the title as its own text.
+- `scan_sidebar_in` read a row's child labels only when its role was
+  `AXButton`. A link row with a composite name therefore never matched, and
+  it is exactly the rows of running, unread and reviewed sessions, the ones
+  Muster is asked to operate, that have composite names.
+
+One of the eight sessions failed that morning and showed a composite name in
+the dump taken hours later, which ties the rule to a failure directly. For
+the other seven the row's name at the time of failure is not recorded, so the
+attribution rests on the rule and the present shape.
+
+Fixed before step 1: `native_sidebar::reads_row_labels` holds the rule in
+Shared Rust and admits `AXLink`; the grammar that accepts or refuses the
+labels is unchanged, and the opened session is still verified by its
+identity.
+
+Not found: any sign of list virtualisation (87 non-archived sessions in the
+registry, 89 link rows rendered) or of a title the grammar refuses. Not
+covered: Codex (4 operations), where no failing session was available to
+inspect, and whether a session started by another session appears when its
+parent row is expanded. One more drift was seen and not yet tied to a
+failure: the control that reveals older sessions is now named `Show more
+sessions`, and the profile's rule expects `Show <count> more in Recents`.
+
+### D12. Routes to a session that is not rendered in the list
+
+When the list region is complete and holds no row for the target, the engine
+tries the routes below in order. Each route is one dispatch; none is repeated
+and none is followed by another route once it has dispatched (ADR 0095).
+After every route the target is proven by a fresh frame whose web-area key
+resolves to the exact session, within the present 3 s verification budget.
+The whole navigation keeps its 10 s budget.
+
+1. **Known absent.** When the app's own registry marks the session archived,
+   the engine refuses before any AX work with a definite `NotListed` that
+   says so. Nothing is changed.
+2. **Reveal control.** The profile's more rule, extended to a list of
+   accepted names so that both recorded forms match. One press per
+   navigation, bound by Arm; the list region is captured again inside the
+   2 s expansion budget. Changes the list length only; nothing to restore.
+3. **Collapsed parent.** When the registry names a parent session and the
+   parent's row is rendered with a collapsed disclosure, press that
+   disclosure once and capture again. Restored by pressing it again after
+   the operation, under the navigation-restore rules (ADR 0203). This route
+   is implemented only after a recording shows the disclosure and the child
+   row; until then such a session ends at route 5 or as `NotListed`.
+4. **Bring a row into the rendered range.** An AX scroll action on the list
+   region. Not implemented: no evidence of virtualisation exists. It is
+   named so that a future recording can justify it in a new ADR.
+5. **Exact route.** The app's URL for the session (`codex://threads/<id>`,
+   `claude://code/continue?session=local_<id>`), dispatched to the verified
+   bundle. Only where ADR 0095, ADR 0205 and ADR 0220 already allow it: the
+   app is frontmost, or the operation holds the Locked Use cover. It changes
+   the visible session; the previous session is restored as navigation
+   restore does today.
+6. Otherwise a definite `NotListed` with the list's counts and a diagnostic
+   capture (D9).
+
+The app's own search or quick-open is not a route. It needs keyboard focus
+in the app and typed text, which background paths forbid, and nothing here
+shows a session that only search could reach.
+
+Still missing: a recording with a child session under an expanded and a
+collapsed parent; a recording after pressing `Show more sessions`; a Codex
+session that fails with "did not expose".
+
+### A locked screen without a Locked Use transaction
+
+Today the poll loop already stops reading AX while the screen is locked: it
+reports the state as unknown, keeps a pending question from the file source,
+and keeps the last complete permission card as ADR 0100 defines. Only
+`check_identity` trusts retained elements, on the operation path. The engine
+keeps the first behaviour and removes the second:
+
+| What a client sees while locked | Today | Engine |
+|---|---|---|
+| Session state | unknown (`agent-halo.md`: a lost AX surface is never restored from the transcript) | the same |
+| Pending question | from the file source | the same |
+| Pending permission card | the last complete card, retained (ADR 0100); never authorises input | the same, marked as observed before the lock |
+| An operation without Locked Use | proceeds on retained elements and fails later at some stage | refused at once as `ScreenLocked`, definite, nothing changed |
+| An operation under Locked Use | the screen is unlocked under the cover, so the frame is read normally | the same |
+
+Replay tests: a host whose lock state turns locked yields the same events as
+the rows above, takes no capture, and takes a fresh frame after the unlock.
+
+### Profile fields
+
+New fields live in tables this work owns (`[controls]`, `[chat]`, or one new
+AX table), with their types in modules this work owns. The `App` aggregate
+gains one field. `[app]`, `[capabilities]`, `[source]` and `[cloud]` are not
+touched. Each change to `profile.rs` or `build.rs` is listed when it is
+handed over for verification.
+
+### Diagnostic ring
+
+The directory is a configuration field added by this work after the service
+split lands. It is on by default only with all of: redaction before the
+write, directory mode 0700, a size and a rate limit, and no transfer off the
+device. `agent-halo.md` will state what the ring holds and how long.
+
+### Windows
+
+Functions the Windows adapter uses keep their signatures where possible. A
+change that cannot be avoided is mechanical and listed on its own.
+
+### Orca
+
+Orca has its own local interface for most operations, so most of them may not
+use AX. D10 stands, and no step waits for an Orca recording.
+
+### Acceptance
+
+Device acceptance that writes to sessions is scheduled by the owner and does
+not block implementation. Each hand-over names its step, the commands to run,
+and the acceptance items that become due.
+
+## Alternatives
+
+- **Keep repairing flows one at a time.** This is the history from ADR 0007
+  to ADR 0307. Each repair was correct and the next failure was elsewhere.
+- **Raise the node limit or accept one match from an incomplete scan.**
+  Rejected in ADR 0307 and still rejected: it trades a refusal for a possible
+  wrong target.
+- **Drive the apps through the Chrome DevTools Protocol or injected
+  scripts.** It needs the apps started with a debugging port or modified,
+  which Muster does not control and which breaks the signed-target rule.
+- **Make `AXObserver` notifications the source of truth.** Chromium drops and
+  reorders them; a missed notification would become a missed state.
+- **Synthetic pointer and keyboard input as the main route.** It needs the
+  foreground, competes with the user, and is forbidden in background paths.
+- **Cache element references and validate them more carefully.** 41,086
+  recovered rescans show the cache almost never holds; validation costs what
+  a region capture costs.
+- **One global AX thread for all processes.** A slow target would then block
+  operations on the others.
+- **Wait for plugin entry points in the apps (ADR 0093, ADR 0094).** None
+  exists for the ChatGPT or Claude apps; AX stays the route.
+
+## Consequences
+
+- The platform crate loses its decisions and most of `native_app.rs`. The
+  engine becomes testable on Linux against recordings, including timing and
+  fault cases that today can only be seen on a device.
+- Operations pay for a fresh frame each time. A frame is tens of nodes, and
+  the present cache already rescans on most operations.
+- Every control-finding path changes, so `agent-halo.md` requires device
+  re-acceptance per app for each migrated flow.
+- Failures become comparable across apps and stages, and the next census can
+  be a query instead of an investigation.
+- The engine and its Windows adapter must stay in step. This session cannot
+  compile either target; Windows changes are mechanical and flagged for CI.
+- Chromium behaviours that are not understood stay not understood. They are
+  recorded with captures when they occur.
+
+Needed from other workstreams:
+
+- `musterd/src/agent_bridge.rs`: the `drives_desktop` condition described
+  under "Baseline test failure".
+- A daemon data directory for the diagnostic ring, passed to the controller
+  factory (`muster-agent/src/lib.rs` configuration).
+- New profile fields outside `[controls]` and `[chat]` (window scoping, row
+  key kind) agreed with the provider-architecture work.
+- AX recordings of Orca from the Orca work, redacted, before its profile is
+  written.
+
+## Verification
+
+Not started. This ADR is a design checkpoint.
+
+Source and tests, on the integration branch after each step:
+
+- `cargo fmt --all --check` shows no new unformatted file.
+- `src/muster/scripts/check-layers.py` passes.
+- `cargo clippy --workspace --tests` and
+  `cargo test --workspace --no-fail-fast` show no failure beyond the two in
+  the baseline.
+- Every row of "Failure class to fix to test" has a passing replay test.
+- Resolver parity: on every recording in `muster-agent/tests/fixtures/ax/`
+  the new resolvers return what the current profile tests assert.
+
+Read-only device checks, which this work may run:
+
+- `muster debug ax-dump` recordings of a Codex session that reaches the node
+  limit and of each new state a replay test needs, redacted before commit.
+- Frame and region node counts on long Codex and Claude sessions.
+
+Device acceptance, to be scheduled with the owner because it writes to real
+sessions:
+
+1. Activation measurement: frame and region captures of each app before and
+   after setting the activation attributes, on a freshly started app, with
+   times to `Ready`.
+2. Per app and mode (Codex, ChatGPT Chat, Claude Code, Claude Chat, Orca): at
+   least 50 sends to dedicated sessions, half needing navigation, half while
+   a turn runs; report confirmed, refused by class, unknown, and p50 and p95
+   per stage (`AGENT_CONTROL_DESIGN.md` §11).
+3. Approvals, question forms, queue actions, model options, creation and
+   interruption once each per app that has them.
+4. The same send matrix under Locked Use, with relock verified.
+5. A long session and an open side panel in each app: no node-limit line in
+   one hour of observation.
+6. Local input during each stage: stops as defined, nothing repeated.
+7. Minimised, hidden and other-Space windows: each reported with its frame
+   state.

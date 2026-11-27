@@ -310,8 +310,12 @@ pub async fn hold(
     } else {
         None
     };
+    // A platform without desktop control never reads the host's foreground
+    // window: the operation is refused for lack of control (ADR 0343).
     #[cfg(target_os = "macos")]
-    if let Some(profile) = muster_agent::profile::app(app.provider()).filter(|p| p.plugin.is_none())
+    if drives_desktop(daemon.platform().as_ref())
+        && let Some(profile) =
+            muster_agent::profile::app(app.provider()).filter(|p| p.plugin.is_none())
     {
         muster_agent::control_guard::spawn_blocking_async(async move {
             if let muster_agent::local_input::Owner::Process(front) =
