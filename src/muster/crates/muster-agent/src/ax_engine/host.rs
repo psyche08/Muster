@@ -1,0 +1,407 @@
+//! The engine's view of a running app (ADR 0343 D8): the reading half.
+//!
+//! A flow in Shared Rust asks its host for captures and decides on them.
+//! The platform adapter answers from the live app; `replay::ReplayHost`
+//! answers from recordings, with a script of changes and injected faults,
+//! so the same flow runs in unit tests on any system. The acting half
+//! (arm, fire, nudge) joins this trait with the state machines that use it.
+use std::time::Duration;
+
+use crate::ax_engine::capture::{Capture, Descent, NodeRef};
+use crate::ax_engine::failure::AxFailure;
+use crate::desktop_chat::{AxNode, AxTree};
+
+/// Which attributes a walk reads of each node. A walk reads no more than
+/// its purpose needs: only `List` reads a value, so only a session list
+/// may be read with it, never a subtree that can hold a draft or a
+/// transcript.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// Role, subrole, title and URL: enough to tell a web area and the
+    /// conversation it shows.
+    Frame,
+    /// What names a part of the app's shell: `Frame`, the description and
+    /// the identifier.
+    Shell,
+    /// `Shell`, a row's label texts and whether a choice is enabled.
+    List,
+    /// What finds a control: role, subrole, title, description,
+    /// placeholder and the enabled state.
+    Controls,
+}
+
+impl Reading {
+    /// `node`, a fully recorded node, as a walk with this reading sees it.
+    pub fn of(self, node: &AxNode) -> AxNode {
+        let mut seen = AxNode {
+            role: node.role.clone(),
+            subrole: node.subrole.clone(),
+            title: node.title.clone(),
+            ..Default::default()
+        };
+        match self {
+            Self::Frame => seen.url.clone_from(&node.url),
+            Self::Shell | Self::List => {
+                seen.url.clone_from(&node.url);
+                seen.description.clone_from(&node.description);
+                seen.identifier.clone_from(&node.identifier);
+                if self == Self::List {
+                    seen.value.clone_from(&node.value);
+                    seen.enabled = node.enabled;
+                }
+            }
+            Self::Controls => {
+                seen.description.clone_from(&node.description);
+                seen.placeholder.clone_from(&node.placeholder);
+                seen.enabled = node.enabled;
+            }
+        }
+        seen
+    }
+}
+
+pub trait AxHost {
+    /// One bounded walk in document order below `root`, a node of an
+    /// earlier capture of this host, or below the application.
+    ///
+    /// A walk that stopped early is a capture with its `stop` set. The
+    /// call fails only when there is nothing to walk: `root` names a node
+    /// of a capture the host no longer holds, or one the app has replaced.
+    fn capture(
+        &mut self,
+        root: Option<NodeRef>,
+        reading: Reading,
+        budget: Duration,
+        descent: &mut dyn FnMut(&AxTree, usize) -> Descent,
+    ) -> Result<Capture, AxFailure>;
+}
+
+#[cfg(test)]
+pub mod replay {
+    use std::collections::HashMap;
+
+    use super::*;
+    use crate::ax_engine::capture::{Facts, Read, Source, Walked, walk};
+    use crate::ax_engine::failure::Kind;
+    use crate::ax_engine::plan::NODE_LIMIT;
+    use crate::native_scan::ScanStop;
+
+    /// Something the app does wrong during one capture. Captures are
+    /// counted from 1; nodes are indices of the scene's recording.
+    #[derive(Clone, Copy, Debug)]
+    pub enum Fault {
+        /// The node cannot be read.
+        Read {
+            capture: u64,
+            node: usize,
+            code: i32,
+        },
+        /// The node is read, its children are answered with an error.
+        Children {
+            capture: u64,
+            node: usize,
+            code: i32,
+        },
+    }
+
+    /// An app played back from recordings: a list of scenes, the app's
+    /// whole tree at successive moments.
+    ///
+    /// Stricter than a live app in one respect: every element is replaced
+    /// when the scene changes, so a node of an earlier scene is stale.
+    pub struct ReplayHost {
+        scenes: Vec<AxTree>,
+        scene: usize,
+        faults: Vec<Fault>,
+        /// The time each node read takes.
+        pub per_read: Duration,
+        captures: u64,
+        /// Per capture: its scene, and the recording's node for each of
+        /// its nodes.
+        origins: HashMap<u64, (usize, Vec<usize>)>,
+        /// Per capture: its reading and the recording's node it began at.
+        pub log: Vec<(Reading, usize)>,
+    }
+
+    impl ReplayHost {
+        pub fn new(scenes: Vec<AxTree>) -> Self {
+            assert!(!scenes.is_empty());
+            Self {
+                scenes,
+                scene: 0,
+                faults: Vec::new(),
+                per_read: Duration::ZERO,
+                captures: 0,
+                origins: HashMap::new(),
+                log: Vec::new(),
+            }
+        }
+
+        pub fn fault(&mut self, fault: Fault) {
+            self.faults.push(fault);
+        }
+
+        /// The app changes to its next scene; the last one stays.
+        pub fn advance(&mut self) {
+            self.scene = (self.scene + 1).min(self.scenes.len() - 1);
+        }
+
+        /// The recording's node that node `index` of `capture` was read
+        /// from.
+        pub fn origin(&self, capture: &Capture, index: usize) -> Option<usize> {
+            self.origins
+                .get(&capture.epoch)
+                .and_then(|(_, origin)| origin.get(index).copied())
+        }
+    }
+
+    struct Scene<'a> {
+        tree: &'a AxTree,
+        reading: Reading,
+        faults: &'a [Fault],
+        capture: u64,
+        per_read: Duration,
+        clock: Duration,
+    }
+
+    impl Source for Scene<'_> {
+        type Node = usize;
+        type Children = Vec<usize>;
+
+        fn pace(&mut self) -> Duration {
+            self.clock
+        }
+        fn key(&self, node: &usize) -> usize {
+            *node
+        }
+        fn same(&self, a: &usize, b: &usize) -> bool {
+            a == b
+        }
+        fn read(&mut self, node: &usize) -> Result<Read<Vec<usize>>, ScanStop> {
+            self.clock += self.per_read;
+            let (capture, at) = (self.capture, *node);
+            let mut children = Ok(None);
+            for fault in self.faults {
+                match *fault {
+                    Fault::Read {
+                        capture: c,
+                        node: n,
+                        code,
+                    } if c == capture && n == at => {
+                        return Err(ScanStop::NodeRead(Some(code)));
+                    }
+                    Fault::Children {
+                        capture: c,
+                        node: n,
+                        code,
+                    } if c == capture && n == at => {
+                        children = Err(ScanStop::NodeRead(Some(code)));
+                    }
+                    _ => {}
+                }
+            }
+            let recorded = &self.tree.nodes[at];
+            if children.is_ok() && !recorded.children.is_empty() {
+                children = Ok(Some(recorded.children.clone()));
+            }
+            Ok((self.reading.of(recorded), Facts::default(), children))
+        }
+        fn expand(&mut self, children: Vec<usize>) -> Vec<usize> {
+            children
+        }
+    }
+
+    impl AxHost for ReplayHost {
+        fn capture(
+            &mut self,
+            root: Option<NodeRef>,
+            reading: Reading,
+            budget: Duration,
+            descent: &mut dyn FnMut(&AxTree, usize) -> Descent,
+        ) -> Result<Capture, AxFailure> {
+            let stale = AxFailure::new(Kind::Stale, "capture");
+            let root = match root {
+                None => 0,
+                Some(node) => {
+                    let (scene, origin) = self.origins.get(&node.epoch()).ok_or(stale)?;
+                    if *scene != self.scene {
+                        return Err(stale);
+                    }
+                    *origin.get(node.index()).ok_or(stale)?
+                }
+            };
+            self.captures += 1;
+            self.log.push((reading, root));
+            let mut scene = Scene {
+                tree: &self.scenes[self.scene],
+                reading,
+                faults: &self.faults,
+                capture: self.captures,
+                per_read: self.per_read,
+                clock: Duration::ZERO,
+            };
+            let Walked { capture, nodes } = walk(
+                &mut scene,
+                root,
+                self.captures,
+                NODE_LIMIT,
+                budget,
+                |tree, index| descent(tree, index),
+            );
+            self.origins.insert(capture.epoch, (self.scene, nodes));
+            Ok(capture)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::desktop_chat::tests::tree;
+
+        const APP: &str = r#"
+AXApplication title="App"
+  AXWindow title="Main"
+    AXWebArea title="shell" url="file:///shell"
+      AXGroup/AXLandmarkNavigation desc="Sidebar"
+        AXLink title="First" url="https://x/s/1"
+          AXStaticText value="First"
+        AXLink title="Second" url="https://x/s/2"
+          AXStaticText value="Second"
+      AXGroup/AXLandmarkMain
+        AXTextArea title="Prompt" value="a draft"
+"#;
+        /// The second session is gone from the list.
+        const LATER: &str = r#"
+AXApplication title="App"
+  AXWindow title="Main"
+    AXWebArea title="shell" url="file:///shell"
+      AXGroup/AXLandmarkNavigation desc="Sidebar"
+        AXLink title="First" url="https://x/s/1"
+          AXStaticText value="First"
+      AXGroup/AXLandmarkMain
+        AXTextArea title="Prompt" value="a draft"
+"#;
+        const LONG: Duration = Duration::from_secs(2);
+
+        fn host() -> ReplayHost {
+            ReplayHost::new(vec![tree(APP), tree(LATER)])
+        }
+
+        /// The shell plan of these tests: a session list is kept whole.
+        fn lists(tree: &AxTree, index: usize) -> Descent {
+            if tree.nodes[index].subrole == "AXLandmarkNavigation" {
+                Descent::Keep
+            } else {
+                Descent::Enter
+            }
+        }
+
+        fn enter(_: &AxTree, _: usize) -> Descent {
+            Descent::Enter
+        }
+
+        /// The shell, then the list it found: the two captures of a look
+        /// at the session list.
+        fn look(host: &mut ReplayHost) -> (Capture, Capture) {
+            let shell = host
+                .capture(None, Reading::Shell, LONG, &mut lists)
+                .unwrap();
+            let at = (0..shell.tree.nodes.len())
+                .find(|&i| shell.facts[i].kept)
+                .unwrap();
+            let list = host
+                .capture(shell.node_ref(at), Reading::List, LONG, &mut enter)
+                .unwrap();
+            (shell, list)
+        }
+
+        #[test]
+        fn a_shell_walk_reads_no_value_and_a_list_walk_reads_its_rows() {
+            let mut host = host();
+            let (shell, list) = look(&mut host);
+            assert!(shell.complete() && list.complete());
+            // The list is one node of the shell; the draft was not copied.
+            assert_eq!(shell.tree.nodes.len(), 6);
+            assert!(shell.tree.nodes.iter().all(|node| node.value.is_empty()));
+            assert_eq!(shell.tree.nodes[5].title, "Prompt");
+            assert_eq!(shell.tree.nodes[3].description, "Sidebar");
+            assert_eq!(host.origin(&shell, 4), Some(8));
+            // The list capture begins at the list and reads the labels.
+            assert_eq!(host.log, [(Reading::Shell, 0), (Reading::List, 3)]);
+            assert_eq!(list.tree.nodes.len(), 5);
+            assert_eq!(list.tree.nodes[0].subrole, "AXLandmarkNavigation");
+            assert_eq!(list.tree.nodes[2].value, "First");
+            assert_eq!(list.tree.nodes[3].url, "https://x/s/2");
+            assert_ne!(shell.epoch, list.epoch);
+        }
+
+        #[test]
+        fn a_frame_walk_keeps_only_what_tells_a_web_area() {
+            let mut host = host();
+            let frame = host
+                .capture(None, Reading::Frame, LONG, &mut enter)
+                .unwrap();
+            assert_eq!(frame.tree.nodes.len(), 10);
+            assert_eq!(frame.tree.nodes[2].url, "file:///shell");
+            assert!(
+                frame
+                    .tree
+                    .nodes
+                    .iter()
+                    .all(|node| node.value.is_empty() && node.description.is_empty())
+            );
+        }
+
+        #[test]
+        fn a_node_of_an_earlier_scene_is_stale() {
+            let mut host = host();
+            let (shell, _) = look(&mut host);
+            let list = shell.node_ref(3);
+            host.advance();
+            let stale = host
+                .capture(list, Reading::List, LONG, &mut enter)
+                .unwrap_err();
+            assert_eq!(stale.kind, Kind::Stale);
+            assert_eq!(host.log.len(), 2, "a refused capture reads nothing");
+            // A fresh look sees the app as it is now.
+            let (_, list) = look(&mut host);
+            assert_eq!(list.tree.nodes.len(), 3);
+        }
+
+        #[test]
+        fn injected_faults_stop_the_capture_they_name_and_no_other() {
+            let mut host = host();
+            host.fault(Fault::Read {
+                capture: 2,
+                node: 6,
+                code: -25202,
+            });
+            host.fault(Fault::Children {
+                capture: 4,
+                node: 4,
+                code: -25204,
+            });
+            let (shell, list) = look(&mut host);
+            assert!(shell.complete());
+            assert_eq!(list.stop, Some(ScanStop::NodeRead(Some(-25202))));
+            assert_eq!(list.tree.nodes.len(), 3);
+            let (shell, list) = look(&mut host);
+            assert!(shell.complete());
+            assert_eq!(list.stop, Some(ScanStop::NodeRead(Some(-25204))));
+            assert_eq!(list.tree.nodes.len(), 2);
+            let (_, list) = look(&mut host);
+            assert!(list.complete());
+        }
+
+        #[test]
+        fn a_slow_app_spends_the_budget_of_the_capture() {
+            let mut host = host();
+            host.per_read = Duration::from_millis(500);
+            let frame = host
+                .capture(None, Reading::Frame, LONG, &mut enter)
+                .unwrap();
+            assert_eq!(frame.stop, Some(ScanStop::TimeLimit));
+            assert_eq!(frame.tree.nodes.len(), 4);
+        }
+    }
+}

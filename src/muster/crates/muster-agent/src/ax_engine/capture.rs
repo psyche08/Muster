@@ -7,6 +7,9 @@
 //!
 //! `AxNode` is also built by the Windows adapter and is left as it is. The
 //! facts only this engine reads sit beside it, one entry per node.
+use std::collections::HashMap;
+use std::time::Duration;
+
 use crate::desktop_chat::{AxNode, AxTree};
 use crate::native_scan::ScanStop;
 
@@ -47,6 +50,11 @@ pub struct NodeRef {
 impl NodeRef {
     pub fn index(self) -> usize {
         self.index
+    }
+
+    /// The capture this node belongs to.
+    pub fn epoch(self) -> u64 {
+        self.epoch
     }
 }
 
@@ -174,9 +182,142 @@ impl Builder {
     }
 }
 
-/// Walks `source` below `root` as the platform walks an app: in document
-/// order, asking `descent` about each node once it is in the capture, up to
-/// `limit` nodes. Returns the capture and, per node, its index in `source`.
+/// What a walk reads from: a live app, or a recording standing in for it.
+/// The walk itself (`walk`) is the same for both, so what the recordings
+/// prove about order, limits and failures holds for the app.
+pub trait Source {
+    /// A handle to one element.
+    type Node: Clone;
+    /// A node's children as read with it, not yet made into handles: most
+    /// nodes a plan keeps have children nobody needs.
+    type Children;
+
+    /// Called before each node. May wait for the walk's turn at the app,
+    /// and returns the walk's own time so far, without such waits.
+    fn pace(&mut self) -> Duration;
+    /// Equal handles have equal keys.
+    fn key(&self, node: &Self::Node) -> usize;
+    fn same(&self, a: &Self::Node, b: &Self::Node) -> bool;
+    /// Reads one node, or says why the walk cannot go on.
+    fn read(&mut self, node: &Self::Node) -> Result<Read<Self::Children>, ScanStop>;
+    fn expand(&mut self, children: Self::Children) -> Vec<Self::Node>;
+}
+
+/// A node as read: what the capture keeps of it, and its children or why
+/// they could not be read. The latter stops the walk only if the plan
+/// enters the node.
+pub type Read<C> = (AxNode, Facts, Result<Option<C>, ScanStop>);
+
+/// A capture and, per node, the handle it was read from. The handles are
+/// valid for this capture only (D4).
+pub struct Walked<N> {
+    pub capture: Capture,
+    pub nodes: Vec<N>,
+}
+
+/// One bounded walk below `root` in document order: parents before
+/// children, siblings in the order the app lists them. `descent` is asked
+/// about each node once it is in the capture. The walk reads at most
+/// `limit` nodes within `budget` of its own time, and reads an element
+/// that is listed twice once.
+pub fn walk<S: Source>(
+    source: &mut S,
+    root: S::Node,
+    epoch: u64,
+    limit: usize,
+    budget: Duration,
+    mut descent: impl FnMut(&AxTree, usize) -> Descent,
+) -> Walked<S::Node> {
+    let mut builder = Builder::new(epoch, limit);
+    let mut nodes: Vec<S::Node> = Vec::new();
+    // Nodes already read, by key: an app may list one element under two
+    // parents, and a capture is a tree.
+    let mut seen: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut stack = vec![(root, None)];
+    while let Some((node, parent)) = stack.pop() {
+        if nodes.len() >= limit {
+            builder.stop(ScanStop::NodeLimit);
+            break;
+        }
+        if source.pace() >= budget {
+            builder.stop(ScanStop::TimeLimit);
+            break;
+        }
+        let key = source.key(&node);
+        if seen
+            .get(&key)
+            .is_some_and(|same| same.iter().any(|&at| source.same(&nodes[at], &node)))
+        {
+            continue;
+        }
+        let (read, mut facts, children) = match source.read(&node) {
+            Ok(read) => read,
+            Err(stop) => {
+                builder.stop(stop);
+                break;
+            }
+        };
+        // Only a recording states this: it has nothing below such a node.
+        let kept_at_source = std::mem::take(&mut facts.kept);
+        let Some(index) = builder.push(parent, read, facts) else {
+            break;
+        };
+        seen.entry(key).or_default().push(index);
+        nodes.push(node);
+        match descent(builder.tree(), index) {
+            Descent::Keep => builder.keep(index),
+            Descent::Enter if kept_at_source => builder.keep(index),
+            Descent::Enter => match children {
+                Ok(Some(children)) => stack.extend(
+                    source
+                        .expand(children)
+                        .into_iter()
+                        .rev()
+                        .map(|child| (child, Some(index))),
+                ),
+                Ok(None) => {}
+                // What lies below a node the plan enters is unknown.
+                Err(stop) => {
+                    builder.stop(stop);
+                    break;
+                }
+            },
+        }
+    }
+    Walked {
+        capture: builder.finish(),
+        nodes,
+    }
+}
+
+/// A capture read as an app.
+struct Recorded<'a>(&'a Capture);
+
+impl Source for Recorded<'_> {
+    type Node = usize;
+    type Children = Vec<usize>;
+
+    fn pace(&mut self) -> Duration {
+        Duration::ZERO
+    }
+    fn key(&self, node: &usize) -> usize {
+        *node
+    }
+    fn same(&self, a: &usize, b: &usize) -> bool {
+        a == b
+    }
+    fn read(&mut self, at: &usize) -> Result<Read<Vec<usize>>, ScanStop> {
+        let node = self.0.tree.nodes.get(*at).ok_or(ScanStop::NodeRead(None))?;
+        let facts = self.0.facts.get(*at).copied().unwrap_or_default();
+        Ok((node.clone(), facts, Ok(Some(node.children.clone()))))
+    }
+    fn expand(&mut self, children: Vec<usize>) -> Vec<usize> {
+        children
+    }
+}
+
+/// Walks `source` below `root` as the platform walks an app, up to `limit`
+/// nodes. Returns the capture and, per node, its index in `source`.
 ///
 /// This is how a recording stands in for the app in tests, so the plans and
 /// resolvers that run in production are the ones the recordings exercise.
@@ -185,40 +326,24 @@ pub fn replay(
     root: usize,
     limit: usize,
     epoch: u64,
-    mut descent: impl FnMut(&AxTree, usize) -> Descent,
+    descent: impl FnMut(&AxTree, usize) -> Descent,
 ) -> (Capture, Vec<usize>) {
-    let mut builder = Builder::new(epoch, limit);
-    let mut origin = Vec::new();
-    let mut stack = vec![(root, None)];
-    while let Some((at, parent)) = stack.pop() {
-        let Some(node) = source.tree.nodes.get(at) else {
-            builder.stop(ScanStop::NodeRead(None));
-            break;
-        };
-        let facts = source.facts.get(at).copied().unwrap_or_default();
-        let Some(index) = builder.push(
-            parent,
-            node.clone(),
-            Facts {
-                kept: false,
-                ..facts
-            },
-        ) else {
-            break;
-        };
-        origin.push(at);
-        match descent(builder.tree(), index) {
-            Descent::Keep => builder.keep(index),
-            // A node the recording itself kept has nothing below it there.
-            Descent::Enter if facts.kept => builder.keep(index),
-            Descent::Enter => stack.extend(node.children.iter().rev().map(|&c| (c, Some(index)))),
-        }
-    }
+    let Walked { mut capture, nodes } = walk(
+        &mut Recorded(source),
+        root,
+        epoch,
+        limit,
+        Duration::MAX,
+        descent,
+    );
     // A recording that stopped early proves no more replayed than it did.
     if let Some(stop) = source.stop {
-        builder.stop(stop);
+        if capture.stop.is_none() {
+            capture.stop = Some(stop);
+        }
+        capture.tree.complete = false;
     }
-    (builder.finish(), origin)
+    (capture, nodes)
 }
 
 #[cfg(test)]
@@ -296,6 +421,184 @@ AXWebArea title="Session"
         assert_eq!(capture.stop, Some(ScanStop::TimeLimit));
         let (capture, _) = replay(&source(), 99, 100, 2, |_, _| Descent::Enter);
         assert_eq!(capture.stop, Some(ScanStop::NodeRead(None)));
+    }
+
+    /// An app scripted from `DUMP`: handles are distinct values that can
+    /// name the same element, reads can fail, and each read takes time.
+    struct Script {
+        tree: AxTree,
+        /// Nodes whose read fails, with the status.
+        unreadable: Vec<(usize, i32)>,
+        /// Nodes whose children the app answers with an error.
+        childless: Vec<(usize, i32)>,
+        /// A node listed a second time, under another parent.
+        also_under: Option<(usize, usize)>,
+        per_read: Duration,
+        clock: Duration,
+        reads: Vec<usize>,
+        expanded: Vec<usize>,
+    }
+
+    /// (element, the handle's own serial): two handles to one element.
+    type Handle = (usize, usize);
+
+    impl Script {
+        fn new() -> Self {
+            Self {
+                tree: tree(DUMP),
+                unreadable: Vec::new(),
+                childless: Vec::new(),
+                also_under: None,
+                per_read: Duration::ZERO,
+                clock: Duration::ZERO,
+                reads: Vec::new(),
+                expanded: Vec::new(),
+            }
+        }
+
+        fn run(&mut self, limit: usize, budget: Duration, keep: &[usize]) -> Walked<Handle> {
+            let titles: Vec<String> = keep
+                .iter()
+                .map(|&at| self.tree.nodes[at].title.clone())
+                .collect();
+            walk(self, (0, 0), 7, limit, budget, |tree, index| {
+                let title = &tree.nodes[index].title;
+                if !title.is_empty() && titles.contains(title) {
+                    Descent::Keep
+                } else {
+                    Descent::Enter
+                }
+            })
+        }
+    }
+
+    impl Source for Script {
+        type Node = Handle;
+        type Children = (usize, Vec<usize>);
+
+        fn pace(&mut self) -> Duration {
+            self.clock
+        }
+        fn key(&self, node: &Handle) -> usize {
+            node.0 % 3
+        }
+        fn same(&self, a: &Handle, b: &Handle) -> bool {
+            a.0 == b.0
+        }
+        fn read(&mut self, node: &Handle) -> Result<Read<Self::Children>, ScanStop> {
+            self.clock += self.per_read;
+            self.reads.push(node.0);
+            if let Some((_, code)) = self.unreadable.iter().find(|(at, _)| *at == node.0) {
+                return Err(ScanStop::NodeRead(Some(*code)));
+            }
+            let read = self.tree.nodes[node.0].clone();
+            let mut children = read.children.clone();
+            if let Some((child, _)) = self.also_under.filter(|(_, parent)| *parent == node.0) {
+                children.push(child);
+            }
+            let children = match self.childless.iter().find(|(at, _)| *at == node.0) {
+                Some((_, code)) => Err(ScanStop::NodeRead(Some(*code))),
+                None if children.is_empty() => Ok(None),
+                None => Ok(Some((node.0, children))),
+            };
+            Ok((read, Facts::default(), children))
+        }
+        fn expand(&mut self, (parent, children): Self::Children) -> Vec<Handle> {
+            self.expanded.push(parent);
+            children
+                .into_iter()
+                .map(|child| (child, parent * 100 + child))
+                .collect()
+        }
+    }
+
+    const NO_LIMIT: Duration = Duration::MAX;
+
+    #[test]
+    fn a_walk_reads_in_document_order_and_keeps_each_handle_beside_its_node() {
+        let mut app = Script::new();
+        let walked = app.run(100, NO_LIMIT, &[]);
+        assert!(walked.capture.complete());
+        assert_eq!(app.reads, (0..8).collect::<Vec<_>>());
+        assert_eq!(walked.capture.tree.nodes, tree(DUMP).nodes);
+        // Handle i is the element node i was read from.
+        for (index, handle) in walked.nodes.iter().enumerate() {
+            assert_eq!(handle.0, index);
+        }
+        assert_eq!(walked.capture.epoch, 7);
+    }
+
+    #[test]
+    fn the_children_of_a_kept_node_are_never_made_into_handles() {
+        let mut app = Script::new();
+        // "Chat messages" is node 2 with two children.
+        let walked = app.run(100, NO_LIMIT, &[2]);
+        assert!(walked.capture.complete());
+        assert_eq!(app.reads, [0, 1, 2, 5, 6, 7]);
+        assert!(!app.expanded.contains(&2));
+        assert!(walked.capture.facts[2].kept);
+        let elements: Vec<usize> = walked.nodes.iter().map(|h| h.0).collect();
+        assert_eq!(elements, [0, 1, 2, 5, 6, 7]);
+        assert_eq!(walked.capture.tree.nodes[3].title, "Prompt");
+    }
+
+    #[test]
+    fn a_node_that_cannot_be_read_stops_the_walk_with_its_status() {
+        let mut app = Script::new();
+        app.unreadable.push((5, -25202));
+        let walked = app.run(100, NO_LIMIT, &[]);
+        assert_eq!(walked.capture.stop, Some(ScanStop::NodeRead(Some(-25202))));
+        // What was read before it stands; nothing after it is read.
+        assert_eq!(app.reads, [0, 1, 2, 3, 4, 5]);
+        assert_eq!(walked.nodes.len(), 5);
+        assert_eq!(walked.capture.tree.nodes.len(), 5);
+    }
+
+    #[test]
+    fn unreadable_children_stop_the_walk_only_under_a_node_the_plan_enters() {
+        let mut app = Script::new();
+        app.childless.push((2, -25204));
+        let walked = app.run(100, NO_LIMIT, &[2]);
+        assert!(walked.capture.complete(), "{:?}", walked.capture.stop);
+        assert_eq!(walked.nodes.len(), 6);
+
+        let mut app = Script::new();
+        app.childless.push((2, -25204));
+        let walked = app.run(100, NO_LIMIT, &[]);
+        assert_eq!(walked.capture.stop, Some(ScanStop::NodeRead(Some(-25204))));
+        // The node itself is in the capture; its siblings were not reached.
+        assert_eq!(walked.nodes.len(), 3);
+    }
+
+    #[test]
+    fn an_element_listed_twice_is_read_once() {
+        let mut app = Script::new();
+        // The prompt (5) is also listed under the complementary landmark (6),
+        // through a different handle that shares its key with other nodes.
+        app.also_under = Some((5, 6));
+        let walked = app.run(100, NO_LIMIT, &[]);
+        assert!(walked.capture.complete());
+        assert_eq!(app.reads, (0..8).collect::<Vec<_>>());
+        assert_eq!(walked.capture.tree.nodes[5].parent, Some(1));
+        assert_eq!(walked.capture.tree.nodes[6].children, [7]);
+    }
+
+    #[test]
+    fn the_time_budget_counts_the_walks_own_time_and_stops_it() {
+        let mut app = Script::new();
+        app.per_read = Duration::from_millis(10);
+        let walked = app.run(100, Duration::from_millis(30), &[]);
+        assert_eq!(walked.capture.stop, Some(ScanStop::TimeLimit));
+        assert_eq!(app.reads, [0, 1, 2]);
+        assert_eq!(walked.nodes.len(), 3);
+        // Enough time for every node is a complete walk.
+        let mut app = Script::new();
+        app.per_read = Duration::from_millis(10);
+        assert!(
+            app.run(100, Duration::from_millis(81), &[])
+                .capture
+                .complete()
+        );
     }
 
     #[test]

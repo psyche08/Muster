@@ -5,6 +5,7 @@ pub mod capture;
 pub mod controls;
 pub mod failure;
 pub mod frame;
+pub mod host;
 pub mod plan;
 pub mod port;
 pub mod sidebar;

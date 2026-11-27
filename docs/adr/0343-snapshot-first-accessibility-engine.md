@@ -523,7 +523,15 @@ Progress of step 5a, in the order it lands:
   two gaps that the routes of D12 close: the list sits inside the
   conversation's web area, which a foreground look leaves out, and its
   "Show more sessions" control is not the profile's "more" control.
-- Still to do in 5a: `AxHost` and `ReplayHost`, discovery and the periodic
+- The walk loop itself is `ax_engine::capture::walk`, shared by the live
+  adapter and the replay of a recording, and tested with a scripted source
+  that fails reads, repeats elements and spends time.
+- `ax_engine::host` holds the reading half of `AxHost` and a `ReplayHost`
+  that plays scenes of recordings with injected faults. A reading states
+  which attributes a walk copies; only the list reading copies a value.
+  The platform does not implement the trait yet: the scans above still
+  call `ax_capture` directly.
+- Still to do in 5a: the platform's `AxHost`, discovery and the periodic
   observation on captures, the readiness step, D12.
 
 Ordering against ADR 0341, which is implemented in parallel:
@@ -798,6 +806,26 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `17441a5f` session scan | One batched read per node; empty URL or title reaches the resolver as absent | Claude Code and Codex each attach one session and observe its state; with one Claude session in two windows the main window's view is chosen | none |
 | `762f08f5` hash dedupe | A repeated element is told by hash, then equality | Covered by the checks above | none |
 | `ae12fab3` session list | Shell capture plus one capture per list area; press is asked of matched rows only; a failed batch read ends the look as incomplete; a label read has no time budget; an empty identifier falls back to the DOM identifier; the Code choice is matched by title or description | Claude background look (`sidebar_only`) finds the target row inside the conversation's web area; Codex finds a row by its thread URL and one by its title; trace lines show the node counts | Navigate to a session by row in each app; expand "more" where the profile's control exists; from a Claude Chat page, the Code choice is pressed once and the session then found |
+| `44bf746c` shared walk loop | The live walk and the replay of a recording run one loop in Shared Rust; no intended difference in what is read or when it stops | Covered by the checks above: every control, session and list scan passes through it | Covered by the checks above |
+
+Read checks do not need an installed build: a test binary started from a
+shell on the development Mac is trusted for Accessibility, so the ignored
+device tests in `native_app.rs` read the running apps directly.
+
+Read checks run so far (2026-11-27, integration session, on
+`feature/refactor` at `daa3a3f6`, test
+`single_window_sidebar_on_device`):
+
+| App | Result |
+|---|---|
+| Claude | 1 window listed and selected, 1 session list, 1 matching row, capture complete, 0.56 s |
+| ChatGPT (Codex) | 1 window listed and selected, 1 session list, 1 matching row, capture complete, 0.18 s |
+
+These cover the shell and list captures of `ae12fab3` with a row matched by
+URL id and by title. `displayed_session_surface_and_controls_on_device`
+covers the frame and control captures of `17441a5f` and `d7f26c7e` for the
+session an app displays, and checks that capture nodes and elements line up;
+its results are added here when it has run.
 
 Known state these checks will show and that D12 changes, not these commits:
 a foreground look in Claude leaves out the conversation's web area and so
