@@ -497,6 +497,12 @@ proposal for the main session to decide after B2 merges.
 string agent = 7;
 ```
 
+The Mac's side of this exists since B2 (`Bridge::create_as`,
+`Bridge::agents`); what is proposed here is the wire and the clients.
+The list of an Orca's workspaces has no confirmed request yet, so the
+first version of the read may leave `workspaces` empty and keep the
+directory field.
+
 **Listing the choices.** A new read, answered on the Mac that would
 create the session:
 
@@ -584,10 +590,12 @@ credential.
 | Question cards | B2, done; not declared (see below) | later: as approval |
 | Interrupt | B2, done; not declared (see below) | B3: the interrupt key through `terminal.send` |
 | Lookup of an unknown send | B2, done: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
-| Queue: list, send now, delete, edit | B3: needs a queue row constructor outside the Orca module | later: unsupported by Orca |
-| Model, effort, modes | B3: option keys are unconfirmed | later: unsupported by Orca |
+| Queue: list, send now, delete | B2, done: listed from the store; the two actions are not declared (see below) | later: unsupported by Orca |
+| Queue: edit, reorder, resume a paused queue | later: the edit and move results are unconfirmed, and the engine has no row for a paused queue | later: unsupported by Orca |
+| Model and effort | B2, done in the controller; not declared, and the daemon's request path does not reach it yet (see below) | later: unsupported by Orca |
+| Permission mode, plan mode | B3: the engine has no surface for them | later: unsupported by Orca |
 | Create | B2, done; reachable only while the link is on: direct request to an unlocked Mac, Orca's default agent. Not listed to clients (`creation_rank` is none) | later: not offered |
-| Create with a chosen agent, agent listing | B3 (section 12, protocol change) | later: not offered |
+| Create with a chosen agent, agent listing | B2, done on the Mac: `Bridge::create_as` and `Bridge::agents`; no request carries an agent until section 12 is decided | later: not offered |
 | Open in the app, rename, close | B3 | B3: close only |
 | Archive, delete | later: Orca has no archive and delete is permanent | later |
 | Attachments (image) | B3 | later: unsupported by Orca |
@@ -628,6 +636,43 @@ How the controller works:
   Orca does not confirm stays unconfirmed, blocks the chat's next send
   until it is confirmed or explicitly released, and is never written
   again.
+- **The queue** is read from `journal_queue_cards` of the chat's current
+  epoch (`waiting` and `returned` cards, in queue order) and shown as the
+  engine's queued-message rows, built by `queue::QueuedMessage::held`. A
+  row's id follows from the session, Orca's message id and the card's
+  revision, so an edited message is another row and an action rendered
+  for the old one finds nothing. A row offers "Send now" and "Delete"
+  only while the control route's switch is on; the action reads the
+  queue again and names Orca's message id in `queuedMessageSend` or
+  `queuedMessageDelete`. A delete is done only on `deleted: true`. The
+  engine refuses an action on a row whose text another row repeats; that
+  rule comes from the desktop apps and is stricter than Orca needs.
+- **Model and effort** are read from `agentSession.options` on every
+  request (`orca_ide/options.rs`) and never cached: a choice is offered
+  under Orca's label, or under its id where two labels are the same, and
+  set with `agentSession.setOption` under the key `model` or `effort`
+  with the id Orca listed. A name Orca did not list writes nothing. When
+  both are asked for, the model is set first and the efforts are read
+  again, since they belong to the model; if the effort then cannot be
+  set, the answer says that the model was changed and the effort was
+  not. An answer whose shape this build does not read offers nothing.
+  The daemon's chat-options request still asks for Accessibility and an
+  unlocked desktop and opens the app's window before it calls the
+  controller, which a chat on the control route needs none of; that path
+  is changed when the capability is declared.
+- **A chosen agent.** `Bridge::create_as` starts the chat under a named
+  agent only when `preflight.installedAgents` lists it for the workspace
+  and it is not turned off; otherwise nothing is created, and no other
+  agent is started in its place. It may name an agent where Orca's own
+  setting is "start no agent". `Bridge::agents` is the read a picker
+  needs: the offered agents in Orca's order, with the one a creation
+  without a choice would start. Nothing calls either with a choice yet:
+  the creation request has no agent field (section 12).
+- **Listing Orca for creation** is the driver's `creation_rank`, which
+  stays none. The list of creatable apps is the same on every client and
+  for every Mac; it cannot say that one Mac's Orca control route is on.
+  Orca joins it when the route's switch has a source and section 12's
+  choices read can say why a Mac offers nothing.
 - **Between two reads of the link** a controller's call accepts the
   runtime socket only when the kernel names the pid of the launch the
   daemon's host verified at the last read (`live::Launch`); the code
@@ -673,13 +718,19 @@ What the write path holds to (B2 step 5):
   written again, and `sendRecorded` is asked for each id found (at most
   four). A receipts table that cannot be read stops the send before it
   is written.
+  An explicit release may take the hold away while the same operation's
+  write is still in flight; that send then ends as an unknown outcome
+  even when Orca confirmed it. This is the intended, conservative
+  reading: a release never turns into a delivery report.
 - **Authority.** `rpc::Link::call` marks the delivery attempt, then asks
   `control_guard` whether the caller still has authority, then writes;
   nothing above it checks earlier.
 - **One call, one bound.** The limit of a call covers connecting, writing
   and reading, keepalive lines included; keepalives are counted and a
-  reply is bounded in size. A request cut off after its first byte has
-  an unknown outcome. The name in the runtime file must itself be a
+  reply is bounded in size. The read wait is set once per call, in
+  short slices, because macOS refuses to set it on a socket whose peer
+  has already closed; the limit therefore holds to within one read
+  slice. A request cut off after its first byte has an unknown outcome. The name in the runtime file must itself be a
   socket inside Orca's data directory, with no `..` on the way, and a
   runtime file larger than Orca writes is not read.
 - **What a chat is bound to.** A controller is bound to the launch and to
@@ -688,7 +739,8 @@ What the write path holds to (B2 step 5):
   and the next read replaces it; what was read under the old runtime is
   not carried over.
 - **A chat that cannot be read is not idle.** When a chat's waiting
-  prompts cannot be read, its state is unknown, no turn is named for an
+  prompts cannot be read, its own state is unknown (the chats the
+  session records show at rest stay idle), no turn is named for an
   interrupt, and the store is read again at the next refresh whether or
   not its stamp changed. On an Orca without its queue such a chat takes
   no send.
@@ -810,8 +862,12 @@ capability that depends on it is declared.
 - Every `agentSession.*` mutation against a live session: the envelope is
   accepted, the fingerprint matches, and the inner result is wrapped as
   `{ok, value}` or `{ok, refusal}`.
-- `agentSession.options` and `modelCatalog` result shapes, and the option
-  keys for model and effort.
+- `agentSession.options`: `models[]` with `id`, `label`, `isDefault` and
+  `efforts[]` (ids, or objects with `id` and `label`), and
+  `current.model` / `current.effort`. `agentSession.setOption`: the keys
+  `model` and `effort`, an unknown key or value is refused before
+  anything changes, and whether a change applies to a running turn or
+  the next one. The `modelCatalog` result shape (not used).
 - `worktree.show` with a `path:` selector and `matchFolderWorkspaces`:
   the result carries `worktree.id` and `worktree.hostId`, and a directory
   that is not a workspace is refused with `selector_not_found`.
@@ -824,6 +880,9 @@ capability that depends on it is declared.
 - The attachment upload, `reveal` for a pane, queue edit and move, and the
   terminal methods (none is in the allowlist).
 - The payload of a queue card in `journal_queue_cards`.
+- That `queuedMessageSend` and `queuedMessageDelete` answer in the
+  wrapped form, the delete with `deleted`, and that a card's `revision`
+  changes whenever its text does.
 - How a home chat is told from a workspace chat; whether usage is
   persisted.
 - Whether a revised journal row keeps its `sequence` or takes a new one.
