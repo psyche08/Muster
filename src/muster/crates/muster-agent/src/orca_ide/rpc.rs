@@ -28,7 +28,7 @@
 #![cfg_attr(not(unix), allow(dead_code))]
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -44,6 +44,8 @@ pub const RUNTIME_FILE: &str = "orca-runtime.json";
 /// Orca refuses a request line longer than this, newline included.
 pub const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_REPLY: u64 = 16 * 1024 * 1024;
+/// The most keepalive lines one call waits through.
+const MAX_KEEPALIVES: usize = 512;
 const MAX_RUNTIME_FILE: u64 = 64 * 1024;
 
 /// The protocol version this client speaks, and the server versions it was
@@ -825,6 +827,39 @@ pub struct Refusal {
     pub reason: String,
 }
 
+/// The codes Orca answers with before the handler of a request runs, so
+/// that nothing was started. From Orca 1.4.278's installed code, not
+/// confirmed on a running instance (ADR 0340, section 13): the dispatcher's
+/// admission (unknown method, scope, parameters, runtime fence) and the
+/// admission of a mutation (the feature is off, the operation id is in use
+/// or its ledger is full, the chat is unknown). A code that is not listed
+/// leaves the outcome unknown.
+const NOT_STARTED: [&str; 11] = [
+    "method_not_found",
+    "method_not_supported",
+    "forbidden",
+    "invalid_argument",
+    "bad_request",
+    "runtime_source_mismatch",
+    "runtime_source_unverifiable",
+    "structured_agent_session_unsupported",
+    "agent_session_operation_conflict",
+    "agent_session_operation_capacity",
+    "agent_session_identity_required",
+];
+
+/// A code or reason as Orca writes them: a short identifier. Anything else
+/// is not carried into an error text.
+fn identifier(value: &Value) -> Option<&str> {
+    value.as_str().filter(|text| {
+        !text.is_empty()
+            && text.len() <= 96
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+    })
+}
+
 impl Refusal {
     fn of(error: &Value) -> Self {
         let details = if error["details"].is_object() {
@@ -833,10 +868,21 @@ impl Refusal {
             &error["data"]
         };
         Self {
-            code: error["code"].as_str().unwrap_or("unknown").to_owned(),
+            code: identifier(&error["code"]).unwrap_or("unknown").to_owned(),
             message: crate::text::clip(error["message"].as_str().unwrap_or_default(), 1024),
-            reason: details["reason"].as_str().unwrap_or_default().to_owned(),
+            reason: identifier(&details["reason"])
+                .unwrap_or_default()
+                .to_owned(),
         }
+    }
+
+    /// Orca refused before it started anything: the request changed
+    /// nothing. Every other refusal of a changing request leaves its
+    /// outcome unknown.
+    pub fn not_started(&self) -> bool {
+        NOT_STARTED.contains(&self.code.as_str())
+            || (self.code == "agent_session_operation_invalid"
+                && self.reason == "operationIdInvalid")
     }
 
     /// Someone else answered the prompt first.
@@ -887,14 +933,20 @@ fn decode(line: &[u8]) -> Result<Frame, Error> {
     })
 }
 
-/// The outcome inside a changing method's result: Orca wraps it as
-/// `{ok: true, value}` or `{ok: false, refusal}`. A result without that
-/// wrapper is returned as it is.
-pub fn outcome(result: Value) -> Result<Value, Refusal> {
+/// The outcome inside the result of an `agentSession` mutation: Orca wraps
+/// it as `{ok: true, value}` or `{ok: false, refusal}`. Only those two
+/// shapes are read. Anything else says nothing about what Orca did, so the
+/// outcome is unknown: the wrapper is known from Orca's installed code and
+/// is not confirmed on a running instance.
+pub fn outcome(result: Value) -> Result<Value, CallError> {
     match result["ok"].as_bool() {
-        Some(false) if result["refusal"].is_object() => Err(Refusal::of(&result["refusal"])),
-        Some(true) if !result["value"].is_null() => Ok(result["value"].clone()),
-        _ => Ok(result),
+        Some(true) if result["value"].is_object() => Ok(result["value"].clone()),
+        Some(false) if result["refusal"].is_object() => {
+            Err(CallError::Refused(Refusal::of(&result["refusal"])))
+        }
+        _ => Err(CallError::Unknown(
+            "Orca's result has a shape this build does not read".into(),
+        )),
     }
 }
 
@@ -938,7 +990,12 @@ impl Runtime {
             .and_then(|transport| transport["endpoint"].as_str())
             .map(PathBuf::from)
             .ok_or_else(invalid)?;
-        if !endpoint.is_absolute() || endpoint.parent() != Some(home) {
+        // A plain name directly in the data directory: `<home>/..` has the
+        // right parent and is not one.
+        let plain = endpoint
+            .components()
+            .all(|part| matches!(part, Component::RootDir | Component::Normal(_)));
+        if !endpoint.is_absolute() || !plain || endpoint.parent() != Some(home) {
             return Err(Error::Unavailable(
                 "Orca's runtime file names a socket outside its data directory".into(),
             ));
@@ -1077,8 +1134,10 @@ impl Config {
 }
 
 /// A running Orca instance that passed every check. Each call connects
-/// anew and repeats the process checks, so a link never outlives the
-/// instance it was opened on.
+/// anew and asks its host again who serves the socket, and writes only to
+/// the launch the link was opened on. How much that repeats is the host's:
+/// the daemon's host checks the signature and the launch time again, the
+/// host of a controller call (`live::Launch`) the socket's process id.
 #[derive(Debug)]
 pub struct Link {
     runtime: Runtime,
@@ -1089,6 +1148,9 @@ pub struct Link {
 /// How long the opening status request may take.
 const STATUS_TIMEOUT: Duration = Duration::from_secs(2);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long one read of a reply waits before the call's deadline is looked
+/// at again. A call ends within this much of its limit.
+const READ_SLICE: Duration = Duration::from_millis(100);
 
 impl Link {
     /// Finds the running instance and checks it. While the switch is off
@@ -1138,22 +1200,25 @@ impl Link {
         &self.runtime.runtime_id
     }
 
-    /// Sends one request and waits for its one reply. `idle` bounds the
-    /// wait between lines from Orca, not the whole call.
+    /// Sends one request and waits for its one reply. `limit` bounds the
+    /// whole call, keepalives included, to within one read wait
+    /// ([`READ_SLICE`]).
     pub fn call(
         &self,
         machine: &dyn AppHost,
         request: &Request,
-        idle: Duration,
+        limit: Duration,
     ) -> Result<Value, CallError> {
         self.host
             .admits(request.method)
             .map_err(|e| CallError::NotSent(e.to_string()))?;
         if request.method.changes() {
-            crate::control_guard::check().map_err(|e| CallError::NotSent(e.to_string()))?;
+            // The order `control_guard` asks for: the attempt is marked,
+            // then authority is checked, then the request is written.
             crate::control_guard::delivery_attempt();
+            crate::control_guard::check().map_err(|e| CallError::NotSent(e.to_string()))?;
         }
-        exchange(&self.runtime, machine, Some(self.process), request, idle)
+        exchange(&self.runtime, machine, Some(self.process), request, limit)
             .map(|(result, _)| result)
     }
 }
@@ -1178,6 +1243,14 @@ fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             "Orca's runtime file is not private to this user",
+        ));
+    }
+    // Orca's own file is a few hundred bytes. A larger one is not read in
+    // part: a prefix of it could still parse.
+    if meta.len() > MAX_RUNTIME_FILE {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Orca's runtime file is larger than Orca writes it",
         ));
     }
     let mut bytes = Vec::new();
@@ -1206,24 +1279,120 @@ fn exchange(
     ))
 }
 
+/// The lines of one reply stream, read under the call's deadline and the
+/// reply size cap. The stream's read wait is set once by the caller, to
+/// [`READ_SLICE`], while the peer is surely there: macOS refuses to set it
+/// on a socket whose peer has closed, which Orca may have done by the time
+/// its reply is read.
+#[cfg(unix)]
+struct Lines<'a> {
+    stream: &'a std::os::unix::net::UnixStream,
+    held: Vec<u8>,
+    /// How much of `held` is known to hold no newline.
+    scanned: usize,
+    taken: u64,
+    deadline: std::time::Instant,
+}
+
+#[cfg(unix)]
+impl Lines<'_> {
+    /// The next line, newline included.
+    fn next(&mut self) -> Result<Vec<u8>, CallError> {
+        use std::io::Read;
+        loop {
+            if let Some(end) = self.held[self.scanned..]
+                .iter()
+                .position(|byte| *byte == b'\n')
+            {
+                let rest = self.held.split_off(self.scanned + end + 1);
+                self.scanned = 0;
+                return Ok(std::mem::replace(&mut self.held, rest));
+            }
+            self.scanned = self.held.len();
+            if remaining(self.deadline).is_none() {
+                return Err(CallError::Unknown("no reply in time".into()));
+            }
+            let mut chunk = [0u8; 16 * 1024];
+            let mut stream = self.stream;
+            match stream.read(&mut chunk) {
+                Ok(0) => return Err(CallError::Unknown("Orca closed the connection".into())),
+                Ok(count) => {
+                    self.taken += count as u64;
+                    if self.taken > MAX_REPLY {
+                        return Err(CallError::Unknown(
+                            "Orca's reply is larger than this build reads".into(),
+                        ));
+                    }
+                    self.held.extend_from_slice(&chunk[..count]);
+                }
+                // One wait is over, or was interrupted: the deadline is
+                // looked at again.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::Interrupted
+                            | std::io::ErrorKind::WouldBlock
+                            | std::io::ErrorKind::TimedOut
+                    ) => {}
+                Err(error) => return Err(CallError::Unknown(format!("no reply ({error})"))),
+            }
+        }
+    }
+}
+
+/// What is left of a call's time, when any is.
+#[cfg(unix)]
+fn remaining(deadline: std::time::Instant) -> Option<Duration> {
+    deadline
+        .checked_duration_since(std::time::Instant::now())
+        .filter(|left| !left.is_zero())
+}
+
+/// A write that failed after `written` bytes of the request were out.
+#[cfg(unix)]
+fn cut_off(written: usize, why: &str) -> CallError {
+    if written == 0 {
+        CallError::NotSent(format!("the request could not be written ({why})"))
+    } else {
+        CallError::Unknown(format!("the request was cut off while written ({why})"))
+    }
+}
+
 #[cfg(unix)]
 fn exchange(
     runtime: &Runtime,
     machine: &dyn AppHost,
     expected: Option<ProcessIdentity>,
     request: &Request,
-    idle: Duration,
+    limit: Duration,
 ) -> Result<(Value, ProcessIdentity), CallError> {
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::Write;
+    use std::os::unix::fs::FileTypeExt;
     use std::os::unix::net::UnixStream;
 
+    let deadline = std::time::Instant::now() + limit;
     let id = request_id();
     let line =
         encode(&id, &runtime.token, request).map_err(|e| CallError::NotSent(e.to_string()))?;
+    // The name itself must be the socket, not a link to one elsewhere. The
+    // name can still change before the connect; who answers is settled by
+    // the peer checks below.
+    let socket = std::fs::symlink_metadata(&runtime.endpoint)
+        .map_err(|e| CallError::NotSent(format!("Orca's runtime is not reachable ({e})")))?;
+    if !socket.file_type().is_socket() {
+        return Err(CallError::NotSent(
+            "Orca's runtime file names something that is not a socket".into(),
+        ));
+    }
     let stream = UnixStream::connect(&runtime.endpoint)
         .map_err(|e| CallError::NotSent(format!("Orca's runtime is not reachable ({e})")))?;
-    let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
-    let _ = stream.set_read_timeout(Some(idle));
+    // A call that cannot be bounded is not made.
+    stream
+        .set_write_timeout(Some(WRITE_TIMEOUT.min(limit)))
+        .map_err(|e| CallError::NotSent(format!("the call cannot be bounded ({e})")))?;
+    stream
+        .set_read_timeout(Some(READ_SLICE.min(limit)))
+        .map_err(|e| CallError::NotSent(format!("the call cannot be bounded ({e})")))?;
     let peer = machine
         .socket_peer(&stream)
         .ok_or_else(|| CallError::NotSent("the runtime socket's process is unknown".into()))?;
@@ -1241,22 +1410,40 @@ fn exchange(
             "Orca restarted since this link was checked".into(),
         ));
     }
-    // One write, newline last: a failed write leaves a line Orca never
-    // reads.
-    (&stream)
-        .write_all(&line)
-        .map_err(|e| CallError::NotSent(format!("the request could not be written ({e})")))?;
-    let mut reader = BufReader::new((&stream).take(MAX_REPLY));
-    loop {
-        let mut reply = Vec::new();
-        let read = reader
-            .read_until(b'\n', &mut reply)
-            .map_err(|e| CallError::Unknown(format!("no reply ({e})")))?;
-        if read == 0 || reply.last() != Some(&b'\n') {
-            return Err(CallError::Unknown("Orca closed the connection".into()));
+    // Until the first byte is out, nothing was sent. After it, Orca may
+    // hold part of the line or all of it, and what it does with a line
+    // that was cut off is not known: the outcome is unknown.
+    let mut written = 0;
+    while written < line.len() {
+        if remaining(deadline).is_none() {
+            return Err(cut_off(written, "out of time"));
         }
+        match (&stream).write(&line[written..]) {
+            Ok(0) => return Err(cut_off(written, "Orca closed the connection")),
+            Ok(count) => written += count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(cut_off(written, &error.to_string())),
+        }
+    }
+    let mut lines = Lines {
+        stream: &stream,
+        held: Vec::new(),
+        scanned: 0,
+        taken: 0,
+        deadline,
+    };
+    let mut keepalives = 0;
+    loop {
+        let reply = lines.next()?;
         match decode(&reply).map_err(|e| CallError::Unknown(e.to_string()))? {
-            Frame::Keepalive => continue,
+            Frame::Keepalive => {
+                keepalives += 1;
+                if keepalives > MAX_KEEPALIVES {
+                    return Err(CallError::Unknown(
+                        "Orca kept the request open without answering it".into(),
+                    ));
+                }
+            }
             Frame::Reply {
                 id: replied,
                 runtime_id,
@@ -1594,20 +1781,78 @@ mod tests {
             outcome(json!({"ok": true, "value": {"cancelled": true}})),
             Ok(json!({"cancelled": true}))
         );
-        let refusal = outcome(json!({"ok": false, "refusal": {
+        let refused = |result: Value| match outcome(result) {
+            Err(CallError::Refused(refusal)) => refusal,
+            other => panic!("expected a refusal, got {other:?}"),
+        };
+        let refusal = refused(json!({"ok": false, "refusal": {
             "code": "agent_session_already_resolved", "message": "answered",
-            "details": {"reason": "resolved"}}}))
-        .unwrap_err();
+            "details": {"reason": "resolved"}}}));
         assert!(refusal.already_resolved() && !refusal.stale());
         assert_eq!(refusal.reason, "resolved");
-        let stale = outcome(json!({"ok": false, "refusal": {
-            "code": "agent_session_item_revision_stale", "message": "changed"}}))
-        .unwrap_err();
+        let stale = refused(json!({"ok": false, "refusal": {
+            "code": "agent_session_item_revision_stale", "message": "changed"}}));
         assert!(stale.stale());
-        assert_eq!(
-            outcome(json!({"recorded": true})),
-            Ok(json!({"recorded": true}))
-        );
+    }
+
+    #[test]
+    fn only_the_two_wrapped_shapes_are_an_outcome() {
+        for unread in [
+            json!({"recorded": true}),
+            json!(null),
+            json!({}),
+            json!({"ok": true}),
+            json!({"ok": true, "value": null}),
+            json!({"ok": false}),
+            json!({"ok": false, "refusal": "no"}),
+            json!({"ok": "true", "value": {}}),
+        ] {
+            assert!(
+                matches!(outcome(unread.clone()), Err(CallError::Unknown(_))),
+                "{unread}"
+            );
+        }
+        assert_eq!(outcome(json!({"ok": true, "value": {}})), Ok(json!({})));
+    }
+
+    #[test]
+    fn a_refusal_says_nothing_started_only_for_the_listed_codes() {
+        let refusal = |code: &str, reason: &str| {
+            Refusal::of(&json!({"code": code, "message": "m", "details": {"reason": reason}}))
+        };
+        for code in NOT_STARTED {
+            assert!(refusal(code, "").not_started(), "{code}");
+        }
+        assert!(refusal("agent_session_operation_invalid", "operationIdInvalid").not_started());
+        // The same code after the handler ran.
+        assert!(!refusal("agent_session_operation_invalid", "cancelNotSaved").not_started());
+        for code in [
+            "runtime_error",
+            "agent_session_operation_unknown",
+            "agent_session_operation_expired",
+            "agent_session_ownership_unknown",
+            "agent_session_journal_unreadable",
+            "a_code_of_a_newer_orca",
+            "unknown",
+        ] {
+            assert!(!refusal(code, "").not_started(), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_carries_only_identifiers_and_a_bounded_message() {
+        let long = "x".repeat(5000);
+        let refusal = Refusal::of(&json!({
+            "code": "bad code\nwith a line", "message": long,
+            "details": {"reason": long}}));
+        assert_eq!(refusal.code, "unknown");
+        assert_eq!(refusal.reason, "");
+        assert!(refusal.message.len() <= 1100);
+        let plain =
+            Refusal::of(&json!({"code": "runtime_error", "data": {"reason": "old-host.v1"}}));
+        assert_eq!(plain.code, "runtime_error");
+        assert_eq!(plain.reason, "old-host.v1");
+        assert_eq!(Refusal::of(&json!({"code": 7})).code, "unknown");
     }
 
     fn runtime_file(endpoint: &str, pid: u32) -> Vec<u8> {
@@ -1627,6 +1872,9 @@ mod tests {
         assert!(Runtime::parse(home, &runtime_file("/tmp/other.sock", 77)).is_err());
         assert!(Runtime::parse(home, &runtime_file("/data/orca/sub/o.sock", 77)).is_err());
         assert!(Runtime::parse(home, &runtime_file("o.sock", 77)).is_err());
+        assert!(Runtime::parse(home, &runtime_file("/data/orca/..", 77)).is_err());
+        assert!(Runtime::parse(home, &runtime_file("/data/orca/.", 77)).is_err());
+        assert!(Runtime::parse(home, &runtime_file("/data/orca/sub/../o.sock", 77)).is_err());
         assert!(Runtime::parse(home, &runtime_file("/data/orca/o.sock", 0)).is_err());
         assert!(Runtime::parse(home, b"{}").is_err());
     }
@@ -1726,6 +1974,7 @@ mod tests {
 
         /// A scripted Orca: for every request line it receives, it writes
         /// the lines the script returns. Every request is kept for the test.
+        /// It serves one connection at a time.
         struct Peer {
             dir: tempfile::TempDir,
             seen: Arc<Mutex<Vec<Value>>>,
@@ -1763,6 +2012,11 @@ mod tests {
                         let lines = script(&request);
                         log.lock().unwrap().push(request);
                         for line in lines {
+                            // `sleep:<ms>` is a pause, not a line.
+                            if let Some(pause) = line.strip_prefix("sleep:") {
+                                std::thread::sleep(Duration::from_millis(pause.parse().unwrap()));
+                                continue;
+                            }
                             let _ = stream.write_all(line.as_bytes());
                             let _ = stream.write_all(b"\n");
                         }
@@ -2010,6 +2264,153 @@ mod tests {
                 link.call(&machine, &request, IDLE),
                 Err(CallError::Unknown(_))
             ));
+        }
+
+        /// A link to a host that offers `STRUCTURED`, whose every other
+        /// request is answered with `lines`.
+        fn answered_with(lines: fn(&Value) -> Vec<String>) -> (Peer, Link) {
+            let peer = Peer::start(Box::new(move |request| {
+                if request["method"] == "status.get" {
+                    vec![reply(request, ready(&[STRUCTURED]))]
+                } else {
+                    lines(request)
+                }
+            }));
+            let link = Link::open(&peer.config(), &Machine::sound()).unwrap();
+            (peer, link)
+        }
+
+        const KEEPALIVE: &str = "{\"_keepalive\":true}";
+
+        #[test]
+        fn a_call_ends_at_its_deadline_whatever_orca_keeps_sending() {
+            // A keepalive every 50 ms for two seconds, then the reply: no
+            // single wait is long, the call is.
+            let (_peer, link) = answered_with(|request| {
+                let mut lines = Vec::new();
+                for _ in 0..40 {
+                    lines.push("sleep:50".to_owned());
+                    lines.push(KEEPALIVE.to_owned());
+                }
+                lines.push(reply(request, json!({})));
+                lines
+            });
+            let request = Request::send(SESSION, OPERATION, "hello", true).unwrap();
+            let started = std::time::Instant::now();
+            let result = link.call(&Machine::sound(), &request, Duration::from_millis(300));
+            assert!(matches!(result, Err(CallError::Unknown(_))), "{result:?}");
+            assert!(started.elapsed() < Duration::from_millis(1500));
+
+            // Silence is bounded the same way.
+            let (_peer, link) = answered_with(|_| vec!["sleep:2000".to_owned()]);
+            let started = std::time::Instant::now();
+            let result = link.call(&Machine::sound(), &request, Duration::from_millis(300));
+            assert!(matches!(result, Err(CallError::Unknown(_))), "{result:?}");
+            assert!(started.elapsed() < Duration::from_millis(1500));
+        }
+
+        #[test]
+        fn a_reply_is_read_after_orca_has_closed_the_connection() {
+            // What Orca wrote before it closed is still read: nothing is
+            // asked of the socket then but its bytes.
+            let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+            ours.set_read_timeout(Some(READ_SLICE)).unwrap();
+            theirs.write_all(KEEPALIVE.as_bytes()).unwrap();
+            theirs.write_all(b"\nreply\n").unwrap();
+            drop(theirs);
+            let mut lines = Lines {
+                stream: &ours,
+                held: Vec::new(),
+                scanned: 0,
+                taken: 0,
+                deadline: std::time::Instant::now() + IDLE,
+            };
+            assert_eq!(lines.next().unwrap(), format!("{KEEPALIVE}\n").into_bytes());
+            assert_eq!(lines.next().unwrap(), b"reply\n");
+            assert!(matches!(lines.next(), Err(CallError::Unknown(_))));
+        }
+
+        #[test]
+        fn keepalives_without_end_are_not_waited_through() {
+            let (_peer, link) = answered_with(|request| {
+                let mut lines = vec![KEEPALIVE.to_owned(); MAX_KEEPALIVES + 1];
+                lines.push(reply(request, json!({})));
+                lines
+            });
+            let request = Request::send(SESSION, OPERATION, "hello", true).unwrap();
+            let result = link.call(&Machine::sound(), &request, IDLE);
+            assert!(matches!(result, Err(CallError::Unknown(_))), "{result:?}");
+        }
+
+        #[test]
+        fn a_reply_that_cannot_be_read_leaves_the_outcome_unknown() {
+            let request = Request::send(SESSION, OPERATION, "hello", true).unwrap();
+            // Not JSON.
+            let (_peer, link) = answered_with(|_| vec!["not json".to_owned()]);
+            let result = link.call(&Machine::sound(), &request, IDLE);
+            assert!(matches!(result, Err(CallError::Unknown(_))), "{result:?}");
+            // JSON that is not a reply.
+            let (_peer, link) = answered_with(|_| vec!["{\"ok\":true}".to_owned()]);
+            let result = link.call(&Machine::sound(), &request, IDLE);
+            assert!(matches!(result, Err(CallError::Unknown(_))), "{result:?}");
+            // More than this build reads.
+            let (_peer, link) = answered_with(|request| {
+                vec![reply(
+                    request,
+                    json!({"padding": "x".repeat(MAX_REPLY as usize + 1)}),
+                )]
+            });
+            let result = link.call(&Machine::sound(), &request, IDLE);
+            assert!(matches!(result, Err(CallError::Unknown(_))), "{result:?}");
+        }
+
+        #[test]
+        fn a_request_cut_off_while_written_has_an_unknown_outcome() {
+            // The socket is listened on and never read: the first part of
+            // a large request fills its buffer, the rest is never taken.
+            let dir = tempfile::Builder::new().prefix("o").tempdir().unwrap();
+            let socket = dir.path().join("o-1.sock");
+            let _listener = UnixListener::bind(&socket).unwrap();
+            let runtime =
+                Runtime::parse(dir.path(), &runtime_file(socket.to_str().unwrap(), PID)).unwrap();
+            let link = Link {
+                runtime,
+                host: Host::parse(&ready(&[STRUCTURED])).unwrap(),
+                process: ProcessIdentity { pid: PID, start: 7 },
+            };
+            let text = "x".repeat(MAX_PROMPT);
+            let request = Request::send(SESSION, OPERATION, &text, true).unwrap();
+            let result = link.call(&Machine::sound(), &request, Duration::from_millis(300));
+            assert!(matches!(result, Err(CallError::Unknown(_))), "{result:?}");
+        }
+
+        #[test]
+        fn a_link_in_the_sockets_place_is_not_connected_to() {
+            let peer = Peer::start(answering(json!({})));
+            let socket = peer.config().home.join("o-1.sock");
+            let real = peer.config().home.join("real.sock");
+            std::fs::rename(&socket, &real).unwrap();
+            std::os::unix::fs::symlink(&real, &socket).unwrap();
+            assert!(matches!(
+                Link::open(&peer.config(), &Machine::sound()),
+                Err(CallError::NotSent(_))
+            ));
+            assert!(peer.methods().is_empty());
+        }
+
+        #[test]
+        fn a_runtime_file_larger_than_orca_writes_is_not_used() {
+            let peer = Peer::start(answering(json!({})));
+            let file = peer.config().home.join(RUNTIME_FILE);
+            let mut bytes = std::fs::read(&file).unwrap();
+            // Still valid JSON, were it read whole.
+            bytes.resize(MAX_RUNTIME_FILE as usize + 1, b' ');
+            std::fs::write(&file, bytes).unwrap();
+            assert!(matches!(
+                Link::open(&peer.config(), &Machine::sound()),
+                Err(CallError::NotSent(_))
+            ));
+            assert!(peer.methods().is_empty());
         }
 
         #[test]

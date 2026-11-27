@@ -283,7 +283,7 @@ async fn through_plugin(
             through_deepseek(daemon, r, agent, path, receipt_budget, console).await
         }
         None => Err(Error::Unavailable(format!(
-            "{} is not running on this Mac, or its control through Muster is turned off. Nothing was created.",
+            "{} is not running on this Mac, its version is not one Muster supports, or its control through Muster is turned off. Nothing was created.",
             app.app.agent_label
         ))),
     }

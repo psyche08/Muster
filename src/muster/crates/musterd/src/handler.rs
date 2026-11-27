@@ -3129,12 +3129,6 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
     operation.await
 }
 
-/// Rejects an operation the session's app does not declare in its profile
-/// (`[capabilities]`, ARCHITECTURE §3.6.4), before any queue, lock, unlock
-/// or ledger entry. A declared operation still passes every engine check,
-/// and so does a session with no profile to consult (one the catalog does
-/// not list, driven by a controller attached in-process): the engine's own
-/// checks decide those.
 /// Why a session of an app driven through its local interface has no
 /// controller. An app that serves the interface itself (`[runtime]`) is
 /// named from its profile; DeepSeek Harness's wording is its own.
@@ -3145,13 +3139,19 @@ fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> Stri
         .filter(|app| app.runtime.is_some());
     match own {
         Some(app) => format!(
-            "{} is not running on this Mac, or its control through Muster is turned off. Nothing was sent.",
+            "{} is not running on this Mac, its version is not one Muster supports, or its control through Muster is turned off. Nothing was sent.",
             app.app.agent_label
         ),
         None => "DeepSeek Harness is not running with Muster's plugin on this Mac; install it (deploy/deepseek-harness) and restart the app. Nothing was sent.".into(),
     }
 }
 
+/// Rejects an operation the session's app does not declare in its profile
+/// (`[capabilities]`, ARCHITECTURE §3.6.4), before any queue, lock, unlock
+/// or ledger entry. A declared operation still passes every engine check,
+/// and so does a session with no profile to consult (one the catalog does
+/// not list, driven by a controller attached in-process): the engine's own
+/// checks decide those.
 fn require_capability(
     agent: &muster_agent::AgentService,
     session: &str,

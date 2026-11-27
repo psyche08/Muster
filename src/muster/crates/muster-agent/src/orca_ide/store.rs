@@ -284,28 +284,37 @@ pub fn session(db: &Path, id: &str) -> Result<Option<Session>, Error> {
         .and_then(|record| Session::parse(id, &record)))
 }
 
-/// The operation id of the `agentSession.send` Orca recorded for `session`
-/// whose id ends in `mark` (the thirty-two hex digits after the dash), newest
-/// first. The table's meaning comes from Orca's installed code and one
-/// copied store; it is not confirmed on a running instance (ADR 0340).
-pub fn operation(db: &Path, session: &str, mark: &str) -> Result<Option<String>, Error> {
+/// The most operation ids one mark is expected to have: one, and a few
+/// more if a send was ever written twice.
+pub const MAX_OPERATIONS: usize = 4;
+
+/// The operation ids of the `agentSession.send` requests Orca took for
+/// `session` whose id ends in `mark` (the thirty-two hex digits after the
+/// dash), newest first, at most [`MAX_OPERATIONS`]. Every status is
+/// returned: a row says that Orca took the operation, not what became of
+/// it, and whether the message was recorded is asked of Orca for each id.
+/// The table's meaning comes from Orca's installed code and one copied
+/// store; it is not confirmed on a running instance (ADR 0340).
+pub fn operations(db: &Path, session: &str, mark: &str) -> Result<Vec<String>, Error> {
     if mark.len() != 32 || !mark.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    open(db)?
-        .query_row(
+    let conn = open(db)?;
+    let mut statement = conn
+        .prepare(
             "SELECT operation_id FROM agent_session_command_receipts
              WHERE session_id = ?1 AND method = 'agentSession.send'
                AND substr(operation_id, -32) = ?2
-             ORDER BY accepted_at DESC LIMIT 1",
-            [session, mark],
-            |row| row.get(0),
+             ORDER BY accepted_at DESC LIMIT ?3",
         )
-        .map(Some)
-        .or_else(|error| match error {
-            rusqlite::Error::QueryReturnedNoRows => Ok(None),
-            other => Err(io(other)),
-        })
+        .map_err(io)?;
+    let rows = statement
+        .query_map(
+            rusqlite::params![session, mark, MAX_OPERATIONS as i64],
+            |row| row.get::<_, String>(0),
+        )
+        .map_err(io)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(io)
 }
 
 #[cfg(test)]
@@ -541,7 +550,7 @@ pub(crate) mod tests {
                 )
                 .unwrap();
         };
-        assert_eq!(operation(&db, IDLE, &mark).unwrap(), None);
+        assert!(operations(&db, IDLE, &mark).unwrap().is_empty());
         add(
             &format!("1764201600000-{mark}"),
             IDLE,
@@ -567,11 +576,25 @@ pub(crate) mod tests {
             4,
         );
         assert_eq!(
-            operation(&db, IDLE, &mark).unwrap(),
-            Some(format!("1764201600000-{mark}"))
+            operations(&db, IDLE, &mark).unwrap(),
+            [format!("1764201600000-{mark}")]
+        );
+        // A mark written twice: both ids, the newer first.
+        add(
+            &format!("1764201600009-{mark}"),
+            IDLE,
+            "agentSession.send",
+            9,
+        );
+        assert_eq!(
+            operations(&db, IDLE, &mark).unwrap(),
+            [
+                format!("1764201600009-{mark}"),
+                format!("1764201600000-{mark}")
+            ]
         );
         // Anything but thirty-two hex digits is not looked for.
-        assert_eq!(operation(&db, IDLE, "%").unwrap(), None);
+        assert!(operations(&db, IDLE, "%").unwrap().is_empty());
     }
 
     #[test]
