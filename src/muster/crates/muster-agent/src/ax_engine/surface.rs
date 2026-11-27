@@ -490,10 +490,10 @@ mod tests {
     const SESSION: &str = "id0000000000000000000000000000000000000022";
 
     #[test]
-    fn a_conversation_nested_in_the_app_shell_is_found_and_not_read() {
+    fn a_conversation_beside_the_app_shell_is_found_and_not_read() {
         let (capture, origin, areas) = frame(CLAUDE, NODE_LIMIT, by_url);
         assert!(capture.complete());
-        // Two blank areas, the shell, and the conversation inside the shell.
+        // Two blank areas, the shell, and the conversation beside the shell.
         assert_eq!(areas.len(), 4);
         assert_eq!(
             areas.iter().filter(|a| a.session.is_some()).count(),
