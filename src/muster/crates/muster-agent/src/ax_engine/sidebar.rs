@@ -433,6 +433,49 @@ mod tests {
         assert_eq!(look.mains, 0);
     }
 
+    #[test]
+    fn the_background_look_reads_the_sidebar_inside_the_conversation_view() {
+        // Recorded 2026-11-27: the sidebar is a complementary landmark named
+        // "Sidebar" inside the conversation's web area, beside the main
+        // landmark; its rows are links named by their passive labels.
+        let source = Capture::recorded(
+            tree(include_str!(
+                "../../tests/fixtures/ax/claude-code-sidebar.dump"
+            )),
+            1,
+        );
+        let look = shell(
+            &source,
+            Rules {
+                controls: &CLAUDE,
+                claude_sidebar: true,
+                skip_main: true,
+            },
+            by_url,
+        );
+        assert!(look.shell.complete());
+        assert_eq!(look.navigation, [21]);
+        assert_eq!(look.mains, 1);
+        assert_eq!(look.conversation_views, 0);
+        assert!(!in_chat_page(&look.shell.tree, 21));
+        // The transcript and the panels in the main landmark are not read.
+        assert_eq!(look.origin.len(), 40);
+
+        let capture = area(&source, &look, 21);
+        assert!(capture.complete());
+        let found = rows(&CLAUDE, &capture, false, &query("none", "value-7"), |_| {
+            None
+        });
+        assert_eq!(found.rows, 104);
+        // The link whose labels are the title and "Running".
+        assert_eq!(found.candidates, [45]);
+        assert_eq!(capture.tree.nodes[45].role, "AXLink");
+        // This build's "Show more sessions" is not the profile's "more"
+        // control yet (ADR 0343 D12).
+        assert_eq!(capture.tree.nodes[738].title, "Show more sessions");
+        assert!(found.more.is_empty());
+    }
+
     const CHAT: &str = r#"
 AXApplication title="Claude"
   AXWindow title="Claude"

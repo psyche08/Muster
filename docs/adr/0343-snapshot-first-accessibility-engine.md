@@ -508,6 +508,24 @@ preserving or fixes named classes with replay tests.
 9. Chat mode flows, last, because `muster-platform/src/native_chat.rs` also
    builds for Windows.
 
+Progress of step 5a, in the order it lands:
+
+- The control scan of a conversation, the session scan from the
+  application and the session list scan each read a capture and decide in
+  `ax_engine` (`controls`, `surface`, `sidebar`). The platform asks the app
+  only what a capture does not hold: the enabled state of a submit control
+  again after the walk, and whether a matched row can be pressed.
+- A capture walk reads each node in one batched request, in document order,
+  and tells a repeated element by its hash.
+- `surface::TreeState` names a tree the app has not built; the readiness
+  step that acts on it is not wired yet.
+- `claude-code-sidebar.dump` records the current Claude sidebar. It shows
+  two gaps that the routes of D12 close: the list sits inside the
+  conversation's web area, which a foreground look leaves out, and its
+  "Show more sessions" control is not the profile's "more" control.
+- Still to do in 5a: `AxHost` and `ReplayHost`, discovery and the periodic
+  observation on captures, the readiness step, D12.
+
 Ordering against ADR 0341, which is implemented in parallel:
 
 - `muster-agent/src/lib.rs` is being split into `service/*`. This work does
@@ -765,3 +783,22 @@ sessions:
 6. Local input during each stage: stops as defined, nothing repeated.
 7. Minimised, hidden and other-Space windows: each reported with its frame
    state.
+
+### Pending device checks
+
+Changes to the production path that have passed source verification only.
+One installed build covers the list. "Read" checks neither press nor type;
+"write" checks act on a real session and need the owner's consent.
+
+| Commit | What changed against the old path | Read checks | Write checks |
+|---|---|---|---|
+| `370e1c6c` AX port | Walks of one process take turns; a background walk steps aside; observation backs off 3, 6, 12, 15 s | A hidden session logs one "observation paused" line per run; attach and observation still work with two sessions of one app | A send while an observation is in progress is not delayed past 2 s |
+| `5d5dc1b2` frame states | "No usable desktop session window" names its cause | Minimised, dialog-only and locked states each report their reason | none |
+| `d7f26c7e` control scan | Document order; the enabled state of each submit candidate is read again after the walk; a destroyed candidate is dropped | Attached Claude Code and Codex sessions report idle and running correctly | Idle send in Claude Code and in Codex; a Codex queue send while running; one Stop |
+| `17441a5f` session scan | One batched read per node; empty URL or title reaches the resolver as absent | Claude Code and Codex each attach one session and observe its state; with one Claude session in two windows the main window's view is chosen | none |
+| `762f08f5` hash dedupe | A repeated element is told by hash, then equality | Covered by the checks above | none |
+| `ae12fab3` session list | Shell capture plus one capture per list area; press is asked of matched rows only; a failed batch read ends the look as incomplete; a label read has no time budget; an empty identifier falls back to the DOM identifier; the Code choice is matched by title or description | Claude background look (`sidebar_only`) finds the target row inside the conversation's web area; Codex finds a row by its thread URL and one by its title; trace lines show the node counts | Navigate to a session by row in each app; expand "more" where the profile's control exists; from a Claude Chat page, the Code choice is pressed once and the session then found |
+
+Known state these checks will show and that D12 changes, not these commits:
+a foreground look in Claude leaves out the conversation's web area and so
+finds no list, and "Show more sessions" is not pressed.
