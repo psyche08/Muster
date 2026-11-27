@@ -142,6 +142,113 @@ pub fn read(db: &Path, session: &str, after: Option<Cursor>, limit: usize) -> Re
     Ok(Page { epoch, items })
 }
 
+/// The turn a session's journal names last.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Turn {
+    pub id: String,
+    /// Orca's own word for it: `running`, `completed`, `interrupted`,
+    /// `unverifiable`, or one a newer Orca wrote.
+    pub state: String,
+}
+
+/// What a session is waiting on, read without walking its history.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Waiting {
+    /// Approvals and questions nobody has answered, oldest first.
+    pub prompts: Vec<Prompt>,
+    pub turn: Option<Turn>,
+}
+
+/// The unanswered prompts and the last turn of the session's current
+/// epoch. Prompts raised inside a subagent are not read here, as they are
+/// not in [`read`]; whether Orca surfaces those on the root is not
+/// confirmed on a running instance (ADR 0340).
+pub fn waiting(db: &Path, session: &str) -> Result<Waiting, Error> {
+    let conn = open(db)?;
+    let mut statement = conn
+        .prepare(
+            "SELECT i.item_id, i.revision, i.payload_json
+             FROM journal_items i
+             JOIN journal_chat_state s ON s.session_id = i.session_id AND s.epoch = i.epoch
+             WHERE i.session_id = ?1 AND i.kind IN ('approval', 'question')
+               AND i.hidden = 0 AND i.root = 1 AND i.subagent_row = 0
+             ORDER BY i.sequence, i.sequence_index, i.ordinal",
+        )
+        .map_err(io)?;
+    let rows = statement
+        .query_map([session], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(io)?;
+    let mut prompts = Vec::new();
+    for row in rows {
+        let (id, revision, payload) = row.map_err(io)?;
+        let Ok(payload) = serde_json::from_str::<Value>(&payload) else {
+            continue;
+        };
+        if payload["agentId"].as_str().is_some_and(|id| !id.is_empty()) {
+            continue;
+        }
+        let item = Item {
+            id,
+            revision,
+            at: Cursor::default(),
+            observed_ms: 0,
+            unsettled: true,
+            body: payload["body"].clone(),
+        };
+        prompts.extend(prompt(&item).filter(|prompt| prompt.state == "pending"));
+    }
+    let turn: Option<String> = conn
+        .query_row(
+            "SELECT i.payload_json
+             FROM journal_items i
+             JOIN journal_chat_state s ON s.session_id = i.session_id AND s.epoch = i.epoch
+             WHERE i.session_id = ?1 AND i.kind = 'turn'
+             ORDER BY i.sequence DESC, i.sequence_index DESC, i.ordinal DESC
+             LIMIT 1",
+            [session],
+            |row| row.get(0),
+        )
+        .or_else(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(io(other)),
+        })?;
+    let turn = turn
+        .and_then(|payload| serde_json::from_str::<Value>(&payload).ok())
+        .and_then(|payload| {
+            let body = &payload["body"];
+            let id = text(&body["turnId"]);
+            (!id.is_empty()).then(|| Turn {
+                id: id.to_owned(),
+                state: text(&body["state"]).to_owned(),
+            })
+        });
+    Ok(Waiting { prompts, turn })
+}
+
+/// How many visible rows sit at or before `upto` in `epoch`, and the sum of
+/// their revisions. A reader that showed those rows compares this with what
+/// it saw last: any difference means a shown row was revised, moved or
+/// removed, whether or not Orca gave the revision a new sequence.
+pub fn prefix(db: &Path, session: &str, epoch: &str, upto: Cursor) -> Result<(i64, i64), Error> {
+    open(db)?
+        .query_row(
+            "SELECT COUNT(*), COALESCE(SUM(revision), 0)
+             FROM journal_items
+             WHERE session_id = ?1 AND epoch = ?2
+               AND hidden = 0 AND root = 1 AND subagent_row = 0
+               AND (sequence, sequence_index, ordinal) <= (?3, ?4, ?5)",
+            rusqlite::params![session, epoch, upto.sequence, upto.index, upto.ordinal],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(io)
+}
+
 fn text(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
 }
@@ -576,8 +683,8 @@ mod tests {
             .unwrap()
             .execute(
                 "INSERT INTO journal_items (session_id, epoch, item_id, ordinal, revision, sequence,
-                   sequence_index, hidden, root, subagent_row, lifecycle_state, payload_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10, ?11)",
+                   sequence_index, hidden, root, subagent_row, lifecycle_state, payload_json, kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10, ?11, ?12)",
                 rusqlite::params![
                     IDLE,
                     EPOCH,
@@ -589,7 +696,8 @@ mod tests {
                     !row.subagent,
                     row.subagent,
                     row.lifecycle,
-                    payload.to_string()
+                    payload.to_string(),
+                    row.body["kind"].as_str()
                 ],
             )
             .unwrap();
@@ -952,5 +1060,82 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("first", "fix it"), ("second", "run the tests")]
         );
+    }
+    #[test]
+    fn waiting_names_only_unanswered_prompts_and_the_last_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = journal(dir.path());
+        assert_eq!(waiting(&db, IDLE).unwrap(), Waiting::default());
+        add(
+            &db,
+            row(
+                "turn-1",
+                1,
+                json!({"kind": "turn", "turnId": "t1", "state": "completed"}),
+            ),
+        );
+        add(&db, row("a1", 2, approval("resolved", json!("allow"))));
+        add(
+            &db,
+            row(
+                "turn-2",
+                3,
+                json!({"kind": "turn", "turnId": "t2", "state": "running"}),
+            ),
+        );
+        add(
+            &db,
+            Row {
+                revision: 4,
+                ..row("a2", 4, approval("pending", Value::Null))
+            },
+        );
+        add(
+            &db,
+            Row {
+                subagent: true,
+                ..row("a3", 5, approval("pending", Value::Null))
+            },
+        );
+        let waiting = waiting(&db, IDLE).unwrap();
+        assert_eq!(
+            waiting
+                .prompts
+                .iter()
+                .map(|p| (p.item_id.as_str(), p.revision))
+                .collect::<Vec<_>>(),
+            [("a2", 4)]
+        );
+        assert_eq!(
+            waiting.turn,
+            Some(Turn {
+                id: "t2".into(),
+                state: "running".into()
+            })
+        );
+    }
+
+    #[test]
+    fn the_prefix_changes_when_a_read_row_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = journal(dir.path());
+        add(&db, row("m1", 1, user("one")));
+        add(&db, row("m2", 2, user("two")));
+        let upto = Cursor {
+            sequence: 2,
+            index: 0,
+            ordinal: 2,
+        };
+        assert_eq!(prefix(&db, IDLE, EPOCH, upto).unwrap(), (2, 0));
+        Connection::open(&db)
+            .unwrap()
+            .execute(
+                "UPDATE journal_items SET revision = 5 WHERE item_id = 'm1'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(prefix(&db, IDLE, EPOCH, upto).unwrap(), (2, 5));
+        add(&db, row("m3", 3, user("three")));
+        assert_eq!(prefix(&db, IDLE, EPOCH, upto).unwrap(), (2, 5));
     }
 }

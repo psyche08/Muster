@@ -304,7 +304,8 @@ pub(crate) mod tests {
                ordinal INTEGER NOT NULL, revision INTEGER NOT NULL, sequence INTEGER NOT NULL,
                sequence_index INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
                root INTEGER NOT NULL DEFAULT 1, subagent_row INTEGER NOT NULL DEFAULT 0,
-               lifecycle_state TEXT, live_work INTEGER NOT NULL DEFAULT 0, payload_json TEXT NOT NULL,
+               lifecycle_state TEXT, live_work INTEGER NOT NULL DEFAULT 0, kind TEXT,
+               payload_json TEXT NOT NULL,
                PRIMARY KEY(session_id, epoch, item_id));
              CREATE TABLE journal_queue_cards (session_id TEXT NOT NULL, epoch TEXT NOT NULL,
                message_id TEXT NOT NULL, revision INTEGER NOT NULL, state TEXT NOT NULL,
@@ -319,7 +320,7 @@ pub(crate) mod tests {
     const RUNNING: &str = "22222222-2222-4222-8222-222222222222";
     const DRAFT: &str = "33333333-3333-4333-8333-333333333333";
 
-    fn lease(claim: &str, owner: bool, death: bool, fence: i64) -> Value {
+    pub(crate) fn lease(claim: &str, owner: bool, death: bool, fence: i64) -> Value {
         json!({
             "runtimeKind": "native", "runtimeFence": fence, "handoffStage": null,
             "ownerProcess": if owner { json!({"hostId": "local", "pid": 4242}) } else { Value::Null },
@@ -353,7 +354,7 @@ pub(crate) mod tests {
             .unwrap();
     }
 
-    fn settled(outcome: &str) -> Value {
+    pub(crate) fn settled(outcome: &str) -> Value {
         json!({"state": "settled", "at": 1_764_201_660_000_i64, "outcome": outcome})
     }
 
