@@ -1205,12 +1205,18 @@ fn find_surface_traced(
                 std::thread::sleep(SCAN_RETRY_PAUSE);
             }
             Err(SurfaceScan::Incomplete(stop)) => {
+                use muster_agent::ax_engine::failure::{AxFailure, Context};
+                let failure = AxFailure::stopped(stop, "control_scan");
                 log::warn!(
-                    "native_app scan of {}: controls stopped early ({}) after {attempts} walks; not sent",
-                    &session[..8.min(session.len())],
-                    stop.describe()
+                    "{}",
+                    failure.line(&Context {
+                        provider: Some(profile.provider()),
+                        session: Some(session),
+                        attempts: Some(attempts),
+                        ..Default::default()
+                    })
                 );
-                return Err(Error::Unavailable(format!(
+                return Err(failure.into_error(format!(
                     "The native control scan was incomplete ({}); not sent",
                     stop.describe()
                 )));
@@ -1278,18 +1284,31 @@ fn scan_surface(
     if walk.1 != "complete" {
         // Only the ceiling or the budget can stop this walk: its visitor
         // never ends it, and an unreadable node just has no children.
+        use muster_agent::ax_engine::failure::{AxFailure, Context};
+        use muster_agent::native_scan::ScanStop;
+        let stop = if walk.1 == "node_limit" {
+            ScanStop::NodeLimit
+        } else {
+            ScanStop::TimeLimit
+        };
+        let failure = AxFailure::stopped(stop, "session_scan");
         log::warn!(
-            "native_app scan of {}: session scan stopped at {} after {} nodes, {} ms ({areas} web areas)",
-            &session[..8.min(session.len())],
-            walk.1,
-            walk.0,
-            walk.2
+            "{}",
+            failure.line(&Context {
+                provider: Some(profile.provider()),
+                session: Some(session),
+                nodes: Some(walk.0),
+                elapsed_ms: Some(walk.2),
+                web_areas: Some(areas),
+                ..Default::default()
+            })
         );
-        return Err(Error::Unavailable(format!(
-            "The native session scan was incomplete ({}); not sent",
-            walk.1.replace('_', " ")
-        ))
-        .into());
+        return Err(failure
+            .into_error(format!(
+                "The native session scan was incomplete ({}); not sent",
+                walk.1.replace('_', " ")
+            ))
+            .into());
     }
     let web_area = match views.len() {
         0 => {

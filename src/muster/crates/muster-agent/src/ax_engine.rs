@@ -3,5 +3,6 @@
 //! actions, and these modules decide order, pacing and outcome.
 pub mod capture;
 pub mod controls;
+pub mod failure;
 pub mod plan;
 pub mod port;

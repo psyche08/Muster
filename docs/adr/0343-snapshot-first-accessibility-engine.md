@@ -362,7 +362,7 @@ Every engine failure is an `AxFailure` with:
   its budget), `Definite` (the operation cannot proceed and nothing was
   delivered), or `UnknownOutcome` (a delivering action may have happened);
 - a **kind**, such as `Stale`, `NodeRead`, `NodeLimit`, `TimeLimit`,
-  `Preempted`, `TreeNotReady`, `ScreenLocked`, `NoWindows`, `NotFound`,
+  `TreeNotReady`, `ScreenLocked`, `NoWindows`, `NotFound`,
   `Ambiguous`, `IncompleteRegion`, `DraftMismatch`, `LocalInput`,
   `BindingChanged`, `ReceiptMissing`, `PermissionMissing`;
 - the **stage**, and the **AX code** when there is one.
