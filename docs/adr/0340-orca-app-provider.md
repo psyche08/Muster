@@ -497,6 +497,12 @@ proposal for the main session to decide after B2 merges.
 string agent = 7;
 ```
 
+The Mac's side of this exists since B2 (`Bridge::create_as`,
+`Bridge::agents`); what is proposed here is the wire and the clients.
+The list of an Orca's workspaces has no confirmed request yet, so the
+first version of the read may leave `workspaces` empty and keep the
+directory field.
+
 **Listing the choices.** A new read, answered on the Mac that would
 create the session:
 
@@ -589,7 +595,7 @@ credential.
 | Model and effort | B2, done in the controller; not declared, and the daemon's request path does not reach it yet (see below) | later: unsupported by Orca |
 | Permission mode, plan mode | B3: the engine has no surface for them | later: unsupported by Orca |
 | Create | B2, done; reachable only while the link is on: direct request to an unlocked Mac, Orca's default agent. Not listed to clients (`creation_rank` is none) | later: not offered |
-| Create with a chosen agent, agent listing | B3 (section 12, protocol change) | later: not offered |
+| Create with a chosen agent, agent listing | B2, done on the Mac: `Bridge::create_as` and `Bridge::agents`; no request carries an agent until section 12 is decided | later: not offered |
 | Open in the app, rename, close | B3 | B3: close only |
 | Archive, delete | later: Orca has no archive and delete is permanent | later |
 | Attachments (image) | B3 | later: unsupported by Orca |
@@ -654,6 +660,19 @@ How the controller works:
   unlocked desktop and opens the app's window before it calls the
   controller, which a chat on the control route needs none of; that path
   is changed when the capability is declared.
+- **A chosen agent.** `Bridge::create_as` starts the chat under a named
+  agent only when `preflight.installedAgents` lists it for the workspace
+  and it is not turned off; otherwise nothing is created, and no other
+  agent is started in its place. It may name an agent where Orca's own
+  setting is "start no agent". `Bridge::agents` is the read a picker
+  needs: the offered agents in Orca's order, with the one a creation
+  without a choice would start. Nothing calls either with a choice yet:
+  the creation request has no agent field (section 12).
+- **Listing Orca for creation** is the driver's `creation_rank`, which
+  stays none. The list of creatable apps is the same on every client and
+  for every Mac; it cannot say that one Mac's Orca control route is on.
+  Orca joins it when the route's switch has a source and section 12's
+  choices read can say why a Mac offers nothing.
 - **Between two reads of the link** a controller's call accepts the
   runtime socket only when the kernel names the pid of the launch the
   daemon's host verified at the last read (`live::Launch`); the code

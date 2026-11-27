@@ -547,13 +547,28 @@ impl Bridge {
         directory: &str,
         text: &str,
     ) -> Result<Launched, Error> {
-        let Some((link, _)) = self.live(&at) else {
+        self.create_as(at, operation, directory, text, None)
+    }
+
+    /// The agents a chat can be started under in the Orca workspace at
+    /// `directory`. Two reads; nothing is created. Blocking.
+    pub fn agents(&self, at: &Serving, directory: &str) -> Result<Vec<create::Offered>, Error> {
+        let Some((link, _)) = self.live(at) else {
             return Err(Error::Unavailable(
-                "Orca is no longer running in the launch that was read; nothing was created".into(),
+                "Orca is no longer running in the launch that was read".into(),
             ));
         };
-        let host = Launch(at.process);
-        let shown = match link.call(&host, &Request::worktree_show(directory)?, TIMEOUT) {
+        let (_, installed) = Self::workspace(&link, &Launch(at.process), directory)?;
+        Ok(installed.offered())
+    }
+
+    /// The workspace at `directory` and the agents installed for it.
+    fn workspace(
+        link: &rpc::Link,
+        host: &Launch,
+        directory: &str,
+    ) -> Result<(create::Workspace, create::Installed), Error> {
+        let shown = match link.call(host, &Request::worktree_show(directory)?, TIMEOUT) {
             Ok(shown) => shown,
             Err(CallError::Refused(refusal)) if refusal.code == "selector_not_found" => {
                 return Err(Error::Unavailable(
@@ -571,13 +586,34 @@ impl Bridge {
         let workspace = create::workspace(&shown)?;
         let found = link
             .call(
-                &host,
+                host,
                 &Request::installed_agents(&workspace.id, workspace.host.as_deref())?,
                 TIMEOUT,
             )
             .map_err(unread)?;
         let installed = create::installed(&found)?;
-        let agent = installed.default_agent()?;
+        Ok((workspace, installed))
+    }
+
+    /// [`Bridge::create`] under `agent` rather than Orca's default. The
+    /// agent must be one Orca lists as installed and enabled for the
+    /// workspace; no other agent is started in its place.
+    pub fn create_as(
+        &self,
+        at: Serving,
+        operation: &str,
+        directory: &str,
+        text: &str,
+        agent: Option<&str>,
+    ) -> Result<Launched, Error> {
+        let Some((link, _)) = self.live(&at) else {
+            return Err(Error::Unavailable(
+                "Orca is no longer running in the launch that was read; nothing was created".into(),
+            ));
+        };
+        let host = Launch(at.process);
+        let (workspace, installed) = Self::workspace(&link, &host, directory)?;
+        let agent = installed.chosen(agent)?;
         let id = rpc::operation_id(now_ms(), mark("muster.orca.launch", directory, operation))?;
         let replay = link.host().offers(rpc::LAUNCH_REPLAY_REQUIRED);
         let request = Request::launch(&id, agent, &workspace.id, text, replay)?;
@@ -2157,6 +2193,40 @@ mod tests {
 
     fn create(bridge: &Bridge, chat: &Chat) -> Result<Launched, Error> {
         bridge.create(chat.at.clone(), "op-1", "/Users/example/project", "hello")
+    }
+
+    #[test]
+    fn a_chat_is_created_under_a_named_agent_only_if_orca_offers_it() {
+        let orca = Orca::start(&LAUNCH, creating(chat_started));
+        let (bridge, chat) = orca.chat();
+        let offered: Vec<_> = bridge
+            .agents(&chat.at, "/Users/example/project")
+            .unwrap()
+            .into_iter()
+            .map(|agent| (agent.id, agent.default))
+            .collect();
+        assert_eq!(
+            offered,
+            [("codex".to_owned(), true), ("claude".to_owned(), false)]
+        );
+        let create = |agent| {
+            bridge.create_as(
+                chat.at.clone(),
+                "op-1",
+                "/Users/example/project",
+                "hello",
+                Some(agent),
+            )
+        };
+        assert!(matches!(create("goose"), Err(Error::Unavailable(_))));
+        assert!(!orca.methods().iter().any(|m| m == "agent.launch"));
+
+        create("claude").unwrap();
+        let methods = orca.methods();
+        assert_eq!(methods.last().unwrap(), "agent.launch");
+        let launch = serde_json::to_string(&orca.params(methods.len() - 1)).unwrap();
+        assert!(launch.contains("\"claude\""), "{launch}");
+        assert!(!launch.contains("\"codex\""), "{launch}");
     }
 
     #[test]
