@@ -6,9 +6,33 @@
 //! keys. A web area that names a conversation is kept and not read below;
 //! its controls are a region capture of their own. The walk therefore never
 //! pays for a transcript it does not need.
+use std::time::Duration;
+
 use crate::ax_engine::capture::{Capture, Descent};
 use crate::desktop_chat::{AxNode, AxTree};
 use crate::native_scan::{ScanStop, descend_web_area};
+
+/// What a web area's own key, its URL and title, says it shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// No conversation: the app's shell, a home page.
+    None,
+    /// This session's conversation.
+    Session(String),
+    /// A conversation that is no session of the service.
+    Other,
+    /// A conversation whose session could not be proven this time, with
+    /// the reason's name from a fixed vocabulary. It may be any session:
+    /// nothing is "not open" while such an area is on screen.
+    Unproven(&'static str),
+}
+
+impl From<Option<String>> for Key {
+    /// For a key that either names a session or is not a conversation's.
+    fn from(session: Option<String>) -> Self {
+        session.map_or(Self::None, Self::Session)
+    }
+}
 
 /// One web area the frame walk met.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +41,8 @@ pub struct Area {
     pub index: usize,
     /// The conversation its key resolved to, if any.
     pub session: Option<String>,
+    /// Why its conversation's session is not known, when that is so.
+    pub unproven: Option<&'static str>,
 }
 
 /// The frame plan and its record: asks the resolver about each web area
@@ -26,9 +52,8 @@ pub struct Areas<R> {
     seen: Vec<Area>,
 }
 
-impl<R: FnMut(&AxNode) -> Option<String>> Areas<R> {
-    /// `resolve` maps a web area, by its URL and title, to the conversation
-    /// it shows.
+impl<R: FnMut(&AxNode) -> Key> Areas<R> {
+    /// `resolve` says what a web area shows, by its URL and title.
     pub fn new(resolve: R) -> Self {
         Self {
             resolve,
@@ -37,15 +62,25 @@ impl<R: FnMut(&AxNode) -> Option<String>> Areas<R> {
     }
 
     /// The plan: every node is entered except a web area that shows a
-    /// conversation (see `descend_web_area`).
+    /// conversation (see `descend_web_area`), whether or not its session
+    /// is known: a transcript is never read to find a view.
     pub fn descent(&mut self, tree: &AxTree, index: usize) -> Descent {
         let node = &tree.nodes[index];
         if node.role != "AXWebArea" {
             return Descent::Enter;
         }
-        let session = (self.resolve)(node);
-        let enter = descend_web_area(session.is_some());
-        self.seen.push(Area { index, session });
+        let key = (self.resolve)(node);
+        let enter = descend_web_area(key != Key::None);
+        let (session, unproven) = match key {
+            Key::Session(session) => (Some(session), None),
+            Key::Unproven(reason) => (None, Some(reason)),
+            Key::None | Key::Other => (None, None),
+        };
+        self.seen.push(Area {
+            index,
+            session,
+            unproven,
+        });
         if enter { Descent::Enter } else { Descent::Keep }
     }
 
@@ -61,8 +96,13 @@ pub enum Views {
     /// The walk stopped early: a view it did not reach may exist, so
     /// neither "not open" nor "exactly one" is proven.
     Incomplete(ScanStop),
-    /// No web area shows the conversation.
+    /// No web area shows the conversation, and what each one shows is
+    /// known.
     NotOpen,
+    /// No web area is known to show the conversation, and one shows a
+    /// conversation whose session could not be proven, for this reason. It
+    /// is not "not open", and no reason to navigate or to press.
+    Unproven(&'static str),
     /// Exactly one does: its node.
     One(usize),
     /// Several do; window facts decide (`native_scan::choose_view`).
@@ -81,11 +121,18 @@ pub fn views(capture: &Capture, areas: &[Area], session: &str) -> Views {
         .map(|area| area.index)
         .collect();
     match found.len() {
-        0 => Views::NotOpen,
+        0 => areas
+            .iter()
+            .find_map(|area| area.unproven)
+            .map_or(Views::NotOpen, Views::Unproven),
         1 => Views::One(found.remove(0)),
         _ => Views::Several(found),
     }
 }
+
+/// The pauses of the readiness step, one before each further look.
+pub const READINESS_PAUSES: [Duration; 2] =
+    [Duration::from_millis(100), Duration::from_millis(250)];
 
 /// Whether the app's Accessibility tree was built when a frame capture was
 /// taken (ADR 0343 D5). Chromium builds a window's tree on demand: until it
@@ -109,8 +156,8 @@ impl TreeState {
         } else if areas.is_empty() {
             Self::NoWebArea
         } else if areas.iter().all(|area| {
-            // A kept area was not read below; one that resolved is built.
-            area.session.is_none() && capture.tree.nodes[area.index].children.is_empty()
+            // A kept area was not read below; a conversation's is built.
+            !capture.facts[area.index].kept && capture.tree.nodes[area.index].children.is_empty()
         }) {
             Self::WebAreaEmpty
         } else {
@@ -132,12 +179,25 @@ impl TreeState {
     pub fn may_pass(self) -> bool {
         matches!(self, Self::NoWebArea | Self::WebAreaEmpty)
     }
+
+    /// The pause before looking again, after `looks` looks that each found
+    /// a state that may pass and this one last. `None` when another look
+    /// cannot help or the readiness step is spent: the step is short, since
+    /// a window that really holds no conversation looks the same.
+    pub fn look_again(self, looks: usize) -> Option<Duration> {
+        if !self.may_pass() {
+            return None;
+        }
+        READINESS_PAUSES.get(looks.checked_sub(1)?).copied()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ax_engine::capture::replay;
+    use crate::ax_engine::host::replay::ReplayHost;
+    use crate::ax_engine::host::{AxHost, Reading};
     use crate::ax_engine::plan::NODE_LIMIT;
     use crate::desktop_chat::tests::tree;
 
@@ -158,7 +218,7 @@ mod tests {
         resolve: fn(&AxNode) -> Option<String>,
     ) -> (Capture, Vec<usize>, Vec<Area>) {
         let source = Capture::recorded(tree(dump), 1);
-        let mut areas = Areas::new(resolve);
+        let mut areas = Areas::new(|node: &AxNode| Key::from(resolve(node)));
         let (capture, origin) = replay(&source, 0, limit, 2, |t, i| areas.descent(t, i));
         (capture, origin, areas.seen().to_vec())
     }
@@ -263,6 +323,135 @@ mod tests {
         assert_eq!(state(named, NODE_LIMIT), TreeState::Ready);
         assert!(TreeState::NoWebArea.may_pass() && TreeState::WebAreaEmpty.may_pass());
         assert!(!TreeState::Ready.may_pass() && !TreeState::Unknown.may_pass());
+    }
+
+    /// The readiness step as the adapter runs it, on a replayed app: looks
+    /// until a view is found, the state cannot pass or the step is spent.
+    fn settle(host: &mut ReplayHost, session: &str) -> (Views, TreeState, Vec<Duration>) {
+        let mut pauses = Vec::new();
+        loop {
+            let mut areas = Areas::new(|node: &AxNode| Key::from(by_url(node)));
+            let capture = host
+                .capture(
+                    None,
+                    Reading::Frame,
+                    Duration::from_secs(2),
+                    &mut |t: &AxTree, i: usize| areas.descent(t, i),
+                )
+                .unwrap();
+            let found = views(&capture, areas.seen(), session);
+            let state = TreeState::of(&capture, areas.seen());
+            let pause = (found == Views::NotOpen)
+                .then(|| state.look_again(pauses.len() + 1))
+                .flatten();
+            let Some(pause) = pause else {
+                return (found, state, pauses);
+            };
+            pauses.push(pause);
+            // The app builds its tree while the step waits.
+            host.advance();
+        }
+    }
+
+    const SKELETON: &str = "AXApplication title=\"App\"\n  AXWindow title=\"One\"\n    AXGroup\n";
+    const HOLLOW: &str = "AXApplication title=\"App\"\n  AXWindow title=\"One\"\n    AXWebArea url=\"file:///shell\"\n";
+
+    #[test]
+    fn a_tree_built_during_the_readiness_step_resolves_inside_it() {
+        let mut host = ReplayHost::new(vec![tree(SKELETON), tree(HOLLOW), tree(CLAUDE)]);
+        let (found, state, pauses) = settle(&mut host, SESSION);
+        assert!(matches!(found, Views::One(_)), "{found:?}");
+        assert_eq!(state, TreeState::Ready);
+        assert_eq!(pauses, READINESS_PAUSES);
+        assert_eq!(host.log.len(), 3);
+    }
+
+    #[test]
+    fn a_tree_that_stays_unbuilt_ends_the_step_with_its_state() {
+        let mut host = ReplayHost::new(vec![tree(SKELETON), tree(HOLLOW)]);
+        let (found, state, pauses) = settle(&mut host, SESSION);
+        assert_eq!(found, Views::NotOpen);
+        assert_eq!(state, TreeState::WebAreaEmpty);
+        assert_eq!(pauses, READINESS_PAUSES);
+        // The first look and one after each pause, and no more.
+        assert_eq!(host.log.len(), 3);
+    }
+
+    #[test]
+    fn a_built_tree_without_the_session_is_not_looked_at_again() {
+        let mut host = ReplayHost::new(vec![tree(CLAUDE)]);
+        let (found, state, pauses) = settle(&mut host, "id-of-another");
+        assert_eq!((found, state), (Views::NotOpen, TreeState::Ready));
+        assert!(pauses.is_empty());
+        assert_eq!(host.log.len(), 1);
+        assert_eq!(TreeState::NoWebArea.look_again(0), None);
+        assert_eq!(TreeState::Unknown.look_again(1), None);
+    }
+
+    /// A registry that proves nothing this time: every conversation's
+    /// session is unproven.
+    fn unproven(node: &AxNode) -> Key {
+        match by_url(node) {
+            Some(_) => Key::Unproven("budget"),
+            None => Key::None,
+        }
+    }
+
+    fn keyed(dump: &str, resolve: fn(&AxNode) -> Key) -> (Capture, Vec<usize>, Vec<Area>) {
+        let source = Capture::recorded(tree(dump), 1);
+        let mut areas = Areas::new(resolve);
+        let (capture, origin) = replay(&source, 0, NODE_LIMIT, 2, |t, i| areas.descent(t, i));
+        (capture, origin, areas.seen().to_vec())
+    }
+
+    #[test]
+    fn a_conversation_whose_session_is_unproven_is_kept_and_never_not_open() {
+        let (proven, proven_origin, _) = frame(CLAUDE_LONG, NODE_LIMIT, by_url);
+        let (capture, origin, areas) = keyed(CLAUDE_LONG, unproven);
+        // The walk is the one of a proven lookup: the transcript stays shut.
+        assert_eq!(origin, proven_origin);
+        assert_eq!(capture.tree.nodes, proven.tree.nodes);
+        let kept: Vec<&Area> = areas.iter().filter(|a| a.unproven.is_some()).collect();
+        assert!(!kept.is_empty());
+        assert!(kept.iter().all(|area| capture.facts[area.index].kept));
+        for session in ["id0000000000000000000000000000000000000002", "another"] {
+            assert_eq!(views(&capture, &areas, session), Views::Unproven("budget"));
+        }
+        assert_eq!(TreeState::of(&capture, &areas), TreeState::Ready);
+        assert_eq!(TreeState::of(&capture, &areas).look_again(1), None);
+    }
+
+    #[test]
+    fn a_conversation_of_no_session_is_kept_and_leaves_the_others_decided() {
+        let (capture, _, areas) = keyed(CLAUDE, |node| match by_url(node) {
+            Some(_) => Key::Other,
+            None => Key::None,
+        });
+        assert!(
+            areas
+                .iter()
+                .all(|a| a.session.is_none() && a.unproven.is_none())
+        );
+        assert_eq!(capture.facts.iter().filter(|f| f.kept).count(), 1);
+        assert_eq!(views(&capture, &areas, SESSION), Views::NotOpen);
+        assert_eq!(TreeState::of(&capture, &areas), TreeState::Ready);
+    }
+
+    #[test]
+    fn a_proven_view_stands_beside_an_unproven_one() {
+        const TWO: &str = r#"
+AXApplication title="App"
+  AXWindow title="One"
+    AXWebArea title="a" url="https://claude.ai/epitaxy/s1"
+    AXWebArea title="b" url="https://claude.ai/epitaxy/s2"
+"#;
+        let (capture, _, areas) = keyed(TWO, |node| match by_url(node).as_deref() {
+            Some("s1") => Key::Session("s1".into()),
+            Some(_) => Key::Unproven("malformed"),
+            None => Key::None,
+        });
+        assert_eq!(views(&capture, &areas, "s1"), Views::One(2));
+        assert_eq!(views(&capture, &areas, "s2"), Views::Unproven("malformed"));
     }
 
     #[test]

@@ -1415,10 +1415,15 @@ mod navigation_identity_tests {
             desktop_navigation_title(dir.path(), CLI),
             Some(("DeepSeek harness 支持".into(), true))
         );
-        // A malformed entry still withholds the title.
+        // A malformed entry still withholds the title: its own title is not
+        // known, so no other title is proven unique.
         write_other(serde_json::json!(null));
         std::fs::write(user.join(format!("{other}.json")), "{").unwrap();
         assert_eq!(desktop_navigation_title(dir.path(), CLI), None);
-        assert_eq!(desktop_navigation_id(dir.path(), CLI), None);
+        // It hides its own session and no other (ADR 0343 D13).
+        assert_eq!(
+            desktop_navigation_id(dir.path(), CLI).as_deref(),
+            Some(DESKTOP)
+        );
     }
 }
