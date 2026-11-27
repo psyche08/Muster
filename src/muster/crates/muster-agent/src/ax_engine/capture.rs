@@ -32,6 +32,9 @@ pub struct Facts {
     /// The element answered "invalid" when it was read again after the
     /// walk: the app destroyed it. It can be pressed no longer.
     pub gone: bool,
+    /// A static text whose text the app did not state: neither a value nor
+    /// a title could be read. It is not an empty label.
+    pub unread_text: bool,
 }
 
 /// A node of one capture. It names nothing in any other capture (D4).
