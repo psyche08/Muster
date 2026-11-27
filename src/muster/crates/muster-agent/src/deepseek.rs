@@ -101,6 +101,10 @@ impl crate::provider::AppDriver for Driver {
     fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
         config.deepseek_home.as_ref()
     }
+
+    fn sections(&self, config: &crate::AgentConfig) -> Option<crate::sections::Read> {
+        crate::sections::deepseek_sections(config)
+    }
 }
 
 /// The session format this build reads; another generation is skipped.

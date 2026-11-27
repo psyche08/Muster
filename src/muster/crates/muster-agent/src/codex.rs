@@ -198,6 +198,18 @@ impl crate::provider::AppDriver for Driver {
         let ask: crate::provider::SideChat = crate::side_chat::codex_answer;
         Some(ask)
     }
+
+    fn sections(&self, config: &crate::AgentConfig) -> Option<crate::sections::Read> {
+        crate::sections::codex_sections(config)
+    }
+
+    fn native_title(&self, config: &crate::AgentConfig, id: &str) -> Option<String> {
+        crate::sections::codex_title(config, id)
+    }
+
+    fn organizer(&self) -> Option<&'static dyn crate::organization::Organizer> {
+        Some(&crate::organization::CodexThreads)
+    }
 }
 
 /// The rollout record grammar (`profiles/codex.toml`).

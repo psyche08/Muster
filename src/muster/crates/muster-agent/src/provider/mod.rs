@@ -15,9 +15,11 @@ use crate::Error;
 use crate::discovery::Changes;
 use crate::jsonl::Hooks;
 use crate::model::Provider;
+use crate::organization::Organizer;
 use crate::questions;
 use crate::queue;
 use crate::receipt::Receipt;
+use crate::sections;
 use crate::viewer::Discovered;
 
 mod drivers;
@@ -225,6 +227,23 @@ pub(crate) trait AppDriver: Send + Sync {
 
     /// How to ask the app's CLI a side question; `None` when it has no way.
     fn side_chat(&self) -> Option<SideChat> {
+        None
+    }
+
+    /// The app's sidebar as its own files describe it: sections, their
+    /// members, pins and names. `None` when the app has no such files here.
+    fn sections(&self, _config: &AgentConfig) -> Option<sections::Read> {
+        None
+    }
+
+    /// The name the app shows now for the session with this id.
+    fn native_title(&self, _config: &AgentConfig, _id: &str) -> Option<String> {
+        None
+    }
+
+    /// What confirms a change to the app's sidebar; `None` when Muster
+    /// cannot organize the app's sessions.
+    fn organizer(&self) -> Option<&'static dyn Organizer> {
         None
     }
 }

@@ -226,6 +226,18 @@ impl crate::provider::AppDriver for Driver {
         let ask: crate::provider::SideChat = crate::side_chat::claude_answer;
         Some(ask)
     }
+
+    fn sections(&self, config: &crate::AgentConfig) -> Option<crate::sections::Read> {
+        crate::sections::claude_sections(config)
+    }
+
+    fn native_title(&self, config: &crate::AgentConfig, id: &str) -> Option<String> {
+        crate::sections::claude_title(config, id)
+    }
+
+    fn organizer(&self) -> Option<&'static dyn crate::organization::Organizer> {
+        Some(&crate::organization::ClaudeRegistry)
+    }
 }
 
 /// What the app's verified workers say about their sessions: each one
