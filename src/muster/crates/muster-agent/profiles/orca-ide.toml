@@ -15,14 +15,15 @@ source = "sqlite"
 lock = "Orca"
 # No gui or session_key: nothing here finds its windows.
 
-# What the runtime interface offers. All of it holds only on a Mac whose
-# owner turned the interface's switch on (`[runtime].switch`; ADR 0340,
-# section 14): elsewhere a session offers none of it.
+# What the runtime interface offers holds only on a Mac whose owner turned
+# the interface's switch on (`[runtime].switch`; ADR 0340, section 14).
+# `files` is apart from it: the daemon reads the session's directory
+# itself, with the switch on or off.
 [capabilities]
 send = true
 respond = true
 interrupt = true
-files = false
+files = true
 model_options = true
 
 # The app writes this file into its data directory while it runs; it names
