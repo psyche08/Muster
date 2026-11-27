@@ -1,0 +1,291 @@
+//! Operations on a session: send, compact, organize, interrupt.
+
+use crate::*;
+
+impl AgentService {
+    /// Subagent transcripts are observations, never independent control targets.
+    pub(crate) fn require_writable(&self, id: &str) -> Result<(), Error> {
+        if self
+            .inner
+            .lock()
+            .unwrap()
+            .catalog
+            .get(id)
+            .is_some_and(|d| d.hidden)
+        {
+            return Err(Error::Unavailable(
+                "Subagent transcripts are read-only; use the parent session".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Refuses before any unlock or Accessibility work when no desktop input
+    /// channel exists. Claude records which client wrote a session.
+    pub fn require_desktop_input(&self, id: &str) -> Result<(), Error> {
+        if cli::is_cli(id) {
+            return Err(Error::Unavailable(
+                "CLI sessions use their native provider process".into(),
+            ));
+        }
+        self.require_writable(id)?;
+        if cloud::is_cloud(id) {
+            return Err(Error::Unavailable(
+                "a cloud session is not driven through a desktop app".into(),
+            ));
+        }
+        let entry = {
+            let inner = self.inner.lock().unwrap();
+            inner
+                .catalog
+                .get(id)
+                .map(|d| (d.provider, d.entrypoint.clone(), d.archived))
+        };
+        match entry {
+            Some((Provider::Claude, _, true)) => Err(Error::Unavailable(format!(
+                "Claude Code session {} is archived, so Claude.app no longer lists it; unarchive it there first. Nothing was sent.",
+                &id[..8.min(id.len())]
+            ))),
+            Some((Provider::Claude, entrypoint, false)) => {
+                claude::desktop_input(id, entrypoint.as_deref(), || {
+                    claude::desktop_registry()
+                        .is_some_and(|root| claude::desktop_registry_knows(&root, id))
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Only an attached desktop Accessibility controller may mutate a session.
+    /// Transcript discovery never starts or resumes a provider CLI process.
+    pub async fn complete(&self, id: &str) -> Result<String, Error> {
+        self.controller(id)?.complete().await
+    }
+
+    /// Choices belong to the selected native session, not to a cached transcript.
+    /// Whether archiving `id` is Muster's own (ADR 0212): no native window,
+    /// no provider write, so it needs neither Accessibility nor Locked Use.
+    pub fn archives_in_muster(&self, request: &muster_proto::v1::AgentOrganizeRequest) -> bool {
+        request.action == muster_proto::v1::agent_organize_request::Action::Archive as i32
+            && self
+                .session(&request.session)
+                .is_some_and(|s| s.muster_archivable)
+    }
+
+    pub async fn organize(
+        &self,
+        request: muster_proto::v1::AgentOrganizeRequest,
+    ) -> Result<String, Error> {
+        let session = self
+            .session(&request.session)
+            .ok_or_else(|| Error::NotFound(request.session.clone()))?;
+        if self.archives_in_muster(&request) {
+            let modified = self
+                .inner
+                .lock()
+                .unwrap()
+                .catalog
+                .get(&session.id)
+                .map_or(0, Discovered::modified_unix);
+            self.archive
+                .archive(&session.id, session.updated_unix.max(modified))?;
+            if cli::is_cli(&session.id) {
+                let _ = self.events.send(Event::ListChanged);
+            } else {
+                self.rescan().await;
+            }
+            return Ok(request.session);
+        }
+        let config = self.config.clone();
+        let requested = request.clone();
+        let plan = control_guard::spawn_blocking(move || {
+            organization::prepare(&config, &session, &requested)
+        })
+        .await
+        .map_err(|e| Error::Unavailable(e.to_string()))??;
+        if plan.no_op {
+            return Ok(request.session);
+        }
+        self.controller(&request.session)?.organize(&plan).await?;
+        let plan = Arc::new(plan);
+        let until = Instant::now() + Duration::from_secs(8);
+        loop {
+            control_guard::check()?;
+            let config = self.config.clone();
+            let read = plan.clone();
+            let confirmed =
+                control_guard::spawn_blocking(move || organization::confirmed(&config, &read))
+                    .await
+                    .map_err(|e| Error::Unavailable(e.to_string()))?;
+            if let Ok(Some(subject)) = confirmed {
+                self.rescan().await;
+                return Ok(subject);
+            }
+            if Instant::now() >= until {
+                return Err(Error::UnknownOutcome(
+                    "Native files did not confirm the action; refresh before retrying".into(),
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    }
+
+    pub async fn model_options(
+        &self,
+        id: &str,
+        set: Option<(&str, &str)>,
+    ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
+        self.controller(id)?.model_options(set).await
+    }
+
+    pub async fn send(&self, id: &str, text: &str) -> Result<(), Error> {
+        self.send_to(id, text).await.map(|_| ())
+    }
+
+    /// Existing controller only: no navigation, unlock, CLI fallback or send.
+    pub async fn lookup_send(&self, id: &str, operation: &str) -> Result<bool, Error> {
+        let controller = self.inner.lock().unwrap().controllers.get(id).cloned();
+        match controller {
+            Some(controller) => controller.lookup_send(operation).await,
+            None => Ok(false),
+        }
+    }
+
+    /// Sends and returns the session the text landed in: `id`, or the
+    /// conversation a new desktop chat became.
+    /// See [`Controller::release_unconfirmed`].
+    pub fn release_unconfirmed(&self, id: &str, operation: &str) -> Result<(), Error> {
+        self.controller(id)?.release_unconfirmed(operation)
+    }
+
+    /// No controller creation or AX work: recovery also works after host restart.
+    pub fn confirm_delivered(
+        &self,
+        id: &str,
+        operation: &str,
+        persist: &crate::control_guard::Confirmation,
+    ) -> Result<(), Error> {
+        let inner = self.inner.lock().unwrap();
+        if let Some(controller) = inner.controllers.get(id) {
+            controller.confirm_delivered(operation, persist)
+        } else {
+            persist()
+        }
+    }
+
+    pub fn check_send_target(&self, id: &str) -> Result<(), Error> {
+        let summary = if cli::is_cli(id) {
+            self.cli.as_ref().and_then(|c| c.session(id))
+        } else {
+            Self::project_summary(&self.inner.lock().unwrap(), id)
+        };
+        if summary.is_some_and(|s| side_chat::ended(&s)) {
+            return Err(Error::Conflict(
+                "This session has ended; its history is read-only".into(),
+            ));
+        }
+        if side_chat::is_child(id) {
+            return Err(Error::Unavailable(
+                "Use the side chat action for this conversation".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn send_to(&self, id: &str, text: &str) -> Result<String, Error> {
+        self.check_send_target(id)?;
+        if text.trim().is_empty() {
+            return Err(Error::Invalid("empty message".into()));
+        }
+        if cloud::is_cloud(id) {
+            let (source, remote) = self.cloud_source(id)?;
+            if !self.inner.lock().unwrap().cloud.contains_key(id) {
+                return Err(Error::NotFound(format!("session {id}")));
+            }
+            source.send(&remote, text).await?;
+            // The prompt shows up in the session's events: read them soon.
+            if let Some(entry) = self.inner.lock().unwrap().cloud.get_mut(id) {
+                entry.last_used = Some(Instant::now());
+            }
+            self.cloud_wake.notify_one();
+            return Ok(id.to_string());
+        }
+        Ok(entered(self.controller(id)?)
+            .send_to(text)
+            .await?
+            .unwrap_or_else(|| id.to_string()))
+    }
+
+    /// Runs the provider's own `/compact` in an idle desktop session, under the
+    /// same checks as a send, without replacing a draft (ADR 0083).
+    pub async fn compact(&self, id: &str) -> Result<(), Error> {
+        self.require_desktop_input(id)?;
+        entered(self.controller(id)?).compact().await
+    }
+
+    /// Whether the session's newest conversation record is a compaction.
+    pub fn compacted(&self, id: &str) -> bool {
+        let Some((path, provider)) = self
+            .inner
+            .lock()
+            .unwrap()
+            .catalog
+            .get(id)
+            .map(|d| (d.path.clone(), d.provider))
+        else {
+            return false;
+        };
+        idle_compact::compacted(&path, provider)
+    }
+
+    /// The sessions [`idle_compact::due`] picks at `now` whose transcript does
+    /// not already end in a compaction, longest idle first. Transcripts are
+    /// read outside the catalog lock.
+    pub fn idle_compact_due(&self, now: u64) -> Vec<AgentSession> {
+        let candidates: Vec<(AgentSession, PathBuf, Provider)> = {
+            let inner = self.inner.lock().unwrap();
+            let activity = Self::descendant_activity(&inner);
+            inner
+                .catalog
+                .iter()
+                .filter(|(_, d)| !d.hidden && !d.archived && d.provider.file_transcripts())
+                .filter_map(|(id, d)| {
+                    let mut session = Self::project_summary(&inner, id)?;
+                    session.descendant_activity = activity.get(id).cloned().unwrap_or_default();
+                    idle_compact::due(&session, now).then(|| (session, d.path.clone(), d.provider))
+                })
+                .collect()
+        };
+        let mut due: Vec<AgentSession> = candidates
+            .into_iter()
+            .filter(|(_, path, provider)| !idle_compact::compacted(path, *provider))
+            .map(|(session, _, _)| session)
+            .collect();
+        due.sort_by(|a, b| {
+            a.updated_unix
+                .cmp(&b.updated_unix)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        due
+    }
+
+    pub async fn interrupt(&self, id: &str) -> Result<(), Error> {
+        self.require_writable(id)?;
+        if cloud::is_cloud(id) {
+            let (source, _) = self.cloud_source(id)?;
+            return Err(Error::Unavailable(format!(
+                "{} does not offer interrupting a turn",
+                source.cloud().label
+            )));
+        }
+        let controller = self
+            .inner
+            .lock()
+            .unwrap()
+            .controllers
+            .get(id)
+            .cloned()
+            .ok_or_else(|| Error::Conflict("no controller for this session".into()))?;
+        entered(controller).interrupt().await
+    }
+}

@@ -254,27 +254,31 @@ new daemon each believe, so it gets its own ADR.
 
 ### 7. `AgentService` as a composition; splitting `lib.rs`
 
-`AgentService` keeps its public methods and signatures. Internally each
-method resolves `SessionRef` once and delegates to one of five domain
-modules, each an `impl AgentService` block over its own slice of state:
+`AgentService` keeps its public methods and signatures. Its one `impl`
+block becomes one module per concern under `service/`, each an
+`impl AgentService` block:
 
 | Module | Holds |
 |---|---|
-| `service/mod.rs` | the struct, `start`, `subscribe`, `route`, the one `match SessionRef` per public method |
-| `service/apps.rs` | catalog, scan, poll, viewers, projection of App sessions; calls drivers |
+| `service/lifecycle.rs`, `watch.rs` | `start`, subscriptions, the file watcher |
+| `service/scan.rs`, `poll.rs`, `titles.rs`, `runtime.rs` | discovery, the poll loop, titles, process observation of App sessions; they call drivers |
+| `service/projection.rs`, `history.rs` | the sessions and lists clients see; viewers and history pages |
 | `service/chats.rs` | Chat-mode entries and catalogs |
 | `service/cloud.rs` | cloud sources, loop, merge, read, projection |
-| `service/cli.rs` | the `cli::Source` loop and delegation |
-| `service/control.rs` | controllers, send/respond/interrupt/organize/compact |
+| `service/controllers.rs`, `control.rs` | attached controllers; send, respond, interrupt, organize, compact |
 | `service/interactions.rs` | queue, questions, pending, receipts |
-| `service/runtime.rs`, `titles.rs`, `prediction.rs`, `files.rs` | the remaining concerns |
-| `config.rs`, `error.rs`, `event.rs` | the public types now at the top of `lib.rs` |
+| `service/prediction.rs`, `files.rs` | the remaining concerns |
+| `config.rs`, `error.rs`, `event.rs` | the public types that were at the top of `lib.rs` |
 
-`lib.rs` keeps the module list and re-exports, so every external path
-(`muster_agent::AgentService`, `Error`, `AgentConfig`, `Event`) is
-unchanged. The domains stay concrete modules rather than `dyn` objects:
-the set is closed, they share one lock, and a trait object per domain would
-change lock scopes, which this refactor must not.
+`lib.rs` keeps the module list, the re-exports and the state types
+(`AgentService`, `Inner`, `Open`, the entry structs), so every external
+path (`muster_agent::AgentService`, `Error`, `AgentConfig`, `Event`) and
+every field's privacy is unchanged; methods that were private become
+`pub(crate)` because their callers now sit in sibling modules. From step 2
+each public method resolves `SessionRef` once and delegates by domain. The
+domains stay concrete modules rather than `dyn` objects: the set is closed,
+they share one lock, and a trait object per domain would change lock
+scopes, which this refactor must not.
 
 ### 8. What lands from `AGENT_CONTROL_DESIGN.md`, and what does not
 
@@ -328,7 +332,7 @@ session (`cargo test -p <crate>`, then the workspace).
 
 | Step | Change | Verification focus |
 |---|---|---|
-| 1 | Split `lib.rs` into `service/*`, `config`, `error`, `event`; moves only | `muster-agent` tests, `musterd` tests |
+| 1 | Split `lib.rs` into `service/*`, `config`, `error`, `event`; moves only, private methods widened to `pub(crate)` | `muster-agent` tests, `musterd` tests |
 | 2 | `session_ref`; the predicate chains become one `match` per method; predicates become wrappers | same, plus new grammar tests over every id form |
 | 3 | Registry additions in `muster_core::apps`; `Provider` becomes a handle; `build.rs` reads the registry | `muster-core`, `muster-agent`, `muster-platform` (mechanical call sites) |
 | 4 | `AppDriver`; per-app code moves out of `service/*`, `discovery`, `sections`, `organization` one concern at a time | `muster-agent/tests/*` |
@@ -341,7 +345,7 @@ Interfaces shared with the other sessions, and the order asked for:
 
 - **`lib.rs` (step 1)** is a whole-file move. It should merge before the
   Accessibility session edits `lib.rs`; after it, controller attachment
-  lives in `service/control.rs`.
+  lives in `service/controllers.rs`.
 - **`model::Provider`, `profile.rs`, `build.rs` (step 3).** The handle
   touches `muster-platform` call sites (`Provider::Codex` → the module
   constant) mechanically. The `App` aggregate and `[app]`, `[capabilities]`,
@@ -358,6 +362,41 @@ Interfaces shared with the other sessions, and the order asked for:
   `profile::App::requires_exact_navigation` (`== "claude"`),
   `muster-platform/src/macos/native_create.rs` (24 lines),
   `native_chat.rs`, `navigation_restore.rs`, `windows/provider.rs`.
+
+### 12. Checkpoint decisions (2026-11-27)
+
+The main session accepted the design and the step order, with these
+decisions and adjustments:
+
+- Step 1 is committed and verified alone, ahead of other edits to
+  `lib.rs`; afterwards controller attachment lives in
+  `service/controllers.rs`.
+- Step 3 may edit the `Provider::` call sites in `muster-platform`
+  mechanically; the main session is told before it starts and the
+  verification request lists each touched line. Orca's registry entry and
+  profile are added after step 3.
+- `profile::APPS` keeps its order through the explicit rank. Unifying it
+  with `muster_core::apps::APPS` is a follow-up, not part of this work.
+- No protobuf field and no `src/native` change. Chip coloring by provider
+  stays; creation-picker labels wait for Orca's capability list.
+- **Routes are per capability.** `SessionRoute` exposes
+  `route_for(capability) -> Route` (with a default route), because the
+  design document's §5 lets one app send through an application interface,
+  read history from a file source and set the model through Accessibility.
+  Every app answers the same route for every capability today, so behavior
+  does not change. `Route` may gain an "application's own interface"
+  variant when the Orca decision lands; nothing here closes the set.
+- **The plugin loop is entered through the driver.** A driver supplies its
+  control link or controller factory; the daemon does not ask whether a
+  profile has a `[plugin]` table that speaks the DeepSeek Harness protocol,
+  since a later application interface will not.
+- Code under `cfg(windows)` or compiled only off macOS cannot be built on
+  the verifying Mac. It gets mechanical edits only, and each verification
+  request lists the touched locations for CI.
+- `questions.rs`, `queue.rs` and `receipt.rs` are shared with the
+  Accessibility work: only their provider-branching readers move behind
+  the driver. `Provider::` replacements in test code are allowed;
+  assertions are not edited.
 
 ## Alternatives
 
