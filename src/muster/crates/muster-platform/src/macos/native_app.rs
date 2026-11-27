@@ -490,6 +490,13 @@ fn scan_sidebar(
                 failure.kind.name()
             );
             trace.record(format_args!("sidebar_look_failed={}", failure.kind.name()));
+            muster_agent::ax_engine::ring::record(
+                "session_list",
+                profile.provider(),
+                failure.kind.name(),
+                &[],
+                |_| Duration::ZERO,
+            );
             return SidebarScan {
                 candidates: Vec::new(),
                 rows: 0,
@@ -514,6 +521,19 @@ fn scan_sidebar(
         };
         log::warn!("native_app sidebar: a session list {what}");
         trace.record(format_args!("sidebar_area_failed={}", failure.kind.name()));
+    }
+    if !listing.evidence.is_empty() {
+        // The look ended without a row and not complete: what it read is
+        // kept, content-free, to tell this failure from others (D9).
+        muster_agent::ax_engine::ring::record(
+            "session_list",
+            profile.provider(),
+            listing
+                .failure
+                .map_or("incomplete", |failure| failure.kind.name()),
+            &listing.evidence,
+            |epoch| host.elapsed(epoch),
+        );
     }
     let describe = |walk: &sidebar::Walk| {
         format!(

@@ -9,5 +9,6 @@ pub mod host;
 pub mod observe;
 pub mod plan;
 pub mod port;
+pub mod ring;
 pub mod sidebar;
 pub mod surface;

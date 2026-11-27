@@ -461,6 +461,10 @@ impl Daemon {
             agent.side_chat_db = Some(config.dir.join("side-chats.sqlite"));
             agent.history_cache = Some(config.dir.join("history-index"));
             agent.muster_archive = Some(config.dir.join("session-archive.json"));
+            // Where a look at a desktop app that ended without an answer
+            // keeps its shape, content-free and bounded (ADR 0343 D9).
+            #[cfg(target_os = "macos")]
+            muster_agent::ax_engine::ring::open(&config.dir.join("ax-ring"));
             if config.cloud && agent.cloud_http.is_none() {
                 match cloud_http::Client::connect() {
                     Ok(http) => agent.cloud_http = Some(http),
