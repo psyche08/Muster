@@ -57,6 +57,11 @@ labels = "$approve"
 [controls.sessions]
 kind = "page-rows"
 
+# A popout window's route carries its session's id; the main window shows
+# the session the runtime calls current.
+[controls.pages]
+code = "route"
+
 # No [controls.queue]: CatDesk has no queued send.
 # No [controls.questions]: its store holds no question cards Muster reads.
 # No [chat]: CatDesk has no separate Chat mode.

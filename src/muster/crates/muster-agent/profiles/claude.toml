@@ -84,6 +84,9 @@ mark_final = true
 activity_on_messages = true
 
 [controls]
+# The app can show a session per window: an operation is bound to the one
+# window that shows its session (ADR 0296).
+bound_window = true
 permission_card_prefix = "Permission request:"
 # ProseMirror re-reads its DOM: the prompt is set as the composer's value.
 draft = "value"
@@ -160,6 +163,12 @@ names = ["Show more sessions"]
 [controls.sessions.in_window]
 sidebars = ["Sidebar", "侧边栏", "側邊欄"]
 unavailable = "Claude is temporarily unavailable"
+
+# A session page's URL carries the app's own id of the conversation, which
+# its registry maps to the session; a Chat conversation is a claude.ai page.
+[controls.pages]
+code = "desktop-id"
+chat = { host = "claude.ai", segment = "/chat/" }
 
 # A prompt sent while a turn runs waits in the conversation as an unread
 # message whose toolbar ("Message actions") offers Send now, which stops the

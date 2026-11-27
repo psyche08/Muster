@@ -68,6 +68,9 @@ ended = { type = "event_msg", "payload.type" = ["task_complete", "turn_aborted"]
 final_phase = "final_answer"
 
 [controls]
+# The app can show a session per window: an operation is bound to the one
+# window that shows its session (ADR 0296).
+bound_window = true
 # Exclude sidebar and workspace review controls from permission decisions.
 approval_scope = "main-conversation"
 # Multiple editors require explicit main-versus-auxiliary ancestry.
@@ -118,6 +121,12 @@ standalone_title = false
 # ChatGPT.app exposes the sidebar inside the open conversation's single web
 # area, so the sidebar walk must not skip that view (ADR 0091).
 separate_conversation_views = false
+
+# A session page's URL is the thread's own id (`codex://threads/<id>`,
+# `app://-/thread/<id>`); a Chat conversation is a chatgpt.com page.
+[controls.pages]
+code = "thread"
+chat = { host = "chatgpt.com", segment = "/c/" }
 
 # Prompts sent while a turn runs are queued; a queued row carries its own
 # delete control, so a submit control beside it belongs to the row.
