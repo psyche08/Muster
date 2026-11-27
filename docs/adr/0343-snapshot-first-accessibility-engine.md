@@ -47,8 +47,10 @@ Limits of the evidence, which every number below inherits:
 - Most handler lines carry no mode. Code mode versus Chat mode is inferred
   from the session id shape.
 - Step traces (`AX diagnostic`) exist on 26 days only.
-- The census of the current logs was taken from that census's working tables;
-  its narrative report was not finished when this ADR was written.
+- The current-log period includes 2026-11-16, the last day of the archived
+  logs, so that day is counted in both tables for Mac-B and Mac-C.
+- Many lines are one operation retried by its requester. Counts are lines
+  unless they say "operations".
 
 ### Census: outcomes by operation
 
@@ -151,6 +153,11 @@ say they work.
    cannot separate: a virtualised or collapsed list, a title that the row
    grammar rejects (ADR 0010, ADR 0213, ADR 0224), a scan cut short, or a
    renderer that has not built the list. Evidence for any one of them is thin.
+   One hint of selector drift: on Mac-B, after Claude 7.37095.0 was installed
+   on 11-25, 32 of 36 sidebar reads found no candidate row, against 3 of 27
+   before. The trace line has no provider field and the sessions may really
+   have been absent, so this is a lead to check with a recording, not a
+   finding.
 7. **A slow or empty tree is a state of its own.** Scans that read a few
    hundred nodes in 2 s, or find no web area, mean the app's AX tree was not
    ready. The engine has no name for that state, so it surfaces as "no usable
