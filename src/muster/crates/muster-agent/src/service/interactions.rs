@@ -1,0 +1,255 @@
+//! Queued prompts, question cards, pending interactions and their answers.
+
+use crate::*;
+
+impl AgentService {
+    pub fn queued_messages(&self, session: &str) -> Result<Vec<queue::QueuedMessage>, Error> {
+        let discovered = self.inner.lock().unwrap().catalog.get(session).cloned();
+        let Some(discovered) = discovered.filter(|d| !d.hidden) else {
+            return Ok(Vec::new());
+        };
+        if discovered.provider == Provider::Claude {
+            let mut messages = queue::read_claude(
+                &mut self.queue_reader.lock().unwrap(),
+                &discovered.path,
+                session,
+            )?;
+            // Only a conversation open in Claude.app shows the row controls.
+            if !messages.is_empty() && self.require_desktop_input(session).is_err() {
+                for message in &mut messages {
+                    message.can_send = false;
+                    message.can_delete = false;
+                }
+            }
+            return Ok(messages);
+        }
+        if discovered.provider != Provider::Codex {
+            return Ok(Vec::new());
+        }
+        let home = self
+            .config
+            .codex_home
+            .as_ref()
+            .ok_or_else(|| Error::Unavailable("Codex queue unavailable".into()))?;
+        queue::read_session(&mut self.queue_reader.lock().unwrap(), home, session)
+    }
+
+    pub fn queue_source(self: &Arc<Self>, session: &str) -> queue::Source {
+        let agent = Arc::downgrade(self);
+        let session = session.to_owned();
+        Arc::new(move || {
+            agent
+                .upgrade()
+                .ok_or_else(|| Error::Unavailable("Agent stopped".into()))?
+                .queued_messages(&session)
+        })
+    }
+
+    pub(crate) fn poll_queues(&self) {
+        if !self.watched() {
+            return;
+        }
+        let ids: Vec<_> = self.inner.lock().unwrap().open.keys().cloned().collect();
+        for session in ids {
+            let Ok(messages) = self.queued_messages(&session) else {
+                continue;
+            };
+            let current: Vec<_> = messages.iter().map(|m| m.interaction(&session)).collect();
+            let old = self
+                .inner
+                .lock()
+                .unwrap()
+                .queued
+                .insert(session.clone(), current.clone())
+                .unwrap_or_default();
+            for item in &old {
+                if !current.iter().any(|q| q.id == item.id) {
+                    let _ = self.events.send(Event::InteractionResolved {
+                        session: session.clone(),
+                        interaction: item.id.clone(),
+                    });
+                }
+            }
+            for item in current {
+                if !old.contains(&item) {
+                    let _ = self.events.send(Event::Interaction(item));
+                }
+            }
+        }
+    }
+
+    pub fn send_receipt_source(self: &Arc<Self>, session: &str) -> receipt::Source {
+        let agent = Arc::downgrade(self);
+        let session = session.to_string();
+        Arc::new(move |text| {
+            let agent = agent
+                .upgrade()
+                .ok_or_else(|| Error::Unavailable("Agent stopped".into()))?;
+            let record = agent
+                .inner
+                .lock()
+                .unwrap()
+                .catalog
+                .get(&session)
+                .cloned()
+                .ok_or_else(|| Error::NotFound(format!("session {session}")))?;
+            receipt::Receipt::for_session(&record, text).map_err(|e| {
+                Error::Unavailable(format!("Cannot observe send receipt; nothing sent: {e}"))
+            })
+        })
+    }
+
+    pub fn question_source(self: &Arc<Self>, session: &str) -> questions::Source {
+        let agent = Arc::downgrade(self);
+        let session = session.to_string();
+        type Cache = (
+            (std::path::PathBuf, SystemTime, u64),
+            Option<questions::Snapshot>,
+        );
+        let cache: Mutex<Option<Cache>> = Mutex::new(None);
+        let claude: Mutex<Option<claude_cards::TrackedFile>> = Mutex::new(None);
+        Arc::new(move || {
+            let agent = agent.upgrade()?;
+            let mut d = agent.inner.lock().ok()?.catalog.get(&session)?.clone();
+            if codex_history::is(&d) {
+                d.path = codex_history::receipt_rollout(&d)?;
+            }
+            if d.provider == Provider::Claude {
+                let mut reader = claude.lock().ok()?;
+                return reader
+                    .get_or_insert_with(|| claude_cards::TrackedFile::new(&d.path, &session))
+                    .read(&d.path, &session);
+            }
+            let meta = std::fs::metadata(&d.path).ok()?;
+            let key = (d.path.clone(), meta.modified().ok()?, meta.len());
+            let mut cache = cache.lock().ok()?;
+            if let Some((old_key, value)) = &*cache {
+                if old_key == &key {
+                    return value.clone();
+                }
+            }
+            let value = questions::read_snapshot(&d.path, d.provider, &session);
+            *cache = Some((key, value.clone()));
+            value
+        })
+    }
+
+    pub fn pending(&self, id: &str) -> Vec<PendingInteraction> {
+        if cli::is_cli(id) {
+            return self.cli.as_ref().map(|o| o.pending(id)).unwrap_or_default();
+        }
+        let (controller, discovered) = {
+            let inner = self.inner.lock().unwrap();
+            (
+                inner.controllers.get(id).cloned(),
+                inner.catalog.get(id).cloned(),
+            )
+        };
+        let mut pending = controller.map(|c| c.pending()).unwrap_or_default();
+        if let Some(d) = discovered {
+            if let Some(snapshot) = self.pending_readers.read(&d, id) {
+                pending.retain(|q| {
+                    !snapshot.retired.contains(&q.id)
+                        && !snapshot.resolved.contains(&q.id)
+                        && (!snapshot.complete
+                            || q.kind != "question"
+                            || snapshot.find(&q.id).is_some())
+                });
+                for q in snapshot.iter().cloned() {
+                    if !pending.iter().any(|i| i.id == q.id) {
+                        pending.push(q);
+                    }
+                }
+            }
+        }
+        if let Ok(messages) = self.queued_messages(id) {
+            pending.extend(messages.iter().map(|m| m.interaction(id)));
+        }
+        pending
+    }
+
+    pub async fn refresh_interactions(&self, id: &str) -> Result<(), Error> {
+        self.controller(id)?.refresh_interactions().await
+    }
+
+    pub fn question_diagnostic(&self, id: &str) -> Result<String, Error> {
+        self.controller(id)?.question_diagnostic()
+    }
+
+    pub async fn respond(
+        &self,
+        interaction: &str,
+        option: &str,
+        answer: &str,
+    ) -> Result<(), Error> {
+        let session = self
+            .inner
+            .lock()
+            .unwrap()
+            .interactions
+            .get(interaction)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(format!("interaction {interaction}")))?;
+        self.require_writable(&session)?;
+        let controller = self
+            .inner
+            .lock()
+            .unwrap()
+            .controllers
+            .get(&session)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(format!("interaction {interaction}")))?;
+        entered(controller)
+            .respond(interaction, option, answer)
+            .await
+    }
+
+    /// Resolve the interaction and controller under one lock, preserving the
+    /// session that a signed remote operation named.
+    pub async fn respond_in_session(
+        &self,
+        session: &str,
+        interaction: &str,
+        option: &str,
+        answer: &str,
+    ) -> Result<(), Error> {
+        self.require_writable(session)?;
+        if interaction.starts_with("queued:") {
+            let action = queue::Action::parse(option)
+                .filter(|_| answer.is_empty())
+                .ok_or_else(|| Error::Invalid("Invalid queued message action".into()))?;
+            queue::selected(&self.queued_messages(session)?, interaction, action)?;
+            return entered(self.controller(session)?)
+                .queued_action(interaction, action)
+                .await;
+        }
+        let controller = {
+            let inner = self.inner.lock().unwrap();
+            if inner.interactions.get(interaction).map(String::as_str) != Some(session) {
+                return Err(Error::NotFound(
+                    "interaction is no longer in the authorized session".into(),
+                ));
+            }
+            inner
+                .controllers
+                .get(session)
+                .cloned()
+                .ok_or_else(|| Error::NotFound(session.into()))?
+        };
+        entered(controller)
+            .respond(interaction, option, answer)
+            .await
+    }
+
+    pub async fn answer_questions(
+        &self,
+        session: &str,
+        interaction: &str,
+        answers: &[muster_proto::v1::QuestionAnswer],
+    ) -> Result<(), Error> {
+        let controller = self.controller(session)?;
+        entered(controller)
+            .answer_questions(interaction, answers)
+            .await
+    }
+}
