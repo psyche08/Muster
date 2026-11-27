@@ -950,6 +950,8 @@ Read checks run so far (2026-11-27, integration session, on
 | ChatGPT (Codex), displayed session, at `4dd0d258` | Frame 14 nodes in 9 ms, 1 web area, resolved, one view. Controls 745 nodes in 32 ms, 1 composer, button `other`. `scan_surface` 29 ms |
 | Claude, displayed session, at `38ec850a` | One look before the warm-up resolved in 211 ms. Frame 18 nodes in 2 ms, 2 web areas, 1 resolved, 1 kept, one view. Controls 106 nodes in 3 ms, 1 composer, button `other`. `scan_surface` 6 ms |
 | ChatGPT (Codex), displayed session, at `38ec850a` | One look before the warm-up resolved in 44 ms. Frame 14 nodes in 0 ms, 1 web area, resolved, one view. Controls 745 nodes in 27 ms, 1 composer, button `other`. `scan_surface` 29 ms |
+| Claude, displayed session, at `6aacc604` | One look before the warm-up resolved in 214 ms. Frame 19 nodes in 3 ms, 2 web areas, 1 resolved, 1 kept, one view. Controls 106 nodes in 3 ms, 1 composer, button `other`. `scan_surface` 6 ms. The look in one piece against the captures read one by one: same view, same composer, button `other` both, 0 stale both. Both found no submit, the composer being empty, so the comparison of submit candidates compared nothing |
+| ChatGPT (Codex), displayed session, at `6aacc604` | One look before the warm-up resolved in 45 ms. Frame 14 nodes in 0 ms, 1 web area, resolved, one view. Controls 745 nodes in 27 ms, 1 composer, button `other`. `scan_surface` 29 ms. Same view, same composer, button `other` both, 0 stale both; no submit on either side, as for Claude |
 
 These cover the shell and list captures of `ae12fab3` with a row matched by
 URL id and by title. `displayed_session_surface_and_controls_on_device`
@@ -970,6 +972,11 @@ Two things these runs show that a reader of them must know:
   `Capture::node`, `LiveHost::element`), the walk's `key` and `same`
   compare elements within one walk, and no code compares the node counts
   or the indices of two captures.
+- The submit half of the look is unproven on a device. A composer shows
+  a submit only while it holds a draft, and typing one is a write: with
+  empty composers `sends=same 0/0` compared no element, and
+  `controls::refresh` had no candidate to read again. That half belongs
+  to the write checks of `d7f26c7e`, which wait for the owner's consent.
 - The `look_once` line shows either outcome. With the registry files in
   the system's file cache the first look resolves inside the 250 ms
   budget, as here; with cold files it ends as `unproven:budget`, as the
