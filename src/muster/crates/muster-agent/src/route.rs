@@ -146,7 +146,7 @@ pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
 /// interface `provider`'s app serves; `None` for an app whose
 /// capabilities need no such consent.
 pub fn owner_switch(provider: &str) -> Option<&'static str> {
-    Some(profile::app(provider)?.runtime?.switch)
+    profile::app(provider)?.runtime?.switch
 }
 
 /// What a session of `provider` in `domain` offers on a machine that
