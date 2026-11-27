@@ -44,6 +44,8 @@ pub fn approval_snapshot(root: &Element) -> (AxTree, Vec<Element>) {
 }
 
 fn snapshot_impl(root: &Element, menu_bar: bool, strict: bool) -> (AxTree, Vec<Element>) {
+    // A snapshot takes its turn at the app like any walk (ADR 0343 D1).
+    let mut turn = super::ax_port::Turn::take(root);
     let started = Instant::now();
     let mut tree = AxTree {
         nodes: Vec::new(),
@@ -52,7 +54,8 @@ fn snapshot_impl(root: &Element, menu_bar: bool, strict: bool) -> (AxTree, Vec<E
     let mut elements = Vec::new();
     let mut stack: Vec<(Element, Option<usize>, usize)> = vec![(root.clone(), None, 0)];
     while let Some((element, parent, depth)) = stack.pop() {
-        if tree.nodes.len() >= SNAPSHOT_NODES || started.elapsed() > SNAPSHOT_TIME {
+        turn.checkpoint();
+        if tree.nodes.len() >= SNAPSHOT_NODES || turn.walked(started) > SNAPSHOT_TIME {
             tree.complete = false;
             break;
         }

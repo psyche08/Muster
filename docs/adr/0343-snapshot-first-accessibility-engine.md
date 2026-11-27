@@ -231,31 +231,51 @@ decides everything else on the snapshot.
 
 ### D1. One AX port per target process
 
-`muster-platform::macos` gets an `AxPort` for each bound process identity
-(pid and start time). It owns one worker thread, and every AX call to that
-process runs on it.
+`muster-platform::macos` gets one AX port for each target process. Every
+bounded walk of that process takes a turn at the port, and one walk runs at a
+time.
 
-- Requests carry a priority (user operation, interaction refresh, background
-  observation, discovery) and an absolute deadline. A request whose deadline
-  has passed when it reaches the front is not started.
-- A capture checks for a waiting higher-priority request between nodes.
-  Background and discovery captures yield to it and report `Preempted`.
-- The messaging timeout is set per request from the remaining budget, capped
-  at the present 0.25 s.
-- Observation is shared per process. Controllers of sessions in the same app
-  subscribe to one observation schedule instead of each walking the app.
-- A capture that stops at a limit for an unchanged frame is not repeated at
-  the poll cadence. It backs off up to 60 s and logs once per episode.
-- The port ends with the process identity. It is not a queue of business
-  operations: admission, the provider queue and Locked Use stay where they
-  are, above it.
+- A walk carries a priority (user operation, interaction refresh, background
+  observation, discovery). The most urgent waiting walk runs next.
+- A walk checks for a more urgent waiting walk between nodes. A background or
+  discovery walk then steps aside, lets it run, and resumes where it stopped.
+  It does not restart and does not report a failure: stepping aside is not a
+  new way for a walk to be incomplete.
+- Time spent waiting for a turn is not charged to the walk's own time budget.
+- Every wait is bounded (2 s for an operation's first turn, 4 s for a
+  background walk's, 2 s to resume). A walk whose wait runs out proceeds
+  beside the holder, which is what every walk did before the port. The port
+  can therefore delay a walk and can never refuse one.
+- The port is a gate taken on the calling thread, not a worker thread. An
+  operation's console check, delivery record and navigation worker are bound
+  to its thread and task (`control_guard`), and the existing call sites pass
+  borrowing closures. Moving walks to a worker would have to carry all of
+  that across; the gate gives the same ordering without it. A walk started
+  from inside another on the same thread shares the outer walk's turn.
+- The ordering is decided in `muster_agent::ax_engine::port` (pure, tested on
+  any host). The platform keeps the per-process registry and the calling
+  thread's priority, which is "operation" unless the caller says otherwise.
+- The periodic observation of a session backs off after consecutive failed
+  looks: 3 s, 6 s, 12 s, then 15 s, reset by a look that finds the session,
+  with one log line per run of failures. The ceiling is 15 s and not longer
+  because the displayed state of a session the user returns to recovers only
+  at the next look. An operation never waits on this; it resolves the
+  session itself.
+- Deadlines per request, a per-request messaging timeout and one shared
+  observation per process need the capture plans of D2 and the host of D8.
+  They arrive with step 5a, which also replaces the per-controller poll.
+- The port is not a queue of business operations: admission, the provider
+  queue and Locked Use stay where they are, above it.
 
 ### D2. One capture format, read under a plan
 
 A capture is an `AxTree` plus its stop reason, node and time counts, the
-frame it was taken in, and an epoch. `AxNode` gains the facts the live path
-reads today (`focused`, tri-state `enabled`, `minimized`, `main`, DOM
-identifier) so that one node type serves every resolver.
+frame it was taken in, and an epoch. The facts the live path reads today and
+`AxNode` does not hold (`focused`, tri-state `enabled`, later `minimized` and
+`main`) sit beside the tree, one entry per node, so that one capture serves
+every resolver. `AxNode` itself is unchanged: the Windows adapter builds it
+too. The platform's walk and the replay of a recording assemble a capture
+through the same builder (`ax_engine::capture`).
 
 Shared Rust gives the platform a capture plan: the attribute set and a
 pruning visitor over node facts, built from the profile's region rules. The
@@ -342,7 +362,7 @@ Every engine failure is an `AxFailure` with:
   its budget), `Definite` (the operation cannot proceed and nothing was
   delivered), or `UnknownOutcome` (a delivering action may have happened);
 - a **kind**, such as `Stale`, `NodeRead`, `NodeLimit`, `TimeLimit`,
-  `Preempted`, `TreeNotReady`, `ScreenLocked`, `NoWindows`, `NotFound`,
+  `TreeNotReady`, `ScreenLocked`, `NoWindows`, `NotFound`,
   `Ambiguous`, `IncompleteRegion`, `DraftMismatch`, `LocalInput`,
   `BindingChanged`, `ReceiptMissing`, `PermissionMissing`;
 - the **stage**, and the **AX code** when there is one.
@@ -468,8 +488,9 @@ worker is part of that drain. Locked Use itself is not changed.
 Each step is committed and verified on its own. A step is either behaviour
 preserving or fixes named classes with replay tests.
 
-1. `AxPort`: serialise existing call paths per process, with priorities and
-   deadlines. Behaviour preserving except for ordering.
+1. The AX port: serialise the existing walks per process, with priorities
+   and stepping aside, and back off the periodic observation. Behaviour
+   preserving except for ordering and observation cadence.
 2. Capture format, plans and the frame; pure resolvers; resolver parity tests
    against today's results on every fixture.
 3. `AxFailure`, the single `Step`, the structured failure line.

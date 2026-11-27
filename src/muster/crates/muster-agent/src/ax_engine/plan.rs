@@ -1,0 +1,85 @@
+//! Capture plans (ADR 0343 D2): which subtrees a walk reads.
+//!
+//! A plan is built here from the profile's region rules and handed to the
+//! walk, so the platform adapter holds no profile knowledge. A plan sees a
+//! node only after it is in the capture, with its ancestors; it never sees
+//! an OS element.
+use crate::ax_engine::capture::Descent;
+use crate::desktop_chat::AxTree;
+use crate::profile::Controls;
+
+/// The most nodes a walk a decision is made on reads. A larger tree is
+/// refused as incomplete, never sampled (ADR 0056, ADR 0307).
+pub const NODE_LIMIT: usize = 4096;
+
+/// Whether `index` sits inside a landmark region, not counting itself.
+fn in_region(tree: &AxTree, index: usize) -> bool {
+    tree.ancestors(index)
+        .any(|a| tree.nodes[a].subrole == "AXLandmarkRegion")
+}
+
+/// The controls of one conversation, read from its web area: the composer
+/// and the buttons beside it.
+///
+/// A transcript holds one element per message and none of these controls,
+/// and where the profile says so neither do the panels beside the
+/// conversation (ADR 0307). Both are kept as single nodes, so the capture
+/// still shows that they exist.
+pub fn controls(controls: &Controls) -> impl FnMut(&AxTree, usize) -> Descent + '_ {
+    move |tree, index| {
+        let node = &tree.nodes[index];
+        if controls.is_transcript_region(&node.subrole, node)
+            || controls.skips_panel(&node.subrole, in_region(tree, index))
+        {
+            Descent::Keep
+        } else {
+            Descent::Enter
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ax_engine::capture::{Capture, replay};
+    use crate::desktop_chat::tests::tree;
+    use crate::profile::{CLAUDE, CODEX};
+
+    const DUMP: &str = r#"
+AXWebArea title="Session - Claude Code"
+  AXGroup/AXLandmarkNavigation
+    AXLink title="Other session"
+  AXGroup/AXLandmarkMain
+    AXGroup/AXLandmarkRegion title="Primary pane"
+      AXGroup/AXApplicationGroup title="Chat messages" desc="Chat messages"
+        AXStaticText value="a message"
+      AXTextArea title="Prompt" desc="Prompt"
+      AXGroup/AXLandmarkRegion title="Preview"
+        AXTextArea title="Editor"
+  AXGroup/AXLandmarkComplementary
+    AXButton title="Open"
+"#;
+
+    #[test]
+    fn claude_keeps_the_transcript_and_the_panels_without_reading_them() {
+        let source = Capture::recorded(tree(DUMP), 1);
+        let (capture, origin) = replay(&source, 0, NODE_LIMIT, 2, controls(&CLAUDE));
+        assert!(capture.complete());
+        // Left out: the message, the preview's editor, the panel's button.
+        assert_eq!(origin, [0, 1, 2, 3, 4, 5, 7, 8, 10]);
+        let kept: Vec<_> = (0..origin.len())
+            .filter(|&i| capture.facts[i].kept)
+            .map(|i| origin[i])
+            .collect();
+        assert_eq!(kept, [5, 8, 10]);
+    }
+
+    #[test]
+    fn a_profile_without_region_rules_reads_everything() {
+        let source = Capture::recorded(tree(DUMP), 1);
+        let (capture, origin) = replay(&source, 0, NODE_LIMIT, 2, controls(&CODEX));
+        assert!(capture.complete());
+        assert_eq!(origin.len(), source.tree.nodes.len());
+        assert!(capture.facts.iter().all(|f| !f.kept));
+    }
+}

@@ -382,13 +382,15 @@ pub fn discover(profile: &AppProfile, pid: u32, resolver: &Resolver) -> Vec<Stri
         return Vec::new();
     };
     let mut sessions = Vec::new();
-    root.walk(|node| {
-        if node.role() == "AXWebArea"
-            && let Some(id) = resolver(&WebAreaKey::of(node))
-        {
-            sessions.push(id);
-        }
-        true
+    super::ax_port::with_priority(super::ax_port::Priority::Discovery, || {
+        root.walk(|node| {
+            if node.role() == "AXWebArea"
+                && let Some(id) = resolver(&WebAreaKey::of(node))
+            {
+                sessions.push(id);
+            }
+            true
+        })
     });
     sessions
 }
@@ -1203,12 +1205,18 @@ fn find_surface_traced(
                 std::thread::sleep(SCAN_RETRY_PAUSE);
             }
             Err(SurfaceScan::Incomplete(stop)) => {
+                use muster_agent::ax_engine::failure::{AxFailure, Context};
+                let failure = AxFailure::stopped(stop, "control_scan");
                 log::warn!(
-                    "native_app scan of {}: controls stopped early ({}) after {attempts} walks; not sent",
-                    &session[..8.min(session.len())],
-                    stop.describe()
+                    "{}",
+                    failure.line(&Context {
+                        provider: Some(profile.provider()),
+                        session: Some(session),
+                        attempts: Some(attempts),
+                        ..Default::default()
+                    })
                 );
-                return Err(Error::Unavailable(format!(
+                return Err(failure.into_error(format!(
                     "The native control scan was incomplete ({}); not sent",
                     stop.describe()
                 )));
@@ -1276,18 +1284,31 @@ fn scan_surface(
     if walk.1 != "complete" {
         // Only the ceiling or the budget can stop this walk: its visitor
         // never ends it, and an unreadable node just has no children.
+        use muster_agent::ax_engine::failure::{AxFailure, Context};
+        use muster_agent::native_scan::ScanStop;
+        let stop = if walk.1 == "node_limit" {
+            ScanStop::NodeLimit
+        } else {
+            ScanStop::TimeLimit
+        };
+        let failure = AxFailure::stopped(stop, "session_scan");
         log::warn!(
-            "native_app scan of {}: session scan stopped at {} after {} nodes, {} ms ({areas} web areas)",
-            &session[..8.min(session.len())],
-            walk.1,
-            walk.0,
-            walk.2
+            "{}",
+            failure.line(&Context {
+                provider: Some(profile.provider()),
+                session: Some(session),
+                nodes: Some(walk.0),
+                elapsed_ms: Some(walk.2),
+                web_areas: Some(areas),
+                ..Default::default()
+            })
         );
-        return Err(Error::Unavailable(format!(
-            "The native session scan was incomplete ({}); not sent",
-            walk.1.replace('_', " ")
-        ))
-        .into());
+        return Err(failure
+            .into_error(format!(
+                "The native session scan was incomplete ({}); not sent",
+                walk.1.replace('_', " ")
+            ))
+            .into());
     }
     let web_area = match views.len() {
         0 => {
@@ -1374,40 +1395,6 @@ fn scan_surface(
     })
 }
 
-const CONTROL_ATTRIBUTES: [&str; 8] = [
-    "AXRole",
-    "AXTitle",
-    "AXDescription",
-    "AXPlaceholderValue",
-    "AXChildren",
-    "AXEnabled",
-    "AXFocused",
-    "AXSubrole",
-];
-
-fn control_metadata(
-    values: &[Option<core_foundation::base::CFType>],
-) -> Option<muster_agent::desktop_chat::AxNode> {
-    let text = |i: usize| {
-        values
-            .get(i)
-            .and_then(Option::as_ref)
-            .and_then(ax::value_string)
-            .unwrap_or_default()
-    };
-    let role = text(0);
-    if role.is_empty() {
-        return None;
-    }
-    Some(muster_agent::desktop_chat::AxNode {
-        role,
-        title: text(1),
-        description: text(2),
-        placeholder: text(3),
-        ..Default::default()
-    })
-}
-
 struct Controls {
     composer_button: ComposerButton,
     composer: Vec<Element>,
@@ -1442,198 +1429,94 @@ fn find_controls_with_budget(
     web_area: &Element,
     budget: Duration,
 ) -> Controls {
-    use muster_agent::native_scan::choose_composer;
-    use muster_agent::native_send::{ControlNode, composer_submits_for};
-    let (mut composer, mut send) = (Vec::new(), Vec::new());
-    let mut nodes = Vec::new();
-    let mut stop_indices = std::collections::BTreeSet::new();
-    let mut scoped_stops = Vec::new();
-    let mut subroles = Vec::new();
-    // Per node: inside a region that holds a conversation of its own.
-    let mut auxiliary = Vec::new();
-    // Per node: a landmark region or inside one.
-    let mut regions = Vec::new();
-    let mut elements = Vec::new();
-    let mut todo = std::collections::VecDeque::from([(web_area.clone(), None)]);
-    let mut buttons = 0;
-    let mut transcripts = 0usize;
-    let mut panels = 0usize;
-    let mut diagnostics = Vec::new();
-    let started = std::time::Instant::now();
-    let mut stop = None;
-    while let Some((node, parent)) = todo.pop_front() {
-        use muster_agent::native_scan::ScanStop;
-        if elements.len() >= ax::MAX_NODES {
-            stop = Some(ScanStop::NodeLimit);
-            break;
-        }
-        if started.elapsed() >= budget {
-            stop = Some(ScanStop::TimeLimit);
-            break;
-        }
-        if elements.contains(&node) {
-            continue;
-        }
-        let index = elements.len();
-        // One IPC per node for both selector matching and traversal. Never
-        // fetch transcript values: only control metadata is needed here.
-        let values = match node.try_attributes(&CONTROL_ATTRIBUTES) {
-            Ok(values) => values,
-            Err(code) => {
-                stop = Some(ScanStop::NodeRead(Some(code)));
-                break;
+    use muster_agent::ax_engine::{controls, plan};
+    let rules = profile.controls();
+    // One bounded capture of the conversation's web area, decided in
+    // Shared Rust (ADR 0343 D2, D3). A transcript and, where the profile
+    // says so, the panels are kept as single nodes (ADR 0307).
+    let super::ax_capture::Walked {
+        mut capture,
+        elements,
+        elapsed,
+    } = super::ax_capture::controls(web_area, budget, plan::controls(rules));
+    let pressable = |node: &muster_agent::desktop_chat::AxNode| {
+        rules.send.matches(node) || (node.role == "AXButton" && rules.stop.matches(node))
+    };
+    let mut stale = 0usize;
+    if capture.complete() {
+        // Electron rebuilds the composer and its controls around a write.
+        // The state a press depends on is read again after the walk, and a
+        // candidate the app destroyed meanwhile answers "invalid": it can
+        // press nothing and must not make the live control ambiguous. Its
+        // unreadable state otherwise refused the send as "found 2".
+        for (index, element) in elements.iter().enumerate() {
+            if !pressable(&capture.tree.nodes[index]) {
+                continue;
             }
-        };
-        let Some(field) = control_metadata(&values) else {
-            // A live element always has a role; one without is going away.
-            stop = Some(ScanStop::NodeRead(None));
-            break;
-        };
-        let subrole = values[7]
-            .as_ref()
-            .and_then(ax::value_string)
-            .unwrap_or_default();
-        // A side chat's controls are not the session's (ADR 0221).
-        let aside = parent.is_some_and(|p: usize| auxiliary[p])
-            || profile.controls().is_auxiliary_region(&subrole, &field);
-        // A transcript holds one element per message and none of these
-        // controls; walking it let a long conversation exhaust MAX_NODES
-        // before the composer was reached (ADR 0307).
-        let transcript = profile.controls().is_transcript_region(&subrole, &field);
-        transcripts += usize::from(transcript);
-        // Where the profile says so, panels hold none either: the session
-        // sidebar, the activity panel and the side panel showing a file
-        // beside the conversation (ADR 0307).
-        let in_region = parent.is_some_and(|p: usize| regions[p]);
-        let panel = profile.controls().skips_panel(&subrole, in_region);
-        panels += usize::from(panel);
-        let is_composer = !aside && profile.controls().composer.matches(&field);
-        let is_send = !aside && !is_composer && profile.controls().send.matches(&field);
-        let is_button = field.role == "AXButton";
-        let is_stop = !aside
-            && is_button
-            && profile.controls().queue.is_some()
-            && profile.controls().stop.matches(&field);
-        if is_stop {
-            stop_indices.insert(index);
+            let facts = &mut capture.facts[index];
+            match element.attribute_result("AXEnabled") {
+                Ok(value) => facts.enabled = ax::value_bool(&value),
+                Err(ax::INVALID_ELEMENT) => {
+                    facts.enabled = None;
+                    facts.gone = true;
+                    stale += 1;
+                }
+                Err(_) => facts.enabled = None,
+            }
         }
-        let queued_delete = !aside
-            && is_button
-            && profile
-                .controls()
-                .queue
-                .as_ref()
-                .is_some_and(|queue| queue.row.matches(&field));
-        regions.push(in_region || subrole == "AXLandmarkRegion");
-        subroles.push(subrole);
-        auxiliary.push(aside);
-        nodes.push(ControlNode {
-            parent,
-            composer: is_composer,
-            submit: is_send || is_stop,
-            queued_delete,
-        });
-        if is_composer {
-            composer.push(node.clone());
-            // Generic toolbar samples are often exhausted before the editor.
-            // Preserve a separate bounded sample; never read the draft value.
-            if log::log_enabled!(log::Level::Info) && composer.len() <= 4 {
+    }
+    let found = controls::resolve(rules, &capture);
+    let mut diagnostics = Vec::new();
+    if log::log_enabled!(log::Level::Info) {
+        let nodes = &capture.tree.nodes;
+        for (index, node) in nodes.iter().enumerate() {
+            let composer = rules.composer.matches(node);
+            if composer && diagnostics.len() < 4 {
+                // Never the draft value: names and states only.
                 diagnostics.push(format!(
-                    "composer index={index} parent={parent:?} title={:?} description={:?} placeholder={:?} enabled={:?} focused={:?}",
-                    control_label(&field.title),
-                    control_label(&field.description),
-                    control_label(&field.placeholder),
-                    values[5].as_ref().and_then(ax::value_bool),
-                    values[6].as_ref().and_then(ax::value_bool)
+                    "composer index={index} parent={:?} title={:?} description={:?} placeholder={:?} enabled={:?} focused={:?}",
+                    node.parent,
+                    control_label(&node.title),
+                    control_label(&node.description),
+                    control_label(&node.placeholder),
+                    capture.facts[index].enabled,
+                    capture.facts[index].focused
+                ));
+            } else if !composer && pressable(node) && diagnostics.len() < 24 {
+                diagnostics.push(format!(
+                    "control role={} title={:?} description={:?} send_match={} enabled={:?} gone={}",
+                    node.role,
+                    control_label(&node.title),
+                    control_label(&node.description),
+                    rules.send.matches(node),
+                    capture.facts[index].enabled,
+                    capture.facts[index].gone
                 ));
             }
         }
-        buttons += usize::from(is_button);
-        if log::log_enabled!(log::Level::Info) {
-            // Always report semantic submit/Stop controls, even after unrelated
-            // toolbar buttons have exhausted the small generic sample budget.
-            if is_send
-                || (is_button && profile.controls().stop.matches(&field))
-                || ((is_composer || is_button)
-                    && diagnostics.len() < 16
-                    && started.elapsed() < Duration::from_millis(150))
-            {
-                diagnostics.push(format!("control role={} title={:?} description={:?} composer_match={is_composer} send_match={is_send} enabled={:?}",
-                    field.role, control_label(&field.title), control_label(&field.description), values[5].as_ref().and_then(ax::value_bool)));
-            }
-        }
-        if let Some(children) = values[4].as_ref().filter(|_| !transcript && !panel) {
-            todo.extend(
-                Element::elements_of(children)
-                    .into_iter()
-                    .map(|child| (child, Some(index))),
-            );
-        }
-        elements.push(node);
-    }
-    let complete = stop.is_none();
-    if complete {
-        let selected = choose_composer(profile.controls().composer_scope, &nodes, &subroles);
+        let buttons = nodes.iter().filter(|n| n.role == "AXButton").count();
+        let kept = capture.facts.iter().filter(|f| f.kept).count();
         diagnostics.push(format!(
-            "composer_scope={:?} candidates={} selected={selected:?}",
-            profile.controls().composer_scope,
-            composer.len()
+            "controls composer_scope={:?} candidates={} composers={} send_buttons={} stale_sends={stale} all_buttons={buttons} kept_regions={kept} walk=({}, complete={}, {} ms) stop={:?}",
+            rules.composer_scope,
+            found.candidates,
+            found.composer.len(),
+            found.send.len(),
+            nodes.len(),
+            capture.complete(),
+            elapsed.as_millis(),
+            capture.stop.map(|s| s.describe())
         ));
-        if let Some(index) = selected {
-            composer = vec![elements[index].clone()];
-        } else if composer.len() == 1 {
-            // A sole editor explicitly inside an auxiliary pane is not the
-            // conversation's composer. Multiple ambiguous candidates stay
-            // present so find_surface reports the ambiguity rather than a miss.
-            composer.clear();
-        }
-        // Queued rows carry their own submit controls: only those in the
-        // composer's branch send.
-        if profile.controls().queue.is_some() {
-            if let Some(index) = selected {
-                for i in composer_submits_for(&nodes, index) {
-                    if stop_indices.contains(&i) {
-                        scoped_stops.push(elements[i].bool("AXEnabled"));
-                    } else {
-                        send.push(elements[i].clone());
-                    }
-                }
-            }
-        } else {
-            send = nodes
-                .iter()
-                .enumerate()
-                .filter(|(_, n)| n.submit)
-                .map(|(i, _)| elements[i].clone())
-                .collect();
-        }
     }
-    // Electron rebuilds the composer and its controls around a write. A
-    // candidate it destroyed answers kAXErrorInvalidUIElement and can press
-    // nothing, so it must not make the live control ambiguous. Its unreadable
-    // enabled state otherwise refused the send as "found 2".
-    let stale = send
-        .iter()
-        .filter(|button| button.status("AXEnabled") == ax::INVALID_ELEMENT)
-        .count();
-    send.retain(|button| button.status("AXEnabled") != ax::INVALID_ELEMENT);
-    let enabled: Vec<_> = send.iter().map(|button| button.bool("AXEnabled")).collect();
-    send = muster_agent::native_send::actionable_submits(&enabled)
-        .into_iter()
-        .map(|index| send[index].clone())
-        .collect();
-    let composer_button = if complete {
-        ComposerButton::from_scoped(&enabled, &scoped_stops)
-    } else {
-        ComposerButton::Other
+    let pick = |indices: &[usize]| -> Vec<Element> {
+        indices.iter().map(|&i| elements[i].clone()).collect()
     };
-    diagnostics.push(format!("controls composers={} send_buttons={} stale_sends={stale} all_buttons={buttons} transcripts={transcripts} panels={panels} logged_controls={} walk=({}, complete={complete}, {} ms) stop={:?}", composer.len(), send.len(), diagnostics.len(), nodes.len(), started.elapsed().as_millis(), stop.map(|s| s.describe())));
     Controls {
-        composer,
-        send,
+        composer: pick(&found.composer),
+        send: pick(&found.send),
         diagnostics,
-        composer_button,
-        stop,
+        composer_button: found.button,
+        stop: capture.stop,
     }
 }
 
@@ -1908,8 +1791,12 @@ impl NativeAppController {
     }
 
     async fn poll_loop(self: Arc<Self>) {
+        use super::ax_port::{Priority, with_priority};
         let mut previous_process = None;
         let mut next_observation = std::time::Instant::now();
+        // A session whose view is not shown fails every look the same way;
+        // look less often until one finds it again (ADR 0343 D1).
+        let mut backoff = muster_agent::ax_engine::port::ObservationBackoff::default();
         loop {
             tokio::time::sleep(STATE_POLL).await;
             if Arc::strong_count(&self) == 1 {
@@ -1957,18 +1844,29 @@ impl NativeAppController {
             }
             if screen_locked() || !ax::trusted() {
                 next_observation = std::time::Instant::now();
+                backoff.succeeded();
                 self.unobserve(SessionState::Unknown).await;
                 continue;
             }
             if std::time::Instant::now() < next_observation {
                 continue;
             }
-            next_observation = std::time::Instant::now() + Duration::from_secs(3);
-            if self.check_identity().is_err() {
+            // The background look gives way to a client's operation on the
+            // same app.
+            if let Err(error) = with_priority(Priority::Observation, || self.check_identity()) {
+                next_observation = std::time::Instant::now() + backoff.failed();
+                if backoff.first_failure() {
+                    log::info!(
+                        "native observation paused for session={}: {error}; looking again with backoff",
+                        self.session
+                    );
+                }
                 self.unobserve(SessionState::Unknown).await;
                 continue;
             }
-            self.observe().await;
+            backoff.succeeded();
+            next_observation = std::time::Instant::now() + backoff.delay();
+            self.observe_at(Priority::Observation).await;
             if matches!(
                 self.state(),
                 SessionState::Running | SessionState::WaitingApproval
@@ -2021,6 +1919,12 @@ impl NativeAppController {
     /// Reads the visible state: an enabled Stop control means running,
     /// enabled approval options mean a decision is pending.
     async fn observe(&self) -> bool {
+        self.observe_at(super::ax_port::Priority::Operation).await
+    }
+
+    /// `observe` for a caller that is not an operation: its walks give way
+    /// to one (ADR 0343 D1).
+    async fn observe_at(&self, priority: super::ax_port::Priority) -> bool {
         let _observation = self.observation.lock().await;
         let (root, web_area) = {
             let surface = self.surface.lock().unwrap();
@@ -2032,13 +1936,16 @@ impl NativeAppController {
                 && (self.resolver)(&WebAreaKey::of(&web_area)).as_deref()
                     == Some(self.session.as_str())
         };
-        if !valid() {
+        use super::ax_port::with_priority;
+        if !with_priority(priority, valid) {
             return false;
         }
         let controls = self.profile.controls();
         let observed = web_area.clone();
         let snapshot = muster_agent::control_guard::spawn_blocking(move || {
-            super::native_chat::approval_snapshot(&observed)
+            with_priority(priority, || {
+                super::native_chat::approval_snapshot(&observed)
+            })
         })
         .await;
         let Ok((tree, elements)) = snapshot else {
@@ -2055,7 +1962,7 @@ impl NativeAppController {
             }
             return false;
         }
-        if !valid() {
+        if !with_priority(priority, valid) {
             return false;
         }
         let stop = tree
@@ -3284,11 +3191,12 @@ mod send_tests {
     fn batched_control_names_preserve_empty_title_fallback_and_composer_selectors() {
         use core_foundation::{base::TCFType, string::CFString};
         let metadata = |role: &str, title: &str, description: &str, placeholder: &str| {
-            control_metadata(
+            super::super::ax_capture::control_node(
                 &[role, title, description, placeholder]
                     .map(|v| Some(CFString::new(v).as_CFType())),
             )
             .unwrap()
+            .0
         };
         for profile in [&CODEX_APP, &CLAUDE_APP] {
             let send = metadata("AXButton", "", "Send", "");
@@ -3310,10 +3218,10 @@ mod send_tests {
             CODEX_APP
                 .controls()
                 .send
-                .matches(&control_metadata(&values).unwrap())
+                .matches(&super::super::ax_capture::control_node(&values).unwrap().0)
         );
-        assert!(control_metadata(&[]).is_none());
-        assert!(control_metadata(&[None]).is_none());
+        assert!(super::super::ax_capture::control_node(&[]).is_none());
+        assert!(super::super::ax_capture::control_node(&[None]).is_none());
     }
 
     #[test]

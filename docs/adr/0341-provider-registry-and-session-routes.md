@@ -568,9 +568,26 @@ fixtures. An app with a sidebar adds its reader to `sections.rs` and an
 
 ### Verification
 
-Each step was committed without being compiled on the authoring worktree
-and sent to the main session, which merges into `feature/refactor` and runs
-`cargo clippy --workspace --tests`, `cargo test --workspace --no-fail-fast`
-and `scripts/check-layers.py` against the baseline above. Step 1 is merged
-(`b19e4084`). The outcome of steps 2–7 is recorded by the main session on
-merge. No device acceptance is planned: no control is located differently.
+No step was compiled on the authoring worktree. The main session merged
+each into `feature/refactor` and verified it there against the baseline
+above (106 test targets, two failures that predate this work).
+
+- Step 1: merge `b19e4084`. `cargo fmt --all --check` (no file beyond the
+  baseline's), `scripts/check-layers.py`, `cargo clippy --workspace --tests`
+  and `cargo test -p muster-agent` pass.
+- Steps 2–7 (`af615a4d`): merge `8eff850d`. `cargo test --workspace
+  --no-fail-fast`: 106 targets, 1465 tests pass; the one failure is the
+  baseline's `musterd` `pair` case. Formatting, layers and clippy add
+  nothing; the one import left unused was dropped in `c3c01df2`.
+  `cargo check --workspace --tests` for `x86_64-unknown-linux-gnu` and
+  `x86_64-pc-windows-gnu` adds nothing.
+- Steps 6, 6b, the creation list and step 8 (`601ee15f`): merge `8c075281`.
+  Clippy adds no warning; `cargo test -p muster-agent -p musterd
+  -p muster-app-core -p muster-core`: 45 targets, 1114 tests pass, again
+  with only `pair` failing, and the three tests that fix the earlier
+  answers (`undeclared_answers_what_the_profile_match_answered`,
+  `the_plugin_route_is_the_profile_with_a_plugin`,
+  `creation_is_offered_in_claude_then_codex`) among them. The two cross
+  checks add nothing.
+
+No device acceptance is planned: no control is located differently.

@@ -6,6 +6,7 @@
 
 pub mod app_link;
 pub mod attachments;
+pub mod ax_engine;
 mod cache;
 pub mod catalog;
 pub mod catdesk;
