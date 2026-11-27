@@ -2885,9 +2885,7 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
     require_capability(agent, &session, &request)?;
     agent.require_desktop_input(&session)?;
     if plugin && !agent.has_controller(&session) {
-        return Err(Error::Unavailable(
-            "DeepSeek Harness is not running with Muster's plugin on this Mac; install it (deploy/deepseek-harness) and restart the app. Nothing was sent.".into(),
-        ));
+        return Err(Error::Unavailable(no_local_interface(agent, &session)));
     }
     let what = match &request {
         Req::AgentOrganize(_) => "organize",
@@ -3137,6 +3135,23 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
 /// and so does a session with no profile to consult (one the catalog does
 /// not list, driven by a controller attached in-process): the engine's own
 /// checks decide those.
+/// Why a session of an app driven through its local interface has no
+/// controller. An app that serves the interface itself (`[runtime]`) is
+/// named from its profile; DeepSeek Harness's wording is its own.
+fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> String {
+    let own = agent
+        .session(session)
+        .and_then(|info| muster_agent::profile::app(&info.provider))
+        .filter(|app| app.runtime.is_some());
+    match own {
+        Some(app) => format!(
+            "{} is not running on this Mac, or its control through Muster is turned off. Nothing was sent.",
+            app.app.agent_label
+        ),
+        None => "DeepSeek Harness is not running with Muster's plugin on this Mac; install it (deploy/deepseek-harness) and restart the app. Nothing was sent.".into(),
+    }
+}
+
 fn require_capability(
     agent: &muster_agent::AgentService,
     session: &str,

@@ -284,6 +284,30 @@ pub fn session(db: &Path, id: &str) -> Result<Option<Session>, Error> {
         .and_then(|record| Session::parse(id, &record)))
 }
 
+/// The operation id of the `agentSession.send` Orca recorded for `session`
+/// whose id ends in `mark` (the thirty-two hex digits after the dash), newest
+/// first. The table's meaning comes from Orca's installed code and one
+/// copied store; it is not confirmed on a running instance (ADR 0340).
+pub fn operation(db: &Path, session: &str, mark: &str) -> Result<Option<String>, Error> {
+    if mark.len() != 32 || !mark.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+    open(db)?
+        .query_row(
+            "SELECT operation_id FROM agent_session_command_receipts
+             WHERE session_id = ?1 AND method = 'agentSession.send'
+               AND substr(operation_id, -32) = ?2
+             ORDER BY accepted_at DESC LIMIT 1",
+            [session, mark],
+            |row| row.get(0),
+        )
+        .map(Some)
+        .or_else(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(io(other)),
+        })
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -310,7 +334,12 @@ pub(crate) mod tests {
              CREATE TABLE journal_queue_cards (session_id TEXT NOT NULL, epoch TEXT NOT NULL,
                message_id TEXT NOT NULL, revision INTEGER NOT NULL, state TEXT NOT NULL,
                position REAL NOT NULL, payload_json TEXT NOT NULL,
-               PRIMARY KEY(session_id, epoch, message_id));",
+               PRIMARY KEY(session_id, epoch, message_id));
+             CREATE TABLE agent_session_command_receipts (operation_id TEXT NOT NULL,
+               session_id TEXT NOT NULL, caller_key TEXT NOT NULL, method TEXT NOT NULL,
+               fingerprint TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT,
+               rejection_json TEXT, accepted_at INTEGER NOT NULL,
+               PRIMARY KEY(operation_id, caller_key));",
         )
         .unwrap();
         db
@@ -494,6 +523,55 @@ pub(crate) mod tests {
             .execute_batch("PRAGMA user_version=3;")
             .unwrap();
         assert!(matches!(sessions(&db), Err(Error::Unavailable(_))));
+    }
+
+    #[test]
+    fn a_recorded_send_is_found_by_the_end_of_its_operation_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        let mark = "ab".repeat(16);
+        let add = |id: &str, session: &str, method: &str, at: i64| {
+            Connection::open(&db)
+                .unwrap()
+                .execute(
+                    "INSERT INTO agent_session_command_receipts
+                        (operation_id, session_id, caller_key, method, fingerprint, status, accepted_at)
+                     VALUES (?1, ?2, 'caller', ?3, 'f', 'accepted', ?4)",
+                    rusqlite::params![id, session, method, at],
+                )
+                .unwrap();
+        };
+        assert_eq!(operation(&db, IDLE, &mark).unwrap(), None);
+        add(
+            &format!("1764201600000-{mark}"),
+            IDLE,
+            "agentSession.send",
+            1,
+        );
+        add(
+            &format!("1764201600001-{mark}"),
+            IDLE,
+            "agentSession.cancel",
+            2,
+        );
+        add(
+            &format!("1764201600002-{mark}"),
+            RUNNING,
+            "agentSession.send",
+            3,
+        );
+        add(
+            &format!("1764201600003-{}", "cd".repeat(16)),
+            IDLE,
+            "agentSession.send",
+            4,
+        );
+        assert_eq!(
+            operation(&db, IDLE, &mark).unwrap(),
+            Some(format!("1764201600000-{mark}"))
+        );
+        // Anything but thirty-two hex digits is not looked for.
+        assert_eq!(operation(&db, IDLE, "%").unwrap(), None);
     }
 
     #[test]

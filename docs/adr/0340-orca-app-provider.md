@@ -376,6 +376,10 @@ The main session reviewed sections 1 to 9 and decided:
 
 1. **Identity.** Provider id `orca-ide`, scope `agents:orca-ide`, display
    name `Orca`.
+   A newly joined device is offered `agents:orca-ide` by default, as it
+   is every other app's scope (ADR 0073 did the same for
+   `agents:deepseek`). The scope does not turn the control route on:
+   that stays behind the Mac owner's switch of point 2.
 2. **Control route.** Orca's runtime RPC, no accessibility. Reading the
    instance's local credential needs the owner's explicit agreement.
    Until it is given, the client and its unit tests exist, and nothing in
@@ -406,6 +410,16 @@ The main session reviewed sections 1 to 9 and decided:
    the credential anyway. The socket's peer must be the pid the file
    names and must satisfy Orca's signing requirement before anything is
    written.
+   The host repeats the signature and launch-time check on every
+   refresh of the link (every two seconds). A controller call between two
+   refreshes is checked inside `muster-agent` instead: the socket's peer
+   must be the pid of the launch the last refresh verified, and the
+   signature is not asked again. A refresh that finds the process ended,
+   or no longer satisfying the requirement, drops the link, and every
+   later call is refused before it writes. The residual window is
+   therefore one refresh period, in which a process that took over the
+   same pid and the same socket would be written to; taking the pid
+   needs the verified process to end first, which the next refresh sees.
 6. **Order of work.** B1: the store reader, the history projection and
    the RPC client, each with unit tests, none of it wired. B2, after the
    `AppDriver` and capability steps of ADR 0341 merge: the registry
@@ -447,6 +461,27 @@ The creation request has no agent field, and B2 adds none. The Mac:
 `model` and `effort` of the request are not applied in B2: the option
 keys are unconfirmed, and a request that names either is refused rather
 than created with a different model than asked.
+
+In the daemon (`musterd::native_create`):
+
+- The scheduler and Locked Use never create through a local interface;
+  the refusal names the app from the registry.
+- A direct request is well formed for every provider on `Route::Plugin`.
+  Which interface creates is decided by the concrete type of the link the
+  app's driver built (`deepseek_app::Link`, `orca_ide::live::Bridge`); a
+  link of another type creates nothing.
+- Orca's path asks nothing of Orca and writes no ledger entry until the
+  link shows a verified launch, so "Orca is not running" and "control is
+  turned off" stay retryable. The Mac must be unlocked, and the app's
+  bundle id must be in the target's local allowlist, as for every app.
+- The launch's own answer is the receipt. `journaled` completes the
+  operation with the session Orca named. `not-delivered` and an answer
+  that is lost twice are unknown outcomes that name the chat when it is
+  known: something was created, so the creation is never asked for again.
+  `unconfirmed` waits for the first message to show in that session's
+  journal, then is an unknown outcome too.
+- Orca is not in `route::creatable()` in B2, so no client lists it; the
+  listing and the agent choice are section 12.
 
 ### 12. Proposal (B3, not implemented): choosing the agent and listing choices
 
@@ -543,15 +578,15 @@ credential.
 |---|---|---|
 | List, watch | B2, done (store) | B3: open panes through RPC `agent.list` |
 | History, updates | B2, done (journal) | B3: `agent.read`, last 100 entries, marked partial |
-| State (running, waiting, idle) | B2: persisted state done; live state with the link | B3 |
-| Send text | B2 (link and controller step) | B3: `terminal.send`, never confirmed |
-| Approval | B2 (link and controller step) | later: a TUI prompt has no structured form |
-| Question cards | B2 (link and controller step) | later: as approval |
-| Interrupt | B2 (link and controller step) | B3: the interrupt key through `terminal.send` |
-| Lookup of an unknown send | B2: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
+| State (running, waiting, idle) | B2, done: persisted state from the record, live state while the link is on | B3 |
+| Send text | B2, done; not declared (see below) | B3: `terminal.send`, never confirmed |
+| Approval | B2, done; not declared (see below) | later: a TUI prompt has no structured form |
+| Question cards | B2, done; not declared (see below) | later: as approval |
+| Interrupt | B2, done; not declared (see below) | B3: the interrupt key through `terminal.send` |
+| Lookup of an unknown send | B2, done: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
 | Queue: list, send now, delete, edit | B3: needs a queue row constructor outside the Orca module | later: unsupported by Orca |
 | Model, effort, modes | B3: option keys are unconfirmed | later: unsupported by Orca |
-| Create | B2 (creation step): direct request to an unlocked Mac, Orca's default agent | later: not offered |
+| Create | B2, done; reachable only while the link is on: direct request to an unlocked Mac, Orca's default agent. Not listed to clients (`creation_rank` is none) | later: not offered |
 | Create with a chosen agent, agent listing | B3 (section 12, protocol change) | later: not offered |
 | Open in the app, rename, close | B3 | B3: close only |
 | Archive, delete | later: Orca has no archive and delete is permanent | later |
@@ -560,6 +595,44 @@ credential.
 | Sub-agent rows | B3: shown read-only under the parent | later |
 | Usage | later: no persisted usage field is confirmed | later |
 | Completions, compact | later: result shapes unconfirmed | later |
+
+Send, approval, question cards and interrupt are implemented in
+`orca_ide::live` and tested against a scripted peer, but the profile still
+declares none of them: the driver builds the link only while
+`AgentConfig.orca.rpc` is on, and no setting or policy turns it on yet. The
+profile's capabilities and the switch's source land together, once the
+owner has agreed to the use of Orca's credential. Until then an Orca chat
+is listed and read, and every control request is refused by name.
+
+How the controller works:
+
+- **State and prompts** come from the store, read again only when the
+  store's file stamp changes, and only for chats whose record shows an
+  unsettled turn or a live lease. A chat is waiting when an approval or
+  question item is `pending`, running when its turn is unsettled under a
+  live lease, and otherwise what the record alone supports.
+- **An answer** names the item and the revision that was read
+  (`orca-prompt:<item id>@<revision>` is the interaction id), and for an
+  approval the id of the one option that carries the chosen label. A
+  refusal for a stale revision or an already-answered prompt is reported
+  as a conflict.
+- **An interrupt** names the turn last read and is refused locally unless
+  that turn is `running`.
+- **A send** uses `delivery: "queue-if-active"`. On an Orca that does not
+  offer its queue, a message is sent only to an idle chat, never into a
+  running turn (it would steer it). The Orca operation id is the send
+  time and the first sixteen bytes of SHA-256 over the session and
+  Muster's operation id, so a daemon that restarted finds the id again in
+  `agent_session_command_receipts` by its last thirty-two digits and asks
+  `sendRecorded`. A reply that never came is asked about once; a send
+  Orca does not confirm stays unconfirmed, blocks the chat's next send
+  until it is confirmed or explicitly released, and is never written
+  again.
+- **Between two reads of the link** a controller's call accepts the
+  runtime socket only when the kernel names the pid of the launch the
+  daemon's host verified at the last read (`live::Launch`); the code
+  signature is checked again at the next read, as for DeepSeek Harness's
+  plugin.
 
 ## Alternatives
 
@@ -686,6 +759,11 @@ capability that depends on it is declared.
   only under the sub-agent; only root rows are offered for an answer.
 - That the id of the user message Orca journals for a send equals the
   `clientOperationId` of that send.
+- That `agent_session_command_receipts` holds one row per accepted
+  `agentSession.send` with the caller's `operation_id`, and that
+  `sendRecorded` answers `{recorded}` for that id after a restart of Orca.
+- That `agentSession.cancel` answers `cancelled: false` only when nothing
+  was stopped.
 
 Plan:
 

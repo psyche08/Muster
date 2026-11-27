@@ -72,6 +72,9 @@ pub struct OrcaViewer {
     /// row in place; when the rows already read no longer add up to this,
     /// what was shown is void.
     read: (i64, i64),
+    /// Runs after each page is read and before it is recorded.
+    #[cfg(test)]
+    after_page: Option<Box<dyn FnMut() + Send>>,
 }
 
 impl OrcaViewer {
@@ -84,6 +87,8 @@ impl OrcaViewer {
             epoch: String::new(),
             after: None,
             read: (0, 0),
+            #[cfg(test)]
+            after_page: None,
         }
     }
 
@@ -104,6 +109,10 @@ impl OrcaViewer {
         let start = polled.messages.len();
         loop {
             let page = journal::read(&self.db, &self.session, self.after, journal::MAX_PAGE)?;
+            #[cfg(test)]
+            if let Some(hook) = &mut self.after_page {
+                hook();
+            }
             if page.epoch != self.epoch {
                 if self.after.is_some() {
                     polled.messages.truncate(start);
@@ -111,19 +120,20 @@ impl OrcaViewer {
                 }
                 self.epoch = page.epoch.clone();
             }
-            let count = page.items.len();
             for item in &page.items {
                 polled.messages.extend(journal::messages(item));
-                self.after = Some(item.at);
             }
-            if count < journal::MAX_PAGE {
+            // What is recorded is what this read returned, rows it left
+            // out included, and never a later state of the store: a row
+            // revised after the read then fails the next poll's check.
+            self.read.0 += page.rows as i64;
+            self.read.1 += page.revisions;
+            if page.last.is_some() {
+                self.after = page.last;
+            }
+            if page.rows < journal::MAX_PAGE {
                 break;
             }
-        }
-        // Rows the reader skipped count too, so this is asked of the store
-        // and not summed from the pages.
-        if let Some(upto) = self.after {
-            self.read = journal::prefix(&self.db, &self.session, &self.epoch, upto)?;
         }
         Ok(true)
     }
@@ -261,5 +271,68 @@ mod tests {
         let texts: Vec<&str> = fourth.messages.iter().map(|m| m.text.as_str()).collect();
         assert_eq!(texts, ["two", "one, moved"]);
         assert!(viewer.poll().unwrap().messages.is_empty());
+    }
+
+    #[test]
+    fn a_row_revised_right_after_it_was_read_is_shown_on_the_next_poll() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = new_store(dir.path());
+        add_record(&db, SESSION, &chat());
+        add_item(&db, SESSION, "item-1", 1, 1, "one");
+        let mut viewer = OrcaViewer::open(&scan(&db).unwrap()[0]);
+        // Orca revises the row in place between the read and its record.
+        let writer = db.clone();
+        let mut once = true;
+        viewer.after_page = Some(Box::new(move || {
+            if std::mem::take(&mut once) {
+                add_item(&writer, SESSION, "item-1", 2, 1, "one, revised");
+            }
+        }));
+
+        let first = viewer.poll().unwrap();
+        assert!(!first.reset);
+        assert_eq!(first.messages.len(), 1);
+        assert_eq!(first.messages[0].text, "one");
+
+        let second = viewer.poll().unwrap();
+        assert!(second.reset);
+        assert_eq!(second.messages.len(), 1);
+        assert_eq!(second.messages[0].text, "one, revised");
+        assert!(viewer.poll().unwrap().messages.is_empty());
+    }
+
+    #[test]
+    fn a_full_page_with_a_row_that_does_not_parse_is_read_to_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = new_store(dir.path());
+        add_record(&db, SESSION, &chat());
+        let total = journal::MAX_PAGE as i64 + 3;
+        for n in 1..=total {
+            add_item(
+                &db,
+                SESSION,
+                &format!("item-{n}"),
+                1,
+                n,
+                &format!("text {n}"),
+            );
+        }
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute(
+                "UPDATE journal_items SET payload_json = 'not json' WHERE item_id = 'item-7'",
+                [],
+            )
+            .unwrap();
+        let mut viewer = OrcaViewer::open(&scan(&db).unwrap()[0]);
+
+        let first = viewer.poll().unwrap();
+        assert!(!first.reset);
+        assert_eq!(first.messages.len(), total as usize - 1);
+        assert_eq!(first.messages.last().unwrap().text, format!("text {total}"));
+        // The row left out is part of what was read: nothing looks changed.
+        let second = viewer.poll().unwrap();
+        assert!(!second.reset);
+        assert!(second.messages.is_empty());
     }
 }
