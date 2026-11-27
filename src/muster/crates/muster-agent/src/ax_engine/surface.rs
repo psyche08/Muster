@@ -242,6 +242,10 @@ pub struct Seen {
     /// How many views show the session; above one, the window facts chose
     /// this one.
     pub views: usize,
+    /// Which of those views this is, in document order.
+    pub index: usize,
+    /// The window facts the choice was made on; empty for a single view.
+    pub places: Vec<ViewPlace>,
     /// The capture of the web area. Its `stop` says whether it is whole;
     /// one that is not proves no control absent.
     pub controls: Capture,
@@ -326,7 +330,7 @@ pub fn sight<H: AxHost + ?Sized>(
             };
             return Ok(sighting(frame, areas, sight));
         }
-        Views::One(view) => (1, frame.node_ref(view), Vec::new()),
+        Views::One(view) => (1, frame.node_ref(view).map(|node| (0, node)), Vec::new()),
         Views::Several(views) if one_window => (views.len(), None, Vec::new()),
         Views::Several(views) => {
             let nodes: Vec<NodeRef> = views
@@ -334,11 +338,12 @@ pub fn sight<H: AxHost + ?Sized>(
                 .filter_map(|&view| frame.node_ref(view))
                 .collect();
             let places = host.places(&nodes);
-            let chosen = choose_view(&places).and_then(|index| nodes.get(index).copied());
+            let chosen =
+                choose_view(&places).and_then(|index| nodes.get(index).map(|&node| (index, node)));
             (views.len(), chosen, places)
         }
     };
-    let Some(view) = view else {
+    let Some((index, view)) = view else {
         return Ok(sighting(frame, areas, Sight::Several(count, places)));
     };
     let mut descent = plan::controls(rules);
@@ -347,6 +352,8 @@ pub fn sight<H: AxHost + ?Sized>(
     let seen = Seen {
         view,
         views: count,
+        index,
+        places,
         found: controls::resolve(rules, &capture),
         controls: capture,
         gone,
@@ -792,7 +799,7 @@ AXApplication title="App"
         let Sight::Seen(seen) = look(&mut host, "s1", false).sight else {
             panic!("the main window's view is chosen")
         };
-        assert_eq!(seen.views, 2);
+        assert_eq!((seen.views, seen.index, seen.places.len()), (2, 1, 2));
         assert_eq!(host.origin(&seen.controls, 0), Some(8));
         assert_eq!(host.log.last(), Some(&(Reading::Controls, 8)));
         // Its only submit is disabled.

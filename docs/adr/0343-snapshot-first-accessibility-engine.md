@@ -549,8 +549,10 @@ Progress of step 5a, in the order it lands:
 - `ax_capture::LiveHost` is the platform's `AxHost`. It keeps the elements
   of its last eight captures, so a node of one of them can be walked below
   or handed to an action; a node of an older capture is `Stale`. The
-  session scan reads its frame through it. The control scan and the
-  session list still call `ax_capture` directly.
+  session scan reads its frame through it, and the control scan its
+  controls, with the second read of the submit candidates done by
+  `controls::refresh`. The session list still calls `ax_capture`
+  directly.
 - `host::Reading` owns the attribute names each walk reads; the live
   walks ask for them and a test ties `Reading::of` to them, so the replay
   and the live walk cannot drift apart.
@@ -560,10 +562,11 @@ Progress of step 5a, in the order it lands:
   the state of its submit candidates. It returns what the look found and
   repeats nothing; the caller's `Look` decides what follows. The host
   gained the two reads this needs, `enabled` and `places`. The flow is
-  tested on `ReplayHost` and is not yet what the session scan calls.
-- Still to do in 5a: the session scan and the session list on these
-  flows, discovery and the periodic observation on captures, routes 1
-  and 3 of D12.
+  tested on `ReplayHost`, and the session scan is this flow on one
+  `LiveHost` that spans the frame and the controls; the platform keeps
+  the log lines, the errors and the elements.
+- Still to do in 5a: the session list on a flow of its own, discovery and the periodic observation on captures, and route 3
+  of D12 once a recording shows a collapsed parent.
 
 Ordering against ADR 0341, which is implemented in parallel:
 
@@ -653,8 +656,12 @@ resolves to the exact session, within the present 3 s verification budget.
 The whole navigation keeps its 10 s budget.
 
 1. **Known absent.** When the app's own registry marks the session archived,
-   the engine refuses before any AX work with a definite `NotListed` that
-   says so. Nothing is changed.
+   the operation is refused before any AX work with a message that says
+   so. Nothing is changed. This exists: the Claude provider's
+   `desktop_input` refuses an archived session ("is archived, so
+   Claude.app no longer lists it") from the flag that `desktop_sessions`
+   reads out of the registry, before the controller is asked. The engine
+   adds nothing here.
 2. **Reveal control.** The profile's more rule matches a name with a
    count (`Show <count> more in Recents`) or one of a list of whole names
    (`Show more sessions`), so both recorded forms match; any other name is
@@ -921,7 +928,9 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `f2e59bd6` session identity | Registry entries are read for six fields; a bad file no longer voids the registry; an unproven lookup ends the session scan as `identity_unproven` instead of "not open"; a conversation's web area is never entered by the frame walk | `displayed_session_surface_and_controls_on_device` on Claude: `views=one`, a frame walk of tens of nodes, `registry_first` and `registry` states and times; on Codex unchanged | none |
 | `638049c6` looks by path | The readiness pauses run only for attach and operations; a poll and the periodic look nudge and return; a lookup out of time gets one more look except in the periodic look; the live walks take their attribute lists from `Reading` | The device test passes on both apps as before; with a cold registry an attach succeeds on its first try | none |
 | `8e0dab37` more control | Claude's "more" rule also matches the whole name `Show more sessions`; a background navigation whose target has no row now presses it, under the bounds the counted form already had. The `identity_unproven` line carries `elapsed_ms` and `web_areas` again | `single_window_sidebar_on_device` still lists one session list and one matching row | In a Claude window whose list ends in `Show more sessions`, navigate in the background to a session below the fold: one press, more rows, the session opens and its id is verified; with a session that is not listed, the navigation ends as "did not expose this session in its sidebar" after a press that adds no row |
-| `38ec850a` live host | The session scan reads its frame through `LiveHost`: the same walk, attributes and budget; the web areas are looked up by node reference. No intended difference | `displayed_session_surface_and_controls_on_device` on Claude and Codex: same frame counts as at `4dd0d258`, `aligned` without a wrong node; its new `look_once` line shows what one look gets before the registry is read | none |
+| `38ec850a` live host | The session scan reads its frame through `LiveHost`: the same walk, attributes and budget; the web areas are looked up by node reference. No intended difference | `displayed_session_surface_and_controls_on_device` on Claude and Codex: `web_areas`, `resolved`, `kept`, `views` and the stop as at `4dd0d258`, `aligned` without a wrong node (run, see below); its new `look_once` line shows what one look gets before this process has read the registry | none |
+| `659315bb` controls through the host | The control scan captures through `LiveHost` and reads the submit candidates again with `controls::refresh`: the same walk, attributes, budget and rule. No intended difference | `displayed_session_surface_and_controls_on_device` on Claude and Codex: `composers`, `sends`, `candidates`, `stale`, `button` and `aligned` as at `38ec850a` | Covered by the send, queue and stop checks of `d7f26c7e` |
+| `6aacc604` session scan on the look flow | The session scan is `surface::sight` on one `LiveHost`: frame, views, window facts, controls and the second read of the submit candidates are decided in Shared Rust. Same captures, budgets, errors and log lines; the trace lines of the frame are written after the controls are read | `displayed_session_surface_and_controls_on_device` on Claude and Codex: its `compare` line says `view=same composer=same sends=same`, equal buttons and equal `stale` between the look in one piece and the captures read one by one | Covered by the send, queue and stop checks of `d7f26c7e`; with one Codex thread in two windows the view in the main window is used |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored
@@ -939,12 +948,32 @@ Read checks run so far (2026-11-27, integration session, on
 | ChatGPT (Codex), displayed session, at `4dd97f86` | Frame 14 nodes in 14 ms, 1 web area, resolved by title, one view. Controls 745 nodes in 30 ms, 1 composer, button `other`. `scan_surface` 28 ms |
 | Claude, displayed session, at `4dd0d258` | registry: first call out of time at 251 ms, resolved by the second call, 289 ms in all. Frame 19 nodes in 14 ms, 2 web areas, 1 resolved, 1 kept, one view. Controls 106 nodes in 4 ms, 3 kept regions, 1 composer, button `other`. `scan_surface` 7 ms |
 | ChatGPT (Codex), displayed session, at `4dd0d258` | Frame 14 nodes in 9 ms, 1 web area, resolved, one view. Controls 745 nodes in 32 ms, 1 composer, button `other`. `scan_surface` 29 ms |
+| Claude, displayed session, at `38ec850a` | One look before the warm-up resolved in 211 ms. Frame 18 nodes in 2 ms, 2 web areas, 1 resolved, 1 kept, one view. Controls 106 nodes in 3 ms, 1 composer, button `other`. `scan_surface` 6 ms |
+| ChatGPT (Codex), displayed session, at `38ec850a` | One look before the warm-up resolved in 44 ms. Frame 14 nodes in 0 ms, 1 web area, resolved, one view. Controls 745 nodes in 27 ms, 1 composer, button `other`. `scan_surface` 29 ms |
 
 These cover the shell and list captures of `ae12fab3` with a row matched by
 URL id and by title. `displayed_session_surface_and_controls_on_device`
 covers the frame and control captures of `17441a5f` and `d7f26c7e` for the
 session an app displays, and checks that capture nodes and elements line up;
 the rows that name a displayed session are its runs.
+
+Two things these runs show that a reader of them must know:
+
+- Claude's frame holds 18 or 19 nodes from one run to the next, on an
+  unchanged window and with the old path as with the new. The node that
+  comes and goes is an empty `AXGroup` below the title bar's
+  `AXFullScreenButton`: window chrome that AppKit builds lazily, outside
+  every web area. Device acceptance therefore compares `web_areas`,
+  `resolved`, `kept`, `views`, the stop and `aligned`, never the exact
+  node count. Nothing in the engine depends on it either: a node index
+  means something only with the epoch of its capture (`NodeRef`,
+  `Capture::node`, `LiveHost::element`), the walk's `key` and `same`
+  compare elements within one walk, and no code compares the node counts
+  or the indices of two captures.
+- The `look_once` line shows either outcome. With the registry files in
+  the system's file cache the first look resolves inside the 250 ms
+  budget, as here; with cold files it ends as `unproven:budget`, as the
+  `registry_first` figures of the earlier rows show.
 
 Known state these checks will show: a foreground look in Claude leaves out
 the conversation's web area and so finds no list. That is intended; a
