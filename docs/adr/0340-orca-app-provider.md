@@ -1,0 +1,661 @@
+# ADR 0340: Adapt Orca.app as an App provider over its own runtime interface
+
+- Date: 2026-11-27
+- Status: Accepted for implementation (design approved at the checkpoint;
+  phase B1 landed, see Verification)
+- Related: `docs/AGENT_CONTROL_DESIGN.md` section 4, ADR 0322 (the `orca`
+  name), ADR 0341 (provider registry and session routes), ADR 0073/0074
+  (DeepSeek: read-only source plus an app-owned control channel),
+  `docs/APP_PROFILES.md`
+
+## Context
+
+Muster controls agent sessions in desktop apps. Orca.app
+(`com.stablyai.orca`, team `6CX3WHS9HZ`, observed version 1.4.278, an
+Electron app) is a new target, and the owner asked for every agent
+operation to be supported. In this repository `orca`, `orca:` and
+`agents:orca` already name Muster's own CLI sessions, so Orca.app needs a
+separate identity (ADR 0322).
+
+Everything below was observed read-only on one Mac on 2026-11-27: the
+application bundle's compiled JavaScript, its bundled CLI and skill
+documentation, copies of its SQLite stores opened read-only, read-only
+CLI queries, and one accessibility dump. Nothing was clicked, typed or
+sent in the app. The instance had no project, no workspace and no open
+agent; it held one stored chat created by a bot.
+
+### What Orca is
+
+Orca hosts agent CLIs (Claude Code, Codex, OpenCode, Pi, Cursor and
+others; `preflight.installedAgents` lists the installed ones) on two
+surfaces:
+
+- **Chat**: a structured agent session that Orca owns. Orca runs the
+  agent, journals every item, and renders its own transcript, approval
+  and question cards, queue and composer.
+- **Terminal agent**: the agent CLI's own TUI inside a PTY pane kept by a
+  daemon. Orca learns the state from agent hooks and an OSC sequence and
+  mints an Orca session id only after the first hook report.
+
+Sessions belong to a workspace: a Git worktree of a registered project,
+or a folder workspace.
+
+### Stores (read-only sources)
+
+Under `~/Library/Application Support/orca/`:
+
+| Store | Content |
+|---|---|
+| `agent-session-domain.db` (SQLite, WAL) | Chat sessions. `agent_session_records(session_id, record_json, adopted_native_id)`; `journal_items(session_id, epoch, item_id, ordinal, sequence, kind, message_role, turn_id, lifecycle_state, payload_json, hidden, …)`; `journal_chat_state`; `journal_queue_cards`; `journal_submission_attempts`; `journal_send_receipts`; `agent_session_command_receipts(operation_id, session_id, caller_key, method, status, result_json, …)` |
+| `agent-identities.db` | Links from a terminal agent's provider session to an Orca session id |
+| `orca-runtime.json` | The running instance: `runtimeId`, `pid`, `transports[{kind:"unix", endpoint}]`, `authToken`, `startedAt` |
+| `agent-model-catalog.db`, `orchestration.db`, `last-status.db` | Model lists, inter-agent messages, last hook status |
+
+A session record (schema version 2) carries `sessionId` (a UUID),
+`location{executionHostId, workspaceId, workspaceKind}`, `provider`,
+`options{model, effort}`, `permissionMode`, `createdAt`, `updatedAt`,
+`providerHandleChain[]` (the agent's own session or thread id),
+`lease{claimStatus, ownerProcess, deathEvidence, …}`, `conversationName`,
+`lastTurn{state, outcome, prompt, reply, at}` and `sleptAt`.
+
+The stores answer "which chats exist, what they said and how the last
+turn ended" while the app is closed. They cannot answer "is a turn
+running now" or "is an approval still pending" with certainty: a lease
+that still says `live` after a crash looks the same as a running one.
+Those states need the live interface.
+
+### Interfaces Orca offers
+
+1. **The `orca` CLI** (bundled, documented by `orca agent-context --json`
+   and a bundled skill; 419 commands, `--json` output). This is the
+   interface Orca documents for outside callers. It covers
+   `agent list/show/read/launch`, `terminal list/read/send/wait/stop`,
+   `worktree` and `orchestration send`. It has no command for cancelling
+   a chat turn, answering an approval or a question, or editing a chat
+   queue.
+2. **The runtime RPC** the CLI itself speaks: newline-delimited JSON over
+   a `0600` Unix socket named in `orca-runtime.json`. Request
+   `{id, authToken, method, params}`; reply
+   `{id, ok:true, result, _meta:{runtimeId}}` or
+   `{id, ok:false, error:{code, message, data}}`. One reply per request
+   on this transport, so the streaming `agentSession.subscribe*` methods
+   are not usable here and a reader polls. `status.get` returns a
+   protocol version (3, minimum compatible 2) and capability strings
+   such as `agent.launch.v2` and `agent-session.*`. The `agentSession.*`
+   family is what Orca's own window uses and covers every operation in
+   the table below. **Orca does not document this RPC as a public
+   interface.**
+3. **Agent hooks** (a loopback HTTP endpoint with a per-launch token) are
+   for the agents Orca launches. An outside controller must not post to
+   them.
+4. **Accessibility**. The window is one `AXWebArea` titled `Orca` whose
+   URL is the bundled `app.asar` renderer page; it carries no session id.
+   Only the empty home state could be recorded
+   (`muster-agent/tests/fixtures/ax/orca-home-empty.dump`).
+
+### The mutation contract of `agentSession.*`
+
+Every mutation carries
+`envelope{sessionId, clientOperationId, expectedRuntimeFence, payloadFingerprint}`.
+The fingerprint is SHA-256 over canonical JSON (sorted keys, no
+whitespace) of `{method, sessionId, fields}` and the host verifies it.
+The host keeps a command ledger keyed by caller and operation id, so a
+repeated operation id returns the first result instead of acting twice;
+it refuses ids more than five minutes ahead or a day old. Approval and
+question answers name `itemId` and `expectedRevision`, and the host
+refuses a stale revision (`agent_session_item_revision_stale`) or an
+item someone else answered (`agent_session_already_resolved`). This is
+the contract `AGENT_CONTROL_DESIGN.md` asks an app interface to have:
+operation id, request digest, expected revision, and a queryable
+original result.
+
+## Decision
+
+### 1. Identity
+
+| Item | Value |
+|---|---|
+| Provider id | `orca-ide` |
+| Authorization scope | `agents:orca-ide`; a grant of `agents:orca` (CLI sessions) never covers it, and the reverse |
+| Display name | `Orca` (`agent_label = "Orca"`); the registry holds it, shells do not hard-code it |
+| Bundle id, team | `com.stablyai.orca`, `6CX3WHS9HZ` |
+| Session id | Orca's session UUID, unprefixed, like every App session; the provider comes from the catalog. Muster never emits or accepts `orca:<uuid>` for these |
+| Chat mode | None (`chat = false`). Orca's "chat" is an agent session with a workspace, which is Muster's Code mode |
+| Session's agent | The record's `provider` (claude, codex, …) is shown as session detail, not as the Muster provider |
+
+`orca-ide` is chosen over `orca-app` because "app" already means the
+App session domain in this repository, and over `stably-orca` because
+other provider ids name the product, not the vendor. The main session
+owns the final choice; nothing else in this ADR depends on the spelling.
+
+### 2. Scope of the first implementation
+
+Chat sessions are in scope for every operation. Terminal agents are
+listed and readable, with text send and interrupt through Orca's
+terminal methods; their approvals and questions live inside the agent's
+own TUI, Orca exposes no structured answer for them, and Muster reports
+them as unsupported with that reason. Bot group rooms (`bot-group-…`
+session ids), sub-agent rows and sessions that never started are left out
+of the catalog or the transcript. A user-role message that no person typed
+(it carries `from` or `origin`, for example an automation run) stays in the
+transcript as a system row, so the turn it started is not left without a
+cause.
+
+### 3. Session source
+
+A driver module `muster-agent/src/orca_ide.rs` implements `AppDriver`:
+
+- `default_home`: `~/Library/Application Support/orca`. `watch_roots`:
+  that directory (the database, its `-wal`, and `orca-runtime.json`).
+- `scan`: open `agent-session-domain.db` read-only (`mode=ro`,
+  `query_only`, never `immutable`, never a checkpoint), read
+  `agent_session_records`, and produce one discovered session per
+  record: id, title (`conversationName`), workspace path from
+  `location.workspaceId`, agent, created and updated times, last-turn
+  outcome. The CatDesk source is the precedent for reading an app's
+  SQLite store.
+- `open`: a viewer over `journal_items` for one session, ordered by
+  `(epoch, sequence)`, deduplicated by `itemId` and `revision`, mapped
+  to Muster's history items (message, tool call and result, diff,
+  approval, question, status, turn boundary). Hidden rows, sub-agent
+  rows and reasoning or lifecycle status rows are filtered as Orca's own
+  window filters them.
+- `observe_runtime`: when `orca-runtime.json` names a live, verified
+  instance (section 5), poll `agent.list` and, for open sessions,
+  `agentSession.history` with the `(epoch, sequence)` cursor, to learn
+  running, waiting-for-approval and waiting-for-answer states and to
+  list terminal agents, which have no row in the session database.
+
+State mapping: a chat is **running**, **waiting for approval** or
+**waiting for an answer** only on live evidence; **idle**, **closed**,
+**failed** and **interrupted** come from `lastTurn` and the lease in the
+record; anything else is **unknown**. A live lease without a live
+runtime is unknown, not running.
+
+### 4. Capability list
+
+Route names: **RPC** is Orca's runtime RPC (section 5); **source** is the
+read-only store; **Rust** is Muster's own workspace service. No
+capability uses accessibility. Identity binding for every RPC row is
+section 5 plus the session UUID in the envelope. The three status
+columns start empty and are filled as phase B lands.
+
+| Group | Operation | Chat | Terminal agent | Completion evidence | Impl. | Fixture / unit | Device |
+|---|---|---|---|---|---|---|---|
+| Session catalog | list, watch | source, merged with RPC `agent.list` | RPC `agent.list` (open panes only) | rows read | – | – | – |
+| | open in the app | RPC `agentSession.reveal` | unsupported: no reveal for a pane was found | reply `ok` | – | – | – |
+| | create | RPC `agent.launch` with `surface:"chat"`, an existing workspace target and Orca's default agent (section 11) | not offered (a remote caller should not start a TUI it cannot answer) | `outcome.sessionId` and `prompt.outcome = journaled`; an ambiguous result is queried with `agent.launchReplay` under the same operation id, never retried under a new one | – | – | – |
+| | project association | source: `location.workspaceId` to a path | RPC row's `worktreeId` | – | – | – | – |
+| | sub-agents | read-only: rows carrying `agentId` shown under the parent turn | unsupported | – | – | – | – |
+| History and output | paging, updates, tool calls, diffs | source `journal_items`; RPC `agentSession.history` (`before`/`after`, limit 200) while live | RPC `agent.read` (last 100 entries, lossy; marked partial) | item id and revision | – | – | – |
+| | usage | unsupported until a persisted usage field is confirmed | unsupported | – | – | – | – |
+| Lifecycle | running, waiting, idle, unknown, exited | section 3 state mapping | `agent.list` `state` | – | – | – | – |
+| | close | RPC `agentSession.close` (stops the runtime, keeps the record) | RPC `terminal.stop` | lease `released` in a later read | – | – | – |
+| | delete, archive | not exposed: delete is permanent and Orca has no archive | not exposed | – | – | – | – |
+| | rename | RPC `agentSession.rename` | unsupported | `conversationName` in a later read | – | – | – |
+| Send | text | RPC `agentSession.send`, `delivery:"queue-if-active"` | RPC `terminal.send` | chat: `agentSession.sendRecorded{clientMessageId}` is true, then the user item appears in the journal; turn completion is a separate observation. Terminal: accepted only; marked unconfirmed | – | – | – |
+| | queue while a turn runs | same call; the reply says queued | unsupported | queued item id in `history.queuedMessages` | – | – | – |
+| | steer | RPC `agentSession.send` without `delivery`, only when the caller asked for steer and the agent declares `steering` | unsupported | as text | – | – | – |
+| Queue | list | RPC `history.queuedMessages`; source `journal_queue_cards` when closed | unsupported | – | – | – | – |
+| | send now, delete, edit, move, resume | RPC `agentSession.queuedMessageSend/Delete/Update/Move`, `queuedMessagesResume`, by queued-message id | unsupported | the item leaves or changes in the next `queuedMessages` read | – | – | – |
+| Interrupt | cancel a turn | RPC `agentSession.cancel{turnId}`; the turn id is the one Muster last read, so a newer turn is not hit | RPC `terminal.send` of the interrupt key | reply `cancelled` is "accepted"; "stopped" is the turn item reaching a settled state | – | – | – |
+| Approval | read options, choose | RPC `agentSession.respondToApproval{itemId, expectedRevision, optionId}`; only the option ids the item lists | unsupported (TUI prompt; shown as "waiting in Orca") | item `resolution.state = resolved`; stale revision and already-resolved are reported as such, not as failure to deliver | – | – | – |
+| Questions | single, multiple, free text, multi-question, submit | RPC `agentSession.respondToQuestion{itemId, expectedRevision, answers[{questionId, optionIds, other}]}` | unsupported | as approval | – | – | – |
+| Input assistance | completions, suggestions | unsupported in phase B: the skill and file suggestion methods' result shapes are unconfirmed | unsupported | – | – | – | – |
+| | compact, clear | RPC `agentSession.conversationCommand`, compact only, when the agent declares `compact`; clear is not exposed | unsupported | a compaction status item | – | – | – |
+| Attachments | file-reference | text path in the prompt (no separate capability claimed) | same | – | – | – | – |
+| | structured-image | RPC `agentSessionAttachment.uploadStart/Append/Commit` then an `image-ref` block, when the agent declares `imagePrompts`; 50 MiB per file, 384 KiB chunks | unsupported | the user item lists the image | – | – | – |
+| | native-attachment | unsupported: Orca has no non-image attachment | unsupported | – | – | – | – |
+| Settings and modes | read options | RPC `agentSession.options`, `agentSession.modelCatalog` | unsupported | – | – | – | – |
+| | set model, effort, permission mode, plan mode | RPC `agentSession.setOption{key, value}`; exact model and effort keys are read from `options` at run time | unsupported | the value in a later `options` read | – | – | – |
+| | Chat/Code switch | not applicable | not applicable | – | – | – | – |
+| Workspace | files, Git history, diffs | Rust, on the workspace path from the record | Rust | – | – | – | – |
+| Operation recovery | status query, late receipt, explicit resend | Muster's ledger records the Orca `clientOperationId`; a retry reuses it and Orca's ledger returns the first result; `sendRecorded` answers an unknown send | terminal send has no receipt: an unknown outcome stays unknown and is never resent automatically | – | – | – | – |
+| Safety and diagnostics | authorization | `agents:orca-ide`, checked in Rust before any route | same | – | – | – | – |
+| | lock screen | the RPC needs no desktop turn; whether a locked Mac may be controlled stays the owner's Locked Use decision and is not relaxed by this route | same | – | – | – | – |
+| | version gate | `status.get`: protocol version in `[2, 3]` and the needed capability string, else that capability is unsupported with the reason "this Orca version is not verified" | same | – | – | – | – |
+
+**Remote creation: yes.** Orca can create a chat session from a remote
+request, in an existing workspace, through `agent.launch`. The new-session
+picker therefore has to show "Orca" and, within it, the agent to launch.
+Creating a workspace or adding a project remotely is not offered.
+
+Messages sent this way are attributed by Orca to an agent caller
+(`typedBy.by = "agent"`), not to the person at the keyboard. No way to
+change that for a local caller was found.
+
+### 5. The control route and its identity binding
+
+Muster speaks Orca's runtime RPC directly from Rust: a small client
+(`muster-agent/src/orca_ide/rpc.rs`) that connects to the Unix socket,
+writes one JSON line and reads one. No Node process and no `orca` binary
+are spawned. Only an allowlist of methods from the table above can be
+sent; the client has no generic "call this method" entry reachable from
+an RPC peer.
+
+Before any request, and again after a reconnect:
+
+1. `orca-runtime.json` is owned by the current user and not writable by
+   others, and its socket path is inside the Orca data directory.
+2. The socket's peer process id equals the `pid` in the file, and that
+   process is a GUI app whose code signature satisfies
+   `identifier "com.stablyai.orca"` with team `6CX3WHS9HZ`
+   (`Platform::signed_app_child`'s check, generalised to a bundle the
+   profile names).
+3. `status.get` answers with the same `runtimeId` and an accepted
+   protocol version.
+
+A session is bound by its UUID plus `runtimeId`. A changed `runtimeId`
+(the app restarted) drops every live binding; history stays readable.
+
+**The token needs the owner's explicit approval.** The RPC requires
+`authToken` from `orca-runtime.json`. The file is the user's own, mode
+`0600`, and the bundled CLI reads it the same way, but it is a
+credential of another app. The design reads it at connect time, keeps it
+in memory only, never logs it, never sends it off the Mac, and never
+copies it into Muster's store. If the owner declines, every RPC row
+above becomes unsupported and Orca is a read-only provider.
+
+**Route variant.** This route is neither accessibility nor a Muster
+plug-in inside the app. It behaves like `Plugin` for scheduling (no
+desktop turn, no accessibility permission, app must be running). The
+request to the provider-architecture session is either a `Route::AppRpc`
+variant or a statement that `Plugin` means "app-owned local interface";
+the Orca branch does not add the variant itself.
+
+### 6. Profile draft
+
+```toml
+[app]
+provider = "orca-ide"
+bundle_id = "com.stablyai.orca"
+team_id = "6CX3WHS9HZ"
+executable = "Orca.app/Contents/MacOS/Orca"
+minimum_version = "1.4.278"
+
+[capabilities]
+send = true
+respond = true
+questions = true
+queue = true
+interrupt = true
+model_options = true
+attachments = ["structured-image"]
+create = true
+
+[source]
+kind = "orca-ide"          # driver-owned; home defaults to
+                           # ~/Library/Application Support/orca
+
+# No [controls]: nothing is driven through accessibility.
+# No [chat], no [cloud].
+```
+
+Key names follow the existing profiles and will be aligned with the
+final `[capabilities]` schema of ADR 0341. Per-session narrowing (a
+terminal agent, an agent without `imagePrompts`, an unverified Orca
+version) is applied by the driver on top of the profile.
+
+### 7. Accessibility selectors
+
+None are used for control. The fixture records what identifies the app
+and its empty state, as evidence and for a future read-only check:
+
+| Anchor | Selector |
+|---|---|
+| App window | `AXWebArea` with title `Orca` and a URL ending in `app.asar/out/renderer/index.htm…` |
+| Root | `AXGroup id="root"` |
+| Workspace list | `AXGroup id="workspace-list-region"` |
+| Entry points | `AXButton desc="New workspace"`, `AXButton desc="Agents"`, `AXButton desc="Settings"` |
+| Empty state | `AXStaticText value="No workspaces found"` |
+
+Gaps, not recordable without operating the app: a workspace with
+sessions, an open chat, a running turn, an approval card, a question
+card, the queue, the composer and the model picker.
+
+### 8. What `AppDriver` and the engine cannot express today
+
+Requests to the provider-architecture session:
+
+1. A control route for an app-owned local interface (section 5), and a
+   driver method that returns the controller for it, as DeepSeek's
+   plug-in controller is returned today.
+2. A driver-owned live link with a refresh loop: connect, verify,
+   poll, drop on `runtimeId` change. DeepSeek's `refresh` is the
+   precedent; `observe_runtime` may be enough if it can hold state and
+   be driven on a timer.
+3. Per-session capability narrowing: the set depends on the surface
+   (chat or terminal), the agent's declared capabilities and the Orca
+   version, not only on the profile.
+4. Operations addressed by app-given ids: queue actions by
+   queued-message id; approval and question answers by `itemId` and
+   `expectedRevision`; interrupt by `turnId`.
+5. Create through the driver, with a workspace and an agent chosen from
+   lists the driver supplies.
+6. Options through the driver: read the model, effort and permission
+   lists and set one.
+7. A provider display label reachable by clients for the create picker
+   (the main session decides on the `app.proto` field).
+8. `AgentConfig::home("orca-ide")` through the new `homes` map.
+
+Requests to the accessibility session: none for control. If a read-only
+"Orca is showing session X" check is wanted later, it needs the missing
+recordings first.
+
+### 9. Files the implementation touches
+
+- `muster-core/src/apps.rs`: one `DesktopApp` constant and its registry
+  entry.
+- `muster-agent/profiles/orca-ide.toml`.
+- `muster-agent/src/orca_ide.rs` and `orca_ide/{store,journal,rpc,control}.rs`,
+  and one line in `provider/drivers.rs`.
+- `muster-agent/tests/fixtures/orca-ide/` (a synthetic database built by
+  the test from SQL text, synthetic RPC transcripts) and the
+  capability-matrix row.
+- This ADR and the accessibility fixture.
+
+No edit to `service/*`, `musterd::handler` or `muster-app-core` is
+planned. Anything from section 8 that turns out to need one is raised
+with the main session first. The registry entry and the profile are
+added only after the registry and `Provider` handle have merged into the
+integration branch.
+
+### 10. Checkpoint decisions
+
+The main session reviewed sections 1 to 9 and decided:
+
+1. **Identity.** Provider id `orca-ide`, scope `agents:orca-ide`, display
+   name `Orca`.
+2. **Control route.** Orca's runtime RPC, no accessibility. Reading the
+   instance's local credential needs the owner's explicit agreement.
+   Until it is given, the client and its unit tests exist, and nothing in
+   Muster sends a request to a real Orca instance. The route has one
+   switch, off by default (`rpc::Config::enabled`); while it is off the
+   runtime file is not read. If the owner declines, every RPC row of
+   section 4 is unsupported and Orca is a read-only provider. The store
+   readers do not depend on the switch.
+3. **Route variant.** The provider architecture adds one `Route` variant
+   meaning "an interface the app itself offers locally", shared with the
+   DeepSeek plugin; the driver returns the controller. This ADR adds no
+   variant.
+4. **Display name and creation.** The display name comes from the
+   `muster_core::apps` registry, with no protocol field. Whether the
+   existing creation request can name an Orca workspace and agent is
+   checked before any protocol change is proposed (see Verification).
+5. **Platforms.** macOS only in the first version. The code compiles on
+   every target; elsewhere the route reports itself unavailable. Peer
+   process and code-signature checks are `muster-platform` code behind
+   the `Platform` trait; `muster-agent` declares the interface
+   (`rpc::Verifier`) and calls no system API for them.
+6. **Order of work.** B1: the store reader, the history projection and
+   the RPC client, each with unit tests, none of it wired. B2, after the
+   `AppDriver` and capability steps of ADR 0341 merge: the registry
+   entry, `orca-ide.toml`, the driver, the `Verifier` implementation and
+   the capability-matrix row.
+7. **Scope.** As section 2. Usage, input assistance, delete and archive
+   are not built.
+8. **Store reads.** `mode=ro` and `query_only`, no checkpoint, no
+   transaction held across calls, and a store version above the verified
+   one is refused.
+9. **Device acceptance** of the writing operations uses a scratch
+   workspace and is arranged by the main session with the owner.
+
+### 11. Creation in B2: Orca's default agent
+
+The creation request has no agent field, and B2 adds none. The Mac:
+
+1. resolves `directory` with `worktree.show` (`path:` selector, folder
+   workspaces included). A directory that is not an Orca workspace
+   refuses the creation; nothing is created or added to Orca.
+2. reads `preflight.installedAgents` for that workspace and takes the
+   agent Orca itself would start with none chosen. Orca has a default:
+   the setting `defaultTuiAgent`. If it names an installed agent that is
+   not turned off, that agent is used. Otherwise Orca takes the first
+   installed, enabled agent in its fixed catalog order (`claude` first,
+   then `claude-agent-teams`, `openclaude`, `codex`, …). The value
+   `blank` means "start no agent"; Muster then refuses the creation with
+   that reason, as it does when no agent is installed.
+3. sends `agent.launch` with `surface: "chat"`, `presentation:
+   "background"`, the first message, and an operation id recorded in
+   Muster's ledger before the request is written. A default agent that
+   has no chat is refused by Orca before anything is created, and Muster
+   reports that refusal; it does not fall back to another agent or to a
+   terminal.
+4. reads the result: the session id, and whether the first message was
+   journaled. An ambiguous result repeats the same request (as
+   `agent.launchReplay` where the host requires it), never a new one.
+
+`model` and `effort` of the request are not applied in B2: the option
+keys are unconfirmed, and a request that names either is refused rather
+than created with a different model than asked.
+
+### 12. Proposal (B3, not implemented): choosing the agent and listing choices
+
+This changes the wire protocol and all four native clients. It is a
+proposal for the main session to decide after B2 merges.
+
+**Request field.** `AgentNativeCreateRequest` gains
+
+```proto
+// The agent to start inside an app that hosts several (Orca). Empty
+// means the app's own default. An app with a single agent refuses a
+// non-empty value it does not recognise.
+string agent = 7;
+```
+
+**Listing the choices.** A new read, answered on the Mac that would
+create the session:
+
+```proto
+message AgentNativeCreateChoicesRequest {
+  string provider = 1;
+  // Optional: narrows agents to those installed for this workspace.
+  string directory = 2;
+}
+message AgentNativeCreateChoices {
+  string provider = 1;
+  message Agent {
+    string id = 1;            // "claude"
+    string name = 2;          // the app's display name
+    bool is_default = 3;      // what an empty `agent` would start
+  }
+  repeated Agent agents = 2;
+  message Workspace {
+    string directory = 1;     // absolute path on that Mac
+    string name = 2;
+  }
+  // Workspaces the app already knows; creation is offered only in these.
+  repeated Workspace workspaces = 3;
+  // True when `directory` may be any path (Claude, Codex); false when it
+  // must be one of `workspaces` (Orca).
+  bool free_directory = 4;
+  // Why nothing can be created now (app not running, route turned off).
+  string unavailable = 5;
+}
+```
+
+Service name `agent.native_create.choices.v1`, advertised by a Mac that
+answers it. Authorization is the provider's Agent control scope, the same
+as creation. For Orca the agents come from `preflight.installedAgents`
+(minus the disabled ones) and the workspaces from Orca's workspace list;
+for Claude and Codex the answer is one implicit agent, no workspace list
+and `free_directory = true`, so one picker serves every provider.
+
+**View model.** `app::NativeCreate` gains `agent`; the creation form's
+state gains the choices of the selected Mac and provider, loaded when
+either changes. The shared core decides what is shown; the native clients
+render an agent row only when more than one agent is listed, and a
+workspace list instead of the directory field when `free_directory` is
+false.
+
+**Defaults on each client** (Apple, Windows, Android, HarmonyOS): no
+agent row and the directory field as today until choices arrive; with
+choices, the default agent preselected. A client that never asks for
+choices keeps working: it sends an empty `agent` and a typed directory,
+which is exactly B2.
+
+**Compatibility.**
+
+- Old client, new Mac: `agent` is absent, so the Mac starts the default
+  agent (B2 behaviour). No break.
+- New client, old Mac: the Mac does not advertise the service, so the
+  client shows no agent row and sends no `agent`. A client must not send
+  a non-empty `agent` to a Mac without the service, because an old Mac
+  would ignore the field and start a different agent than the one shown.
+- The field number and the two messages are additive; no existing field
+  changes meaning.
+
+Not proposed: creating an Orca workspace or adding a project remotely,
+and choosing model or effort for an Orca chat (until the option keys are
+confirmed).
+
+## Alternatives
+
+- **Drive the window through accessibility.** It could not be recorded
+  beyond the empty state, a web view's tree changes with every release,
+  it needs the desktop and the unlocked screen, and it gives no
+  operation id, revision or receipt. The app already offers all of those
+  on its own interface.
+- **Shell out to the documented `orca` CLI.** It is the documented
+  surface and is kept as the fallback for listing, reading, launching
+  and terminal sends. It cannot cancel a chat turn, answer an approval
+  or a question, or manage a queue, so it cannot meet "every operation";
+  it also costs a Node start per call. The CLI speaks the same socket
+  with the same token, so it does not avoid the token question.
+- **A Muster plug-in inside Orca** (the DeepSeek shape). Orca has a
+  plug-in entry in its UI, but its plug-in API was not investigated and
+  the runtime RPC already gives the contract a plug-in would have to
+  rebuild.
+- **Post to the agent hooks.** They are the agents' channel, with a
+  per-launch token; using them would forge agent status.
+- **Reuse the `orca` provider id.** Refused by ADR 0322: a grant for
+  Muster's CLI sessions must not reach another app.
+- **Read-only provider only.** The safe minimum, and the automatic
+  fallback when the version gate or the token approval fails.
+
+## Consequences
+
+- Orca sessions get list, history and every chat operation with real
+  completion evidence, no accessibility permission and no desktop turn.
+- The control route depends on an interface Orca does not document.
+  The version gate turns an unverified Orca release into a read-only
+  provider instead of sending requests whose meaning may have changed;
+  each new Orca release needs the contract re-checked before its
+  version is admitted.
+- Muster reads another app's local credential. This is the one decision
+  in this ADR that needs the owner's explicit yes.
+- Terminal agents stay second-class: no approvals, no questions, sends
+  without a receipt.
+- Orca records Muster's messages as sent by an agent.
+- The session database schema (record schema version 2) is also
+  undocumented; the reader checks the version and refuses a newer one
+  rather than guessing.
+
+## Verification
+
+Phase B1 (not wired into the daemon; no capability row changes status):
+
+- `orca_ide/store.rs`: the read-only session catalog, lease adjudication
+  and persisted state, with a synthetic store.
+- `orca_ide/journal.rs`: paging by `(sequence, index, ordinal)` within an
+  epoch, the projection of items to messages, prompts (approval and
+  question) and queue cards.
+- `orca_ide/rpc.rs`: canonical JSON and the fingerprint (vectors produced
+  by Orca's own rule under Node), the envelope, operation and session id
+  grammar, the method allowlist, the version and capability gate, the
+  runtime file, and a verified connection exercised against a scripted
+  Unix-socket peer with a synthetic credential. `agent.launch`, the
+  attachment upload, `reveal`, queue edit and move, and the terminal
+  methods are not in the allowlist yet: their result shapes are
+  unconfirmed.
+
+Creation request: `AgentNativeCreateRequest{provider, directory, prompt,
+model, effort}` can name the provider and the workspace (by its
+directory, resolved to an Orca workspace on the Mac). It cannot name the
+agent to launch inside Orca, and no message lists a provider's creation
+choices (agents, known workspaces) for the picker. Both are reported to
+the main session; no protocol file is changed here. Decision: B2 adds
+no field and starts Orca's own default agent (section 11); naming the
+agent and listing the choices is the proposal of section 12.
+
+Creation, added after B1 (`orca_ide/create.rs` and three requests in
+`rpc.rs`, from the installed app's code only, each marked as not confirmed
+on a running instance): `worktree.show` by directory, the reading of
+`preflight.installedAgents` and the default-agent rule, `agent.launch` /
+`agent.launchReplay` as a background chat in an existing workspace, and
+the reading of its result.
+
+At the design checkpoint nothing was implemented or built.
+
+Evidence gathered (read-only, one Mac, Orca 1.4.278): the store layout
+and record shape; the CLI schema; the RPC framing, single-reply
+behaviour, envelope, fingerprint and ledger rules as read from the
+compiled bundle; `status.get`, `agent.list`, `agent.show` and
+`agent.read` answers from the bundled CLI; the accessibility dump.
+
+### To confirm on a running instance
+
+Nothing below has been checked against a running Orca: the owner has not
+yet agreed to the use of the instance's credential, and one check that
+needs no credential could not be repeated because the Mac that runs Orca
+was unreachable. Each item is settled at device acceptance, before the
+capability that depends on it is declared.
+
+- `status.get`: the field names `runtimeId`, `graphStatus`,
+  `capabilities`, `runtimeProtocolVersion` (or `protocolVersion`),
+  `minCompatibleRuntimeClientVersion`, `appVersion`. They were seen once
+  through the bundled CLI and are otherwise taken from the notes.
+- Where exactly the host compares the token.
+- Every `agentSession.*` mutation against a live session: the envelope is
+  accepted, the fingerprint matches, and the inner result is wrapped as
+  `{ok, value}` or `{ok, refusal}`.
+- `agentSession.options` and `modelCatalog` result shapes, and the option
+  keys for model and effort.
+- `worktree.show` with a `path:` selector and `matchFolderWorkspaces`:
+  the result carries `worktree.id` and `worktree.hostId`, and a directory
+  that is not a workspace is refused with `selector_not_found`.
+- `preflight.installedAgents`: `agents` is a list of ids and `settings`
+  carries `defaultTuiAgent` and `disabledTuiAgents`.
+- `agent.launch`: an `id:` selector is accepted as `target.worktree`;
+  `surface: "chat"` on an agent without a chat refuses before anything is
+  created; `presentation: "background"` leaves the owner's window alone;
+  the result shape; a repeated operation id returns the first result.
+- The attachment upload, `reveal` for a pane, queue edit and move, and the
+  terminal methods (none is in the allowlist).
+- The payload of a queue card in `journal_queue_cards`.
+- How a home chat is told from a workspace chat; whether usage is
+  persisted.
+
+Plan:
+
+- **Unit tests (source):** a synthetic `agent-session-domain.db` covering
+  idle, failed, interrupted, slept, live-lease-without-runtime, bot
+  group, sub-agent and hidden rows; catalog and history projection;
+  paging and revision de-duplication; a newer schema version refused.
+- **Unit tests (RPC):** canonical JSON and fingerprint vectors; envelope
+  and operation-id format; a scripted Unix-socket peer replaying
+  synthetic transcripts for send, queued send, cancel, approval (ok,
+  stale, already resolved), question, queue actions, options, launch and
+  launch replay; keep-alive lines; oversize and timeout; the allowlist
+  refusing any other method; the version gate; peer-pid, signature and
+  `runtimeId` mismatches refusing to send.
+- **Capability tests:** an operation the profile or the narrowing does
+  not declare is refused in Rust with its reason and projected as
+  unavailable.
+- **Builds and test runs** are done by the main session on the
+  integration branch; this branch runs only the layer, ADR and
+  public-content checks.
+- **Device acceptance** (arranged by the main session and the owner,
+  in a scratch workspace, never in a session in use): list and history
+  against the real store; create a chat; send; send while running
+  (queued) and steer; queue send-now, edit, delete; cancel a running
+  turn and confirm a later turn is untouched; approve and reject;
+  answer single, multiple and free-text questions; answer from Orca's
+  window first and confirm Muster reports "already handled"; change
+  model and permission mode; attach an image; quit and restart Orca
+  mid-turn and confirm bindings drop and history stays; a terminal
+  agent's list, read, send and interrupt; all of it again with the
+  screen locked, per `LOCKED_USE.md`.
+
+The per-capability implementation, fixture and device columns in
+section 4 are the record of status and are updated as each lands.

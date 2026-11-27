@@ -48,6 +48,7 @@ pub mod native_send;
 pub mod native_sidebar;
 pub mod native_step;
 pub mod native_tree;
+pub mod orca_ide;
 pub mod organization;
 pub mod plugin_control;
 pub mod prediction;
