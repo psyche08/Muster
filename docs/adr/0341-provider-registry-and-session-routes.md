@@ -1,7 +1,7 @@
 # ADR 0341: One provider registry, typed session routes, and a provider-neutral agent service
 
 - Date: 2026-11-27
-- Status: Proposed; census and design recorded, implementation waits for the design checkpoint
+- Status: Accepted; implemented in steps 1–8 on `feature/refactor` (results at the end)
 - Related: [MODULES](../MODULES.md) §3–5, [Agent Halo](../architecture/agent-halo.md) §3.6.4,
   [Agent control design](../AGENT_CONTROL_DESIGN.md),
   [ADR 0093](0093-app-and-cli-capability-control-design.md),
@@ -179,20 +179,25 @@ once per desktop app by the module that already owns the knowledge
 (`codex`, `claude`, `catdesk`, `deepseek`). Every method has a default, so
 a profile-only app needs no driver code:
 
-| Method | Replaces |
+| Methods | Replace |
 |---|---|
-| `default_home`, `watch_roots` | `AgentConfig::default`, `watch_homes` |
-| `scan(ctx, changes)`, `metadata_changed` | `discovery::Sources::update`, `Changes::provider_metadata_changed`, the `(codex::Heads, claude::Heads)` tuple (state moves into the driver) |
-| `after_scan(found, ctx)` | desktop relationships, archived set, `muster_archivable`, title refresh in `scan_all` |
-| `open(discovered)` | the viewer factory in `ensure_open` |
-| `queued`, `question_source`, `receipt_source` | the Claude/Codex branches of the queue and question readers |
-| `observe_runtime` | CatDesk runtime, Claude registrations, Codex rollout mapping |
-| `sections`, `organization_plan`, `navigation_title`, `lineage_home`, `cloud_home` | the string matches in `sections.rs`, `organization.rs`, `native_identity.rs`, `cloud_sources` |
-| `input_available(discovered)` | the Claude arm of `require_desktop_input` |
+| `home`, `watch_roots` | the per-app arms of `AgentConfig::home` and `watch_homes` |
+| `sessions_changed`, `metadata_changed`, `scan`, `retain`, `listed`, `due` | `discovery::Sources::update`, `Changes::provider_metadata_changed`, the `(codex::Heads, claude::Heads)` tuple (scan state is a `ScanState` the service holds and never looks inside) |
+| `after_scan`, `refresh_title`, `index_titles`, `navigates_by_title`, `native_title` | desktop relationships, the archived set, `muster_archivable` and the title refresh in `scan_all`; the Codex arms of `titles.rs`; the string match in `sections::native_title` |
+| `queued`, `queue_follows_desktop_input`, `question_reader`, `receipt`, `display_prompt`, `typed_commands` | the Claude and Codex branches of the queue, question, receipt and idle-compact readers |
+| `desktop_input`, `controller_knows_process`, `predicts`, `delivered_file`, `side_chat` | the Claude arm of `require_desktop_input` and of the process-state projection, the Codex-only prediction, Claude's delivered files, the two side-chat CLIs |
+| `sections`, `organizer` | the string matches in `sections::read_changed` and `organization.rs` |
+| `route` | "the profile has `[plugin]`" as the test for plugin-driven sessions |
+| `hooks` | the hand-written map from provider to JSONL hooks |
 
-`AgentConfig` keeps its named home fields (the daemon and the tests set
-them) and gains a `homes` map for apps without one; `AgentConfig::home(provider)`
-reads the map, then the named field, then the driver default.
+Record-level differences (image blocks, compaction records, typed slash
+commands, prompt rewriting, question snapshots) are default methods of
+`jsonl::Hooks`, beside the grammar they refine, not of the driver.
+
+The trait is private to `muster-agent`: other crates ask through
+`AgentService`, `Provider` and `route`, never a driver. `AgentConfig` keeps
+its named home fields (the daemon and the tests set them), and
+`AgentConfig::home(provider)` asks the driver which one is the app's.
 
 The registration is one line per driver in `provider/drivers.rs`, keyed by
 provider id; an app without a line gets the default driver.
@@ -468,3 +473,100 @@ decisions and adjustments:
   stops and is re-planned with the Accessibility session.
 - The final census and the per-step results are appended here when step 8
   lands.
+
+## Results (2026-11-27)
+
+### Census after the migration
+
+The same script, on the branch head after step 7:
+
+| | Files | Lines | Before |
+|---|---|---|---|
+| Whole workspace | 88 | 367 | 93 / 524 |
+| `muster-agent` | | 118 | 268 |
+| `muster-app-core` | | 84 | 92 |
+| `musterd` | | 75 | 75 |
+| `muster-platform` | | 54 | 54 |
+| `muster-core` | | 27 | 26 |
+| `muster-acp`, `muster-cli`, `muster-logs`, `muster-terminal` | | 9 | 9 |
+
+By category: provider literal 149 (was 183), `Provider::` / `ChatApp::` /
+profile static 55 (156), mode or controller-kind literal 90 (90),
+CLI-domain literal 49 (49), session-id predicate 17 (47), cloud literal 13
+(13), bundle id 4 (4).
+
+`muster-agent/src/lib.rs` went from 67 hits to none, and the sixteen
+`service/*` modules that replaced it hold nine: mode strings, Chat-mode
+entries, and one Codex-named lookup by title in `titles.rs`.
+`sections.rs` keeps 17, all keys of the catalog its three readers fill.
+
+### What was built, against the design
+
+- §2, §3, §5 and §7 are as written. `Provider::all()` follows the registry
+  order; `profile::APPS` keeps its own through the explicit rank in
+  `build.rs`.
+- §4 is the table above. Two things differ from the first design: the
+  driver is private to the crate, and record-level behavior went to
+  `jsonl::Hooks`. `open` (the viewer factory), `lineage_home` and
+  `cloud_home` did not need a method: the profile's `[source]` and
+  `AgentConfig::home` already answer them.
+- §6: `muster_agent::route` has `Capability` (send, respond, interrupt,
+  question cards, queued messages, files, model options, organization,
+  inspection), `CapabilitySet`, `Route` (`Accessibility`, `Plugin`,
+  `Cloud`, `Cli`; not exhaustive), `SessionRoute` with
+  `route_for(capability)`, and `AgentService::route`. `SessionRoute.provider`
+  is the provider id rather than a registry entry, because a session of a
+  provider this build does not know must still resolve. Attachments, side
+  chat, the session terminal and Locked Use are not capabilities yet: no
+  profile declares them, and their rules stay where they are.
+
+### Not done, and why
+
+- **The daemon still resolves the session more than once per request.**
+  `plugin_session` reads the route, `undeclared` reads the capability set
+  and its words, and `native_create` reads `Route::of_app`. `cli_session`,
+  `cloud_session`, `independent_session`, `require_capability`,
+  `cloud_undeclared` and the text-only refusals are unchanged: the
+  handler's tests assert `undeclared` and `cloud_undeclared` by signature,
+  and the predicates sit beside the Locked Use admission checks, which a
+  refactor verified only by compilation should not reorder.
+- **The DeepSeek plugin loop is not generalized.** Whether a session is
+  plugin-driven is the driver's answer, but `agent_bridge::deepseek_plugin`
+  and its signed-host check are still DeepSeek's. Moving the control link
+  behind the driver touches `muster-platform` types and the signature
+  verification; it belongs with the application-interface decision for
+  Orca.
+- **`muster-app-core` keeps its mode exclusions.** `offers` and
+  `can_organize` read the shared capability set and `provider_title` the
+  registry, but `can_*` still excludes `cloud`, `cli`, `orca`, `sidechat`
+  and `chat` by mode string, the composer placeholders are literals, and
+  the family rule and the desktop-creation list name their providers. The
+  capability set for Chat and SideChat sessions is the app profile's, as
+  the daemon applies it today; narrowing it would change what the daemon
+  refuses.
+- **Remaining single-app code in `muster-agent`**: `observe_runtime` takes
+  Claude registrations and a CatDesk runtime as typed arguments (the
+  daemon's process scan produces them), `queue::display_matches` knows
+  Codex's preview rewriting, `side_chat` and `native_identity` name the two
+  CLIs, and `codex_history` is Codex's own store.
+- Left to the Accessibility work, as listed in §11:
+  `profile::App::requires_exact_navigation`, `native_create.rs`,
+  `native_chat.rs`, `navigation_restore.rs`, `windows/provider.rs`.
+
+### Adding an app, as it stands
+
+The checklist in §10 holds for an app read from a JSONL or SQLite source
+and driven through Accessibility or its own plugin: a registry entry, a
+profile, optionally a driver and its line in `provider/drivers.rs`, and
+fixtures. An app with a sidebar adds its reader to `sections.rs` and an
+`Organizer`; an app driven through a plugin of its own still needs its
+loop in `agent_bridge`.
+
+### Verification
+
+Each step was committed without being compiled on the authoring worktree
+and sent to the main session, which merges into `feature/refactor` and runs
+`cargo clippy --workspace --tests`, `cargo test --workspace --no-fail-fast`
+and `scripts/check-layers.py` against the baseline above. Step 1 is merged
+(`b19e4084`). The outcome of steps 2–7 is recorded by the main session on
+merge. No device acceptance is planned: no control is located differently.
