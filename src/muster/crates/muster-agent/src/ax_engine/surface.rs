@@ -87,6 +87,53 @@ pub fn views(capture: &Capture, areas: &[Area], session: &str) -> Views {
     }
 }
 
+/// Whether the app's Accessibility tree was built when a frame capture was
+/// taken (ADR 0343 D5). Chromium builds a window's tree on demand: until it
+/// has, a window holds no web area, or web areas without content, and
+/// every session reads as "not open".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeState {
+    /// The walk stopped early; nothing is known.
+    Unknown,
+    /// No web area at all.
+    NoWebArea,
+    /// Web areas, none showing a conversation and none with anything in it.
+    WebAreaEmpty,
+    Ready,
+}
+
+impl TreeState {
+    pub fn of(capture: &Capture, areas: &[Area]) -> Self {
+        if !capture.complete() {
+            Self::Unknown
+        } else if areas.is_empty() {
+            Self::NoWebArea
+        } else if areas.iter().all(|area| {
+            // A kept area was not read below; one that resolved is built.
+            area.session.is_none() && capture.tree.nodes[area.index].children.is_empty()
+        }) {
+            Self::WebAreaEmpty
+        } else {
+            Self::Ready
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::NoWebArea => "no_web_area",
+            Self::WebAreaEmpty => "web_area_empty",
+            Self::Ready => "ready",
+        }
+    }
+
+    /// Whether asking the app to build its tree and looking again can
+    /// change what a look found.
+    pub fn may_pass(self) -> bool {
+        matches!(self, Self::NoWebArea | Self::WebAreaEmpty)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +243,26 @@ mod tests {
             views(&capture, &areas, "id-of-another"),
             Views::Incomplete(ScanStop::NodeLimit)
         );
+    }
+
+    #[test]
+    fn a_tree_the_app_has_not_built_is_told_from_a_session_that_is_not_open() {
+        let state = |dump: &str, limit: usize| {
+            let (capture, _, areas) = frame(dump, limit, by_url);
+            TreeState::of(&capture, &areas)
+        };
+        assert_eq!(state(CLAUDE, NODE_LIMIT), TreeState::Ready);
+        assert_eq!(state(CLAUDE, 3), TreeState::Unknown);
+        let skeleton = "AXApplication title=\"App\"\n  AXWindow title=\"One\"\n    AXGroup\n";
+        assert_eq!(state(skeleton, NODE_LIMIT), TreeState::NoWebArea);
+        let empty = "AXApplication title=\"App\"\n  AXWindow title=\"One\"\n    AXWebArea url=\"file:///shell\"\n";
+        assert_eq!(state(empty, NODE_LIMIT), TreeState::WebAreaEmpty);
+        // An area that names a conversation is kept unread, and is built.
+        let named =
+            "AXApplication title=\"App\"\n  AXWebArea url=\"https://claude.ai/epitaxy/s1\"\n";
+        assert_eq!(state(named, NODE_LIMIT), TreeState::Ready);
+        assert!(TreeState::NoWebArea.may_pass() && TreeState::WebAreaEmpty.may_pass());
+        assert!(!TreeState::Ready.may_pass() && !TreeState::Unknown.may_pass());
     }
 
     #[test]
