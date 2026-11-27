@@ -798,6 +798,7 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `17441a5f` session scan | One batched read per node; empty URL or title reaches the resolver as absent | Claude Code and Codex each attach one session and observe its state; with one Claude session in two windows the main window's view is chosen | none |
 | `762f08f5` hash dedupe | A repeated element is told by hash, then equality | Covered by the checks above | none |
 | `ae12fab3` session list | Shell capture plus one capture per list area; press is asked of matched rows only; a failed batch read ends the look as incomplete; a label read has no time budget; an empty identifier falls back to the DOM identifier; the Code choice is matched by title or description | Claude background look (`sidebar_only`) finds the target row inside the conversation's web area; Codex finds a row by its thread URL and one by its title; trace lines show the node counts | Navigate to a session by row in each app; expand "more" where the profile's control exists; from a Claude Chat page, the Code choice is pressed once and the session then found |
+| `44bf746c` shared walk loop | The live walk and the replay of a recording run one loop in Shared Rust; no intended difference in what is read or when it stops | Covered by the checks above: every control, session and list scan passes through it | Covered by the checks above |
 
 Known state these checks will show and that D12 changes, not these commits:
 a foreground look in Claude leaves out the conversation's web area and so
