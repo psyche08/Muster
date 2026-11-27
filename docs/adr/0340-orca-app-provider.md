@@ -569,40 +569,93 @@ Not proposed: creating an Orca workspace or adding a project remotely,
 and choosing model or effort for an Orca chat (until the option keys are
 confirmed).
 
-### 13. Operation coverage by stage
+### 13. Operation coverage
 
-What "all agent operations" comes to for Orca, per kind of session and per
-stage. **B2** is the stage being implemented; **B3** needs the protocol
-change of section 12 or client work; **later** has no schedule and says
-why. "Done" means merged and covered by unit tests against synthetic
-stores and a scripted socket peer; nothing in this table has run against a
-real Orca (see "To confirm on a running instance"), and every RPC row
-stays switched off until the owner agrees to the use of the instance's
-credential.
+What "all agent operations" comes to for an Orca chat session: every
+operation Muster offers on an agent session, and where Orca stands on it.
+The words used:
 
-| Operation | Chat session | Terminal agent |
+- **Read**: done, from Orca's store, with the owner's switch on or off.
+- **Switch**: done, through the control route, only while the owner's
+  switch is on (section 14). Tested against a scripted socket peer and
+  synthetic stores; not yet run against a real Orca (see "To confirm on a
+  running instance").
+- **Open**: possible with Orca 1.4.278 and not done.
+- **No**: not possible with Orca 1.4.278, or not a thing Orca has.
+- **Blocked**: waits for a decision named in the row.
+
+Reading and listing:
+
+| Operation | Status | How, or why not |
 |---|---|---|
-| List, watch | B2, done (store) | B3: open panes through RPC `agent.list` |
-| History, updates | B2, done (journal) | B3: `agent.read`, last 100 entries, marked partial |
-| State (running, waiting, idle) | B2, done: persisted state from the record, live state while the link is on | B3 |
-| Send text | B2, done; declared under the owner's switch (section 14) | B3: `terminal.send`, never confirmed |
-| Approval | B2, done; declared under the owner's switch (section 14) | later: a TUI prompt has no structured form |
-| Question cards | B2, done; declared under the owner's switch (section 14) | later: as approval |
-| Interrupt | B2, done; declared under the owner's switch (section 14) | B3: the interrupt key through `terminal.send` |
-| Lookup of an unknown send | B2, done: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
-| Queue: list, send now, delete | B2, done: listed from the store; the two actions are declared under the owner's switch (section 14) | later: unsupported by Orca |
-| Queue: edit, reorder, resume a paused queue | later: the edit and move results are unconfirmed, and the engine has no row for a paused queue | later: unsupported by Orca |
-| Model and effort | B2, done; declared under the owner's switch (section 14) | later: unsupported by Orca |
-| Permission mode, plan mode | B3: the engine has no surface for them | later: unsupported by Orca |
-| Create | B2, done; reachable only while the link is on: direct request to an unlocked Mac, Orca's default agent. Not listed to clients (`creation_rank` is none) | later: not offered |
-| Create with a chosen agent, agent listing | B2, done on the Mac: `Bridge::create_as` and `Bridge::agents`; no request carries an agent until section 12 is decided | later: not offered |
-| Open in the app, rename, close | B3 | B3: close only |
-| Archive, delete | later: Orca has no archive and delete is permanent | later |
-| Attachments (image) | B3 | later: unsupported by Orca |
-| Files and Git of the workspace | B3: `files` is not declared yet | B3 |
-| Sub-agent rows | B3: shown read-only under the parent | later |
-| Usage | later: no persisted usage field is confirmed | later |
-| Completions, compact | later: result shapes unconfirmed | later |
+| List sessions, watch for changes | Read | `agent_session_records`; `agent.list`, `agent.watch` |
+| History, earlier pages, live updates | Read | The chat's journal; works while Orca is closed |
+| State: idle, running, waiting | Read, finer under Switch | From the record alone; the turn and its prompts while the link is on |
+| Prompt cards shown to clients | Switch | Read from the store, shown only while a controller is attached |
+| Queued-message rows | Read | Listed from the store; their two actions are Switch |
+| Sub-agent rows under a parent | Open | The store records them; no row is built yet |
+| Usage (tokens, cost) | No | No persisted usage field was found in the store |
+| Terminal agents (Orca's terminal panes) | Open | Not chat sessions: listing and reading need the control route (`agent.list`, `agent.read`), so they would be Switch |
+
+Driving a chat:
+
+| Operation | Status | How, or why not |
+|---|---|---|
+| Send text | Switch | `agentSession.send`, queued by Orca while a turn runs |
+| Send status, lookup of an unknown send | Switch | `sendRecorded`; unknown stays unknown, never resent |
+| Attachments on a send | Switch, as paths | The daemon stores the files and adds their paths to the prompt text, as for every provider; the agent reads them on that Mac. Orca's own image attachments: Open |
+| Approval | Switch | `agentSession.respond` with the option id Orca listed |
+| Question cards | Switch | The same request, with answers |
+| Interrupt | Switch | `agentSession.cancel` on the turn last read |
+| Queue: send now, delete | Switch | `queuedMessageSend`, `queuedMessageDelete` |
+| Queue: edit, reorder, resume a paused queue | No | Orca's results for edit and move confirm nothing, and the engine has no row for a paused queue |
+| Model and effort | Switch | `agentSession.options`, `setOption` |
+| Permission mode, plan mode | Open | Orca sets them with `setOption`, like the model; the engine's choices request and the clients carry a model and an effort only |
+| Slash-command and file completion | No | A window feature of Claude and Codex; Orca's result shapes are unconfirmed and clients offer it for those two only |
+| Compact | No | As completion |
+| Sending on a locked Mac | Switch | Through Locked Use, as for every app session. The Mac is unlocked for it although Orca does not need its window: Open, to skip the unlock for an app with a local interface |
+| Scheduled and dispatched sends | Switch | The scheduler's jobs take the same path as a send; its preflight also asks that Accessibility is granted to the daemon, which Orca does not use. Dispatch sends only to sessions it created, and it cannot create Orca's |
+
+Creating and organising:
+
+| Operation | Status | How, or why not |
+|---|---|---|
+| Create, Orca's default agent | Switch | `Bridge::create`: a direct request to an unlocked Mac |
+| Create with a chosen agent; list the agents | Blocked | Done in the link (`create_as`, `agents`). No request carries an agent: section 12's protocol change waits for the owner |
+| Orca in the new-session picker | Blocked | `creation_rank` stays none until the same decision: the list is the same for every Mac and cannot say one Mac's switch is off |
+| Create with a model or an effort | No | Refused by name; they are set on the chat afterwards |
+| Create from the scheduler, dispatch or Locked Use | No | Refused by name: creation is a direct request to an unlocked Mac |
+| Pin, move, sections | No | Orca's sidebar has none of them |
+| Archive | No | Orca has no archive. Muster's own archive (hiding a session in Muster) is Open |
+| Rename, delete | No | Muster has no such request for any app; Orca's delete is permanent |
+| Open the chat in Orca's window | Open | Orca has `agentSession.reveal`; Muster has no such request for any app |
+
+Around the session:
+
+| Operation | Status | How, or why not |
+|---|---|---|
+| Files and Git of the working directory | Open | The daemon already answers them from the session's directory, which Orca's record gives (a folder workspace without a launch directory has none). Clients hide the tab: the profile says `files = false`, and a capability under the switch would hide it while the switch is off although nothing of it uses the control route |
+| Terminal in the working directory | Read | Not the app's: a Muster terminal in the session's directory, offered where the record gives one |
+| Chat mode (list, open) | No | Orca has no chat mode beside its agent sessions |
+| Side chat | No | Forks a Claude Code or Codex CLI session; an Orca chat is neither |
+| Inspect the window, question diagnostics | No | Accessibility tools; Orca is never read through Accessibility (decision 10.2) |
+| The look after a failed send (vision) | No | As inspect; a send's outcome comes from Orca's record |
+| Cloud sessions | No | Orca has none |
+
+What "Open" would take, in the order proposed:
+
+1. **Files and Git.** Declare files for Orca outside the switch: the
+   capability set of a switched app keeps what does not use its control
+   route. A change in `route.rs` and the profile, no new request.
+2. **Sub-agent rows**, read-only, from the store.
+3. **Muster's own archive** for Orca's sessions.
+4. **Sending on a locked Mac without unlocking it.** Shared with
+   DeepSeek Harness; it changes Locked Use and needs its own decision.
+5. **Terminal agents.** A second kind of session with its own reads and
+   its own send (`terminal.send`, which has no receipt).
+6. **Permission and plan mode, Orca's image attachments, opening the
+   chat in Orca.** Each needs a surface the engine or the protocol does
+   not have.
 
 Send, approval, question cards, interrupt, the queue's actions and the
 model choices are implemented in `orca_ide::live` and tested against a
@@ -888,8 +941,27 @@ has a local-only request, a CLI and a screen. Its cost is its name: the
 list was introduced for apps driven through Accessibility, and for Orca
 an entry now also means "Muster may use the credential Orca keeps on
 this Mac". The Mac app should say so where the owner adds the app; that
-screen is a follow-up (a labelled toggle for Orca in Settings), not part
-of this change.
+screen is a follow-up, not part of this change.
+
+**Proposal (not implemented): the toggle in the Mac app.** No Swift
+changes with this ADR.
+
+- Where: the local policy screen of the Mac app
+  (`MusterUI/NetworkScreens.swift`), section "Application access", which
+  today lists `policy.axAllowlist` as bare bundle ids with "Remove" and a
+  text field with "Add".
+- What: above that list, one row shown only on a Mac where Orca is
+  installed: a toggle "Control Orca sessions", with the caption "Lets
+  Muster send to Orca's sessions and answer their prompts, using the
+  access key Orca keeps on this Mac. Orca is not read through
+  Accessibility. Off: its sessions are listed and read only."
+- How: the toggle is on while `policy.axAllowlist` contains
+  `com.stablyai.orca`, and adds or removes that one entry. The screen
+  saves as it does now, with the existing `policy.set` request over the
+  local socket. No new request, field or store.
+- The bare-id list keeps showing the entry, so the two never disagree.
+- Other clients show nothing: the policy is this Mac's and is not
+  changed from another device.
 
 ## Alternatives
 
