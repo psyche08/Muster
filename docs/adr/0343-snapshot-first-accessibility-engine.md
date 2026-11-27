@@ -640,7 +640,7 @@ A part marked (r) or (w) is not started before the owner answers.
 | 6.7 Organisation | `native_organization.rs`: nine whole-window snapshots around a row's menu (rename, archive, pin) | Organisation actions on the wrong or a vanished menu | (r) a row's menu open in Claude Code and in Codex |
 | 6.8 Creation | The two walks of `native_create.rs` and its 24 branches on the provider's name; the new-session page read as a capture, the differences as profile data | Creation that cannot prove an empty form; the provider-name branches | (r) the new-session page of Claude Code and of Codex with its project picker closed and open. `claude-chat-new.dump` and `chatgpt-chat-new.dump` cover Chat only |
 | 6.9 Interruption | The Stop press on a cached element; pressed on a node reference of the controls capture | A Stop that reports success on a stale button | (w) one Stop of a running turn; lands with 5b |
-| 7. Diagnostic ring | Nothing is removed. A failed look keeps its captures, content-free (roles, subroles, counts, stops, times), in a bounded ring in the daemon's data directory | Failures that cannot be told apart afterwards ("0 matches", "not open"); the next census becomes a query | (n), once the integration session passes the data directory to the controller factory |
+| 7. Diagnostic ring (done for the session-list look, `%SHA%`) | Nothing is removed. A failed look keeps its captures, content-free (roles, subroles, counts, stops, times), in a bounded ring in the daemon's data directory | Failures that cannot be told apart afterwards ("0 matches", "not open"); the next census becomes a query | (n), once the integration session passes the data directory to the controller factory |
 | 8.1 Page URLs and window scope as profile data (done, `17635e60`) | `navigation_restore::from_url`, which matches on the provider's name, and `session_window::scoped`; the profile states the page URL forms and whether an operation is bound to one window | No user-visible failure; a new Electron app then needs profile data only (D10) | (n). Both are keys under `[controls]`: every caller of the window scope is an Accessibility module, which runs only for an app with that table |
 | 8.2 Provider-name guard | Nothing; a test that fails when code in this work's files compares a provider's name | Keeps 6.1, 6.8 and 8.1 from growing back | (n), after 8.1 and 6.8 |
 | 8.3 Remove the live `AxQuery` | `impl AxQuery for Element`: selectors then run on captures only | A decision made on live elements, which no replay can test | (w): only after 5b and every part of 6 |
@@ -965,10 +965,33 @@ handed over for verification.
 
 ### Diagnostic ring
 
-The directory is a configuration field added by this work after the service
-split lands. It is on by default only with all of: redaction before the
-write, directory mode 0700, a size and a rate limit, and no transfer off the
-device. `agent-halo.md` will state what the ring holds and how long.
+As built (`%SHA%`, `muster_agent::ax_engine::ring`), narrower than D9
+describes: an entry holds no text of the app at all, so there is nothing to
+redact.
+
+- **What an entry holds.** Per capture: the reading, the node count, why
+  the walk stopped, its time, and per node its depth, role and subrole. A
+  role or subrole is written only when it is a name of the Accessibility
+  vocabulary (`AX` and letters or digits); anything else is `other`. The
+  head line has the time, the operation, the provider and the outcome, all
+  names from the code. No title, description, value, URL, identifier or
+  session id. An entry cannot be replayed as a fixture; it says which part
+  of the tree a look read and where it stopped.
+- **Where and how much.** `ax-ring/` in the daemon's data directory, mode
+  0700; numbered text files, mode 0600; 16 entries of at most 512 KiB, the
+  oldest removed for a new one; one entry a minute at most. Nothing leaves
+  the device. The daemon names the directory at start
+  (`ring::open`, macOS only); a process that does not, such as a test or
+  the command line, never writes.
+- **When.** A look at the session list that ended without a row and not
+  complete: the shell and every list that stopped early, or the failure's
+  name alone when the shell itself was not captured. A look that found its
+  row, or read everything and did not find it, writes nothing and builds
+  nothing. Other looks (discovery, the control scan) are not connected yet.
+
+The controllers are made by functions the daemon calls, with no
+configuration object of their own, so the directory is named once per
+process, not passed through `AgentConfig`.
 
 ### Windows
 
@@ -1111,6 +1134,7 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `7fbe7065` list placement as a profile rule (plan 6.1) | Which landmark is the list for a look that reads one window only comes from the profile (`[controls.sessions.in_window]`: the sidebar's names and the heading of the "unavailable" alert), not from the provider's name. `scan_sidebar` passes whether the look reads one window; Claude's profile carries the rule, Codex and CatDesk have none. No behaviour change is intended | `session_list_look_on_device` for Claude with `MUSTER_SIDEBAR_TEST_BACKGROUND=1` and without, and for Codex with it: the same areas, rows and candidates as before the commit | The background and bound-window navigation of the write smoke |
 | `17635e60` page URLs and window scope as profile data (plan 8.1) | `navigation_restore::from_url` no longer matches on the provider's name: the form of a session page (`[controls.pages] code`) and where Chat conversations live (`chat`) are profile data, and the Chat rule is decided in Shared Rust (`Pages::chat_id`). `session_window::scoped` is gone: `[controls] bound_window` says whether an operation is bound to one window. No behaviour change is intended | `discovery_on_device` and `outer_web_areas_on_device` for Claude and Codex bind the same window as before; `session_list_look_on_device` unchanged | The page a navigation returns to, in the write smoke: Code to Code, and from a Chat page back to it, in Claude and in Codex |
 | `df7369b3` where a Chat page's nodes are (plan 9.1, test only) | No production path changes. `chat_page_read_on_device` (`MUSTER_CHAT_TEST_APP=claude` or `codex`) reads the window once as the Chat observation does and prints the node count, whether the read was complete, its time, the nodes per part (lists, main landmark, menu bar, other), the mode, and whether the page's URL or only the list names the conversation | Run it when an app happens to show a Chat page; it navigates nowhere and prints counts, times and fixed names only | None |
+| `%SHA%` diagnostic ring (plan 7) | A look at the session list that ended without a row and not complete keeps the shape of what it read in `ax-ring/` under the daemon's data directory: roles, subroles, depths, counts, stops and times only; 16 entries, 512 KiB each, one a minute, files 0600 in a directory 0700. A look that answers writes and builds nothing. The daemon names the directory at start | After an installed build ran for a day: `ls -l` of `ax-ring/` shows at most 16 files of mode 0600 and no file over 512 KiB; `grep -c` of a known session title over the directory is 0 | None of its own. An entry appears only when a look fails, which the write smoke may or may not cause |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored

@@ -13,6 +13,7 @@ use std::time::Duration;
 use crate::ax_engine::capture::{Capture, Descent, NodeRef};
 use crate::ax_engine::failure::AxFailure;
 use crate::ax_engine::host::{AxHost, Reading};
+use crate::ax_engine::ring::Shot;
 use crate::desktop_chat::{AxNode, AxTree};
 use crate::native_scan::{ScanStop, descend_web_area};
 use crate::native_sidebar::{self, LabelNode};
@@ -519,6 +520,11 @@ pub struct Listing {
     /// What was read, in order: two passes when the first found no list
     /// beside the main landmark.
     pub passes: Vec<Pass>,
+    /// For the diagnostic ring, only when the look ended without a row
+    /// and not complete: the shape of the shell and of each list that
+    /// stopped early. Empty otherwise, so a look that answers costs
+    /// nothing.
+    pub evidence: Vec<Shot>,
 }
 
 /// One look at the app's session list for the session of `query`: the
@@ -576,6 +582,13 @@ pub fn list<H: AxHost + ?Sized>(
     let mut passes = first.passes;
     passes.append(&mut second.passes);
     second.passes = passes;
+    // The first pass found no list at all; what it read is evidence only
+    // when the second ends without an answer too.
+    if !second.evidence.is_empty() {
+        let mut evidence = first.evidence;
+        evidence.append(&mut second.evidence);
+        second.evidence = evidence;
+    }
     Ok(second)
 }
 
@@ -638,6 +651,9 @@ fn pass<H: AxHost + ?Sized>(
                 break;
             }
         };
+        if !area.complete() {
+            listing.evidence.push(Shot::of(Reading::List, &area));
+        }
         let found = rows(rules.controls, &area, in_chat, query, &mut *by_url);
         // A capture does not say what can be pressed; the app is asked
         // about the rows that matched only.
@@ -698,6 +714,11 @@ fn pass<H: AxHost + ?Sized>(
         };
         listing.rows = 0;
         listing.identified = 0;
+    }
+    if listing.candidates.is_empty() && !listing.complete {
+        listing.evidence.insert(0, Shot::of(Reading::Shell, &shell));
+    } else {
+        listing.evidence.clear();
     }
     // Every node kept is of an area's capture.
     host.release(&shell);
@@ -1086,6 +1107,35 @@ AXApplication title="Claude"
             found.passes[0].areas[0].stop,
             Some(ScanStop::NodeRead(Some(-25204)))
         );
+    }
+
+    /// Evidence for the diagnostic ring is kept only by a look that ended
+    /// without a row and not complete: the shell and the list that stopped.
+    #[test]
+    fn only_a_look_without_an_answer_keeps_evidence() {
+        let stopped = |title: &str| {
+            let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+            host.fault(Fault::Read {
+                capture: 2,
+                node: 8,
+                code: -25204,
+            });
+            listed(&mut host, true, title)
+        };
+        let found = stopped("Absent");
+        assert!(found.candidates.is_empty() && !found.complete);
+        let epochs: Vec<u64> = found.evidence.iter().map(|shot| shot.epoch).collect();
+        let pass = &found.passes[0];
+        assert_eq!(epochs, [pass.shell.epoch, pass.areas[0].epoch]);
+        // It stopped early too, but it has its row.
+        let found = stopped("Wanted");
+        assert!(!found.candidates.is_empty() && !found.complete);
+        assert!(found.evidence.is_empty());
+        // Read whole and not listed: an answer.
+        let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+        let found = listed(&mut host, true, "Absent");
+        assert!(found.candidates.is_empty() && found.complete);
+        assert!(found.evidence.is_empty());
     }
 
     #[test]
