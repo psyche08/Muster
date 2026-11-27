@@ -382,13 +382,15 @@ pub fn discover(profile: &AppProfile, pid: u32, resolver: &Resolver) -> Vec<Stri
         return Vec::new();
     };
     let mut sessions = Vec::new();
-    root.walk(|node| {
-        if node.role() == "AXWebArea"
-            && let Some(id) = resolver(&WebAreaKey::of(node))
-        {
-            sessions.push(id);
-        }
-        true
+    super::ax_port::with_priority(super::ax_port::Priority::Discovery, || {
+        root.walk(|node| {
+            if node.role() == "AXWebArea"
+                && let Some(id) = resolver(&WebAreaKey::of(node))
+            {
+                sessions.push(id);
+            }
+            true
+        })
     });
     sessions
 }
@@ -1459,6 +1461,8 @@ fn find_controls_with_budget(
     let mut transcripts = 0usize;
     let mut panels = 0usize;
     let mut diagnostics = Vec::new();
+    // The control scan takes its turn at the app like any walk (ADR 0343 D1).
+    let mut turn = super::ax_port::Turn::take(web_area);
     let started = std::time::Instant::now();
     let mut stop = None;
     while let Some((node, parent)) = todo.pop_front() {
@@ -1467,7 +1471,8 @@ fn find_controls_with_budget(
             stop = Some(ScanStop::NodeLimit);
             break;
         }
-        if started.elapsed() >= budget {
+        turn.checkpoint();
+        if turn.walked(started) >= budget {
             stop = Some(ScanStop::TimeLimit);
             break;
         }
@@ -1908,8 +1913,12 @@ impl NativeAppController {
     }
 
     async fn poll_loop(self: Arc<Self>) {
+        use super::ax_port::{Priority, with_priority};
         let mut previous_process = None;
         let mut next_observation = std::time::Instant::now();
+        // A session whose view is not shown fails every look the same way;
+        // look less often until one finds it again (ADR 0343 D1).
+        let mut backoff = muster_agent::ax_engine::port::ObservationBackoff::default();
         loop {
             tokio::time::sleep(STATE_POLL).await;
             if Arc::strong_count(&self) == 1 {
@@ -1957,18 +1966,29 @@ impl NativeAppController {
             }
             if screen_locked() || !ax::trusted() {
                 next_observation = std::time::Instant::now();
+                backoff.succeeded();
                 self.unobserve(SessionState::Unknown).await;
                 continue;
             }
             if std::time::Instant::now() < next_observation {
                 continue;
             }
-            next_observation = std::time::Instant::now() + Duration::from_secs(3);
-            if self.check_identity().is_err() {
+            // The background look gives way to a client's operation on the
+            // same app.
+            if let Err(error) = with_priority(Priority::Observation, || self.check_identity()) {
+                next_observation = std::time::Instant::now() + backoff.failed();
+                if backoff.first_failure() {
+                    log::info!(
+                        "native observation paused for session={}: {error}; looking again with backoff",
+                        self.session
+                    );
+                }
                 self.unobserve(SessionState::Unknown).await;
                 continue;
             }
-            self.observe().await;
+            backoff.succeeded();
+            next_observation = std::time::Instant::now() + backoff.delay();
+            self.observe_at(Priority::Observation).await;
             if matches!(
                 self.state(),
                 SessionState::Running | SessionState::WaitingApproval
@@ -2021,6 +2041,12 @@ impl NativeAppController {
     /// Reads the visible state: an enabled Stop control means running,
     /// enabled approval options mean a decision is pending.
     async fn observe(&self) -> bool {
+        self.observe_at(super::ax_port::Priority::Operation).await
+    }
+
+    /// `observe` for a caller that is not an operation: its walks give way
+    /// to one (ADR 0343 D1).
+    async fn observe_at(&self, priority: super::ax_port::Priority) -> bool {
         let _observation = self.observation.lock().await;
         let (root, web_area) = {
             let surface = self.surface.lock().unwrap();
@@ -2032,13 +2058,16 @@ impl NativeAppController {
                 && (self.resolver)(&WebAreaKey::of(&web_area)).as_deref()
                     == Some(self.session.as_str())
         };
-        if !valid() {
+        use super::ax_port::with_priority;
+        if !with_priority(priority, &valid) {
             return false;
         }
         let controls = self.profile.controls();
         let observed = web_area.clone();
         let snapshot = muster_agent::control_guard::spawn_blocking(move || {
-            super::native_chat::approval_snapshot(&observed)
+            with_priority(priority, || {
+                super::native_chat::approval_snapshot(&observed)
+            })
         })
         .await;
         let Ok((tree, elements)) = snapshot else {
@@ -2055,7 +2084,7 @@ impl NativeAppController {
             }
             return false;
         }
-        if !valid() {
+        if !with_priority(priority, &valid) {
             return false;
         }
         let stop = tree

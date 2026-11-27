@@ -5,6 +5,7 @@
 //! platform reports what the app shows and the service keeps it.
 
 pub mod attachments;
+pub mod ax_engine;
 mod cache;
 pub mod catalog;
 pub mod catdesk;
