@@ -142,6 +142,19 @@ pub struct DaemonConfig {
     pub log_upload: Option<String>,
 }
 
+/// Whether `policy` lets Muster drive `app` through the interface the app
+/// itself serves. Such an interface (a profile `[runtime]`) carries a
+/// credential the app wrote for its own clients, so it is used only where
+/// this machine's owner put the app in the local list of apps Muster may
+/// drive; an app without one needs no such switch here (ADR 0340, section
+/// 14). The policy is local: only the local socket changes it.
+pub fn control_allowed(
+    policy: &muster_core::LocalPolicy,
+    app: &muster_agent::profile::App,
+) -> bool {
+    app.runtime.is_none() || policy.ax_allowlist.iter().any(|id| id == app.app.bundle_id)
+}
+
 pub type SignerFactory = Arc<dyn Fn(&Store) -> anyhow::Result<SharedSigner> + Send + Sync>;
 
 impl std::fmt::Debug for DaemonConfig {
@@ -453,6 +466,17 @@ impl Daemon {
                     Err(error) => log::warn!("cloud sessions off: no HTTPS client: {error}"),
                 }
             }
+            // The owner's switch of Orca's control route, read from the
+            // policy each time it is asked (ADR 0340, section 14).
+            agent.orca.control = muster_agent::orca_ide::Switch::by({
+                let policy = policy.clone();
+                move || {
+                    control_allowed(
+                        &policy.read().unwrap(),
+                        &muster_agent::profile::ORCA_IDE_APP,
+                    )
+                }
+            });
             if agent.cli_runtime.is_none() {
                 match muster_agent::cli::runtime::NativeRuntime::open(&config.dir.join("orca")) {
                     Ok(runtime) => agent.cli_runtime = Some(runtime),
@@ -1051,6 +1075,11 @@ impl Daemon {
     }
     pub fn policy(&self) -> &SharedPolicy {
         &self.policy
+    }
+    /// Whether this machine's owner has the control route of `app` on
+    /// ([`control_allowed`]), as the policy says now.
+    pub fn control_allowed(&self, app: &muster_agent::profile::App) -> bool {
+        control_allowed(&self.policy.read().unwrap(), app)
     }
     pub fn name(&self) -> String {
         self.roster()
