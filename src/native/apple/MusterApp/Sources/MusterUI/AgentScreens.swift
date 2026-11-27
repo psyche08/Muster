@@ -41,7 +41,7 @@ struct AgentsView: View {
                 ContentUnavailableView(agents.query.isEmpty ? "No sessions" : "No matches", systemImage: agents.query.isEmpty ? "bubble.left.and.text.bubble.right" : "magnifyingglass", description: Text(agents.query.isEmpty ? "Codex and Claude sessions on this device show up here." : "Try another word from the title or conversation."))
             }
             ForEach(agents.errors + agents.searchNotices, id: \.self) { error in
-                Label(error, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                Label(error, systemImage: "info.circle").chatFont(.caption).foregroundStyle(.secondary)
             }
             if agents.searchHasMore {
                 Button { core.agentCatalogAction(.searchMore, value: "") } label: {
@@ -96,20 +96,20 @@ private struct CatalogSessionGroup: View {
                 }.disabled(section.loadingMore)
             }
             if section.expanded && section.count == 0 {
-                Text("No sessions").font(.caption).foregroundStyle(.secondary)
+                Text("No sessions").chatFont(.caption).foregroundStyle(.secondary)
             }
         } header: {
             Button { core.agentCatalogAction(.toggleSection, value: section.key) } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: section.expanded ? "chevron.down" : "chevron.right").font(.caption2)
+                    Image(systemName: section.expanded ? "chevron.down" : "chevron.right").chatFont(.micro)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(section.title).font(.subheadline.weight(.semibold))
+                        Text(section.title).chatFont(.sidebarRow)
                         if !section.subtitle.isEmpty {
-                            Text(section.subtitle).font(.caption2).foregroundStyle(.secondary)
+                            Text(section.subtitle).chatFont(.caption).foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
-                    Text("\(section.count)").font(.caption).foregroundStyle(.secondary)
+                    Text("\(section.count)").chatFont(.caption).foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).textCase(nil).disabled(searching)
             .accessibilityLabel("\(section.title), \(section.count) sessions, \(section.expanded ? "expanded" : "collapsed")")
@@ -139,7 +139,7 @@ struct CatalogSessionRow: View, Equatable {
             if row.expandable {
                 Button { core.agentCatalogAction(.toggleFamily, value: row.key) } label: {
                     Image(systemName: row.expanded ? "chevron.down" : "chevron.right")
-                        .font(.caption).frame(width: 24, height: 28).contentShape(Rectangle())
+                        .chatFont(.caption).frame(width: 24, height: 28).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .accessibilityLabel(row.expanded ? "Collapse child conversations" : "Expand child conversations")
             }
@@ -200,7 +200,7 @@ private struct OrcaCreateSheet: View {
                 TextField("Absolute directory on this device", text: $directory)
                     .autocorrectionDisabled()
                 Text("Uses the existing directory. The selected CLI agent must be installed and signed in on that device. Session management is built into Muster.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .chatFont(.caption).foregroundStyle(.secondary)
             }
             .navigationTitle("New CLI session")
             .toolbar {
@@ -249,7 +249,7 @@ private struct NativeCreateSheet: View {
                     TextEditor(text: $prompt).frame(minHeight: 100)
                 }
                 Text("Opens a new Code session in the app on that Mac and sends the first message. The app must be installed and signed in there, and the directory must exist. Muster checks your Locked Use permission when that Mac is locked.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .chatFont(.caption).foregroundStyle(.secondary)
             }
             .navigationTitle("New desktop session")
             .toolbar {
@@ -304,7 +304,7 @@ struct DeviceTabs: View {
                 Text(name).lineLimit(1)
                 if id != "*" { Circle().fill(connected ? Color.green : Color.secondary).frame(width: 5, height: 5) }
             }
-            .font(.subheadline.weight(.medium))
+            .chatFont(.control.weight(.medium))
             .padding(.horizontal, 12).padding(.vertical, 8)
             .foregroundStyle(selected == id ? Color.white : Color.primary)
             .background(selected == id ? Color.accentColor : Color.secondary.opacity(0.1), in: Capsule())
@@ -346,7 +346,7 @@ struct TurnFooter: View {
                     .help("API-equivalent cost; not subscription billing. Pricing snapshot: \(usage.pricingDate)")
             } else { Text("Cost unavailable") }
         }
-        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        .chatFont(.caption).monospacedDigit().foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 8)
     }
@@ -373,21 +373,21 @@ struct SessionRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(session.title.isEmpty ? session.id : session.title)
-                    .font(.body.weight(.medium)).lineLimit(1).truncationMode(.tail)
+                    .chatFont(.sidebarRow).lineLimit(1).truncationMode(.tail)
                     .help(session.title.isEmpty ? session.id : session.title)
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 2) {
                     StateBadge(state: session.state)
                         .labelStyle(.titleAndIcon)
                     if session.processState == "running" && session.state == "unknown" {
-                        Text("process alive").font(.caption2).foregroundStyle(.secondary)
+                        Text("process alive").chatFont(.caption).foregroundStyle(.secondary)
                     }
                 }.fixedSize(horizontal: true, vertical: false)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if !launch.isEmpty {
                     Text(launch)
-                        .font(.caption2.weight(.semibold))
+                        .chatFont(.badge.weight(.medium))
                         .padding(.horizontal, 5)
                         // Drawn past the text so the row keeps its height.
                         .background(Capsule().fill(Color.secondary.opacity(0.15)).padding(.vertical, -1.5))
@@ -405,9 +405,9 @@ struct SessionRow: View {
                     Text(relative(session.updatedUnix)).fixedSize().layoutPriority(1)
                         .accessibilityLabel("Last message \(relative(session.updatedUnix))")
                 }
-            }.font(.caption).foregroundStyle(.secondary)
+            }.chatFont(.caption).foregroundStyle(.secondary)
             if !session.searchSnippet.isEmpty {
-                Text(session.searchSnippet).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                Text(session.searchSnippet).chatFont(.secondary).foregroundStyle(.secondary).lineLimit(3)
             }
         }
         .padding(.vertical, 3)
@@ -419,11 +419,11 @@ struct StateBadge: View {
     let state: String
     var body: some View {
         switch state {
-        case "running": Label("working", systemImage: "circle.fill").font(.caption).foregroundStyle(.green)
-        case "waiting_approval": Label("needs you", systemImage: "hand.raised.fill").font(.caption).foregroundStyle(.orange)
-        case "idle": Text("idle").font(.caption).foregroundStyle(.secondary)
-        case "ended": Text("ended").font(.caption).foregroundStyle(.secondary)
-        default: Text("unknown").font(.caption).foregroundStyle(.secondary)
+        case "running": Label("working", systemImage: "circle.fill").chatFont(.caption).foregroundStyle(.green)
+        case "waiting_approval": Label("needs you", systemImage: "hand.raised.fill").chatFont(.caption).foregroundStyle(.orange)
+        case "idle": Text("idle").chatFont(.caption).foregroundStyle(.secondary)
+        case "ended": Text("ended").chatFont(.caption).foregroundStyle(.secondary)
+        default: Text("unknown").chatFont(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -451,7 +451,6 @@ struct ChatView: View {
     @State private var atLatest = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
-    @ScaledMetric(relativeTo: .body) private var bodySize = ChatStyle.bodySize
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
 
     init(core: MusterCore, vm: ViewModel) {
@@ -488,7 +487,7 @@ struct ChatView: View {
                 core.codeAction(.run, id: chat.codePreview.id); contentTab = "Terminal"
             })
         }
-        .font(.system(size: bodySize * style.bodyScale))
+        .chatFont(style.body)
         .foregroundStyle(palette.text)
         .background(palette.canvas)
         .environment(\.openURL, OpenURLAction { url in
@@ -636,7 +635,7 @@ struct ChatView: View {
         VStack(alignment: .leading, spacing: 12) {
             if chat.loading && chat.messageCount == 0 { ProgressView("Loading conversation…") }
             if !chat.loadError.isEmpty {
-                Label(chat.loadError, systemImage: "wifi.exclamationmark").font(.callout).foregroundStyle(.secondary)
+                Label(chat.loadError, systemImage: "wifi.exclamationmark").chatFont(.secondary).foregroundStyle(.secondary)
             }
             if !chat.loading && chat.messageCount == 0 && chat.loadError.isEmpty {
                 Text(chat.session.transcriptNotice.isEmpty ? "No messages yet" : chat.session.transcriptNotice)
@@ -684,7 +683,7 @@ struct ChatView: View {
             }.id(id)
         } else {
             VStack(alignment: .leading, spacing: 9) {
-                Label("Question", systemImage: "bubble.left.and.text.bubble.right").font(.headline)
+                Label("Question", systemImage: "bubble.left.and.text.bubble.right").chatFont(.body.weight(.semibold))
                 ForEach(message.questions, id: \.id) { question in
                     Text(question.prompt).textSelection(.enabled)
                     ForEach(question.options, id: \.id) { option in
@@ -718,7 +717,7 @@ struct ChatView: View {
         if !chat.lockedUseStatus.isEmpty {
             HStack {
                 ProgressView().controlSize(.small)
-                Text(chat.lockedUseStatus).font(.caption)
+                Text(chat.lockedUseStatus).chatFont(.caption)
                 Spacer()
                 if chat.canCancelLockedUse { Button("Cancel") { core.cancelLockedUse() } }
             }.padding(8)
@@ -735,7 +734,7 @@ struct ChatView: View {
         // A desktop chat keeps its draft when the core moves it to
         // another Mac (every Mac shows the same conversation).
         if !chat.composerDisabledReason.isEmpty {
-            Label(chat.composerDisabledReason, systemImage: "eye").font(.caption).foregroundStyle(.secondary).padding(12)
+            Label(chat.composerDisabledReason, systemImage: "eye").chatFont(.caption).foregroundStyle(.secondary).padding(12)
         } else {
             ChatComposer(core: core, chat: chat)
                 .id(chat.session.mode == "chat" ? chat.session.id : "\(chat.deviceID):\(chat.session.id)")
@@ -774,7 +773,7 @@ struct ConversationBlock: View {
             case "compact_context": CompactContext(message: block.message)
             case "provider_card":
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(block.title).font(.caption).foregroundStyle(.secondary)
+                    Text(block.title).chatFont(.caption).foregroundStyle(.secondary)
                     MessageBubble(message: block.message, parts: block.parts)
                 }
                 .padding(12)
@@ -808,7 +807,7 @@ struct AdmittedSendRow: View, Equatable {
             MessageBubble(message: block.message).opacity(failed ? 0.65 : 0.85)
             Label(block.title, systemImage: failed ? "exclamationmark.circle"
                 : attention ? "clock.badge.questionmark" : "arrow.up.circle")
-                .font(.caption)
+                .chatFont(.caption)
                 .foregroundStyle(attention ? AnyShapeStyle(.orange) : AnyShapeStyle(palette.secondary))
                 .padding(.trailing, 4)
         }
@@ -850,7 +849,7 @@ struct WorkingGroup: View {
                 workGroup
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -867,7 +866,7 @@ struct WorkingGroup: View {
                 VStack(alignment: .leading, spacing: DeepSeekChat.rowGap) { rows }
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -878,7 +877,7 @@ struct WorkingGroup: View {
                     Image(systemName: block.completed ? "checkmark.circle" : "circle.dotted")
                     Text(block.title)
                     Spacer(minLength: 0)
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").chatFont(.caption)
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -888,7 +887,7 @@ struct WorkingGroup: View {
                 VStack(alignment: .leading, spacing: 12) { rows }
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -896,7 +895,7 @@ struct WorkingGroup: View {
         ForEach(block.children, id: \.id) { child in
             if child.kind == "activity" { ActivityGroup(block: child) }
             else if child.kind == "reasoning" { ReasoningRow(block: child) }
-            else if child.kind == "notice" { Text(child.title).font(.caption).foregroundStyle(.secondary) }
+            else if child.kind == "notice" { Text(child.title).chatFont(.caption).foregroundStyle(.secondary) }
             else { MessageBubble(message: child.message, parts: child.parts) }
         }
         WorkDetails(block: block)
@@ -916,14 +915,14 @@ struct WorkDetails: View {
                 ProgressView().controlSize(.small)
                 Text("Loading steps…")
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .chatFont(.caption).foregroundStyle(.secondary)
             .onAppear { if block.details == "unloaded" { load(block.id) } }
         case "failed":
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(block.detailsError).lineLimit(3)
                 Button("Retry") { load(block.id) }
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .chatFont(.caption).foregroundStyle(.secondary)
         default:
             EmptyView()
         }
@@ -959,7 +958,7 @@ struct ActivityGroup: View, Equatable {
                 .padding(.leading, DeepSeekChat.bodyIndent)
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -970,7 +969,7 @@ struct ActivityGroup: View, Equatable {
                     Image(systemName: "terminal").frame(width: 20)
                     Text(block.title.isEmpty ? "Tool activity" : block.title).lineLimit(2)
                     Spacer(minLength: 0)
-                    Image(systemName: expansion.wrappedValue ? "chevron.down" : "chevron.right").font(.caption)
+                    Image(systemName: expansion.wrappedValue ? "chevron.down" : "chevron.right").chatFont(.caption)
                 }.contentShape(Rectangle()).padding(.vertical, 4)
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -979,7 +978,7 @@ struct ActivityGroup: View, Equatable {
                 ForEach(block.activityRows, id: \.id) { ToolActivityRow(row: $0).environment(\.transcriptDisclosurePath, disclosurePath + [block.id]) }
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -1017,18 +1016,18 @@ struct ToolActivityRow: View {
                 DeepSeekRowBody {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(row.category == "shell" ? "Shell" : row.toolName)
-                            .font(.system(size: DeepSeekChat.secondarySize - 1))
+                            .chatFont(.caption)
                         DeepSeekBoundedText(text: row.detail, maxHeight: DeepSeekChat.bodyMaxHeight / 2)
                         if !row.output.isEmpty {
                             Divider().opacity(0.6)
-                            Text("Output").font(.system(size: DeepSeekChat.secondarySize - 1))
+                            Text("Output").chatFont(.caption)
                             DeepSeekBoundedText(text: row.output, maxHeight: DeepSeekChat.bodyMaxHeight)
                         }
                     }
                 }
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
     }
 
     private var standardBody: some View {
@@ -1039,7 +1038,7 @@ struct ToolActivityRow: View {
                     Text(row.title).lineLimit(2).truncationMode(.tail)
                     ToolStatus(status: row.status)
                     Spacer(minLength: 0)
-                    Image(systemName: expansion.wrappedValue ? "chevron.down" : "chevron.right").font(.caption)
+                    Image(systemName: expansion.wrappedValue ? "chevron.down" : "chevron.right").chatFont(.caption)
                 }.contentShape(Rectangle()).padding(.vertical, 3)
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -1049,25 +1048,25 @@ struct ToolActivityRow: View {
                     Text(row.category == "shell" ? "Shell" : row.toolName)
                         .foregroundStyle(.secondary)
                     ScrollView(.vertical) {
-                        Text(row.detail).font(.system(size: ChatStyle.bodySize - 2, design: .monospaced))
+                        Text(row.detail).chatFont(.code)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 280)
                     if !row.output.isEmpty {
                         Text("Output").foregroundStyle(.secondary)
                         ScrollView(.vertical) {
-                            Text(row.output).font(.system(size: ChatStyle.bodySize - 2, design: .monospaced))
+                            Text(row.output).chatFont(.code)
                                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         }.frame(maxHeight: 280)
                     }
                     Text(row.isResult ? "Output received" : "Arguments")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .chatFont(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .padding(16).background(palette.code, in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.border.opacity(0.5)))
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
     }
 }
 
@@ -1084,7 +1083,7 @@ struct TurnChanges: View {
             DisclosureGroup(isExpanded: expansion) {
                 VStack(spacing: 0) {
                     if message.usage.changesIncomplete {
-                        Text("Some recorded changes could not be displayed").font(.caption).foregroundStyle(.secondary)
+                        Text("Some recorded changes could not be displayed").chatFont(.caption).foregroundStyle(.secondary)
                     }
                     ForEach(message.usage.changes, id: \.path) { change in
                         Button { open(change.path) } label: {
@@ -1094,7 +1093,7 @@ struct TurnChanges: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(change.openPath.isEmpty ? change.path : change.openPath).lineLimit(2).truncationMode(.middle)
                                     if !change.previousPath.isEmpty {
-                                        Text("From \(change.previousPath)").font(.caption2).foregroundStyle(.secondary)
+                                        Text("From \(change.previousPath)").chatFont(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer(minLength: 4)
@@ -1104,9 +1103,9 @@ struct TurnChanges: View {
                                 } else {
                                     Text(change.kind.capitalized).foregroundStyle(.secondary)
                                 }
-                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right").chatFont(.micro).foregroundStyle(.tertiary)
                             }
-                            .font(.system(.caption, design: .monospaced))
+                            .chatFont(.code)
                             .help("Recorded additions and removals across successful edits")
                             .padding(.vertical, 10).contentShape(Rectangle())
                         }.buttonStyle(.plain)
@@ -1115,7 +1114,7 @@ struct TurnChanges: View {
                 }.padding(.top, 4)
             } label: {
                 Label("\(message.usage.changes.count) changed files", systemImage: "doc.on.doc")
-                    .font(.subheadline.weight(.medium))
+                    .chatFont(.secondary.weight(.medium))
             }
             .padding(12)
             .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
@@ -1139,7 +1138,7 @@ struct CompactContext: View, Equatable {
                 .padding(.top, 8)
         } label: {
             Label("Compact context", systemImage: "text.alignleft")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .chatFont(.secondary).foregroundStyle(.secondary)
         }
         .tint(.secondary)
         .padding(.vertical, 6)
@@ -1152,7 +1151,6 @@ struct MessageBubble: View, Equatable {
     var parts: [Muster_App_MessagePart] = []
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
-    @ScaledMetric(relativeTo: .body) private var bodySize = ChatStyle.bodySize
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
     private var isUser: Bool { message.role == "user" }
 
@@ -1170,9 +1168,9 @@ struct MessageBubble: View, Equatable {
                 if parts.contains(where: { $0.kind == "code" }) {
                     ConversationText(text: message.text, parts: parts)
                 } else if isUser {
-                    Text(message.text).font(.system(size: bodySize * style.bodyScale))
+                    Text(message.text).chatFont(style.body)
                         .foregroundStyle(palette.userText)
-                        .lineSpacing(bodySize * style.lineSpacing).textSelection(.enabled)
+                        .textSelection(.enabled)
                 } else {
                     ChatMarkdown(text: message.text)
                 }
@@ -1208,7 +1206,7 @@ private struct RelatedSessionView: View {
                                 Image(systemName: "chevron.right")
                             }
                             Text(session.relationship == "sidechat" ? "Side chat" : (session.relationship == "fork" ? "Fork" : (session.readOnly ? "Subagent · read only" : "Sub-session")))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .chatFont(.caption).foregroundStyle(.secondary)
                         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(.plain)
                     Divider()
@@ -1232,8 +1230,8 @@ private struct SessionTerminalPane: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(workspace.attached ? "Connected" : "Workspace terminal", systemImage: "terminal")
-                        .font(.subheadline.weight(.semibold))
-                    Text(workspace.cwd).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        .chatFont(.secondary.weight(.semibold))
+                    Text(workspace.cwd).chatFont(.caption.monospaced).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
                 if workspace.busy { ProgressView().controlSize(.small) }
@@ -1253,13 +1251,13 @@ private struct SessionTerminalPane: View {
                     Button("End terminal", role: .destructive) { core.sessionTerminal(.end) }.disabled(!workspace.canEnd)
                 } label: { Image(systemName: "ellipsis.circle").frame(width: 36, height: 36) }
             }.padding(.horizontal, 16).padding(.vertical, 10)
-            if !workspace.error.isEmpty { Text(workspace.error).font(.caption).foregroundStyle(.red).padding(8) }
+            if !workspace.error.isEmpty { Text(workspace.error).chatFont(.caption).foregroundStyle(.red).padding(8) }
             if workspace.attached || terminal.ended {
                 TerminalGridView(terminal: terminal, core: core).id(terminal.session)
                 #if os(iOS)
                 KeyBar(core: core, canPaste: terminal.canPaste, showsKeys: keyboardPrefs.terminalSystemKeyboard)
                 #endif
-                Text(terminal.status).font(.caption).padding(4)
+                Text(terminal.status).chatFont(.caption).padding(4)
             } else { Spacer(); Text(workspace.busy ? "Starting terminal…" : "Not connected").foregroundStyle(.secondary); Spacer() }
         }.accessibilityIdentifier("session-terminal")
         .sheet(isPresented: $desktopAttach) { DesktopTerminalAttachSheet(terminal: terminal) }

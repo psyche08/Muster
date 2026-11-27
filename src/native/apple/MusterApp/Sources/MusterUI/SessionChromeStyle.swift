@@ -71,14 +71,15 @@ struct SessionChromePalette {
     var selectionWash: Color { businessPrimary.opacity(0.12) }
 }
 
-/// Geometry and type shared by the session header, view tabs and trace page.
+/// Geometry shared by the session header, view tabs and trace page. The
+/// header's and tabs' type comes from the `ChatFont` tokens (ADR 0342); the
+/// trace page keeps its own DSH sizes below.
 enum SessionChromeMetrics {
     static let headerMinHeight: CGFloat = 76
     static let headerTopPadding: CGFloat = 10
     static let headerLeadingPadding: CGFloat = 20
     static let headerTrailingPadding: CGFloat = 28
     static let titleRowMinHeight: CGFloat = 30
-    static let titleFontSize: CGFloat = 14
     static let titleLineHeight: CGFloat = 20
     static let crumbGap: CGFloat = 4
     static let titleClusterGap: CGFloat = 10
@@ -86,7 +87,6 @@ enum SessionChromeMetrics {
     static let headerUtilitiesGap: CGFloat = 8
     static let headerUtilitiesMargin: CGFloat = 20
 
-    static let chipFontSize: CGFloat = 12
     static let chipHeight: CGFloat = 22
     static let chipHorizontalPadding: CGFloat = 7
     static let chipGap: CGFloat = 2
@@ -96,7 +96,6 @@ enum SessionChromeMetrics {
     static let tabsTopGap: CGFloat = 10
     static let tabsLeadingInset: CGFloat = 8
     static let tabGap: CGFloat = 32
-    static let tabFontSize: CGFloat = 13
     static let tabLineHeight: CGFloat = 16
     static let tabBottomInset: CGFloat = 9
     static let tabUnderlineHeight: CGFloat = 2
@@ -108,7 +107,6 @@ enum SessionChromeMetrics {
     // tall tabs, under the native navigation bar.
     static let compactHeaderTopPadding: CGFloat = 2
     static let compactHeaderPadding: CGFloat = 16
-    static let compactTabFontSize: CGFloat = 15
     static let compactTabLineHeight: CGFloat = 20
     static let compactTabTopInset: CGFloat = 10
     static let compactTabGap: CGFloat = 24
