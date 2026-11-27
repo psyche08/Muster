@@ -235,6 +235,10 @@ impl crate::provider::AppDriver for Driver {
         crate::sections::claude_title(config, id)
     }
 
+    fn creation_rank(&self) -> Option<u8> {
+        Some(0)
+    }
+
     fn organizer(&self) -> Option<&'static dyn crate::organization::Organizer> {
         Some(&crate::organization::ClaudeRegistry)
     }

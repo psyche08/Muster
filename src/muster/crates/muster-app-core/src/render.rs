@@ -163,9 +163,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                     ..Default::default()
                 })
                 .collect(),
-            native_create_apps: crate::update::native_create::APPS
-                .iter()
-                .map(|app| (*app).into())
+            native_create_apps: crate::update::native_create::apps()
+                .into_iter()
+                .map(Into::into)
                 .collect(),
             device_id: state.agents.device_id.clone(),
             native_sections: state.agents.native_sections.clone(),

@@ -4,6 +4,7 @@
 //! Desktop Chat-mode conversations (`desktop_chat`) have no transcript: the
 //! platform reports what the app shows and the service keeps it.
 
+pub mod app_link;
 pub mod attachments;
 mod cache;
 pub mod catalog;
@@ -216,7 +217,8 @@ pub struct AgentService {
     metadata_lock: tokio::sync::Mutex<()>,
     cli: Option<Arc<cli::Source>>,
     /// DeepSeek Harness's Muster plugin, when the app's home is known.
-    deepseek: Option<Arc<deepseek_app::Link>>,
+    /// The apps driven through an interface of their own, each with its link.
+    links: Vec<(Provider, Arc<dyn app_link::AppLink>)>,
     /// Sessions whose suggestion may be due; `None` without a predictor.
     predict: Option<mpsc::UnboundedSender<String>>,
     archive: Arc<muster_archive::Archive>,

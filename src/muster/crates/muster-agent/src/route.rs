@@ -240,9 +240,25 @@ impl SessionRoute {
     }
 }
 
+/// The apps a client may ask a Mac to start a session in, in the order
+/// they are offered.
+pub fn creatable() -> Vec<&'static str> {
+    let mut offered: Vec<_> = Provider::all()
+        .filter_map(|p| Some((p.driver().creation_rank()?, p.as_str())))
+        .collect();
+    offered.sort();
+    offered.into_iter().map(|(_, provider)| provider).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Creation is offered in Claude and Codex, in that order.
+    #[test]
+    fn creation_is_offered_in_claude_then_codex() {
+        assert_eq!(creatable(), ["claude", "codex"]);
+    }
 
     fn offered(provider: &str, domain: Domain) -> Vec<Capability> {
         let set = capabilities(provider, domain).unwrap();

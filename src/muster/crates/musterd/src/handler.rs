@@ -3712,6 +3712,93 @@ mod setup_permission_tests {
     /// An operation is refused by name when the app's profile does not
     /// declare it: CatDesk has no queue and no question cards, while the
     /// Codex profile declares both. Inspection is never gated.
+    /// The answer the handler gave before it read the capability set, for
+    /// every app and every request an app can withhold: the admission
+    /// checks beside Locked Use still refuse exactly what they refused.
+    #[test]
+    fn undeclared_answers_what_the_profile_match_answered() {
+        fn before(
+            caps: &muster_agent::profile::Capabilities,
+            request: &Req,
+        ) -> Option<&'static str> {
+            let (offered, what) = match request {
+                Req::AgentChatOptions(_) | Req::AgentChatSetOptions(_) => {
+                    (caps.model_options, "model or effort choices")
+                }
+                Req::AgentOrganize(_) => (caps.organization, "native organization"),
+                Req::AgentSend(_) => (caps.send, "sending prompts"),
+                Req::AgentInterrupt(_) => (caps.interrupt, "interrupting a turn"),
+                Req::AgentRespond(r) if !r.answers.is_empty() => (caps.questions, "question cards"),
+                Req::AgentRespond(r) if r.interaction.starts_with("queued:") => {
+                    (caps.queue, "queued messages")
+                }
+                Req::AgentRespond(_) => (caps.respond, "answering prompts"),
+                _ => (true, ""),
+            };
+            (!offered).then_some(what)
+        }
+        let respond = |interaction: &str, answers: usize| {
+            Req::AgentRespond(v1::AgentRespondRequest {
+                interaction: interaction.into(),
+                session: "s".into(),
+                answers: vec![v1::QuestionAnswer::default(); answers],
+                ..Default::default()
+            })
+        };
+        let requests = [
+            Req::AgentChatOptions(Default::default()),
+            Req::AgentChatSetOptions(Default::default()),
+            Req::AgentOrganize(Default::default()),
+            Req::AgentSend(Default::default()),
+            Req::AgentInterrupt(Default::default()),
+            respond("question:1", 2),
+            respond("queued:1", 2),
+            respond("queued:1", 0),
+            respond("approval:1", 0),
+            Req::AgentInspect(Default::default()),
+        ];
+        let none = muster_agent::profile::Capabilities {
+            send: false,
+            respond: false,
+            interrupt: false,
+            questions: false,
+            queue: false,
+            files: false,
+            chat: false,
+            model_options: false,
+            organization: false,
+        };
+        let declared = muster_agent::profile::APPS
+            .iter()
+            .map(|app| &app.capabilities)
+            .chain([&none]);
+        for caps in declared {
+            for request in &requests {
+                assert_eq!(undeclared(caps, request), before(caps, request));
+            }
+        }
+    }
+
+    /// Only DeepSeek Harness is driven through Muster's plugin: the route
+    /// answers what "the profile has a plugin" answered.
+    #[test]
+    fn the_plugin_route_is_the_profile_with_a_plugin() {
+        use muster_agent::route::Route;
+        for app in muster_agent::profile::APPS.iter() {
+            assert_eq!(
+                Route::of_app(app.provider()) == Route::Plugin,
+                app.plugin.is_some(),
+                "{}",
+                app.provider()
+            );
+            assert_eq!(
+                Route::of_app(app.provider()) == Route::Plugin,
+                app.provider() == "deepseek"
+            );
+        }
+        assert_ne!(Route::of_app("unknown"), Route::Plugin);
+    }
+
     #[test]
     fn undeclared_capabilities_are_named() {
         use muster_agent::profile::{CATDESK_APP, CODEX_APP, DEEPSEEK_APP};
