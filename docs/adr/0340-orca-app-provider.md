@@ -616,7 +616,7 @@ Driving a chat:
 | Slash-command and file completion | No | A window feature of Claude and Codex; Orca's result shapes are unconfirmed and clients offer it for those two only |
 | Compact | No | As completion |
 | Sending on a locked Mac | Switch | Through Locked Use, as for every app session. The Mac is unlocked for it although Orca does not need its window: Open, to skip the unlock for an app with a local interface |
-| Scheduled and dispatched sends | Switch | The scheduler's jobs take the same path as a send; its preflight also asks that Accessibility is granted to the daemon, which Orca does not use. Dispatch sends only to sessions it created, and it cannot create Orca's |
+| Scheduled and dispatched sends | Switch | The scheduler's jobs take the same path as a send. Its preflight asks that Accessibility is granted to the daemon only for an app driven through its windows, so not for Orca; the allowlist entry and the Locked Use setting are asked as for any app. Dispatch sends only to sessions it created, and it cannot create Orca's |
 
 Creating and organising:
 
@@ -884,6 +884,12 @@ by the list: the list only refuses.
   Locked Use lease, the navigation return) only refuse an app that is
   not on it. With the entry they let a request for Orca continue to the
   same route as above.
+- `scheduler::preflight`, and the check that runs while a scheduled job
+  is at work on an unlocked console, ask for the daemon's Accessibility
+  grant only where `Route::of_app` says the app is driven through
+  Accessibility. For Orca (and DeepSeek Harness) the grant is not asked:
+  a Mac that never granted it can still serve Orca's sessions once the
+  entry is there.
 
 The profile test `an_app_with_an_owners_switch_is_never_found_by_its_windows`
 holds the first two: an app with a `[runtime]` switch records no `gui`,
