@@ -78,6 +78,12 @@ struct PluginSection {
 #[serde(deny_unknown_fields)]
 struct RuntimeSection {
     descriptor: String,
+    /// The service a Mac advertises while its owner lets Muster use the
+    /// interface; the profile's capabilities hold only there. It can be
+    /// written nowhere but in this table: an app that is not driven
+    /// through an interface of its own has no place for one.
+    #[serde(default)]
+    switch: Option<String>,
     questions: bool,
     #[serde(default)]
     queue: bool,
@@ -1067,9 +1073,25 @@ pub static {name}_CLOUD: Cloud = Cloud {{
                     root.in_table("runtime")
                         .fail("descriptor is a relative file name under the app's home");
                 }
+                let switch = match &runtime.switch {
+                    Some(switch) => {
+                        if !switch.starts_with("agent.")
+                            || !switch.bytes().all(|byte| {
+                                byte.is_ascii_lowercase()
+                                    || byte.is_ascii_digit()
+                                    || matches!(byte, b'.' | b'-' | b'_')
+                            })
+                        {
+                            root.in_table("runtime")
+                                .fail("switch is a service name: agent.<app>.<what>.v<n>");
+                        }
+                        format!("Some({})", lit(switch))
+                    }
+                    None => "None".into(),
+                };
                 format!(
-                    "Some(&Runtime {{ descriptor: {} }})",
-                    lit(&runtime.descriptor)
+                    "Some(&Runtime {{ descriptor: {}, switch: {switch} }})",
+                    lit(&runtime.descriptor),
                 )
             }
             None => "None".into(),

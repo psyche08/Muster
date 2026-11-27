@@ -89,8 +89,9 @@ AXWebArea title="Session - Claude Code"
 
     #[test]
     fn the_outer_web_areas_are_kept_and_nothing_below_them_is_read() {
-        // Claude's window: two blank areas and the app shell, which holds
-        // the conversation's own area.
+        // Claude's window: two blank areas, the app shell and the
+        // conversation's own area. The recording lists the conversation's
+        // area beside the shell's, not below it, so all four are outer.
         let dump = include_str!("../../tests/fixtures/ax/claude-code.dump");
         let source = Capture::recorded(tree(dump), 1);
         let (capture, origin) = replay(&source, 0, NODE_LIMIT, 2, outer_web_areas());
@@ -98,14 +99,15 @@ AXWebArea title="Session - Claude Code"
         let areas: Vec<_> = (0..origin.len())
             .filter(|&i| capture.tree.nodes[i].role == "AXWebArea")
             .collect();
-        assert_eq!(areas.len(), 3);
+        assert_eq!(areas.len(), 4);
         assert!(areas.iter().all(|&i| capture.facts[i].kept));
         assert!(
             areas
                 .iter()
                 .all(|&i| capture.tree.nodes[i].children.is_empty())
         );
-        // The shell's area holds most of the window and is not entered.
+        // The conversation's area holds most of the window and is not
+        // entered.
         assert!(capture.tree.nodes.len() < source.tree.nodes.len() / 2);
     }
 

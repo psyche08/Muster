@@ -312,6 +312,10 @@ impl Handler for MusterHandler {
             if let Err(error) = authorize_request(&daemon, &ctx, &request, &access) {
                 return fail(error);
             }
+            // Before any queue, lock, Locked Use or ledger entry.
+            if let Err(error) = require_owner_switch(&daemon, &request) {
+                return fail(error);
+            }
             if let Req::AgentSend(send) = &request
                 && let Some(agent) = daemon.agent()
                 && let Err(error) = agent.check_send_target(&send.session)
@@ -2882,7 +2886,7 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
     }
     let agent = agent_of(daemon)?;
     let session = native_session(daemon, &request)?;
-    require_capability(agent, &session, &request)?;
+    require_capability(daemon, agent, &session, &request)?;
     agent.require_desktop_input(&session)?;
     if plugin && !agent.has_controller(&session) {
         return Err(Error::Unavailable(no_local_interface(agent, &session)));
@@ -3153,6 +3157,7 @@ fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> Stri
 /// not list, driven by a controller attached in-process): the engine's own
 /// checks decide those.
 fn require_capability(
+    daemon: &Daemon,
     agent: &muster_agent::AgentService,
     session: &str,
     request: &Req,
@@ -3163,6 +3168,13 @@ fn require_capability(
     else {
         return Ok(());
     };
+    // What the profile declares for an app with an owner's switch holds
+    // only while the switch is on.
+    if capability_of(request).is_some()
+        && let Some(off) = switched_off(app, &daemon.policy().read().unwrap())
+    {
+        return Err(Error::Unavailable(off));
+    }
     match undeclared(&app.capabilities, request) {
         None => Ok(()),
         Some(what) => Err(Error::Unavailable(format!(
@@ -3170,6 +3182,43 @@ fn require_capability(
             app.app.agent_label
         ))),
     }
+}
+
+/// The answer to a request on an app whose control route this machine's
+/// owner has not turned on (`crate::control_allowed`; ADR 0340, section
+/// 14): `None` while it is on, and for an app that has no such switch.
+fn switched_off(
+    app: &muster_agent::profile::App,
+    policy: &muster_core::LocalPolicy,
+) -> Option<String> {
+    (!crate::control_allowed(policy, app)).then(|| {
+        format!(
+            "{}'s control through Muster is turned off on this Mac",
+            app.app.agent_label
+        )
+    })
+}
+
+/// Refuses, by name, a request that would drive an app whose control
+/// route this machine's owner has not turned on: an operation on one of
+/// its sessions, or a session's creation in it. Reading its sessions is
+/// not driving it. This runs before the request waits for anything.
+fn require_owner_switch(daemon: &Daemon, request: &Req) -> Result<(), Error> {
+    let provider = match request {
+        Req::AgentNativeCreate(r) => Some(r.provider.clone()),
+        Req::AgentSend(_)
+        | Req::AgentRespond(_)
+        | Req::AgentInterrupt(_)
+        | Req::AgentChatOptions(_)
+        | Req::AgentChatSetOptions(_) => native_session(daemon, request)
+            .ok()
+            .and_then(|session| daemon.agent()?.session_provider(&session)),
+        _ => None,
+    };
+    let off = provider
+        .and_then(|provider| muster_agent::profile::app(&provider))
+        .and_then(|app| switched_off(app, &daemon.policy().read().unwrap()));
+    off.map_or(Ok(()), |off| Err(Error::Unavailable(off)))
 }
 
 /// What `request` needs that `caps` does not declare, if anything: a send,
@@ -3206,8 +3255,16 @@ async fn session_options(
     session: &str,
     set: Option<(&str, &str)>,
 ) -> Result<v1::AgentChatOptions, Error> {
-    desktop_ready(daemon)?;
     let agent = agent_of(daemon)?.clone();
+    // A session driven through its app's own interface is asked there:
+    // no window is opened or read, so neither Accessibility nor an
+    // unlocked console is needed for it.
+    let plugin = agent
+        .route(session)
+        .is_some_and(|route| route.route() == muster_agent::route::Route::Plugin);
+    if !plugin {
+        desktop_ready(daemon)?;
+    }
     let chat = muster_agent::desktop_chat::app_of(session);
     let app = if let Some(chat) = chat {
         chat.profile()
@@ -3229,6 +3286,9 @@ async fn session_options(
             "This provider offers no model or effort choices".into(),
         ));
     }
+    if let Some(off) = switched_off(app, &daemon.policy().read().unwrap()) {
+        return Err(Error::Unavailable(off));
+    }
     let _guard =
         crate::agent_bridge::hold_session(daemon, &agent, session, "model and effort").await?;
     if let Some(chat) = chat {
@@ -3241,7 +3301,13 @@ async fn session_options(
         )
         .await;
     }
-    crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
+    if plugin {
+        if !agent.has_controller(session) {
+            return Err(Error::Unavailable(no_local_interface(&agent, session)));
+        }
+    } else {
+        crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
+    }
     Ok(agent.model_options(session, set).await?)
 }
 
@@ -3387,6 +3453,7 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
     crate::multica::ownership::ordinary(daemon, &session)?;
     let provider = native_provider(daemon, request)?;
     let info = agent_of(daemon)?.session(&session);
+    require_owner_switch(daemon, request)?;
     let bundle = muster_core::apps::app(&provider)
         .ok_or_else(|| Error::Invalid("provider has no supported native app".into()))?
         .bundle_id;
@@ -3411,7 +3478,7 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
     }
     // Before any unlock: a session no desktop app shows has no input channel.
     agent_of(daemon)?.require_desktop_input(&session)?;
-    require_capability(agent_of(daemon)?, &session, request)?;
+    require_capability(daemon, agent_of(daemon)?, &session, request)?;
     Ok(provider)
 }
 
@@ -3422,6 +3489,11 @@ fn native_creation(daemon: &Daemon, r: &v1::AgentNativeCreateRequest) -> Result<
     crate::native_create::validate(r)?;
     if r.op_id.len() > 128 {
         return Err(Error::Invalid("operation id is too long".into()));
+    }
+    if let Some(off) = muster_agent::profile::app(&r.provider)
+        .and_then(|app| switched_off(app, &daemon.policy().read().unwrap()))
+    {
+        return Err(Error::Unavailable(off));
     }
     let bundle = muster_core::apps::app(&r.provider)
         .ok_or_else(|| Error::Invalid("provider has no supported native app".into()))?
@@ -3809,6 +3881,47 @@ mod setup_permission_tests {
             );
         }
         assert_ne!(Route::of_app("unknown"), Route::Plugin);
+    }
+
+    /// Orca's control route is off until this machine's owner puts the
+    /// app in the local list, and then every operation its profile
+    /// declares is admitted; an app without such a route has no switch.
+    #[test]
+    fn an_app_with_an_owners_switch_is_refused_by_name_while_it_is_off() {
+        use muster_agent::profile::{APPS, ORCA_IDE_APP};
+        let mut policy = muster_core::LocalPolicy::default();
+        assert_eq!(
+            switched_off(&ORCA_IDE_APP, &policy).as_deref(),
+            Some("Orca's control through Muster is turned off on this Mac")
+        );
+        assert!(!crate::control_allowed(&policy, &ORCA_IDE_APP));
+        for app in APPS.iter().filter(|app| app.runtime.is_none()) {
+            assert_eq!(switched_off(app, &policy), None, "{}", app.provider());
+        }
+        // Another app's entry is not Orca's.
+        policy.ax_allowlist.push("com.example.other".into());
+        assert!(switched_off(&ORCA_IDE_APP, &policy).is_some());
+        policy.ax_allowlist.push(ORCA_IDE_APP.app.bundle_id.into());
+        assert_eq!(switched_off(&ORCA_IDE_APP, &policy), None);
+        let caps = &ORCA_IDE_APP.capabilities;
+        let respond = |interaction: &str, answers: usize| {
+            Req::AgentRespond(v1::AgentRespondRequest {
+                interaction: interaction.into(),
+                session: "s".into(),
+                answers: vec![v1::QuestionAnswer::default(); answers],
+                ..Default::default()
+            })
+        };
+        for request in [
+            Req::AgentSend(v1::AgentSendRequest::default()),
+            Req::AgentInterrupt(v1::AgentInterruptRequest::default()),
+            Req::AgentChatOptions(v1::AgentChatOptionsRequest::default()),
+            respond("approval:1", 0),
+            respond("question:1", 2),
+            respond("queued:1", 0),
+        ] {
+            assert_eq!(undeclared(caps, &request), None, "{request:?}");
+        }
     }
 
     #[test]

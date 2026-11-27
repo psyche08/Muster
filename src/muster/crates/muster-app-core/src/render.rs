@@ -332,15 +332,15 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             can_interrupt: matches!(chat.session.state.as_str(), "running" | "waiting_approval")
                 && chat.session.mode != "cloud"
                 && chat.session.mode != "sidechat"
-                && offers(&chat.session, Capability::Interrupt),
+                && offers(state, &chat.session, Capability::Interrupt),
             can_choose_model: !matches!(
                 chat.session.mode.as_str(),
                 "cloud" | "cli" | "orca" | "sidechat"
-            ) && offers(&chat.session, Capability::ModelOptions),
+            ) && offers(state, &chat.session, Capability::ModelOptions),
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
                 && chat.session.mode != "chat"
                 && chat.session.mode != "cloud"
-                && offers(&chat.session, Capability::Files),
+                && offers(state, &chat.session, Capability::Files),
             provider_label: provider_label(&chat.session),
             composer_suggestion: if chat.session.read_only {
                 String::new()
@@ -1351,12 +1351,21 @@ fn join_text(join: &app::JoinView) -> String {
     .into()
 }
 
-/// Whether the session's app declares a capability in its profile
-/// (`muster_agent::route`). A provider this build has no profile for (a
-/// newer daemon's app) is not hidden: the target still decides every call.
-fn offers(session: &muster_proto::v1::AgentSession, capability: Capability) -> bool {
+/// Whether the session's app declares a capability in its profile, on
+/// the machine the session is on (`muster_agent::route`): an app whose
+/// control waits for its owner's switch offers it only where that
+/// machine advertises the switch. A provider this build has no profile
+/// for (a newer daemon's app) is not hidden: the target still decides
+/// every call.
+fn offers(state: &State, session: &muster_proto::v1::AgentSession, capability: Capability) -> bool {
+    let host = if session.device_id.is_empty() || session.device_id == state.self_id {
+        state.self_info.as_ref()
+    } else {
+        state.manual_devices.get(&session.device_id)
+    };
+    let services = host.map_or(&[][..], |info| info.services.as_slice());
     !session.read_only
-        && muster_agent::route::capabilities(&session.provider, Domain::App)
+        && muster_agent::route::capabilities_on(&session.provider, Domain::App, services)
             .is_none_or(|offered| offered.offers(capability))
 }
 
@@ -1594,6 +1603,58 @@ fn terminal_authorization(state: &State) -> Option<app::TerminalAuthorizationVie
             _ => "需要允许 Muster / musterd 自动化控制 iTerm2，并在 iTerm2 Settings → General → Magic 中启用 Python API。首次连接时还需允许 Muster 访问。",
         } }.into(),
     })
+}
+
+#[cfg(test)]
+mod owner_switch_tests {
+    use super::*;
+    use muster_proto::v1;
+
+    /// Orca's operations are offered for a session of a machine that
+    /// advertises its owner's switch, and nowhere else: not on a machine
+    /// that does not, nor on one this client knows nothing of.
+    #[test]
+    fn an_orca_session_offers_control_only_where_its_mac_advertises_the_switch() {
+        let switch = muster_agent::route::owner_switch("orca-ide").unwrap();
+        let mut state = State::new(true, Some("phone".into()));
+        let info = |services: &[&str]| v1::DeviceInfo {
+            services: services.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        state
+            .manual_devices
+            .insert("on".into(), info(&["agent", switch]));
+        state.manual_devices.insert("off".into(), info(&["agent"]));
+        let session = |provider: &str, device: &str| v1::AgentSession {
+            provider: provider.into(),
+            device_id: device.into(),
+            ..Default::default()
+        };
+        for capability in [Capability::Interrupt, Capability::ModelOptions] {
+            assert!(offers(&state, &session("orca-ide", "on"), capability));
+            assert!(!offers(&state, &session("orca-ide", "off"), capability));
+            assert!(!offers(&state, &session("orca-ide", "unknown"), capability));
+            // This device's own daemon is asked through `self_info`.
+            assert!(!offers(&state, &session("orca-ide", "phone"), capability));
+            // An app without a switch is offered as its profile declares.
+            assert!(offers(&state, &session("claude", "off"), capability));
+            assert!(offers(&state, &session("claude", "unknown"), capability));
+        }
+        state.self_info = Some(info(&[switch]));
+        assert!(offers(
+            &state,
+            &session("orca-ide", "phone"),
+            Capability::Interrupt
+        ));
+        assert!(offers(
+            &state,
+            &session("orca-ide", ""),
+            Capability::Interrupt
+        ));
+        let mut read_only = session("orca-ide", "on");
+        read_only.read_only = true;
+        assert!(!offers(&state, &read_only, Capability::Interrupt));
+    }
 }
 
 #[cfg(test)]

@@ -282,8 +282,19 @@ struct PendingSend {
     confirmation: Option<crate::control_guard::Confirmation>,
 }
 
+/// What a request is told while the owner's switch is off.
+const OFF: &str = "its control through Muster is turned off on this Mac";
+
+/// The owner's switch as one request found it: `Leave(true)` while Orca's
+/// control route may be used. Read once per request ([`Bridge::leave`]).
+#[derive(Clone, Copy)]
+struct Leave(bool);
+
 /// Orca's live link.
 pub struct Bridge {
+    /// The owner's switch: while it is off nothing of Orca's runtime is
+    /// read and nothing is sent.
+    control: super::Switch,
     home: PathBuf,
     db: PathBuf,
     status: Mutex<Status>,
@@ -329,8 +340,9 @@ fn send_mark(session: &str, operation: &str) -> [u8; 16] {
 impl Bridge {
     /// The link of the Orca whose data directory is `home`. It reads
     /// nothing until the daemon refreshes it.
-    pub fn new(home: PathBuf) -> Arc<Self> {
+    pub fn new(home: PathBuf, control: super::Switch) -> Arc<Self> {
         Arc::new(Self {
+            control,
             db: home.join(store::DB),
             home,
             status: Mutex::new(Status::Unreachable(None)),
@@ -339,15 +351,36 @@ impl Bridge {
         })
     }
 
-    fn live(&self, at: &Serving) -> Option<(Arc<rpc::Link>, Snapshot)> {
+    /// What the owner's switch says now. A request asks once, when it
+    /// arrives, and everything it does goes by that one answer ([`Leave`]):
+    /// a switch that is turned while the request runs changes nothing of
+    /// it, so no step after a write is refused for the switch.
+    fn leave(&self) -> Leave {
+        Leave(self.control.is_on())
+    }
+
+    /// Why a chat's instance is not there to ask: the owner's switch when
+    /// that was off, `otherwise` when it was on.
+    fn absent(leave: Leave, otherwise: &str) -> String {
+        if leave.0 {
+            otherwise.into()
+        } else {
+            OFF.into()
+        }
+    }
+
+    fn live(&self, leave: Leave, at: &Serving) -> Option<(Arc<rpc::Link>, Snapshot)> {
+        if !leave.0 {
+            return None;
+        }
         match &*self.status.lock().unwrap() {
             Status::Live(link, snapshot) if at.is(link) => Some((link.clone(), snapshot.clone())),
             _ => None,
         }
     }
 
-    fn view(&self, at: &Serving, session: &str) -> Option<View> {
-        self.live(at)?.1.views.get(session).cloned()
+    fn view(&self, leave: Leave, at: &Serving, session: &str) -> Option<View> {
+        self.live(leave, at)?.1.views.get(session).cloned()
     }
 
     /// Reads the chats that may be doing something. The store is read only
@@ -421,6 +454,17 @@ impl Bridge {
     /// Finds the running Orca and reads it, bound to its launch.
     fn read(&self, host: &dyn Host) -> Status {
         let previous = self.status.lock().unwrap().clone();
+        // Turned off: the runtime file is not read, the host is asked
+        // nothing and no socket is opened. A launch that was served is
+        // given up as if it had exited, so its controllers detach.
+        if !self.control.is_on() {
+            return match &previous {
+                Status::Gone(process) => Status::Gone(*process),
+                other => other
+                    .served()
+                    .map_or(Status::Unreachable(None), Status::Gone),
+            };
+        }
         // The launch read last still answers: keep its link.
         if let Status::Live(link, snapshot) = &previous
             && link.call(host, &Request::status(), TIMEOUT).is_ok()
@@ -458,21 +502,29 @@ impl Bridge {
     /// One request to the instance a chat is bound to.
     fn operate(
         &self,
+        leave: Leave,
         at: &Serving,
         request: &Request,
         limit: Duration,
     ) -> Result<Value, CallError> {
-        let Some((link, _)) = self.live(at) else {
-            return Err(CallError::NotSent(
-                "it is not running in the launch this session was read from".into(),
-            ));
+        let Some((link, _)) = self.live(leave, at) else {
+            return Err(CallError::NotSent(Self::absent(
+                leave,
+                "it is not running in the launch this session was read from",
+            )));
         };
         link.call(&Launch(at.process), request, limit)
     }
 
     /// A change, and what Orca made of it.
-    fn change(&self, at: &Serving, request: &Request, limit: Duration) -> Result<Value, Error> {
-        self.operate(at, request, limit)
+    fn change(
+        &self,
+        leave: Leave,
+        at: &Serving,
+        request: &Request,
+        limit: Duration,
+    ) -> Result<Value, Error> {
+        self.operate(leave, at, request, limit)
             .and_then(rpc::outcome)
             .map_err(Error::from)
     }
@@ -501,11 +553,17 @@ impl Bridge {
 
     /// Read-only evidence that Orca recorded the message of a send. `false`
     /// is "not shown", never "not sent".
-    fn lookup(&self, at: &Serving, session: &str, operation: &str) -> Result<bool, Error> {
+    fn lookup(
+        &self,
+        leave: Leave,
+        at: &Serving,
+        session: &str,
+        operation: &str,
+    ) -> Result<bool, Error> {
         let shown = self.sent_as(session, operation).iter().any(|id| {
             Request::send_recorded(session, id)
                 .ok()
-                .and_then(|request| self.operate(at, &request, TIMEOUT).ok())
+                .and_then(|request| self.operate(leave, at, &request, TIMEOUT).ok())
                 .is_some_and(|result| recorded(&result))
         });
         if !shown {
@@ -553,10 +611,12 @@ impl Bridge {
     /// The agents a chat can be started under in the Orca workspace at
     /// `directory`. Two reads; nothing is created. Blocking.
     pub fn agents(&self, at: &Serving, directory: &str) -> Result<Vec<create::Offered>, Error> {
-        let Some((link, _)) = self.live(at) else {
-            return Err(Error::Unavailable(
-                "Orca is no longer running in the launch that was read".into(),
-            ));
+        let leave = self.leave();
+        let Some((link, _)) = self.live(leave, at) else {
+            return Err(Error::Unavailable(format!(
+                "Orca: {}",
+                Self::absent(leave, "it is no longer running in the launch that was read")
+            )));
         };
         let (_, installed) = Self::workspace(&link, &Launch(at.process), directory)?;
         Ok(installed.offered())
@@ -606,10 +666,14 @@ impl Bridge {
         text: &str,
         agent: Option<&str>,
     ) -> Result<Launched, Error> {
-        let Some((link, _)) = self.live(&at) else {
-            return Err(Error::Unavailable(
-                "Orca is no longer running in the launch that was read; nothing was created".into(),
-            ));
+        // The switch is read here and not again: the reads, the launch and
+        // its one repeat all go out on this link.
+        let leave = self.leave();
+        let Some((link, _)) = self.live(leave, &at) else {
+            return Err(Error::Unavailable(format!(
+                "Orca: {}; nothing was created",
+                Self::absent(leave, "it is no longer running in the launch that was read")
+            )));
         };
         let host = Launch(at.process);
         let (workspace, installed) = Self::workspace(&link, &host, directory)?;
@@ -691,6 +755,9 @@ impl Bridge {
         text: &str,
         confirmation: Option<crate::control_guard::Confirmation>,
     ) -> Result<(), Error> {
+        // One answer of the owner's switch for the whole send: the write
+        // and every question about it afterwards go by it.
+        let leave = self.leave();
         // A send nobody named cannot be asked about later; it still gets
         // an id of its own.
         let operation = match operation {
@@ -723,7 +790,7 @@ impl Bridge {
                 }
             };
             let Some(held) = held else { break };
-            if !self.lookup(at, session, &held)? {
+            if !self.lookup(leave, at, session, &held)? {
                 return Err(Error::Unconfirmed {
                     operation: held,
                     message: "The previous Orca send is still unconfirmed".into(),
@@ -735,11 +802,12 @@ impl Bridge {
         }
         // The hold is taken. Every way out that wrote nothing gives it
         // back; every other keeps it.
-        let Some((link, snapshot)) = self.live(at) else {
+        let Some((link, snapshot)) = self.live(leave, at) else {
             self.release(session, &operation);
-            return Err(CallError::NotSent(
-                "it is not running in the launch this session was read from".into(),
-            )
+            return Err(CallError::NotSent(Self::absent(
+                leave,
+                "it is not running in the launch this session was read from",
+            ))
             .into());
         };
         // Without Orca's queue a message sent during a turn would steer
@@ -765,7 +833,7 @@ impl Bridge {
                 )));
             }
             Ok(found) if !found.is_empty() => {
-                return if self.lookup(at, session, &operation)? {
+                return if self.lookup(leave, at, session, &operation)? {
                     Ok(())
                 } else {
                     Err(Error::UnknownOutcome(
@@ -807,7 +875,7 @@ impl Bridge {
             // does not say nothing started: Orca is asked once whether it
             // has the message, and the send is never written again.
             Err(error) => {
-                if self.lookup(at, session, &operation)? {
+                if self.lookup(leave, at, session, &operation)? {
                     Ok(())
                 } else {
                     Err(match error {
@@ -839,9 +907,9 @@ impl Chat {
     }
 
     /// The waiting prompt an interaction id names, as it was last read.
-    fn prompt(&self, interaction: &str) -> Result<Prompt, Error> {
+    fn prompt(&self, leave: Leave, interaction: &str) -> Result<Prompt, Error> {
         self.bridge
-            .view(&self.at, &self.session)
+            .view(leave, &self.at, &self.session)
             .and_then(|view| {
                 view.prompts
                     .into_iter()
@@ -851,27 +919,44 @@ impl Chat {
     }
 
     /// Runs one change off the runtime and reads its outcome.
-    async fn change(&self, request: Request) -> Result<Value, Error> {
+    async fn change(&self, leave: Leave, request: Request) -> Result<Value, Error> {
         let (bridge, at) = (self.bridge.clone(), self.at.clone());
-        crate::control_guard::spawn_blocking(move || bridge.change(&at, &request, TIMEOUT))
+        crate::control_guard::spawn_blocking(move || bridge.change(leave, &at, &request, TIMEOUT))
             .await
             .map_err(|e| Error::UnknownOutcome(e.to_string()))?
     }
 
-    /// Reads the chat's model and effort choices; nothing is changed.
-    async fn choices(&self) -> Result<Choices, Error> {
-        let request = Request::options(&self.session)?;
+    /// Asks Orca for the chat's model and effort choices.
+    async fn options(&self, leave: Leave) -> Result<Value, CallError> {
+        let request =
+            Request::options(&self.session).map_err(|e| CallError::NotSent(e.to_string()))?;
         let (bridge, at) = (self.bridge.clone(), self.at.clone());
-        let result = tokio::task::spawn_blocking(move || bridge.operate(&at, &request, TIMEOUT))
+        tokio::task::spawn_blocking(move || bridge.operate(leave, &at, &request, TIMEOUT))
             .await
-            .map_err(|e| Error::Unavailable(e.to_string()))?
-            .map_err(unread)?;
-        options::parse(&result)
+            .map_err(|e| CallError::NotSent(e.to_string()))?
     }
 
-    async fn set_option(&self, key: &str, value: &str) -> Result<(), Error> {
+    /// The chat's choices, read before anything is changed.
+    async fn choices(&self, leave: Leave) -> Result<Choices, Error> {
+        options::parse(&self.options(leave).await.map_err(unread)?)
+    }
+
+    /// The chat's choices, read again after a change; a failure is the
+    /// reason alone, for the caller to say what was changed before it.
+    async fn choices_again(&self, leave: Leave) -> Result<Choices, String> {
+        let result = self
+            .options(leave)
+            .await
+            .map_err(|e| format!("Orca: {e}"))?;
+        options::parse(&result).map_err(|error| match error {
+            Error::Unavailable(why) => why,
+            other => other.to_string(),
+        })
+    }
+
+    async fn set_option(&self, leave: Leave, key: &str, value: &str) -> Result<(), Error> {
         let request = Request::set_option(&self.session, &fresh_id()?, key, value)?;
-        self.change(request).await.map(|_| ())
+        self.change(leave, request).await.map(|_| ())
     }
 }
 
@@ -889,7 +974,7 @@ impl Controller for Chat {
     }
     fn state(&self) -> SessionState {
         self.bridge
-            .live(&self.at)
+            .live(self.bridge.leave(), &self.at)
             .map_or(SessionState::Unknown, |(_, snapshot)| {
                 snapshot.state(&self.session)
             })
@@ -909,7 +994,7 @@ impl Controller for Chat {
     }
     fn pending(&self) -> Vec<PendingInteraction> {
         self.bridge
-            .live(&self.at)
+            .live(self.bridge.leave(), &self.at)
             .map(|(_, snapshot)| snapshot.interactions(&self.session))
             .unwrap_or_default()
     }
@@ -937,13 +1022,27 @@ impl Controller for Chat {
             self.session.clone(),
             operation.to_owned(),
         );
-        tokio::task::spawn_blocking(move || bridge.lookup(&at, &session, &operation))
-            .await
-            .map_err(|e| Error::Unavailable(e.to_string()))?
+        // Turned off, Orca is not asked: the answer is "not shown", and
+        // the send stays held.
+        tokio::task::spawn_blocking(move || {
+            bridge.lookup(bridge.leave(), &at, &session, &operation)
+        })
+        .await
+        .map_err(|e| Error::Unavailable(e.to_string()))?
     }
 
     fn release_unconfirmed(&self, operation: &str) -> Result<(), Error> {
-        if self.bridge.lookup(&self.at, &self.session, operation)?
+        // A hold is given up only after Orca was asked whether it has the
+        // message. With the owner's switch off it cannot be asked.
+        let leave = self.bridge.leave();
+        if !leave.0 {
+            return Err(Error::Unavailable(format!(
+                "Orca: {OFF}; whether it recorded the message cannot be asked, so the send stays held"
+            )));
+        }
+        if self
+            .bridge
+            .lookup(leave, &self.at, &self.session, operation)?
             || self
                 .bridge
                 .confirmed
@@ -989,7 +1088,8 @@ impl Controller for Chat {
     }
 
     async fn respond(&self, interaction: &str, option: &str, answer: &str) -> Result<(), Error> {
-        let prompt = self.prompt(interaction)?;
+        let leave = self.bridge.leave();
+        let prompt = self.prompt(leave, interaction)?;
         if !prompt.approval {
             return Err(Error::Invalid("Use the structured question card".into()));
         }
@@ -1016,7 +1116,7 @@ impl Controller for Chat {
             prompt.revision.max(0) as u64,
             &chosen.id,
         )?;
-        self.change(request).await.map(|_| ())
+        self.change(leave, request).await.map(|_| ())
     }
 
     async fn answer_questions(
@@ -1024,7 +1124,8 @@ impl Controller for Chat {
         interaction: &str,
         answers: &[QuestionAnswer],
     ) -> Result<(), Error> {
-        let prompt = self.prompt(interaction)?;
+        let leave = self.bridge.leave();
+        let prompt = self.prompt(leave, interaction)?;
         if prompt.approval {
             return Err(Error::Invalid(
                 "Choose one of the approval's options".into(),
@@ -1061,7 +1162,7 @@ impl Controller for Chat {
             prompt.revision.max(0) as u64,
             &replies,
         )?;
-        self.change(request).await.map(|_| ())
+        self.change(leave, request).await.map(|_| ())
     }
 
     /// The choices come from Orca each time, and a choice is set by the
@@ -1070,29 +1171,56 @@ impl Controller for Chat {
         &self,
         set: Option<(&str, &str)>,
     ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
-        let mut choices = self.choices().await?;
+        const AGAIN: &str = "Orca's choices could not be read again";
+        // One answer of the owner's switch for both changes and the reads
+        // around them.
+        let leave = self.bridge.leave();
+        let mut choices = self.choices(leave).await?;
         let (model, effort) = set.unwrap_or_default();
         if !model.is_empty() {
             let value = choices.model(model)?.to_owned();
-            self.set_option(options::MODEL, &value).await?;
+            self.set_option(leave, options::MODEL, &value).await?;
             // The efforts offered are those of the model now chosen.
-            choices = self.choices().await?;
+            choices = match self.choices_again(leave).await {
+                Ok(choices) => choices,
+                Err(why) if effort.is_empty() => {
+                    return Err(Error::Unavailable(format!(
+                        "The model was changed, but {AGAIN}: {why}"
+                    )));
+                }
+                Err(why) => {
+                    return Err(Error::Conflict(format!(
+                        "The model was changed; the effort was not, because {AGAIN}: {why}"
+                    )));
+                }
+            };
         }
         if !effort.is_empty() {
             let set = match choices.effort(effort) {
-                Ok(value) => self.set_option(options::EFFORT, value).await,
+                Ok(value) => self.set_option(leave, options::EFFORT, value).await,
                 Err(error) => Err(error),
             };
-            match set {
-                Ok(()) => choices = self.choices().await?,
+            let changed = match set {
+                Ok(()) if model.is_empty() => "The effort was changed",
+                Ok(()) => "The model and the effort were changed",
+                Err(error) if model.is_empty() => return Err(error),
                 // The first of the two changes was made.
-                Err(Error::Invalid(why) | Error::Unavailable(why)) if !model.is_empty() => {
+                Err(Error::UnknownOutcome(why)) => {
+                    return Err(Error::UnknownOutcome(format!(
+                        "The model was changed; whether the effort was is not known: {why}"
+                    )));
+                }
+                Err(Error::Invalid(why) | Error::Unavailable(why) | Error::Conflict(why)) => {
                     return Err(Error::Conflict(format!(
                         "The model was changed; the effort was not: {why}"
                     )));
                 }
                 Err(error) => return Err(error),
-            }
+            };
+            choices = self
+                .choices_again(leave)
+                .await
+                .map_err(|why| Error::Unavailable(format!("{changed}, but {AGAIN}: {why}")))?;
         }
         Ok(choices.shown(&self.session))
     }
@@ -1115,6 +1243,7 @@ impl Controller for Chat {
             .ok_or_else(|| {
                 Error::NotFound("This queued message changed or was already sent".into())
             })?;
+        let leave = self.bridge.leave();
         let id = fresh_id()?;
         let request = match action {
             crate::queue::Action::SendNow => {
@@ -1124,7 +1253,7 @@ impl Controller for Chat {
                 Request::queued_message_delete(&self.session, &id, &card.message_id)?
             }
         };
-        let result = self.change(request).await?;
+        let result = self.change(leave, request).await?;
         if action == crate::queue::Action::SendNow {
             return Ok(());
         }
@@ -1142,14 +1271,15 @@ impl Controller for Chat {
     async fn interrupt(&self) -> Result<(), Error> {
         // The turn named is the one last read, so a turn that started
         // since is not the one stopped.
+        let leave = self.bridge.leave();
         let turn = self
             .bridge
-            .view(&self.at, &self.session)
+            .view(leave, &self.at, &self.session)
             .and_then(|view| view.turn)
             .filter(|turn| turn.state == "running")
             .ok_or_else(|| Error::Unavailable("Orca shows no running turn to stop".into()))?;
         let request = Request::cancel(&self.session, &fresh_id()?, &turn.id)?;
-        let result = self.change(request).await?;
+        let result = self.change(leave, request).await?;
         match result["cancelled"].as_bool() {
             Some(true) => Ok(()),
             Some(false) => Err(Error::Conflict(
@@ -1468,7 +1598,7 @@ mod tests {
 
         /// A link that was read once, and the controller of the chat.
         fn chat(&self) -> (Arc<Bridge>, Arc<Chat>) {
-            let bridge = Bridge::new(self.dir.path().to_owned());
+            let bridge = Bridge::new(self.dir.path().to_owned(), crate::orca_ide::Switch::on());
             read(&bridge, &Machine);
             let at = bridge.serving().expect("the scripted Orca is read");
             let chat = Chat::new(SESSION.into(), at, bridge.clone());
@@ -1703,7 +1833,11 @@ mod tests {
         );
         let sent = orca.params(0)["envelope"]["clientOperationId"].clone();
         assert_eq!(orca.params(1)["clientMessageId"], sent);
-        assert!(!bridge.lookup(&chat.at, SESSION, "op-1").unwrap());
+        assert!(
+            !bridge
+                .lookup(bridge.leave(), &chat.at, SESSION, "op-1")
+                .unwrap()
+        );
 
         // The same operation again, and another one: neither is written.
         for operation in ["op-1", "op-2"] {
@@ -1898,6 +2032,144 @@ mod tests {
         assert_eq!(orca.methods().len(), 3);
     }
 
+    /// A host that counts what it is asked.
+    #[derive(Default)]
+    struct Asked(AtomicU64);
+
+    impl Host for Asked {
+        fn verify(&self, pid: u32) -> Option<ProcessIdentity> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Some(ProcessIdentity { pid, start: 7 })
+        }
+        fn exited(&self, _: ProcessIdentity) -> bool {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            false
+        }
+        fn private_file(&self, _: &Path) -> bool {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            true
+        }
+        fn socket_peer(&self, socket: &std::os::unix::net::UnixStream) -> Option<u32> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            crate::deepseek_app::peer_pid(socket)
+        }
+    }
+
+    #[tokio::test]
+    async fn with_the_owners_switch_off_nothing_of_the_runtime_is_read_or_asked() {
+        let orca = Orca::start(&[STRUCTURED], accepted());
+        orca.running_chat();
+        let allowed = Arc::new(AtomicBool::new(false));
+        let control = crate::orca_ide::Switch::by({
+            let allowed = allowed.clone();
+            move || allowed.load(Ordering::SeqCst)
+        });
+        let bridge = Bridge::new(orca.dir.path().to_owned(), control);
+        let host = Asked::default();
+
+        // Off from the start: the host is asked nothing, so no file was
+        // checked and no socket's peer was looked at; Orca hears nothing.
+        read(&bridge, &host);
+        assert!(bridge.serving().is_err());
+        assert_eq!(host.0.load(Ordering::SeqCst), 0);
+        assert!(orca.methods().is_empty());
+
+        // On: the link is read and a chat is driven.
+        allowed.store(true, Ordering::SeqCst);
+        read(&bridge, &host);
+        let at = bridge.serving().expect("the switch is on");
+        let chat = Chat::new(SESSION.into(), at, bridge.clone());
+        chat.interrupt().await.unwrap();
+        let (asked, heard) = (host.0.load(Ordering::SeqCst), orca.methods().len());
+        assert!(asked > 0 && heard > 0);
+
+        // Off again, before the link is read again: the controller that
+        // is still attached sends nothing and says why.
+        allowed.store(false, Ordering::SeqCst);
+        let refused = chat.model_options(None).await.unwrap_err();
+        assert!(
+            matches!(&refused, Error::Unavailable(why) if why.contains(OFF)),
+            "{refused:?}"
+        );
+        let refused = send(&bridge, &chat, "op-1").unwrap_err();
+        assert!(
+            matches!(&refused, Error::Unavailable(why) if why.contains(OFF)),
+            "{refused:?}"
+        );
+        assert_eq!(held(&bridge), None);
+        let refused = bridge
+            .create(chat.at.clone(), "op-2", "/Users/example/project", "hello")
+            .unwrap_err();
+        assert!(
+            matches!(&refused, Error::Unavailable(why) if why.contains(OFF)),
+            "{refused:?}"
+        );
+        assert_eq!(chat.state(), SessionState::Unknown);
+        assert_eq!(orca.methods().len(), heard);
+
+        // The next read gives the launch up without asking anyone.
+        read(&bridge, &host);
+        assert!(bridge.serving().is_err());
+        assert!(matches!(*bridge.status.lock().unwrap(), Status::Gone(_)));
+        assert_eq!(host.0.load(Ordering::SeqCst), asked);
+        assert_eq!(orca.methods().len(), heard);
+    }
+
+    #[tokio::test]
+    async fn a_switch_turned_off_during_a_send_does_not_change_that_send() {
+        // Orca takes the send, the owner turns the switch off while it
+        // does, and no reply comes.
+        let allowed = Arc::new(AtomicBool::new(true));
+        let shown = Arc::new(AtomicBool::new(false));
+        let orca = Orca::start(&SENDS, {
+            let (allowed, shown) = (allowed.clone(), shown.clone());
+            Box::new(move |request| match request["method"].as_str().unwrap() {
+                "agentSession.send" => {
+                    allowed.store(false, Ordering::SeqCst);
+                    None
+                }
+                _ => Some(json!({"recorded": shown.load(Ordering::SeqCst)})),
+            })
+        });
+        orca.running_chat();
+        let control = crate::orca_ide::Switch::by({
+            let allowed = allowed.clone();
+            move || allowed.load(Ordering::SeqCst)
+        });
+        let bridge = Bridge::new(orca.dir.path().to_owned(), control);
+        read(&bridge, &Machine);
+        let chat = Chat::new(SESSION.into(), bridge.serving().unwrap(), bridge.clone());
+
+        // The send goes by the answer it started with: Orca is still asked
+        // for its record, and the outcome is unknown, not "turned off".
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert_eq!(
+            orca.methods(),
+            ["agentSession.send", "agentSession.sendRecorded"]
+        );
+        assert_eq!(held(&bridge).as_deref(), Some("op-1"));
+
+        // Off: Orca is not asked, the send is "not shown" and stays held,
+        // and the hold cannot be given up unasked.
+        shown.store(true, Ordering::SeqCst);
+        assert!(!chat.lookup_send("op-1").await.unwrap());
+        let refused = chat.release_unconfirmed("op-1").unwrap_err();
+        assert!(
+            matches!(&refused, Error::Unavailable(why) if why.contains(OFF)),
+            "{refused:?}"
+        );
+        assert_eq!(held(&bridge).as_deref(), Some("op-1"));
+        assert_eq!(orca.methods().len(), 2);
+
+        // On again: Orca's record settles it.
+        allowed.store(true, Ordering::SeqCst);
+        assert!(chat.lookup_send("op-1").await.unwrap());
+        assert_eq!(held(&bridge), None);
+    }
+
     fn model_choices() -> Script {
         Box::new(|request| {
             Some(match request["method"].as_str().unwrap() {
@@ -1957,6 +2229,101 @@ mod tests {
             (&set["key"], &set["value"]),
             (&json!("effort"), &json!("low"))
         );
+    }
+
+    /// An Orca whose `agentSession.*` answers follow `answers` in order;
+    /// past its end, and where it holds `None`, the connection closes.
+    fn answering(answers: Vec<Option<Value>>) -> Script {
+        let next = AtomicU64::new(0);
+        Box::new(move |_| {
+            let index = next.fetch_add(1, Ordering::SeqCst) as usize;
+            answers.get(index).cloned().flatten()
+        })
+    }
+
+    fn message(error: Error) -> String {
+        match error {
+            Error::Unavailable(why) | Error::Conflict(why) | Error::UnknownOutcome(why) => why,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failure_after_a_change_says_what_was_changed() {
+        let listed = || {
+            Some(json!({"current": {"model": "model-a"},
+                "models": [{"id": "model-a", "efforts": ["low"]},
+                    {"id": "model-b", "efforts": ["low"]}]}))
+        };
+        let set = || Some(json!({"ok": true, "value": {}}));
+        let unread = || Some(json!({"options": []}));
+
+        // The model is set and the choices cannot be read again.
+        let orca = Orca::start(&[STRUCTURED], answering(vec![listed(), set(), unread()]));
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", ""))).await;
+        assert!(matches!(error, Err(Error::Unavailable(_))));
+        let why = message(error.unwrap_err());
+        assert!(why.starts_with("The model was changed, but"), "{why}");
+        assert!(!why.contains("nothing was changed"), "{why}");
+
+        // The same with an effort asked for: it is never set.
+        let orca = Orca::start(&[STRUCTURED], answering(vec![listed(), set(), None]));
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(matches!(error, Err(Error::Conflict(_))));
+        let why = message(error.unwrap_err());
+        assert!(
+            why.starts_with("The model was changed; the effort was not"),
+            "{why}"
+        );
+        assert!(!why.contains("nothing was changed"), "{why}");
+        assert_eq!(orca.methods().len(), 3);
+
+        // The effort's change is not answered: unknown stays unknown and
+        // still names the model.
+        let orca = Orca::start(
+            &[STRUCTURED],
+            answering(vec![listed(), set(), listed(), None]),
+        );
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(matches!(error, Err(Error::UnknownOutcome(_))));
+        assert!(message(error.unwrap_err()).starts_with("The model was changed; whether"));
+
+        // Orca refuses the effort.
+        let orca = Orca::start(
+            &[STRUCTURED],
+            answering(vec![
+                listed(),
+                set(),
+                listed(),
+                Some(refusal("invalid_argument")),
+            ]),
+        );
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(
+            message(error.unwrap_err()).starts_with("The model was changed; the effort was not")
+        );
+
+        // Both are set and the last read fails.
+        let orca = Orca::start(
+            &[STRUCTURED],
+            answering(vec![listed(), set(), listed(), set(), unread()]),
+        );
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(matches!(error, Err(Error::Unavailable(_))));
+        assert!(
+            message(error.unwrap_err()).starts_with("The model and the effort were changed, but")
+        );
+
+        // Before any change, a failed read says nothing was changed.
+        let orca = Orca::start(&[STRUCTURED], answering(vec![None]));
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", ""))).await;
+        assert!(message(error.unwrap_err()).contains("nothing was changed"));
     }
 
     #[tokio::test]
@@ -2074,13 +2441,21 @@ mod tests {
         orca.running_chat();
         let (bridge, chat) = orca.chat();
         // Nothing remembers the operation: no evidence, and no request.
-        assert!(!bridge.lookup(&chat.at, SESSION, "op-9").unwrap());
+        assert!(
+            !bridge
+                .lookup(bridge.leave(), &chat.at, SESSION, "op-9")
+                .unwrap()
+        );
         assert!(orca.methods().is_empty());
 
         // A daemon that restarted finds the id in Orca's receipts.
         let id = rpc::operation_id(1_764_201_600_000, send_mark(SESSION, "op-9")).unwrap();
         receipt(&orca, &id);
-        assert!(bridge.lookup(&chat.at, SESSION, "op-9").unwrap());
+        assert!(
+            bridge
+                .lookup(bridge.leave(), &chat.at, SESSION, "op-9")
+                .unwrap()
+        );
         assert_eq!(orca.methods(), ["agentSession.sendRecorded"]);
         assert_eq!(orca.params(0)["clientMessageId"], id.as_str());
     }
@@ -2327,7 +2702,7 @@ mod tests {
         assert_eq!(blank.methods().len(), 2);
 
         // A link that was never read serves nothing.
-        let unread = Bridge::new(blank.dir.path().to_owned());
+        let unread = Bridge::new(blank.dir.path().to_owned(), crate::orca_ide::Switch::on());
         assert!(matches!(unread.serving(), Err(Error::Unavailable(_))));
     }
 
@@ -2393,7 +2768,7 @@ mod tests {
         let orca = Orca::start(&SENDS, accepted());
         orca.running_chat();
         let mac = Mac::new();
-        let bridge = Bridge::new(orca.dir.path().to_owned());
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
         read(&bridge, &mac);
         let chat = Chat::new(SESSION.into(), bridge.serving().unwrap(), bridge.clone());
         assert_eq!(chat.process_state(), ProcessState::Running);
@@ -2460,7 +2835,7 @@ mod tests {
             deepseek_home: None,
             orca: crate::orca_ide::Settings {
                 home: Some(orca.dir.path().to_owned()),
-                rpc: false,
+                control: Default::default(),
             },
             ..Default::default()
         });
@@ -2516,7 +2891,7 @@ mod tests {
         orca.running_chat();
         orca.item("approval-1", 2, 2, approval());
         let service = service(&orca).await;
-        let bridge = Bridge::new(orca.dir.path().to_owned());
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
         let mac = Mac::new();
         let mut events = service.subscribe();
 
@@ -2547,7 +2922,7 @@ mod tests {
         orca.running_chat();
         orca.item("approval-1", 2, 2, approval());
         let service = service(&orca).await;
-        let bridge = Bridge::new(orca.dir.path().to_owned());
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
         let mac = Mac::new();
         let mut events = service.subscribe();
 
