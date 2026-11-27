@@ -585,14 +585,14 @@ credential.
 | List, watch | B2, done (store) | B3: open panes through RPC `agent.list` |
 | History, updates | B2, done (journal) | B3: `agent.read`, last 100 entries, marked partial |
 | State (running, waiting, idle) | B2, done: persisted state from the record, live state while the link is on | B3 |
-| Send text | B2, done; not declared (see below) | B3: `terminal.send`, never confirmed |
-| Approval | B2, done; not declared (see below) | later: a TUI prompt has no structured form |
-| Question cards | B2, done; not declared (see below) | later: as approval |
-| Interrupt | B2, done; not declared (see below) | B3: the interrupt key through `terminal.send` |
+| Send text | B2, done; declared under the owner's switch (section 14) | B3: `terminal.send`, never confirmed |
+| Approval | B2, done; declared under the owner's switch (section 14) | later: a TUI prompt has no structured form |
+| Question cards | B2, done; declared under the owner's switch (section 14) | later: as approval |
+| Interrupt | B2, done; declared under the owner's switch (section 14) | B3: the interrupt key through `terminal.send` |
 | Lookup of an unknown send | B2, done: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
-| Queue: list, send now, delete | B2, done: listed from the store; the two actions are not declared (see below) | later: unsupported by Orca |
+| Queue: list, send now, delete | B2, done: listed from the store; the two actions are declared under the owner's switch (section 14) | later: unsupported by Orca |
 | Queue: edit, reorder, resume a paused queue | later: the edit and move results are unconfirmed, and the engine has no row for a paused queue | later: unsupported by Orca |
-| Model and effort | B2, done in the controller; not declared, and the daemon's request path does not reach it yet (see below) | later: unsupported by Orca |
+| Model and effort | B2, done; declared under the owner's switch (section 14) | later: unsupported by Orca |
 | Permission mode, plan mode | B3: the engine has no surface for them | later: unsupported by Orca |
 | Create | B2, done; reachable only while the link is on: direct request to an unlocked Mac, Orca's default agent. Not listed to clients (`creation_rank` is none) | later: not offered |
 | Create with a chosen agent, agent listing | B2, done on the Mac: `Bridge::create_as` and `Bridge::agents`; no request carries an agent until section 12 is decided | later: not offered |
@@ -604,13 +604,14 @@ credential.
 | Usage | later: no persisted usage field is confirmed | later |
 | Completions, compact | later: result shapes unconfirmed | later |
 
-Send, approval, question cards and interrupt are implemented in
-`orca_ide::live` and tested against a scripted peer, but the profile still
-declares none of them: the driver builds the link only while
-`AgentConfig.orca.rpc` is on, and no setting or policy turns it on yet. The
-profile's capabilities and the switch's source land together, once the
-owner has agreed to the use of Orca's credential. Until then an Orca chat
-is listed and read, and every control request is refused by name.
+Send, approval, question cards, interrupt, the queue's actions and the
+model choices are implemented in `orca_ide::live` and tested against a
+scripted peer. The profile declares them, and they hold on a Mac only
+while its owner has the control route's switch on (section 14). The
+switch is off unless the owner turns it on: until then an Orca chat is
+listed and read, and every control request is refused by name. None of
+it has been run against a real Orca; what that needs confirmed is listed
+under "To confirm on a running instance".
 
 How the controller works:
 
@@ -655,11 +656,16 @@ How the controller works:
   both are asked for, the model is set first and the efforts are read
   again, since they belong to the model; if the effort then cannot be
   set, the answer says that the model was changed and the effort was
-  not. An answer whose shape this build does not read offers nothing.
-  The daemon's chat-options request still asks for Accessibility and an
-  unlocked desktop and opens the app's window before it calls the
-  controller, which a chat on the control route needs none of; that path
-  is changed when the capability is declared.
+  not; where the effort's own outcome is unknown, it stays unknown and
+  still names the model. Only a failure of the first read says that
+  nothing was changed: a read that fails after a change says what was
+  changed. An answer whose shape this build does not read offers
+  nothing, and so does one in which two choices share an id or, after
+  shared labels gave way to ids, a name.
+  The daemon's chat-options request asks for Accessibility and an
+  unlocked desktop and opens the app's window only for an app driven
+  through its windows; for a session on `Route::Plugin` it asks the
+  controller directly, under the provider's queue.
 - **A chosen agent.** `Bridge::create_as` starts the chat under a named
   agent only when `preflight.installedAgents` lists it for the workspace
   and it is not turned off; otherwise nothing is created, and no other
@@ -671,8 +677,8 @@ How the controller works:
 - **Listing Orca for creation** is the driver's `creation_rank`, which
   stays none. The list of creatable apps is the same on every client and
   for every Mac; it cannot say that one Mac's Orca control route is on.
-  Orca joins it when the route's switch has a source and section 12's
-  choices read can say why a Mac offers nothing.
+  Orca joins it when section 12's choices read can say, per Mac, why
+  nothing can be created there.
 - **Between two reads of the link** a controller's call accepts the
   runtime socket only when the kernel names the pid of the launch the
   daemon's host verified at the last read (`live::Launch`); the code
@@ -761,6 +767,70 @@ interactions before its controllers detach; confirming a send's record
 outside the lock and keeping the send held when that fails; consulting a
 record that outlives the daemon before a send is written; the order mark,
 check, write; and logging a refresh that panicked.
+
+### 14. The owner's switch
+
+The control route uses a credential Orca wrote for its own clients, so
+it is used only where the Mac's owner said so. This section is how the
+owner says it, and what follows from it.
+
+**The switch is the owner's list of apps Muster may drive.** The control
+route is on exactly while Orca's bundle id (`com.stablyai.orca`) is in
+this Mac's `LocalPolicy::ax_allowlist`. That list is the repository's
+existing per-app, per-Mac consent: it is stored with the local policy,
+is not part of the roster, starts with Claude and Codex only, and is
+changed by `policy.set`, which the daemon accepts from the local socket
+alone (`muster policy --ax-add com.stablyai.orca`, or the Mac app's
+policy screen). No request from another device changes it. The daemon
+already required the entry for every operation on an app's sessions and
+for creation; for Orca the entry is now also what lets the daemon read
+the runtime file at all. Nothing in the repository or the installer adds
+it.
+
+**Off is nothing.** `orca_ide::Settings::control` is a question the
+daemon answers from the policy each time it is asked, so a change takes
+effect without a restart. While the answer is no:
+
+- the link reads no runtime file, asks the host nothing and opens no
+  socket; a link that was live gives up its launch at the next read, and
+  its controllers detach as when Orca exits;
+- a controller that is still attached sends nothing: every request
+  checks the switch before the socket;
+- the daemon refuses every request on an Orca session, and an Orca
+  creation, with "Orca's control through Muster is turned off on this
+  Mac", before the desktop queue, the console lock, Locked Use or the
+  ledger;
+- reading Orca's sessions and history from its store is unchanged.
+
+**What a Mac offers is the profile under a condition.** The profile now
+declares what the control route offers (send, respond, questions,
+interrupt, queue, model options), and its `[runtime]` table names a
+`switch`: the service a Mac advertises while its owner has the route
+on, `agent.orca-ide.control.v1`. The declaration is true of the app; the
+service says whether it holds on a given Mac.
+
+- A Mac lists the service in its device info only while the switch is
+  on, as it lists its other services.
+- `route::capabilities_on(provider, domain, services)` is the profile's
+  set for a Mac that advertises the app's switch, and the empty set for
+  one that does not. The shared core asks it with the services of the
+  session's Mac, so a client offers Orca's operations only there.
+- No message changes. An old client has a profile that declares nothing
+  for Orca and shows what it shows today. An old Mac, and a Mac with the
+  switch off, advertise no such service, so a new client shows the same.
+- The daemon decides every call whatever a client shows.
+
+**Creation is not listed.** `creation_rank` stays none (section 13).
+
+**Not chosen.** A switch of its own in `LocalPolicy` would need a way to
+set it: a new request (a protocol change) or a verb under the local
+debug request, which is not where settings live. The allowlist already
+has a local-only request, a CLI and a screen. Its cost is its name: the
+list was introduced for apps driven through Accessibility, and for Orca
+an entry now also means "Muster may use the credential Orca keeps on
+this Mac". The Mac app should say so where the owner adds the app; that
+screen is a follow-up (a labelled toggle for Orca in Settings), not part
+of this change.
 
 ## Alternatives
 

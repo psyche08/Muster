@@ -142,6 +142,33 @@ pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
     }
 }
 
+/// The service a machine advertises while its owner lets Muster use the
+/// interface `provider`'s app serves; `None` for an app whose
+/// capabilities need no such consent.
+pub fn owner_switch(provider: &str) -> Option<&'static str> {
+    Some(profile::app(provider)?.runtime?.switch)
+}
+
+/// What a session of `provider` in `domain` offers on a machine that
+/// advertises `services`: what [`capabilities`] says, and nothing where
+/// the app's capabilities wait for an [`owner_switch`] the machine does
+/// not advertise. A machine that says nothing of the switch (an older
+/// daemon, or one whose owner has it off) offers what it did before the
+/// app could be driven at all.
+pub fn capabilities_on<S: AsRef<str>>(
+    provider: &str,
+    domain: Domain,
+    services: &[S],
+) -> Option<CapabilitySet> {
+    let declared = capabilities(provider, domain)?;
+    let on = match domain {
+        Domain::Cli | Domain::Cloud => true,
+        Domain::App | Domain::Chat | Domain::SideChat => owner_switch(provider)
+            .is_none_or(|switch| services.iter().any(|service| service.as_ref() == switch)),
+    };
+    Some(if on { declared } else { CapabilitySet::NONE })
+}
+
 /// The channel an operation takes to its session. The set grows with the
 /// channels apps offer; nothing may assume these are all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,6 +281,45 @@ pub fn creatable() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Orca's control route is offered only by a machine that advertises
+    /// its owner's switch; an app with no switch is offered as declared.
+    #[test]
+    fn a_switched_app_offers_nothing_where_its_switch_is_not_advertised() {
+        let switch = owner_switch("orca-ide").unwrap();
+        assert_eq!(switch, "agent.orca-ide.control.v1");
+        let declared = capabilities("orca-ide", Domain::App).unwrap();
+        for capability in [
+            Capability::Send,
+            Capability::Respond,
+            Capability::Questions,
+            Capability::Interrupt,
+            Capability::Queue,
+            Capability::ModelOptions,
+        ] {
+            assert!(declared.offers(capability), "{capability:?}");
+        }
+        let off = capabilities_on("orca-ide", Domain::App, &["agent", "agent.chat"]).unwrap();
+        for capability in Capability::ALL {
+            assert!(!off.offers(capability), "{capability:?}");
+        }
+        assert_eq!(
+            capabilities_on("orca-ide", Domain::App, &["agent", switch]),
+            Some(declared)
+        );
+        for provider in ["claude", "codex", "catdesk", "deepseek"] {
+            assert_eq!(owner_switch(provider), None);
+            assert_eq!(
+                capabilities_on::<&str>(provider, Domain::App, &[]),
+                capabilities(provider, Domain::App)
+            );
+        }
+        assert_eq!(capabilities_on::<&str>("nobody", Domain::App, &[]), None);
+        assert_eq!(
+            capabilities_on::<&str>("orca-ide", Domain::Cli, &[]),
+            capabilities("orca-ide", Domain::Cli)
+        );
+    }
 
     /// Creation is offered in Claude and Codex, in that order.
     #[test]

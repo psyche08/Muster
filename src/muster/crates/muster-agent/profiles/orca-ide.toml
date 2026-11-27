@@ -15,18 +15,21 @@ source = "sqlite"
 lock = "Orca"
 # No gui or session_key: nothing here finds its windows.
 
-# Only what this build offers is declared. The controller over the runtime
-# interface exists, but nothing turns its switch on yet (ADR 0340, section
-# 13), so nothing is.
+# What the runtime interface offers. All of it holds only on a Mac whose
+# owner turned the interface's switch on (`[runtime].switch`; ADR 0340,
+# section 14): elsewhere a session offers none of it.
 [capabilities]
-send = false
-respond = false
-interrupt = false
+send = true
+respond = true
+interrupt = true
 files = false
+model_options = true
 
 # The app writes this file into its data directory while it runs; it names
 # the socket and the instance.
 [runtime]
 descriptor = "orca-runtime.json"
-questions = false
-queue = false
+# Advertised by a Mac only while its owner lets Muster use the interface.
+switch = "agent.orca-ide.control.v1"
+questions = true
+queue = true
