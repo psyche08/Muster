@@ -200,6 +200,9 @@ fn read_tree(root: &Element, profile: &AppProfile) -> Result<Tree, Error> {
         }
         std::thread::sleep(SCAN_RETRY_PAUSE);
     }
+    // An incomplete walk that a later one made up for logs its attempt
+    // only; this line is the refusal.
+    log::warn!("AX question tree refused: attempts={attempts}");
     Err(Error::Unavailable(
         "The question accessibility tree is incomplete; try again".into(),
     ))

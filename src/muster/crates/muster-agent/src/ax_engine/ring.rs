@@ -172,12 +172,23 @@ impl Ring {
         entries
     }
 
+    /// Whether an entry written at `now` would be taken: the last one is
+    /// `MIN_INTERVAL` old or there is none. Asked before an entry is
+    /// rendered, so one that would be refused costs nothing.
+    pub fn due(&self, now: Instant) -> bool {
+        Self::apart(*self.last.lock().unwrap(), now)
+    }
+
+    fn apart(last: Option<Instant>, now: Instant) -> bool {
+        last.is_none_or(|last| now.saturating_duration_since(last) >= MIN_INTERVAL)
+    }
+
     /// Writes `text` as the newest entry unless the last one is younger
     /// than `MIN_INTERVAL` at `now`, then removes the oldest beyond
     /// `MAX_ENTRIES`. Answers whether an entry was written.
     pub fn write(&self, now: Instant, text: &str) -> std::io::Result<bool> {
         let mut last = self.last.lock().unwrap();
-        if last.is_some_and(|last| now.saturating_duration_since(last) < MIN_INTERVAL) {
+        if !Self::apart(*last, now) {
             return Ok(false);
         }
         let mut builder = std::fs::DirBuilder::new();
@@ -224,8 +235,12 @@ pub fn record(
     let Some(ring) = RING.get() else {
         return;
     };
+    let now = Instant::now();
+    if !ring.due(now) {
+        return;
+    }
     let text = render(operation, provider, outcome, shots, elapsed);
-    match ring.write(Instant::now(), &text) {
+    match ring.write(now, &text) {
         Ok(true) => log::info!(
             "AX ring: kept operation={operation} provider={provider} outcome={outcome} captures={}",
             shots.len()
@@ -353,9 +368,13 @@ AXWindow title="Quarterly plan"
         // Nothing exists before the first entry.
         assert!(!dir.exists());
         let start = Instant::now();
+        assert!(ring.due(start));
         assert!(ring.write(start, "one\n").unwrap());
-        // A second entry within the minute is not taken.
+        // A second entry within the minute is not taken, and is known not
+        // to be before it is rendered.
+        assert!(!ring.due(start + MIN_INTERVAL / 2));
         assert!(!ring.write(start + MIN_INTERVAL / 2, "two\n").unwrap());
+        assert!(ring.due(start + MIN_INTERVAL));
         assert_eq!(ring.entries().len(), 1);
         #[cfg(unix)]
         {
