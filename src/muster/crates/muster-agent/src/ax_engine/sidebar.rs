@@ -5,12 +5,16 @@
 //! cannot be in, and one of each such area, whose rows are matched against
 //! the session wanted. Each capture has the node ceiling to itself.
 //!
-//! Whether a control can be pressed is not in a capture. The rows returned
-//! here are candidates by name; the platform keeps those the app says can
-//! be pressed.
-use crate::ax_engine::capture::{Capture, Descent};
+//! Whether a control can be pressed is not in a capture. `rows` returns
+//! candidates by name; `list`, the whole look as a flow on a host (D8),
+//! keeps those the app says can be pressed.
+use std::time::Duration;
+
+use crate::ax_engine::capture::{Capture, Descent, NodeRef};
+use crate::ax_engine::failure::AxFailure;
+use crate::ax_engine::host::{AxHost, Reading};
 use crate::desktop_chat::{AxNode, AxTree};
-use crate::native_scan::descend_web_area;
+use crate::native_scan::{ScanStop, descend_web_area};
 use crate::native_sidebar::{self, LabelNode};
 use crate::profile::{Controls, SessionList};
 
@@ -291,10 +295,220 @@ pub fn rows(
     found
 }
 
+/// One capture of a look, as a trace describes it.
+#[derive(Clone, Copy, Debug)]
+pub struct Walk {
+    pub epoch: u64,
+    pub nodes: usize,
+    pub stop: Option<ScanStop>,
+}
+
+impl Walk {
+    fn of(capture: &Capture) -> Self {
+        Self {
+            epoch: capture.epoch,
+            nodes: capture.tree.nodes.len(),
+            stop: capture.stop,
+        }
+    }
+}
+
+/// One reading of the shell and of the areas it found.
+#[derive(Clone, Debug)]
+pub struct Pass {
+    pub shell: Walk,
+    /// One per navigation area, in document order.
+    pub areas: Vec<Walk>,
+    pub navigation: usize,
+    pub conversation_views: usize,
+    pub transcripts: usize,
+    pub mains: usize,
+}
+
+/// What one look at the session list found. The nodes are of captures the
+/// host still holds.
+#[derive(Clone, Debug, Default)]
+pub struct Listing {
+    /// The rows that name the session and can be pressed, each once.
+    pub candidates: Vec<NodeRef>,
+    /// The control that lists older sessions; in a Chat page, the Code
+    /// choice of the mode switch.
+    pub more: Option<NodeRef>,
+    pub rows: usize,
+    /// The areas searched.
+    pub navigation: usize,
+    /// For an app whose rows sit in a page without a landmark: the pages.
+    /// Their rows are not read here.
+    pub pages: Vec<NodeRef>,
+    pub provider_unavailable: bool,
+    /// Every capture of the last pass covered its plan.
+    pub complete: bool,
+    /// What was read, in order: two passes when the first found no list
+    /// beside the main landmark.
+    pub passes: Vec<Pass>,
+}
+
+/// One look at the app's session list for the session of `query`: the
+/// shell, then each area that holds a list. `resolve` maps a web area to
+/// the conversation it shows, `by_url` a row's URL to the session it
+/// opens. Each capture has `budget` to itself.
+///
+/// Fails only as a capture fails (`AxHost::capture`). A capture that
+/// stopped early leaves the listing not `complete`.
+pub fn list<H: AxHost + ?Sized>(
+    host: &mut H,
+    controls: &Controls,
+    claude_sidebar: bool,
+    query: &Query,
+    mut resolve: impl FnMut(&AxNode) -> Option<String>,
+    mut by_url: impl FnMut(&str) -> Option<String>,
+    budget: Duration,
+) -> Result<Listing, AxFailure> {
+    let outside_main = matches!(
+        controls.sessions,
+        SessionList::Sidebar {
+            outside_main: true,
+            ..
+        }
+    );
+    let mut look = |host: &mut H, skip_main: bool| {
+        pass(
+            host,
+            Rules {
+                controls,
+                claude_sidebar,
+                skip_main,
+            },
+            query,
+            &mut resolve,
+            &mut by_url,
+            budget,
+        )
+    };
+    let first = look(&mut *host, outside_main)?;
+    if !(outside_main && first.navigation == 0) {
+        return Ok(first);
+    }
+    // No list beside the main landmark: the sidebar is hidden, an alert
+    // stands in for it, or the app moved it. The main landmark is read
+    // too (ADR 0307).
+    let mut second = look(&mut *host, false)?;
+    let mut passes = first.passes;
+    passes.append(&mut second.passes);
+    second.passes = passes;
+    Ok(second)
+}
+
+fn pass<H: AxHost + ?Sized>(
+    host: &mut H,
+    rules: Rules,
+    query: &Query,
+    resolve: &mut dyn FnMut(&AxNode) -> Option<String>,
+    by_url: &mut dyn FnMut(&str) -> Option<String>,
+    budget: Duration,
+) -> Result<Listing, AxFailure> {
+    let mut plan = Shell::new(rules, resolve);
+    let shell = host.capture(
+        None,
+        Reading::Shell,
+        budget,
+        &mut |tree: &AxTree, index: usize| plan.descent(tree, index),
+    )?;
+    let navigation = std::mem::take(&mut plan.navigation);
+    let mut listing = Listing {
+        navigation: navigation.len(),
+        provider_unavailable: plan.provider_unavailable,
+        complete: shell.complete(),
+        ..Default::default()
+    };
+    let mut record = Pass {
+        shell: Walk::of(&shell),
+        areas: Vec::new(),
+        navigation: navigation.len(),
+        conversation_views: plan.conversation_views,
+        transcripts: plan.transcripts,
+        mains: plan.mains,
+    };
+    if rules.controls.sessions == SessionList::PageRows {
+        listing.pages = navigation
+            .iter()
+            .filter_map(|&at| shell.node_ref(at))
+            .collect();
+        listing.passes.push(record);
+        return Ok(listing);
+    }
+    let mut code_mode: Vec<NodeRef> = Vec::new();
+    let mut chat_page = false;
+    for &at in &navigation {
+        // A Chat sidebar lists different conversations, even when titles
+        // collide. Its Code choice is a bounded in-app preparation step,
+        // never a submit.
+        let in_chat = rules.claude_sidebar && in_chat_page(&shell.tree, at);
+        chat_page |= in_chat;
+        let area = host.capture(
+            shell.node_ref(at),
+            Reading::List,
+            budget,
+            &mut |_: &AxTree, _: usize| Descent::Enter,
+        )?;
+        let found = rows(rules.controls, &area, in_chat, query, &mut *by_url);
+        // A capture does not say what can be pressed; the app is asked
+        // about the rows that matched only.
+        let pressable =
+            |host: &mut H, index: usize| area.node_ref(index).filter(|&node| host.pressable(node));
+        let before = (
+            listing.candidates.len(),
+            code_mode.len(),
+            listing.more.is_some(),
+        );
+        listing.rows += found.rows;
+        for &index in &found.code_mode {
+            code_mode.extend(pressable(&mut *host, index));
+        }
+        if listing.more.is_none() {
+            listing.more = found
+                .more
+                .iter()
+                .find_map(|&index| pressable(&mut *host, index));
+        }
+        for &index in &found.candidates {
+            let Some(row) = pressable(&mut *host, index) else {
+                continue;
+            };
+            if !listing.candidates.iter().any(|&seen| host.same(seen, row)) {
+                listing.candidates.push(row);
+            }
+        }
+        listing.complete &= area.complete();
+        record.areas.push(Walk::of(&area));
+        let after = (
+            listing.candidates.len(),
+            code_mode.len(),
+            listing.more.is_some(),
+        );
+        if after == before {
+            host.release(&area);
+        }
+    }
+    if chat_page {
+        listing.candidates.clear();
+        listing.more = match code_mode.as_slice() {
+            [choice] if navigation.len() == 1 => Some(*choice),
+            _ => None,
+        };
+        listing.rows = 0;
+    }
+    // Every node kept is of an area's capture.
+    host.release(&shell);
+    listing.passes.push(record);
+    Ok(listing)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ax_engine::capture::{Facts, replay};
+    use crate::ax_engine::host::replay::{Fault, ReplayHost};
     use crate::ax_engine::plan::NODE_LIMIT;
     use crate::desktop_chat::tests::tree;
     use crate::profile::{CLAUDE, CODEX};
@@ -566,5 +780,156 @@ AXGroup/AXLandmarkNavigation desc="Sidebar"
         // Without ids the first link now reads by title; the button whose
         // label could not be read does not.
         assert_eq!(found.candidates, [1]);
+    }
+
+    /// A window as the background look of Claude reads it: the sidebar
+    /// inside the conversation's web area, beside the main landmark.
+    const WINDOW: &str = r#"
+AXApplication title="Claude"
+  AXWindow title="Claude"
+    AXWebArea url="file:///shell"
+      AXWebArea title="Open" url="https://claude.ai/epitaxy/open"
+        AXGroup/AXLandmarkComplementary desc="Sidebar"
+          AXLink title="Wanted Idle"
+            AXStaticText value="Wanted"
+            AXStaticText value="Idle"
+          AXLink title="Other Idle"
+          AXButton title="Show more sessions"
+        AXGroup/AXLandmarkMain
+          AXTextArea title="Prompt" value="a draft"
+"#;
+    const LONG: Duration = Duration::from_secs(2);
+
+    fn listed(host: &mut ReplayHost, claude_sidebar: bool, title: &str) -> Listing {
+        list(
+            host,
+            &CLAUDE,
+            claude_sidebar,
+            &query("none", title),
+            |_| None,
+            |_| None,
+            LONG,
+        )
+        .unwrap()
+    }
+
+    fn origins(host: &ReplayHost, nodes: &[NodeRef]) -> Vec<Option<usize>> {
+        nodes.iter().map(|&node| host.origin_of(node)).collect()
+    }
+
+    #[test]
+    fn a_look_reads_the_shell_then_the_list_and_keeps_what_can_be_pressed() {
+        let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+        let found = listed(&mut host, true, "Wanted");
+        assert!(found.complete);
+        assert_eq!((found.navigation, found.rows), (1, 3));
+        assert_eq!(origins(&host, &found.candidates), [Some(5)]);
+        assert_eq!(found.more.and_then(|more| host.origin_of(more)), Some(9));
+        assert!(found.pages.is_empty());
+        // One pass: the shell without the main landmark's content, then
+        // the list. Only the list is read with its values.
+        assert_eq!(host.log, [(Reading::Shell, 0), (Reading::List, 4)]);
+        let [pass] = found.passes.as_slice() else {
+            panic!("{:?}", found.passes);
+        };
+        assert_eq!((pass.shell.nodes, pass.mains, pass.navigation), (6, 1, 1));
+        assert_eq!(pass.areas.len(), 1);
+        assert_eq!(pass.areas[0].nodes, 6);
+
+        // What the app does not offer a press on is no candidate.
+        let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+        host.unpressable = vec![5, 9];
+        let found = listed(&mut host, true, "Wanted");
+        assert!(found.complete);
+        assert_eq!(found.rows, 3);
+        assert!(found.candidates.is_empty());
+        assert!(found.more.is_none());
+    }
+
+    #[test]
+    fn a_list_that_stops_early_keeps_its_rows_and_is_not_complete() {
+        let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+        host.fault(Fault::Read {
+            capture: 2,
+            node: 8,
+            code: -25204,
+        });
+        let found = listed(&mut host, true, "Wanted");
+        assert!(!found.complete);
+        assert_eq!(origins(&host, &found.candidates), [Some(5)]);
+        assert!(found.more.is_none());
+        assert_eq!(
+            found.passes[0].areas[0].stop,
+            Some(ScanStop::NodeRead(Some(-25204)))
+        );
+    }
+
+    #[test]
+    fn a_list_found_only_in_the_main_landmark_is_read_on_a_second_pass() {
+        const INSIDE: &str = r#"
+AXApplication title="Claude"
+  AXWindow title="Claude"
+    AXWebArea url="file:///shell"
+      AXGroup/AXLandmarkMain
+        AXGroup/AXLandmarkComplementary desc="Sidebar"
+          AXLink title="Wanted Idle"
+            AXStaticText value="Wanted"
+            AXStaticText value="Idle"
+"#;
+        let mut host = ReplayHost::new(vec![tree(INSIDE)]);
+        let found = listed(&mut host, true, "Wanted");
+        assert!(found.complete);
+        assert_eq!(origins(&host, &found.candidates), [Some(5)]);
+        assert_eq!(
+            host.log,
+            [(Reading::Shell, 0), (Reading::Shell, 0), (Reading::List, 4)]
+        );
+        let [first, second] = found.passes.as_slice() else {
+            panic!("{:?}", found.passes);
+        };
+        assert_eq!((first.mains, first.navigation), (1, 0));
+        assert!(first.areas.is_empty());
+        assert_eq!((second.mains, second.navigation), (0, 1));
+    }
+
+    #[test]
+    fn a_row_two_areas_list_is_one_candidate() {
+        const NESTED: &str = r#"
+AXApplication title="Claude"
+  AXWindow title="Claude"
+    AXWebArea url="file:///shell"
+      AXGroup/AXLandmarkNavigation desc="Sidebar"
+        AXGroup/AXLandmarkNavigation desc="Recents"
+          AXLink title="Wanted Idle"
+            AXStaticText value="Wanted"
+            AXStaticText value="Idle"
+"#;
+        let mut host = ReplayHost::new(vec![tree(NESTED)]);
+        // The look in front reads every landmark, nested ones too.
+        let found = listed(&mut host, false, "Wanted");
+        assert!(found.complete);
+        assert_eq!(found.navigation, 2);
+        assert_eq!(
+            host.log,
+            [(Reading::Shell, 0), (Reading::List, 3), (Reading::List, 4)]
+        );
+        // Each area counts the row; it is one control.
+        assert_eq!(found.rows, 2);
+        assert_eq!(origins(&host, &found.candidates), [Some(5)]);
+    }
+
+    #[test]
+    fn a_chat_page_lists_no_session_and_offers_its_code_choice() {
+        let mut host = ReplayHost::new(vec![tree(CHAT)]);
+        let found = listed(&mut host, true, "The session");
+        assert!(found.complete);
+        assert_eq!((found.navigation, found.rows), (1, 0));
+        assert!(found.candidates.is_empty());
+        assert_eq!(found.more.and_then(|more| host.origin_of(more)), Some(7));
+
+        // A choice that cannot be pressed is not offered.
+        let mut host = ReplayHost::new(vec![tree(CHAT)]);
+        host.unpressable = vec![7];
+        assert!(listed(&mut host, true, "The session").more.is_none());
     }
 }
