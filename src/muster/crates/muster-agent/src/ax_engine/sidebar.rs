@@ -134,9 +134,7 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
             }
             // The sidebar sits inside the conversation's web area, beside
             // landmarks that hold tools and approval controls.
-            if (shell_sidebar || landmark)
-                && rule.lists(&node.identifier, &node.subrole, node.label())
-            {
+            if rule.lists(&node.identifier, &node.subrole, node.label()) {
                 self.navigation.push(index);
                 return Descent::Keep;
             }

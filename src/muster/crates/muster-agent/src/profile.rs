@@ -184,16 +184,19 @@ pub enum SessionList {
 pub struct InWindow {
     /// What the sidebar's landmark is named. No other landmark is a list.
     pub sidebars: &'static [&'static str],
+    /// Identifiers of a node that is the sidebar whatever it is named or
+    /// marked as: the app shell's own.
+    pub identifiers: &'static [&'static str],
     /// The heading of the alert the app shows in place of its page while
     /// its service cannot be reached.
     pub unavailable: Option<&'static str>,
 }
 
 impl InWindow {
-    /// Whether a node is the session sidebar: the app shell's, or a
+    /// Whether a node is the session sidebar: one identified as it, or a
     /// navigation or complementary landmark named as one.
     pub fn lists(&self, identifier: &str, subrole: &str, name: &str) -> bool {
-        identifier == "app-shell-sidebar"
+        self.identifiers.contains(&identifier)
             || (matches!(subrole, "AXLandmarkComplementary" | "AXLandmarkNavigation")
                 && self.sidebars.contains(&name))
     }
@@ -1357,6 +1360,15 @@ AXWebArea title="Session - Claude Code"
         assert!(rule.lists("", "AXLandmarkComplementary", "Sidebar"));
         assert!(rule.lists("", "AXLandmarkNavigation", "侧边栏"));
         assert!(rule.lists("app-shell-sidebar", "", ""));
+        // Which identifier is the sidebar's is the profile's to say.
+        assert_eq!(rule.identifiers, ["app-shell-sidebar"]);
+        let unidentified = InWindow {
+            identifiers: &[],
+            ..rule
+        };
+        assert!(!unidentified.lists("app-shell-sidebar", "", ""));
+        assert!(!rule.lists("", "", ""));
+        assert!(unidentified.lists("", "AXLandmarkComplementary", "Sidebar"));
         assert!(!rule.lists("", "AXLandmarkComplementary", "Session details"));
         assert!(!rule.lists(
             "",

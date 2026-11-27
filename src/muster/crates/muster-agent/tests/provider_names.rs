@@ -63,12 +63,17 @@ const NOT_YET: [(&str, usize); 7] = [
     // Which apps queue a send made while a turn runs.
     ("muster-agent/src/native_send.rs", 1),
     // A row's URL resolver, the row key kind, the return row's trace, and
-    // which apps suggest a completion.
+    // which apps suggest a completion. Beside these, the registry title a
+    // one-window look asks for (`claude::desktop_navigation_title` in
+    // `NavigationHost::sidebar`) names Claude by a module path, which this
+    // test does not count: it becomes a source fact asked of the driver
+    // (ADR 0341).
     ("muster-platform/src/macos/native_app.rs", 4),
     // The new-session page (plan 6.8).
     ("muster-platform/src/macos/native_create.rs", 24),
     ("muster-platform/src/macos/native_create/codex_picker.rs", 2),
-    // The return row read from Claude's registry.
+    // The return row read from Claude's registry (`claude_return_row`):
+    // it becomes a source fact asked of the driver (ADR 0341).
     ("muster-platform/src/macos/navigation_restore.rs", 1),
 ];
 
