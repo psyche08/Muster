@@ -5,7 +5,7 @@
 - Related: ADR 0007, ADR 0010, ADR 0017, ADR 0018, ADR 0020, ADR 0027,
   ADR 0045, ADR 0055, ADR 0056, ADR 0058, ADR 0062, ADR 0091, ADR 0093,
   ADR 0095, ADR 0115, ADR 0129, ADR 0131, ADR 0194, ADR 0208, ADR 0216,
-  ADR 0220, ADR 0307, `docs/AGENT_CONTROL_DESIGN.md` §8,
+  ADR 0220, ADR 0307, ADR 0341, `docs/AGENT_CONTROL_DESIGN.md` §8,
   `docs/architecture/agent-halo.md` §3.6.4
 
 ## Context
@@ -389,6 +389,39 @@ diagnostic vocabulary. A test fails when an engine module or a
 `muster-platform::macos` AX module contains a provider name. Orca then plugs
 in with a `[controls]` table and recordings.
 
+ADR 0341 (provider registry and session routes) leaves these branches to this
+work. Their destinations:
+
+| Branch today | Destination |
+|---|---|
+| `profile::App::requires_exact_navigation` (`== "claude"`) | a `[controls.sessions]` field, `title_fallback = false`, read by the navigation machine |
+| `session_window::scoped` (`"claude" \| "codex"`) | a `[controls]` field, `window_scope = "session"`; the frame applies it |
+| `native_app.rs`: Codex page rows, the Claude sidebar-only path and unavailable alert, the resolver choice | `[controls.sessions]` fields for the row key kind, the list anchors and the unavailable marker; the web-area key rule comes from the profile's session key table |
+| `navigation_restore.rs`: resolver by provider, Claude empty-list case | the same session key table; an `empty_list_is_home` field |
+| `native_create.rs` and `native_create/` (about 30 comparisons) | a `[controls.create]` table: new-page selector, empty-form marker, project or folder picker description, background route kind, route URL template; the creation machine in `muster-agent` interprets it |
+| `macos/native_chat.rs`, `muster-platform/src/native_chat.rs` | already driven by `[chat]`; the remaining provider checks move into `[chat]` fields in step 9 |
+| `muster-platform/src/windows/provider.rs` | not touched by this work; it cannot be built on the available Mac |
+
+Each field is mandatory for a profile that declares the capability it serves,
+as ADR 0091 did for `separate_conversation_views`, so a new app cannot inherit
+another app's layout by omission.
+
+### D11. The binding is the port's identity, not a new stored object
+
+ADR 0341 leaves the `Binding` of `AGENT_CONTROL_DESIGN.md` (process identity,
+start generation, adapter epoch) to this ADR. It is implemented inside the
+engine and not persisted:
+
+- process identity and start time are the key of the `AxPort`, checked when
+  the port is opened and again at Arm;
+- the adapter epoch is the capture epoch of D2; a `NodeRef` or an `Armed`
+  action from an older epoch is refused;
+- the verified-surface token of ADR 0095 keeps its meaning and carries the
+  port identity and the frame epoch it was proven in.
+
+No ledger column or wire field is added. If a later ADR needs a durable
+binding for restart recovery, it can store these three values.
+
 ### Invariants kept
 
 Nothing in this design relaxes the engine rules of `agent-halo.md` §3.6.4:
@@ -441,6 +474,24 @@ preserving or fixes named classes with replay tests.
    live `AxQuery` implementation.
 9. Chat mode flows, last, because `muster-platform/src/native_chat.rs` also
    builds for Windows.
+
+Ordering against ADR 0341, which is implemented in parallel:
+
+- `muster-agent/src/lib.rs` is being split into `service/*`. This work does
+  not edit `lib.rs` until that split is on the integration branch; the
+  diagnostic directory of D9 is wired afterwards in `service/control.rs`.
+- `model::Provider` becomes a handle to a profile, and about 13
+  `Provider::Xxx` call sites in this work's platform files change
+  mechanically. Steps 1 to 5 add new modules and touch the send path only, so
+  they can start first; steps 6 and 8, which rewrite the files holding those
+  call sites, start after that change is merged.
+- `Controller` is not changed by either ADR. A route is chosen per capability
+  by ADR 0341; this engine serves whatever capabilities a profile routes to
+  AX, so an app that mixes an application interface with AX needs nothing
+  further here.
+- `questions.rs`, `queue.rs` and `receipt.rs` are shared files. This work
+  changes only the parts that interpret AX captures and names each such
+  change when it asks for verification.
 
 ## Alternatives
 
