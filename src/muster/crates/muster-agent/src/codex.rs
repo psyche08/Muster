@@ -4,14 +4,17 @@
 //! the engine in `crate::jsonl`; this module keeps discovery, the head
 //! metadata and the [`Hooks`] the grammar cannot express.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::codex_history::RecencyCache;
+use crate::discovery::{Changes, replace_paths, scoped_paths, store_changed};
 use crate::jsonl::{Hooks, JsonlViewer};
 use crate::model::{Message, Provider, Role, SessionMeta, SessionState, title_from};
 use crate::profile::Records;
+use crate::provider::{ScanState, WatchRoot};
 use crate::text::{is_wrapper, strip_hidden_blocks};
 use crate::viewer::{Discovered, HeadCache, head_records, is_uuid};
 
@@ -24,6 +27,115 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
+        let Some(home) = &config.codex_home else {
+            return Vec::new();
+        };
+        vec![
+            WatchRoot::flat(home.clone()),
+            WatchRoot::tree(home.join("sessions")),
+            WatchRoot::tree(home.join("archived_sessions")),
+        ]
+    }
+
+    fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config.codex_home.as_ref().is_some_and(|home| {
+            changes.touches(&home.join("sessions"))
+                || changes.touches(&home.join("archived_sessions"))
+                || store_changed(changes, home, "thread_history_1.sqlite")
+        })
+    }
+
+    fn metadata_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config.codex_home.as_ref().is_some_and(|home| {
+            store_changed(changes, home, "state_5.sqlite")
+                || changes.touches(&home.join("session_index.jsonl"))
+                || changes.touches(&home.join(".codex-global-state.json"))
+        })
+    }
+
+    fn scan(
+        &self,
+        config: &crate::AgentConfig,
+        changes: &Changes,
+        rows: &mut Vec<Discovered>,
+        state: &mut ScanState,
+    ) {
+        let Some(home) = &config.codex_home else {
+            return;
+        };
+        let roots = [home.join("sessions"), home.join("archived_sessions")];
+        let paths = scoped_paths(changes, &roots);
+        replace_paths(
+            rows,
+            PROVIDER,
+            &paths,
+            scan_paths(home, state.of::<Heads>(), &paths),
+        );
+        if changes.touches(&home.join("session_index.jsonl")) {
+            let titles = load_index(&home.join("session_index.jsonl"));
+            for row in rows.iter_mut().filter(|r| r.provider == PROVIDER) {
+                if let Some(title) = titles.get(&row.id).filter(|s| !s.is_empty()) {
+                    row.meta.title = title.clone();
+                }
+            }
+        }
+        if store_changed(changes, home, "state_5.sqlite")
+            || store_changed(changes, home, "thread_history_1.sqlite")
+            || changes.touches(&home.join("session_index.jsonl"))
+        {
+            // A shared SQLite WAL does not identify the changed thread.
+            // Refresh only its rows, never walk the transcript roots.
+            let history = state.of::<RecencyCache>();
+            if changes.full {
+                *history = Default::default();
+            }
+            if let Ok(found) = history.scan(home) {
+                rows.retain(|r| !crate::codex_history::is(r));
+                rows.extend(found);
+            }
+        }
+    }
+
+    fn retain(&self, state: &mut ScanState, paths: &HashSet<PathBuf>) {
+        retain_heads(state.of::<Heads>(), paths);
+    }
+
+    /// The migrated store's precedence: a paginated thread hides its
+    /// rollout files, and a rollout file hides any other store row.
+    fn listed(&self, rows: &mut Vec<Discovered>) {
+        let paginated: BTreeSet<_> = rows
+            .iter()
+            .filter(|r| crate::codex_history::is(r) && r.entrypoint.as_deref() == Some("paginated"))
+            .map(|r| r.id.clone())
+            .collect();
+        let files: BTreeSet<_> = rows
+            .iter()
+            .filter(|r| r.provider == PROVIDER && !crate::codex_history::is(r))
+            .map(|r| r.id.clone())
+            .collect();
+        rows.retain(|r| {
+            if crate::codex_history::is(r) {
+                paginated.contains(&r.id) || !files.contains(&r.id)
+            } else {
+                r.provider != PROVIDER || !paginated.contains(&r.id)
+            }
+        });
+    }
+
+    /// The thread history asked to be read again once its recency settles.
+    fn due(&self, config: &crate::AgentConfig, state: &mut ScanState) -> Option<PathBuf> {
+        let home = config.codex_home.as_ref()?;
+        let history = state.of::<RecencyCache>();
+        history
+            .deadline
+            .is_some_and(|at| at <= std::time::Instant::now())
+            .then(|| {
+                history.deadline = None;
+                home.join("thread_history_1.sqlite")
+            })
+    }
+
     fn hooks(&self) -> Option<&'static dyn Hooks> {
         Some(&HOOKS)
     }

@@ -10,9 +10,11 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::discovery::{Changes, replace_paths, scoped_paths};
 use crate::jsonl::{Hooks, JsonlViewer};
 use crate::model::{Message, Provider, Role, SessionMeta, SessionState, title_from};
 use crate::profile::Records;
+use crate::provider::{ScanState, WatchRoot};
 use crate::text::{is_wrapper, strip_hidden_blocks};
 use crate::viewer::{Discovered, HeadCache, head_records, is_uuid};
 
@@ -25,6 +27,79 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
+        let mut roots = Vec::new();
+        if let Some(home) = &config.claude_home {
+            roots.push(WatchRoot::tree(home.join("projects")));
+        }
+        if let Some(root) = &config.claude_desktop {
+            roots.push(WatchRoot::tree(root.clone()));
+            if let Some(parent) = root.parent() {
+                roots.push(WatchRoot::tree(parent.join("Local Storage/leveldb")));
+            }
+        }
+        roots
+    }
+
+    fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config
+            .claude_home
+            .as_ref()
+            .is_some_and(|home| changes.touches(&home.join("projects")))
+    }
+
+    fn metadata_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config.claude_desktop.as_ref().is_some_and(|root| {
+            changes.touches(root)
+                || root
+                    .parent()
+                    .is_some_and(|p| changes.touches(&p.join("Local Storage/leveldb")))
+        })
+    }
+
+    fn scan(
+        &self,
+        config: &crate::AgentConfig,
+        changes: &Changes,
+        rows: &mut Vec<Discovered>,
+        state: &mut ScanState,
+    ) {
+        let Some(home) = &config.claude_home else {
+            return;
+        };
+        let mut changes = changes.clone();
+        for path in changes.paths.clone() {
+            if path.file_name().is_some_and(|n| n == "sessions-index.json") {
+                if let Some(parent) = path.parent() {
+                    changes.paths.insert(parent.to_owned());
+                }
+            }
+        }
+        let paths = scoped_paths(&changes, &[home.join("projects")]);
+        replace_paths(
+            rows,
+            PROVIDER,
+            &paths,
+            scan_paths(home, state.of::<Heads>(), &paths),
+        );
+    }
+
+    fn retain(&self, state: &mut ScanState, paths: &HashSet<PathBuf>) {
+        retain_heads(state.of::<Heads>(), paths);
+    }
+
+    /// One row per session: the newest of its transcript files.
+    fn listed(&self, rows: &mut Vec<Discovered>) {
+        let own = newest(
+            rows.iter()
+                .filter(|r| r.provider == PROVIDER)
+                .cloned()
+                .collect(),
+        );
+        rows.retain(|r| r.provider != PROVIDER);
+        rows.extend(own);
+    }
+
     /// Claude Desktop hands the text to Claude Code, which runs the command.
     fn typed_commands(&self) -> bool {
         true

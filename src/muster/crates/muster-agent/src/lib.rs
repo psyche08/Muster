@@ -50,7 +50,7 @@ pub mod organization;
 pub mod plugin_control;
 pub mod prediction;
 pub mod profile;
-pub mod provider;
+mod provider;
 pub mod questions;
 pub mod queue;
 pub mod receipt;
@@ -209,8 +209,7 @@ pub struct AgentService {
     cloud: Vec<Arc<cloud::Source>>,
     /// Wakes the cloud loop after a send or a newly opened session watch.
     cloud_wake: tokio::sync::Notify,
-    /// Transcript heads the catalog scans have read, by provider.
-    heads: Arc<Mutex<(codex::Heads, claude::Heads)>>,
+    /// The catalog scans' rows, and what the drivers keep between scans.
     sources: Arc<Mutex<discovery::Sources>>,
     scan_lock: tokio::sync::Mutex<()>,
     metadata_lock: tokio::sync::Mutex<()>,

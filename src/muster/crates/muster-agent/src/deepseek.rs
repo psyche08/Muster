@@ -15,8 +15,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::discovery::{Changes, replace_paths, scoped_paths};
 use crate::jsonl::Hooks;
 use crate::model::{Message, MessageKind, Provider, Role, SessionMeta, title_from};
+use crate::provider::{ScanState, WatchRoot};
 use crate::viewer::{Discovered, is_uuid};
 
 /// DeepSeek Harness, as the provider of its sessions.
@@ -28,6 +30,57 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    /// Not all of the home: its profiles hold installed packages.
+    fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
+        let Some(home) = &config.deepseek_home else {
+            return Vec::new();
+        };
+        vec![
+            WatchRoot::tree(home.join("sessions")),
+            WatchRoot::tree(home.join("storages")),
+        ]
+    }
+
+    fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config
+            .deepseek_home
+            .as_ref()
+            .is_some_and(|home| changes.touches(&home.join("sessions")))
+    }
+
+    fn metadata_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config
+            .deepseek_home
+            .as_ref()
+            .is_some_and(|home| changes.touches(&home.join("storages")))
+    }
+
+    fn scan(
+        &self,
+        config: &crate::AgentConfig,
+        changes: &Changes,
+        rows: &mut Vec<Discovered>,
+        _state: &mut ScanState,
+    ) {
+        let Some(home) = &config.deepseek_home else {
+            return;
+        };
+        let mut paths = scoped_paths(changes, &[home.join("sessions")]);
+        // Native projection metadata may rename/archive any session.
+        if changes.touches(&home.join("storages")) {
+            paths = vec![home.join("sessions")];
+        }
+        // The source can rotate between plain and compressed generations.
+        let root = home.join("sessions");
+        for path in &mut paths {
+            if let Ok(relative) = path.strip_prefix(&root) {
+                let parts: Vec<_> = relative.components().take(2).collect();
+                *path = parts.iter().fold(root.clone(), |p, c| p.join(c));
+            }
+        }
+        replace_paths(rows, PROVIDER, &paths, scan_paths(home, &paths));
+    }
+
     /// Its sessions are driven through the plugin, never by a prompt typed
     /// into its window, and its log is not a raw transcript to tail.
     fn receipt(

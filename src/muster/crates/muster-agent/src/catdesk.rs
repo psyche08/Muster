@@ -17,7 +17,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
+use crate::discovery::{Changes, store_changed};
 use crate::model::{Message, MessageKind, Provider, Role, SessionMeta, SessionState, title_from};
+use crate::provider::{ScanState, WatchRoot};
 use crate::text::{clip, compact, strip_hidden_blocks};
 use crate::viewer::{Discovered, Polled, Viewer};
 
@@ -30,6 +32,41 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
+        config
+            .catdesk_home
+            .iter()
+            .map(|home| WatchRoot::tree(home.clone()))
+            .collect()
+    }
+
+    fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config
+            .catdesk_home
+            .as_ref()
+            .is_some_and(|home| store_changed(changes, home, DB))
+    }
+
+    fn scan(
+        &self,
+        config: &crate::AgentConfig,
+        changes: &Changes,
+        rows: &mut Vec<Discovered>,
+        _state: &mut ScanState,
+    ) {
+        let Some(home) = &config.catdesk_home else {
+            return;
+        };
+        if store_changed(changes, home, DB) {
+            if let Ok(found) = scan_db(&home.join(DB)) {
+                rows.retain(|r| r.provider != PROVIDER);
+                rows.extend(found);
+            } else if !home.join(DB).exists() {
+                rows.retain(|r| r.provider != PROVIDER);
+            }
+        }
+    }
+
     fn receipt(
         &self,
         session: &Discovered,

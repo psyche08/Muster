@@ -63,15 +63,8 @@ impl AgentService {
             {
                 dirty.merge(followup.take().unwrap().1);
             }
-            if let Some(home) = &self.config.codex_home
-                && let Ok(mut sources) = self.sources.try_lock()
-                && sources
-                    .history
-                    .deadline
-                    .is_some_and(|at| at <= Instant::now())
-            {
-                sources.history.deadline = None;
-                dirty.paths.insert(home.join("thread_history_1.sqlite"));
+            if let Ok(mut sources) = self.sources.try_lock() {
+                dirty.paths.extend(sources.due(&self.config));
             }
             if !complete && last_scan.elapsed() >= self.config.rescan {
                 dirty.merge(discovery::Changes::full());

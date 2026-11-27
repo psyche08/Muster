@@ -65,14 +65,10 @@ impl AgentService {
         config: &AgentConfig,
         archive: &muster_archive::Archive,
         cache: &HashMap<String, Discovered>,
-        heads: &Mutex<(codex::Heads, claude::Heads)>,
         sources: &Mutex<discovery::Sources>,
         changes: &discovery::Changes,
     ) -> Vec<Discovered> {
-        let mut out = sources
-            .lock()
-            .unwrap()
-            .update(config, &mut heads.lock().unwrap(), changes);
+        let mut out = sources.lock().unwrap().update(config, changes);
         if let Some(root) = &config.claude_desktop {
             let mut found: Vec<_> = out
                 .iter()
@@ -190,12 +186,11 @@ impl AgentService {
                 inner.sections.clone(),
             )
         };
-        let heads = self.heads.clone();
         let sources = self.sources.clone();
         let archive = self.archive.clone();
         let Ok((found, mut sections)) = tokio::task::spawn_blocking(move || {
             (
-                Self::scan_all(&config, &archive, &cache, &heads, &sources, &changes),
+                Self::scan_all(&config, &archive, &cache, &sources, &changes),
                 if changes.metadata_changed(&config) {
                     sections::read_changed(&config, &changes, &previous_sections)
                 } else {
