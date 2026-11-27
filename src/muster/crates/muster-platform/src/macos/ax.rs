@@ -292,7 +292,7 @@ impl Element {
         self.attribute_result(name).ok()
     }
 
-    fn attribute_result(&self, name: &str) -> Result<CFType, AXError> {
+    pub(super) fn attribute_result(&self, name: &str) -> Result<CFType, AXError> {
         let key = CFString::new(name);
         let mut value: CFTypeRef = std::ptr::null();
         // SAFETY: valid element; value receives a +1 reference on success.
