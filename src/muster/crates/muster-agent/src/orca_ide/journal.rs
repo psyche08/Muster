@@ -55,6 +55,14 @@ pub struct Page {
     /// yet. A different epoch than the last read voids every earlier row.
     pub epoch: String,
     pub items: Vec<Item>,
+    /// What the statement returned, the rows left out of `items` included:
+    /// how many rows, the sum of their revisions and the place of the last
+    /// one. A reader records these as what it read and continues after
+    /// `last`, so its record is of the rows this read saw and of no later
+    /// state of them.
+    pub rows: usize,
+    pub revisions: i64,
+    pub last: Option<Cursor>,
 }
 
 /// Reads up to `limit` rows after `after` (from the start when `None`), in
@@ -118,8 +126,12 @@ pub fn read(db: &Path, session: &str, after: Option<Cursor>, limit: usize) -> Re
         )
         .map_err(io)?;
     let mut items = Vec::new();
+    let (mut count, mut revisions, mut last) = (0, 0i64, None);
     for row in rows {
         let (id, revision, at, lifecycle, live_work, payload) = row.map_err(io)?;
+        count += 1;
+        revisions += revision;
+        last = Some(at);
         // A row that does not parse is skipped, not fatal: the rows after it
         // are still the session's history.
         let Ok(payload) = serde_json::from_str::<Value>(&payload) else {
@@ -139,7 +151,13 @@ pub fn read(db: &Path, session: &str, after: Option<Cursor>, limit: usize) -> Re
             body: payload["body"].clone(),
         });
     }
-    Ok(Page { epoch, items })
+    Ok(Page {
+        epoch,
+        items,
+        rows: count,
+        revisions,
+        last,
+    })
 }
 
 /// The turn a session's journal names last.

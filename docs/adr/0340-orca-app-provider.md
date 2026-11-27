@@ -376,6 +376,10 @@ The main session reviewed sections 1 to 9 and decided:
 
 1. **Identity.** Provider id `orca-ide`, scope `agents:orca-ide`, display
    name `Orca`.
+   A newly joined device is offered `agents:orca-ide` by default, as it
+   is every other app's scope (ADR 0073 did the same for
+   `agents:deepseek`). The scope does not turn the control route on:
+   that stays behind the Mac owner's switch of point 2.
 2. **Control route.** Orca's runtime RPC, no accessibility. Reading the
    instance's local credential needs the owner's explicit agreement.
    Until it is given, the client and its unit tests exist, and nothing in

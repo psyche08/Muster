@@ -16,6 +16,7 @@ const JOIN_DEFAULTS: &[&str] = &[
     "agents:claude",
     "agents:catdesk",
     "agents:deepseek",
+    "agents:orca-ide",
     "terminals",
 ];
 
@@ -426,7 +427,7 @@ mod tests {
         assert_eq!(section(&view, "chats").summary, "ChatGPT, Claude");
         assert_eq!(
             section(&view, "agents").summary,
-            "Codex, Claude Code, CatDesk, DeepSeek Harness"
+            "Codex, Claude Code, CatDesk, DeepSeek Harness, Orca"
         );
         assert_eq!(section(&view, "terminals").summary, "On");
         assert_eq!(section(&view, "other").summary, "None");
