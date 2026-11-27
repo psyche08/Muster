@@ -10,6 +10,17 @@ use std::time::Duration;
 use crate::ax_engine::capture::{Capture, Descent, NodeRef};
 use crate::ax_engine::failure::AxFailure;
 use crate::desktop_chat::{AxNode, AxTree};
+use crate::native_scan::ViewPlace;
+
+/// Whether a control is enabled, read again after the walk that found it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Enabled {
+    Stated(bool),
+    /// The app did not say, or the node's capture is no longer held.
+    Unstated,
+    /// The app destroyed the control since the walk: it presses nothing.
+    Gone,
+}
 
 /// Which attributes a walk reads of each node. A walk reads no more than
 /// its purpose needs: only `List` reads a value, so only a session list
@@ -120,6 +131,15 @@ pub trait AxHost {
         budget: Duration,
         descent: &mut dyn FnMut(&AxTree, usize) -> Descent,
     ) -> Result<Capture, AxFailure>;
+
+    /// One read of whether `node` is enabled now. Electron rebuilds a
+    /// composer's controls around a write, so the state a press depends
+    /// on is read again once the walk is over.
+    fn enabled(&mut self, node: NodeRef) -> Enabled;
+
+    /// Where the window of each of `views` sits among the app's windows,
+    /// in the order given. Facts only; `native_scan::choose_view` decides.
+    fn places(&mut self, views: &[NodeRef]) -> Vec<ViewPlace>;
 }
 
 #[cfg(test)]
@@ -167,6 +187,11 @@ pub mod replay {
         origins: HashMap<u64, (usize, Vec<usize>)>,
         /// Per capture: its reading and the recording's node it began at.
         pub log: Vec<(Reading, usize)>,
+        /// Recording nodes the app destroys right after any walk.
+        pub gone: Vec<usize>,
+        /// Window facts per recording node of a view; a view not named
+        /// sits in a window that cannot be placed.
+        pub places: HashMap<usize, ViewPlace>,
     }
 
     impl ReplayHost {
@@ -180,6 +205,8 @@ pub mod replay {
                 captures: 0,
                 origins: HashMap::new(),
                 log: Vec::new(),
+                gone: Vec::new(),
+                places: HashMap::new(),
             }
         }
 
@@ -308,6 +335,37 @@ pub mod replay {
             );
             self.origins.insert(capture.epoch, (self.scene, nodes));
             Ok(capture)
+        }
+
+        fn enabled(&mut self, node: NodeRef) -> Enabled {
+            let origin = self
+                .origins
+                .get(&node.epoch())
+                .and_then(|(scene, origin)| Some((*scene, *origin.get(node.index())?)));
+            match origin {
+                None => Enabled::Unstated,
+                Some((scene, at)) if scene != self.scene || self.gone.contains(&at) => {
+                    Enabled::Gone
+                }
+                Some((scene, at)) => Enabled::Stated(self.scenes[scene].nodes[at].enabled),
+            }
+        }
+
+        fn places(&mut self, views: &[NodeRef]) -> Vec<ViewPlace> {
+            views
+                .iter()
+                .map(|view| {
+                    self.origins
+                        .get(&view.epoch())
+                        .and_then(|(_, origin)| origin.get(view.index()))
+                        .and_then(|at| self.places.get(at).copied())
+                        .unwrap_or(ViewPlace {
+                            main_window: false,
+                            window_rank: None,
+                            minimized: false,
+                        })
+                })
+                .collect()
         }
     }
 

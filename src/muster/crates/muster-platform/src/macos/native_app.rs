@@ -1020,7 +1020,10 @@ fn find_surface(
 
 /// OS facts about the windows that hold several views of one conversation:
 /// the app's main window and its front-to-back window order. Read only.
-fn view_places(app: &Element, views: &[Element]) -> Vec<muster_agent::native_scan::ViewPlace> {
+pub(super) fn view_places(
+    app: &Element,
+    views: &[Element],
+) -> Vec<muster_agent::native_scan::ViewPlace> {
     let main = app.element("AXMainWindow");
     let windows = app
         .attribute("AXWindows")
