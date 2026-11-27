@@ -2,6 +2,7 @@
 //! document order under a plan from Shared Rust. This file knows how to
 //! read elements; which subtrees to read and what the result means are
 //! decided in `muster_agent::ax_engine`.
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -145,6 +146,9 @@ fn walk(
     let started = Instant::now();
     let mut builder = Builder::new(next_epoch(), NODE_LIMIT);
     let mut elements: Vec<Element> = Vec::new();
+    // Elements already read, by hash: an app may list one element under
+    // two parents, and a capture is a tree.
+    let mut seen: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut stack = vec![(root.clone(), None)];
     while let Some((element, parent)) = stack.pop() {
         if elements.len() >= NODE_LIMIT {
@@ -156,7 +160,11 @@ fn walk(
             builder.stop(ScanStop::TimeLimit);
             break;
         }
-        if elements.contains(&element) {
+        let hash = element.cf_hash();
+        if seen
+            .get(&hash)
+            .is_some_and(|same| same.iter().any(|&at| elements[at] == element))
+        {
             continue;
         }
         let (node, facts, children) = match read(&element) {
@@ -169,6 +177,7 @@ fn walk(
         let Some(index) = builder.push(parent, node, facts) else {
             break;
         };
+        seen.entry(hash).or_default().push(index);
         elements.push(element);
         match descent(builder.tree(), index) {
             Descent::Keep => builder.keep(index),

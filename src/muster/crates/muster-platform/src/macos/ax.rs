@@ -122,6 +122,13 @@ impl PartialEq for Element {
 }
 
 impl Element {
+    /// Core Foundation's hash of the element: equal elements hash alike, so
+    /// a walk can tell a repeated element without comparing it to all.
+    pub(super) fn cf_hash(&self) -> usize {
+        // SAFETY: a valid, retained CF object.
+        unsafe { core_foundation::base::CFHash(self.0.as_CFTypeRef()) as usize }
+    }
+
     fn bounded(value: CFType) -> Self {
         let element = Self(value);
         // AXUIElementSetMessagingTimeout applies only to this exact proxy,
