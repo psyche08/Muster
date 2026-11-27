@@ -92,6 +92,21 @@ impl CapabilitySet {
         }
     }
 
+    /// What an app's profile declares, with the inspection every app whose
+    /// window is read offers.
+    pub const fn declared(declared: &profile::Capabilities) -> CapabilitySet {
+        CapabilitySet::NONE
+            .with(Capability::Send, declared.send)
+            .with(Capability::Respond, declared.respond)
+            .with(Capability::Interrupt, declared.interrupt)
+            .with(Capability::Questions, declared.questions)
+            .with(Capability::Queue, declared.queue)
+            .with(Capability::Files, declared.files)
+            .with(Capability::ModelOptions, declared.model_options)
+            .with(Capability::Organize, declared.organization)
+            .with(Capability::Inspect, true)
+    }
+
     pub const fn offers(self, capability: Capability) -> bool {
         self.0 & capability.bit() != 0
     }
@@ -121,19 +136,9 @@ pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
         // Everything but a prompt stays with the provider's web app.
         Domain::Cloud => profile::cloud(provider)
             .map(|cloud| CapabilitySet::NONE.with(Capability::Send, cloud.capabilities.send)),
-        Domain::App | Domain::Chat | Domain::SideChat => profile::app(provider).map(|app| {
-            let declared = app.capabilities;
-            CapabilitySet::NONE
-                .with(Capability::Send, declared.send)
-                .with(Capability::Respond, declared.respond)
-                .with(Capability::Interrupt, declared.interrupt)
-                .with(Capability::Questions, declared.questions)
-                .with(Capability::Queue, declared.queue)
-                .with(Capability::Files, declared.files)
-                .with(Capability::ModelOptions, declared.model_options)
-                .with(Capability::Organize, declared.organization)
-                .with(Capability::Inspect, true)
-        }),
+        Domain::App | Domain::Chat | Domain::SideChat => {
+            profile::app(provider).map(|app| CapabilitySet::declared(&app.capabilities))
+        }
     }
 }
 
@@ -153,6 +158,11 @@ pub enum Route {
 }
 
 impl Route {
+    /// The channel to the agent sessions of the desktop app `provider`.
+    pub fn of_app(provider: &str) -> Route {
+        Provider::parse(provider).map_or(Route::Accessibility, |provider| provider.driver().route())
+    }
+
     /// No desktop app is involved: no desktop turn, console lock or Locked
     /// Use.
     pub fn independent(self) -> bool {
@@ -190,8 +200,7 @@ impl SessionRoute {
         let route = match domain {
             Domain::Cli => Route::Cli,
             Domain::Cloud => Route::Cloud,
-            Domain::App | Domain::Chat | Domain::SideChat => Provider::parse(&provider)
-                .map_or(Route::Accessibility, |provider| provider.driver().route()),
+            Domain::App | Domain::Chat | Domain::SideChat => Route::of_app(&provider),
         };
         SessionRoute {
             domain,

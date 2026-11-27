@@ -3161,21 +3161,27 @@ fn require_capability(
 /// an interrupt, a question-card answer (`answers`), a queued message
 /// (`queued:` interactions) or an ordinary prompt answer.
 fn undeclared(caps: &muster_agent::profile::Capabilities, request: &Req) -> Option<&'static str> {
-    let (offered, what) = match request {
-        Req::AgentChatOptions(_) | Req::AgentChatSetOptions(_) => {
-            (caps.model_options, "model or effort choices")
-        }
-        Req::AgentOrganize(_) => (caps.organization, "native organization"),
-        Req::AgentSend(_) => (caps.send, "sending prompts"),
-        Req::AgentInterrupt(_) => (caps.interrupt, "interrupting a turn"),
-        Req::AgentRespond(r) if !r.answers.is_empty() => (caps.questions, "question cards"),
-        Req::AgentRespond(r) if r.interaction.starts_with("queued:") => {
-            (caps.queue, "queued messages")
-        }
-        Req::AgentRespond(_) => (caps.respond, "answering prompts"),
-        _ => (true, ""),
-    };
-    (!offered).then_some(what)
+    use muster_agent::route::{Availability, CapabilitySet};
+    match CapabilitySet::declared(caps).availability(capability_of(request)?) {
+        Availability::Available => None,
+        Availability::Unsupported(what) => Some(what),
+    }
+}
+
+/// The capability a request needs of its session; `None` for a request
+/// that needs none an app could withhold.
+fn capability_of(request: &Req) -> Option<muster_agent::route::Capability> {
+    use muster_agent::route::Capability;
+    Some(match request {
+        Req::AgentChatOptions(_) | Req::AgentChatSetOptions(_) => Capability::ModelOptions,
+        Req::AgentOrganize(_) => Capability::Organize,
+        Req::AgentSend(_) => Capability::Send,
+        Req::AgentInterrupt(_) => Capability::Interrupt,
+        Req::AgentRespond(r) if !r.answers.is_empty() => Capability::Questions,
+        Req::AgentRespond(r) if r.interaction.starts_with("queued:") => Capability::Queue,
+        Req::AgentRespond(_) => Capability::Respond,
+        _ => return None,
+    })
 }
 
 /// Model and effort choices exist only where the app's profile declares
@@ -3285,17 +3291,16 @@ pub(crate) fn native_provider(daemon: &Daemon, request: &Req) -> Result<String, 
     Ok(provider)
 }
 
-/// Whether the request acts on a session its app's plugin drives (an app
-/// whose profile declares `[plugin]`: DeepSeek Harness).
+/// Whether the request acts on a session its app's plugin drives rather
+/// than its windows (DeepSeek Harness); the app's driver says so.
 fn plugin_session(daemon: &Daemon, request: &Req) -> bool {
     let Ok(session) = native_session(daemon, request) else {
         return false;
     };
     agent_of(daemon)
         .ok()
-        .and_then(|agent| agent.session(&session))
-        .and_then(|info| muster_agent::profile::app(&info.provider))
-        .is_some_and(|app| app.plugin.is_some())
+        .and_then(|agent| agent.route(&session))
+        .is_some_and(|route| route.route() == muster_agent::route::Route::Plugin)
 }
 
 pub(crate) fn native_session(daemon: &Daemon, request: &Req) -> Result<String, Error> {
