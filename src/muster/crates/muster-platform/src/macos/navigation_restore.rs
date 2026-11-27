@@ -9,7 +9,7 @@ use muster_agent::{
         ActionPermit,
         restore::{self, Page},
     },
-    profile::App,
+    profile::{App, CodePage, Controls},
 };
 use std::time::Duration;
 
@@ -36,43 +36,28 @@ fn window(app: &Element) -> Option<Element> {
         .or_else(|| app.element("AXMainWindow"))
 }
 
-fn from_url(provider: &str, raw: &str) -> Option<Page> {
-    let url = url::Url::parse(raw).ok()?;
-    let uuid = |id: &str| muster_agent::viewer::is_uuid(id).then(|| id.to_ascii_lowercase());
-    match provider {
-        "claude" => {
-            if let Some(id) = native_app::cli_session_from_url(raw) {
-                return Some(Page::Code(id));
-            }
-            if url.scheme() == "https" && url.host_str() == Some("claude.ai") {
-                return uuid(url.path().strip_prefix("/chat/")?).map(Page::Chat);
-            }
-            None
-        }
-        "codex" => {
-            if let Some(id) = muster_agent::native_sidebar::codex_thread_id(raw) {
-                return Some(Page::Code(id));
-            }
-            if url.scheme() == "https" && url.host_str() == Some("chatgpt.com") {
-                return uuid(url.path().strip_prefix("/c/")?).map(Page::Chat);
-            }
-            None
-        }
-        "catdesk" => native_app::catdesk_resolver()(&native_app::WebAreaKey {
+/// The page `raw` names, by the profile's page forms. A session page is
+/// resolved as its form says; the ids come from the app's own data.
+fn from_url(controls: &Controls, raw: &str) -> Option<Page> {
+    url::Url::parse(raw).ok()?;
+    let code = controls.pages.code.and_then(|form| match form {
+        CodePage::DesktopId => native_app::cli_session_from_url(raw),
+        CodePage::Thread => muster_agent::native_sidebar::codex_thread_id(raw),
+        CodePage::Route => native_app::catdesk_resolver()(&native_app::WebAreaKey {
             url: Some(raw.into()),
             title: None,
-        })
-        .map(Page::Code),
-        _ => None,
-    }
+        }),
+    });
+    code.map(Page::Code)
+        .or_else(|| controls.pages.chat_id(raw).map(Page::Chat))
 }
 /// The page `window` shows, when it shows exactly one: one frame capture,
 /// decided in Shared Rust (ADR 0343 D2, D3).
-fn selection(provider: &str, window: &Element) -> Option<Page> {
+fn selection(controls: &Controls, window: &Element) -> Option<Page> {
     let mut host = super::ax_capture::LiveHost::new(window.clone());
     muster_agent::ax_engine::surface::page(
         &mut host,
-        |node: &muster_agent::desktop_chat::AxNode| from_url(provider, &node.url),
+        |node: &muster_agent::desktop_chat::AxNode| from_url(controls, &node.url),
         super::ax::WALK_BUDGET,
     )
 }
@@ -130,7 +115,7 @@ impl Snapshot {
             return None;
         }
         let app = Element::application(*pid);
-        let single_window = existing_session && super::session_window::scoped(profile.provider());
+        let single_window = existing_session && profile.controls().bound_window;
         let window = if single_window {
             Some(super::session_window::root(&app).ok()?)
         } else {
@@ -138,7 +123,7 @@ impl Snapshot {
         };
         let original = window
             .as_ref()
-            .and_then(|w| selection(profile.provider(), w));
+            .and_then(|w| selection(profile.controls(), w));
         let hidden = app.bool("AXHidden");
         let minimized = window.as_ref().and_then(|w| w.bool("AXMinimized"));
         (input::user_input_generation() == hid && front() == Some(frontmost)).then_some(Self {
@@ -174,7 +159,7 @@ impl Snapshot {
             return Err(unavailable("console or provider process changed"));
         }
         let shown = self.current_window().and_then(|w| {
-            let selected = selection(self.profile.provider(), &w);
+            let selected = selection(self.profile.controls(), &w);
             if matches!(destination, Page::Creation(_))
                 && selected.is_none()
                 && let Some(f) = self.creation.lock().unwrap().as_ref()
@@ -211,12 +196,12 @@ impl Snapshot {
         let Some(w) = self.current_window() else {
             return Vec::new();
         };
-        let provider = self.profile.provider();
+        let controls = self.profile.controls();
         let mut host = super::ax_capture::LiveHost::new(w);
         let links = muster_agent::ax_engine::sidebar::links(
             &mut host,
             |node: &muster_agent::desktop_chat::AxNode| {
-                from_url(provider, &node.url).as_ref() == Some(page)
+                from_url(controls, &node.url).as_ref() == Some(page)
             },
             super::ax::WALK_BUDGET,
         );
@@ -266,7 +251,7 @@ impl Snapshot {
                 && expected == self.target
                 && let Some(w) = self.window.as_ref()
                 && self.current_window().as_ref() != Some(w)
-                && selection(self.profile.provider(), w).as_ref() == Some(page)
+                && selection(self.profile.controls(), w).as_ref() == Some(page)
                 && self.app.contains(w)
             {
                 guard(destination, expected)?;
@@ -322,7 +307,7 @@ impl Snapshot {
                 }
                 if self
                     .current_window()
-                    .and_then(|w| selection(self.profile.provider(), &w))
+                    .and_then(|w| selection(self.profile.controls(), &w))
                     .as_ref()
                     == Some(page)
                 {

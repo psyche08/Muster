@@ -379,7 +379,7 @@ impl muster_agent::native_sidebar::LabelNode for Element {
 pub fn discover(profile: &AppProfile, pid: u32, resolver: &Resolver) -> Vec<String> {
     let app = Element::application(pid);
     app.enable_manual_accessibility();
-    let Ok(root) = super::session_window::for_provider(&app, profile.provider()) else {
+    let Ok(root) = super::session_window::for_profile(&app, profile.controls()) else {
         return Vec::new();
     };
     // One frame capture (ADR 0343 D2, D8): a batched read per node, and
@@ -637,7 +637,7 @@ struct NavigationHost<'a> {
 
 impl NavigationHost<'_> {
     fn check_window(&self) -> Result<(), Error> {
-        if super::session_window::for_provider(&self.app, self.profile.provider())? != self.root {
+        if super::session_window::for_profile(&self.app, self.profile.controls())? != self.root {
             return Err(Error::Conflict("Session navigation window changed".into()));
         }
         Ok(())
@@ -865,7 +865,7 @@ pub async fn select_session(
             resolver: &resolver,
             trace: &trace,
             console: NativeConsole::observe(covered, Some(pid), focus),
-            root: super::session_window::for_provider(&app, profile.provider())?,
+            root: super::session_window::for_profile(&app, profile.controls())?,
             foreground: if focus == muster_agent::local_input::Owner::Process(pid) {
                 Some(super::input::quiet_foreground(pid).await?)
             } else {
@@ -1274,7 +1274,7 @@ fn scan_surface(
     // controls of the one view that shows the session. A conversation's
     // view is resolved from its own key; its transcript is never read.
     let mut host = super::ax_capture::LiveHost::new(app.clone());
-    let one_window = super::session_window::scoped(profile.provider());
+    let one_window = profile.controls().bound_window;
     let surface::Sighting {
         frame: capture,
         areas,
@@ -1727,7 +1727,7 @@ impl NativeAppController {
         let app = Element::application(pid);
         app.enable_manual_accessibility();
         let generation = target_input_generation(pid);
-        let root = super::session_window::for_provider(&app, profile.provider())?;
+        let root = super::session_window::for_profile(&app, profile.controls())?;
         let surface = find_surface(profile, &root, session, &resolver)?;
         Self::attach_prepared(
             PreparedSession {
@@ -1774,7 +1774,7 @@ impl NativeAppController {
                 "desktop changed after session preparation".into(),
             ));
         }
-        if super::session_window::for_provider(&app, profile.provider())? != surface.root {
+        if super::session_window::for_profile(&app, profile.controls())? != surface.root {
             return Err(Error::Conflict(
                 "Window changed before controller attachment".into(),
             ));
@@ -1815,7 +1815,7 @@ impl NativeAppController {
     }
 
     fn operation_root(&self) -> Result<Element, Error> {
-        super::session_window::for_provider(&self.app, self.profile.provider())
+        super::session_window::for_profile(&self.app, self.profile.controls())
     }
 
     fn fresh_surface(&self) -> Result<Surface, Error> {
@@ -3182,7 +3182,7 @@ mod inspection_tests {
             .into_iter()
             .find(|p| p.provider() == provider)
             .unwrap();
-        assert!(super::super::session_window::scoped(&provider));
+        assert!(profile.controls().bound_window);
         let pids = app_pids(profile);
         let [pid] = pids.as_slice() else {
             panic!("need one signed provider")
@@ -3280,7 +3280,7 @@ mod inspection_tests {
         let activation = timed(&mut || app.enable_manual_accessibility());
         let mut root = None;
         let window = timed(&mut || {
-            root = super::super::session_window::for_provider(&app, &provider).ok();
+            root = super::super::session_window::for_profile(&app, profile.controls()).ok();
         });
         let root = root.unwrap();
         let started = std::time::Instant::now();
@@ -3335,7 +3335,7 @@ mod inspection_tests {
         };
         let app = Element::application(*pid);
         app.enable_manual_accessibility();
-        let root = super::super::session_window::for_provider(&app, &provider).unwrap();
+        let root = super::super::session_window::for_profile(&app, profile.controls()).unwrap();
         let mut walked = Vec::new();
         let (nodes, stop, old) = root.walk_pruned(|node| {
             if node.role() == "AXWebArea" {
@@ -3399,7 +3399,7 @@ mod inspection_tests {
         };
         let app = Element::application(*pid);
         app.enable_manual_accessibility();
-        let root = super::super::session_window::for_provider(&app, &provider).unwrap();
+        let root = super::super::session_window::for_profile(&app, profile.controls()).unwrap();
         let resolver: Resolver = if provider == "claude" {
             claude_resolver()
         } else {
