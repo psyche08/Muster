@@ -270,9 +270,12 @@ time.
 ### D2. One capture format, read under a plan
 
 A capture is an `AxTree` plus its stop reason, node and time counts, the
-frame it was taken in, and an epoch. `AxNode` gains the facts the live path
-reads today (`focused`, tri-state `enabled`, `minimized`, `main`, DOM
-identifier) so that one node type serves every resolver.
+frame it was taken in, and an epoch. The facts the live path reads today and
+`AxNode` does not hold (`focused`, tri-state `enabled`, later `minimized` and
+`main`) sit beside the tree, one entry per node, so that one capture serves
+every resolver. `AxNode` itself is unchanged: the Windows adapter builds it
+too. The platform's walk and the replay of a recording assemble a capture
+through the same builder (`ax_engine::capture`).
 
 Shared Rust gives the platform a capture plan: the attribute set and a
 pruning visitor over node facts, built from the profile's region rules. The
