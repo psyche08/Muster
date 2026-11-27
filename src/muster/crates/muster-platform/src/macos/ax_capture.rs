@@ -2,12 +2,11 @@
 //! document order under a plan from Shared Rust. This file knows how to
 //! read elements; which subtrees to read and what the result means are
 //! decided in `muster_agent::ax_engine`.
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use core_foundation::base::CFType;
-use muster_agent::ax_engine::capture::{Builder, Capture, Descent, Facts};
+use muster_agent::ax_engine::capture::{self, Capture, Descent, Facts};
 use muster_agent::ax_engine::plan::NODE_LIMIT;
 use muster_agent::desktop_chat::{AxNode, AxTree};
 use muster_agent::native_scan::ScanStop;
@@ -137,7 +136,7 @@ pub(super) fn frame(root: &Element, descent: impl FnMut(&AxTree, usize) -> Desce
 /// A node as read: what the capture keeps of it, and its `AXChildren`
 /// value or why that could not be read. The latter stops the walk only if
 /// the plan enters the node.
-type Read = (AxNode, Facts, Result<Option<CFType>, ScanStop>);
+type Read = capture::Read<CFType>;
 
 /// What a walk of the app's shell reads of each node (see `shell`).
 const SHELL_ATTRIBUTES: [&str; 8] = [
@@ -231,72 +230,61 @@ pub(super) fn list(root: &Element) -> Walked {
     )
 }
 
-/// One bounded walk in document order. `read` reads a node and its
+/// A live app as the source of a walk: `read` reads a node and its
 /// `AXChildren` value in one request, or says why the walk must stop.
+struct Live<R> {
+    turn: Turn,
+    started: Instant,
+    read: R,
+}
+
+impl<R: FnMut(&Element) -> Result<Read, ScanStop>> capture::Source for Live<R> {
+    type Node = Element;
+    type Children = CFType;
+
+    fn pace(&mut self) -> Duration {
+        self.turn.checkpoint();
+        self.turn.walked(self.started)
+    }
+    fn key(&self, node: &Element) -> usize {
+        node.cf_hash()
+    }
+    fn same(&self, a: &Element, b: &Element) -> bool {
+        a == b
+    }
+    fn read(&mut self, node: &Element) -> Result<Read, ScanStop> {
+        (self.read)(node)
+    }
+    fn expand(&mut self, children: CFType) -> Vec<Element> {
+        Element::elements_of(&children)
+    }
+}
+
+/// One bounded walk of a live app in document order: the loop itself is
+/// `capture::walk`, the one the recordings replay through.
 fn walk(
     root: &Element,
     budget: Duration,
-    mut read: impl FnMut(&Element) -> Result<Read, ScanStop>,
-    mut descent: impl FnMut(&AxTree, usize) -> Descent,
+    read: impl FnMut(&Element) -> Result<Read, ScanStop>,
+    descent: impl FnMut(&AxTree, usize) -> Descent,
 ) -> Walked {
-    let mut turn = Turn::take(root);
-    let started = Instant::now();
-    let mut builder = Builder::new(next_epoch(), NODE_LIMIT);
-    let mut elements: Vec<Element> = Vec::new();
-    // Elements already read, by hash: an app may list one element under
-    // two parents, and a capture is a tree.
-    let mut seen: HashMap<usize, Vec<usize>> = HashMap::new();
-    let mut stack = vec![(root.clone(), None)];
-    while let Some((element, parent)) = stack.pop() {
-        if elements.len() >= NODE_LIMIT {
-            builder.stop(ScanStop::NodeLimit);
-            break;
-        }
-        turn.checkpoint();
-        if turn.walked(started) >= budget {
-            builder.stop(ScanStop::TimeLimit);
-            break;
-        }
-        let hash = element.cf_hash();
-        if seen
-            .get(&hash)
-            .is_some_and(|same| same.iter().any(|&at| elements[at] == element))
-        {
-            continue;
-        }
-        let (node, facts, children) = match read(&element) {
-            Ok(read) => read,
-            Err(stop) => {
-                builder.stop(stop);
-                break;
-            }
-        };
-        let Some(index) = builder.push(parent, node, facts) else {
-            break;
-        };
-        seen.entry(hash).or_default().push(index);
-        elements.push(element);
-        match descent(builder.tree(), index) {
-            Descent::Keep => builder.keep(index),
-            Descent::Enter => match children {
-                Ok(Some(children)) => stack.extend(
-                    Element::elements_of(&children)
-                        .into_iter()
-                        .rev()
-                        .map(|child| (child, Some(index))),
-                ),
-                Ok(None) => {}
-                // What lies below a node the plan enters is unknown.
-                Err(stop) => {
-                    builder.stop(stop);
-                    break;
-                }
-            },
-        }
-    }
+    let turn = Turn::take(root);
+    let mut live = Live {
+        turn,
+        started: Instant::now(),
+        read,
+    };
+    let capture::Walked { capture, nodes } = capture::walk(
+        &mut live,
+        root.clone(),
+        next_epoch(),
+        NODE_LIMIT,
+        budget,
+        descent,
+    );
     Walked {
-        capture: builder.finish(),
-        elements,
-        elapsed: turn.walked(started),
+        capture,
+        elements: nodes,
+        elapsed: live.turn.walked(live.started),
     }
 }
