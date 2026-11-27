@@ -105,6 +105,12 @@ impl crate::provider::AppDriver for Driver {
     fn sections(&self, config: &crate::AgentConfig) -> Option<crate::sections::Read> {
         crate::sections::deepseek_sections(config)
     }
+
+    fn route(&self) -> crate::route::Route {
+        // Muster's plugin inside the app serves its sessions; its windows
+        // are never driven.
+        crate::route::Route::Plugin
+    }
 }
 
 /// The session format this build reads; another generation is skipped.

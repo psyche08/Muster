@@ -19,6 +19,7 @@ use crate::organization::Organizer;
 use crate::questions;
 use crate::queue;
 use crate::receipt::Receipt;
+use crate::route::Route;
 use crate::sections;
 use crate::viewer::Discovered;
 
@@ -239,6 +240,11 @@ pub(crate) trait AppDriver: Send + Sync {
     /// The name the app shows now for the session with this id.
     fn native_title(&self, _config: &AgentConfig, _id: &str) -> Option<String> {
         None
+    }
+
+    /// The channel operations take to the app's sessions.
+    fn route(&self) -> Route {
+        Route::Accessibility
     }
 
     /// What confirms a change to the app's sidebar; `None` when Muster

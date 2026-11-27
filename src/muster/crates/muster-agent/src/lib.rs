@@ -55,6 +55,7 @@ pub mod questions;
 pub mod queue;
 pub mod receipt;
 mod recency;
+pub mod route;
 mod search;
 mod sections;
 pub mod session_ref;

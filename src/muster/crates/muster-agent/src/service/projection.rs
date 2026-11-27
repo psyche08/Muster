@@ -238,6 +238,14 @@ impl AgentService {
         Some(provider.as_str().into())
     }
 
+    /// What a request needs to know about its session before it is carried
+    /// out: its domain, provider, capabilities and the channel operations
+    /// take. As cheap as `session_provider`.
+    pub fn route(&self, id: &str) -> Option<route::SessionRoute> {
+        let provider = self.session_provider(id)?;
+        Some(route::SessionRoute::of(Domain::of(id), provider))
+    }
+
     pub fn session(&self, id: &str) -> Option<AgentSession> {
         if Domain::of(id) == Domain::Cli {
             return self.cli.as_ref()?.session(id);
