@@ -1391,9 +1391,18 @@ mod tests {
 
         // The walk this replaced: one request per attribute and node.
         let started = Instant::now();
-        let (mut by_hand, mut labelled) = (0usize, 0usize);
+        // An element the app lists under two parents (a table's cell, under
+        // its row and under its column) is counted once, as the form walk
+        // reads it once.
+        let (mut by_hand, mut labelled, mut repeats) = (0usize, 0usize, 0usize);
+        let mut seen: Vec<Element> = Vec::new();
         let mut todo = vec![(surface.web_area.clone(), false)];
         while let Some((element, in_region)) = todo.pop() {
+            if seen.contains(&element) {
+                repeats += 1;
+                continue;
+            }
+            seen.push(element.clone());
             by_hand += 1;
             assert!(by_hand <= ax::MAX_NODES, "by hand: node limit");
             let (panel, region) = panel_walk(profile, &element, in_region);
@@ -1428,7 +1437,7 @@ mod tests {
                 usize::from(node.element.string("AXRole").as_deref() != Some(node.role.as_str()));
         }
         eprintln!(
-            "provider={provider} session={short} by_hand=({by_hand} nodes, {labelled} labelled, {hand_ms} ms) form=({} nodes, {form_labelled} labelled, {composers} composer, {} collapsed, {} enabled controls, {walk_ms} ms) aligned={}/{sampled}",
+            "provider={provider} session={short} by_hand=({by_hand} nodes, {labelled} labelled, {repeats} repeats, {hand_ms} ms) form=({} nodes, {form_labelled} labelled, {composers} composer, {} collapsed, {} enabled controls, {walk_ms} ms) aligned={}/{sampled}",
             tree.nodes.len(),
             count(&|node| node.collapsed),
             count(&|node| {
