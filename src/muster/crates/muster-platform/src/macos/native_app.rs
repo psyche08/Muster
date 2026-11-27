@@ -553,12 +553,14 @@ fn scan_sidebar(
     let mut missing = 0usize;
     if controls.sessions == SessionList::PageRows {
         for &page in &listing.pages {
-            let Some(page) = host.element(page) else {
+            if host.element(page).is_none() {
                 missing += 1;
                 continue;
-            };
-            let (found, finished) = catdesk_rows(page, title, title_is_unique, trace);
+            }
+            let (found, lost, finished) =
+                catdesk_rows(&mut host, page, title, title_is_unique, trace);
             candidates.extend(found);
+            missing += lost;
             complete &= finished;
         }
         rows = candidates.len();
@@ -884,76 +886,67 @@ pub async fn select_session(
     .map_err(|e| Error::Unavailable(format!("AX selection worker failed: {e}")))?
 }
 
-/// CatDesk sidebar rows naming `title`. Its rows are plain pressable groups
-/// without a landmark: start from each static text reading the title
-/// exactly, take its nearest pressable ancestor, and keep it only if that
-/// row's own labels (nested controls excluded) are the title and at most a
-/// known badge. Traces are content-free: roles, counts and outcomes.
+/// CatDesk sidebar rows naming `title`: one capture of the page, decided
+/// by `ax_engine::sidebar::page_rows` (ADR 0343 D2, D3). Returns the rows,
+/// how many of them the host no longer holds, and whether the page was
+/// read whole. Traces are content-free: roles, counts and outcomes.
 fn catdesk_rows(
-    area: &Element,
+    host: &mut super::ax_capture::LiveHost,
+    page: muster_agent::ax_engine::capture::NodeRef,
     title: &str,
     title_is_unique: bool,
     trace: &Trace,
-) -> (Vec<Element>, bool) {
-    let mut found: Vec<Element> = Vec::new();
-    if !title_is_unique || title.trim().is_empty() {
+) -> (Vec<Element>, usize, bool) {
+    use muster_agent::ax_engine::host::AxHost;
+    let Some(rows) = muster_agent::ax_engine::sidebar::page_rows(
+        host,
+        page,
+        title,
+        title_is_unique,
+        ax::WALK_BUDGET,
+    ) else {
+        if muster_agent::native_sidebar::title_usable(title, title_is_unique) {
+            // The page left the host between the look and this read.
+            trace.record(format_args!("catdesk_rows page_capture_failed=true"));
+            return (Vec::new(), 0, false);
+        }
         trace.record(format_args!(
             "catdesk_rows skipped unique_title={title_is_unique}"
         ));
-        return (found, true);
+        return (Vec::new(), 0, true);
+    };
+    for (index, text) in rows.texts.iter().enumerate() {
+        let (number, chain) = (index + 1, &text.chain);
+        match &text.row {
+            Some(row) => trace.record(format_args!(
+                "catdesk_row text={number} chain={chain:?} labels={:?} nodes={} skipped={} stop={} matched={}",
+                row.labels, row.nodes, row.skipped, row.stop, row.matched
+            )),
+            None => trace.record(format_args!(
+                "catdesk_text text={number} no_pressable_row chain={chain:?}"
+            )),
+        }
     }
-    let mut texts = 0usize;
-    let walk = area.walk_report(|node| {
-        if node.role() != "AXStaticText" || node.string("AXValue").as_deref() != Some(title) {
-            return true;
-        }
-        texts += 1;
-        let mut chain = Vec::new();
-        let mut current = node.element("AXParent");
-        for _ in 0..6 {
-            let Some(parent) = current.take() else {
-                break;
-            };
-            if &parent == area {
-                break;
-            }
-            let role = parent.role();
-            let press = parent.has_action("AXPress");
-            chain.push(format!(
-                "{role}{}{}",
-                parent
-                    .string("AXSubrole")
-                    .map(|s| format!("/{s}"))
-                    .unwrap_or_default(),
-                if press { "+press" } else { "" }
-            ));
-            if press && matches!(role.as_str(), "AXGroup" | "AXButton" | "AXLink" | "AXRow" | "AXCell") {
-                let (labels, nodes, skipped, stop) =
-                    muster_agent::native_sidebar::read_label(&parent);
-                let matched = labels
-                    .as_deref()
-                    .is_some_and(|l| muster_agent::catdesk_ui::row_matches(l, title));
-                trace.record(format_args!(
-                    "catdesk_row text={texts} chain={chain:?} labels={:?} nodes={nodes} skipped={skipped} stop={stop} matched={matched}",
-                    labels.as_ref().map(Vec::len)
-                ));
-                if matched && !found.contains(&parent) {
-                    found.push(parent);
-                }
-                return true;
-            }
-            current = parent.element("AXParent");
-        }
-        trace.record(format_args!(
-            "catdesk_text text={texts} no_pressable_row chain={chain:?}"
-        ));
-        true
-    });
+    let found: Vec<Element> = rows
+        .rows
+        .iter()
+        .filter_map(|&row| host.element(row).cloned())
+        .collect();
+    let stop = rows
+        .capture
+        .stop
+        .map_or_else(|| "complete".to_owned(), |stop| stop.describe());
     trace.record(format_args!(
-        "catdesk_rows title_texts={texts} candidates={} walk={walk:?} (nodes, stop, ms)",
-        found.len()
+        "catdesk_rows title_texts={} candidates={} walk=({}, {stop:?}, {}) (nodes, stop, ms)",
+        rows.texts.len(),
+        found.len(),
+        rows.capture.tree.nodes.len(),
+        host.elapsed_of(&rows.capture).as_millis()
     ));
-    (found, walk.1 == "complete")
+    let lost = rows.rows.len() - found.len();
+    let complete = rows.capture.complete();
+    host.release(&rows.capture);
+    (found, lost, complete)
 }
 
 /// Restoration must stay in the original window and must not page the sidebar
