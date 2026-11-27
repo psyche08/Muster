@@ -371,6 +371,29 @@ impl Element {
             .collect()
     }
 
+    /// Several attributes in one round trip, each with its own outcome: a
+    /// value, nothing (the element has no such attribute or no value for
+    /// it), or the error the app answered for it. `Err` when the request
+    /// itself failed.
+    pub(super) fn attributes_checked(
+        &self,
+        names: &[&str],
+    ) -> Result<Vec<Result<Option<CFType>, AXError>>, AXError> {
+        let values = self.attribute_values(names)?;
+        if values.len() as usize != names.len() {
+            return Err(-25200);
+        }
+        Ok(values
+            .iter()
+            .map(|value| checked_attribute(value.clone()))
+            .collect())
+    }
+
+    /// Whether an `AXChildren` value is a list at all.
+    pub(super) fn is_list(value: &CFType) -> bool {
+        value.type_of() == CFArray::<CFType>::type_id()
+    }
+
     fn attribute_values(&self, names: &[&str]) -> Result<CFArray<CFType>, AXError> {
         let keys: Vec<CFString> = names.iter().map(|n| CFString::new(n)).collect();
         let keys = CFArray::from_CFTypes(&keys);
