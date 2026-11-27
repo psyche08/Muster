@@ -463,184 +463,75 @@ fn scan_sidebar_in(
     claude_sidebar: bool,
     skip_main: bool,
 ) -> SidebarScan {
+    use muster_agent::ax_engine::sidebar;
     use muster_agent::profile::SessionList;
-    let sessions = profile.controls().sessions;
-    let mut navigation = Vec::new();
-    let mut conversation_views = 0usize;
-    let mut transcripts = 0usize;
-    let mut mains = 0usize;
-    let mut provider_unavailable = false;
-    let app_walk = app.walk_pruned_report(|node| {
-        let attrs = node.attributes(&["AXRole", "AXSubrole", "AXIdentifier", "AXDOMIdentifier"]);
-        let field = |i: usize| attrs[i].as_ref().and_then(ax::value_string);
-        let role = field(0).unwrap_or_default();
-        // The macOS menu bar (including its Help search field) never contains
-        // the in-window session sidebar. Its offscreen AX children can fail IPC.
-        if role == "AXMenuBar" {
-            return false;
-        }
-        let subrole = field(1).unwrap_or_default();
-        let id = field(2).or_else(|| field(3)).unwrap_or_default();
-        let SessionList::Sidebar {
-            landmarks,
-            separate_conversation_views,
-            ..
-        } = sessions
-        else {
-            // No landmark: rows are found from their title text inside the
-            // main window's page.
-            let main = role == "AXWebArea"
-                && node
-                    .string("AXURL")
-                    .as_deref()
-                    .and_then(muster_agent::catdesk_ui::route)
-                    == Some(muster_agent::catdesk_ui::Route::Main);
-            if main {
-                navigation.push(node.clone());
-                return false;
-            }
-            return true;
-        };
-        // A transcript never holds the session list. Claude nests its sidebar
-        // in the conversation's web area, so the view itself cannot be pruned;
-        // its transcript can, and a long one would otherwise use up the node
-        // budget before the walk can finish (ADR 0307).
-        if profile.controls().is_transcript_region(&subrole, node) {
-            transcripts += 1;
-            return false;
-        }
-        // The open conversation, with its transcript, composer and panels,
-        // is the main landmark; the session list is beside it (ADR 0307).
-        if skip_main && subrole == "AXLandmarkMain" {
-            mains += 1;
-            return false;
-        }
-        // The session list is chrome, never a conversation's transcript, and
-        // the same rule already keeps the session scan out of those views
-        // (ADR 0056). A transcript read can fail while the app rebuilds it,
-        // which stops `walk_pruned_report` at that node before the sidebar is
-        // reached; pruning the view keeps the sidebar walk on the chrome.
-        // Only an app whose conversation views are separate web areas may be
-        // pruned: in ChatGPT.app the session list lives inside the open
-        // conversation's single web area, so pruning it hides the sidebar
-        // (ADR 0091).
-        if separate_conversation_views && !claude_sidebar && role == "AXWebArea" {
-            let key = WebAreaKey::of(node);
-            if !muster_agent::native_scan::descend_web_area(resolver(&key).is_some()) {
-                conversation_views += 1;
-                return false;
-            }
-        }
-        if claude_sidebar {
-            if role == "AXHeading"
-                && node.string("AXTitle").as_deref() == Some("Claude is temporarily unavailable")
-                && node
-                    .element("AXParent")
-                    .is_some_and(|p| p.string("AXSubrole").as_deref() == Some("AXApplicationAlert"))
-            {
-                provider_unavailable = true;
-                return false;
-            }
-            // Current Claude nests its sidebar inside the conversation web area.
-            // Adjacent landmarks can contain tools and approval controls.
-            if id == "app-shell-sidebar"
-                || matches!(
-                    subrole.as_str(),
-                    "AXLandmarkComplementary" | "AXLandmarkNavigation"
-                )
-            {
-                let name = node
-                    .string("AXTitle")
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| node.string("AXDescription"))
-                    .unwrap_or_default();
-                if muster_agent::native_sidebar::claude_session_sidebar(&id, &subrole, &name) {
-                    navigation.push(node.clone());
-                    return false;
-                }
-            }
-            return true;
-        }
-        if id == "app-shell-sidebar"
-            || (landmarks
-                && matches!(
-                    subrole.as_str(),
-                    "AXLandmarkNavigation" | "AXLandmarkComplementary"
-                ))
-        {
-            navigation.push(node.clone());
-            // Without landmarks the shell sidebar is the one list; with them
-            // the lists nested inside it are searched too.
-            if !landmarks {
-                return false;
-            }
-        }
-        true
-    });
-    let mut complete = app_walk.1 == "complete";
-    let navigation_count = navigation.len();
+    let controls = profile.controls();
+    // One capture of the app's shell finds the areas that hold a session
+    // list, and one capture of each such area holds its rows; what they
+    // mean is decided in Shared Rust (ADR 0343 D2, D3).
+    let mut shell = sidebar::Shell::new(
+        sidebar::Rules {
+            controls,
+            claude_sidebar,
+            skip_main,
+        },
+        |node: &muster_agent::desktop_chat::AxNode| {
+            let part = |text: &String| (!text.is_empty()).then(|| text.clone());
+            resolver(&WebAreaKey {
+                url: part(&node.url),
+                title: part(&node.title),
+            })
+        },
+    );
+    let app_walk = super::ax_capture::shell(app, |tree, index| shell.descent(tree, index));
+    let describe = |walked: &super::ax_capture::Walked| {
+        format!(
+            "({}, {}, {})",
+            walked.capture.tree.nodes.len(),
+            walked
+                .capture
+                .stop
+                .map_or_else(|| "complete".to_string(), |stop| stop.describe()),
+            walked.elapsed.as_millis()
+        )
+    };
+    let mut complete = app_walk.capture.complete();
+    let navigation_count = shell.navigation.len();
     trace.record(format_args!(
-        "navigation_areas={navigation_count} conversation_views={conversation_views} transcripts={transcripts} main_skipped={mains} app_walk={app_walk:?} (nodes, stop, ms)"
+        "navigation_areas={navigation_count} conversation_views={} transcripts={} main_skipped={} app_walk={} (nodes, stop, ms)",
+        shell.conversation_views,
+        shell.transcripts,
+        shell.mains,
+        describe(&app_walk)
     ));
-    let mut candidates = Vec::new();
+    let mut candidates: Vec<Element> = Vec::new();
     let mut rows = 0usize;
-    let mut more_rule = None;
     let mut more = None;
     let mut code_mode = Vec::new();
     let mut chat_page = false;
-    let standalone_title = match sessions {
-        SessionList::Sidebar {
-            standalone_title,
-            more: rule,
-            ..
-        } => {
-            more_rule = rule;
-            standalone_title
+    if controls.sessions == SessionList::PageRows {
+        for &at in &shell.navigation {
+            let (found, finished) =
+                catdesk_rows(&app_walk.elements[at], title, title_is_unique, trace);
+            candidates.extend(found);
+            complete &= finished;
         }
-        SessionList::PageRows => {
-            for area in &navigation {
-                let (found, finished) = catdesk_rows(area, title, title_is_unique, trace);
-                candidates.extend(found);
-                complete &= finished;
-            }
-            rows = candidates.len();
-            false
-        }
-    };
-    for area in navigation
-        .iter()
-        .filter(|_| sessions != SessionList::PageRows)
-    {
-        // A Chat sidebar lists different conversations, even when titles collide.
-        // Its Code radio is a bounded in-app preparation step, never a submit.
-        let in_chat = claude_sidebar && enclosing_claude_chat(area);
-        chat_page |= in_chat;
-        let area_walk = area.walk_pruned_report(|node| {
-            let attrs = node.attributes(&["AXRole", "AXTitle", "AXDescription", "AXURL"]);
-            let field = |i: usize| attrs[i].as_ref().and_then(ax::value_string);
-            let role = field(0).unwrap_or_default();
-            if in_chat {
-                if role == "AXRadioButton"
-                    && field(1).as_deref() == Some("Code")
-                    && node.element("AXParent").is_some_and(|g| {
-                        g.role() == "AXRadioGroup" && g.string("AXTitle").as_deref() == Some("Mode")
-                    })
-                    && node.bool("AXEnabled") == Some(true)
-                    && node.has_action("AXPress")
-                {
-                    code_mode.push(node.clone());
-                }
-                return true;
-            }
-            if !matches!(role.as_str(), "AXButton" | "AXLink" | "AXRow") {
-                return true;
-            }
-            let key = WebAreaKey {
-                title: field(1),
-                url: field(3),
-            };
-            rows += 1;
-            let row_id = key.url.as_deref().and_then(|raw| {
+        rows = candidates.len();
+    } else {
+        let query = sidebar::Query {
+            session,
+            title,
+            title_is_unique,
+            exact_navigation: profile.requires_exact_navigation(),
+        };
+        for &at in &shell.navigation {
+            // A Chat sidebar lists different conversations, even when titles
+            // collide. Its Code radio is a bounded in-app preparation step,
+            // never a submit.
+            let in_chat = claude_sidebar && sidebar::in_chat_page(&app_walk.capture.tree, at);
+            chat_page |= in_chat;
+            let area = super::ax_capture::list(&app_walk.elements[at]);
+            let found = sidebar::rows(controls, &area.capture, in_chat, &query, |raw| {
                 if profile.provider() == "codex" {
                     muster_agent::native_sidebar::codex_thread_id(raw)
                 } else {
@@ -650,49 +541,36 @@ fn scan_sidebar_in(
                     })
                 }
             });
-            let by_id = row_id.as_deref() == Some(session);
-            let node_title = key.title.as_deref().unwrap_or_default();
-            let description = field(2).unwrap_or_default();
-            let standalone = muster_agent::native_sidebar::reads_row_labels(
-                standalone_title,
-                title,
-                title_is_unique,
-                &role,
-                node_title,
-                &description,
-                profile.requires_exact_navigation(),
-            )
-            .then(|| muster_agent::native_sidebar::read_label(node));
-            let by_title = row_id.is_none()
-                && (!profile.requires_exact_navigation() || key.url.is_none())
-                && muster_agent::native_sidebar::title_matches(
-                    standalone_title,
-                    title,
-                    title_is_unique,
-                    node_title,
-                    &description,
-                    standalone.as_ref().and_then(|r| r.0.as_deref()),
-                );
-            let press = node.has_action("AXPress");
-            if more.is_none()
-                && press
-                && more_rule.is_some_and(|rule| {
-                    rule.matches(if node_title.is_empty() {
-                        &description
-                    } else {
-                        node_title
-                    })
-                })
-            {
-                more = Some(node.clone());
+            // A capture does not say what can be pressed; the app is asked
+            // about the rows that matched only.
+            let pressable = |index: &&usize| area.elements[**index].has_action("AXPress");
+            rows += found.rows;
+            code_mode.extend(
+                found
+                    .code_mode
+                    .iter()
+                    .filter(pressable)
+                    .map(|&index| area.elements[index].clone()),
+            );
+            if more.is_none() {
+                more = found
+                    .more
+                    .iter()
+                    .find(pressable)
+                    .map(|&index| area.elements[index].clone());
             }
-            if (by_id || by_title) && press && !candidates.contains(node) {
-                candidates.push(node.clone());
+            for &index in found.candidates.iter().filter(pressable) {
+                let row = &area.elements[index];
+                if !candidates.contains(row) {
+                    candidates.push(row.clone());
+                }
             }
-            true
-        });
-        complete &= area_walk.1 == "complete";
-        trace.record(format_args!("area_walk={area_walk:?} (nodes, stop, ms)"));
+            complete &= area.capture.complete();
+            trace.record(format_args!(
+                "area_walk={} (nodes, stop, ms)",
+                describe(&area)
+            ));
+        }
     }
     if chat_page {
         candidates.clear();
@@ -707,24 +585,10 @@ fn scan_sidebar_in(
         candidates,
         rows,
         navigation: navigation_count,
-        provider_unavailable,
+        provider_unavailable: shell.provider_unavailable,
         more,
         complete,
     }
-}
-
-fn enclosing_claude_chat(element: &Element) -> bool {
-    let mut parent = element.element("AXParent");
-    for _ in 0..32 {
-        let Some(node) = parent else { break };
-        if node.role() == "AXWebArea" {
-            return node
-                .string("AXURL")
-                .is_some_and(|u| muster_agent::native_sidebar::claude_chat_page(&u));
-        }
-        parent = node.element("AXParent");
-    }
-    false
 }
 
 /// Select only a uniquely identified navigation control, then resolve the
