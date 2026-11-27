@@ -296,6 +296,16 @@ struct SessionsSpec {
     separate_conversation_views: Option<bool>,
     outside_main: Option<bool>,
     more: Option<MoreSpec>,
+    in_window: Option<InWindowSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InWindowSpec {
+    /// What the sidebar's landmark is named.
+    sidebars: Vec<String>,
+    /// The heading of the app's "unavailable" alert.
+    unavailable: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -746,8 +756,24 @@ pub static {name}_CLOUD: Cloud = Cloud {{
                     ),
                     None => "None".into(),
                 };
+                let in_window = match &spec.sessions.in_window {
+                    Some(rule) => {
+                        if rule.sidebars.is_empty() {
+                            at.fail("sessions.in_window.sidebars names no landmark");
+                        }
+                        format!(
+                            "Some(InWindow {{ sidebars: {}, unavailable: {} }})",
+                            list(&rule.sidebars),
+                            match &rule.unavailable {
+                                Some(heading) => format!("Some({})", lit(heading)),
+                                None => "None".into(),
+                            }
+                        )
+                    }
+                    None => "None".into(),
+                };
                 format!(
-                    "SessionList::Sidebar {{ landmarks: {}, standalone_title: {}, separate_conversation_views: {}, outside_main: {}, more: {more} }}",
+                    "SessionList::Sidebar {{ landmarks: {}, standalone_title: {}, separate_conversation_views: {}, outside_main: {}, more: {more}, in_window: {in_window} }}",
                     spec.sessions
                         .landmarks
                         .unwrap_or_else(|| at.fail("sessions.landmarks is required for a sidebar")),
@@ -768,8 +794,9 @@ pub static {name}_CLOUD: Cloud = Cloud {{
                     || spec.sessions.separate_conversation_views.is_some()
                     || spec.sessions.outside_main.is_some()
                     || spec.sessions.more.is_some()
+                    || spec.sessions.in_window.is_some()
                 {
-                    at.fail("page-rows sessions take no landmarks, standalone_title, separate_conversation_views, outside_main or more");
+                    at.fail("page-rows sessions take no landmarks, standalone_title, separate_conversation_views, outside_main, more or in_window");
                 }
                 "SessionList::PageRows".into()
             }
