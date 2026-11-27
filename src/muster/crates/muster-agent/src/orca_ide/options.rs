@@ -71,15 +71,32 @@ fn choice(value: &Value) -> Option<Choice> {
 }
 
 /// Names a person chooses by must tell the choices apart: a name two
-/// choices share is replaced by each one's value.
-fn distinct<'a>(choices: impl Iterator<Item = &'a mut Choice>) {
+/// choices share is replaced by each one's value. Choices that share a
+/// value, or still share a name after that, are an answer not read:
+/// none is picked by its place in the list.
+fn distinct<'a>(choices: impl Iterator<Item = &'a mut Choice>) -> Result<(), Error> {
     let mut choices: Vec<_> = choices.collect();
+    let twice = |texts: &[String]| {
+        texts
+            .iter()
+            .enumerate()
+            .any(|(at, text)| texts[..at].contains(text))
+    };
+    let values: Vec<String> = choices.iter().map(|choice| choice.value.clone()).collect();
+    if twice(&values) {
+        return Err(unread());
+    }
     let names: Vec<String> = choices.iter().map(|choice| choice.name.clone()).collect();
     for choice in &mut choices {
         if names.iter().filter(|name| **name == choice.name).count() > 1 {
             choice.name = choice.value.clone();
         }
     }
+    let names: Vec<String> = choices.iter().map(|choice| choice.name.clone()).collect();
+    if twice(&names) {
+        return Err(unread());
+    }
+    Ok(())
 }
 
 /// Reads the answer to `agentSession.options`, bare or wrapped as a
@@ -109,14 +126,14 @@ pub fn parse(result: &Value) -> Result<Choices, Error> {
             }
             _ => return Err(unread()),
         }
-        distinct(efforts.iter_mut());
+        distinct(efforts.iter_mut())?;
         models.push(Model {
             choice: choice(entry).ok_or_else(unread)?,
             default: entry["isDefault"] == true,
             efforts,
         });
     }
-    distinct(models.iter_mut().map(|model| &mut model.choice));
+    distinct(models.iter_mut().map(|model| &mut model.choice))?;
     let current = |key: &str| bounded(&result["current"][key]).map(str::to_owned);
     Ok(Choices {
         models,
@@ -271,6 +288,12 @@ mod tests {
             json!({"models": [{"id": "model-a", "efforts": "high"}]}),
             json!({"models": [{"id": "model-a", "efforts": [{}]}]}),
             json!({"ok": false, "refusal": {"code": "forbidden"}}),
+            // Two choices with one id.
+            json!({"models": [{"id": "model-a"}, {"id": "model-a", "label": "Other"}]}),
+            json!({"models": [{"id": "model-a", "efforts": ["low", {"id": "low", "label": "Low"}]}]}),
+            // A shared name gives way to an id that is another's name.
+            json!({"models": [{"id": "a", "label": "Same"}, {"id": "b", "label": "Same"},
+                {"id": "c", "label": "a"}]}),
         ] {
             assert!(
                 matches!(parse(&result), Err(Error::Unavailable(_))),

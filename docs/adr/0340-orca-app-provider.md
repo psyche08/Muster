@@ -655,7 +655,12 @@ How the controller works:
   both are asked for, the model is set first and the efforts are read
   again, since they belong to the model; if the effort then cannot be
   set, the answer says that the model was changed and the effort was
-  not. An answer whose shape this build does not read offers nothing.
+  not; where the effort's own outcome is unknown, it stays unknown and
+  still names the model. Only a failure of the first read says that
+  nothing was changed: a read that fails after a change says what was
+  changed. An answer whose shape this build does not read offers
+  nothing, and so does one in which two choices share an id or, after
+  shared labels gave way to ids, a name.
   The daemon's chat-options request still asks for Accessibility and an
   unlocked desktop and opens the app's window before it calls the
   controller, which a chat on the control route needs none of; that path

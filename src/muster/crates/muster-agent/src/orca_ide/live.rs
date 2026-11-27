@@ -858,15 +858,29 @@ impl Chat {
             .map_err(|e| Error::UnknownOutcome(e.to_string()))?
     }
 
-    /// Reads the chat's model and effort choices; nothing is changed.
-    async fn choices(&self) -> Result<Choices, Error> {
-        let request = Request::options(&self.session)?;
+    /// Asks Orca for the chat's model and effort choices.
+    async fn options(&self) -> Result<Value, CallError> {
+        let request =
+            Request::options(&self.session).map_err(|e| CallError::NotSent(e.to_string()))?;
         let (bridge, at) = (self.bridge.clone(), self.at.clone());
-        let result = tokio::task::spawn_blocking(move || bridge.operate(&at, &request, TIMEOUT))
+        tokio::task::spawn_blocking(move || bridge.operate(&at, &request, TIMEOUT))
             .await
-            .map_err(|e| Error::Unavailable(e.to_string()))?
-            .map_err(unread)?;
-        options::parse(&result)
+            .map_err(|e| CallError::NotSent(e.to_string()))?
+    }
+
+    /// The chat's choices, read before anything is changed.
+    async fn choices(&self) -> Result<Choices, Error> {
+        options::parse(&self.options().await.map_err(unread)?)
+    }
+
+    /// The chat's choices, read again after a change; a failure is the
+    /// reason alone, for the caller to say what was changed before it.
+    async fn choices_again(&self) -> Result<Choices, String> {
+        let result = self.options().await.map_err(|e| format!("Orca: {e}"))?;
+        options::parse(&result).map_err(|error| match error {
+            Error::Unavailable(why) => why,
+            other => other.to_string(),
+        })
     }
 
     async fn set_option(&self, key: &str, value: &str) -> Result<(), Error> {
@@ -1070,29 +1084,53 @@ impl Controller for Chat {
         &self,
         set: Option<(&str, &str)>,
     ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
+        const AGAIN: &str = "Orca's choices could not be read again";
         let mut choices = self.choices().await?;
         let (model, effort) = set.unwrap_or_default();
         if !model.is_empty() {
             let value = choices.model(model)?.to_owned();
             self.set_option(options::MODEL, &value).await?;
             // The efforts offered are those of the model now chosen.
-            choices = self.choices().await?;
+            choices = match self.choices_again().await {
+                Ok(choices) => choices,
+                Err(why) if effort.is_empty() => {
+                    return Err(Error::Unavailable(format!(
+                        "The model was changed, but {AGAIN}: {why}"
+                    )));
+                }
+                Err(why) => {
+                    return Err(Error::Conflict(format!(
+                        "The model was changed; the effort was not, because {AGAIN}: {why}"
+                    )));
+                }
+            };
         }
         if !effort.is_empty() {
             let set = match choices.effort(effort) {
                 Ok(value) => self.set_option(options::EFFORT, value).await,
                 Err(error) => Err(error),
             };
-            match set {
-                Ok(()) => choices = self.choices().await?,
+            let changed = match set {
+                Ok(()) if model.is_empty() => "The effort was changed",
+                Ok(()) => "The model and the effort were changed",
+                Err(error) if model.is_empty() => return Err(error),
                 // The first of the two changes was made.
-                Err(Error::Invalid(why) | Error::Unavailable(why)) if !model.is_empty() => {
+                Err(Error::UnknownOutcome(why)) => {
+                    return Err(Error::UnknownOutcome(format!(
+                        "The model was changed; whether the effort was is not known: {why}"
+                    )));
+                }
+                Err(Error::Invalid(why) | Error::Unavailable(why) | Error::Conflict(why)) => {
                     return Err(Error::Conflict(format!(
                         "The model was changed; the effort was not: {why}"
                     )));
                 }
                 Err(error) => return Err(error),
-            }
+            };
+            choices = self
+                .choices_again()
+                .await
+                .map_err(|why| Error::Unavailable(format!("{changed}, but {AGAIN}: {why}")))?;
         }
         Ok(choices.shown(&self.session))
     }
@@ -1957,6 +1995,101 @@ mod tests {
             (&set["key"], &set["value"]),
             (&json!("effort"), &json!("low"))
         );
+    }
+
+    /// An Orca whose `agentSession.*` answers follow `answers` in order;
+    /// past its end, and where it holds `None`, the connection closes.
+    fn answering(answers: Vec<Option<Value>>) -> Script {
+        let next = AtomicU64::new(0);
+        Box::new(move |_| {
+            let index = next.fetch_add(1, Ordering::SeqCst) as usize;
+            answers.get(index).cloned().flatten()
+        })
+    }
+
+    fn message(error: Error) -> String {
+        match error {
+            Error::Unavailable(why) | Error::Conflict(why) | Error::UnknownOutcome(why) => why,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failure_after_a_change_says_what_was_changed() {
+        let listed = || {
+            Some(json!({"current": {"model": "model-a"},
+                "models": [{"id": "model-a", "efforts": ["low"]},
+                    {"id": "model-b", "efforts": ["low"]}]}))
+        };
+        let set = || Some(json!({"ok": true, "value": {}}));
+        let unread = || Some(json!({"options": []}));
+
+        // The model is set and the choices cannot be read again.
+        let orca = Orca::start(&[STRUCTURED], answering(vec![listed(), set(), unread()]));
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", ""))).await;
+        assert!(matches!(error, Err(Error::Unavailable(_))));
+        let why = message(error.unwrap_err());
+        assert!(why.starts_with("The model was changed, but"), "{why}");
+        assert!(!why.contains("nothing was changed"), "{why}");
+
+        // The same with an effort asked for: it is never set.
+        let orca = Orca::start(&[STRUCTURED], answering(vec![listed(), set(), None]));
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(matches!(error, Err(Error::Conflict(_))));
+        let why = message(error.unwrap_err());
+        assert!(
+            why.starts_with("The model was changed; the effort was not"),
+            "{why}"
+        );
+        assert!(!why.contains("nothing was changed"), "{why}");
+        assert_eq!(orca.methods().len(), 3);
+
+        // The effort's change is not answered: unknown stays unknown and
+        // still names the model.
+        let orca = Orca::start(
+            &[STRUCTURED],
+            answering(vec![listed(), set(), listed(), None]),
+        );
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(matches!(error, Err(Error::UnknownOutcome(_))));
+        assert!(message(error.unwrap_err()).starts_with("The model was changed; whether"));
+
+        // Orca refuses the effort.
+        let orca = Orca::start(
+            &[STRUCTURED],
+            answering(vec![
+                listed(),
+                set(),
+                listed(),
+                Some(refusal("invalid_argument")),
+            ]),
+        );
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(
+            message(error.unwrap_err()).starts_with("The model was changed; the effort was not")
+        );
+
+        // Both are set and the last read fails.
+        let orca = Orca::start(
+            &[STRUCTURED],
+            answering(vec![listed(), set(), listed(), set(), unread()]),
+        );
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(matches!(error, Err(Error::Unavailable(_))));
+        assert!(
+            message(error.unwrap_err()).starts_with("The model and the effort were changed, but")
+        );
+
+        // Before any change, a failed read says nothing was changed.
+        let orca = Orca::start(&[STRUCTURED], answering(vec![None]));
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", ""))).await;
+        assert!(message(error.unwrap_err()).contains("nothing was changed"));
     }
 
     #[tokio::test]
