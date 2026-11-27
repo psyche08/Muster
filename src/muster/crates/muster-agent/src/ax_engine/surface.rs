@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use crate::ax_engine::capture::{Capture, Descent};
+use crate::ax_engine::port::Priority;
 use crate::desktop_chat::{AxNode, AxTree};
 use crate::native_scan::{ScanStop, descend_web_area};
 
@@ -130,6 +131,41 @@ pub fn views(capture: &Capture, areas: &[Area], session: &str) -> Views {
     }
 }
 
+/// How a look that proved nothing is followed up (ADR 0343 D5, D13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// An operation or an attach: somebody waits for the answer, so the
+    /// readiness step runs with its pauses.
+    Settle,
+    /// A caller that polls within a budget of its own: it never sleeps
+    /// here, its next poll is the further look.
+    Poll,
+    /// The periodic look at an attached session: one look, and the next
+    /// period is the retry.
+    Once,
+}
+
+impl Look {
+    /// The look of a walk with this priority at the app.
+    pub fn of(priority: Priority) -> Self {
+        match priority {
+            Priority::Operation | Priority::Refresh => Self::Settle,
+            Priority::Observation | Priority::Discovery => Self::Once,
+        }
+    }
+
+    /// Whether to look once more, at once, after `looks` looks that could
+    /// not prove which session a conversation on screen is.
+    ///
+    /// Only a lookup that ran out of time is repeated: what it read is
+    /// cached, so the next one finishes it, and an operation must not fail
+    /// because the service has just started. Any other reason is a fact
+    /// about the registry that a second look finds again.
+    pub fn identity_again(self, looks: usize, out_of_time: bool) -> bool {
+        out_of_time && looks < 2 && self != Self::Once
+    }
+}
+
 /// The pauses of the readiness step, one before each further look.
 pub const READINESS_PAUSES: [Duration; 2] =
     [Duration::from_millis(100), Duration::from_millis(250)];
@@ -182,10 +218,11 @@ impl TreeState {
 
     /// The pause before looking again, after `looks` looks that each found
     /// a state that may pass and this one last. `None` when another look
-    /// cannot help or the readiness step is spent: the step is short, since
-    /// a window that really holds no conversation looks the same.
-    pub fn look_again(self, looks: usize) -> Option<Duration> {
-        if !self.may_pass() {
+    /// cannot help, the readiness step is spent, or the caller does not
+    /// wait: the step is short, since a window that really holds no
+    /// conversation looks the same.
+    pub fn look_again(self, looks: usize, look: Look) -> Option<Duration> {
+        if !self.may_pass() || look != Look::Settle {
             return None;
         }
         READINESS_PAUSES.get(looks.checked_sub(1)?).copied()
@@ -342,7 +379,7 @@ mod tests {
             let found = views(&capture, areas.seen(), session);
             let state = TreeState::of(&capture, areas.seen());
             let pause = (found == Views::NotOpen)
-                .then(|| state.look_again(pauses.len() + 1))
+                .then(|| state.look_again(pauses.len() + 1, Look::Settle))
                 .flatten();
             let Some(pause) = pause else {
                 return (found, state, pauses);
@@ -384,8 +421,8 @@ mod tests {
         assert_eq!((found, state), (Views::NotOpen, TreeState::Ready));
         assert!(pauses.is_empty());
         assert_eq!(host.log.len(), 1);
-        assert_eq!(TreeState::NoWebArea.look_again(0), None);
-        assert_eq!(TreeState::Unknown.look_again(1), None);
+        assert_eq!(TreeState::NoWebArea.look_again(0, Look::Settle), None);
+        assert_eq!(TreeState::Unknown.look_again(1, Look::Settle), None);
     }
 
     /// A registry that proves nothing this time: every conversation's
@@ -418,7 +455,10 @@ mod tests {
             assert_eq!(views(&capture, &areas, session), Views::Unproven("budget"));
         }
         assert_eq!(TreeState::of(&capture, &areas), TreeState::Ready);
-        assert_eq!(TreeState::of(&capture, &areas).look_again(1), None);
+        assert_eq!(
+            TreeState::of(&capture, &areas).look_again(1, Look::Settle),
+            None
+        );
     }
 
     #[test]
@@ -452,6 +492,82 @@ AXApplication title="App"
         });
         assert_eq!(views(&capture, &areas, "s1"), Views::One(2));
         assert_eq!(views(&capture, &areas, "s2"), Views::Unproven("malformed"));
+    }
+
+    /// The session scan's follow-up as the adapter runs it, on a replayed
+    /// app whose registry answers `keys[n]` at look n (the last one from
+    /// then on). Returns what the last look found and how many there were.
+    fn identify(look: Look, keys: &[Key]) -> (Views, usize) {
+        let mut host = ReplayHost::new(vec![tree(CLAUDE)]);
+        let mut unproven = 0;
+        loop {
+            let key = keys[host.log.len().min(keys.len() - 1)].clone();
+            let mut areas = Areas::new(|node: &AxNode| match by_url(node) {
+                Some(_) => key.clone(),
+                None => Key::None,
+            });
+            let capture = host
+                .capture(
+                    None,
+                    Reading::Frame,
+                    Duration::from_secs(2),
+                    &mut |t: &AxTree, i: usize| areas.descent(t, i),
+                )
+                .unwrap();
+            let found = views(&capture, areas.seen(), SESSION);
+            if let Views::Unproven(reason) = found {
+                unproven += 1;
+                if look.identity_again(unproven, reason == "budget") {
+                    continue;
+                }
+            }
+            return (found, host.log.len());
+        }
+    }
+
+    #[test]
+    fn a_lookup_that_ran_out_of_time_gets_one_more_look_where_somebody_waits() {
+        let cold = [Key::Unproven("budget"), Key::Session(SESSION.into())];
+        for look in [Look::Settle, Look::Poll] {
+            let (found, looks) = identify(look, &cold);
+            assert!(matches!(found, Views::One(_)), "{look:?} {found:?}");
+            assert_eq!(looks, 2);
+        }
+        // The periodic look does not repeat: its next period does.
+        assert_eq!(identify(Look::Once, &cold), (Views::Unproven("budget"), 1));
+        // A registry that stays out of time fails after the second look.
+        assert_eq!(
+            identify(Look::Settle, &[Key::Unproven("budget")]),
+            (Views::Unproven("budget"), 2)
+        );
+    }
+
+    #[test]
+    fn a_fact_about_the_registry_is_not_looked_at_again() {
+        for reason in [
+            "malformed",
+            "oversized",
+            "id_mismatch",
+            "not_unique",
+            "unreadable",
+            "too_many",
+        ] {
+            let keys = [Key::Unproven(reason), Key::Session(SESSION.into())];
+            assert_eq!(identify(Look::Settle, &keys), (Views::Unproven(reason), 1));
+        }
+    }
+
+    #[test]
+    fn only_a_caller_that_waits_runs_the_pauses_of_the_readiness_step() {
+        for state in [TreeState::NoWebArea, TreeState::WebAreaEmpty] {
+            assert_eq!(state.look_again(1, Look::Settle), Some(READINESS_PAUSES[0]));
+            assert_eq!(state.look_again(1, Look::Poll), None);
+            assert_eq!(state.look_again(1, Look::Once), None);
+        }
+        assert_eq!(Look::of(Priority::Operation), Look::Settle);
+        assert_eq!(Look::of(Priority::Refresh), Look::Settle);
+        assert_eq!(Look::of(Priority::Observation), Look::Once);
+        assert_eq!(Look::of(Priority::Discovery), Look::Once);
     }
 
     #[test]

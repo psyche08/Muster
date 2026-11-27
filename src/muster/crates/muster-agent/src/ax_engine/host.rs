@@ -18,7 +18,10 @@ use crate::desktop_chat::{AxNode, AxTree};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reading {
     /// Role, subrole, title and URL: enough to tell a web area and the
-    /// conversation it shows.
+    /// conversation it shows. The one reading that never stops at a node:
+    /// one that cannot be read is a node without a role and without
+    /// children. A frame only finds web areas, and the capture of the one
+    /// it finds is strict.
     Frame,
     /// What names a part of the app's shell: `Frame`, the description and
     /// the identifier.
@@ -31,6 +34,48 @@ pub enum Reading {
 }
 
 impl Reading {
+    /// The attributes a live walk with this reading asks for, in one
+    /// request per node. The adapter reads the answers by position, so the
+    /// order is part of the contract; `of` keeps exactly what these name.
+    pub fn attributes(self) -> &'static [&'static str] {
+        match self {
+            Self::Frame => &["AXRole", "AXTitle", "AXURL", "AXChildren", "AXSubrole"],
+            Self::Shell => &[
+                "AXRole",
+                "AXSubrole",
+                "AXTitle",
+                "AXDescription",
+                "AXURL",
+                "AXIdentifier",
+                "AXDOMIdentifier",
+                "AXChildren",
+            ],
+            // `Shell`, then the two names only a list is read for.
+            Self::List => &[
+                "AXRole",
+                "AXSubrole",
+                "AXTitle",
+                "AXDescription",
+                "AXURL",
+                "AXIdentifier",
+                "AXDOMIdentifier",
+                "AXChildren",
+                "AXValue",
+                "AXEnabled",
+            ],
+            Self::Controls => &[
+                "AXRole",
+                "AXTitle",
+                "AXDescription",
+                "AXPlaceholderValue",
+                "AXChildren",
+                "AXEnabled",
+                "AXFocused",
+                "AXSubrole",
+            ],
+        }
+    }
+
     /// `node`, a fully recorded node, as a walk with this reading sees it.
     pub fn of(self, node: &AxNode) -> AxNode {
         let mut seen = AxNode {
@@ -64,9 +109,10 @@ pub trait AxHost {
     /// One bounded walk in document order below `root`, a node of an
     /// earlier capture of this host, or below the application.
     ///
-    /// A walk that stopped early is a capture with its `stop` set. The
-    /// call fails only when there is nothing to walk: `root` names a node
-    /// of a capture the host no longer holds, or one the app has replaced.
+    /// A walk that stopped early is a capture with its `stop` set. A root
+    /// the app has destroyed since fails its read as any node does. The
+    /// call fails only when `root` names a node of a capture the host no
+    /// longer holds, or of an app state the host knows is gone.
     fn capture(
         &mut self,
         root: Option<NodeRef>,
@@ -180,6 +226,8 @@ pub mod replay {
         fn read(&mut self, node: &usize) -> Result<Read<Vec<usize>>, ScanStop> {
             self.clock += self.per_read;
             let (capture, at) = (self.capture, *node);
+            // A frame reads what it can and goes on (`Reading::Frame`).
+            let lenient = self.reading == Reading::Frame;
             let mut children = Ok(None);
             for fault in self.faults {
                 match *fault {
@@ -188,6 +236,9 @@ pub mod replay {
                         node: n,
                         code,
                     } if c == capture && n == at => {
+                        if lenient {
+                            return Ok((AxNode::default(), Facts::default(), Ok(None)));
+                        }
                         return Err(ScanStop::NodeRead(Some(code)));
                     }
                     Fault::Children {
@@ -195,6 +246,13 @@ pub mod replay {
                         node: n,
                         code,
                     } if c == capture && n == at => {
+                        if lenient {
+                            return Ok((
+                                self.reading.of(&self.tree.nodes[at]),
+                                Facts::default(),
+                                Ok(None),
+                            ));
+                        }
                         children = Err(ScanStop::NodeRead(Some(code)));
                     }
                     _ => {}
@@ -336,6 +394,51 @@ AXApplication title="App"
         }
 
         #[test]
+        fn a_reading_keeps_of_a_recording_what_its_live_walk_asks_for() {
+            let full = AxNode {
+                role: "AXLink".into(),
+                subrole: "s".into(),
+                title: "t".into(),
+                description: "d".into(),
+                value: "v".into(),
+                url: "u".into(),
+                identifier: "i".into(),
+                placeholder: "p".into(),
+                enabled: true,
+                ..Default::default()
+            };
+            for reading in [
+                Reading::Frame,
+                Reading::Shell,
+                Reading::List,
+                Reading::Controls,
+            ] {
+                let seen = reading.of(&full);
+                let asks = |name: &str| reading.attributes().contains(&name);
+                assert!(asks("AXRole") && asks("AXChildren"), "{reading:?}");
+                assert_eq!(seen.role, "AXLink");
+                let kept = [
+                    ("AXSubrole", !seen.subrole.is_empty()),
+                    ("AXTitle", !seen.title.is_empty()),
+                    ("AXDescription", !seen.description.is_empty()),
+                    ("AXValue", !seen.value.is_empty()),
+                    ("AXURL", !seen.url.is_empty()),
+                    ("AXIdentifier", !seen.identifier.is_empty()),
+                    ("AXPlaceholderValue", !seen.placeholder.is_empty()),
+                    ("AXEnabled", seen.enabled),
+                ];
+                for (name, kept) in kept {
+                    assert_eq!(asks(name), kept, "{reading:?} {name}");
+                }
+            }
+            let (shell, list) = (Reading::Shell.attributes(), Reading::List.attributes());
+            assert_eq!(shell, &list[..shell.len()]);
+            // Only the reading of a session list copies a value.
+            assert!(!Reading::Shell.attributes().contains(&"AXValue"));
+            assert!(!Reading::Controls.attributes().contains(&"AXValue"));
+        }
+
+        #[test]
         fn a_frame_walk_keeps_only_what_tells_a_web_area() {
             let mut host = host();
             let frame = host
@@ -391,6 +494,36 @@ AXApplication title="App"
             assert_eq!(list.tree.nodes.len(), 2);
             let (_, list) = look(&mut host);
             assert!(list.complete());
+        }
+
+        #[test]
+        fn a_frame_goes_past_a_node_it_cannot_read() {
+            let mut host = host();
+            host.fault(Fault::Read {
+                capture: 1,
+                node: 3,
+                code: -25202,
+            });
+            host.fault(Fault::Children {
+                capture: 2,
+                node: 3,
+                code: -25204,
+            });
+            // Unread: no role and nothing below it; its siblings follow.
+            let frame = host
+                .capture(None, Reading::Frame, LONG, &mut enter)
+                .unwrap();
+            assert!(frame.complete());
+            assert_eq!(frame.tree.nodes.len(), 6);
+            assert_eq!(frame.tree.nodes[3].role, "");
+            assert_eq!(frame.tree.nodes[4].subrole, "AXLandmarkMain");
+            // Children unread: the node itself is kept as read.
+            let frame = host
+                .capture(None, Reading::Frame, LONG, &mut enter)
+                .unwrap();
+            assert!(frame.complete());
+            assert_eq!(frame.tree.nodes.len(), 6);
+            assert_eq!(frame.tree.nodes[3].subrole, "AXLandmarkNavigation");
         }
 
         #[test]

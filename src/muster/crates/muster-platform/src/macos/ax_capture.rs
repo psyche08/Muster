@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use core_foundation::base::CFType;
-use muster_agent::ax_engine::capture::{self, Capture, Descent, Facts};
+use muster_agent::ax_engine::capture::{self, Capture, Descent, Facts, NodeRef};
+use muster_agent::ax_engine::failure::{AxFailure, Kind};
+use muster_agent::ax_engine::host::{AxHost, Reading};
 use muster_agent::ax_engine::plan::NODE_LIMIT;
 use muster_agent::desktop_chat::{AxNode, AxTree};
 use muster_agent::native_scan::ScanStop;
@@ -29,20 +31,7 @@ fn next_epoch() -> u64 {
     EPOCH.fetch_add(1, Ordering::Relaxed)
 }
 
-/// What a control walk reads of each node, in one request. It never reads
-/// AXValue: a transcript's text and a draft are not needed to find controls.
-const CONTROL_ATTRIBUTES: [&str; 8] = [
-    "AXRole",
-    "AXTitle",
-    "AXDescription",
-    "AXPlaceholderValue",
-    "AXChildren",
-    "AXEnabled",
-    "AXFocused",
-    "AXSubrole",
-];
-
-/// The node one batched read of `CONTROL_ATTRIBUTES` describes; `None`
+/// The node one batched read of `Reading::Controls` describes; `None`
 /// when it has no role. An attribute the app left out is empty, and never
 /// hides one that is present.
 pub(super) fn control_node(values: &[Option<CFType>]) -> Option<(AxNode, Facts)> {
@@ -82,53 +71,7 @@ pub(super) fn controls(
     walk(
         root,
         budget,
-        |element| {
-            let values = element
-                .try_attributes(&CONTROL_ATTRIBUTES)
-                .map_err(|code| ScanStop::NodeRead(Some(code)))?;
-            // A live element always has a role; one without is going away.
-            let (node, facts) = control_node(&values).ok_or(ScanStop::NodeRead(None))?;
-            Ok((node, facts, Ok(values.into_iter().nth(4).flatten())))
-        },
-        descent,
-    )
-}
-
-/// What a frame walk reads of each node, in one request: enough to tell a
-/// web area and the conversation it shows.
-const FRAME_ATTRIBUTES: [&str; 5] = ["AXRole", "AXTitle", "AXURL", "AXChildren", "AXSubrole"];
-
-/// Walks below the application reading what surrounds its conversations
-/// (D2, the frame plan), at most `NODE_LIMIT` nodes and `ax::WALK_BUDGET`
-/// of its own time.
-///
-/// A node that cannot be read is a node without a role and without
-/// children here, as it was to the walk this replaces: the frame only has
-/// to find web areas, and the control capture of the one it finds is the
-/// strict one.
-pub(super) fn frame(root: &Element, descent: impl FnMut(&AxTree, usize) -> Descent) -> Walked {
-    walk(
-        root,
-        ax::WALK_BUDGET,
-        |element| {
-            let mut values = element.attributes(&FRAME_ATTRIBUTES);
-            let text = |i: usize| {
-                values
-                    .get(i)
-                    .and_then(Option::as_ref)
-                    .and_then(ax::value_string)
-                    .unwrap_or_default()
-            };
-            let node = AxNode {
-                role: text(0),
-                title: text(1),
-                url: text(2),
-                subrole: text(4),
-                ..Default::default()
-            };
-            let children = values.get_mut(3).and_then(Option::take);
-            Ok((node, Facts::default(), Ok(children)))
-        },
+        |element| read(Reading::Controls, element),
         descent,
     )
 }
@@ -138,34 +81,7 @@ pub(super) fn frame(root: &Element, descent: impl FnMut(&AxTree, usize) -> Desce
 /// the plan enters the node.
 type Read = capture::Read<CFType>;
 
-/// What a walk of the app's shell reads of each node (see `shell`).
-const SHELL_ATTRIBUTES: [&str; 8] = [
-    "AXRole",
-    "AXSubrole",
-    "AXTitle",
-    "AXDescription",
-    "AXURL",
-    "AXIdentifier",
-    "AXDOMIdentifier",
-    "AXChildren",
-];
-
-/// What a walk of a session list reads of each node: the shell's
-/// attributes, a row's label texts and whether a choice is enabled.
-const LIST_ATTRIBUTES: [&str; 10] = [
-    "AXRole",
-    "AXSubrole",
-    "AXTitle",
-    "AXDescription",
-    "AXURL",
-    "AXIdentifier",
-    "AXDOMIdentifier",
-    "AXChildren",
-    "AXValue",
-    "AXEnabled",
-];
-
-/// Reads `names`, which begin as `SHELL_ATTRIBUTES` does. An attribute the
+/// Reads `names`, which begin as `Reading::Shell` does. An attribute the
 /// app does not state is empty; a request the app did not answer, and
 /// children it answered with an error, are not an empty node.
 fn named(element: &Element, names: &[&str]) -> Result<Read, ScanStop> {
@@ -208,6 +124,42 @@ fn named(element: &Element, names: &[&str]) -> Result<Read, ScanStop> {
     Ok((node, facts, children))
 }
 
+/// One node as a walk with `reading` reads it. How strict a reading is
+/// belongs to it: `Frame` never stops a walk, the others stop at a node
+/// that cannot be read.
+fn read(reading: Reading, element: &Element) -> Result<Read, ScanStop> {
+    match reading {
+        Reading::Frame => {
+            let mut values = element.attributes(reading.attributes());
+            let text = |i: usize| {
+                values
+                    .get(i)
+                    .and_then(Option::as_ref)
+                    .and_then(ax::value_string)
+                    .unwrap_or_default()
+            };
+            let node = AxNode {
+                role: text(0),
+                title: text(1),
+                url: text(2),
+                subrole: text(4),
+                ..Default::default()
+            };
+            let children = values.get_mut(3).and_then(Option::take);
+            Ok((node, Facts::default(), Ok(children)))
+        }
+        Reading::Shell | Reading::List => named(element, reading.attributes()),
+        Reading::Controls => {
+            let values = element
+                .try_attributes(reading.attributes())
+                .map_err(|code| ScanStop::NodeRead(Some(code)))?;
+            // A live element always has a role; one without is going away.
+            let (node, facts) = control_node(&values).ok_or(ScanStop::NodeRead(None))?;
+            Ok((node, facts, Ok(values.into_iter().nth(4).flatten())))
+        }
+    }
+}
+
 /// Walks the app's shell looking for its session lists, under the plan of
 /// `ax_engine::sidebar::Shell`. Never reads a value: a draft or a
 /// transcript the plan enters is not copied.
@@ -215,7 +167,7 @@ pub(super) fn shell(root: &Element, descent: impl FnMut(&AxTree, usize) -> Desce
     walk(
         root,
         ax::WALK_BUDGET,
-        |element| named(element, &SHELL_ATTRIBUTES),
+        |element| read(Reading::Shell, element),
         descent,
     )
 }
@@ -225,7 +177,7 @@ pub(super) fn list(root: &Element) -> Walked {
     walk(
         root,
         ax::WALK_BUDGET,
-        |element| named(element, &LIST_ATTRIBUTES),
+        |element| read(Reading::List, element),
         |_, _| Descent::Enter,
     )
 }
@@ -286,5 +238,68 @@ fn walk(
         capture,
         elements: nodes,
         elapsed: live.turn.walked(live.started),
+    }
+}
+
+/// How many captures a host keeps the elements of. A flow holds a frame or
+/// a shell and the captures below it, a few at a time.
+const HELD: usize = 8;
+
+/// A running app as the engine's host (ADR 0343 D8): each capture is one
+/// walk of this file, and a node of a capture the host still holds can be
+/// walked below or handed to an action.
+pub(super) struct LiveHost {
+    app: Element,
+    /// Per held capture, oldest first: its epoch and its elements.
+    held: Vec<(u64, Vec<Element>)>,
+    /// The last walk's own time, without its wait for a turn at the app.
+    pub elapsed: Duration,
+}
+
+impl LiveHost {
+    /// `app` is where a capture without a root begins: the application,
+    /// or the window an operation is bound to.
+    pub fn new(app: Element) -> Self {
+        Self {
+            app,
+            held: Vec::new(),
+            elapsed: Duration::ZERO,
+        }
+    }
+
+    /// The element `node` was read from, while the host holds its capture.
+    /// The app may have destroyed it since; the next read of it says so.
+    pub fn element(&self, node: NodeRef) -> Option<&Element> {
+        self.held
+            .iter()
+            .find(|(epoch, _)| *epoch == node.epoch())
+            .and_then(|(_, elements)| elements.get(node.index()))
+    }
+}
+
+impl AxHost for LiveHost {
+    fn capture(
+        &mut self,
+        root: Option<NodeRef>,
+        reading: Reading,
+        budget: Duration,
+        descent: &mut dyn FnMut(&AxTree, usize) -> Descent,
+    ) -> Result<Capture, AxFailure> {
+        let root = match root {
+            None => self.app.clone(),
+            Some(node) => self
+                .element(node)
+                .ok_or(AxFailure::new(Kind::Stale, "capture"))?
+                .clone(),
+        };
+        // An element the app has replaced fails its read: the capture
+        // then holds nothing and says why in `stop`.
+        let walked = walk(&root, budget, |element| read(reading, element), descent);
+        self.elapsed = walked.elapsed;
+        if self.held.len() == HELD {
+            self.held.remove(0);
+        }
+        self.held.push((walked.capture.epoch, walked.elements));
+        Ok(walked.capture)
     }
 }

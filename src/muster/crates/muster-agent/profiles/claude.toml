@@ -144,10 +144,12 @@ separate_conversation_views = true
 # when it finds no session list outside it (ADR 0307).
 outside_main = true
 
-# Recents hide older sessions behind "Show <count> more in Recents".
+# Recents hide older sessions behind "Show <count> more in Recents"; the
+# build recorded on 2026-11-24 names the control "Show more sessions".
 [controls.sessions.more]
 prefix = "Show "
 suffix = " more in Recents"
+names = ["Show more sessions"]
 
 # A prompt sent while a turn runs waits in the conversation as an unread
 # message whose toolbar ("Message actions") offers Send now, which stops the

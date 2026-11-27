@@ -343,6 +343,16 @@ with the last state. Background paths still never activate, raise or open
 anything (ADR 0205, ADR 0220). Window choice keeps ADR 0058, ADR 0208 and
 ADR 0216.
 
+The step depends on who looks (`surface::Look`). Every look that finds an
+unbuilt tree sets the two attributes and issues the hit test; only a caller
+that waits for an answer also pauses and looks again:
+
+| Look | Callers | Unbuilt tree | Lookup out of time (D13) |
+|---|---|---|---|
+| `Settle` | attach, every operation and its refreshes (walks at priority `Operation` or `Refresh`) | nudge, then two further looks after 100 ms and 250 ms | one further look at once |
+| `Poll` | the navigation host's `surface`, `native_surface_ready` | nudge, no pause: the caller's next poll is the further look | one further look at once |
+| `Once` | the periodic observation of an attached session and discovery (priority `Observation` or `Discovery`) | nudge, no pause: the next period is the retry; logged at debug | none: the next period is the retry |
+
 The effect of the two activation attributes on each app is measured as part
 of acceptance (see Verification), because no document records it.
 
@@ -522,23 +532,31 @@ Progress of step 5a, in the order it lands:
   scan runs the readiness step of D5 on it: two further looks, 100 ms and
   250 ms apart. The step is short because a window that holds no
   conversation looks the same; its failure stays "not open" to callers.
-- `claude-code-sidebar.dump` records the current Claude sidebar. It shows
-  two gaps that the routes of D12 close: the list sits inside the
-  conversation's web area, which a foreground look leaves out, and its
-  "Show more sessions" control is not the profile's "more" control.
+- `claude-code-sidebar.dump` records the current Claude sidebar. The list
+  sits inside the conversation's web area, which a foreground look leaves
+  out; a foreground navigation goes by the exact route (D12, route 5) and
+  does not need the list. Its "Show more sessions" control is the
+  profile's "more" control since the rule took a list of whole names (D12,
+  route 2).
 - The walk loop itself is `ax_engine::capture::walk`, shared by the live
   adapter and the replay of a recording, and tested with a scripted source
   that fails reads, repeats elements and spends time.
 - `ax_engine::host` holds the reading half of `AxHost` and a `ReplayHost`
   that plays scenes of recordings with injected faults. A reading states
   which attributes a walk copies; only the list reading copies a value.
-  The platform does not implement the trait yet: the scans above still
-  call `ax_capture` directly.
-- When the platform implements `AxHost`, `host::Reading` owns the
-  attribute names each walk reads, so the replay and the live walk cannot
-  drift apart.
-- Still to do in 5a: the platform's `AxHost`, discovery and the periodic
-  observation on captures, the readiness step, D12.
+  A reading also states how strict it is: the frame goes past a node it
+  cannot read, the others stop there, in the replay as in the live walk.
+- `ax_capture::LiveHost` is the platform's `AxHost`. It keeps the elements
+  of its last eight captures, so a node of one of them can be walked below
+  or handed to an action; a node of an older capture is `Stale`. The
+  session scan reads its frame through it. The control scan and the
+  session list still call `ax_capture` directly.
+- `host::Reading` owns the attribute names each walk reads; the live
+  walks ask for them and a test ties `Reading::of` to them, so the replay
+  and the live walk cannot drift apart.
+- Still to do in 5a: the control scan and the session list through the
+  host, discovery and the periodic observation on captures, routes 1 and
+  3 of D12.
 
 Ordering against ADR 0341, which is implemented in parallel:
 
@@ -615,7 +633,8 @@ covered: Codex (4 operations), where no failing session was available to
 inspect, and whether a session started by another session appears when its
 parent row is expanded. One more drift was seen and not yet tied to a
 failure: the control that reveals older sessions is now named `Show more
-sessions`, and the profile's rule expects `Show <count> more in Recents`.
+sessions`, and the profile's rule expected `Show <count> more in Recents`
+(closed by D12, route 2).
 
 ### D12. Routes to a session that is not rendered in the list
 
@@ -629,10 +648,15 @@ The whole navigation keeps its 10 s budget.
 1. **Known absent.** When the app's own registry marks the session archived,
    the engine refuses before any AX work with a definite `NotListed` that
    says so. Nothing is changed.
-2. **Reveal control.** The profile's more rule, extended to a list of
-   accepted names so that both recorded forms match. One press per
-   navigation, bound by Arm; the list region is captured again inside the
-   2 s expansion budget. Changes the list length only; nothing to restore.
+2. **Reveal control.** The profile's more rule matches a name with a
+   count (`Show <count> more in Recents`) or one of a list of whole names
+   (`Show more sessions`), so both recorded forms match; any other name is
+   refused, a whole name with trailing text included. Implemented in the
+   background navigation that existed before this ADR, whose bounds are
+   kept: each press is bound by Arm, the list is captured again inside the
+   2 s expansion budget, a press that adds no row ends the route, and at
+   most five presses are made. Changes the list length only; nothing to
+   restore.
 3. **Collapsed parent.** When the registry names a parent session and the
    parent's row is rendered with a collapsed disclosure, press that
    disclosure once and capture again. Restored by pressing it again after
@@ -694,8 +718,8 @@ Decision.
   bounds the files a lookup parses for the first time or after a change:
   entries stay cached by modification time and size, a read that spends the
   budget answers `Unproven(budget)`, and the next one continues from there.
-  The time a cold read of the 42.6 MB registry takes after this change is
-  recorded under Verification when the device test has printed it.
+  A cold read of the 42.6 MB registry in a debug build spends the 250 ms
+  of its first call and finishes 30 ms into the second (see Verification).
 - `surface::Key` is what a web area shows: no conversation, a session,
   a conversation of no session, or a conversation whose session is
   unproven. Every conversation's area is kept shut by the frame walk,
@@ -705,19 +729,32 @@ Decision.
   session scan reports it as the transient failure `identity_unproven`
   with the reason in its line. It is never a reason to navigate or press.
 
-Callers that still fold the three answers into one, and what that does
-there. They are not changed by this step:
+A lookup that ran out of time must not fail an operation on a service that
+has just started: the session scan looks once more at once, since the
+lookup cached what it read (D5 lists which callers do). Every other reason
+is a fact about the registry, and fails without a second look.
 
-| Caller | Effect of an unproven lookup |
-|---|---|
-| `session_window::selected` (inspection window choice) | the window showing the target is not preferred as exact; the focused or main window is used |
-| `navigation_restore::from_url` | the displayed page is unknown, so there is nothing to restore to |
-| binding checks before an action (`native_app`, `native_options`, `native_organization`, `native_queue`, `native_questions`) | the action is refused as "the view changed"; safe, with the wrong reason |
-| `native_app::discover` and `web_areas` | the displayed session is missing from the discovered set for that pass |
-| `scan_sidebar_in` (list areas and rows keyed by URL) | a row or area is not matched; with `Views` fixed the navigation that would act on this no longer starts from a false `NotOpen` |
-| `claude::desktop_navigation_id` | no exact route; navigation falls back or refuses where an exact route is required |
-| `organization::claude_source` | "no unique local UUID mapping", also when the cause was the budget |
-| `sections::claude_title`, `sections` catalog (`mappings`) | a missing title; the catalog is skipped for a read that stopped, and no longer for one bad file |
+Uniqueness is proven among the entries read. While a bad file exists it
+could be a second mapping of the same CLI session; the route found is still
+to a conversation of that session, and each caller that acts on it checks
+the desktop id the app displays afterwards (the table names the check).
+
+Callers that fold the three answers into one, what that does there, and
+whether absence is used as a proof:
+
+| Caller | Effect of an unproven lookup | Verdict |
+|---|---|---|
+| session scan (`scan_surface`) | was a false "not open" | changed: `Views::Unproven`, D13 |
+| `session_window::selected` (inspection window choice) | the window showing the target is not preferred as exact; the focused or main window is used | safe: a choice among windows, the scan in it decides |
+| `navigation_restore::from_url` | the displayed page is unknown, so there is nothing to restore to | safe: no restore is attempted |
+| binding checks before an action (`native_app`, `native_options`, `native_organization`, `native_queue`, `native_questions`) | the action is refused as "the view changed" | safe: a refusal, with the wrong reason |
+| `native_app::discover` and `web_areas` | the displayed session is missing from the discovered set for that pass | safe: positive use only, the next pass adds it |
+| `scan_sidebar_in` (list areas and rows keyed by URL) | a row or area is not matched | safe after the scan change: navigation no longer starts from a false "not open" |
+| `claude::desktop_navigation_id`, `native_sidebar::catalog_session_route` | no exact route; with a bad neighbour file the id of the proven entry is returned | safe: the session the app opens is verified by its desktop id after navigation |
+| `native_app::claude_return_row` | no row is returned | safe: needs the id and a title read that still refuses on any bad file; the destination is verified after the press |
+| `organization::claude_source` | "no unique local UUID mapping", also when the cause was the budget | safe: a refusal; the entry is then opened by its own file name |
+| `sections::claude_title` | no title | safe: reads the proven entry's own file and compares both ids again |
+| `sections` catalog (`mappings`) | a session with a bad file gets no title, pin or section from the app; the catalog is skipped for a read that stopped | safe: the list is used for membership only, never to state that a session has no desktop conversation |
 
 ### A locked screen without a Locked Use transaction
 
@@ -875,6 +912,9 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `44bf746c` shared walk loop | The live walk and the replay of a recording run one loop in Shared Rust; no intended difference in what is read or when it stops | Covered by the checks above: every control, session and list scan passes through it | Covered by the checks above |
 | `2aef81bb` readiness step | When no view shows the session and the frame holds no web area, or only empty ones, the scan sets the two activation attributes again, hit-tests the empty web areas and looks again after 100 ms and 250 ms; a tree that stays unbuilt ends as before ("not open") with one `tree_not_ready` log line | A displayed session attaches as before with no added delay (`displayed_session_surface_and_controls_on_device` reports `tree=ready`); after an app restart the first attach of its displayed session succeeds | none |
 | `f2e59bd6` session identity | Registry entries are read for six fields; a bad file no longer voids the registry; an unproven lookup ends the session scan as `identity_unproven` instead of "not open"; a conversation's web area is never entered by the frame walk | `displayed_session_surface_and_controls_on_device` on Claude: `views=one`, a frame walk of tens of nodes, `registry_first` and `registry` states and times; on Codex unchanged | none |
+| `638049c6` looks by path | The readiness pauses run only for attach and operations; a poll and the periodic look nudge and return; a lookup out of time gets one more look except in the periodic look; the live walks take their attribute lists from `Reading` | The device test passes on both apps as before; with a cold registry an attach succeeds on its first try | none |
+| `8e0dab37` more control | Claude's "more" rule also matches the whole name `Show more sessions`; a background navigation whose target has no row now presses it, under the bounds the counted form already had. The `identity_unproven` line carries `elapsed_ms` and `web_areas` again | `single_window_sidebar_on_device` still lists one session list and one matching row | In a Claude window whose list ends in `Show more sessions`, navigate in the background to a session below the fold: one press, more rows, the session opens and its id is verified; with a session that is not listed, the navigation ends as "did not expose this session in its sidebar" after a press that adds no row |
+| `38ec850a` live host | The session scan reads its frame through `LiveHost`: the same walk, attributes and budget; the web areas are looked up by node reference. No intended difference | `displayed_session_surface_and_controls_on_device` on Claude and Codex: same frame counts as at `4dd0d258`, `aligned` without a wrong node; its new `look_once` line shows what one look gets before the registry is read | none |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored
@@ -888,13 +928,17 @@ Read checks run so far (2026-11-27, integration session, on
 |---|---|
 | Claude | 1 window listed and selected, 1 session list, 1 matching row, capture complete, 0.56 s |
 | ChatGPT (Codex) | 1 window listed and selected, 1 session list, 1 matching row, capture complete, 0.18 s |
+| Claude, displayed session, at `4dd97f86` | registry: first call out of time at 250 ms, resolved by the second call 30 ms later (debug build, 286 entries, 42.6 MB). Frame 19 nodes in 11 ms, 2 web areas, 1 resolved and kept, one view; 19 of 19 sampled nodes aligned. Controls 106 nodes in 3 ms, 3 regions kept, 1 composer, button `other`. `scan_surface` 6 ms. Before D13: 1,409 nodes in 301 ms, "not open" |
+| ChatGPT (Codex), displayed session, at `4dd97f86` | Frame 14 nodes in 14 ms, 1 web area, resolved by title, one view. Controls 745 nodes in 30 ms, 1 composer, button `other`. `scan_surface` 28 ms |
+| Claude, displayed session, at `4dd0d258` | registry: first call out of time at 251 ms, resolved by the second call, 289 ms in all. Frame 19 nodes in 14 ms, 2 web areas, 1 resolved, 1 kept, one view. Controls 106 nodes in 4 ms, 3 kept regions, 1 composer, button `other`. `scan_surface` 7 ms |
+| ChatGPT (Codex), displayed session, at `4dd0d258` | Frame 14 nodes in 9 ms, 1 web area, resolved, one view. Controls 745 nodes in 32 ms, 1 composer, button `other`. `scan_surface` 29 ms |
 
 These cover the shell and list captures of `ae12fab3` with a row matched by
 URL id and by title. `displayed_session_surface_and_controls_on_device`
 covers the frame and control captures of `17441a5f` and `d7f26c7e` for the
 session an app displays, and checks that capture nodes and elements line up;
-its results are added here when it has run.
+the rows that name a displayed session are its runs.
 
-Known state these checks will show and that D12 changes, not these commits:
-a foreground look in Claude leaves out the conversation's web area and so
-finds no list, and "Show more sessions" is not pressed.
+Known state these checks will show: a foreground look in Claude leaves out
+the conversation's web area and so finds no list. That is intended; a
+foreground navigation goes by the exact route.
