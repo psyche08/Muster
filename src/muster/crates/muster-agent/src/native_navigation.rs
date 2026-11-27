@@ -34,6 +34,17 @@ impl<C> Sidebar<C> {
 /// The refusal for a session whose row cannot be told from the others.
 pub const UNNAMEABLE: &str = "The desktop app's list cannot tell this session's row from the others: its title is missing or shared with another session; nothing was submitted";
 
+/// The same refusal where the session could be opened by its id if the
+/// app had one window: a route goes to the app, not to a window.
+pub const UNNAMEABLE_WINDOWS: &str = "The desktop app's list cannot tell this session's row from the others, and the session cannot be opened by its id while the app has more than one window; closing the other window would let it be reached; nothing was submitted";
+
+/// A route was dispatched and the bound window did not show the session.
+/// Not "nothing changed": the window may show something else now.
+pub const ROUTE_UNVERIFIED: &str = "The desktop app was asked to open the session by its id and did not show it in time; its window may show something else now; nothing was submitted";
+
+/// A window appeared after the route was dispatched. Nothing of it is used.
+pub const ROUTE_WINDOW: &str = "The desktop app's windows changed after it was asked to open the session by its id; nothing was submitted";
+
 #[async_trait::async_trait]
 pub trait Host: Send + Sync {
     type Surface: Send;
@@ -45,6 +56,14 @@ pub trait Host: Send + Sync {
     /// and again at the OS action boundary.
     fn check_navigation(&self) -> Result<(), Error>;
     fn sidebar_only(&self) -> bool;
+    /// The host can hand a session's route to the app while it is bound
+    /// to one window (`sidebar_only`). Where it cannot, a session without
+    /// a nameable row is refused and `sole_window` is never asked.
+    fn dispatches_routes(&self) -> bool;
+    /// The bound window is the app's only window a route could reach:
+    /// read now, never remembered. Only then does an app-wide route name
+    /// the window as well (ADR 0343 D12, against ADR 0208).
+    fn sole_window(&self) -> bool;
     fn inspection_idle(&self) -> Option<Duration> {
         None
     }
@@ -93,6 +112,9 @@ enum Ready<S, C> {
     Visible(S),
     Exact(String),
     Sidebar(Sidebar<C>),
+    /// A complete list that cannot name the session's row, an id route,
+    /// and whether the bound window was then the app's only one.
+    Route(String, bool),
 }
 
 /// Recheck immediately before the OS action, after potentially slow identity IPC.
@@ -166,6 +188,15 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
                 return Err(Error::Unavailable("local session UUID mapping is missing or ambiguous; no title lookup or navigation attempted".into()));
             }
             let sidebar = host.sidebar()?;
+            // Only for a row no title can find, never after a title
+            // search that found nothing: that session is not listed.
+            if sidebar.navigation > 0
+                && sidebar.unnameable()
+                && host.dispatches_routes()
+                && let Some(route) = host.exact_route()
+            {
+                return Ok(Some(Ready::Route(route, host.sole_window())));
+            }
             Ok((sidebar.navigation > 0).then_some(Ready::Sidebar(sidebar)))
         },
     )
@@ -180,8 +211,29 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
         check_generation(generation, host.generation())
     };
     check()?;
+    let mut routed = false;
     match ready {
         Ready::Visible(surface) => return Ok((surface, generation)),
+        Ready::Route(route, sole) => {
+            if !sole {
+                return Err(Error::Unavailable(UNNAMEABLE_WINDOWS.into()));
+            }
+            check()?;
+            host.check_navigation()?;
+            // Again at the action: a window opened since the look would
+            // make the route's destination a guess.
+            if !host.sole_window() {
+                return Err(Error::Unavailable(UNNAMEABLE_WINDOWS.into()));
+            }
+            log::info!("AX navigation phase=dispatch route=id_sole_window");
+            routed = true;
+            host.navigate(&route, &permit.bounded(Duration::from_secs(2)))
+                .await?;
+            check()?;
+            if !host.sole_window() {
+                return Err(Error::Conflict(ROUTE_WINDOW.into()));
+            }
+        }
         Ready::Exact(route) => {
             log::info!("AX navigation phase=dispatch route=exact_id");
             check()?;
@@ -247,27 +299,42 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
         "selected session surface",
         budget.verify.min(chain.remaining()),
     );
-    let mut refreshes = 0;
-    loop {
-        check()?;
-        verify.check()?;
-        let surface = host.surface()?;
-        check()?;
-        verify.check()?;
-        if let Some(surface) = surface {
-            log::info!(
-                "AX navigation phase=verified elapsed_ms={}",
-                chain.elapsed().as_millis()
-            );
-            return Ok((surface, generation));
-        }
-        if refreshes < 3 && verify.elapsed() >= Duration::from_secs(refreshes) {
-            host.refresh_renderer(verify.remaining().min(chain.remaining()))?;
+    let verified = async {
+        let mut refreshes = 0;
+        loop {
             check()?;
             verify.check()?;
-            refreshes += 1;
+            let surface = host.surface()?;
+            check()?;
+            verify.check()?;
+            if let Some(surface) = surface {
+                // The session is shown in the bound window; a second
+                // window that came with it is still a refusal.
+                if routed && !host.sole_window() {
+                    return Err(Error::Conflict(ROUTE_WINDOW.into()));
+                }
+                log::info!(
+                    "AX navigation phase=verified elapsed_ms={}",
+                    chain.elapsed().as_millis()
+                );
+                return Ok((surface, generation));
+            }
+            if refreshes < 3 && verify.elapsed() >= Duration::from_secs(refreshes) {
+                host.refresh_renderer(verify.remaining().min(chain.remaining()))?;
+                check()?;
+                verify.check()?;
+                refreshes += 1;
+            }
+            tokio::time::sleep(budget.poll.min(verify.remaining()).min(chain.remaining())).await;
         }
-        tokio::time::sleep(budget.poll.min(verify.remaining()).min(chain.remaining())).await;
+    }
+    .await;
+    match verified {
+        // Dispatched once and never again; the refusal says a route went out.
+        Err(Error::Unavailable(_)) if routed && (verify.expired() || chain.expired()) => {
+            Err(Error::Unavailable(ROUTE_UNVERIFIED.into()))
+        }
+        other => other,
     }
 }
 
@@ -294,6 +361,14 @@ mod tests {
         ambiguous_rows: bool,
         incomplete: bool,
         untitled: bool,
+        /// The host dispatches routes under a bound window.
+        routes: bool,
+        /// The app's windows a route could reach.
+        windows: AtomicUsize,
+        sole_reads: AtomicUsize,
+        /// A second window is there from this read of `sole_window` on.
+        window_at_read: Option<usize>,
+        window_on_dispatch: bool,
         input_on_dispatch: bool,
         slow_surface: bool,
         slow_verification: bool,
@@ -328,6 +403,16 @@ mod tests {
         }
         fn sidebar_only(&self) -> bool {
             self.background
+        }
+        fn dispatches_routes(&self) -> bool {
+            self.routes
+        }
+        fn sole_window(&self) -> bool {
+            let read = self.sole_reads.fetch_add(1, SeqCst) + 1;
+            if self.window_at_read.is_some_and(|at| read >= at) {
+                self.windows.store(2, SeqCst);
+            }
+            self.windows.load(SeqCst) == 1
         }
         fn sidebar(&self) -> Result<Sidebar<bool>, Error> {
             self.reads.fetch_add(1, SeqCst);
@@ -369,6 +454,9 @@ mod tests {
             tokio::time::sleep(self.action_delay).await;
             permit.check(self.generation())?;
             self.dispatches.fetch_add(1, SeqCst);
+            if self.window_on_dispatch {
+                self.windows.store(2, SeqCst);
+            }
             if self.input_on_dispatch {
                 self.generation.fetch_add(1, SeqCst);
             }
@@ -519,6 +607,116 @@ mod tests {
         };
         assert!(text.contains("did not expose this session"), "{text}");
         assert_eq!(h.presses.load(SeqCst), 1);
+    }
+    /// A window-bound host that dispatches routes, with a list that
+    /// cannot name the session's row.
+    fn unnameable(windows: usize) -> Fixture {
+        Fixture {
+            background: true,
+            exact: true,
+            no_rows: true,
+            untitled: true,
+            routes: true,
+            windows: AtomicUsize::new(windows),
+            pages: 1,
+            ..Default::default()
+        }
+    }
+    fn refusal(result: Result<(&'static str, u64), Error>) -> String {
+        match result {
+            Err(Error::Unavailable(text)) => text,
+            Err(other) => panic!("refused otherwise: {other}"),
+            Ok(_) => panic!("selected"),
+        }
+    }
+    #[tokio::test]
+    async fn an_unnameable_session_in_a_sole_window_is_opened_by_its_id_once() {
+        let h = unnameable(1);
+        assert_eq!(select(&h, budget()).await.unwrap().0, "verified-target");
+        assert_eq!(h.dispatches.load(SeqCst), 1);
+        assert_eq!(h.presses.load(SeqCst), 0);
+        // Asked at the look, at the dispatch, after it and at the proof.
+        assert_eq!(h.sole_reads.load(SeqCst), 4);
+    }
+    #[tokio::test]
+    async fn a_second_window_refuses_the_id_route_before_anything_is_dispatched() {
+        // There at the look.
+        let h = unnameable(2);
+        assert_eq!(refusal(select(&h, budget()).await), UNNAMEABLE_WINDOWS);
+        assert_eq!(h.dispatches.load(SeqCst) + h.presses.load(SeqCst), 0);
+        // Opened between the look and the dispatch.
+        let h = Fixture {
+            window_at_read: Some(2),
+            ..unnameable(1)
+        };
+        assert_eq!(refusal(select(&h, budget()).await), UNNAMEABLE_WINDOWS);
+        assert_eq!(h.sole_reads.load(SeqCst), 2);
+        assert_eq!(h.dispatches.load(SeqCst) + h.presses.load(SeqCst), 0);
+    }
+    #[tokio::test]
+    async fn a_window_that_appears_after_the_dispatch_is_a_conflict() {
+        let h = Fixture {
+            window_on_dispatch: true,
+            ..unnameable(1)
+        };
+        assert!(matches!(
+            select(&h, budget()).await,
+            Err(Error::Conflict(text)) if text == ROUTE_WINDOW
+        ));
+        assert_eq!(h.dispatches.load(SeqCst), 1);
+        // One that comes with the session, after the dispatch was checked.
+        let h = Fixture {
+            window_at_read: Some(4),
+            ..unnameable(1)
+        };
+        assert!(matches!(
+            select(&h, budget()).await,
+            Err(Error::Conflict(text)) if text == ROUTE_WINDOW
+        ));
+        assert_eq!(h.dispatches.load(SeqCst), 1);
+    }
+    #[tokio::test]
+    async fn an_id_route_the_app_does_not_follow_is_refused_as_dispatched_and_not_retried() {
+        let h = Fixture {
+            missing: true,
+            ..unnameable(1)
+        };
+        assert_eq!(refusal(select(&h, budget()).await), ROUTE_UNVERIFIED);
+        assert_eq!(h.dispatches.load(SeqCst), 1);
+        assert_eq!(h.presses.load(SeqCst), 0);
+    }
+    #[tokio::test]
+    async fn the_id_route_is_never_taken_when_a_title_can_find_the_row() {
+        // A usable title whose row is listed: the row is pressed.
+        let h = Fixture {
+            untitled: false,
+            no_rows: false,
+            pages: 0,
+            ..unnameable(1)
+        };
+        assert_eq!(select(&h, budget()).await.unwrap().0, "verified-target");
+        assert_eq!(h.presses.load(SeqCst), 1);
+        // A usable title that finds no row: not listed, and no route.
+        let h = Fixture {
+            untitled: false,
+            ..unnameable(1)
+        };
+        let text = refusal(select(&h, budget()).await);
+        assert!(text.contains("did not expose this session"), "{text}");
+        assert_eq!(h.dispatches.load(SeqCst) + h.sole_reads.load(SeqCst), 0);
+        // No id to route by: the list's refusal, whatever the windows.
+        let h = Fixture {
+            exact: false,
+            ..unnameable(1)
+        };
+        assert_eq!(refusal(select(&h, budget()).await), UNNAMEABLE);
+        // A host that dispatches no route never asks about its windows.
+        let h = Fixture {
+            routes: false,
+            ..unnameable(1)
+        };
+        assert_eq!(refusal(select(&h, budget()).await), UNNAMEABLE);
+        assert_eq!(h.dispatches.load(SeqCst) + h.sole_reads.load(SeqCst), 0);
     }
     #[tokio::test]
     async fn visible_target_needs_no_navigation_or_sidebar() {

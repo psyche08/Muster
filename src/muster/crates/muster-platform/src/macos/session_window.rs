@@ -10,6 +10,36 @@ pub(super) fn scoped(provider: &str) -> bool {
     matches!(provider, "claude" | "codex")
 }
 
+/// A window that can hold a session: not a dialog and not a floating one.
+fn holds_sessions(window: &Element) -> bool {
+    window.role() == "AXWindow"
+        && !matches!(
+            window.string("AXSubrole").as_deref(),
+            Some("AXDialog" | "AXSystemDialog" | "AXFloatingWindow")
+        )
+}
+
+/// Whether `root` is the only window of `app` that can hold a session,
+/// minimised ones counted: read-only, and false when the windows cannot
+/// be read. The focused and the main window count even where `AXWindows`
+/// leaves them out.
+pub(super) fn sole(app: &Element, root: &Element) -> bool {
+    let Ok(listed) = app.attribute_result("AXWindows") else {
+        return false;
+    };
+    let mut windows: Vec<Element> = Vec::new();
+    for window in Element::elements_of(&listed)
+        .into_iter()
+        .chain(app.element("AXFocusedWindow"))
+        .chain(app.element("AXMainWindow"))
+    {
+        if holds_sessions(&window) && !windows.contains(&window) {
+            windows.push(window);
+        }
+    }
+    windows.len() == 1 && windows[0] == *root
+}
+
 pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result<Element, Error> {
     // A failed read is kept apart from an empty list (ADR 0343 D5).
     let (mut windows, read_error) = match app.attribute_result("AXWindows") {
@@ -18,13 +48,7 @@ pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result
     };
     let focused = app.element("AXFocusedWindow");
     let main = app.element("AXMainWindow");
-    let eligible = |w: &Element| {
-        w.role() == "AXWindow"
-            && !matches!(
-                w.string("AXSubrole").as_deref(),
-                Some("AXDialog" | "AXSystemDialog" | "AXFloatingWindow")
-            )
-    };
+    let eligible = holds_sessions;
     let selected = if let Some(target) = inspection {
         let pid = app
             .pid()
