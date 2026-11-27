@@ -43,7 +43,7 @@ pub const UNNAMEABLE_WINDOWS: &str = "The desktop app's list cannot tell this se
 pub const ROUTE_UNVERIFIED: &str = "The desktop app was asked to open the session by its id and did not show it in time; its window may show something else now; nothing was submitted";
 
 /// A window appeared after the route was dispatched. Nothing of it is used.
-pub const ROUTE_WINDOW: &str = "The desktop app's windows changed after it was asked to open the session by its id; nothing was submitted";
+pub const ROUTE_WINDOW: &str = "The desktop app's windows changed after it was asked to open the session by its id; its window may show something else now; nothing was submitted";
 
 #[async_trait::async_trait]
 pub trait Host: Send + Sync {

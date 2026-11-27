@@ -150,6 +150,43 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
 /// Whether the node sits in a page of Claude's Chat mode: its nearest
 /// enclosing web area shows one. A Chat sidebar lists other conversations,
 /// even where titles collide.
+/// The controls of a window that open a page by its URL, for the return
+/// of a navigation restore: links, rows and buttons whose node `opens`
+/// accepts and which the host says can be pressed. One shell capture of
+/// the whole window, which reads no value. Empty when the capture failed
+/// or is incomplete: a control it did not reach may be a second match,
+/// and the caller presses only a single one.
+///
+/// The capture is not released: the caller presses a node of it.
+pub fn links<H: AxHost + ?Sized>(
+    host: &mut H,
+    mut opens: impl FnMut(&AxNode) -> bool,
+    budget: Duration,
+) -> Vec<NodeRef> {
+    let Ok(shell) = host.capture(None, Reading::Shell, budget, &mut |_: &AxTree, _: usize| {
+        Descent::Enter
+    }) else {
+        return Vec::new();
+    };
+    if !shell.complete() {
+        host.release(&shell);
+        return Vec::new();
+    }
+    let found: Vec<NodeRef> = (0..shell.tree.nodes.len())
+        .filter(|&index| {
+            let node = &shell.tree.nodes[index];
+            matches!(node.role.as_str(), "AXLink" | "AXRow" | "AXButton")
+                && !node.url.is_empty()
+                && opens(node)
+        })
+        .filter_map(|index| shell.node_ref(index))
+        .collect();
+    found
+        .into_iter()
+        .filter(|&node| host.pressable(node))
+        .collect()
+}
+
 pub fn in_chat_page(tree: &AxTree, index: usize) -> bool {
     tree.ancestors(index)
         .find(|&a| tree.nodes[a].role == "AXWebArea")
@@ -1061,5 +1098,35 @@ AXApplication title="ChatGPT"
         let mut host = ReplayHost::new(vec![tree(CHAT)]);
         host.unpressable = vec![7];
         assert!(listed(&mut host, true, "The session").more.is_none());
+    }
+    #[test]
+    fn a_return_link_is_a_pressable_control_of_a_whole_window_that_opens_the_page() {
+        const WINDOW: &str = r#"
+AXWindow title="One"
+  AXWebArea url="https://example.invalid/c/p2"
+    AXLink title="first" url="https://example.invalid/c/p1"
+    AXButton title="second" url="https://example.invalid/c/p1"
+    AXStaticText title="third" url="https://example.invalid/c/p1"
+    AXLink title="other" url="https://example.invalid/c/p2"
+    AXRow title="no url"
+"#;
+        let opens = |node: &AxNode| node.url.ends_with("/c/p1");
+        let budget = Duration::from_secs(2);
+        // Two controls open the page; text that carries the URL is none.
+        let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+        let found = links(&mut host, opens, budget);
+        let origins: Vec<_> = found.iter().map(|&n| host.origin_of(n)).collect();
+        assert_eq!(origins, [Some(2), Some(3)]);
+        assert_eq!(host.log, [(Reading::Shell, 0)]);
+        // One of them cannot be pressed: the other is the single link.
+        let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+        host.unpressable = vec![3];
+        let found = links(&mut host, opens, budget);
+        assert_eq!(found.len(), 1);
+        assert_eq!(host.origin_of(found[0]), Some(2));
+        // A window not read to its end names no link.
+        let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+        host.per_read = Duration::from_millis(500);
+        assert!(links(&mut host, opens, budget).is_empty());
     }
 }
