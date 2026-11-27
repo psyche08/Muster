@@ -1,7 +1,8 @@
 # ADR 0340: Adapt Orca.app as an App provider over its own runtime interface
 
 - Date: 2026-11-27
-- Status: Proposed (design checkpoint; nothing implemented)
+- Status: Accepted for implementation (design approved at the checkpoint;
+  phase B1 landed, see Verification)
 - Related: `docs/AGENT_CONTROL_DESIGN.md` section 4, ADR 0322 (the `orca`
   name), ADR 0341 (provider registry and session routes), ADR 0073/0074
   (DeepSeek: read-only source plus an app-owned control channel),
@@ -134,8 +135,11 @@ listed and readable, with text send and interrupt through Orca's
 terminal methods; their approvals and questions live inside the agent's
 own TUI, Orca exposes no structured answer for them, and Muster reports
 them as unsupported with that reason. Bot group rooms (`bot-group-…`
-session ids), sub-agent rows, automation-run messages and sessions that
-never started are left out of the catalog or the transcript.
+session ids), sub-agent rows and sessions that never started are left out
+of the catalog or the transcript. A user-role message that no person typed
+(it carries `from` or `origin`, for example an automation run) stays in the
+transcript as a system row, so the turn it started is not left without a
+cause.
 
 ### 3. Session source
 
@@ -356,6 +360,46 @@ with the main session first. The registry entry and the profile are
 added only after the registry and `Provider` handle have merged into the
 integration branch.
 
+### 10. Checkpoint decisions
+
+The main session reviewed sections 1 to 9 and decided:
+
+1. **Identity.** Provider id `orca-ide`, scope `agents:orca-ide`, display
+   name `Orca`.
+2. **Control route.** Orca's runtime RPC, no accessibility. Reading the
+   instance's local credential needs the owner's explicit agreement.
+   Until it is given, the client and its unit tests exist, and nothing in
+   Muster sends a request to a real Orca instance. The route has one
+   switch, off by default (`rpc::Config::enabled`); while it is off the
+   runtime file is not read. If the owner declines, every RPC row of
+   section 4 is unsupported and Orca is a read-only provider. The store
+   readers do not depend on the switch.
+3. **Route variant.** The provider architecture adds one `Route` variant
+   meaning "an interface the app itself offers locally", shared with the
+   DeepSeek plugin; the driver returns the controller. This ADR adds no
+   variant.
+4. **Display name and creation.** The display name comes from the
+   `muster_core::apps` registry, with no protocol field. Whether the
+   existing creation request can name an Orca workspace and agent is
+   checked before any protocol change is proposed (see Verification).
+5. **Platforms.** macOS only in the first version. The code compiles on
+   every target; elsewhere the route reports itself unavailable. Peer
+   process and code-signature checks are `muster-platform` code behind
+   the `Platform` trait; `muster-agent` declares the interface
+   (`rpc::Verifier`) and calls no system API for them.
+6. **Order of work.** B1: the store reader, the history projection and
+   the RPC client, each with unit tests, none of it wired. B2, after the
+   `AppDriver` and capability steps of ADR 0341 merge: the registry
+   entry, `orca-ide.toml`, the driver, the `Verifier` implementation and
+   the capability-matrix row.
+7. **Scope.** As section 2. Usage, input assistance, delete and archive
+   are not built.
+8. **Store reads.** `mode=ro` and `query_only`, no checkpoint, no
+   transaction held across calls, and a store version above the verified
+   one is refused.
+9. **Device acceptance** of the writing operations uses a scratch
+   workspace and is arranged by the main session with the owner.
+
 ## Alternatives
 
 - **Drive the window through accessibility.** It could not be recorded
@@ -400,7 +444,30 @@ integration branch.
 
 ## Verification
 
-Nothing is implemented or built at this checkpoint.
+Phase B1 (not wired into the daemon; no capability row changes status):
+
+- `orca_ide/store.rs`: the read-only session catalog, lease adjudication
+  and persisted state, with a synthetic store.
+- `orca_ide/journal.rs`: paging by `(sequence, index, ordinal)` within an
+  epoch, the projection of items to messages, prompts (approval and
+  question) and queue cards.
+- `orca_ide/rpc.rs`: canonical JSON and the fingerprint (vectors produced
+  by Orca's own rule under Node), the envelope, operation and session id
+  grammar, the method allowlist, the version and capability gate, the
+  runtime file, and a verified connection exercised against a scripted
+  Unix-socket peer with a synthetic credential. `agent.launch`, the
+  attachment upload, `reveal`, queue edit and move, and the terminal
+  methods are not in the allowlist yet: their result shapes are
+  unconfirmed.
+
+Creation request: `AgentNativeCreateRequest{provider, directory, prompt,
+model, effort}` can name the provider and the workspace (by its
+directory, resolved to an Orca workspace on the Mac). It cannot name the
+agent to launch inside Orca, and no message lists a provider's creation
+choices (agents, known workspaces) for the picker. Both are reported to
+the main session; no protocol file is changed here.
+
+At the design checkpoint nothing was implemented or built.
 
 Evidence gathered (read-only, one Mac, Orca 1.4.278): the store layout
 and record shape; the CLI schema; the RPC framing, single-reply
