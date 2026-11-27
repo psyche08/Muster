@@ -361,6 +361,51 @@ pub fn sight<H: AxHost + ?Sized>(
     Ok(sighting(frame, areas, Sight::Seen(Box::new(seen))))
 }
 
+/// The sessions an app shows, for discovery.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    /// Each session a web area shows, once, in document order.
+    pub sessions: Vec<String>,
+    /// The web areas met.
+    pub areas: usize,
+    /// The nodes read.
+    pub nodes: usize,
+    /// Why the walk stopped early, when it did: more may be shown.
+    pub stop: Option<ScanStop>,
+}
+
+/// One look at what an app shows: a frame capture, which reads no
+/// conversation's content, and the session of each web area it met.
+/// Nothing of the capture is kept, so the look costs the host no hold.
+///
+/// Fails only as a capture fails (`AxHost::capture`).
+pub fn shown<H: AxHost + ?Sized>(
+    host: &mut H,
+    resolve: impl FnMut(&AxNode) -> Key,
+    budget: Duration,
+) -> Result<Shown, AxFailure> {
+    let mut areas = Areas::new(resolve);
+    let frame = host.capture(
+        None,
+        Reading::Frame,
+        budget,
+        &mut |tree: &AxTree, index: usize| areas.descent(tree, index),
+    )?;
+    host.release(&frame);
+    let mut sessions: Vec<String> = Vec::new();
+    for session in areas.seen().iter().filter_map(|area| area.session.as_ref()) {
+        if !sessions.contains(session) {
+            sessions.push(session.clone());
+        }
+    }
+    Ok(Shown {
+        sessions,
+        areas: areas.seen().len(),
+        nodes: frame.tree.nodes.len(),
+        stop: frame.stop,
+    })
+}
+
 fn sighting(frame: Capture, areas: Vec<Area>, sight: Sight) -> Sighting {
     Sighting {
         frame,
@@ -637,6 +682,39 @@ AXApplication title="App"
     /// Two windows that show one conversation; the second one's submit is
     /// disabled. In a capture of either view the composer is node 3 and
     /// the submit node 4.
+    #[test]
+    fn discovery_names_each_session_shown_once_and_reads_no_conversation() {
+        const APP: &str = r#"
+AXApplication title="App"
+  AXWindow title="One"
+    AXWebArea url="file:///shell"
+      AXWebArea title="A" url="https://claude.ai/epitaxy/s1"
+        AXGroup
+          AXStaticText value="a transcript"
+      AXWebArea title="Home" url="https://claude.ai/new"
+        AXGroup
+  AXWindow title="Two"
+    AXWebArea title="A" url="https://claude.ai/epitaxy/s1"
+    AXWebArea title="B" url="https://claude.ai/epitaxy/s2"
+"#;
+        let resolve = |node: &AxNode| Key::from(by_url(node));
+        let mut host = ReplayHost::new(vec![tree(APP)]);
+        let found = shown(&mut host, resolve, Duration::from_secs(2)).unwrap();
+        assert_eq!(found.sessions, ["s1", "s2"]);
+        // Five web areas; the content of the one that shows a
+        // conversation is not read, the home page's is.
+        assert_eq!((found.areas, found.nodes, found.stop), (5, 9, None));
+        assert_eq!(host.log, [(Reading::Frame, 0)]);
+
+        // A walk out of time says so: what it named is shown, more may be.
+        let mut host = ReplayHost::new(vec![tree(APP)]);
+        host.per_read = Duration::from_secs(1);
+        let found = shown(&mut host, resolve, Duration::from_secs(2)).unwrap();
+        assert_eq!(found.stop, Some(ScanStop::TimeLimit));
+        assert!(found.sessions.is_empty());
+        assert_eq!(found.nodes, 2);
+    }
+
     const TWO_WINDOWS: &str = r#"
 AXApplication title="App"
   AXWindow title="One"
