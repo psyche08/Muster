@@ -990,6 +990,8 @@ struct Surface {
     composer: Option<Element>,
     sends: Vec<Element>,
     composer_button: ComposerButton,
+    /// Submit candidates the scan found destroyed.
+    stale_sends: usize,
     // Content-free metadata from this scan; diagnostics must not walk again.
     control_diagnostics: Vec<String>,
 }
@@ -998,6 +1000,9 @@ impl Surface {
     fn record_controls(&self, trace: &Trace) {
         for detail in &self.control_diagnostics {
             trace.record(format_args!("{detail}"));
+        }
+        if self.stale_sends > 0 {
+            trace.record(format_args!("stale_sends={}", self.stale_sends));
         }
     }
 }
@@ -1245,40 +1250,28 @@ fn scan_surface(
     resolver: &Resolver,
     trace: Option<&Trace>,
 ) -> Result<Surface, SurfaceScan> {
-    use muster_agent::ax_engine::surface::{self, Views};
-    // One frame capture from the application (ADR 0343 D2): every web area
-    // with its key. A conversation's view is resolved from its own key; its
-    // transcript is never needed here and is left to the control scan.
-    let mut areas = surface::Areas::new(|node: &muster_agent::desktop_chat::AxNode| {
-        area_key(profile, resolver, node)
-    });
-    use muster_agent::ax_engine::host::{AxHost, Reading};
+    use muster_agent::ax_engine::surface::{self, Sight, Views};
+    // One look, decided in Shared Rust (ADR 0343 D2, D3, D8): a frame
+    // capture from the application, every web area with its key, and the
+    // controls of the one view that shows the session. A conversation's
+    // view is resolved from its own key; its transcript is never read.
     let mut host = super::ax_capture::LiveHost::new(app.clone());
-    let capture = host
-        .capture(
-            None,
-            Reading::Frame,
-            ax::WALK_BUDGET,
-            &mut |tree: &muster_agent::desktop_chat::AxTree, index: usize| {
-                areas.descent(tree, index)
-            },
-        )
-        .map_err(|failure| failure.into_error("The app could not be read; not sent"))?;
-    let elapsed = host.elapsed;
-    // The element a node of this frame was read from.
-    let element = |index: usize| -> Result<Element, SurfaceScan> {
-        use muster_agent::ax_engine::failure::{AxFailure, Kind};
-        capture
-            .node_ref(index)
-            .and_then(|node| host.element(node))
-            .cloned()
-            .ok_or_else(|| {
-                AxFailure::new(Kind::Stale, "session_scan")
-                    .into_error("The app changed while it was read; not sent")
-                    .into()
-            })
-    };
-    let areas = areas.seen();
+    let one_window = super::session_window::scoped(profile.provider());
+    let surface::Sighting {
+        frame: capture,
+        areas,
+        sight,
+    } = surface::sight(
+        &mut host,
+        profile.controls(),
+        |node: &muster_agent::desktop_chat::AxNode| area_key(profile, resolver, node),
+        session,
+        one_window,
+        ax::WALK_BUDGET,
+    )
+    .map_err(|failure| failure.into_error("The app changed while it was read; not sent"))?;
+    let elapsed = host.elapsed_of(&capture);
+    let areas = areas.as_slice();
     let found = surface::views(&capture, areas, session);
     if let Some(trace) = trace {
         for (at, area) in areas.iter().take(8).enumerate() {
@@ -1338,8 +1331,14 @@ fn scan_surface(
             elapsed.as_millis()
         ));
     }
-    let mut views: Vec<Element> = match found {
-        Views::Incomplete(stop) => {
+    let stale = |_: ()| -> SurfaceScan {
+        use muster_agent::ax_engine::failure::{AxFailure, Kind};
+        AxFailure::new(Kind::Stale, "session_scan")
+            .into_error("The app changed while it was read; not sent")
+            .into()
+    };
+    let seen = match sight {
+        Sight::Incomplete(stop) => {
             // Only the ceiling or the budget stops this walk: its plan
             // never ends it, and an unreadable node just has no children.
             use muster_agent::ax_engine::failure::{AxFailure, Context};
@@ -1362,7 +1361,7 @@ fn scan_surface(
                 ))
                 .into());
         }
-        Views::Unproven(reason) => {
+        Sight::Unproven(reason) => {
             return Err(SurfaceScan::Unproven {
                 reason,
                 nodes: capture.tree.nodes.len(),
@@ -1370,86 +1369,74 @@ fn scan_surface(
                 elapsed,
             });
         }
-        Views::NotOpen => {
-            let state = surface::TreeState::of(&capture, areas);
-            if state.may_pass() {
-                let empty = areas
-                    .iter()
-                    .take(8)
-                    .map(|area| element(area.index))
-                    .collect::<Result<_, _>>()?;
-                return Err(SurfaceScan::NotReady(state, empty));
-            }
-            Vec::new()
+        Sight::NotReady(state, met) => {
+            let empty = met
+                .iter()
+                .map(|&node| host.element(node).cloned().ok_or(()).map_err(stale))
+                .collect::<Result<_, _>>()?;
+            return Err(SurfaceScan::NotReady(state, empty));
         }
-        Views::One(view) => vec![element(view)?],
-        Views::Several(views) => views
-            .iter()
-            .map(|&view| element(view))
-            .collect::<Result<_, _>>()?,
-    };
-    let web_area = match views.len() {
-        0 => {
+        Sight::NotOpen => {
             return Err(
                 Error::NotFound(format!("session {session} is not open in the app")).into(),
             );
         }
-        1 => views.remove(0),
-        _ => {
-            if super::session_window::scoped(profile.provider()) {
-                return Err(
-                    Error::Conflict("Multiple target views in the selected window".into()).into(),
-                );
-            }
-            let places = view_places(app, &views);
-            let chosen = muster_agent::native_scan::choose_view(&places);
-            let facts = places
-                .iter()
-                .map(|p| {
-                    format!(
-                        "(main={} rank={:?} minimized={})",
-                        p.main_window, p.window_rank, p.minimized
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
+        Sight::Several(..) if one_window => {
+            return Err(
+                Error::Conflict("Multiple target views in the selected window".into()).into(),
+            );
+        }
+        Sight::Several(views, places) => {
+            let facts = place_facts(&places);
             if let Some(trace) = trace {
                 trace.record(format_args!(
-                    "duplicate_views={} chosen={chosen:?} places={facts}",
-                    views.len()
+                    "duplicate_views={views} chosen=None places={facts}"
                 ));
             }
-            let Some(index) = chosen else {
-                log::warn!(
-                    "native_app scan of {}: {} views show this session and none is the main or frontmost visible one: {facts}",
-                    &session[..8.min(session.len())],
-                    views.len()
-                );
-                return Err(
-                    Error::Unavailable("more than one view shows this session".into()).into(),
-                );
-            };
-            log::info!(
-                "native_app scan of {}: {} views show this session; using view {} {}",
+            log::warn!(
+                "native_app scan of {}: {views} views show this session and none is the main or frontmost visible one: {facts}",
                 &session[..8.min(session.len())],
-                views.len(),
-                index + 1,
-                if places[index].main_window {
-                    "in the main window"
-                } else {
-                    "in the frontmost visible window"
-                }
             );
-            views.swap_remove(index)
+            return Err(Error::Unavailable("more than one view shows this session".into()).into());
         }
+        Sight::Seen(seen) => seen,
     };
+    if seen.views > 1 {
+        let facts = place_facts(&seen.places);
+        if let Some(trace) = trace {
+            trace.record(format_args!(
+                "duplicate_views={} chosen={:?} places={facts}",
+                seen.views,
+                Some(seen.index)
+            ));
+        }
+        log::info!(
+            "native_app scan of {}: {} views show this session; using view {} {}",
+            &session[..8.min(session.len())],
+            seen.views,
+            seen.index + 1,
+            if seen.places.get(seen.index).is_some_and(|p| p.main_window) {
+                "in the main window"
+            } else {
+                "in the frontmost visible window"
+            }
+        );
+    }
+    let web_area = host.element(seen.view).cloned().ok_or(()).map_err(stale)?;
     let Controls {
         composer,
         send,
         diagnostics,
         composer_button,
         stop,
-    } = find_controls(profile, &web_area);
+        stale: stale_sends,
+    } = controls_of(
+        profile.controls(),
+        &host,
+        &seen.controls,
+        &seen.found,
+        seen.gone,
+    );
     if let Some(trace) = trace {
         for detail in &diagnostics {
             trace.record(format_args!("{detail}"));
@@ -1469,8 +1456,23 @@ fn scan_surface(
         composer: composer.into_iter().next(),
         sends: send,
         composer_button,
+        stale_sends,
         control_diagnostics: diagnostics,
     })
+}
+
+/// The window facts of several views, for a log line: no text of the app.
+fn place_facts(places: &[muster_agent::native_scan::ViewPlace]) -> String {
+    places
+        .iter()
+        .map(|p| {
+            format!(
+                "(main={} rank={:?} minimized={})",
+                p.main_window, p.window_rank, p.minimized
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 struct Controls {
@@ -1480,6 +1482,9 @@ struct Controls {
     diagnostics: Vec<String>,
     /// Why the walk stopped before the whole web area; `None` when complete.
     stop: Option<muster_agent::native_scan::ScanStop>,
+    /// Submit candidates the app destroyed between the walk and the
+    /// second read of their state.
+    stale: usize,
 }
 
 fn find_controls(profile: &AppProfile, web_area: &Element) -> Controls {
@@ -1526,12 +1531,9 @@ fn find_controls_with_budget(
                 send: Vec::new(),
                 diagnostics: Vec::new(),
                 stop: Some(muster_agent::native_scan::ScanStop::NodeRead(None)),
+                stale: 0,
             };
         }
-    };
-    let elapsed = host.elapsed;
-    let pressable = |node: &muster_agent::desktop_chat::AxNode| {
-        rules.send.matches(node) || (node.role == "AXButton" && rules.stop.matches(node))
     };
     // Electron rebuilds the composer and its controls around a write. The
     // state a press depends on is read again after the walk, and a
@@ -1540,6 +1542,22 @@ fn find_controls_with_budget(
     // unreadable state otherwise refused the send as "found 2".
     let stale = controls::refresh(rules, &mut capture, |node| host.enabled(node));
     let found = controls::resolve(rules, &capture);
+    controls_of(rules, &host, &capture, &found, stale)
+}
+
+/// The elements and the content-free diagnostics of a resolved controls
+/// capture that `host` holds.
+fn controls_of(
+    rules: &muster_agent::profile::Controls,
+    host: &super::ax_capture::LiveHost,
+    capture: &muster_agent::ax_engine::capture::Capture,
+    found: &muster_agent::ax_engine::controls::Found,
+    stale: usize,
+) -> Controls {
+    let elapsed = host.elapsed_of(capture);
+    let pressable = |node: &muster_agent::desktop_chat::AxNode| {
+        rules.send.matches(node) || (node.role == "AXButton" && rules.stop.matches(node))
+    };
     let mut diagnostics = Vec::new();
     if log::log_enabled!(log::Level::Info) {
         let nodes = &capture.tree.nodes;
@@ -1594,6 +1612,7 @@ fn find_controls_with_budget(
         diagnostics,
         composer_button: found.button,
         stop: capture.stop,
+        stale,
     }
 }
 
@@ -3292,7 +3311,7 @@ mod inspection_tests {
                 .collect();
             super::super::ax_capture::Walked {
                 elements,
-                elapsed: host.elapsed,
+                elapsed: host.elapsed_of(&capture),
                 capture,
             }
         };
@@ -3345,7 +3364,7 @@ mod inspection_tests {
                 .collect();
             let walked = super::super::ax_capture::Walked {
                 elements,
-                elapsed: host.elapsed,
+                elapsed: host.elapsed_of(&capture),
                 capture,
             };
             (walked, stale)
@@ -3388,7 +3407,32 @@ mod inspection_tests {
             surface.sends.len(),
             name(surface.composer_button)
         );
+        // The look in one piece against the frame and the controls read
+        // one by one above: the same elements, not the same indices.
+        let same = |ours: &[Element], theirs: &[usize]| {
+            ours.len() == theirs.len()
+                && theirs
+                    .iter()
+                    .all(|&index| ours.contains(&walked.elements[index]))
+        };
+        let composer: Vec<Element> = surface.composer.iter().cloned().collect();
+        let word = |same: bool| if same { "same" } else { "differs" };
+        eprintln!(
+            "provider={provider} session={short} compare=(view={} composer={} sends={} {}/{} button={}/{} stale={}/{stale})",
+            word(surface.web_area == *web_area),
+            word(same(&composer, &found.composer)),
+            word(same(&surface.sends, &found.send)),
+            surface.sends.len(),
+            found.send.len(),
+            name(surface.composer_button),
+            name(found.button),
+            surface.stale_sends
+        );
         assert!(surface.web_area == *web_area);
+        assert!(same(&composer, &found.composer));
+        assert!(same(&surface.sends, &found.send));
+        assert_eq!(name(surface.composer_button), name(found.button));
+        assert_eq!(surface.stale_sends, stale);
         assert!(surface.composer.is_some());
         if let Some(expect) = expect {
             assert_eq!(name(surface.composer_button), expect);

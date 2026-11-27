@@ -233,10 +233,9 @@ const HELD: usize = 8;
 /// walked below or handed to an action.
 pub(super) struct LiveHost {
     app: Element,
-    /// Per held capture, oldest first: its epoch and its elements.
-    held: Vec<(u64, Vec<Element>)>,
-    /// The last walk's own time, without its wait for a turn at the app.
-    pub elapsed: Duration,
+    /// Per held capture, oldest first: its epoch, its elements and the
+    /// walk's own time.
+    held: Vec<(u64, Vec<Element>, Duration)>,
 }
 
 impl LiveHost {
@@ -246,7 +245,6 @@ impl LiveHost {
         Self {
             app,
             held: Vec::new(),
-            elapsed: Duration::ZERO,
         }
     }
 
@@ -255,8 +253,17 @@ impl LiveHost {
     pub fn element(&self, node: NodeRef) -> Option<&Element> {
         self.held
             .iter()
-            .find(|(epoch, _)| *epoch == node.epoch())
-            .and_then(|(_, elements)| elements.get(node.index()))
+            .find(|(epoch, ..)| *epoch == node.epoch())
+            .and_then(|(_, elements, _)| elements.get(node.index()))
+    }
+
+    /// The time the walk of `capture` took, without its wait for a turn
+    /// at the app; zero for a capture the host no longer holds.
+    pub fn elapsed_of(&self, capture: &Capture) -> Duration {
+        self.held
+            .iter()
+            .find(|(epoch, ..)| *epoch == capture.epoch)
+            .map_or(Duration::ZERO, |(.., elapsed)| *elapsed)
     }
 }
 
@@ -278,11 +285,11 @@ impl AxHost for LiveHost {
         // An element the app has replaced fails its read: the capture
         // then holds nothing and says why in `stop`.
         let walked = walk(&root, budget, |element| read(reading, element), descent);
-        self.elapsed = walked.elapsed;
         if self.held.len() == HELD {
             self.held.remove(0);
         }
-        self.held.push((walked.capture.epoch, walked.elements));
+        self.held
+            .push((walked.capture.epoch, walked.elements, walked.elapsed));
         Ok(walked.capture)
     }
 
