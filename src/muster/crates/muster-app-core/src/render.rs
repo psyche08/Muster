@@ -1358,7 +1358,7 @@ fn join_text(join: &app::JoinView) -> String {
 /// for (a newer daemon's app) is not hidden: the target still decides
 /// every call.
 fn offers(state: &State, session: &muster_proto::v1::AgentSession, capability: Capability) -> bool {
-    let host = if session.device_id.is_empty() || session.device_id == state.self_id {
+    let host = if state.is_self(&session.device_id) {
         state.self_info.as_ref()
     } else {
         state.manual_devices.get(&session.device_id)
