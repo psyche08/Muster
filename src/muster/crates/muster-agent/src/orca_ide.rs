@@ -7,8 +7,9 @@
 //! work while the app is closed. [`rpc`] is the control route: the request
 //! grammar, the method allowlist, the version gate and a verified
 //! connection. The RPC stays off until its switch is on; the readers do not
-//! depend on it.
+//! depend on it. [`create`] reads the answers a session creation needs.
 
+pub mod create;
 pub mod journal;
 pub mod rpc;
 pub mod store;

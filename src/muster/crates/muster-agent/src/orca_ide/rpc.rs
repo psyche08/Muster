@@ -53,6 +53,21 @@ pub const MAX_SERVER_PROTOCOL: i64 = 3;
 pub const MAX_PROMPT: usize = 256 * 1024;
 
 const STRUCTURED: &str = "agent-session.structured.v1";
+/// A host that advertises this takes a repeatable launch only as
+/// `agent.launchReplay`.
+pub const LAUNCH_REPLAY_REQUIRED: &str = "agent.launch.replay-required.v1";
+const LAUNCH: [&str; 4] = [
+    "agent.launch.v2",
+    "agent.launch.replay.v1",
+    "agent.launch.surface.v1",
+    "agent.launch.local-presentation.v1",
+];
+const LAUNCH_REPLAY: [&str; 4] = [
+    "agent.launch.v2",
+    LAUNCH_REPLAY_REQUIRED,
+    "agent.launch.surface.v1",
+    "agent.launch.local-presentation.v1",
+];
 
 // ---------------------------------------------------------------------------
 // Canonical JSON and the payload fingerprint
@@ -205,10 +220,14 @@ pub enum Method {
     SetOption,
     Rename,
     Close,
+    WorktreeShow,
+    InstalledAgents,
+    Launch,
+    LaunchReplay,
 }
 
 impl Method {
-    pub const ALL: [Method; 19] = [
+    pub const ALL: [Method; 23] = [
         Method::StatusGet,
         Method::AgentList,
         Method::AgentShow,
@@ -228,6 +247,10 @@ impl Method {
         Method::SetOption,
         Method::Rename,
         Method::Close,
+        Method::WorktreeShow,
+        Method::InstalledAgents,
+        Method::Launch,
+        Method::LaunchReplay,
     ];
 
     /// The method name on the wire.
@@ -252,6 +275,10 @@ impl Method {
             Method::SetOption => "agentSession.setOption",
             Method::Rename => "agentSession.rename",
             Method::Close => "agentSession.close",
+            Method::WorktreeShow => "worktree.show",
+            Method::InstalledAgents => "preflight.installedAgents",
+            Method::Launch => "agent.launch",
+            Method::LaunchReplay => "agent.launchReplay",
         }
     }
 
@@ -279,13 +306,25 @@ impl Method {
                 | Method::Item
                 | Method::Options
                 | Method::SendRecorded
+                | Method::WorktreeShow
+                | Method::InstalledAgents
         )
     }
 
     /// The capability strings the host must advertise for this method.
     const fn requires(self) -> &'static [&'static str] {
         match self {
-            Method::StatusGet | Method::AgentList | Method::AgentShow | Method::AgentRead => &[],
+            Method::StatusGet
+            | Method::AgentList
+            | Method::AgentShow
+            | Method::AgentRead
+            | Method::WorktreeShow
+            | Method::InstalledAgents => &[],
+            // The launch must be a chat, must stay in the background, and
+            // must be repeatable under its operation id; a host that does
+            // not read those three fields would ignore them silently.
+            Method::Launch => &LAUNCH,
+            Method::LaunchReplay => &LAUNCH_REPLAY,
             Method::Agents => &[STRUCTURED, "agent-session.structured.registered-agents.v1"],
             Method::SendRecorded => &[STRUCTURED, "agent-session.send-recorded.v1"],
             Method::Item => &[STRUCTURED, "agent-session.item-detail.v1"],
@@ -649,6 +688,95 @@ impl Request {
     /// Stops a chat's runtime; its record and journal stay.
     pub fn close(session: &str) -> Result<Self, Error> {
         Ok(Self::read(Method::Close, session_params(session)?))
+    }
+
+    // The three requests below serve session creation. Their parameters
+    // are Orca 1.4.278's own schemas, read from the installed app; none has
+    // been sent to a running instance yet (ADR 0340, "To confirm on a
+    // running instance").
+
+    /// The Orca workspace at `directory`, a folder workspace included.
+    pub fn worktree_show(directory: &str) -> Result<Self, Error> {
+        if !directory.starts_with('/')
+            || directory.len() > 4096
+            || directory.chars().any(char::is_control)
+        {
+            return Err(Error::Invalid(
+                "an Orca workspace is named by an absolute directory".into(),
+            ));
+        }
+        let mut params = Map::new();
+        params.insert("worktree".into(), json!(format!("path:{directory}")));
+        params.insert("matchFolderWorkspaces".into(), json!(true));
+        Ok(Self::read(Method::WorktreeShow, params))
+    }
+
+    /// The agents installed for a workspace, with Orca's launch settings.
+    pub fn installed_agents(worktree: &str, host: Option<&str>) -> Result<Self, Error> {
+        let mut params = Map::new();
+        params.insert(
+            "worktreeId".into(),
+            json!(bounded("worktree", worktree, 4096)?),
+        );
+        if let Some(host) = host {
+            params.insert(
+                "worktreeHostId".into(),
+                json!(bounded("worktree host", host, 4096)?),
+            );
+        }
+        Ok(Self::read(Method::InstalledAgents, params))
+    }
+
+    /// Starts a chat of `agent` in an existing workspace with `prompt` as
+    /// its first message, without bringing Orca's window forward. Orca
+    /// keeps one launch per operation id, so a lost reply is answered by
+    /// repeating this same request. `replay` chooses the method a host
+    /// that advertises [`LAUNCH_REPLAY_REQUIRED`] expects.
+    pub fn launch(
+        operation: &str,
+        agent: &str,
+        worktree: &str,
+        prompt: &str,
+        replay: bool,
+    ) -> Result<Self, Error> {
+        if !valid_operation_id(operation) {
+            return Err(Error::Invalid("invalid Orca operation id".into()));
+        }
+        if agent.is_empty()
+            || agent.len() > 64
+            || !agent
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        {
+            return Err(Error::Invalid("invalid Orca agent id".into()));
+        }
+        if prompt.trim().is_empty() || prompt.len() > MAX_PROMPT {
+            return Err(Error::Invalid(
+                "an Orca message must hold text and at most 256 KiB of it".into(),
+            ));
+        }
+        let worktree = bounded("worktree", worktree, 4096)?;
+        let mut params = Map::new();
+        params.insert("agent".into(), json!(agent));
+        params.insert("operationId".into(), json!(operation));
+        params.insert(
+            "target".into(),
+            json!({"kind": "existing", "worktree": format!("id:{worktree}")}),
+        );
+        params.insert(
+            "prompt".into(),
+            json!({"text": prompt, "delivery": "submit"}),
+        );
+        params.insert("surface".into(), json!("chat"));
+        params.insert("presentation".into(), json!("background"));
+        Ok(Self {
+            method: if replay {
+                Method::LaunchReplay
+            } else {
+                Method::Launch
+            },
+            params: Value::Object(params),
+        })
     }
 }
 
@@ -1294,18 +1422,75 @@ mod tests {
         let names: HashSet<&str> = Method::ALL.iter().map(|method| method.wire()).collect();
         assert_eq!(names.len(), Method::ALL.len());
         for method in Method::ALL {
-            let read = method.wire().starts_with("agent.")
-                || matches!(
-                    method,
-                    Method::StatusGet
-                        | Method::Agents
-                        | Method::History
-                        | Method::Item
-                        | Method::Options
-                        | Method::SendRecorded
-                );
+            let read = matches!(
+                method,
+                Method::StatusGet
+                    | Method::AgentList
+                    | Method::AgentShow
+                    | Method::AgentRead
+                    | Method::WorktreeShow
+                    | Method::InstalledAgents
+                    | Method::Agents
+                    | Method::History
+                    | Method::Item
+                    | Method::Options
+                    | Method::SendRecorded
+            );
             assert_eq!(method.changes(), !read, "{method:?}");
         }
+    }
+
+    #[test]
+    fn a_launch_is_a_background_chat_in_an_existing_workspace() {
+        let request = Request::launch(OPERATION, "claude", "ws-1", "hello", false).unwrap();
+        assert_eq!(request.method().wire(), "agent.launch");
+        assert!(request.method().changes());
+        assert_eq!(
+            *request.params(),
+            json!({"agent": "claude", "operationId": OPERATION,
+                "target": {"kind": "existing", "worktree": "id:ws-1"},
+                "prompt": {"text": "hello", "delivery": "submit"},
+                "surface": "chat", "presentation": "background"})
+        );
+        let replay = Request::launch(OPERATION, "claude", "ws-1", "hello", true).unwrap();
+        assert_eq!(replay.method().wire(), "agent.launchReplay");
+        assert_eq!(replay.params(), request.params());
+        assert!(Request::launch(OPERATION, "Claude Code", "ws-1", "hello", false).is_err());
+        assert!(Request::launch(OPERATION, "claude", "", "hello", false).is_err());
+        assert!(Request::launch(OPERATION, "claude", "ws-1", " ", false).is_err());
+        assert!(Request::launch("now", "claude", "ws-1", "hello", false).is_err());
+    }
+
+    #[test]
+    fn a_launch_needs_a_host_that_reads_every_field_it_relies_on() {
+        let mut offered = vec![
+            "agent.launch.v2",
+            "agent.launch.replay.v1",
+            "agent.launch.surface.v1",
+        ];
+        let partial = Host::parse(&status(3, &offered)).unwrap();
+        assert!(partial.admits(Method::Launch).is_err());
+        offered.push("agent.launch.local-presentation.v1");
+        let whole = Host::parse(&status(3, &offered)).unwrap();
+        assert!(whole.admits(Method::Launch).is_ok());
+        assert!(whole.admits(Method::LaunchReplay).is_err());
+        assert!(!whole.offers(LAUNCH_REPLAY_REQUIRED));
+    }
+
+    #[test]
+    fn a_workspace_is_asked_for_by_its_directory() {
+        let request = Request::worktree_show("/data/projects/app").unwrap();
+        assert_eq!(
+            *request.params(),
+            json!({"worktree": "path:/data/projects/app", "matchFolderWorkspaces": true})
+        );
+        assert!(Request::worktree_show("relative/app").is_err());
+        assert!(Request::worktree_show("/data/a\nb").is_err());
+        let agents = Request::installed_agents("ws-1", Some("local")).unwrap();
+        assert_eq!(
+            *agents.params(),
+            json!({"worktreeId": "ws-1", "worktreeHostId": "local"})
+        );
     }
 
     fn token() -> Token {

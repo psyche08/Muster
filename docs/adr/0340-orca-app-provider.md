@@ -184,7 +184,7 @@ columns start empty and are filled as phase B lands.
 |---|---|---|---|---|---|---|---|
 | Session catalog | list, watch | source, merged with RPC `agent.list` | RPC `agent.list` (open panes only) | rows read | – | – | – |
 | | open in the app | RPC `agentSession.reveal` | unsupported: no reveal for a pane was found | reply `ok` | – | – | – |
-| | create | RPC `agent.launch` with `surface:"chat"` and an existing workspace target | not offered (a remote caller should not start a TUI it cannot answer) | `outcome.sessionId` and `prompt.outcome = journaled`; an ambiguous result is queried with `agent.launchReplay` under the same operation id, never retried under a new one | – | – | – |
+| | create | RPC `agent.launch` with `surface:"chat"`, an existing workspace target and Orca's default agent (section 11) | not offered (a remote caller should not start a TUI it cannot answer) | `outcome.sessionId` and `prompt.outcome = journaled`; an ambiguous result is queried with `agent.launchReplay` under the same operation id, never retried under a new one | – | – | – |
 | | project association | source: `location.workspaceId` to a path | RPC row's `worktreeId` | – | – | – | – |
 | | sub-agents | read-only: rows carrying `agentId` shown under the parent turn | unsupported | – | – | – | – |
 | History and output | paging, updates, tool calls, diffs | source `journal_items`; RPC `agentSession.history` (`before`/`after`, limit 200) while live | RPC `agent.read` (last 100 entries, lossy; marked partial) | item id and revision | – | – | – |
@@ -400,6 +400,115 @@ The main session reviewed sections 1 to 9 and decided:
 9. **Device acceptance** of the writing operations uses a scratch
    workspace and is arranged by the main session with the owner.
 
+### 11. Creation in B2: Orca's default agent
+
+The creation request has no agent field, and B2 adds none. The Mac:
+
+1. resolves `directory` with `worktree.show` (`path:` selector, folder
+   workspaces included). A directory that is not an Orca workspace
+   refuses the creation; nothing is created or added to Orca.
+2. reads `preflight.installedAgents` for that workspace and takes the
+   agent Orca itself would start with none chosen. Orca has a default:
+   the setting `defaultTuiAgent`. If it names an installed agent that is
+   not turned off, that agent is used. Otherwise Orca takes the first
+   installed, enabled agent in its fixed catalog order (`claude` first,
+   then `claude-agent-teams`, `openclaude`, `codex`, …). The value
+   `blank` means "start no agent"; Muster then refuses the creation with
+   that reason, as it does when no agent is installed.
+3. sends `agent.launch` with `surface: "chat"`, `presentation:
+   "background"`, the first message, and an operation id recorded in
+   Muster's ledger before the request is written. A default agent that
+   has no chat is refused by Orca before anything is created, and Muster
+   reports that refusal; it does not fall back to another agent or to a
+   terminal.
+4. reads the result: the session id, and whether the first message was
+   journaled. An ambiguous result repeats the same request (as
+   `agent.launchReplay` where the host requires it), never a new one.
+
+`model` and `effort` of the request are not applied in B2: the option
+keys are unconfirmed, and a request that names either is refused rather
+than created with a different model than asked.
+
+### 12. Proposal (B3, not implemented): choosing the agent and listing choices
+
+This changes the wire protocol and all four native clients. It is a
+proposal for the main session to decide after B2 merges.
+
+**Request field.** `AgentNativeCreateRequest` gains
+
+```proto
+// The agent to start inside an app that hosts several (Orca). Empty
+// means the app's own default. An app with a single agent refuses a
+// non-empty value it does not recognise.
+string agent = 7;
+```
+
+**Listing the choices.** A new read, answered on the Mac that would
+create the session:
+
+```proto
+message AgentNativeCreateChoicesRequest {
+  string provider = 1;
+  // Optional: narrows agents to those installed for this workspace.
+  string directory = 2;
+}
+message AgentNativeCreateChoices {
+  string provider = 1;
+  message Agent {
+    string id = 1;            // "claude"
+    string name = 2;          // the app's display name
+    bool is_default = 3;      // what an empty `agent` would start
+  }
+  repeated Agent agents = 2;
+  message Workspace {
+    string directory = 1;     // absolute path on that Mac
+    string name = 2;
+  }
+  // Workspaces the app already knows; creation is offered only in these.
+  repeated Workspace workspaces = 3;
+  // True when `directory` may be any path (Claude, Codex); false when it
+  // must be one of `workspaces` (Orca).
+  bool free_directory = 4;
+  // Why nothing can be created now (app not running, route turned off).
+  string unavailable = 5;
+}
+```
+
+Service name `agent.native_create.choices.v1`, advertised by a Mac that
+answers it. Authorization is the provider's Agent control scope, the same
+as creation. For Orca the agents come from `preflight.installedAgents`
+(minus the disabled ones) and the workspaces from Orca's workspace list;
+for Claude and Codex the answer is one implicit agent, no workspace list
+and `free_directory = true`, so one picker serves every provider.
+
+**View model.** `app::NativeCreate` gains `agent`; the creation form's
+state gains the choices of the selected Mac and provider, loaded when
+either changes. The shared core decides what is shown; the native clients
+render an agent row only when more than one agent is listed, and a
+workspace list instead of the directory field when `free_directory` is
+false.
+
+**Defaults on each client** (Apple, Windows, Android, HarmonyOS): no
+agent row and the directory field as today until choices arrive; with
+choices, the default agent preselected. A client that never asks for
+choices keeps working: it sends an empty `agent` and a typed directory,
+which is exactly B2.
+
+**Compatibility.**
+
+- Old client, new Mac: `agent` is absent, so the Mac starts the default
+  agent (B2 behaviour). No break.
+- New client, old Mac: the Mac does not advertise the service, so the
+  client shows no agent row and sends no `agent`. A client must not send
+  a non-empty `agent` to a Mac without the service, because an old Mac
+  would ignore the field and start a different agent than the one shown.
+- The field number and the two messages are additive; no existing field
+  changes meaning.
+
+Not proposed: creating an Orca workspace or adding a project remotely,
+and choosing model or effort for an Orca chat (until the option keys are
+confirmed).
+
 ## Alternatives
 
 - **Drive the window through accessibility.** It could not be recorded
@@ -465,7 +574,16 @@ model, effort}` can name the provider and the workspace (by its
 directory, resolved to an Orca workspace on the Mac). It cannot name the
 agent to launch inside Orca, and no message lists a provider's creation
 choices (agents, known workspaces) for the picker. Both are reported to
-the main session; no protocol file is changed here.
+the main session; no protocol file is changed here. Decision: B2 adds
+no field and starts Orca's own default agent (section 11); naming the
+agent and listing the choices is the proposal of section 12.
+
+Creation, added after B1 (`orca_ide/create.rs` and three requests in
+`rpc.rs`, from the installed app's code only, each marked as not confirmed
+on a running instance): `worktree.show` by directory, the reading of
+`preflight.installedAgents` and the default-agent rule, `agent.launch` /
+`agent.launchReplay` as a background chat in an existing workspace, and
+the reading of its result.
 
 At the design checkpoint nothing was implemented or built.
 
@@ -475,13 +593,38 @@ behaviour, envelope, fingerprint and ledger rules as read from the
 compiled bundle; `status.get`, `agent.list`, `agent.show` and
 `agent.read` answers from the bundled CLI; the accessibility dump.
 
-Not confirmed, to settle in phase B before the capability is declared:
-where exactly the host compares the token; the result shapes of
-`create`, `options`, `modelCatalog` and the attachment upload; the
-option keys for model and effort; how a home chat is told from a
-workspace chat; whether usage is persisted; whether a pane can be
-revealed; every `agentSession.*` mutation against a live session, none
-of which has been executed.
+### To confirm on a running instance
+
+Nothing below has been checked against a running Orca: the owner has not
+yet agreed to the use of the instance's credential, and one check that
+needs no credential could not be repeated because the Mac that runs Orca
+was unreachable. Each item is settled at device acceptance, before the
+capability that depends on it is declared.
+
+- `status.get`: the field names `runtimeId`, `graphStatus`,
+  `capabilities`, `runtimeProtocolVersion` (or `protocolVersion`),
+  `minCompatibleRuntimeClientVersion`, `appVersion`. They were seen once
+  through the bundled CLI and are otherwise taken from the notes.
+- Where exactly the host compares the token.
+- Every `agentSession.*` mutation against a live session: the envelope is
+  accepted, the fingerprint matches, and the inner result is wrapped as
+  `{ok, value}` or `{ok, refusal}`.
+- `agentSession.options` and `modelCatalog` result shapes, and the option
+  keys for model and effort.
+- `worktree.show` with a `path:` selector and `matchFolderWorkspaces`:
+  the result carries `worktree.id` and `worktree.hostId`, and a directory
+  that is not a workspace is refused with `selector_not_found`.
+- `preflight.installedAgents`: `agents` is a list of ids and `settings`
+  carries `defaultTuiAgent` and `disabledTuiAgents`.
+- `agent.launch`: an `id:` selector is accepted as `target.worktree`;
+  `surface: "chat"` on an agent without a chat refuses before anything is
+  created; `presentation: "background"` leaves the owner's window alone;
+  the result shape; a repeated operation id returns the first result.
+- The attachment upload, `reveal` for a pane, queue edit and move, and the
+  terminal methods (none is in the allowlist).
+- The payload of a queue card in `journal_queue_cards`.
+- How a home chat is told from a workspace chat; whether usage is
+  persisted.
 
 Plan:
 
