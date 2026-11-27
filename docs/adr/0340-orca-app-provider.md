@@ -586,7 +586,8 @@ credential.
 | Lookup of an unknown send | B2, done: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
 | Queue: list, send now, delete | B2, done: listed from the store; the two actions are not declared (see below) | later: unsupported by Orca |
 | Queue: edit, reorder, resume a paused queue | later: the edit and move results are unconfirmed, and the engine has no row for a paused queue | later: unsupported by Orca |
-| Model, effort, modes | B3: option keys are unconfirmed | later: unsupported by Orca |
+| Model and effort | B2, done in the controller; not declared, and the daemon's request path does not reach it yet (see below) | later: unsupported by Orca |
+| Permission mode, plan mode | B3: the engine has no surface for them | later: unsupported by Orca |
 | Create | B2, done; reachable only while the link is on: direct request to an unlocked Mac, Orca's default agent. Not listed to clients (`creation_rank` is none) | later: not offered |
 | Create with a chosen agent, agent listing | B3 (section 12, protocol change) | later: not offered |
 | Open in the app, rename, close | B3 | B3: close only |
@@ -640,6 +641,19 @@ How the controller works:
   `queuedMessageDelete`. A delete is done only on `deleted: true`. The
   engine refuses an action on a row whose text another row repeats; that
   rule comes from the desktop apps and is stricter than Orca needs.
+- **Model and effort** are read from `agentSession.options` on every
+  request (`orca_ide/options.rs`) and never cached: a choice is offered
+  under Orca's label, or under its id where two labels are the same, and
+  set with `agentSession.setOption` under the key `model` or `effort`
+  with the id Orca listed. A name Orca did not list writes nothing. When
+  both are asked for, the model is set first and the efforts are read
+  again, since they belong to the model; if the effort then cannot be
+  set, the answer says that the model was changed and the effort was
+  not. An answer whose shape this build does not read offers nothing.
+  The daemon's chat-options request still asks for Accessibility and an
+  unlocked desktop and opens the app's window before it calls the
+  controller, which a chat on the control route needs none of; that path
+  is changed when the capability is declared.
 - **Between two reads of the link** a controller's call accepts the
   runtime socket only when the kernel names the pid of the launch the
   daemon's host verified at the last read (`live::Launch`); the code
@@ -829,8 +843,12 @@ capability that depends on it is declared.
 - Every `agentSession.*` mutation against a live session: the envelope is
   accepted, the fingerprint matches, and the inner result is wrapped as
   `{ok, value}` or `{ok, refusal}`.
-- `agentSession.options` and `modelCatalog` result shapes, and the option
-  keys for model and effort.
+- `agentSession.options`: `models[]` with `id`, `label`, `isDefault` and
+  `efforts[]` (ids, or objects with `id` and `label`), and
+  `current.model` / `current.effort`. `agentSession.setOption`: the keys
+  `model` and `effort`, an unknown key or value is refused before
+  anything changes, and whether a change applies to a running turn or
+  the next one. The `modelCatalog` result shape (not used).
 - `worktree.show` with a `path:` selector and `matchFolderWorkspaces`:
   the result carries `worktree.id` and `worktree.hostId`, and a directory
   that is not a workspace is refused with `selector_not_found`.

@@ -23,6 +23,7 @@ use crate::viewer::Discovered;
 pub mod create;
 pub mod journal;
 pub mod live;
+pub mod options;
 pub mod rpc;
 pub mod source;
 pub mod store;

@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 
 use super::create::{self, Launched};
 use super::journal::{self, Prompt, Turn};
+use super::options::{self, Choices};
 use super::rpc::{self, CallError, Request};
 use super::source;
 use super::store::{self, Lease};
@@ -820,6 +821,22 @@ impl Chat {
             .await
             .map_err(|e| Error::UnknownOutcome(e.to_string()))?
     }
+
+    /// Reads the chat's model and effort choices; nothing is changed.
+    async fn choices(&self) -> Result<Choices, Error> {
+        let request = Request::options(&self.session)?;
+        let (bridge, at) = (self.bridge.clone(), self.at.clone());
+        let result = tokio::task::spawn_blocking(move || bridge.operate(&at, &request, TIMEOUT))
+            .await
+            .map_err(|e| Error::Unavailable(e.to_string()))?
+            .map_err(unread)?;
+        options::parse(&result)
+    }
+
+    async fn set_option(&self, key: &str, value: &str) -> Result<(), Error> {
+        let request = Request::set_option(&self.session, &fresh_id()?, key, value)?;
+        self.change(request).await.map(|_| ())
+    }
 }
 
 #[async_trait]
@@ -1009,6 +1026,39 @@ impl Controller for Chat {
             &replies,
         )?;
         self.change(request).await.map(|_| ())
+    }
+
+    /// The choices come from Orca each time, and a choice is set by the
+    /// value Orca listed under the name. Orca applies it to the next turn.
+    async fn model_options(
+        &self,
+        set: Option<(&str, &str)>,
+    ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
+        let mut choices = self.choices().await?;
+        let (model, effort) = set.unwrap_or_default();
+        if !model.is_empty() {
+            let value = choices.model(model)?.to_owned();
+            self.set_option(options::MODEL, &value).await?;
+            // The efforts offered are those of the model now chosen.
+            choices = self.choices().await?;
+        }
+        if !effort.is_empty() {
+            let set = match choices.effort(effort) {
+                Ok(value) => self.set_option(options::EFFORT, value).await,
+                Err(error) => Err(error),
+            };
+            match set {
+                Ok(()) => choices = self.choices().await?,
+                // The first of the two changes was made.
+                Err(Error::Invalid(why) | Error::Unavailable(why)) if !model.is_empty() => {
+                    return Err(Error::Conflict(format!(
+                        "The model was changed; the effort was not: {why}"
+                    )));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(choices.shown(&self.session))
     }
 
     async fn queued_action(
@@ -1810,6 +1860,79 @@ mod tests {
             Err(Error::NotFound(_))
         ));
         assert_eq!(orca.methods().len(), 3);
+    }
+
+    fn model_choices() -> Script {
+        Box::new(|request| {
+            Some(match request["method"].as_str().unwrap() {
+                "agentSession.options" => json!({"current": {"model": "model-a"},
+                    "models": [
+                        {"id": "model-a", "label": "Model A", "efforts": ["low"]},
+                        {"id": "model-b", "label": "Model B",
+                         "efforts": [{"id": "high", "label": "High"}]}]}),
+                _ => json!({"ok": true, "value": {}}),
+            })
+        })
+    }
+
+    #[tokio::test]
+    async fn a_model_and_an_effort_are_set_by_the_values_orca_listed() {
+        let orca = Orca::start(&[STRUCTURED], model_choices());
+        orca.running_chat();
+        let (_bridge, chat) = orca.chat();
+        let shown = chat.model_options(None).await.unwrap();
+        assert_eq!(shown.session, SESSION);
+        assert_eq!(shown.models.len(), 2);
+        assert!(shown.models[0].selected);
+        assert_eq!(shown.efforts[0].name, "low");
+        assert_eq!(orca.methods(), ["agentSession.options"]);
+
+        // A name Orca did not list changes nothing.
+        assert!(matches!(
+            chat.model_options(Some(("Model C", ""))).await,
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            chat.model_options(Some(("", "High"))).await,
+            Err(Error::Invalid(_))
+        ));
+        assert!(!orca.methods().iter().any(|m| m == "agentSession.setOption"));
+
+        let before = orca.methods().len();
+        chat.model_options(Some(("Model B", ""))).await.unwrap();
+        assert_eq!(
+            orca.methods()[before..],
+            [
+                "agentSession.options",
+                "agentSession.setOption",
+                "agentSession.options"
+            ]
+        );
+        let set = orca.params(before + 1);
+        assert_eq!(
+            (&set["key"], &set["value"]),
+            (&json!("model"), &json!("model-b"))
+        );
+
+        let before = orca.methods().len();
+        chat.model_options(Some(("", "low"))).await.unwrap();
+        let set = orca.params(before + 1);
+        assert_eq!(
+            (&set["key"], &set["value"]),
+            (&json!("effort"), &json!("low"))
+        );
+    }
+
+    #[tokio::test]
+    async fn model_choices_of_a_shape_not_read_are_not_offered() {
+        let orca = Orca::start(&[STRUCTURED], Box::new(|_| Some(json!({"options": []}))));
+        orca.running_chat();
+        let (_bridge, chat) = orca.chat();
+        assert!(matches!(
+            chat.model_options(Some(("Model A", ""))).await,
+            Err(Error::Unavailable(_))
+        ));
+        assert_eq!(orca.methods(), ["agentSession.options"]);
     }
 
     #[test]
