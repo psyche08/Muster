@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use super::create::{self, Launched};
 use super::journal::{self, Prompt, Turn};
 use super::rpc::{self, CallError, Request};
+use super::source;
 use super::store::{self, Lease};
 use crate::app_link::Host;
 use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessState};
@@ -1010,6 +1011,48 @@ impl Controller for Chat {
         self.change(request).await.map(|_| ())
     }
 
+    async fn queued_action(
+        &self,
+        interaction: &str,
+        action: crate::queue::Action,
+    ) -> Result<(), Error> {
+        // The queue is read again: Orca is told the message id its store
+        // has now, and a row that changed since it was shown is not found.
+        let (db, session) = (self.bridge.db.clone(), self.session.clone());
+        let rows = tokio::task::spawn_blocking(move || source::queued(&db, &session, true))
+            .await
+            .map_err(|e| Error::Unavailable(e.to_string()))??;
+        let card = rows
+            .into_iter()
+            .find(|(_, row)| row.id == interaction)
+            .map(|(card, _)| card)
+            .ok_or_else(|| {
+                Error::NotFound("This queued message changed or was already sent".into())
+            })?;
+        let id = fresh_id()?;
+        let request = match action {
+            crate::queue::Action::SendNow => {
+                Request::queued_message_send(&self.session, &id, &card.message_id)?
+            }
+            crate::queue::Action::Delete => {
+                Request::queued_message_delete(&self.session, &id, &card.message_id)?
+            }
+        };
+        let result = self.change(request).await?;
+        if action == crate::queue::Action::SendNow {
+            return Ok(());
+        }
+        match result["deleted"].as_bool() {
+            Some(true) => Ok(()),
+            Some(false) => Err(Error::Conflict(
+                "Orca no longer held this message in its queue".into(),
+            )),
+            None => Err(Error::UnknownOutcome(
+                "Orca did not say whether the message was deleted".into(),
+            )),
+        }
+    }
+
     async fn interrupt(&self) -> Result<(), Error> {
         // The turn named is the one last read, so a turn that started
         // since is not the one stopped.
@@ -1714,6 +1757,59 @@ mod tests {
         );
         assert!(matches!(chat.interrupt().await, Err(Error::Conflict(_))));
         assert_eq!(orca.params(0)["turnId"], "t-1");
+    }
+
+    #[tokio::test]
+    async fn a_queued_message_is_sent_now_or_deleted_by_the_id_orca_gave_it() {
+        use crate::queue::Action;
+        let orca = Orca::start(
+            &[STRUCTURED, QUEUED_MESSAGES],
+            Box::new(|request| {
+                Some(match request["method"].as_str().unwrap() {
+                    "agentSession.queuedMessageDelete" => json!({"ok": true, "value": {
+                        "deleted": request["params"]["messageId"] == "q-1",
+                        "messageId": request["params"]["messageId"]}}),
+                    _ => json!({"ok": true, "value": {}}),
+                })
+            }),
+        );
+        orca.running_chat();
+        for (id, position) in [("q-1", 1), ("q-2", 2)] {
+            orca.sql(&format!(
+                "INSERT INTO journal_queue_cards
+                    (session_id, epoch, message_id, revision, state, position, payload_json)
+                 VALUES ('{SESSION}', 'epoch-1', '{id}', 1, 'waiting', {position},
+                    '{{\"body\": \"message {id}\"}}')"
+            ));
+        }
+        let (_bridge, chat) = orca.chat();
+        let rows = source::queued(&orca.db, SESSION, true).unwrap();
+        let (first, second) = (rows[0].1.id.clone(), rows[1].1.id.clone());
+
+        chat.queued_action(&first, Action::SendNow).await.unwrap();
+        chat.queued_action(&first, Action::Delete).await.unwrap();
+        assert_eq!(
+            orca.methods(),
+            [
+                "agentSession.queuedMessageSend",
+                "agentSession.queuedMessageDelete"
+            ]
+        );
+        assert_eq!(orca.params(0)["messageId"], "q-1");
+        assert_eq!(orca.params(1)["messageId"], "q-1");
+        // Orca no longer held this one.
+        assert!(matches!(
+            chat.queued_action(&second, Action::Delete).await,
+            Err(Error::Conflict(_))
+        ));
+
+        // A row that was edited since it was shown is not acted on.
+        orca.sql("UPDATE journal_queue_cards SET revision = 2 WHERE message_id = 'q-1'");
+        assert!(matches!(
+            chat.queued_action(&first, Action::SendNow).await,
+            Err(Error::NotFound(_))
+        ));
+        assert_eq!(orca.methods().len(), 3);
     }
 
     #[test]

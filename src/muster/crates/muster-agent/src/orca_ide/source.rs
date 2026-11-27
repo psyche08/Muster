@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::journal::{self, Cursor};
 use super::store::{self, Session};
 use crate::model::{Provider, SessionMeta, SessionState};
+use crate::queue::QueuedMessage;
 use crate::viewer::{Discovered, Polled, Viewer};
 
 fn time_ms(ms: i64) -> SystemTime {
@@ -56,6 +57,35 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
             entrypoint: None,
             launch: "",
             muster_archivable: false,
+        })
+        .collect())
+}
+
+/// The messages Orca holds in `session`'s queue, in queue order, each with
+/// the row the service shows for it. A row's id follows from the message's
+/// id and revision, so an edited message is another row. `actionable`
+/// offers the row's actions (send now, delete), which go through the
+/// runtime interface.
+pub(crate) fn queued(
+    db: &Path,
+    session: &str,
+    actionable: bool,
+) -> Result<Vec<(journal::QueuedCard, QueuedMessage)>, crate::Error> {
+    let cards = journal::queued(db, session)?;
+    Ok(cards
+        .into_iter()
+        .enumerate()
+        .map(|(position, card)| {
+            let token = format!("{session}\0{}\0{}", card.message_id, card.revision);
+            let row = QueuedMessage::held(
+                super::PROVIDER,
+                position,
+                &card.message_id,
+                &token,
+                card.text.clone(),
+                actionable,
+            );
+            (card, row)
         })
         .collect())
 }
@@ -233,6 +263,66 @@ mod tests {
         assert_eq!(rows[0].path, db);
         assert_eq!(rows[0].meta.state, SessionState::Idle);
         assert!(scan(&dir.path().join("absent.db")).is_err());
+    }
+
+    #[test]
+    fn queued_messages_are_rows_only_the_control_route_can_act_on() {
+        use crate::provider::AppDriver;
+        let dir = tempfile::tempdir().unwrap();
+        let db = new_store(dir.path());
+        add_record(&db, SESSION, &chat());
+        add_item(&db, SESSION, "item-1", 1, 1, "one");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let card = |id: &str, revision: i64, position: f64, text: &str| {
+            conn.execute(
+                "INSERT OR REPLACE INTO journal_queue_cards
+                    (session_id, epoch, message_id, revision, state, position, payload_json)
+                 VALUES (?1, 'epoch-1', ?2, ?3, 'waiting', ?4, ?5)",
+                params![
+                    SESSION,
+                    id,
+                    revision,
+                    position,
+                    serde_json::json!({"body": text}).to_string()
+                ],
+            )
+            .unwrap();
+        };
+        card("q-2", 1, 2.0, "then the docs");
+        card("q-1", 1, 1.0, "run the tests");
+        let found = scan(&db).unwrap();
+        let discovered = &found[0];
+        let rows = |rpc: bool| {
+            let config = crate::AgentConfig {
+                orca: crate::orca_ide::Settings { home: None, rpc },
+                ..Default::default()
+            };
+            let mut reader = crate::queue::Reader::default();
+            let rows = crate::orca_ide::DRIVER.queued(&config, &mut reader, discovered);
+            rows.unwrap()
+        };
+
+        // Listed in queue order; without the control route nothing is
+        // offered on a row.
+        let listed = rows(false);
+        let texts: Vec<&str> = listed.iter().map(|row| row.text.as_str()).collect();
+        assert_eq!(texts, ["run the tests", "then the docs"]);
+        let shown = listed[0].interaction(SESSION);
+        assert_eq!(shown.kind, crate::queue::KIND);
+        assert!(shown.options.is_empty());
+        let offered = rows(true);
+        assert_eq!(offered[0].id, listed[0].id);
+        assert_eq!(
+            offered[0].interaction(SESSION).options,
+            [crate::queue::SEND_NOW, crate::queue::DELETE]
+        );
+
+        // An edited message is another row; the others keep theirs.
+        card("q-1", 2, 1.0, "run all the tests");
+        let edited = rows(true);
+        assert_ne!(edited[0].id, offered[0].id);
+        assert_eq!(edited[1].id, offered[1].id);
+        assert_eq!(queued(&db, SESSION, true).unwrap()[0].0.message_id, "q-1");
     }
 
     #[test]

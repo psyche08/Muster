@@ -584,7 +584,8 @@ credential.
 | Question cards | B2, done; not declared (see below) | later: as approval |
 | Interrupt | B2, done; not declared (see below) | B3: the interrupt key through `terminal.send` |
 | Lookup of an unknown send | B2, done: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
-| Queue: list, send now, delete, edit | B3: needs a queue row constructor outside the Orca module | later: unsupported by Orca |
+| Queue: list, send now, delete | B2, done: listed from the store; the two actions are not declared (see below) | later: unsupported by Orca |
+| Queue: edit, reorder, resume a paused queue | later: the edit and move results are unconfirmed, and the engine has no row for a paused queue | later: unsupported by Orca |
 | Model, effort, modes | B3: option keys are unconfirmed | later: unsupported by Orca |
 | Create | B2, done; reachable only while the link is on: direct request to an unlocked Mac, Orca's default agent. Not listed to clients (`creation_rank` is none) | later: not offered |
 | Create with a chosen agent, agent listing | B3 (section 12, protocol change) | later: not offered |
@@ -628,6 +629,17 @@ How the controller works:
   Orca does not confirm stays unconfirmed, blocks the chat's next send
   until it is confirmed or explicitly released, and is never written
   again.
+- **The queue** is read from `journal_queue_cards` of the chat's current
+  epoch (`waiting` and `returned` cards, in queue order) and shown as the
+  engine's queued-message rows, built by `queue::QueuedMessage::held`. A
+  row's id follows from the session, Orca's message id and the card's
+  revision, so an edited message is another row and an action rendered
+  for the old one finds nothing. A row offers "Send now" and "Delete"
+  only while the control route's switch is on; the action reads the
+  queue again and names Orca's message id in `queuedMessageSend` or
+  `queuedMessageDelete`. A delete is done only on `deleted: true`. The
+  engine refuses an action on a row whose text another row repeats; that
+  rule comes from the desktop apps and is stricter than Orca needs.
 - **Between two reads of the link** a controller's call accepts the
   runtime socket only when the kernel names the pid of the launch the
   daemon's host verified at the last read (`live::Launch`); the code
@@ -831,6 +843,9 @@ capability that depends on it is declared.
 - The attachment upload, `reveal` for a pane, queue edit and move, and the
   terminal methods (none is in the allowlist).
 - The payload of a queue card in `journal_queue_cards`.
+- That `queuedMessageSend` and `queuedMessageDelete` answer in the
+  wrapped form, the delete with `deleted`, and that a card's `revision`
+  changes whenever its text does.
 - How a home chat is told from a workspace chat; whether usage is
   persisted.
 - Whether a revised journal row keeps its `sequence` or takes a new one.
