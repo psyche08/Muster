@@ -3220,6 +3220,75 @@ mod inspection_tests {
         assert!(super::super::session_window::root(&app).unwrap() == selected);
     }
 
+    /// Discovers the sessions an app shows as the scan tick does, then
+    /// names them once more with the walk discovery made before (every
+    /// node, one request each) and compares. Presses nothing, writes
+    /// nothing, moves no focus. Prints counts and times.
+    #[test]
+    #[ignore = "needs an unlocked Mac and a running provider"]
+    fn discovery_on_device() {
+        let provider = std::env::var("MUSTER_DISCOVER_TEST_PROVIDER").unwrap();
+        // For an app whose web area names its conversation by title only:
+        // the displayed session and its title.
+        let session = std::env::var("MUSTER_DISCOVER_TEST_SESSION").ok();
+        let title = std::env::var("MUSTER_DISCOVER_TEST_TITLE").ok();
+        let profile = profiles()
+            .into_iter()
+            .find(|p| p.provider() == provider)
+            .unwrap();
+        let pids = app_pids(profile);
+        let [pid] = pids.as_slice() else {
+            panic!("need one signed provider")
+        };
+        let resolver: Resolver = if provider == "claude" {
+            claude_resolver()
+        } else {
+            Arc::new(move |key| {
+                key.url
+                    .as_deref()
+                    .and_then(muster_agent::native_sidebar::codex_thread_id)
+                    .or_else(|| {
+                        (title.is_some() && key.title == title)
+                            .then(|| session.clone())
+                            .flatten()
+                    })
+            })
+        };
+        // The first look pays for what the later ones find ready (the
+        // app's accessibility, the registry); the second is a tick's cost.
+        let started = std::time::Instant::now();
+        let first = discover(profile, *pid, &resolver);
+        let cold = started.elapsed();
+
+        let app = Element::application(*pid);
+        let root = super::super::session_window::for_provider(&app, &provider).unwrap();
+        let (mut walked, mut areas) = (Vec::new(), 0usize);
+        let (nodes, stop, old) = root.walk_report(|node| {
+            if node.role() == "AXWebArea" {
+                areas += 1;
+                walked.extend(resolver(&WebAreaKey::of(node)));
+            }
+            true
+        });
+
+        let started = std::time::Instant::now();
+        let found = discover(profile, *pid, &resolver);
+        let warm = started.elapsed();
+        eprintln!(
+            "provider={provider} discover=(sessions={}, first {} ms, again {} ms) walk=(sessions={} web_areas={areas} nodes={nodes} {stop}, {old} ms)",
+            found.len(),
+            cold.as_millis(),
+            warm.as_millis(),
+            walked.len()
+        );
+        // The walk names a session once per web area that shows it; the
+        // discovery names it once.
+        assert_eq!(first, found);
+        assert!(found.iter().all(|session| walked.contains(session)));
+        assert!(walked.iter().all(|session| found.contains(session)));
+        assert!(!found.is_empty(), "no session is shown; nothing compared");
+    }
+
     /// Looks at the session list as a navigation does, then reads it once
     /// more capture by capture and compares what the two found. Presses
     /// nothing, writes nothing, moves no focus. Prints counts and times.
