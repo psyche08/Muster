@@ -808,6 +808,25 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `ae12fab3` session list | Shell capture plus one capture per list area; press is asked of matched rows only; a failed batch read ends the look as incomplete; a label read has no time budget; an empty identifier falls back to the DOM identifier; the Code choice is matched by title or description | Claude background look (`sidebar_only`) finds the target row inside the conversation's web area; Codex finds a row by its thread URL and one by its title; trace lines show the node counts | Navigate to a session by row in each app; expand "more" where the profile's control exists; from a Claude Chat page, the Code choice is pressed once and the session then found |
 | `44bf746c` shared walk loop | The live walk and the replay of a recording run one loop in Shared Rust; no intended difference in what is read or when it stops | Covered by the checks above: every control, session and list scan passes through it | Covered by the checks above |
 
+Read checks do not need an installed build: a test binary started from a
+shell on the development Mac is trusted for Accessibility, so the ignored
+device tests in `native_app.rs` read the running apps directly.
+
+Read checks run so far (2026-11-27, integration session, on
+`feature/refactor` at `daa3a3f6`, test
+`single_window_sidebar_on_device`):
+
+| App | Result |
+|---|---|
+| Claude | 1 window listed and selected, 1 session list, 1 matching row, capture complete, 0.56 s |
+| ChatGPT (Codex) | 1 window listed and selected, 1 session list, 1 matching row, capture complete, 0.18 s |
+
+These cover the shell and list captures of `ae12fab3` with a row matched by
+URL id and by title. `displayed_session_surface_and_controls_on_device`
+covers the frame and control captures of `17441a5f` and `d7f26c7e` for the
+session an app displays, and checks that capture nodes and elements line up;
+its results are added here when it has run.
+
 Known state these checks will show and that D12 changes, not these commits:
 a foreground look in Claude leaves out the conversation's web area and so
 finds no list, and "Show more sessions" is not pressed.

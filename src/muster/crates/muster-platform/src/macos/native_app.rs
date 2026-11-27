@@ -2962,6 +2962,175 @@ mod inspection_tests {
         assert!(super::super::session_window::root(&app).unwrap() == selected);
     }
 
+    /// Reads the displayed session as an attach does, and nothing more:
+    /// the frame capture and its views, the control capture and what it
+    /// resolves to. Presses nothing, writes nothing, moves no focus.
+    /// Prints counts, times and fixed names only.
+    #[test]
+    #[ignore = "needs an unlocked Mac and a running provider that displays the named session"]
+    fn displayed_session_surface_and_controls_on_device() {
+        use muster_agent::ax_engine::surface::{self, Views};
+        use muster_agent::ax_engine::{controls, plan};
+        use muster_agent::native_send::ComposerButton;
+
+        let provider = std::env::var("MUSTER_SURFACE_TEST_PROVIDER").unwrap();
+        let session = std::env::var("MUSTER_SURFACE_TEST_SESSION").unwrap();
+        // For an app whose web area names its conversation by title only.
+        let title = std::env::var("MUSTER_SURFACE_TEST_TITLE").ok();
+        // "submit", "stop" or "other", when the state is known beforehand.
+        let expect = std::env::var("MUSTER_SURFACE_TEST_EXPECT").ok();
+        let profile = profiles()
+            .into_iter()
+            .find(|p| p.provider() == provider)
+            .unwrap();
+        let pids = app_pids(profile);
+        let [pid] = pids.as_slice() else {
+            panic!("need one signed provider")
+        };
+        let front = super::super::events::foreground_owner();
+        let app = Element::application(*pid);
+        app.enable_manual_accessibility();
+        // A window is selected only from a usable frame (FrameState::Ready).
+        let root = match super::super::session_window::root(&app) {
+            Ok(root) => root,
+            Err(_) => panic!("frame not ready: no usable session window"),
+        };
+        let resolver: Resolver = if provider == "claude" {
+            claude_resolver()
+        } else {
+            let (id, title) = (session.clone(), title.clone());
+            Arc::new(move |key| {
+                key.url
+                    .as_deref()
+                    .and_then(muster_agent::native_sidebar::codex_thread_id)
+                    .or_else(|| (title.is_some() && key.title == title).then(|| id.clone()))
+            })
+        };
+        let short = &session[..8.min(session.len())];
+        let stop_name = |stop: Option<muster_agent::native_scan::ScanStop>| {
+            stop.map_or_else(|| "complete".to_string(), |stop| stop.describe())
+        };
+        // Every sampled node of a capture is the element at its index.
+        let misaligned = |walked: &super::super::ax_capture::Walked| {
+            let nodes = &walked.capture.tree.nodes;
+            assert_eq!(nodes.len(), walked.elements.len());
+            let step = (nodes.len() / 24).max(1);
+            let (mut sampled, mut gone, mut wrong) = (0, 0, 0);
+            for index in (0..nodes.len()).step_by(step) {
+                sampled += 1;
+                match walked.elements[index].string("AXRole") {
+                    None => gone += 1,
+                    Some(role) if role != nodes[index].role => wrong += 1,
+                    Some(_) => {}
+                }
+            }
+            (sampled, gone, wrong)
+        };
+
+        let mut areas = surface::Areas::new(|node: &muster_agent::desktop_chat::AxNode| {
+            let part = |text: &String| (!text.is_empty()).then(|| text.clone());
+            resolver(&WebAreaKey {
+                url: part(&node.url),
+                title: part(&node.title),
+            })
+        });
+        let frame =
+            super::super::ax_capture::frame(&root, |tree, index| areas.descent(tree, index));
+        let areas = areas.seen().to_vec();
+        let views = surface::views(&frame.capture, &areas, &session);
+        let state = surface::TreeState::of(&frame.capture, &areas);
+        let (sampled, gone, wrong) = misaligned(&frame);
+        eprintln!(
+            "provider={provider} session={short} frame=ready tree={} frame_walk=({}, {}, {} ms) web_areas={} resolved={} views={} aligned=({sampled} sampled, {gone} gone, {wrong} wrong)",
+            state.name(),
+            frame.capture.tree.nodes.len(),
+            stop_name(frame.capture.stop),
+            frame.elapsed.as_millis(),
+            areas.len(),
+            areas.iter().filter(|a| a.session.is_some()).count(),
+            match &views {
+                Views::Incomplete(_) => "incomplete".to_string(),
+                Views::NotOpen => "not_open".to_string(),
+                Views::One(_) => "one".to_string(),
+                Views::Several(several) => format!("several:{}", several.len()),
+            }
+        );
+        assert_eq!(wrong, 0);
+        let Views::One(view) = views else {
+            panic!("the session is not displayed in exactly one view")
+        };
+        assert!(frame.capture.facts[view].kept);
+        let web_area = &frame.elements[view];
+
+        let rules = profile.controls();
+        let mut walked =
+            super::super::ax_capture::controls(web_area, ax::WALK_BUDGET, plan::controls(rules));
+        let (sampled, gone, wrong) = misaligned(&walked);
+        // As the production scan does: the state of each press candidate
+        // is read again after the walk.
+        let mut stale = 0;
+        for (index, element) in walked.elements.iter().enumerate() {
+            let node = &walked.capture.tree.nodes[index];
+            if !(rules.send.matches(node) || (node.role == "AXButton" && rules.stop.matches(node)))
+            {
+                continue;
+            }
+            let facts = &mut walked.capture.facts[index];
+            match element.attribute_result("AXEnabled") {
+                Ok(value) => facts.enabled = ax::value_bool(&value),
+                Err(ax::INVALID_ELEMENT) => {
+                    facts.enabled = None;
+                    facts.gone = true;
+                    stale += 1;
+                }
+                Err(_) => facts.enabled = None,
+            }
+        }
+        let found = controls::resolve(rules, &walked.capture);
+        let name = |button: ComposerButton| match button {
+            ComposerButton::Submit => "submit",
+            ComposerButton::Stop => "stop",
+            ComposerButton::Other => "other",
+        };
+        eprintln!(
+            "provider={provider} session={short} control_walk=({}, {}, {} ms) kept_regions={} composers={} sends={} candidates={} stale={stale} button={} aligned=({sampled} sampled, {gone} gone, {wrong} wrong)",
+            walked.capture.tree.nodes.len(),
+            stop_name(walked.capture.stop),
+            walked.elapsed.as_millis(),
+            walked.capture.facts.iter().filter(|f| f.kept).count(),
+            found.composer.len(),
+            found.send.len(),
+            found.candidates,
+            name(found.button)
+        );
+        assert!(walked.capture.complete());
+        assert_eq!(wrong, 0);
+        assert_eq!(found.composer.len(), 1);
+
+        // The production path end to end agrees with the pieces above.
+        let started = std::time::Instant::now();
+        let surface = match scan_surface(profile, &root, &session, &resolver, None) {
+            Ok(surface) => surface,
+            Err(SurfaceScan::Incomplete(stop)) => panic!("scan incomplete: {}", stop.describe()),
+            Err(SurfaceScan::Failed(_)) => panic!("scan failed"),
+        };
+        eprintln!(
+            "provider={provider} session={short} scan_surface=({} ms) composer={} sends={} button={}",
+            started.elapsed().as_millis(),
+            surface.composer.is_some(),
+            surface.sends.len(),
+            name(surface.composer_button)
+        );
+        assert!(surface.web_area == *web_area);
+        assert!(surface.composer.is_some());
+        if let Some(expect) = expect {
+            assert_eq!(name(surface.composer_button), expect);
+            assert_eq!(name(found.button), expect);
+        }
+        assert!(super::super::session_window::root(&app).is_ok_and(|again| again == root));
+        assert!(super::super::events::foreground_owner() == front);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "requires a live tool approval in a named background Claude session"]
     async fn read_required_background_approval_on_device() {
