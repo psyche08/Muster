@@ -167,6 +167,9 @@ struct Snapshot {
     /// The store's stamp at the read; `None` when the read failed, so the
     /// next refresh reads again.
     stamp: Option<(SystemTime, u64)>,
+    /// Whether the session records were read. A chat they show at rest has
+    /// no view, and is idle only when they were read.
+    catalog: bool,
     views: HashMap<String, View>,
 }
 
@@ -182,7 +185,7 @@ impl Snapshot {
     fn state(&self, session: &str) -> SessionState {
         match self.views.get(session) {
             Some(view) => view.state,
-            None if self.stamp.is_some() => SessionState::Idle,
+            None if self.catalog => SessionState::Idle,
             None => SessionState::Unknown,
         }
     }
@@ -358,6 +361,7 @@ impl Bridge {
                 log::debug!(target: "agent", "Orca's session store is not read: {error}");
                 return Snapshot {
                     stamp: None,
+                    catalog: false,
                     views: previous.views.clone(),
                 };
             }
@@ -407,6 +411,7 @@ impl Bridge {
         }
         Snapshot {
             stamp: stamp.filter(|_| whole),
+            catalog: true,
             views,
         }
     }
@@ -548,9 +553,14 @@ impl Bridge {
         let host = Launch(at.process);
         let shown = match link.call(&host, &Request::worktree_show(directory)?, TIMEOUT) {
             Ok(shown) => shown,
+            Err(CallError::Refused(refusal)) if refusal.code == "selector_not_found" => {
+                return Err(Error::Unavailable(
+                    "Orca has no workspace at this directory; nothing was created".into(),
+                ));
+            }
             Err(CallError::Refused(refusal)) => {
                 return Err(Error::Unavailable(format!(
-                    "Orca has no workspace at this directory ({}); nothing was created",
+                    "Orca refused to look the workspace up ({}); nothing was created",
                     refusal.code
                 )));
             }
@@ -2068,6 +2078,25 @@ mod tests {
             panic!("the scripted Orca is read");
         };
         assert_eq!(snapshot.stamp, None);
+    }
+
+    #[test]
+    fn one_unreadable_chat_leaves_the_idle_ones_idle() {
+        const OTHER: &str = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        let orca = Orca::start(&[STRUCTURED, RECORDED], accepted());
+        orca.running_chat();
+        let idle = record(OTHER, lease("released", false, true, 1), settled("success"));
+        add_record(&orca.db, OTHER, &idle);
+        let (bridge, chat) = orca.chat();
+        orca.sql("DROP TABLE journal_items");
+        read(&bridge, &Machine);
+        assert_eq!(chat.state(), SessionState::Unknown);
+        let other = Chat::new(OTHER.into(), chat.at.clone(), bridge.clone());
+        assert_eq!(other.state(), SessionState::Idle);
+        bridge
+            .send(&chat.at, OTHER, Some("op-1".into()), "hello", None)
+            .unwrap();
+        assert_eq!(orca.methods(), ["agentSession.send"]);
     }
 
     #[test]

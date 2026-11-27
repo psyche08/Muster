@@ -673,13 +673,19 @@ What the write path holds to (B2 step 5):
   written again, and `sendRecorded` is asked for each id found (at most
   four). A receipts table that cannot be read stops the send before it
   is written.
+  An explicit release may take the hold away while the same operation's
+  write is still in flight; that send then ends as an unknown outcome
+  even when Orca confirmed it. This is the intended, conservative
+  reading: a release never turns into a delivery report.
 - **Authority.** `rpc::Link::call` marks the delivery attempt, then asks
   `control_guard` whether the caller still has authority, then writes;
   nothing above it checks earlier.
 - **One call, one bound.** The limit of a call covers connecting, writing
   and reading, keepalive lines included; keepalives are counted and a
-  reply is bounded in size. A request cut off after its first byte has
-  an unknown outcome. The name in the runtime file must itself be a
+  reply is bounded in size. The read wait is set once per call, in
+  short slices, because macOS refuses to set it on a socket whose peer
+  has already closed; the limit therefore holds to within one read
+  slice. A request cut off after its first byte has an unknown outcome. The name in the runtime file must itself be a
   socket inside Orca's data directory, with no `..` on the way, and a
   runtime file larger than Orca writes is not read.
 - **What a chat is bound to.** A controller is bound to the launch and to
@@ -688,7 +694,8 @@ What the write path holds to (B2 step 5):
   and the next read replaces it; what was read under the old runtime is
   not carried over.
 - **A chat that cannot be read is not idle.** When a chat's waiting
-  prompts cannot be read, its state is unknown, no turn is named for an
+  prompts cannot be read, its own state is unknown (the chats the
+  session records show at rest stay idle), no turn is named for an
   interrupt, and the store is read again at the next refresh whether or
   not its stamp changed. On an Orca without its queue such a chat takes
   no send.
