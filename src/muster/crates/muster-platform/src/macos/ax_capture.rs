@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use core_foundation::base::CFType;
 use muster_agent::ax_engine::capture::{self, Capture, Descent, Facts};
+use muster_agent::ax_engine::host::Reading;
 use muster_agent::ax_engine::plan::NODE_LIMIT;
 use muster_agent::desktop_chat::{AxNode, AxTree};
 use muster_agent::native_scan::ScanStop;
@@ -29,20 +30,7 @@ fn next_epoch() -> u64 {
     EPOCH.fetch_add(1, Ordering::Relaxed)
 }
 
-/// What a control walk reads of each node, in one request. It never reads
-/// AXValue: a transcript's text and a draft are not needed to find controls.
-const CONTROL_ATTRIBUTES: [&str; 8] = [
-    "AXRole",
-    "AXTitle",
-    "AXDescription",
-    "AXPlaceholderValue",
-    "AXChildren",
-    "AXEnabled",
-    "AXFocused",
-    "AXSubrole",
-];
-
-/// The node one batched read of `CONTROL_ATTRIBUTES` describes; `None`
+/// The node one batched read of `Reading::Controls` describes; `None`
 /// when it has no role. An attribute the app left out is empty, and never
 /// hides one that is present.
 pub(super) fn control_node(values: &[Option<CFType>]) -> Option<(AxNode, Facts)> {
@@ -84,7 +72,7 @@ pub(super) fn controls(
         budget,
         |element| {
             let values = element
-                .try_attributes(&CONTROL_ATTRIBUTES)
+                .try_attributes(Reading::Controls.attributes())
                 .map_err(|code| ScanStop::NodeRead(Some(code)))?;
             // A live element always has a role; one without is going away.
             let (node, facts) = control_node(&values).ok_or(ScanStop::NodeRead(None))?;
@@ -93,10 +81,6 @@ pub(super) fn controls(
         descent,
     )
 }
-
-/// What a frame walk reads of each node, in one request: enough to tell a
-/// web area and the conversation it shows.
-const FRAME_ATTRIBUTES: [&str; 5] = ["AXRole", "AXTitle", "AXURL", "AXChildren", "AXSubrole"];
 
 /// Walks below the application reading what surrounds its conversations
 /// (D2, the frame plan), at most `NODE_LIMIT` nodes and `ax::WALK_BUDGET`
@@ -111,7 +95,7 @@ pub(super) fn frame(root: &Element, descent: impl FnMut(&AxTree, usize) -> Desce
         root,
         ax::WALK_BUDGET,
         |element| {
-            let mut values = element.attributes(&FRAME_ATTRIBUTES);
+            let mut values = element.attributes(Reading::Frame.attributes());
             let text = |i: usize| {
                 values
                     .get(i)
@@ -138,34 +122,7 @@ pub(super) fn frame(root: &Element, descent: impl FnMut(&AxTree, usize) -> Desce
 /// the plan enters the node.
 type Read = capture::Read<CFType>;
 
-/// What a walk of the app's shell reads of each node (see `shell`).
-const SHELL_ATTRIBUTES: [&str; 8] = [
-    "AXRole",
-    "AXSubrole",
-    "AXTitle",
-    "AXDescription",
-    "AXURL",
-    "AXIdentifier",
-    "AXDOMIdentifier",
-    "AXChildren",
-];
-
-/// What a walk of a session list reads of each node: the shell's
-/// attributes, a row's label texts and whether a choice is enabled.
-const LIST_ATTRIBUTES: [&str; 10] = [
-    "AXRole",
-    "AXSubrole",
-    "AXTitle",
-    "AXDescription",
-    "AXURL",
-    "AXIdentifier",
-    "AXDOMIdentifier",
-    "AXChildren",
-    "AXValue",
-    "AXEnabled",
-];
-
-/// Reads `names`, which begin as `SHELL_ATTRIBUTES` does. An attribute the
+/// Reads `names`, which begin as `Reading::Shell` does. An attribute the
 /// app does not state is empty; a request the app did not answer, and
 /// children it answered with an error, are not an empty node.
 fn named(element: &Element, names: &[&str]) -> Result<Read, ScanStop> {
@@ -215,7 +172,7 @@ pub(super) fn shell(root: &Element, descent: impl FnMut(&AxTree, usize) -> Desce
     walk(
         root,
         ax::WALK_BUDGET,
-        |element| named(element, &SHELL_ATTRIBUTES),
+        |element| named(element, Reading::Shell.attributes()),
         descent,
     )
 }
@@ -225,7 +182,7 @@ pub(super) fn list(root: &Element) -> Walked {
     walk(
         root,
         ax::WALK_BUDGET,
-        |element| named(element, &LIST_ATTRIBUTES),
+        |element| named(element, Reading::List.attributes()),
         |_, _| Descent::Enter,
     )
 }
