@@ -1233,83 +1233,109 @@ fn scan_surface(
     resolver: &Resolver,
     trace: Option<&Trace>,
 ) -> Result<Surface, SurfaceScan> {
-    use muster_agent::native_scan::descend_web_area;
-    // Every view that shows the session; Shared Rust picks one when several do.
-    let mut views: Vec<Element> = Vec::new();
-    let mut areas = 0usize;
-    // A conversation's view is resolved from its own key; its transcript is
-    // never needed here and is left to the control scan.
-    let walk = app.walk_pruned(|node| {
-        if node.role() != "AXWebArea" {
-            return ax::Visit::Descend;
-        }
-        areas += 1;
-        let key = WebAreaKey::of(node);
-        let resolved = resolver(&key);
-        if let Some(trace) = trace.filter(|_| areas <= 8) {
-            let route = key.url.as_deref().map(|url| {
-                use muster_agent::catdesk_ui::{Route, route};
-                if url.contains("/epitaxy/") { "claude_session".to_string() }
-                else if url.contains("/epitaxy") { "claude_home".to_string() }
-                else if let Some(r) = route(url) {
-                    if r == Route::Main { "catdesk_main" } else { "catdesk_popout" }.to_string()
-                }
-                else if url.contains("/app.asar/dist/index.html") {
-                    // The page's route name only: never its query.
-                    let path = url.split_once('#').map_or("", |(_, f)| f.split('?').next().unwrap_or(""));
-                    format!("catdesk_other:{}", label(path))
-                }
-                else if url.starts_with("file:") { "app_shell".to_string() }
-                else { "other".to_string() }
-            });
-            trace.record(format_args!("web_area={areas} route={route:?} title_chars={} resolved_session={:?} target_match={}",
-                key.title.as_ref().map_or(0, |s| s.chars().count()), resolved.as_ref().map(|s| label(s)), resolved.as_deref() == Some(session)));
-        }
-        if resolved.as_deref() == Some(session) {
-            views.push(node.clone());
-        }
-        if descend_web_area(resolved.is_some()) {
-            ax::Visit::Descend
-        } else {
-            ax::Visit::Skip
-        }
+    use muster_agent::ax_engine::surface::{self, Views};
+    // One frame capture from the application (ADR 0343 D2): every web area
+    // with its key. A conversation's view is resolved from its own key; its
+    // transcript is never needed here and is left to the control scan.
+    let mut areas = surface::Areas::new(|node: &muster_agent::desktop_chat::AxNode| {
+        let part = |text: &String| (!text.is_empty()).then(|| text.clone());
+        resolver(&WebAreaKey {
+            url: part(&node.url),
+            title: part(&node.title),
+        })
     });
+    let super::ax_capture::Walked {
+        capture,
+        elements,
+        elapsed,
+    } = super::ax_capture::frame(app, |tree, index| areas.descent(tree, index));
+    let areas = areas.seen();
+    let found = surface::views(&capture, areas, session);
     if let Some(trace) = trace {
+        for (at, area) in areas.iter().take(8).enumerate() {
+            let node = &capture.tree.nodes[area.index];
+            let url = node.url.as_str();
+            let route = (!url.is_empty()).then(|| {
+                use muster_agent::catdesk_ui::{Route, route};
+                if url.contains("/epitaxy/") {
+                    "claude_session".to_string()
+                } else if url.contains("/epitaxy") {
+                    "claude_home".to_string()
+                } else if let Some(r) = route(url) {
+                    if r == Route::Main {
+                        "catdesk_main"
+                    } else {
+                        "catdesk_popout"
+                    }
+                    .to_string()
+                } else if url.contains("/app.asar/dist/index.html") {
+                    // The page's route name only: never its query.
+                    let path = url
+                        .split_once('#')
+                        .map_or("", |(_, f)| f.split('?').next().unwrap_or(""));
+                    format!("catdesk_other:{}", label(path))
+                } else if url.starts_with("file:") {
+                    "app_shell".to_string()
+                } else {
+                    "other".to_string()
+                }
+            });
+            trace.record(format_args!(
+                "web_area={} route={route:?} title_chars={} resolved_session={:?} target_match={}",
+                at + 1,
+                node.title.chars().count(),
+                area.session.as_ref().map(|s| label(s)),
+                area.session.as_deref() == Some(session)
+            ));
+        }
+        let target_views = match &found {
+            Views::One(_) => 1,
+            Views::Several(views) => views.len(),
+            Views::Incomplete(_) => areas
+                .iter()
+                .filter(|a| a.session.as_deref() == Some(session))
+                .count(),
+            Views::NotOpen => 0,
+        };
         trace.record(format_args!(
-            "web_areas={areas} target_found={} target_views={} walk={walk:?} (nodes, stop, ms)",
-            !views.is_empty(),
-            views.len()
+            "web_areas={} target_found={} target_views={target_views} walk=({}, {}, {}) (nodes, stop, ms)",
+            areas.len(),
+            target_views > 0,
+            capture.tree.nodes.len(),
+            capture
+                .stop
+                .map_or_else(|| "complete".to_string(), |stop| stop.describe()),
+            elapsed.as_millis()
         ));
     }
-    if walk.1 != "complete" {
-        // Only the ceiling or the budget can stop this walk: its visitor
-        // never ends it, and an unreadable node just has no children.
-        use muster_agent::ax_engine::failure::{AxFailure, Context};
-        use muster_agent::native_scan::ScanStop;
-        let stop = if walk.1 == "node_limit" {
-            ScanStop::NodeLimit
-        } else {
-            ScanStop::TimeLimit
-        };
-        let failure = AxFailure::stopped(stop, "session_scan");
-        log::warn!(
-            "{}",
-            failure.line(&Context {
-                provider: Some(profile.provider()),
-                session: Some(session),
-                nodes: Some(walk.0),
-                elapsed_ms: Some(walk.2),
-                web_areas: Some(areas),
-                ..Default::default()
-            })
-        );
-        return Err(failure
-            .into_error(format!(
-                "The native session scan was incomplete ({}); not sent",
-                walk.1.replace('_', " ")
-            ))
-            .into());
-    }
+    let mut views: Vec<Element> = match found {
+        Views::Incomplete(stop) => {
+            // Only the ceiling or the budget stops this walk: its plan
+            // never ends it, and an unreadable node just has no children.
+            use muster_agent::ax_engine::failure::{AxFailure, Context};
+            let failure = AxFailure::stopped(stop, "session_scan");
+            log::warn!(
+                "{}",
+                failure.line(&Context {
+                    provider: Some(profile.provider()),
+                    session: Some(session),
+                    nodes: Some(capture.tree.nodes.len()),
+                    elapsed_ms: Some(elapsed.as_millis()),
+                    web_areas: Some(areas.len()),
+                    ..Default::default()
+                })
+            );
+            return Err(failure
+                .into_error(format!(
+                    "The native session scan was incomplete ({}); not sent",
+                    stop.describe()
+                ))
+                .into());
+        }
+        Views::NotOpen => Vec::new(),
+        Views::One(view) => vec![elements[view].clone()],
+        Views::Several(views) => views.iter().map(|&view| elements[view].clone()).collect(),
+    };
     let web_area = match views.len() {
         0 => {
             return Err(

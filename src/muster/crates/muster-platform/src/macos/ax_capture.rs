@@ -2,6 +2,7 @@
 //! document order under a plan from Shared Rust. This file knows how to
 //! read elements; which subtrees to read and what the result means are
 //! decided in `muster_agent::ax_engine`.
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -77,12 +78,77 @@ pub(super) fn control_node(values: &[Option<CFType>]) -> Option<(AxNode, Facts)>
 pub(super) fn controls(
     root: &Element,
     budget: Duration,
+    descent: impl FnMut(&AxTree, usize) -> Descent,
+) -> Walked {
+    walk(
+        root,
+        budget,
+        |element| {
+            let values = element
+                .try_attributes(&CONTROL_ATTRIBUTES)
+                .map_err(|code| ScanStop::NodeRead(Some(code)))?;
+            // A live element always has a role; one without is going away.
+            let (node, facts) = control_node(&values).ok_or(ScanStop::NodeRead(None))?;
+            Ok((node, facts, values.into_iter().nth(4).flatten()))
+        },
+        descent,
+    )
+}
+
+/// What a frame walk reads of each node, in one request: enough to tell a
+/// web area and the conversation it shows.
+const FRAME_ATTRIBUTES: [&str; 5] = ["AXRole", "AXTitle", "AXURL", "AXChildren", "AXSubrole"];
+
+/// Walks below the application reading what surrounds its conversations
+/// (D2, the frame plan), at most `NODE_LIMIT` nodes and `ax::WALK_BUDGET`
+/// of its own time.
+///
+/// A node that cannot be read is a node without a role and without
+/// children here, as it was to the walk this replaces: the frame only has
+/// to find web areas, and the control capture of the one it finds is the
+/// strict one.
+pub(super) fn frame(root: &Element, descent: impl FnMut(&AxTree, usize) -> Descent) -> Walked {
+    walk(
+        root,
+        ax::WALK_BUDGET,
+        |element| {
+            let mut values = element.attributes(&FRAME_ATTRIBUTES);
+            let text = |i: usize| {
+                values
+                    .get(i)
+                    .and_then(Option::as_ref)
+                    .and_then(ax::value_string)
+                    .unwrap_or_default()
+            };
+            let node = AxNode {
+                role: text(0),
+                title: text(1),
+                url: text(2),
+                subrole: text(4),
+                ..Default::default()
+            };
+            let children = values.get_mut(3).and_then(Option::take);
+            Ok((node, Facts::default(), children))
+        },
+        descent,
+    )
+}
+
+/// One bounded walk in document order. `read` reads a node and its
+/// `AXChildren` value in one request, or says why the walk must stop.
+fn walk(
+    root: &Element,
+    budget: Duration,
+    mut read: impl FnMut(&Element) -> Result<(AxNode, Facts, Option<CFType>), ScanStop>,
     mut descent: impl FnMut(&AxTree, usize) -> Descent,
 ) -> Walked {
     let mut turn = Turn::take(root);
     let started = Instant::now();
     let mut builder = Builder::new(next_epoch(), NODE_LIMIT);
     let mut elements: Vec<Element> = Vec::new();
+    // Elements already read, by hash: an app may list one element under
+    // two parents, and a capture is a tree.
+    let mut seen: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut stack = vec![(root.clone(), None)];
     while let Some((element, parent)) = stack.pop() {
         if elements.len() >= NODE_LIMIT {
@@ -94,29 +160,29 @@ pub(super) fn controls(
             builder.stop(ScanStop::TimeLimit);
             break;
         }
-        if elements.contains(&element) {
+        let hash = element.cf_hash();
+        if seen
+            .get(&hash)
+            .is_some_and(|same| same.iter().any(|&at| elements[at] == element))
+        {
             continue;
         }
-        let values = match element.try_attributes(&CONTROL_ATTRIBUTES) {
-            Ok(values) => values,
-            Err(code) => {
-                builder.stop(ScanStop::NodeRead(Some(code)));
+        let (node, facts, children) = match read(&element) {
+            Ok(read) => read,
+            Err(stop) => {
+                builder.stop(stop);
                 break;
             }
-        };
-        let Some((node, facts)) = control_node(&values) else {
-            // A live element always has a role; one without is going away.
-            builder.stop(ScanStop::NodeRead(None));
-            break;
         };
         let Some(index) = builder.push(parent, node, facts) else {
             break;
         };
+        seen.entry(hash).or_default().push(index);
         elements.push(element);
         match descent(builder.tree(), index) {
             Descent::Keep => builder.keep(index),
             Descent::Enter => {
-                if let Some(children) = values[4].as_ref() {
+                if let Some(children) = children.as_ref() {
                     stack.extend(
                         Element::elements_of(children)
                             .into_iter()
