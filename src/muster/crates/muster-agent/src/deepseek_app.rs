@@ -81,7 +81,7 @@ impl From<CallError> for Error {
 
 /// The pid of the process at the other end of a Unix socket.
 #[cfg(target_os = "macos")]
-fn peer_pid(stream: &UnixStream) -> Option<u32> {
+pub(crate) fn peer_pid(stream: &UnixStream) -> Option<u32> {
     use std::os::fd::AsRawFd;
     let mut pid: libc::pid_t = 0;
     let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
@@ -99,7 +99,7 @@ fn peer_pid(stream: &UnixStream) -> Option<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn peer_pid(stream: &UnixStream) -> Option<u32> {
+pub(crate) fn peer_pid(stream: &UnixStream) -> Option<u32> {
     use std::os::fd::AsRawFd;
     let mut cred = libc::ucred {
         pid: 0,
@@ -121,7 +121,7 @@ fn peer_pid(stream: &UnixStream) -> Option<u32> {
 }
 
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
-fn peer_pid(_stream: &UnixStream) -> Option<u32> {
+pub(crate) fn peer_pid(_stream: &UnixStream) -> Option<u32> {
     None
 }
 

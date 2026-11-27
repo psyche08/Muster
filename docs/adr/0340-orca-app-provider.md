@@ -543,12 +543,12 @@ credential.
 |---|---|---|
 | List, watch | B2, done (store) | B3: open panes through RPC `agent.list` |
 | History, updates | B2, done (journal) | B3: `agent.read`, last 100 entries, marked partial |
-| State (running, waiting, idle) | B2: persisted state done; live state with the link | B3 |
-| Send text | B2 (link and controller step) | B3: `terminal.send`, never confirmed |
-| Approval | B2 (link and controller step) | later: a TUI prompt has no structured form |
-| Question cards | B2 (link and controller step) | later: as approval |
-| Interrupt | B2 (link and controller step) | B3: the interrupt key through `terminal.send` |
-| Lookup of an unknown send | B2: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
+| State (running, waiting, idle) | B2, done: persisted state from the record, live state while the link is on | B3 |
+| Send text | B2, done; not declared (see below) | B3: `terminal.send`, never confirmed |
+| Approval | B2, done; not declared (see below) | later: a TUI prompt has no structured form |
+| Question cards | B2, done; not declared (see below) | later: as approval |
+| Interrupt | B2, done; not declared (see below) | B3: the interrupt key through `terminal.send` |
+| Lookup of an unknown send | B2, done: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
 | Queue: list, send now, delete, edit | B3: needs a queue row constructor outside the Orca module | later: unsupported by Orca |
 | Model, effort, modes | B3: option keys are unconfirmed | later: unsupported by Orca |
 | Create | B2 (creation step): direct request to an unlocked Mac, Orca's default agent | later: not offered |
@@ -560,6 +560,44 @@ credential.
 | Sub-agent rows | B3: shown read-only under the parent | later |
 | Usage | later: no persisted usage field is confirmed | later |
 | Completions, compact | later: result shapes unconfirmed | later |
+
+Send, approval, question cards and interrupt are implemented in
+`orca_ide::live` and tested against a scripted peer, but the profile still
+declares none of them: the driver builds the link only while
+`AgentConfig.orca.rpc` is on, and no setting or policy turns it on yet. The
+profile's capabilities and the switch's source land together, once the
+owner has agreed to the use of Orca's credential. Until then an Orca chat
+is listed and read, and every control request is refused by name.
+
+How the controller works:
+
+- **State and prompts** come from the store, read again only when the
+  store's file stamp changes, and only for chats whose record shows an
+  unsettled turn or a live lease. A chat is waiting when an approval or
+  question item is `pending`, running when its turn is unsettled under a
+  live lease, and otherwise what the record alone supports.
+- **An answer** names the item and the revision that was read
+  (`orca-prompt:<item id>@<revision>` is the interaction id), and for an
+  approval the id of the one option that carries the chosen label. A
+  refusal for a stale revision or an already-answered prompt is reported
+  as a conflict.
+- **An interrupt** names the turn last read and is refused locally unless
+  that turn is `running`.
+- **A send** uses `delivery: "queue-if-active"`. On an Orca that does not
+  offer its queue, a message is sent only to an idle chat, never into a
+  running turn (it would steer it). The Orca operation id is the send
+  time and the first sixteen bytes of SHA-256 over the session and
+  Muster's operation id, so a daemon that restarted finds the id again in
+  `agent_session_command_receipts` by its last thirty-two digits and asks
+  `sendRecorded`. A reply that never came is asked about once; a send
+  Orca does not confirm stays unconfirmed, blocks the chat's next send
+  until it is confirmed or explicitly released, and is never written
+  again.
+- **Between two reads of the link** a controller's call accepts the
+  runtime socket only when the kernel names the pid of the launch the
+  daemon's host verified at the last read (`live::Launch`); the code
+  signature is checked again at the next read, as for DeepSeek Harness's
+  plugin.
 
 ## Alternatives
 
@@ -686,6 +724,11 @@ capability that depends on it is declared.
   only under the sub-agent; only root rows are offered for an answer.
 - That the id of the user message Orca journals for a send equals the
   `clientOperationId` of that send.
+- That `agent_session_command_receipts` holds one row per accepted
+  `agentSession.send` with the caller's `operation_id`, and that
+  `sendRecorded` answers `{recorded}` for that id after a restart of Orca.
+- That `agentSession.cancel` answers `cancelled: false` only when nothing
+  was stopped.
 
 Plan:
 

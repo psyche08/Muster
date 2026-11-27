@@ -232,9 +232,10 @@ requirement, and the daemon's rules apply as for `[plugin]`. Like
 | `questions` | bool | Question cards are answered through it (the `questions` capability) |
 | `queue` | bool, optional | Messages are queued and their queue is managed through it (the `queue` capability); false when absent |
 
-A profile declares only what the build carries out. Orca's declares no
-capability yet: its sessions are listed and read, and the interface is not
-wired to a controller.
+A profile declares only what the build offers. Orca's declares no
+capability yet: its sessions are listed and read, and the controller over
+the interface exists but has no switch an owner can turn on (ADR 0340,
+section 13).
 
 ### `[controls]`: the agent conversation
 

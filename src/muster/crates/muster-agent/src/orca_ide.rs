@@ -9,6 +9,9 @@
 //! connection. The RPC stays off until its switch is on; the readers do not
 //! depend on it. [`create`] reads the answers a session creation needs.
 //! [`source`] turns the store into the service's catalog rows and history.
+//! [`live`] is the link the daemon reads while the app runs and the
+//! controller of each chat; the driver builds it only while the switch is
+//! on.
 
 use std::path::PathBuf;
 
@@ -19,6 +22,7 @@ use crate::viewer::Discovered;
 
 pub mod create;
 pub mod journal;
+pub mod live;
 pub mod rpc;
 pub mod source;
 pub mod store;
@@ -113,9 +117,40 @@ impl crate::provider::AppDriver for Driver {
         )))
     }
 
+    /// The live link, only where Orca's data directory is known and the
+    /// owner turned the control route on.
+    fn link(
+        &self,
+        config: &crate::AgentConfig,
+    ) -> Option<std::sync::Arc<dyn crate::app_link::AppLink>> {
+        let home = config.orca.home.clone()?;
+        config
+            .orca
+            .rpc
+            .then(|| live::Bridge::new(home) as std::sync::Arc<dyn crate::app_link::AppLink>)
+    }
+
     fn route(&self) -> crate::route::Route {
         // Orca's own runtime interface serves its sessions; its windows
         // are never driven.
         crate::route::Route::Plugin
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::provider::AppDriver;
+
+    #[test]
+    fn the_link_exists_only_with_a_home_and_the_switch_on() {
+        let mut config = crate::AgentConfig::default();
+        assert!(DRIVER.link(&config).is_none());
+        config.orca.home = Some(PathBuf::from("/data/orca"));
+        assert!(DRIVER.link(&config).is_none());
+        config.orca.rpc = true;
+        assert!(DRIVER.link(&config).is_some());
+        config.orca.home = None;
+        assert!(DRIVER.link(&config).is_none());
     }
 }

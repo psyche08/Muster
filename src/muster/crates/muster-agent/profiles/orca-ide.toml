@@ -15,8 +15,9 @@ source = "sqlite"
 lock = "Orca"
 # No gui or session_key: nothing here finds its windows.
 
-# Only what this build carries out is declared. The runtime interface is
-# not wired to a controller yet, so nothing is.
+# Only what this build offers is declared. The controller over the runtime
+# interface exists, but nothing turns its switch on yet (ADR 0340, section
+# 13), so nothing is.
 [capabilities]
 send = false
 respond = false
