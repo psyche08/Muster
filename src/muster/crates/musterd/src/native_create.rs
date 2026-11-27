@@ -81,7 +81,7 @@ pub(crate) async fn create(
         // as Muster uses it (ADR 0340) takes a model or an effort.
         if has_options(&r) {
             let label = muster_core::apps::app(&r.provider).map_or("These", |app| app.agent_label);
-            return Err(muster_agent::native_options::create_refused(&format!(
+            return Err(muster_agent::native_options::create_refused(format!(
                 "{label} sessions take no model or effort from Muster"
             ))
             .into());
