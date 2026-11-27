@@ -47,17 +47,20 @@ impl AgentService {
                         history_store::stamp(&discovered.path),
                     )
                 });
-            // A JSONL source is read by the engine over its grammar and
-            // hooks; a store by its own viewer.
+            // A store of the app's own shape is read by its driver's
+            // viewer; a JSONL source by the engine over its grammar and
+            // hooks.
             let mut viewer: Box<dyn Viewer> = if codex_history::is(&discovered) {
                 Box::new(codex_history::History::new(discovered))
+            } else if let Some(viewer) = discovered.provider.driver().viewer(&discovered) {
+                viewer
+            } else if let Some((records, hooks)) = discovered.provider.jsonl() {
+                Box::new(jsonl::JsonlViewer::open(&discovered, records, hooks))
             } else {
-                match discovered.provider.jsonl() {
-                    Some((records, hooks)) => {
-                        Box::new(jsonl::JsonlViewer::open(&discovered, records, hooks))
-                    }
-                    None => Box::new(catdesk::CatdeskViewer::open(&discovered)),
-                }
+                return Err(Error::Unavailable(format!(
+                    "{} sessions have no history reader",
+                    discovered.provider.as_str()
+                )));
             };
             let stat = viewer.stamp().map_err(|e| Error::Io(e.to_string()))?;
             let polled = viewer.poll().map_err(|e| Error::Io(e.to_string()))?;

@@ -14,8 +14,9 @@
 //! - **Verified instance.** A request is written only after the socket's
 //!   peer is the process the runtime file names and that process is the
 //!   signed Orca app; a reply counts only when it carries the same runtime
-//!   id. The checks that need the operating system are a [`Verifier`], which
-//!   the daemon implements over its platform layer.
+//!   id. The checks that need the operating system are asked of the
+//!   daemon's [`crate::app_link::Host`]; nothing here calls a system API
+//!   for them.
 //!
 //! A mutation carries Orca's envelope: an operation id, and a fingerprint
 //! of the request that Orca recomputes and compares. Orca's command ledger
@@ -34,6 +35,8 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::Error;
+use crate::app_link::Host as AppHost;
+use crate::controller::ProcessIdentity;
 
 /// The file in Orca's data directory that names the running instance.
 pub const RUNTIME_FILE: &str = "orca-runtime.json";
@@ -1030,19 +1033,6 @@ impl Host {
 // ---------------------------------------------------------------------------
 // The verified connection
 
-/// The facts about the local machine this route needs and must not find out
-/// for itself. The daemon implements it over its platform layer.
-pub trait Verifier: Send + Sync {
-    /// `path` is a regular file owned by the current user that nobody else
-    /// can write.
-    fn private_file(&self, path: &Path) -> bool;
-    /// The process at the other end of the connected Unix socket `fd`.
-    fn peer_pid(&self, fd: i32) -> Option<u32>;
-    /// `pid` is the Orca app's own process: its code signature names the
-    /// bundle and the team this build expects.
-    fn is_orca(&self, pid: u32) -> bool;
-}
-
 /// Why a call produced no result.
 #[derive(Debug, PartialEq)]
 pub enum CallError {
@@ -1093,6 +1083,7 @@ impl Config {
 pub struct Link {
     runtime: Runtime,
     host: Host,
+    process: ProcessIdentity,
 }
 
 /// How long the opening status request may take.
@@ -1102,14 +1093,14 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 impl Link {
     /// Finds the running instance and checks it. While the switch is off
     /// this returns before anything is read.
-    pub fn open(config: &Config, verifier: &dyn Verifier) -> Result<Self, CallError> {
+    pub fn open(config: &Config, machine: &dyn AppHost) -> Result<Self, CallError> {
         if !config.enabled {
             return Err(CallError::NotSent(
                 "control of Orca through its runtime interface is turned off".into(),
             ));
         }
         let path = config.home.join(RUNTIME_FILE);
-        if !verifier.private_file(&path) {
+        if !machine.private_file(&path) {
             return Err(CallError::NotSent(
                 "Orca is not running, or its runtime file is not private to this user".into(),
             ));
@@ -1117,14 +1108,24 @@ impl Link {
         let bytes = read_bounded(&path).map_err(|e| CallError::NotSent(e.to_string()))?;
         let runtime =
             Runtime::parse(&config.home, &bytes).map_err(|e| CallError::NotSent(e.to_string()))?;
-        let status = exchange(&runtime, verifier, &Request::status(), STATUS_TIMEOUT)?;
+        let (status, process) =
+            exchange(&runtime, machine, None, &Request::status(), STATUS_TIMEOUT)?;
         let host = Host::parse(&status).map_err(|e| CallError::NotSent(e.to_string()))?;
         if host.runtime_id != runtime.runtime_id {
             return Err(CallError::NotSent(
                 "another Orca instance answers on this socket".into(),
             ));
         }
-        Ok(Self { runtime, host })
+        Ok(Self {
+            runtime,
+            host,
+            process,
+        })
+    }
+
+    /// The launch of the Orca app this link was checked against.
+    pub fn process(&self) -> ProcessIdentity {
+        self.process
     }
 
     pub fn host(&self) -> &Host {
@@ -1141,7 +1142,7 @@ impl Link {
     /// wait between lines from Orca, not the whole call.
     pub fn call(
         &self,
-        verifier: &dyn Verifier,
+        machine: &dyn AppHost,
         request: &Request,
         idle: Duration,
     ) -> Result<Value, CallError> {
@@ -1152,21 +1153,54 @@ impl Link {
             crate::control_guard::check().map_err(|e| CallError::NotSent(e.to_string()))?;
             crate::control_guard::delivery_attempt();
         }
-        exchange(&self.runtime, verifier, request, idle)
+        exchange(&self.runtime, machine, Some(self.process), request, idle)
+            .map(|(result, _)| result)
     }
 }
 
+/// Reads the runtime file through one handle: the file is opened without
+/// following a link, and what was opened is checked again (a regular file
+/// of this user that nobody else can read or write) before a byte of it is
+/// read. The path cannot be swapped between the check and the read. What
+/// remains is a file this same user rewrites, which is Orca's own to do.
+#[cfg(unix)]
 fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    // SAFETY: geteuid reads the calling process's effective user id.
+    let own = meta.uid() == unsafe { libc::geteuid() };
+    if !meta.is_file() || !own || meta.mode() & 0o077 != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "Orca's runtime file is not private to this user",
+        ));
+    }
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?
-        .take(MAX_RUNTIME_FILE)
-        .read_to_end(&mut bytes)?;
+    file.take(MAX_RUNTIME_FILE).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
 #[cfg(not(unix))]
-fn exchange(_: &Runtime, _: &dyn Verifier, _: &Request, _: Duration) -> Result<Value, CallError> {
+fn read_bounded(_: &Path) -> std::io::Result<Vec<u8>> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Orca's runtime interface is a Unix socket",
+    ))
+}
+
+#[cfg(not(unix))]
+fn exchange(
+    _: &Runtime,
+    _: &dyn AppHost,
+    _: Option<ProcessIdentity>,
+    _: &Request,
+    _: Duration,
+) -> Result<(Value, ProcessIdentity), CallError> {
     Err(CallError::NotSent(
         "Orca's runtime interface is a Unix socket".into(),
     ))
@@ -1175,12 +1209,12 @@ fn exchange(_: &Runtime, _: &dyn Verifier, _: &Request, _: Duration) -> Result<V
 #[cfg(unix)]
 fn exchange(
     runtime: &Runtime,
-    verifier: &dyn Verifier,
+    machine: &dyn AppHost,
+    expected: Option<ProcessIdentity>,
     request: &Request,
     idle: Duration,
-) -> Result<Value, CallError> {
+) -> Result<(Value, ProcessIdentity), CallError> {
     use std::io::{BufRead, BufReader, Read, Write};
-    use std::os::fd::AsRawFd;
     use std::os::unix::net::UnixStream;
 
     let id = request_id();
@@ -1190,17 +1224,21 @@ fn exchange(
         .map_err(|e| CallError::NotSent(format!("Orca's runtime is not reachable ({e})")))?;
     let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
     let _ = stream.set_read_timeout(Some(idle));
-    let peer = verifier
-        .peer_pid(stream.as_raw_fd())
+    let peer = machine
+        .socket_peer(&stream)
         .ok_or_else(|| CallError::NotSent("the runtime socket's process is unknown".into()))?;
     if peer != runtime.pid {
         return Err(CallError::NotSent(
             "another process serves Orca's runtime socket".into(),
         ));
     }
-    if !verifier.is_orca(peer) {
+    let process = machine.verify(peer).ok_or_else(|| {
+        CallError::NotSent("the process on Orca's runtime socket is not the signed Orca app".into())
+    })?;
+    // A link speaks only to the launch it was opened on.
+    if expected.is_some_and(|expected| expected != process) {
         return Err(CallError::NotSent(
-            "the process on Orca's runtime socket is not the signed Orca app".into(),
+            "Orca restarted since this link was checked".into(),
         ));
     }
     // One write, newline last: a failed write leaves a line Orca never
@@ -1238,7 +1276,9 @@ fn exchange(
                         "Orca restarted while the request was in flight".into(),
                     ));
                 }
-                return result.map_err(CallError::Refused);
+                return result
+                    .map(|value| (value, process))
+                    .map_err(CallError::Refused);
             }
         }
     }
@@ -1640,6 +1680,7 @@ mod tests {
     mod link {
         use super::*;
         use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::fs::PermissionsExt;
         use std::os::unix::net::UnixListener;
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::{Arc, Mutex};
@@ -1665,16 +1706,19 @@ mod tests {
             }
         }
 
-        impl Verifier for Machine {
+        impl crate::app_link::Host for Machine {
+            fn verify(&self, pid: u32) -> Option<ProcessIdentity> {
+                self.orca.then_some(ProcessIdentity { pid, start: 7 })
+            }
+            fn exited(&self, _: ProcessIdentity) -> bool {
+                false
+            }
             fn private_file(&self, _: &Path) -> bool {
                 self.asked.fetch_add(1, Ordering::SeqCst);
                 self.private
             }
-            fn peer_pid(&self, _: i32) -> Option<u32> {
+            fn socket_peer(&self, _: &std::os::unix::net::UnixStream) -> Option<u32> {
                 self.peer
-            }
-            fn is_orca(&self, _: u32) -> bool {
-                self.orca
             }
         }
 
@@ -1703,11 +1747,9 @@ mod tests {
                 let dir = tempfile::Builder::new().prefix("o").tempdir().unwrap();
                 let socket = dir.path().join("o-1.sock");
                 let listener = UnixListener::bind(&socket).unwrap();
-                std::fs::write(
-                    dir.path().join(RUNTIME_FILE),
-                    runtime_file(socket.to_str().unwrap(), PID),
-                )
-                .unwrap();
+                let file = dir.path().join(RUNTIME_FILE);
+                std::fs::write(&file, runtime_file(socket.to_str().unwrap(), PID)).unwrap();
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
                 let seen = Arc::new(Mutex::new(Vec::new()));
                 let log = seen.clone();
                 std::thread::spawn(move || {
@@ -1979,6 +2021,26 @@ mod tests {
             };
             assert!(matches!(
                 Link::open(&config, &Machine::sound()),
+                Err(CallError::NotSent(_))
+            ));
+        }
+
+        #[test]
+        fn the_opened_file_is_checked_again_whatever_the_host_said() {
+            let peer = Peer::start(Box::new(|_| Vec::new()));
+            let file = peer.config().home.join(RUNTIME_FILE);
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(matches!(
+                Link::open(&peer.config(), &Machine::sound()),
+                Err(CallError::NotSent(_))
+            ));
+            // A link in the file's place is not followed.
+            let moved = file.with_extension("moved");
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            std::fs::rename(&file, &moved).unwrap();
+            std::os::unix::fs::symlink(&moved, &file).unwrap();
+            assert!(matches!(
+                Link::open(&peer.config(), &Machine::sound()),
                 Err(CallError::NotSent(_))
             ));
         }

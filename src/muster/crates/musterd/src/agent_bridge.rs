@@ -188,6 +188,12 @@ impl muster_agent::app_link::Host for SignedApp {
             muster_platform::macos::codesign::observe_process_start(process.pid).map_err(|_| ());
         process.observe(current) == muster_agent::controller::ProcessState::Ended
     }
+    fn private_file(&self, path: &std::path::Path) -> bool {
+        muster_platform::macos::local_socket::private_file(path)
+    }
+    fn socket_peer(&self, socket: &std::os::unix::net::UnixStream) -> Option<u32> {
+        muster_platform::macos::local_socket::peer_pid(socket)
+    }
 }
 
 /// How a desktop app's web areas map to the session ids the service knows:

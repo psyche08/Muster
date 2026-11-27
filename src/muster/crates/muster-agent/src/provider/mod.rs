@@ -242,6 +242,12 @@ pub(crate) trait AppDriver: Send + Sync {
         None
     }
 
+    /// A reader of `session`'s history, for an app that keeps its sessions
+    /// in a store of its own shape rather than a JSONL transcript.
+    fn viewer(&self, _session: &Discovered) -> Option<Box<dyn crate::viewer::Viewer>> {
+        None
+    }
+
     /// The channel operations take to the app's sessions.
     fn route(&self) -> Route {
         Route::Accessibility
