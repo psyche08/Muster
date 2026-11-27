@@ -450,7 +450,9 @@ worker is part of that drain. Locked Use itself is not changed.
 | "No usable desktop session window" | D5 frame states; read errors keep their code | scripts for no windows, only minimised, read error, locked |
 | Stale cached surface | D4 no cached references | script replaces the web area between operations; next operation succeeds without a recovery path |
 | -25202 during a walk | D7 transient `NodeRead` inside the step budget | fault injection on a node read; three walks at most |
-| Sidebar has no match or the scan is incomplete | D2 list region plan; D7 separates `NotFound`, `IncompleteRegion`, `TreeNotReady`; D9 capture | recordings with badges and collapsed groups; injected stop gives `IncompleteRegion`, never a press |
+| Sidebar row present but not matched | link rows are label-read (fixed before step 1); resolver on the list region | unit test of the recorded row shape; a recording of the current Claude sidebar resolves each row by its title |
+| Session not rendered in the sidebar | D12 routes | one script per route: archived, behind the more control, under a collapsed parent, exact route; each checks the identity proof and the restore |
+| Sidebar scan incomplete | D2 list region plan; D7 separates `NotFound`, `IncompleteRegion`, `TreeNotReady`; D9 capture | injected stop gives `IncompleteRegion`, never a press |
 | Pressed row did not show the session | D4 Arm; fresh frames while verifying; no second press | script: view switches late, and never |
 | Composer or Send ambiguous | D3 resolvers with ADR 0062 ancestry | running-draft recordings; two-editor script |
 | Draft readback mismatch | D8 send machine: clear, write, fresh region echo, nudge | scripts: merged write, placeholder as value, rebuilt composer, late echo |
@@ -472,10 +474,13 @@ preserving or fixes named classes with replay tests.
    against today's results on every fixture.
 3. `AxFailure`, the single `Step`, the structured failure line.
 4. Readiness step and frame states; `session_window` on the frame.
-5. `AxHost` and `ReplayHost`; send and clear machines in `muster-agent`;
-   controller without cached elements.
-6. Navigation and session list, observation and approvals, questions,
-   options, queue, organisation, creation, interruption on the engine.
+5. a. `AxHost` and `ReplayHost`; navigation, the session list and background
+   observation on the engine, with region plans, shared observation and
+   backoff, and the routes of D12.
+   b. Send and clear machines in `muster-agent`; controller without cached
+   elements.
+6. Approvals, questions, options, queue, organisation, creation and
+   interruption on the engine.
 7. Diagnostic ring.
 8. Per-app branches to profile data; the provider-name guard; remove the
    live `AxQuery` implementation.
@@ -499,6 +504,157 @@ Ordering against ADR 0341, which is implemented in parallel:
 - `questions.rs`, `queue.rs` and `receipt.rs` are shared files. This work
   changes only the parts that interpret AX captures and names each such
   change when it asks for verification.
+
+## Checkpoint decisions
+
+The design was accepted on 2026-11-27 with the adjustments below. Where they
+differ from the text above, they win.
+
+### Baseline fix first
+
+`hold()` in `musterd/src/agent_bridge.rs` reads the foreground only when the
+platform drives the desktop. This is the first commit of the implementation.
+
+### Order follows today's failures
+
+Selection fails most today, so step 5 is split: navigation, the session list
+and background observation move to the engine first (5a), the send machine
+second (5b). The implementation order above shows the split.
+
+### Why a listed session had no matching row
+
+A read-only check on Mac-A on 2026-11-27 (Claude 6.28899.6) compared a fresh
+`ax-dump` of the sidebar with the ten sessions that most often failed with
+"did not expose this session in its sidebar" since 11-24 (206 of 211 lines):
+
+| Finding | Sessions | Lines |
+|---|---:|---:|
+| Listed in the sidebar now, non-archived | 8 | 189 |
+| Archived in the app's registry; never listed | 1 | 15 |
+| A session started by another session; not rendered in the dump | 1 | 4 |
+
+The sidebar walk in those failures was complete (for example 638 nodes, 91
+rows, 0 candidates). The dump shows why a listed row did not match:
+
+- Session rows are now `AXLink` elements. In the recordings of 11-24 and
+  11-25 the rows that carry a status were `AXButton`.
+- Of 81 link rows, 31 are named with more than the title: the title joined
+  with a status (`Running`, `Unread response`), a pull-request badge or a
+  provenance label. The row's children hold the title as its own text.
+- `scan_sidebar_in` read a row's child labels only when its role was
+  `AXButton`. A link row with a composite name therefore never matched, and
+  it is exactly the rows of running, unread and reviewed sessions, the ones
+  Muster is asked to operate, that have composite names.
+
+One of the eight sessions failed that morning and showed a composite name in
+the dump taken hours later, which ties the rule to a failure directly. For
+the other seven the row's name at the time of failure is not recorded, so the
+attribution rests on the rule and the present shape.
+
+Fixed before step 1: `native_sidebar::reads_row_labels` holds the rule in
+Shared Rust and admits `AXLink`; the grammar that accepts or refuses the
+labels is unchanged, and the opened session is still verified by its
+identity.
+
+Not found: any sign of list virtualisation (87 non-archived sessions in the
+registry, 89 link rows rendered) or of a title the grammar refuses. Not
+covered: Codex (4 operations), where no failing session was available to
+inspect, and whether a session started by another session appears when its
+parent row is expanded. One more drift was seen and not yet tied to a
+failure: the control that reveals older sessions is now named `Show more
+sessions`, and the profile's rule expects `Show <count> more in Recents`.
+
+### D12. Routes to a session that is not rendered in the list
+
+When the list region is complete and holds no row for the target, the engine
+tries the routes below in order. Each route is one dispatch; none is repeated
+and none is followed by another route once it has dispatched (ADR 0095).
+After every route the target is proven by a fresh frame whose web-area key
+resolves to the exact session, within the present 3 s verification budget.
+The whole navigation keeps its 10 s budget.
+
+1. **Known absent.** When the app's own registry marks the session archived,
+   the engine refuses before any AX work with a definite `NotListed` that
+   says so. Nothing is changed.
+2. **Reveal control.** The profile's more rule, extended to a list of
+   accepted names so that both recorded forms match. One press per
+   navigation, bound by Arm; the list region is captured again inside the
+   2 s expansion budget. Changes the list length only; nothing to restore.
+3. **Collapsed parent.** When the registry names a parent session and the
+   parent's row is rendered with a collapsed disclosure, press that
+   disclosure once and capture again. Restored by pressing it again after
+   the operation, under the navigation-restore rules (ADR 0203). This route
+   is implemented only after a recording shows the disclosure and the child
+   row; until then such a session ends at route 5 or as `NotListed`.
+4. **Bring a row into the rendered range.** An AX scroll action on the list
+   region. Not implemented: no evidence of virtualisation exists. It is
+   named so that a future recording can justify it in a new ADR.
+5. **Exact route.** The app's URL for the session (`codex://threads/<id>`,
+   `claude://code/continue?session=local_<id>`), dispatched to the verified
+   bundle. Only where ADR 0095, ADR 0205 and ADR 0220 already allow it: the
+   app is frontmost, or the operation holds the Locked Use cover. It changes
+   the visible session; the previous session is restored as navigation
+   restore does today.
+6. Otherwise a definite `NotListed` with the list's counts and a diagnostic
+   capture (D9).
+
+The app's own search or quick-open is not a route. It needs keyboard focus
+in the app and typed text, which background paths forbid, and nothing here
+shows a session that only search could reach.
+
+Still missing: a recording with a child session under an expanded and a
+collapsed parent; a recording after pressing `Show more sessions`; a Codex
+session that fails with "did not expose".
+
+### A locked screen without a Locked Use transaction
+
+Today the poll loop already stops reading AX while the screen is locked: it
+reports the state as unknown, keeps a pending question from the file source,
+and keeps the last complete permission card as ADR 0100 defines. Only
+`check_identity` trusts retained elements, on the operation path. The engine
+keeps the first behaviour and removes the second:
+
+| What a client sees while locked | Today | Engine |
+|---|---|---|
+| Session state | unknown (`agent-halo.md`: a lost AX surface is never restored from the transcript) | the same |
+| Pending question | from the file source | the same |
+| Pending permission card | the last complete card, retained (ADR 0100); never authorises input | the same, marked as observed before the lock |
+| An operation without Locked Use | proceeds on retained elements and fails later at some stage | refused at once as `ScreenLocked`, definite, nothing changed |
+| An operation under Locked Use | the screen is unlocked under the cover, so the frame is read normally | the same |
+
+Replay tests: a host whose lock state turns locked yields the same events as
+the rows above, takes no capture, and takes a fresh frame after the unlock.
+
+### Profile fields
+
+New fields live in tables this work owns (`[controls]`, `[chat]`, or one new
+AX table), with their types in modules this work owns. The `App` aggregate
+gains one field. `[app]`, `[capabilities]`, `[source]` and `[cloud]` are not
+touched. Each change to `profile.rs` or `build.rs` is listed when it is
+handed over for verification.
+
+### Diagnostic ring
+
+The directory is a configuration field added by this work after the service
+split lands. It is on by default only with all of: redaction before the
+write, directory mode 0700, a size and a rate limit, and no transfer off the
+device. `agent-halo.md` will state what the ring holds and how long.
+
+### Windows
+
+Functions the Windows adapter uses keep their signatures where possible. A
+change that cannot be avoided is mechanical and listed on its own.
+
+### Orca
+
+Orca has its own local interface for most operations, so most of them may not
+use AX. D10 stands, and no step waits for an Orca recording.
+
+### Acceptance
+
+Device acceptance that writes to sessions is scheduled by the owner and does
+not block implementation. Each hand-over names its step, the commands to run,
+and the acceptance items that become due.
 
 ## Alternatives
 
