@@ -562,8 +562,8 @@ Progress of step 5a, in the order it lands:
   gained the two reads this needs, `enabled` and `places`. The flow is
   tested on `ReplayHost` and is not yet what the session scan calls.
 - Still to do in 5a: the session scan and the session list on these
-  flows, discovery and the periodic observation on captures, routes 1
-  and 3 of D12.
+  flows, discovery and the periodic observation on captures, and route 3
+  of D12 once a recording shows a collapsed parent.
 
 Ordering against ADR 0341, which is implemented in parallel:
 
@@ -653,8 +653,12 @@ resolves to the exact session, within the present 3 s verification budget.
 The whole navigation keeps its 10 s budget.
 
 1. **Known absent.** When the app's own registry marks the session archived,
-   the engine refuses before any AX work with a definite `NotListed` that
-   says so. Nothing is changed.
+   the operation is refused before any AX work with a message that says
+   so. Nothing is changed. This exists: the Claude provider's
+   `desktop_input` refuses an archived session ("is archived, so
+   Claude.app no longer lists it") from the flag that `desktop_sessions`
+   reads out of the registry, before the controller is asked. The engine
+   adds nothing here.
 2. **Reveal control.** The profile's more rule matches a name with a
    count (`Show <count> more in Recents`) or one of a list of whole names
    (`Show more sessions`), so both recorded forms match; any other name is
