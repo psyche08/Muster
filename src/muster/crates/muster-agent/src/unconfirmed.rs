@@ -293,7 +293,6 @@ fn refused(origin: &Origin) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Provider;
     use std::io::Write;
     use std::sync::Arc;
 
@@ -309,7 +308,7 @@ mod tests {
     }
     fn armed(file: &tempfile::NamedTempFile, text: &str) -> WriteGuard {
         let guard = WriteGuard::default();
-        let receipt = Receipt::new(file.path(), Provider::Codex, text).unwrap();
+        let receipt = Receipt::new(file.path(), crate::codex::PROVIDER, text).unwrap();
         guard.arm(origin(), Some(receipt), None).unwrap();
         guard
     }
@@ -399,7 +398,7 @@ mod tests {
         // was queued and then absorbed into the turn; no `user` record followed.
         let mut file = tempfile::NamedTempFile::new().unwrap();
         let guard = WriteGuard::default();
-        let receipt = Receipt::new(file.path(), Provider::Claude, "hello").unwrap();
+        let receipt = Receipt::new(file.path(), crate::claude::PROVIDER, "hello").unwrap();
         guard.arm(origin(), Some(receipt), None).unwrap();
         writeln!(file, r#"{{"type":"attachment","attachment":{{"type":"queued_command","commandMode":"task-notification","prompt":"hello"}}}}"#).unwrap();
         assert!(guard.admit().is_err());
@@ -526,7 +525,7 @@ mod tests {
     fn a_second_write_cannot_replace_the_unconfirmed_one() {
         let file = tempfile::NamedTempFile::new().unwrap();
         let guard = armed(&file, "hello");
-        let other = Receipt::new(file.path(), Provider::Codex, "again").unwrap();
+        let other = Receipt::new(file.path(), crate::codex::PROVIDER, "again").unwrap();
         assert!(matches!(
             guard.arm(origin(), Some(other), None),
             Err(Error::Unconfirmed { .. })

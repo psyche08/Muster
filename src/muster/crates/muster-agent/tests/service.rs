@@ -4,7 +4,6 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
 
-use muster_agent::model::Provider;
 use muster_agent::{AgentConfig, AgentService, Event};
 
 #[tokio::test]
@@ -308,7 +307,10 @@ async fn lists_pages_and_pushes_appended_messages() {
     service.rescan().await;
     let all = service.list(None, 0);
     assert_eq!(all.len(), 2);
-    assert_eq!(service.list(Some(Provider::Claude), 0).len(), 1);
+    assert_eq!(
+        service.list(Some(muster_agent::claude::PROVIDER), 0).len(),
+        1
+    );
     let claude = service.session(claude_id).unwrap();
     assert_eq!(claude.title, "hi claude");
     assert_eq!(claude.provider, "claude");
@@ -382,7 +384,10 @@ async fn lists_pages_and_pushes_appended_messages() {
     })
     .await
     .expect("list change pushed");
-    assert_eq!(service.list(Some(Provider::Codex), 0).len(), 2);
+    assert_eq!(
+        service.list(Some(muster_agent::codex::PROVIDER), 0).len(),
+        2
+    );
 
     // Files and git are confined to the session cwd.
     let listing = service.files(codex_id, "").await.unwrap();
@@ -867,7 +872,10 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
         ("idle", "running")
     );
     assert_eq!(by_id(codex_id).state, "running");
-    assert_eq!(service.list(Some(Provider::Codex), 0).len(), 1);
+    assert_eq!(
+        service.list(Some(muster_agent::codex::PROVIDER), 0).len(),
+        1
+    );
     assert!(service.session(claude_id).is_some());
     assert!(service.pending(claude_id).is_empty());
 
@@ -1306,7 +1314,7 @@ async fn cli_started_claude_sessions_archive_in_muster_until_new_activity() {
     service.rescan().await;
     let listed = |service: &AgentService, id: &str| {
         service
-            .list(Some(Provider::Claude), 0)
+            .list(Some(muster_agent::claude::PROVIDER), 0)
             .into_iter()
             .find(|s| s.id == id)
     };

@@ -33,6 +33,13 @@ pub struct AgentConfig {
     pub muster_archive: Option<PathBuf>,
 }
 
+impl AgentConfig {
+    /// Where `provider` keeps its sessions on this machine, if configured.
+    pub fn home(&self, provider: Provider) -> Option<&PathBuf> {
+        provider.driver().home(self)
+    }
+}
+
 impl std::fmt::Debug for AgentConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AgentConfig")

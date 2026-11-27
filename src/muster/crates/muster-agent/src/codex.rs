@@ -4,16 +4,213 @@
 //! the engine in `crate::jsonl`; this module keeps discovery, the head
 //! metadata and the [`Hooks`] the grammar cannot express.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::codex_history::RecencyCache;
+use crate::discovery::{Changes, replace_paths, scoped_paths, store_changed};
 use crate::jsonl::{Hooks, JsonlViewer};
 use crate::model::{Message, Provider, Role, SessionMeta, SessionState, title_from};
 use crate::profile::Records;
+use crate::provider::{ScanState, WatchRoot};
 use crate::text::{is_wrapper, strip_hidden_blocks};
 use crate::viewer::{Discovered, HeadCache, head_records, is_uuid};
+
+/// Codex, as the provider of its sessions.
+pub const PROVIDER: Provider = Provider::of(&crate::profile::CODEX_APP);
+
+/// Codex's code: its hooks, its home and its composer's hard breaks.
+pub struct Driver;
+
+pub static DRIVER: Driver = Driver;
+
+impl crate::provider::AppDriver for Driver {
+    fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
+        let Some(home) = &config.codex_home else {
+            return Vec::new();
+        };
+        vec![
+            WatchRoot::flat(home.clone()),
+            WatchRoot::tree(home.join("sessions")),
+            WatchRoot::tree(home.join("archived_sessions")),
+        ]
+    }
+
+    fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config.codex_home.as_ref().is_some_and(|home| {
+            changes.touches(&home.join("sessions"))
+                || changes.touches(&home.join("archived_sessions"))
+                || store_changed(changes, home, "thread_history_1.sqlite")
+        })
+    }
+
+    fn metadata_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config.codex_home.as_ref().is_some_and(|home| {
+            store_changed(changes, home, "state_5.sqlite")
+                || changes.touches(&home.join("session_index.jsonl"))
+                || changes.touches(&home.join(".codex-global-state.json"))
+        })
+    }
+
+    fn scan(
+        &self,
+        config: &crate::AgentConfig,
+        changes: &Changes,
+        rows: &mut Vec<Discovered>,
+        state: &mut ScanState,
+    ) {
+        let Some(home) = &config.codex_home else {
+            return;
+        };
+        let roots = [home.join("sessions"), home.join("archived_sessions")];
+        let paths = scoped_paths(changes, &roots);
+        replace_paths(
+            rows,
+            PROVIDER,
+            &paths,
+            scan_paths(home, state.of::<Heads>(), &paths),
+        );
+        if changes.touches(&home.join("session_index.jsonl")) {
+            let titles = load_index(&home.join("session_index.jsonl"));
+            for row in rows.iter_mut().filter(|r| r.provider == PROVIDER) {
+                if let Some(title) = titles.get(&row.id).filter(|s| !s.is_empty()) {
+                    row.meta.title = title.clone();
+                }
+            }
+        }
+        if store_changed(changes, home, "state_5.sqlite")
+            || store_changed(changes, home, "thread_history_1.sqlite")
+            || changes.touches(&home.join("session_index.jsonl"))
+        {
+            // A shared SQLite WAL does not identify the changed thread.
+            // Refresh only its rows, never walk the transcript roots.
+            let history = state.of::<RecencyCache>();
+            if changes.full {
+                *history = Default::default();
+            }
+            if let Ok(found) = history.scan(home) {
+                rows.retain(|r| !crate::codex_history::is(r));
+                rows.extend(found);
+            }
+        }
+    }
+
+    fn retain(&self, state: &mut ScanState, paths: &HashSet<PathBuf>) {
+        retain_heads(state.of::<Heads>(), paths);
+    }
+
+    /// The migrated store's precedence: a paginated thread hides its
+    /// rollout files, and a rollout file hides any other store row.
+    fn listed(&self, rows: &mut Vec<Discovered>) {
+        let paginated: BTreeSet<_> = rows
+            .iter()
+            .filter(|r| crate::codex_history::is(r) && r.entrypoint.as_deref() == Some("paginated"))
+            .map(|r| r.id.clone())
+            .collect();
+        let files: BTreeSet<_> = rows
+            .iter()
+            .filter(|r| r.provider == PROVIDER && !crate::codex_history::is(r))
+            .map(|r| r.id.clone())
+            .collect();
+        rows.retain(|r| {
+            if crate::codex_history::is(r) {
+                paginated.contains(&r.id) || !files.contains(&r.id)
+            } else {
+                r.provider != PROVIDER || !paginated.contains(&r.id)
+            }
+        });
+    }
+
+    /// The thread history asked to be read again once its recency settles.
+    fn due(&self, config: &crate::AgentConfig, state: &mut ScanState) -> Option<PathBuf> {
+        let home = config.codex_home.as_ref()?;
+        let history = state.of::<RecencyCache>();
+        history
+            .deadline
+            .is_some_and(|at| at <= std::time::Instant::now())
+            .then(|| {
+                history.deadline = None;
+                home.join("thread_history_1.sqlite")
+            })
+    }
+
+    fn hooks(&self) -> Option<&'static dyn Hooks> {
+        Some(&HOOKS)
+    }
+
+    fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
+        config.codex_home.as_ref()
+    }
+
+    fn display_prompt<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        display_prompt(text)
+    }
+
+    fn after_scan(&self, _config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
+        // Codex lists interactive threads, CLI ones included; `codex exec`
+        // runs are never in its sidebar.
+        for d in rows.iter_mut().filter(|d| d.provider == PROVIDER) {
+            d.muster_archivable = d.launch == "exec";
+        }
+    }
+
+    fn refresh_title(
+        &self,
+        d: &mut Discovered,
+        cached: Option<&Discovered>,
+        _known: Option<&Discovered>,
+        _unchanged: Option<&Discovered>,
+    ) {
+        // Codex names come from its session index, read every scan.
+        // Keep a title a viewer refined (first prompt) when it has none.
+        if let Some(known) = cached
+            && d.meta.title.starts_with("session ")
+            && !known.meta.title.starts_with("session ")
+        {
+            d.meta.title = known.meta.title.clone();
+        }
+    }
+
+    fn index_titles(&self) -> bool {
+        true
+    }
+
+    fn queued(
+        &self,
+        config: &crate::AgentConfig,
+        reader: &mut crate::queue::Reader,
+        session: &Discovered,
+    ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
+        let home = config
+            .codex_home
+            .as_ref()
+            .ok_or_else(|| crate::Error::Unavailable("Codex queue unavailable".into()))?;
+        crate::queue::read_session(reader, home, &session.id)
+    }
+
+    fn predicts(&self) -> bool {
+        true
+    }
+
+    fn side_chat(&self) -> Option<crate::provider::SideChat> {
+        let ask: crate::provider::SideChat = crate::side_chat::codex_answer;
+        Some(ask)
+    }
+
+    fn sections(&self, config: &crate::AgentConfig) -> Option<crate::sections::Read> {
+        crate::sections::codex_sections(config)
+    }
+
+    fn native_title(&self, config: &crate::AgentConfig, id: &str) -> Option<String> {
+        crate::sections::codex_title(config, id)
+    }
+
+    fn organizer(&self) -> Option<&'static dyn crate::organization::Organizer> {
+        Some(&crate::organization::CodexThreads)
+    }
+}
 
 /// The rollout record grammar (`profiles/codex.toml`).
 pub fn records() -> &'static Records {
@@ -129,6 +326,35 @@ pub(crate) fn display_prompt(raw: &str) -> std::borrow::Cow<'_, str> {
 }
 
 impl Hooks for CodexHooks {
+    fn compaction(&self, record: &Value) -> Option<bool> {
+        if record["type"] == "compacted" {
+            return Some(true);
+        }
+        let payload = &record["payload"];
+        (record["type"] == "response_item"
+            && payload["type"] == "message"
+            && matches!(payload["role"].as_str(), Some("user" | "assistant")))
+        .then_some(false)
+    }
+
+    /// The composer wraps bare URLs as links and serializes a multiline
+    /// prompt with hard breaks.
+    fn rewritten_prompt(&self, submitted: &str, observed: &str) -> bool {
+        let links = crate::receipt::unwrap_url_links(observed);
+        links == submitted
+            || display_prompt(&links) == submitted
+            || (submitted.contains('\n')
+                && crate::native_runtime::first_prompt_matches("codex", observed, submitted))
+    }
+
+    fn questions(&self, bytes: &[u8], session: &str) -> crate::questions::Snapshot {
+        crate::questions::input_requests(bytes, session)
+    }
+
+    fn image(&self, block: &Value, _attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+        crate::inline_image::codex(block, None)
+    }
+
     fn text(&self, role: Role, raw: &str) -> String {
         let text = if role == Role::Assistant {
             strip_hidden_blocks(raw)
@@ -265,7 +491,7 @@ fn discover(
                 .unwrap_or_else(|| format!("session {}", &id[..8.min(id.len())]));
             out.push(Discovered {
                 id,
-                provider: Provider::Codex,
+                provider: crate::codex::PROVIDER,
                 modified,
                 size: meta.len(),
                 archived,
@@ -522,9 +748,21 @@ mod tests {
                 .text,
             "path\\\nnext"
         );
-        assert!(crate::receipt::text_matches(Provider::Codex, plain, rich));
-        assert!(!crate::receipt::text_matches(Provider::Claude, plain, rich));
-        assert!(crate::receipt::text_matches(Provider::Claude, plain, plain));
+        assert!(crate::receipt::text_matches(
+            crate::codex::PROVIDER,
+            plain,
+            rich
+        ));
+        assert!(!crate::receipt::text_matches(
+            crate::claude::PROVIDER,
+            plain,
+            rich
+        ));
+        assert!(crate::receipt::text_matches(
+            crate::claude::PROVIDER,
+            plain,
+            plain
+        ));
         assert_eq!(crate::claude::HOOKS.text(Role::User, plain), plain);
         let indented = display_prompt("a&#x20;\\\n&#x20;b");
         assert_eq!(indented, "a \n b");
@@ -549,12 +787,12 @@ mod tests {
         let queued = crate::queue::QueuedMessage::test("synthetic", rich);
         assert_eq!(queued.interaction("thread").prompt, plain);
         assert!(crate::queue::display_matches(
-            Some(Provider::Codex),
+            Some(crate::codex::PROVIDER),
             plain,
             rich
         ));
         assert!(!crate::receipt::text_matches(
-            Provider::Codex,
+            crate::codex::PROVIDER,
             plain,
             "第一行\\\nsecond…"
         ));

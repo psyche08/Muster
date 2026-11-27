@@ -1,11 +1,8 @@
 //! Filesystem invalidation for the read-only session catalog. File events carry
 //! paths, not session authority. Shared stores invalidate their own snapshot.
-use crate::{
-    AgentConfig, catdesk, claude, codex, codex_history, deepseek, model::Provider,
-    viewer::Discovered,
-};
+use crate::{AgentConfig, model::Provider, provider::ScanState, viewer::Discovered};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -51,55 +48,19 @@ impl Changes {
         }
     }
     pub fn metadata_changed(&self, config: &AgentConfig) -> bool {
-        ["codex", "claude", "deepseek"]
-            .iter()
-            .any(|p| self.provider_metadata_changed(config, p))
+        self.full
+            || Provider::all().any(|provider| provider.driver().metadata_changed(config, self))
     }
     pub fn provider_metadata_changed(&self, config: &AgentConfig, provider: &str) -> bool {
         self.full
-            || match provider {
-                "codex" => config.codex_home.as_ref().is_some_and(|home| {
-                    store_changed(self, home, "state_5.sqlite")
-                        || self.touches(&home.join("session_index.jsonl"))
-                        || self.touches(&home.join(".codex-global-state.json"))
-                }),
-                "claude" => config.claude_desktop.as_ref().is_some_and(|root| {
-                    self.touches(root)
-                        || root
-                            .parent()
-                            .is_some_and(|p| self.touches(&p.join("Local Storage/leveldb")))
-                }),
-                "deepseek" => config
-                    .deepseek_home
-                    .as_ref()
-                    .is_some_and(|home| self.touches(&home.join("storages"))),
-                _ => false,
-            }
+            || Provider::parse(provider)
+                .is_some_and(|provider| provider.driver().metadata_changed(config, self))
     }
     pub fn watch_root_changed(&self, config: &AgentConfig) -> bool {
-        let mut roots = Vec::new();
-        if let Some(home) = &config.codex_home {
-            roots.extend([
-                home.clone(),
-                home.join("sessions"),
-                home.join("archived_sessions"),
-            ]);
-        }
-        if let Some(home) = &config.claude_home {
-            roots.push(home.join("projects"));
-        }
-        if let Some(root) = &config.claude_desktop {
-            roots.push(root.clone());
-            if let Some(parent) = root.parent() {
-                roots.push(parent.join("Local Storage/leveldb"));
-            }
-        }
-        if let Some(home) = &config.catdesk_home {
-            roots.push(home.clone());
-        }
-        if let Some(home) = &config.deepseek_home {
-            roots.extend([home.join("sessions"), home.join("storages")]);
-        }
+        let roots: Vec<PathBuf> = Provider::all()
+            .flat_map(|provider| provider.driver().watch_roots(config))
+            .map(|root| root.path)
+            .collect();
         self.paths
             .iter()
             .any(|path| roots.iter().any(|root| root.starts_with(path)))
@@ -120,23 +81,7 @@ impl Changes {
                 paths: [path.clone()].into(),
             };
             one.metadata_changed(config)
-                || config.codex_home.as_ref().is_some_and(|home| {
-                    one.touches(&home.join("sessions"))
-                        || one.touches(&home.join("archived_sessions"))
-                        || store_changed(&one, home, "thread_history_1.sqlite")
-                })
-                || config
-                    .claude_home
-                    .as_ref()
-                    .is_some_and(|home| one.touches(&home.join("projects")))
-                || config
-                    .catdesk_home
-                    .as_ref()
-                    .is_some_and(|home| store_changed(&one, home, catdesk::DB))
-                || config
-                    .deepseek_home
-                    .as_ref()
-                    .is_some_and(|home| one.touches(&home.join("sessions")))
+                || Provider::all().any(|provider| provider.driver().sessions_changed(config, &one))
         });
     }
     pub fn touches(&self, path: &Path) -> bool {
@@ -148,143 +93,47 @@ impl Changes {
     }
 }
 
+/// The rows every scan keeps, and what the drivers keep between scans.
 #[derive(Default)]
 pub(crate) struct Sources {
     rows: Vec<Discovered>,
-    pub(crate) history: codex_history::RecencyCache,
+    state: ScanState,
 }
 impl Sources {
-    pub fn update(
-        &mut self,
-        config: &AgentConfig,
-        heads: &mut (codex::Heads, claude::Heads),
-        changes: &Changes,
-    ) -> Vec<Discovered> {
-        if let Some(home) = &config.codex_home {
-            let roots = [home.join("sessions"), home.join("archived_sessions")];
-            let paths = scoped_paths(changes, &roots);
-            replace_paths(
-                &mut self.rows,
-                Provider::Codex,
-                &paths,
-                codex::scan_paths(home, &mut heads.0, &paths),
-            );
-            if changes.touches(&home.join("session_index.jsonl")) {
-                let titles = codex::load_index(&home.join("session_index.jsonl"));
-                for row in self
-                    .rows
-                    .iter_mut()
-                    .filter(|r| r.provider == Provider::Codex)
-                {
-                    if let Some(title) = titles.get(&row.id).filter(|s| !s.is_empty()) {
-                        row.meta.title = title.clone();
-                    }
-                }
-            }
-            if store_changed(changes, home, "state_5.sqlite")
-                || store_changed(changes, home, "thread_history_1.sqlite")
-                || changes.touches(&home.join("session_index.jsonl"))
-            {
-                // A shared SQLite WAL does not identify the changed thread.
-                // Refresh only its rows, never walk the transcript roots.
-                if changes.full {
-                    self.history = Default::default();
-                }
-                if let Ok(found) = self.history.scan(home) {
-                    self.rows.retain(|r| !codex_history::is(r));
-                    self.rows.extend(found);
-                }
-            }
+    pub fn update(&mut self, config: &AgentConfig, changes: &Changes) -> Vec<Discovered> {
+        for provider in Provider::all() {
+            provider
+                .driver()
+                .scan(config, changes, &mut self.rows, &mut self.state);
         }
-        if let Some(home) = &config.claude_home {
-            let mut changes = changes.clone();
-            for path in changes.paths.clone() {
-                if path.file_name().is_some_and(|n| n == "sessions-index.json") {
-                    if let Some(parent) = path.parent() {
-                        changes.paths.insert(parent.to_owned());
-                    }
-                }
-            }
-            let paths = scoped_paths(&changes, &[home.join("projects")]);
-            replace_paths(
-                &mut self.rows,
-                Provider::Claude,
-                &paths,
-                claude::scan_paths(home, &mut heads.1, &paths),
-            );
+        let paths: HashSet<PathBuf> = self.rows.iter().map(|r| r.path.clone()).collect();
+        for provider in Provider::all() {
+            provider.driver().retain(&mut self.state, &paths);
         }
-        if let Some(home) = &config.catdesk_home {
-            if store_changed(changes, home, catdesk::DB) {
-                if let Ok(found) = catdesk::scan_db(&home.join(catdesk::DB)) {
-                    self.rows.retain(|r| r.provider != Provider::Catdesk);
-                    self.rows.extend(found);
-                } else if !home.join(catdesk::DB).exists() {
-                    self.rows.retain(|r| r.provider != Provider::Catdesk);
-                }
-            }
-        }
-        if let Some(home) = &config.deepseek_home {
-            let mut paths = scoped_paths(changes, &[home.join("sessions")]);
-            // Native projection metadata may rename/archive any session.
-            if changes.touches(&home.join("storages")) {
-                paths = vec![home.join("sessions")];
-            }
-            // The source can rotate between plain and compressed generations.
-            let root = home.join("sessions");
-            for path in &mut paths {
-                if let Ok(relative) = path.strip_prefix(&root) {
-                    let parts: Vec<_> = relative.components().take(2).collect();
-                    *path = parts.iter().fold(root.clone(), |p, c| p.join(c));
-                }
-            }
-            replace_paths(
-                &mut self.rows,
-                Provider::Deepseek,
-                &paths,
-                deepseek::scan_paths(home, &paths),
-            );
-        }
-        let paths = self.rows.iter().map(|r| r.path.clone()).collect();
-        codex::retain_heads(&mut heads.0, &paths);
-        claude::retain_heads(&mut heads.1, &paths);
+        // Keep all source candidates so deleting the newest one exposes an
+        // older segment; each driver chooses what its output lists.
         let mut rows = self.rows.clone();
-        let claude = claude::newest(
-            rows.iter()
-                .filter(|r| r.provider == Provider::Claude)
-                .cloned()
-                .collect(),
-        );
-        rows.retain(|r| r.provider != Provider::Claude);
-        rows.extend(claude);
-        // Keep all source candidates so deleting the newest rollout exposes an
-        // older segment. Apply the existing migrated-store precedence to output.
-        let paginated: BTreeSet<_> = rows
-            .iter()
-            .filter(|r| codex_history::is(r) && r.entrypoint.as_deref() == Some("paginated"))
-            .map(|r| r.id.clone())
-            .collect();
-        let files: BTreeSet<_> = rows
-            .iter()
-            .filter(|r| r.provider == Provider::Codex && !codex_history::is(r))
-            .map(|r| r.id.clone())
-            .collect();
-        rows.retain(|r| {
-            if codex_history::is(r) {
-                paginated.contains(&r.id) || !files.contains(&r.id)
-            } else {
-                r.provider != Provider::Codex || !paginated.contains(&r.id)
-            }
-        });
+        for provider in Provider::all() {
+            provider.driver().listed(&mut rows);
+        }
         rows
+    }
+
+    /// The paths to treat as changed now because a driver asked to look
+    /// again at this time.
+    pub fn due(&mut self, config: &AgentConfig) -> Vec<PathBuf> {
+        Provider::all()
+            .filter_map(|provider| provider.driver().due(config, &mut self.state))
+            .collect()
     }
 }
 
-fn store_changed(changes: &Changes, home: &Path, name: &str) -> bool {
+pub(crate) fn store_changed(changes: &Changes, home: &Path, name: &str) -> bool {
     [name.to_owned(), format!("{name}-wal")]
         .iter()
         .any(|n| changes.touches(&home.join(n)))
 }
-fn scoped_paths(changes: &Changes, roots: &[PathBuf]) -> Vec<PathBuf> {
+pub(crate) fn scoped_paths(changes: &Changes, roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut paths = BTreeSet::new();
     for root in roots {
         if changes.full {
@@ -307,7 +156,7 @@ fn scoped_paths(changes: &Changes, roots: &[PathBuf]) -> Vec<PathBuf> {
     }
     minimal
 }
-fn replace_paths(
+pub(crate) fn replace_paths(
     rows: &mut Vec<Discovered>,
     provider: Provider,
     paths: &[PathBuf],
@@ -405,12 +254,11 @@ mod tests {
         claude_file(&a, "alpha");
         claude_file(&b, "beta");
         let mut sources = Sources::default();
-        let mut heads = Default::default();
-        let initial = sources.update(&cfg, &mut heads, &Changes::full());
+        let initial = sources.update(&cfg, &Changes::full());
         assert_eq!(initial.len(), 1);
         let chosen = initial[0].path.clone();
         std::fs::remove_file(&chosen).unwrap();
-        let remaining = sources.update(&cfg, &mut heads, &change(&chosen));
+        let remaining = sources.update(&cfg, &change(&chosen));
         assert_eq!(remaining.len(), 1);
         assert_ne!(remaining[0].path, chosen);
     }
@@ -425,12 +273,11 @@ mod tests {
         claude_file(&a, "alpha");
         claude_file(&b, "beta");
         let mut sources = Sources::default();
-        let mut heads = Default::default();
-        assert_eq!(sources.update(&cfg, &mut heads, &Changes::full()).len(), 2);
+        assert_eq!(sources.update(&cfg, &Changes::full()).len(), 2);
         // A path event must not read a different source, even if that file changed.
         claude_file(&a, "alpha changed");
         claude_file(&b, "beta unseen");
-        let rows = sources.update(&cfg, &mut heads, &change(&a));
+        let rows = sources.update(&cfg, &change(&a));
         assert_eq!(
             rows.iter().find(|r| r.path == a).unwrap().meta.title,
             "alpha changed"
@@ -444,15 +291,15 @@ mod tests {
         std::fs::rename(&a, &moved).unwrap();
         let mut changes = change(&a);
         changes.merge(change(moved.parent().unwrap()));
-        let rows = sources.update(&cfg, &mut heads, &changes);
+        let rows = sources.update(&cfg, &changes);
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().any(|r| r.path == moved));
         std::fs::remove_dir_all(moved.parent().unwrap()).unwrap();
-        let rows = sources.update(&cfg, &mut heads, &change(moved.parent().unwrap()));
+        let rows = sources.update(&cfg, &change(moved.parent().unwrap()));
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].path, b);
         // Explicit lost-event recovery repairs the unreported edit.
-        let rows = sources.update(&cfg, &mut heads, &Changes::full());
+        let rows = sources.update(&cfg, &Changes::full());
         assert_eq!(rows[0].meta.title, "beta unseen");
     }
     #[test]
@@ -470,17 +317,16 @@ mod tests {
         write(&a, "older");
         write(&b, "newer");
         let mut sources = Sources::default();
-        let mut heads = Default::default();
-        assert_eq!(sources.update(&cfg, &mut heads, &Changes::full()).len(), 2);
+        assert_eq!(sources.update(&cfg, &Changes::full()).len(), 2);
         write(&a, "changed");
         write(&b, "unreported");
-        let rows = sources.update(&cfg, &mut heads, &change(&a));
+        let rows = sources.update(&cfg, &change(&a));
         assert_eq!(
             rows.iter().find(|r| r.path == b).unwrap().meta.title,
             "newer"
         );
         std::fs::remove_file(&a).unwrap();
-        let rows = sources.update(&cfg, &mut heads, &change(&a));
+        let rows = sources.update(&cfg, &change(&a));
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].path, b);
         std::fs::write(
@@ -488,7 +334,7 @@ mod tests {
             format!("{{\"id\":\"{id}\",\"thread_name\":\"renamed\"}}\n"),
         )
         .unwrap();
-        let rows = sources.update(&cfg, &mut heads, &change(&home.join("session_index.jsonl")));
+        let rows = sources.update(&cfg, &change(&home.join("session_index.jsonl")));
         assert_eq!(rows[0].meta.title, "renamed");
     }
     #[test]

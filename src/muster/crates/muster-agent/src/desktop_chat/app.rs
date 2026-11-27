@@ -19,18 +19,17 @@ impl ChatApp {
 
     pub fn provider(self) -> Provider {
         match self {
-            ChatApp::Claude => Provider::Claude,
-            ChatApp::ChatGpt => Provider::Codex,
+            ChatApp::Claude => crate::claude::PROVIDER,
+            ChatApp::ChatGpt => crate::codex::PROVIDER,
         }
     }
 
     pub fn from_provider(provider: &str) -> Option<ChatApp> {
-        match Provider::parse(provider)? {
-            Provider::Claude => Some(ChatApp::Claude),
-            Provider::Codex => Some(ChatApp::ChatGpt),
-            // CatDesk and DeepSeek Harness have no separate Chat mode.
-            Provider::Catdesk | Provider::Deepseek => None,
-        }
+        // The other apps have no separate Chat mode.
+        let provider = Provider::parse(provider)?;
+        ChatApp::ALL
+            .into_iter()
+            .find(|app| app.provider() == provider)
     }
 
     /// The app's name as the user knows it in Chat mode. Desktop locks are
@@ -56,7 +55,7 @@ impl ChatApp {
     }
 
     fn prefix(self) -> String {
-        format!("{}-chat-", self.provider().as_str())
+        crate::session_ref::chat_prefix(self)
     }
 }
 
@@ -98,9 +97,10 @@ pub fn new_session_id(app: ChatApp) -> String {
 
 /// The app a chat session id belongs to; `None` for transcript sessions.
 pub fn app_of(session: &str) -> Option<ChatApp> {
-    ChatApp::ALL
-        .into_iter()
-        .find(|app| session.starts_with(&app.prefix()) && session.len() > app.prefix().len())
+    match crate::session_ref::SessionRef::parse(session) {
+        crate::session_ref::SessionRef::Chat { app, .. } => Some(app),
+        _ => None,
+    }
 }
 
 pub fn is_new_session(session: &str) -> bool {

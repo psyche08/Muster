@@ -1,4 +1,5 @@
 //! Read-only native sidebar metadata. This is display data, never authority.
+use crate::model::Provider;
 use crate::{AgentConfig, claude_identity, viewer::is_uuid};
 use muster_proto::v1::{AgentSection, AgentSession};
 use rusqlite::{Connection, OpenFlags};
@@ -93,66 +94,98 @@ pub(crate) fn native_title(config: &AgentConfig, provider: &str, id: &str) -> Op
     if !is_uuid(id) {
         return None;
     }
-    match provider {
-        "codex" => {
-            // The native title index contains generated/renamed labels while
-            // threads.title may still contain the original full prompt.
-            let home = config.codex_home.as_ref()?;
-            if let Some(title) = crate::codex::load_index(&home.join("session_index.jsonl"))
-                .remove(&id.to_ascii_lowercase())
-                .filter(|s| !s.is_empty())
-            {
-                return Some(title);
-            }
-            let db = Connection::open_with_flags(
-                config.codex_home.as_ref()?.join("state_5.sqlite"),
-                OpenFlags::SQLITE_OPEN_READ_ONLY,
-            )
-            .ok()?;
-            db.busy_timeout(Duration::from_millis(100)).ok()?;
-            db.query_row(
-                "SELECT title FROM threads WHERE id=?1 AND archived=0",
-                [id],
-                |r| r.get::<_, String>(0),
-            )
-            .ok()
-            .filter(|s| !s.trim().is_empty())
+    Provider::parse(provider)?.driver().native_title(config, id)
+}
+
+/// The name Codex shows for a thread.
+pub(crate) fn codex_title(config: &AgentConfig, id: &str) -> Option<String> {
+    // The native title index contains generated/renamed labels while
+    // threads.title may still contain the original full prompt.
+    let home = config.codex_home.as_ref()?;
+    if let Some(title) = crate::codex::load_index(&home.join("session_index.jsonl"))
+        .remove(&id.to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+    {
+        return Some(title);
+    }
+    let db = Connection::open_with_flags(
+        config.codex_home.as_ref()?.join("state_5.sqlite"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .ok()?;
+    db.busy_timeout(Duration::from_millis(100)).ok()?;
+    db.query_row(
+        "SELECT title FROM threads WHERE id=?1 AND archived=0",
+        [id],
+        |r| r.get::<_, String>(0),
+    )
+    .ok()
+    .filter(|s| !s.trim().is_empty())
+}
+
+/// The name Claude.app shows for the conversation driving a session.
+pub(crate) fn claude_title(config: &AgentConfig, id: &str) -> Option<String> {
+    let root = config.claude_desktop.as_ref()?;
+    let desktop = claude_identity::desktop_for_cli(root, id)?;
+    let mut matches = Vec::new();
+    for org in std::fs::read_dir(root).ok()?.flatten() {
+        if !org.file_type().ok()?.is_dir() {
+            continue;
         }
-        "claude" => {
-            let root = config.claude_desktop.as_ref()?;
-            let desktop = claude_identity::desktop_for_cli(root, id)?;
-            let mut matches = Vec::new();
-            for org in std::fs::read_dir(root).ok()?.flatten() {
-                if !org.file_type().ok()?.is_dir() {
-                    continue;
-                }
-                for account in std::fs::read_dir(org.path()).ok()?.flatten() {
-                    let path = account.path().join(format!("{desktop}.json"));
-                    if path.is_file() {
-                        matches.push(path);
-                    }
-                }
+        for account in std::fs::read_dir(org.path()).ok()?.flatten() {
+            let path = account.path().join(format!("{desktop}.json"));
+            if path.is_file() {
+                matches.push(path);
             }
-            match matches.as_slice() {
-                [one] => {
-                    let record = read_registry(one)?;
-                    if record["sessionId"] != desktop
-                        || record["cliSessionId"] != id
-                        || record["isArchived"] == true
-                    {
-                        return None;
-                    }
-                    record["title"]
-                        .as_str()
-                        .filter(|s| !s.trim().is_empty())
-                        .map(str::to_owned)
-                }
-                _ => None,
+        }
+    }
+    match matches.as_slice() {
+        [one] => {
+            let record = read_registry(one)?;
+            if record["sessionId"] != desktop
+                || record["cliSessionId"] != id
+                || record["isArchived"] == true
+            {
+                return None;
             }
+            record["title"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_owned)
         }
         _ => None,
     }
 }
+
+/// What an app's own files say about its sidebar, or why they cannot be read.
+pub(crate) type Read = Result<Catalog, &'static str>;
+
+pub(crate) fn codex_sections(config: &AgentConfig) -> Option<Read> {
+    let home = config.codex_home.as_ref()?;
+    Some(codex(home).map_err(|_| "Codex native sections temporarily unavailable"))
+}
+
+pub(crate) fn deepseek_sections(config: &AgentConfig) -> Option<Read> {
+    let home = config.deepseek_home.as_ref()?;
+    Some(deepseek(home).ok_or("DeepSeek native sections unavailable; showing ungrouped sessions"))
+}
+
+pub(crate) fn claude_sections(config: &AgentConfig) -> Option<Read> {
+    let root = config.claude_desktop.as_ref()?;
+    Some(claude(root).ok_or("Claude native sections temporarily unavailable"))
+}
+
+/// The order the apps' sections were always sent in. An app that gains
+/// sections later follows them, in registry order.
+const FIRST: [&str; 3] = ["codex", "deepseek", "claude"];
+
+fn providers() -> impl Iterator<Item = Provider> {
+    FIRST
+        .iter()
+        .filter_map(|id| Provider::parse(id))
+        .chain(Provider::all().filter(|provider| !FIRST.contains(&provider.as_str())))
+}
+
 pub(crate) fn read(config: &AgentConfig) -> Catalog {
     read_changed(
         config,
@@ -177,37 +210,16 @@ pub(crate) fn read_changed(
         );
     };
     let mut out = Catalog::default();
-    if !changes.provider_metadata_changed(config, "codex") {
-        carry(&mut out, "codex");
-    } else if let Some(home) = &config.codex_home {
-        match codex(home) {
-            Ok(c) => merge(&mut out, c),
-            Err(_) => out.notices.push((
-                "codex".into(),
-                "Codex native sections temporarily unavailable".into(),
-            )),
+    for provider in providers() {
+        let id = provider.as_str();
+        if !changes.provider_metadata_changed(config, id) {
+            carry(&mut out, id);
+            continue;
         }
-    }
-    if !changes.provider_metadata_changed(config, "deepseek") {
-        carry(&mut out, "deepseek");
-    } else if let Some(home) = &config.deepseek_home {
-        match deepseek(home) {
-            Some(c) => merge(&mut out, c),
-            None => out.notices.push((
-                "deepseek".into(),
-                "DeepSeek native sections unavailable; showing ungrouped sessions".into(),
-            )),
-        }
-    }
-    if !changes.provider_metadata_changed(config, "claude") {
-        carry(&mut out, "claude");
-    } else if let Some(root) = &config.claude_desktop {
-        match claude(root) {
-            Some(c) => merge(&mut out, c),
-            None => out.notices.push((
-                "claude".into(),
-                "Claude native sections temporarily unavailable".into(),
-            )),
+        match provider.driver().sections(config) {
+            None => {}
+            Some(Ok(c)) => merge(&mut out, c),
+            Some(Err(notice)) => out.notices.push((id.into(), notice.into())),
         }
     }
     out

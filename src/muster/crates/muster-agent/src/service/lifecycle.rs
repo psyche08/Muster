@@ -58,7 +58,6 @@ impl AgentService {
             controller_events: ctl_tx,
             cloud,
             cloud_wake: tokio::sync::Notify::new(),
-            heads: Default::default(),
             sources: Default::default(),
             scan_lock: Default::default(),
             metadata_lock: Default::default(),
@@ -99,7 +98,7 @@ impl AgentService {
                         .unwrap()
                         .watching
                         .keys()
-                        .filter(|id| cli::is_cli(id))
+                        .filter(|id| Domain::of(id) == Domain::Cli)
                         .cloned()
                         .collect();
                     for id in watched {

@@ -1,0 +1,367 @@
+//! What a session offers and how an operation reaches it (ADR 0341 §6).
+//!
+//! The daemon refuses what a session does not offer before any queue, lock
+//! or ledger entry, and the shells show the same operation unavailable.
+//! Both ask here, so the rule is written once: a session's domain and its
+//! provider's profile decide, and nothing compares a provider to a known
+//! app.
+
+use crate::model::Provider;
+use crate::profile;
+use crate::session_ref::Domain;
+
+/// One thing a client may ask of a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Capability {
+    /// Send a prompt.
+    Send,
+    /// Answer a permission prompt.
+    Respond,
+    /// Interrupt a running turn.
+    Interrupt,
+    /// Answer a question card.
+    Questions,
+    /// Send now or delete a prompt the app queued.
+    Queue,
+    /// Browse the working tree, its files and git history.
+    Files,
+    /// Choose the model and effort.
+    ModelOptions,
+    /// Pin, move, archive and manage sections in the app's sidebar.
+    Organize,
+    /// Inspect or complete what the app's window shows.
+    Inspect,
+}
+
+impl Capability {
+    pub const ALL: [Capability; 9] = [
+        Capability::Send,
+        Capability::Respond,
+        Capability::Interrupt,
+        Capability::Questions,
+        Capability::Queue,
+        Capability::Files,
+        Capability::ModelOptions,
+        Capability::Organize,
+        Capability::Inspect,
+    ];
+
+    /// The words a refusal names the capability with ("Codex does not
+    /// offer sending prompts").
+    pub fn what(self) -> &'static str {
+        match self {
+            Capability::Send => "sending prompts",
+            Capability::Respond => "answering prompts",
+            Capability::Interrupt => "interrupting a turn",
+            Capability::Questions => "question cards",
+            Capability::Queue => "queued messages",
+            Capability::Files => "browsing files",
+            Capability::ModelOptions => "model or effort choices",
+            Capability::Organize => "native organization",
+            Capability::Inspect => "inspection",
+        }
+    }
+
+    const fn bit(self) -> u16 {
+        1 << self as u16
+    }
+}
+
+/// Whether a session offers a capability.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Availability {
+    Available,
+    /// Not offered; the words name what is missing.
+    Unsupported(&'static str),
+}
+
+/// The capabilities a session offers. Offering one admits the request; the
+/// engine that carries it out still makes every check of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CapabilitySet(u16);
+
+impl CapabilitySet {
+    pub const NONE: CapabilitySet = CapabilitySet(0);
+
+    /// The set with `capability` offered or withheld.
+    pub const fn with(self, capability: Capability, offered: bool) -> CapabilitySet {
+        if offered {
+            CapabilitySet(self.0 | capability.bit())
+        } else {
+            CapabilitySet(self.0 & !capability.bit())
+        }
+    }
+
+    pub const fn offers(self, capability: Capability) -> bool {
+        self.0 & capability.bit() != 0
+    }
+
+    pub fn availability(self, capability: Capability) -> Availability {
+        if self.offers(capability) {
+            Availability::Available
+        } else {
+            Availability::Unsupported(capability.what())
+        }
+    }
+}
+
+/// What a child process Muster owns takes: text, answers and an
+/// interrupt. It has no window to inspect and no sidebar.
+const CLI: CapabilitySet = CapabilitySet::NONE
+    .with(Capability::Send, true)
+    .with(Capability::Respond, true)
+    .with(Capability::Questions, true)
+    .with(Capability::Interrupt, true);
+
+/// What a session of `provider` in `domain` offers; `None` when this build
+/// has no profile to consult, which refuses nothing here.
+pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
+    match domain {
+        Domain::Cli => Some(CLI),
+        // Everything but a prompt stays with the provider's web app.
+        Domain::Cloud => profile::cloud(provider)
+            .map(|cloud| CapabilitySet::NONE.with(Capability::Send, cloud.capabilities.send)),
+        Domain::App | Domain::Chat | Domain::SideChat => profile::app(provider).map(|app| {
+            let declared = app.capabilities;
+            CapabilitySet::NONE
+                .with(Capability::Send, declared.send)
+                .with(Capability::Respond, declared.respond)
+                .with(Capability::Interrupt, declared.interrupt)
+                .with(Capability::Questions, declared.questions)
+                .with(Capability::Queue, declared.queue)
+                .with(Capability::Files, declared.files)
+                .with(Capability::ModelOptions, declared.model_options)
+                .with(Capability::Organize, declared.organization)
+                .with(Capability::Inspect, true)
+        }),
+    }
+}
+
+/// The channel an operation takes to its session. The set grows with the
+/// channels apps offer; nothing may assume these are all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Route {
+    /// The app's window, through Accessibility.
+    Accessibility,
+    /// Muster's plugin inside the app.
+    Plugin,
+    /// The provider's API.
+    Cloud,
+    /// The child process Muster owns.
+    Cli,
+}
+
+impl Route {
+    /// No desktop app is involved: no desktop turn, console lock or Locked
+    /// Use.
+    pub fn independent(self) -> bool {
+        matches!(self, Route::Cloud | Route::Cli)
+    }
+
+    /// Whether the daemon must hold the Accessibility permission.
+    pub fn needs_accessibility(self) -> bool {
+        self == Route::Accessibility
+    }
+}
+
+/// Everything a request needs to know about its session before it is
+/// carried out: resolved once, with no detail projection.
+#[derive(Clone, Debug)]
+pub struct SessionRoute {
+    pub domain: Domain,
+    /// The provider the session is authorized under (`agents:<provider>`).
+    pub provider: String,
+    /// The desktop app behind the session; `None` for a CLI session and
+    /// for a provider this build has no profile of.
+    pub app: Option<&'static profile::App>,
+    /// `None` when there is no profile to consult.
+    pub capabilities: Option<CapabilitySet>,
+    route: Route,
+}
+
+impl SessionRoute {
+    /// The route of a session of `provider` in `domain`.
+    pub fn of(domain: Domain, provider: String) -> SessionRoute {
+        let app = match domain {
+            Domain::Cli => None,
+            _ => profile::app(&provider),
+        };
+        let route = match domain {
+            Domain::Cli => Route::Cli,
+            Domain::Cloud => Route::Cloud,
+            Domain::App | Domain::Chat | Domain::SideChat => Provider::parse(&provider)
+                .map_or(Route::Accessibility, |provider| provider.driver().route()),
+        };
+        SessionRoute {
+            domain,
+            capabilities: capabilities(&provider, domain),
+            provider,
+            app,
+            route,
+        }
+    }
+
+    /// The channel most operations on the session take.
+    pub fn route(&self) -> Route {
+        self.route
+    }
+
+    /// The channel `capability` takes. One app may send through one
+    /// channel and choose a model through another; today every capability
+    /// of a session takes the same one.
+    pub fn route_for(&self, _capability: Capability) -> Route {
+        self.route
+    }
+
+    /// Whether the session offers `capability`. A session with no profile
+    /// to consult is refused nothing here: the engine's own checks decide.
+    pub fn availability(&self, capability: Capability) -> Availability {
+        self.capabilities
+            .map_or(Availability::Available, |set| set.availability(capability))
+    }
+
+    /// The name a refusal gives the session's provider.
+    pub fn label(&self) -> &str {
+        match (self.domain, self.app) {
+            (Domain::Cloud, Some(app)) => app.cloud.map_or(app.app.agent_label, |c| c.label),
+            (_, Some(app)) => app.app.agent_label,
+            (_, None) => &self.provider,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offered(provider: &str, domain: Domain) -> Vec<Capability> {
+        let set = capabilities(provider, domain).unwrap();
+        Capability::ALL
+            .into_iter()
+            .filter(|c| set.offers(*c))
+            .collect()
+    }
+
+    /// Every app answers every cell from its profile, so a new app states
+    /// each one in its `[capabilities]`.
+    #[test]
+    fn an_app_session_offers_what_its_profile_declares() {
+        for provider in Provider::all() {
+            let app = provider.profile();
+            let declared = app.capabilities;
+            for domain in [Domain::App, Domain::Chat, Domain::SideChat] {
+                let set = capabilities(provider.as_str(), domain).unwrap();
+                for (capability, expected) in [
+                    (Capability::Send, declared.send),
+                    (Capability::Respond, declared.respond),
+                    (Capability::Interrupt, declared.interrupt),
+                    (Capability::Questions, declared.questions),
+                    (Capability::Queue, declared.queue),
+                    (Capability::Files, declared.files),
+                    (Capability::ModelOptions, declared.model_options),
+                    (Capability::Organize, declared.organization),
+                    (Capability::Inspect, true),
+                ] {
+                    assert_eq!(
+                        set.offers(capability),
+                        expected,
+                        "{} {domain:?} {capability:?}",
+                        provider.as_str()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_cells_the_daemon_refused_before_are_still_refused() {
+        let app = |provider| capabilities(provider, Domain::App).unwrap();
+        assert!(!app("catdesk").offers(Capability::Queue));
+        assert!(!app("catdesk").offers(Capability::Questions));
+        assert!(!app("catdesk").offers(Capability::ModelOptions));
+        assert!(!app("catdesk").offers(Capability::Organize));
+        assert!(!app("deepseek").offers(Capability::Organize));
+        assert!(app("codex").offers(Capability::Queue));
+        assert!(app("claude").offers(Capability::Questions));
+        assert!(app("claude").offers(Capability::ModelOptions));
+        assert!(app("codex").offers(Capability::Organize));
+        assert_eq!(
+            app("catdesk").availability(Capability::Queue),
+            Availability::Unsupported("queued messages")
+        );
+    }
+
+    #[test]
+    fn a_cloud_session_takes_a_prompt_where_its_profile_says_and_nothing_else() {
+        assert_eq!(offered("claude", Domain::Cloud), [Capability::Send]);
+        assert!(offered("codex", Domain::Cloud).is_empty());
+        assert_eq!(capabilities("catdesk", Domain::Cloud), None);
+    }
+
+    #[test]
+    fn a_cli_session_takes_text_answers_and_an_interrupt_whatever_its_provider() {
+        for provider in ["claude", "codex", "orca", "nobody"] {
+            assert_eq!(
+                offered(provider, Domain::Cli),
+                [
+                    Capability::Send,
+                    Capability::Respond,
+                    Capability::Interrupt,
+                    Capability::Questions
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_provider_without_a_profile_is_refused_nothing_here() {
+        assert_eq!(capabilities("nobody", Domain::App), None);
+        let route = SessionRoute::of(Domain::App, "nobody".into());
+        assert_eq!(
+            route.availability(Capability::Send),
+            Availability::Available
+        );
+        assert_eq!(route.route(), Route::Accessibility);
+        assert_eq!(route.label(), "nobody");
+    }
+
+    #[test]
+    fn the_domain_and_the_driver_decide_the_route() {
+        let route = |domain, provider: &str| SessionRoute::of(domain, provider.into());
+        assert_eq!(route(Domain::App, "claude").route(), Route::Accessibility);
+        assert_eq!(route(Domain::Chat, "codex").route(), Route::Accessibility);
+        assert_eq!(route(Domain::App, "deepseek").route(), Route::Plugin);
+        assert_eq!(route(Domain::Cloud, "claude").route(), Route::Cloud);
+        assert_eq!(route(Domain::Cli, "claude").route(), Route::Cli);
+        assert!(route(Domain::Cli, "claude").app.is_none());
+        assert!(route(Domain::Cloud, "claude").route().independent());
+        assert!(!route(Domain::App, "deepseek").route().independent());
+        assert!(!route(Domain::App, "deepseek").route().needs_accessibility());
+        for capability in Capability::ALL {
+            let route = route(Domain::App, "claude");
+            assert_eq!(route.route_for(capability), route.route());
+        }
+        // The plugin route is the driver's answer, and it agrees with the
+        // profile that records the plugin.
+        for provider in Provider::all() {
+            assert_eq!(
+                provider.driver().route() == Route::Plugin,
+                provider.profile().plugin.is_some(),
+                "{}",
+                provider.as_str()
+            );
+        }
+    }
+
+    #[test]
+    fn a_refusal_names_the_provider_as_it_always_did() {
+        let route = |domain, provider: &str| SessionRoute::of(domain, provider.into());
+        let claude = Provider::parse("claude").unwrap().profile();
+        assert_eq!(route(Domain::App, "claude").label(), claude.app.agent_label);
+        assert_eq!(
+            route(Domain::Cloud, "claude").label(),
+            claude.cloud.unwrap().label
+        );
+    }
+}

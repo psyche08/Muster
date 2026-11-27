@@ -108,7 +108,7 @@ impl AgentService {
         self: &Arc<Self>,
         request: &muster_proto::v1::AgentMessagesRequest,
     ) -> Result<muster_proto::v1::AgentMessagePage, Error> {
-        if side_chat::is_child(&request.session) {
+        if Domain::of(&request.session) == Domain::SideChat {
             return self
                 .inner
                 .lock()
@@ -118,12 +118,12 @@ impl AgentService {
                 .ok_or_else(|| Error::Unavailable("Side history unavailable".into()))?
                 .history(request);
         }
-        if cli::is_cli(&request.session) {
+        if Domain::of(&request.session) == Domain::Cli {
             return self.cli_source()?.history(request).await;
         }
-        if cloud::is_cloud(&request.session) {
+        if Domain::of(&request.session) == Domain::Cloud {
             self.ensure_cloud_open(&request.session).await?;
-        } else if desktop_chat::app_of(&request.session).is_none() {
+        } else if Domain::of(&request.session) != Domain::Chat {
             let source = {
                 let inner = self.inner.lock().unwrap();
                 (!inner.open.contains_key(&request.session))
@@ -204,12 +204,12 @@ impl AgentService {
                 )
             });
         }
-        let messages = if cloud::is_cloud(&request.session) {
+        let messages = if Domain::of(&request.session) == Domain::Cloud {
             inner
                 .cloud
                 .get(&request.session)
                 .map(|entry| &entry.messages)
-        } else if desktop_chat::app_of(&request.session).is_some() {
+        } else if Domain::of(&request.session) == Domain::Chat {
             let all = Self::observed_chat(&inner, &request.session)?
                 .map(|entry| {
                     entry
@@ -256,10 +256,10 @@ impl AgentService {
         tail: usize,
         before: Option<&str>,
     ) -> Result<(Vec<AgentMessage>, bool), Error> {
-        if desktop_chat::app_of(id).is_some() {
+        if Domain::of(id) == Domain::Chat {
             return self.chat_messages(id, tail, before);
         }
-        if cloud::is_cloud(id) {
+        if Domain::of(id) == Domain::Cloud {
             self.ensure_cloud_open(id).await?;
         } else {
             self.ensure_open(id).await?;

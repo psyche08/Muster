@@ -125,9 +125,11 @@ pub struct ProviderEntry {
     pub source_label: &'static str,  // catalog rows ("Claude")
     pub kind: ProviderKind,
 }
-pub static PROVIDERS: [...];         // list order: apps, then CLIs
-pub fn provider(id: &str) -> Option<&'static ProviderEntry>;
-pub fn provider_group(name: &str) -> Option<Vec<&'static ProviderEntry>>; // "orca" → the native CLIs
+pub fn providers() -> impl Iterator<Item = ProviderEntry>;  // list order: apps, then CLIs
+pub fn provider(id: &str) -> Option<ProviderEntry>;
+pub const CLI_GROUP: &str = "orca";
+pub fn provider_group(name: &str) -> Option<&'static [NativeCli]>; // "orca" → the native CLIs
+pub fn source_label(provider: &str) -> Option<&'static str>;       // a group has one too
 ```
 
 `provider_group` gives the historical `orca` catalog filter one home; the
@@ -139,10 +141,11 @@ grant rules for `agents:orca` stay in `muster_core::policy` untouched.
 handle to a registry entry that has a profile:
 
 ```rust
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy)]               // equality and hashing are by provider id
 pub struct Provider(&'static profile::App);
 impl Provider {
-    pub fn all() -> impl Iterator<Item = Provider>;   // profile::APPS order
+    pub const fn of(app: &'static profile::App) -> Provider;
+    pub fn all() -> impl Iterator<Item = Provider>;   // the registry's list order
     pub fn parse(s: &str) -> Option<Provider>;
     pub fn as_str(self) -> &'static str;
     pub fn profile(self) -> &'static profile::App;
@@ -151,15 +154,23 @@ impl Provider {
 ```
 
 Code that means one specific app (`codex.rs` stamping its own sessions)
-uses a constant its module defines from its profile static. No `match` on
-the provider remains outside a driver, so a new app adds no variant.
+uses the constant its module defines from its profile static
+(`codex::PROVIDER`). A constant that refers to a static cannot be a
+pattern, so a `match` on the provider cannot be written at all: what used
+to be one is a comparison until its code moves into a driver (§4), and a
+new app adds no variant.
 
 `build.rs` keeps validating `profiles/<provider>.toml` and generating the
-statics, but takes the app list from `muster_core::apps::APPS` (a build
-dependency on a crate it already depends on) instead of its own `APPS`
-array, and fails when an app has no profile. `profile::APPS` keeps today's
-order (claude, codex, catdesk, deepseek) through an explicit rank until the
-step that changes it proves no reader observes the order.
+statics. It takes the app list from the directory: every profile file is an
+app, and the generated static names its registry entry
+(`muster_core::apps::<NAME>`), so a profile without a registry entry does
+not compile and `profiles_cover_the_registry` fails for an entry without a
+profile. The build script does not link `muster-core`: a build dependency
+would compile the crate a second time for the host in every cross build.
+`profile::APPS` keeps today's order (claude, codex, catdesk, deepseek)
+through an explicit rank until the step that changes it proves no reader
+observes the order; `Provider::all()` keeps the order `Provider::ALL` had,
+which is the registry's.
 
 ### 4. Per-app code behind one trait (`muster-agent::provider`)
 

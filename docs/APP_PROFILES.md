@@ -30,7 +30,7 @@ target's local Accessibility allowlist.
 |---|---|
 | `vocabulary.toml` | `[labels]`: named label lists shared by profiles, referred to as `"$name"` |
 | `claude.toml`, `codex.toml`, `catdesk.toml`, `deepseek.toml` | One app each; the file name is its agent provider |
-| `build.rs` | Lists the apps in scan order (`APPS`), validates every file, writes `$OUT_DIR/profiles.rs`: the `Controls`, `ChatControls`, `Records`, `Cloud` and `App` statics |
+| `build.rs` | Takes every `profiles/<provider>.toml` as an app, in scan order (`ORDER`, then by name), validates every file, writes `$OUT_DIR/profiles.rs`: the `Controls`, `ChatControls`, `Records`, `Cloud` and `App` statics |
 
 The build fails with the file and table named when a field is unknown, a
 strategy is not one of the engine's, a `$label` has no list, or a table

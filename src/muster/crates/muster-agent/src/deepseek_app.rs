@@ -26,7 +26,7 @@ use muster_proto::v1::{InteractionQuestion, QuestionAnswer, QuestionOption};
 use serde_json::{Value, json};
 
 use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessState};
-use crate::model::{ControllerKind, PendingInteraction, Provider, SessionState};
+use crate::model::{ControllerKind, PendingInteraction, SessionState};
 use crate::plugin_control::{self, Contract};
 use crate::{AgentService, Error};
 
@@ -44,7 +44,7 @@ const QUESTION: &str = "dsh-question:";
 
 /// The plugin's socket under the app's home.
 pub fn socket(home: &Path) -> Option<PathBuf> {
-    Some(home.join(Provider::Deepseek.profile().plugin?.socket))
+    Some(home.join(crate::deepseek::PROVIDER.profile().plugin?.socket))
 }
 
 /// Who the process serving the socket is. musterd answers with the
@@ -452,7 +452,7 @@ impl Link {
     /// Reads the plugin's state, bound to the process that serves it.
     fn read(&self, host: &dyn Host) -> Status {
         let previous = self.status.lock().unwrap().clone();
-        let protocol = Provider::Deepseek
+        let protocol = crate::deepseek::PROVIDER
             .profile()
             .plugin
             .map_or(0, |plugin| plugin.protocol);
@@ -912,7 +912,7 @@ pub fn refresh(agent: &AgentService, link: &Arc<Link>, host: &dyn Host) {
         let _ = events.try_send((session.to_string(), event));
     };
     if let Status::Live(process, _) = &status {
-        for session in agent.list(Some(Provider::Deepseek), 0) {
+        for session in agent.list(Some(crate::deepseek::PROVIDER), 0) {
             let controller = PluginController::new(session.id, *process, link.clone());
             agent.attach_native(controller as Arc<dyn Controller>);
         }

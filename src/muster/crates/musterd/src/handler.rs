@@ -3696,8 +3696,7 @@ mod setup_permission_tests {
     #[test]
     fn agent_provider_scopes_match_the_agent_service() {
         assert_eq!(
-            Provider::ALL
-                .iter()
+            Provider::all()
                 .map(|p| p.as_str())
                 .chain(muster_core::apps::NATIVE_CLIS.iter().map(|c| c.provider))
                 .collect::<Vec<_>>(),

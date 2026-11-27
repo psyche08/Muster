@@ -48,6 +48,61 @@ pub trait Hooks: Send + Sync {
     fn queued_text(&self, _record: &Value) -> Option<String> {
         None
     }
+    /// Where the files a transcript refers to are kept, when its records
+    /// name them instead of carrying them.
+    fn attachment_home(&self, _transcript: &Path) -> Option<PathBuf> {
+        None
+    }
+    /// Whether a transcript discovered as a child session shows the
+    /// sidechain records a parent's transcript hides.
+    fn child_sidechain(&self) -> bool {
+        false
+    }
+    /// The bytes of an image block, for its preview.
+    fn image(&self, _block: &Value, _attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+        None
+    }
+    /// Whether tool calls and their results may be the app's own cards
+    /// (`claude_cards`).
+    fn cards(&self) -> bool {
+        false
+    }
+    /// `Some(true)` for a record that compacts the conversation,
+    /// `Some(false)` for a conversation message, `None` for anything else
+    /// (metadata, a command's own records).
+    fn compaction(&self, _record: &Value) -> Option<bool> {
+        None
+    }
+    /// A child transcript's record as the grammar should read it, when the
+    /// app marks it in a way that would hide it.
+    fn child_record(&self, _record: &Value) -> Option<Value> {
+        None
+    }
+    /// The text a person typed, when the app records what it made of it
+    /// instead (a command it ran).
+    fn typed_text(&self, _text: &str) -> Option<String> {
+        None
+    }
+    /// How many leading text blocks of a user record the app put before
+    /// the person's prompt.
+    fn prompt_preamble(&self, _record: &Value, _texts: &[String]) -> usize {
+        0
+    }
+    /// Whether `observed` is `submitted` as the app rewrites a prompt
+    /// when it records it; the two already differ.
+    fn rewritten_prompt(&self, _submitted: &str, _observed: &str) -> bool {
+        false
+    }
+    /// The questions the app is asking, read from the complete records in
+    /// `bytes`, the end of a transcript.
+    fn questions(&self, _bytes: &[u8], _session: &str) -> crate::questions::Snapshot {
+        Default::default()
+    }
+    /// A content block the grammar names neither as text nor as media, as
+    /// the system line that stands for it.
+    fn other_block(&self, _kind: &str, _block: &Value) -> Option<String> {
+        None
+    }
 }
 
 /// The source's state directory: the environment override, else the
@@ -195,20 +250,10 @@ impl JsonlViewer {
         hooks: &'static dyn Hooks,
     ) -> Self {
         let mut reader = Reader::new(discovered.provider, records, hooks, discovered.meta.clone());
-        if discovered.provider == Provider::Deepseek {
-            // sessions/<project>/<session>/session.v4.jsonl[.zstd]
-            reader.attachment_home = discovered
-                .path
-                .ancestors()
-                .nth(3)
-                .filter(|p| p.file_name().is_some_and(|n| n == "sessions"))
-                .and_then(Path::parent)
-                .map(Path::to_owned);
-        }
+        reader.attachment_home = hooks.attachment_home(&discovered.path);
         // Only a separately discovered child file may include sidechain records.
         // A mixed parent transcript must keep filtering its embedded sidechains.
-        reader.sidechain =
-            discovered.provider == Provider::Claude && discovered.parent_id.is_some();
+        reader.sidechain = hooks.child_sidechain() && discovered.parent_id.is_some();
         // A log of Zstandard frames is decoded as it is read.
         let tail = if discovered.path.extension().is_some_and(|e| e == "zstd") {
             Tail::zstd(&discovered.path)
@@ -347,7 +392,7 @@ impl Reader {
             self.calls.insert(call_id.clone(), name.clone());
         }
         let args = first(value, rule.arguments);
-        if self.provider == Provider::Claude {
+        if self.hooks.cards() {
             self.cards.call(&call_id, &name, args);
         }
         let text = format!("{name} {}", clip(&compact(args), 16_384));
@@ -369,7 +414,7 @@ impl Reader {
         let rule = &self.records.tool_result;
         let call_id = field(value, rule.id).as_str().unwrap_or("").to_string();
         let name = self.calls.remove(&call_id).unwrap_or_else(|| "tool".into());
-        if self.provider == Provider::Claude {
+        if self.hooks.cards() {
             if let Some(body) = self.cards.result(&call_id, value, metadata) {
                 return Some(Self::message_of(
                     at,
@@ -415,15 +460,7 @@ impl Reader {
     }
 
     fn image_message(&self, block: &Value, at: &RecordAt<'_>, id: String, role: Role) -> Message {
-        let preview = match self.provider {
-            Provider::Claude => crate::inline_image::claude(block),
-            Provider::Codex => crate::inline_image::codex(block, None),
-            Provider::Deepseek => self
-                .attachment_home
-                .as_deref()
-                .and_then(|root| crate::inline_image::deepseek(block, root)),
-            Provider::Catdesk => None,
-        };
+        let preview = self.hooks.image(block, self.attachment_home.as_deref());
         let caption = if preview.is_some() {
             "Image"
         } else {
@@ -547,12 +584,12 @@ impl Reader {
                             } else {
                                 messages.push(m);
                             }
-                        } else if self.provider == Provider::Claude && kind == "fallback" {
+                        } else if let Some(text) = self.hooks.other_block(kind, block) {
                             messages.push(Self::message_of(
                                 &at,
                                 block_id(i),
                                 Part::text(Role::System),
-                                crate::claude_cards::fallback(block),
+                                text,
                             ));
                         } else if rule.text_blocks.contains(&kind) {
                             let index = match rule.block_ids {
