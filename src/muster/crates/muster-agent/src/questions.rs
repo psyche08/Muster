@@ -69,7 +69,7 @@ impl PendingReaders {
         } else {
             &source.path
         };
-        if source.provider == crate::claude::PROVIDER {
+        if cards(source.provider) {
             return reader
                 .claude
                 .get_or_insert_with(|| crate::claude_cards::TrackedFile::new(path, id))
@@ -98,7 +98,7 @@ pub fn read_snapshot(path: &Path, provider: Provider, session: &str) -> Option<S
     if !provider.file_transcripts() {
         return None;
     }
-    if provider == crate::claude::PROVIDER {
+    if cards(provider) {
         let mut tracker = crate::claude_cards::Tracker::new(session);
         crate::claude_cards::records(path, |r| tracker.record(r)).ok()?;
         return Some(tracker.snapshot());
@@ -121,10 +121,22 @@ pub fn read_snapshot(path: &Path, provider: Provider, session: &str) -> Option<S
     Some(snapshot(&bytes[start..end], provider, session))
 }
 
+/// Whether the provider's questions are its own cards, tracked across the
+/// whole transcript (`claude_cards`).
+fn cards(provider: Provider) -> bool {
+    provider.jsonl().is_some_and(|(_, hooks)| hooks.cards())
+}
+
 fn snapshot(bytes: &[u8], provider: Provider, session: &str) -> Snapshot {
-    if provider == crate::claude::PROVIDER {
-        return crate::claude_cards::snapshot(bytes, session);
-    }
+    provider
+        .jsonl()
+        .map(|(_, hooks)| hooks.questions(bytes, session))
+        .unwrap_or_default()
+}
+
+/// Questions asked as `request_user_input` calls in a rollout: the calls
+/// still open, and which earlier ones a later record answered or retired.
+pub(crate) fn input_requests(bytes: &[u8], session: &str) -> Snapshot {
     let mut resolved = HashSet::new();
     let mut retired = HashSet::new();
     let mut replied: HashMap<String, HashSet<usize>> = HashMap::new();
@@ -133,96 +145,91 @@ fn snapshot(bytes: &[u8], provider: Provider, session: &str) -> Snapshot {
         let Ok(r) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
-        let codex = provider == crate::codex::PROVIDER;
-        match () {
-            // Current desktop builds retain asynchronous controls after completion.
-            // A later turn still retires previous optional questions; completion
-            // alone is neither an answer receipt nor proof of absent controls.
-            () if codex && r["type"] == "event_msg" && r["payload"]["type"] == "task_started" => {
-                retired.extend(
-                    requests
+        // Current desktop builds retain asynchronous controls after completion.
+        // A later turn still retires previous optional questions; completion
+        // alone is neither an answer receipt nor proof of absent controls.
+        if r["type"] == "event_msg" && r["payload"]["type"] == "task_started" {
+            retired.extend(
+                requests
+                    .iter()
+                    .filter(|(_, asynchronous, _)| *asynchronous)
+                    .map(|(_, _, q)| q.id.clone()),
+            );
+        } else if r["type"] == "response_item" {
+            let p = &r["payload"];
+            let name = p["name"].as_str().unwrap_or("");
+            if matches!(
+                p["type"].as_str(),
+                Some("function_call" | "custom_tool_call")
+            ) && matches!(
+                name.rsplit('.').next(),
+                Some("request_user_input" | "request_user_input_async")
+            ) {
+                let raw = p["arguments"]
+                    .as_str()
+                    .or_else(|| p["input"].as_str())
+                    .unwrap_or("");
+                if let Ok(args) = serde_json::from_str(raw) {
+                    if let Some(mut q) = parse(&args, p["call_id"].as_str().unwrap_or(""), session)
+                    {
+                        q.optional = name.ends_with("_async");
+                        requests.push((
+                            p["call_id"].as_str().unwrap_or("").into(),
+                            name.ends_with("_async"),
+                            q,
+                        ));
+                    }
+                }
+            } else if matches!(
+                p["type"].as_str(),
+                Some("function_call_output" | "custom_tool_call_output")
+            ) {
+                if let Some(id) = p["call_id"].as_str() {
+                    if requests
                         .iter()
-                        .filter(|(_, asynchronous, _)| *asynchronous)
-                        .map(|(_, _, q)| q.id.clone()),
-                );
-            }
-            () if codex && r["type"] == "response_item" => {
-                let p = &r["payload"];
-                let name = p["name"].as_str().unwrap_or("");
-                if matches!(
-                    p["type"].as_str(),
-                    Some("function_call" | "custom_tool_call")
-                ) && matches!(
-                    name.rsplit('.').next(),
-                    Some("request_user_input" | "request_user_input_async")
-                ) {
-                    let raw = p["arguments"]
+                        .any(|(key, asynchronous, _)| key == id && !asynchronous)
+                    {
+                        resolved.insert(format!("question:{id}"));
+                    }
+                }
+                requests.retain(|(id, asynchronous, _)| {
+                    *asynchronous || Some(id.as_str()) != p["call_id"].as_str()
+                });
+            } else if p["type"] == "message" && p["role"] == "user" {
+                let reply = p["content"].as_array().into_iter().flatten().any(|b| {
+                    b["text"]
                         .as_str()
-                        .or_else(|| p["input"].as_str())
-                        .unwrap_or("");
-                    if let Ok(args) = serde_json::from_str(raw) {
-                        if let Some(mut q) =
-                            parse(&args, p["call_id"].as_str().unwrap_or(""), session)
-                        {
-                            q.optional = name.ends_with("_async");
-                            requests.push((
-                                p["call_id"].as_str().unwrap_or("").into(),
-                                name.ends_with("_async"),
-                                q,
-                            ));
-                        }
-                    }
-                } else if matches!(
-                    p["type"].as_str(),
-                    Some("function_call_output" | "custom_tool_call_output")
-                ) {
-                    if let Some(id) = p["call_id"].as_str() {
-                        if requests
+                        .is_some_and(|t| t.contains("<send_user_message_question_reply>"))
+                });
+                if !reply {
+                    retired.extend(
+                        requests
                             .iter()
-                            .any(|(key, asynchronous, _)| key == id && !asynchronous)
+                            .filter(|(_, asynchronous, _)| *asynchronous)
+                            .map(|(_, _, q)| q.id.clone()),
+                    );
+                }
+                for b in p["content"].as_array().into_iter().flatten() {
+                    let text = b["text"].as_str().unwrap_or("");
+                    if let Some(body) = text
+                        .split("<send_user_message_question_reply>")
+                        .nth(1)
+                        .and_then(|s| s.split("</send_user_message_question_reply>").next())
+                    {
+                        if let Ok(Value::Array(replies)) =
+                            serde_json::from_str::<Value>(body.trim())
                         {
-                            resolved.insert(format!("question:{id}"));
-                        }
-                    }
-                    requests.retain(|(id, asynchronous, _)| {
-                        *asynchronous || Some(id.as_str()) != p["call_id"].as_str()
-                    });
-                } else if p["type"] == "message" && p["role"] == "user" {
-                    let reply = p["content"].as_array().into_iter().flatten().any(|b| {
-                        b["text"]
-                            .as_str()
-                            .is_some_and(|t| t.contains("<send_user_message_question_reply>"))
-                    });
-                    if !reply {
-                        retired.extend(
-                            requests
-                                .iter()
-                                .filter(|(_, asynchronous, _)| *asynchronous)
-                                .map(|(_, _, q)| q.id.clone()),
-                        );
-                    }
-                    for b in p["content"].as_array().into_iter().flatten() {
-                        let text = b["text"].as_str().unwrap_or("");
-                        if let Some(body) = text
-                            .split("<send_user_message_question_reply>")
-                            .nth(1)
-                            .and_then(|s| s.split("</send_user_message_question_reply>").next())
-                        {
-                            if let Ok(Value::Array(replies)) =
-                                serde_json::from_str::<Value>(body.trim())
-                            {
-                                for reply in replies {
-                                    if let Some(key) = reply["questionItemId"]
-                                        .as_str()
-                                        .and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok())
-                                    {
-                                        if let (Some(id), Some(index)) = (
-                                            key.get(1).and_then(Value::as_str),
-                                            key.get(2).and_then(Value::as_u64),
-                                        ) {
-                                            if let Ok(index) = usize::try_from(index) {
-                                                replied.entry(id.into()).or_default().insert(index);
-                                            }
+                            for reply in replies {
+                                if let Some(key) = reply["questionItemId"]
+                                    .as_str()
+                                    .and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok())
+                                {
+                                    if let (Some(id), Some(index)) = (
+                                        key.get(1).and_then(Value::as_str),
+                                        key.get(2).and_then(Value::as_u64),
+                                    ) {
+                                        if let Ok(index) = usize::try_from(index) {
+                                            replied.entry(id.into()).or_default().insert(index);
                                         }
                                     }
                                 }
@@ -231,7 +238,6 @@ fn snapshot(bytes: &[u8], provider: Provider, session: &str) -> Snapshot {
                     }
                 }
             }
-            _ => {}
         }
     }
     for (id, asynchronous, question) in &mut requests {

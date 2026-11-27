@@ -12,8 +12,6 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
-use serde_json::Value;
-
 use crate::model::{AgentSession, Provider};
 
 /// What is typed into the native prompt.
@@ -39,7 +37,7 @@ pub const NOTICE: Duration = Duration::from_secs(3 * 60);
 /// desktop composer runs slash commands only from its suggestion menu; sending
 /// the same text would reach the model as an ordinary prompt.
 pub fn typed_command(provider: &str) -> bool {
-    provider == crate::claude::PROVIDER.as_str()
+    Provider::parse(provider).is_some_and(|p| p.driver().typed_commands())
 }
 
 /// Whether `session` is a writable desktop Code conversation that has been
@@ -108,61 +106,13 @@ const WINDOW: u64 = 8 << 20;
 /// Whether the newest conversation record is a compaction, so compacting again
 /// would only summarize a summary. Survives a daemon restart, unlike [`Tracker`].
 pub fn compacted(path: &Path, provider: Provider) -> bool {
-    crate::recency::last_record_within(path, WINDOW, |r| compaction(r, provider))
+    let Some((_, hooks)) = provider.jsonl() else {
+        return false;
+    };
+    crate::recency::last_record_within(path, WINDOW, |r| hooks.compaction(r))
         .ok()
         .flatten()
         .unwrap_or(false)
-}
-
-/// `Some(true)` for a compaction record, `Some(false)` for a conversation
-/// message, `None` for anything else (metadata, the command's own records).
-fn compaction(record: &Value, provider: Provider) -> Option<bool> {
-    if provider == crate::claude::PROVIDER {
-        if (record["type"] == "system" && record["subtype"] == "compact_boundary")
-            || record["isCompactSummary"] == true
-        {
-            return Some(true);
-        }
-        if record["isMeta"] == true || record["isSidechain"] == true {
-            return None;
-        }
-        let message = &record["message"];
-        match message["role"].as_str()? {
-            "assistant" => Some(false),
-            "user" => {
-                let content = &message["content"];
-                let text = match content {
-                    Value::String(text) => text.clone(),
-                    Value::Array(parts) => {
-                        if parts.iter().any(|p| p["type"] == "tool_result") {
-                            return Some(false);
-                        }
-                        parts
-                            .iter()
-                            .filter(|p| p["type"] == "text")
-                            .filter_map(|p| p["text"].as_str())
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    }
-                    _ => return None,
-                };
-                // `/compact` and its output are recorded as command tags.
-                (!crate::claude::user_text(&text).is_empty()).then_some(false)
-            }
-            _ => None,
-        }
-    } else if provider == crate::codex::PROVIDER {
-        if record["type"] == "compacted" {
-            return Some(true);
-        }
-        let payload = &record["payload"];
-        (record["type"] == "response_item"
-            && payload["type"] == "message"
-            && matches!(payload["role"].as_str(), Some("user" | "assistant")))
-        .then_some(false)
-    } else {
-        None
-    }
 }
 
 #[cfg(test)]

@@ -42,14 +42,12 @@ pub(crate) fn last_message_time_scoped(
     provider: Provider,
     child: bool,
 ) -> std::io::Result<u64> {
+    let hooks = provider.jsonl().map(|(_, hooks)| hooks);
     Ok(last_record(path, |r| {
-        if child && provider == crate::claude::PROVIDER && r["isSidechain"] == true {
-            let mut own = r.clone();
-            own["isSidechain"] = Value::Bool(false);
-            timestamp(&own, provider)
-        } else {
-            timestamp(r, provider)
-        }
+        let own = hooks
+            .filter(|_| child)
+            .and_then(|hooks| hooks.child_record(r));
+        timestamp(own.as_ref().unwrap_or(r), provider)
     })?
     .unwrap_or(0))
 }

@@ -28,6 +28,19 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    /// Its sessions are driven through the plugin, never by a prompt typed
+    /// into its window, and its log is not a raw transcript to tail.
+    fn receipt(
+        &self,
+        _session: &Discovered,
+        _text: &str,
+    ) -> Option<std::io::Result<crate::receipt::Receipt>> {
+        Some(Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "DeepSeek Harness sessions take no prompts",
+        )))
+    }
+
     fn hooks(&self) -> Option<&'static dyn Hooks> {
         Some(&HOOKS)
     }

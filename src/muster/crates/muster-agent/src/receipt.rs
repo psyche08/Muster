@@ -40,22 +40,18 @@ impl Receipt {
             turn_ended: None,
         }))
     }
+    /// The receipt CatDesk's store gives.
+    pub(crate) fn catdesk(receipt: crate::catdesk::Receipt) -> Self {
+        Self(Inner::Catdesk(receipt))
+    }
     /// The receipt for a discovered session, from whatever its provider keeps.
     pub fn for_session(session: &Discovered, text: &str) -> std::io::Result<Self> {
-        if session.provider == crate::catdesk::PROVIDER {
-            return crate::catdesk::Receipt::new(&session.path, &session.id, text)
-                .map(|r| Self(Inner::Catdesk(r)));
-        }
-        if session.provider == crate::deepseek::PROVIDER {
-            // Its profile declares no send; its log is not a raw transcript.
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "DeepSeek Harness sessions take no prompts",
-            ));
+        if let Some(own) = session.provider.driver().receipt(session, text) {
+            return own;
         }
         if crate::codex_history::is(session) {
             return match crate::codex_history::receipt_rollout(session) {
-                Some(path) => Self::new(&path, crate::codex::PROVIDER, text),
+                Some(path) => Self::new(&path, session.provider, text),
                 None => Ok(Self(Inner::NoRollout)),
             };
         }
@@ -128,14 +124,9 @@ pub fn text_matches(provider: Provider, submitted: &str, observed: &str) -> bool
     if submitted == observed {
         return true;
     }
-    if provider != crate::codex::PROVIDER {
-        return false;
-    }
-    let links = unwrap_url_links(observed);
-    links == submitted
-        || crate::codex::display_prompt(&links) == submitted
-        || (submitted.contains('\n')
-            && crate::native_runtime::first_prompt_matches("codex", observed, submitted))
+    provider
+        .jsonl()
+        .is_some_and(|(_, hooks)| hooks.rewritten_prompt(submitted, observed))
 }
 
 pub(crate) fn unwrap_url_links(text: &str) -> String {
@@ -186,12 +177,10 @@ fn user_text(record: &Value, provider: Provider) -> Option<String> {
     let content = field(message, records.message.content);
     let text = match content.as_str() {
         Some(text) => text.to_owned(),
-        None => block_prompt(content, records, record, provider)?,
+        None => block_prompt(content, records, record, hooks)?,
     };
-    if provider == crate::claude::PROVIDER
-        && let Some(command) = slash_command(&text)
-    {
-        return Some(command);
+    if let Some(typed) = hooks.typed_text(&text) {
+        return Some(typed);
     }
     Some(text)
 }
@@ -201,7 +190,7 @@ fn block_prompt(
     content: &Value,
     records: &crate::profile::Records,
     record: &Value,
-    provider: Provider,
+    hooks: &dyn crate::jsonl::Hooks,
 ) -> Option<String> {
     use crate::profile::Where;
     let parts = content.as_array()?;
@@ -211,24 +200,7 @@ fn block_prompt(
         return None;
     }
     let texts = crate::jsonl::block_texts(content, records.message.text_blocks);
-    // Claude Desktop 2.1.299 prepends linked-session notifications as separate
-    // text blocks to a human prompt. Keep exact matching for the remaining
-    // prompt, and do not treat quoted text or an automatic event as a receipt.
-    let human_desktop = provider == crate::claude::PROVIDER
-        && record["origin"]["kind"] == "human"
-        && record["turnOrigin"] == "human"
-        && record["entrypoint"] == "claude-desktop";
-    let skipped = if human_desktop {
-        texts
-            .iter()
-            .take_while(|text| {
-                let text = text.trim();
-                text.starts_with("<system-reminder>\n") && text.ends_with("\n</system-reminder>")
-            })
-            .count()
-    } else {
-        0
-    };
+    let skipped = hooks.prompt_preamble(record, &texts);
     Some(texts[skipped..].join("\n"))
 }
 
@@ -236,7 +208,7 @@ fn block_prompt(
 /// `<command-name>/compact</command-name>` with its message and arguments
 /// (written once the command finishes). Only a record made of nothing but
 /// those tags stands for the typed `/name args`.
-fn slash_command(text: &str) -> Option<String> {
+pub(crate) fn slash_command(text: &str) -> Option<String> {
     let mut rest = text.trim();
     let (mut name, mut args) = (None, "");
     while !rest.is_empty() {

@@ -67,6 +67,37 @@ pub trait Hooks: Send + Sync {
     fn cards(&self) -> bool {
         false
     }
+    /// `Some(true)` for a record that compacts the conversation,
+    /// `Some(false)` for a conversation message, `None` for anything else
+    /// (metadata, a command's own records).
+    fn compaction(&self, _record: &Value) -> Option<bool> {
+        None
+    }
+    /// A child transcript's record as the grammar should read it, when the
+    /// app marks it in a way that would hide it.
+    fn child_record(&self, _record: &Value) -> Option<Value> {
+        None
+    }
+    /// The text a person typed, when the app records what it made of it
+    /// instead (a command it ran).
+    fn typed_text(&self, _text: &str) -> Option<String> {
+        None
+    }
+    /// How many leading text blocks of a user record the app put before
+    /// the person's prompt.
+    fn prompt_preamble(&self, _record: &Value, _texts: &[String]) -> usize {
+        0
+    }
+    /// Whether `observed` is `submitted` as the app rewrites a prompt
+    /// when it records it; the two already differ.
+    fn rewritten_prompt(&self, _submitted: &str, _observed: &str) -> bool {
+        false
+    }
+    /// The questions the app is asking, read from the complete records in
+    /// `bytes`, the end of a transcript.
+    fn questions(&self, _bytes: &[u8], _session: &str) -> crate::questions::Snapshot {
+        Default::default()
+    }
     /// A content block the grammar names neither as text nor as media, as
     /// the system line that stands for it.
     fn other_block(&self, _kind: &str, _block: &Value) -> Option<String> {

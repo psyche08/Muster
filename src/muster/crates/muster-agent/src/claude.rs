@@ -25,6 +25,11 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    /// Claude Desktop hands the text to Claude Code, which runs the command.
+    fn typed_commands(&self) -> bool {
+        true
+    }
+
     fn hooks(&self) -> Option<&'static dyn Hooks> {
         Some(&HOOKS)
     }
@@ -51,6 +56,81 @@ pub struct ClaudeHooks;
 pub static HOOKS: ClaudeHooks = ClaudeHooks;
 
 impl Hooks for ClaudeHooks {
+    fn compaction(&self, record: &Value) -> Option<bool> {
+        if (record["type"] == "system" && record["subtype"] == "compact_boundary")
+            || record["isCompactSummary"] == true
+        {
+            return Some(true);
+        }
+        if record["isMeta"] == true || record["isSidechain"] == true {
+            return None;
+        }
+        let message = &record["message"];
+        match message["role"].as_str()? {
+            "assistant" => Some(false),
+            "user" => {
+                let content = &message["content"];
+                let text = match content {
+                    Value::String(text) => text.clone(),
+                    Value::Array(parts) => {
+                        if parts.iter().any(|p| p["type"] == "tool_result") {
+                            return Some(false);
+                        }
+                        parts
+                            .iter()
+                            .filter(|p| p["type"] == "text")
+                            .filter_map(|p| p["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    }
+                    _ => return None,
+                };
+                // `/compact` and its output are recorded as command tags.
+                (!crate::claude::user_text(&text).is_empty()).then_some(false)
+            }
+            _ => None,
+        }
+    }
+
+    /// A subagent's own records are all sidechain records.
+    fn child_record(&self, record: &Value) -> Option<Value> {
+        (record["isSidechain"] == true).then(|| {
+            let mut own = record.clone();
+            own["isSidechain"] = Value::Bool(false);
+            own
+        })
+    }
+
+    /// A slash command is recorded as the tags of the command it ran.
+    fn typed_text(&self, text: &str) -> Option<String> {
+        crate::receipt::slash_command(text)
+    }
+
+    fn prompt_preamble(&self, record: &Value, texts: &[String]) -> usize {
+        // Claude Desktop 2.1.299 prepends linked-session notifications as separate
+        // text blocks to a human prompt. Keep exact matching for the remaining
+        // prompt, and do not treat quoted text or an automatic event as a receipt.
+        let human_desktop = record["origin"]["kind"] == "human"
+            && record["turnOrigin"] == "human"
+            && record["entrypoint"] == "claude-desktop";
+        if human_desktop {
+            texts
+                .iter()
+                .take_while(|text| {
+                    let text = text.trim();
+                    text.starts_with("<system-reminder>\n")
+                        && text.ends_with("\n</system-reminder>")
+                })
+                .count()
+        } else {
+            0
+        }
+    }
+
+    fn questions(&self, bytes: &[u8], session: &str) -> crate::questions::Snapshot {
+        crate::claude_cards::snapshot(bytes, session)
+    }
+
     fn child_sidechain(&self) -> bool {
         true
     }

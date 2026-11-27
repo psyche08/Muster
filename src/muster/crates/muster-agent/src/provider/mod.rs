@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use crate::AgentConfig;
 use crate::jsonl::Hooks;
 use crate::model::Provider;
+use crate::receipt::Receipt;
+use crate::viewer::Discovered;
 
 mod drivers;
 
@@ -22,6 +24,18 @@ pub trait AppDriver: Send + Sync {
 
     /// Where the app keeps its sessions on this machine, as configured.
     fn home<'a>(&self, _config: &'a AgentConfig) -> Option<&'a PathBuf> {
+        None
+    }
+
+    /// Whether a slash command typed into the app's composer runs when
+    /// sent, instead of reaching the model as text.
+    fn typed_commands(&self) -> bool {
+        false
+    }
+
+    /// The delivery receipt for a prompt sent to `session`, when the app
+    /// keeps its sessions as something other than a transcript to tail.
+    fn receipt(&self, _session: &Discovered, _text: &str) -> Option<std::io::Result<Receipt>> {
         None
     }
 

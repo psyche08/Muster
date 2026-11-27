@@ -30,6 +30,14 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    fn receipt(
+        &self,
+        session: &Discovered,
+        text: &str,
+    ) -> Option<std::io::Result<crate::receipt::Receipt>> {
+        Some(Receipt::new(&session.path, &session.id, text).map(crate::receipt::Receipt::catdesk))
+    }
+
     fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
         config.catdesk_home.as_ref()
     }

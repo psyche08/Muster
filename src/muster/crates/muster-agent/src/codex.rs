@@ -151,6 +151,31 @@ pub(crate) fn display_prompt(raw: &str) -> std::borrow::Cow<'_, str> {
 }
 
 impl Hooks for CodexHooks {
+    fn compaction(&self, record: &Value) -> Option<bool> {
+        if record["type"] == "compacted" {
+            return Some(true);
+        }
+        let payload = &record["payload"];
+        (record["type"] == "response_item"
+            && payload["type"] == "message"
+            && matches!(payload["role"].as_str(), Some("user" | "assistant")))
+        .then_some(false)
+    }
+
+    /// The composer wraps bare URLs as links and serializes a multiline
+    /// prompt with hard breaks.
+    fn rewritten_prompt(&self, submitted: &str, observed: &str) -> bool {
+        let links = crate::receipt::unwrap_url_links(observed);
+        links == submitted
+            || display_prompt(&links) == submitted
+            || (submitted.contains('\n')
+                && crate::native_runtime::first_prompt_matches("codex", observed, submitted))
+    }
+
+    fn questions(&self, bytes: &[u8], session: &str) -> crate::questions::Snapshot {
+        crate::questions::input_requests(bytes, session)
+    }
+
     fn image(&self, block: &Value, _attachment_home: Option<&Path>) -> Option<Vec<u8>> {
         crate::inline_image::codex(block, None)
     }
