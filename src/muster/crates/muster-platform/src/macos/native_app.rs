@@ -1137,6 +1137,44 @@ fn find_surface_traced(
     }
 }
 
+/// What a web area shows, by its own URL and title (ADR 0343 D2).
+///
+/// The resolver answers with a session or with nothing, and "nothing" is
+/// also its answer when the app's registry could not be read in time. A
+/// URL that names a conversation is therefore asked about once more, in
+/// three values: such an area is never "no conversation".
+fn area_key(
+    profile: &AppProfile,
+    resolver: &Resolver,
+    node: &muster_agent::desktop_chat::AxNode,
+) -> muster_agent::ax_engine::surface::Key {
+    use muster_agent::ax_engine::surface::Key;
+    use muster_agent::claude_identity::{Lookup, Unproven, lookup_cli};
+    let part = |text: &String| (!text.is_empty()).then(|| text.clone());
+    if let Some(session) = resolver(&WebAreaKey {
+        url: part(&node.url),
+        title: part(&node.title),
+    }) {
+        return Key::Session(session);
+    }
+    if profile.provider() != "claude" {
+        return Key::None;
+    }
+    let Some(desktop) = session_from_url(&node.url) else {
+        return Key::None;
+    };
+    let lookup = match muster_agent::claude::desktop_registry() {
+        Some(root) => lookup_cli(&root, &desktop),
+        None => Lookup::Unproven(Unproven::Unreadable),
+    };
+    match lookup {
+        // The first read ran out of time and this one finished it.
+        Lookup::Resolved(session) => Key::Session(session),
+        Lookup::Absent => Key::Other,
+        Lookup::Unproven(reason) => Key::Unproven(reason.name()),
+    }
+}
+
 fn scan_surface(
     profile: &AppProfile,
     app: &Element,
@@ -1149,11 +1187,7 @@ fn scan_surface(
     // with its key. A conversation's view is resolved from its own key; its
     // transcript is never needed here and is left to the control scan.
     let mut areas = surface::Areas::new(|node: &muster_agent::desktop_chat::AxNode| {
-        let part = |text: &String| (!text.is_empty()).then(|| text.clone());
-        resolver(&WebAreaKey {
-            url: part(&node.url),
-            title: part(&node.title),
-        })
+        area_key(profile, resolver, node)
     });
     let super::ax_capture::Walked {
         capture,
@@ -1206,11 +1240,12 @@ fn scan_surface(
                 .iter()
                 .filter(|a| a.session.as_deref() == Some(session))
                 .count(),
-            Views::NotOpen => 0,
+            Views::NotOpen | Views::Unproven(_) => 0,
         };
         trace.record(format_args!(
-            "web_areas={} target_found={} target_views={target_views} walk=({}, {}, {}) (nodes, stop, ms)",
+            "web_areas={} unproven={:?} target_found={} target_views={target_views} walk=({}, {}, {}) (nodes, stop, ms)",
             areas.len(),
+            areas.iter().find_map(|area| area.unproven),
             target_views > 0,
             capture.tree.nodes.len(),
             capture
@@ -1240,6 +1275,28 @@ fn scan_surface(
                 .into_error(format!(
                     "The native session scan was incomplete ({}); not sent",
                     stop.describe()
+                ))
+                .into());
+        }
+        Views::Unproven(reason) => {
+            // A conversation is on screen and its session is not known:
+            // nothing says the target is elsewhere, so nothing navigates.
+            use muster_agent::ax_engine::failure::{AxFailure, Context, Kind};
+            let failure = AxFailure::new(Kind::IdentityUnproven, "session_scan");
+            log::warn!(
+                "{} reason={reason}",
+                failure.line(&Context {
+                    provider: Some(profile.provider()),
+                    session: Some(session),
+                    nodes: Some(capture.tree.nodes.len()),
+                    elapsed_ms: Some(elapsed.as_millis()),
+                    web_areas: Some(areas.len()),
+                    ..Default::default()
+                })
+            );
+            return Err(failure
+                .into_error(format!(
+                    "The session the app shows could not be identified ({reason}); not sent"
                 ))
                 .into());
         }
@@ -3085,12 +3142,33 @@ mod inspection_tests {
             (sampled, gone, wrong)
         };
 
+        // A registry read for the first time by this process may spend its
+        // budget; each call goes further. Shown, and not a failure.
+        if provider == "claude" {
+            use muster_agent::claude_identity::{Lookup, Unproven, lookup_desktop};
+            let registry = muster_agent::claude::desktop_registry().expect("Claude registry");
+            let started = std::time::Instant::now();
+            let first = lookup_desktop(&registry, &session);
+            let first_ms = started.elapsed().as_millis();
+            let (mut last, mut calls) = (first.clone(), 1);
+            while last == Lookup::Unproven(Unproven::Budget) && calls < 20 {
+                last = lookup_desktop(&registry, &session);
+                calls += 1;
+            }
+            eprintln!(
+                "provider={provider} session={short} registry_first=({}, {first_ms} ms) registry=({}, {} ms, {calls} calls)",
+                first.name(),
+                last.name(),
+                started.elapsed().as_millis()
+            );
+            assert!(
+                matches!(last, Lookup::Resolved(_)),
+                "registry: {}",
+                last.name()
+            );
+        }
         let mut areas = surface::Areas::new(|node: &muster_agent::desktop_chat::AxNode| {
-            let part = |text: &String| (!text.is_empty()).then(|| text.clone());
-            resolver(&WebAreaKey {
-                url: part(&node.url),
-                title: part(&node.title),
-            })
+            area_key(profile, &resolver, node)
         });
         let frame =
             super::super::ax_capture::frame(&root, |tree, index| areas.descent(tree, index));
@@ -3099,16 +3177,19 @@ mod inspection_tests {
         let state = surface::TreeState::of(&frame.capture, &areas);
         let (sampled, gone, wrong) = misaligned(&frame);
         eprintln!(
-            "provider={provider} session={short} frame=ready tree={} frame_walk=({}, {}, {} ms) web_areas={} resolved={} views={} aligned=({sampled} sampled, {gone} gone, {wrong} wrong)",
+            "provider={provider} session={short} frame=ready tree={} frame_walk=({}, {}, {} ms) web_areas={} resolved={} unproven={:?} kept={} views={} aligned=({sampled} sampled, {gone} gone, {wrong} wrong)",
             state.name(),
             frame.capture.tree.nodes.len(),
             stop_name(frame.capture.stop),
             frame.elapsed.as_millis(),
             areas.len(),
             areas.iter().filter(|a| a.session.is_some()).count(),
+            areas.iter().find_map(|a| a.unproven),
+            frame.capture.facts.iter().filter(|f| f.kept).count(),
             match &views {
                 Views::Incomplete(_) => "incomplete".to_string(),
                 Views::NotOpen => "not_open".to_string(),
+                Views::Unproven(reason) => format!("unproven:{reason}"),
                 Views::One(_) => "one".to_string(),
                 Views::Several(several) => format!("several:{}", several.len()),
             }

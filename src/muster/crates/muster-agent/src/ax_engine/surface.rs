@@ -12,6 +12,28 @@ use crate::ax_engine::capture::{Capture, Descent};
 use crate::desktop_chat::{AxNode, AxTree};
 use crate::native_scan::{ScanStop, descend_web_area};
 
+/// What a web area's own key, its URL and title, says it shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// No conversation: the app's shell, a home page.
+    None,
+    /// This session's conversation.
+    Session(String),
+    /// A conversation that is no session of the service.
+    Other,
+    /// A conversation whose session could not be proven this time, with
+    /// the reason's name from a fixed vocabulary. It may be any session:
+    /// nothing is "not open" while such an area is on screen.
+    Unproven(&'static str),
+}
+
+impl From<Option<String>> for Key {
+    /// For a key that either names a session or is not a conversation's.
+    fn from(session: Option<String>) -> Self {
+        session.map_or(Self::None, Self::Session)
+    }
+}
+
 /// One web area the frame walk met.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Area {
@@ -19,6 +41,8 @@ pub struct Area {
     pub index: usize,
     /// The conversation its key resolved to, if any.
     pub session: Option<String>,
+    /// Why its conversation's session is not known, when that is so.
+    pub unproven: Option<&'static str>,
 }
 
 /// The frame plan and its record: asks the resolver about each web area
@@ -28,9 +52,8 @@ pub struct Areas<R> {
     seen: Vec<Area>,
 }
 
-impl<R: FnMut(&AxNode) -> Option<String>> Areas<R> {
-    /// `resolve` maps a web area, by its URL and title, to the conversation
-    /// it shows.
+impl<R: FnMut(&AxNode) -> Key> Areas<R> {
+    /// `resolve` says what a web area shows, by its URL and title.
     pub fn new(resolve: R) -> Self {
         Self {
             resolve,
@@ -39,15 +62,25 @@ impl<R: FnMut(&AxNode) -> Option<String>> Areas<R> {
     }
 
     /// The plan: every node is entered except a web area that shows a
-    /// conversation (see `descend_web_area`).
+    /// conversation (see `descend_web_area`), whether or not its session
+    /// is known: a transcript is never read to find a view.
     pub fn descent(&mut self, tree: &AxTree, index: usize) -> Descent {
         let node = &tree.nodes[index];
         if node.role != "AXWebArea" {
             return Descent::Enter;
         }
-        let session = (self.resolve)(node);
-        let enter = descend_web_area(session.is_some());
-        self.seen.push(Area { index, session });
+        let key = (self.resolve)(node);
+        let enter = descend_web_area(key != Key::None);
+        let (session, unproven) = match key {
+            Key::Session(session) => (Some(session), None),
+            Key::Unproven(reason) => (None, Some(reason)),
+            Key::None | Key::Other => (None, None),
+        };
+        self.seen.push(Area {
+            index,
+            session,
+            unproven,
+        });
         if enter { Descent::Enter } else { Descent::Keep }
     }
 
@@ -63,8 +96,13 @@ pub enum Views {
     /// The walk stopped early: a view it did not reach may exist, so
     /// neither "not open" nor "exactly one" is proven.
     Incomplete(ScanStop),
-    /// No web area shows the conversation.
+    /// No web area shows the conversation, and what each one shows is
+    /// known.
     NotOpen,
+    /// No web area is known to show the conversation, and one shows a
+    /// conversation whose session could not be proven, for this reason. It
+    /// is not "not open", and no reason to navigate or to press.
+    Unproven(&'static str),
     /// Exactly one does: its node.
     One(usize),
     /// Several do; window facts decide (`native_scan::choose_view`).
@@ -83,7 +121,10 @@ pub fn views(capture: &Capture, areas: &[Area], session: &str) -> Views {
         .map(|area| area.index)
         .collect();
     match found.len() {
-        0 => Views::NotOpen,
+        0 => areas
+            .iter()
+            .find_map(|area| area.unproven)
+            .map_or(Views::NotOpen, Views::Unproven),
         1 => Views::One(found.remove(0)),
         _ => Views::Several(found),
     }
@@ -115,8 +156,8 @@ impl TreeState {
         } else if areas.is_empty() {
             Self::NoWebArea
         } else if areas.iter().all(|area| {
-            // A kept area was not read below; one that resolved is built.
-            area.session.is_none() && capture.tree.nodes[area.index].children.is_empty()
+            // A kept area was not read below; a conversation's is built.
+            !capture.facts[area.index].kept && capture.tree.nodes[area.index].children.is_empty()
         }) {
             Self::WebAreaEmpty
         } else {
@@ -177,7 +218,7 @@ mod tests {
         resolve: fn(&AxNode) -> Option<String>,
     ) -> (Capture, Vec<usize>, Vec<Area>) {
         let source = Capture::recorded(tree(dump), 1);
-        let mut areas = Areas::new(resolve);
+        let mut areas = Areas::new(|node: &AxNode| Key::from(resolve(node)));
         let (capture, origin) = replay(&source, 0, limit, 2, |t, i| areas.descent(t, i));
         (capture, origin, areas.seen().to_vec())
     }
@@ -289,7 +330,7 @@ mod tests {
     fn settle(host: &mut ReplayHost, session: &str) -> (Views, TreeState, Vec<Duration>) {
         let mut pauses = Vec::new();
         loop {
-            let mut areas = Areas::new(by_url);
+            let mut areas = Areas::new(|node: &AxNode| Key::from(by_url(node)));
             let capture = host
                 .capture(
                     None,
@@ -345,6 +386,72 @@ mod tests {
         assert_eq!(host.log.len(), 1);
         assert_eq!(TreeState::NoWebArea.look_again(0), None);
         assert_eq!(TreeState::Unknown.look_again(1), None);
+    }
+
+    /// A registry that proves nothing this time: every conversation's
+    /// session is unproven.
+    fn unproven(node: &AxNode) -> Key {
+        match by_url(node) {
+            Some(_) => Key::Unproven("budget"),
+            None => Key::None,
+        }
+    }
+
+    fn keyed(dump: &str, resolve: fn(&AxNode) -> Key) -> (Capture, Vec<usize>, Vec<Area>) {
+        let source = Capture::recorded(tree(dump), 1);
+        let mut areas = Areas::new(resolve);
+        let (capture, origin) = replay(&source, 0, NODE_LIMIT, 2, |t, i| areas.descent(t, i));
+        (capture, origin, areas.seen().to_vec())
+    }
+
+    #[test]
+    fn a_conversation_whose_session_is_unproven_is_kept_and_never_not_open() {
+        let (proven, proven_origin, _) = frame(CLAUDE_LONG, NODE_LIMIT, by_url);
+        let (capture, origin, areas) = keyed(CLAUDE_LONG, unproven);
+        // The walk is the one of a proven lookup: the transcript stays shut.
+        assert_eq!(origin, proven_origin);
+        assert_eq!(capture.tree.nodes, proven.tree.nodes);
+        let kept: Vec<&Area> = areas.iter().filter(|a| a.unproven.is_some()).collect();
+        assert!(!kept.is_empty());
+        assert!(kept.iter().all(|area| capture.facts[area.index].kept));
+        for session in ["id0000000000000000000000000000000000000002", "another"] {
+            assert_eq!(views(&capture, &areas, session), Views::Unproven("budget"));
+        }
+        assert_eq!(TreeState::of(&capture, &areas), TreeState::Ready);
+        assert_eq!(TreeState::of(&capture, &areas).look_again(1), None);
+    }
+
+    #[test]
+    fn a_conversation_of_no_session_is_kept_and_leaves_the_others_decided() {
+        let (capture, _, areas) = keyed(CLAUDE, |node| match by_url(node) {
+            Some(_) => Key::Other,
+            None => Key::None,
+        });
+        assert!(
+            areas
+                .iter()
+                .all(|a| a.session.is_none() && a.unproven.is_none())
+        );
+        assert_eq!(capture.facts.iter().filter(|f| f.kept).count(), 1);
+        assert_eq!(views(&capture, &areas, SESSION), Views::NotOpen);
+        assert_eq!(TreeState::of(&capture, &areas), TreeState::Ready);
+    }
+
+    #[test]
+    fn a_proven_view_stands_beside_an_unproven_one() {
+        const TWO: &str = r#"
+AXApplication title="App"
+  AXWindow title="One"
+    AXWebArea title="a" url="https://claude.ai/epitaxy/s1"
+    AXWebArea title="b" url="https://claude.ai/epitaxy/s2"
+"#;
+        let (capture, _, areas) = keyed(TWO, |node| match by_url(node).as_deref() {
+            Some("s1") => Key::Session("s1".into()),
+            Some(_) => Key::Unproven("malformed"),
+            None => Key::None,
+        });
+        assert_eq!(views(&capture, &areas, "s1"), Views::One(2));
+        assert_eq!(views(&capture, &areas, "s2"), Views::Unproven("malformed"));
     }
 
     #[test]

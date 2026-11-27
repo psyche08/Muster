@@ -53,6 +53,9 @@ pub enum Kind {
     ReceiptMissing,
     /// The daemon is not trusted for Accessibility.
     PermissionMissing,
+    /// The app shows a conversation whose session could not be proven
+    /// this time. It is not known to be another session.
+    IdentityUnproven,
 }
 
 impl Kind {
@@ -74,13 +77,16 @@ impl Kind {
             Self::BindingChanged => "binding_changed",
             Self::ReceiptMissing => "receipt_missing",
             Self::PermissionMissing => "permission_missing",
+            Self::IdentityUnproven => "identity_unproven",
         }
     }
 
     /// The class of this kind before anything was delivered.
     fn class(self) -> Class {
         match self {
-            Self::Stale | Self::NodeRead | Self::TreeNotReady => Class::Transient,
+            Self::Stale | Self::NodeRead | Self::TreeNotReady | Self::IdentityUnproven => {
+                Class::Transient
+            }
             Self::ReceiptMissing => Class::UnknownOutcome,
             _ => Class::Definite,
         }
