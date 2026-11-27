@@ -150,6 +150,162 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
 /// Whether the node sits in a page of Claude's Chat mode: its nearest
 /// enclosing web area shows one. A Chat sidebar lists other conversations,
 /// even where titles collide.
+/// The controls of a window that open a page by its URL, for the return
+/// of a navigation restore: links, rows and buttons whose node `opens`
+/// accepts and which the host says can be pressed. One shell capture of
+/// the whole window, which reads no value. Empty when the capture failed
+/// or is incomplete: a control it did not reach may be a second match,
+/// and the caller presses only a single one.
+///
+/// The capture is not released: the caller presses a node of it.
+pub fn links<H: AxHost + ?Sized>(
+    host: &mut H,
+    mut opens: impl FnMut(&AxNode) -> bool,
+    budget: Duration,
+) -> Vec<NodeRef> {
+    let Ok(shell) = host.capture(None, Reading::Shell, budget, &mut |_: &AxTree, _: usize| {
+        Descent::Enter
+    }) else {
+        return Vec::new();
+    };
+    if !shell.complete() {
+        host.release(&shell);
+        return Vec::new();
+    }
+    let found: Vec<NodeRef> = (0..shell.tree.nodes.len())
+        .filter(|&index| {
+            let node = &shell.tree.nodes[index];
+            matches!(node.role.as_str(), "AXLink" | "AXRow" | "AXButton")
+                && !node.url.is_empty()
+                && opens(node)
+        })
+        .filter_map(|index| shell.node_ref(index))
+        .collect();
+    found
+        .into_iter()
+        .filter(|&node| host.pressable(node))
+        .collect()
+}
+
+/// A text of a page that reads the session's title, and the row it led to.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PageText {
+    /// Its ancestors up to the row, nearest first: role, subrole and
+    /// whether it can be pressed. Holds no content.
+    pub chain: Vec<String>,
+    /// The nearest pressable ancestor that can be a row; `None` when the
+    /// six nearest hold none.
+    pub row: Option<PageRow>,
+}
+
+/// What the label read of a row found (`native_sidebar::read_label`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct PageRow {
+    pub labels: Option<usize>,
+    pub nodes: usize,
+    pub skipped: usize,
+    pub stop: &'static str,
+    pub matched: bool,
+}
+
+/// The rows of a page without a landmark that name a session by title.
+#[derive(Debug)]
+pub struct PageRows {
+    /// Nodes of `capture`, each once, in document order of their texts.
+    pub rows: Vec<NodeRef>,
+    pub texts: Vec<PageText>,
+    /// The capture of the page; held by the host until released.
+    pub capture: Capture,
+}
+
+/// Looks for the rows of `page` that name `title` (CatDesk's list: plain
+/// pressable groups without a landmark). Each static text that reads the
+/// title exactly leads to its nearest pressable ancestor among the six
+/// nearest, and that row counts only if its own labels, nested controls
+/// left out, are the title and at most a known badge.
+///
+/// `None`, with nothing read, when the title cannot name a row
+/// (`native_sidebar::title_usable`) or the page cannot be captured. The
+/// caller treats an incomplete capture as an incomplete look.
+pub fn page_rows<H: AxHost + ?Sized>(
+    host: &mut H,
+    page: NodeRef,
+    title: &str,
+    unique: bool,
+    budget: Duration,
+) -> Option<PageRows> {
+    if !native_sidebar::title_usable(title, unique) {
+        return None;
+    }
+    let capture = host
+        .capture(
+            Some(page),
+            Reading::List,
+            budget,
+            &mut |_: &AxTree, _: usize| Descent::Enter,
+        )
+        .ok()?;
+    let tree = &capture.tree;
+    let mut rows: Vec<NodeRef> = Vec::new();
+    let mut texts = Vec::new();
+    for (index, node) in tree.nodes.iter().enumerate() {
+        if node.role != "AXStaticText" || node.value != title {
+            continue;
+        }
+        let mut chain = Vec::new();
+        let mut row = None;
+        // The page itself is never a row.
+        for parent in tree.ancestors(index).take(6).take_while(|&a| a != 0) {
+            let above = &tree.nodes[parent];
+            let Some(reference) = capture.node_ref(parent) else {
+                break;
+            };
+            let press = host.pressable(reference);
+            let subrole = if above.subrole.is_empty() {
+                String::new()
+            } else {
+                format!("/{}", above.subrole)
+            };
+            chain.push(format!(
+                "{}{subrole}{}",
+                above.role,
+                if press { "+press" } else { "" }
+            ));
+            if press
+                && matches!(
+                    above.role.as_str(),
+                    "AXGroup" | "AXButton" | "AXLink" | "AXRow" | "AXCell"
+                )
+            {
+                let (labels, nodes, skipped, stop) = native_sidebar::read_label(&Label {
+                    capture: &capture,
+                    index: parent,
+                });
+                let matched = labels
+                    .as_deref()
+                    .is_some_and(|labels| crate::catdesk_ui::row_matches(labels, title));
+                if matched && !rows.contains(&reference) {
+                    rows.push(reference);
+                }
+                row = Some(PageRow {
+                    labels: labels.as_ref().map(Vec::len),
+                    nodes,
+                    skipped,
+                    stop,
+                    matched,
+                });
+                break;
+            }
+        }
+        texts.push(PageText { chain, row });
+    }
+    Some(PageRows {
+        rows,
+        texts,
+        capture,
+    })
+}
+
 pub fn in_chat_page(tree: &AxTree, index: usize) -> bool {
     tree.ancestors(index)
         .find(|&a| tree.nodes[a].role == "AXWebArea")
@@ -1061,5 +1217,98 @@ AXApplication title="ChatGPT"
         let mut host = ReplayHost::new(vec![tree(CHAT)]);
         host.unpressable = vec![7];
         assert!(listed(&mut host, true, "The session").more.is_none());
+    }
+    #[test]
+    fn a_return_link_is_a_pressable_control_of_a_whole_window_that_opens_the_page() {
+        const WINDOW: &str = r#"
+AXWindow title="One"
+  AXWebArea url="https://example.invalid/c/p2"
+    AXLink title="first" url="https://example.invalid/c/p1"
+    AXButton title="second" url="https://example.invalid/c/p1"
+    AXStaticText title="third" url="https://example.invalid/c/p1"
+    AXLink title="other" url="https://example.invalid/c/p2"
+    AXRow title="no url"
+"#;
+        let opens = |node: &AxNode| node.url.ends_with("/c/p1");
+        let budget = Duration::from_secs(2);
+        // Two controls open the page; text that carries the URL is none.
+        let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+        let found = links(&mut host, opens, budget);
+        let origins: Vec<_> = found.iter().map(|&n| host.origin_of(n)).collect();
+        assert_eq!(origins, [Some(2), Some(3)]);
+        assert_eq!(host.log, [(Reading::Shell, 0)]);
+        // One of them cannot be pressed: the other is the single link.
+        let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+        host.unpressable = vec![3];
+        let found = links(&mut host, opens, budget);
+        assert_eq!(found.len(), 1);
+        assert_eq!(host.origin_of(found[0]), Some(2));
+        // A window not read to its end names no link.
+        let mut host = ReplayHost::new(vec![tree(WINDOW)]);
+        host.per_read = Duration::from_millis(500);
+        assert!(links(&mut host, opens, budget).is_empty());
+    }
+    #[test]
+    fn a_page_row_is_the_nearest_pressable_ancestor_whose_labels_are_the_title() {
+        // Node 2 is a row with a badge, node 7 one with other text, and
+        // node 10 a heading whose only ancestors are a wrapper and the page.
+        const PAGE: &str = r#"
+AXWebArea url="file:///app/index.html"
+  AXGroup
+    AXGroup
+      AXStaticText value="Awaiting Approval"
+      AXGroup
+        AXStaticText value="Fix the build"
+      AXButton title="More"
+    AXGroup
+      AXStaticText value="Fix the build"
+      AXStaticText value="draft"
+    AXStaticText value="Fix the build"
+"#;
+        let budget = Duration::from_secs(2);
+        let page = |host: &mut ReplayHost| {
+            let frame = host
+                .capture(None, Reading::Frame, budget, &mut |_: &AxTree, _: usize| {
+                    Descent::Keep
+                })
+                .unwrap();
+            frame.node_ref(0).unwrap()
+        };
+        let mut host = ReplayHost::new(vec![tree(PAGE)]);
+        host.unpressable = vec![1, 4];
+        let root = page(&mut host);
+        let found = page_rows(&mut host, root, "Fix the build", true, budget).unwrap();
+        assert!(found.capture.complete());
+        assert_eq!(origins(&host, &found.rows), [Some(2)]);
+        assert_eq!(found.texts.len(), 3);
+        assert_eq!(found.texts[0].chain, ["AXGroup", "AXGroup+press"]);
+        assert_eq!(
+            found.texts[0].row,
+            Some(PageRow {
+                labels: Some(2),
+                nodes: 4,
+                skipped: 1,
+                stop: "complete",
+                matched: true
+            })
+        );
+        assert!(found.texts[1].row.as_ref().is_some_and(|row| !row.matched));
+        assert_eq!(found.texts[2].chain, ["AXGroup"]);
+        assert_eq!(found.texts[2].row, None);
+
+        // A title that is shared or blank reads nothing.
+        let mut host = ReplayHost::new(vec![tree(PAGE)]);
+        let root = page(&mut host);
+        let reads = host.log.len();
+        assert!(page_rows(&mut host, root, "Fix the build", false, budget).is_none());
+        assert!(page_rows(&mut host, root, " ", true, budget).is_none());
+        assert_eq!(host.log.len(), reads);
+
+        // A page not read to its end says so; its rows prove nothing.
+        let mut host = ReplayHost::new(vec![tree(PAGE)]);
+        let root = page(&mut host);
+        host.per_read = Duration::from_millis(500);
+        let found = page_rows(&mut host, root, "Fix the build", true, budget).unwrap();
+        assert!(!found.capture.complete());
     }
 }

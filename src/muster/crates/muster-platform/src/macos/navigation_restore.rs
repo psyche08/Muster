@@ -204,25 +204,32 @@ impl Snapshot {
         }
     }
 
+    /// The controls of the current window that open `page` by its URL
+    /// and can be pressed: one shell capture, decided in Shared Rust
+    /// (ADR 0343 D2, D3). Empty unless the whole window was read.
     fn exact_links(&self, page: &Page) -> Vec<Element> {
-        let mut links = Vec::new();
         let Some(w) = self.current_window() else {
-            return links;
+            return Vec::new();
         };
-        let (_, stop, _) = w.walk_pruned_report(|node| {
-            if matches!(node.role().as_str(), "AXLink" | "AXRow" | "AXButton")
-                && let Some(url) = node.string("AXURL")
-                && from_url(self.profile.provider(), &url).as_ref() == Some(page)
-                && node.has_action("AXPress")
-            {
-                links.push(node.clone());
-            }
-            true
-        });
-        if stop != "complete" {
-            links.clear();
+        let provider = self.profile.provider();
+        let mut host = super::ax_capture::LiveHost::new(w);
+        let links = muster_agent::ax_engine::sidebar::links(
+            &mut host,
+            |node: &muster_agent::desktop_chat::AxNode| {
+                from_url(provider, &node.url).as_ref() == Some(page)
+            },
+            super::ax::WALK_BUDGET,
+        );
+        let elements: Vec<Element> = links
+            .iter()
+            .filter_map(|&node| host.element(node).cloned())
+            .collect();
+        // A link the host no longer holds leaves their number unknown.
+        if elements.len() == links.len() {
+            elements
+        } else {
+            Vec::new()
         }
-        links
     }
     pub async fn restore(
         &self,
