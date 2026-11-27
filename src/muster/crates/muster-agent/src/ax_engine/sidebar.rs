@@ -173,6 +173,8 @@ pub struct Query<'a> {
 pub struct Rows {
     /// Buttons, links and rows seen.
     pub rows: usize,
+    /// Of those, the rows whose URL names the session they open.
+    pub identified: usize,
     /// Rows that name the session, by id or by title.
     pub candidates: Vec<usize>,
     /// Rows named as the control that lists older sessions.
@@ -264,6 +266,7 @@ pub fn rows(
         }
         found.rows += 1;
         let row_id = (!node.url.is_empty()).then(|| by_url(&node.url)).flatten();
+        found.identified += usize::from(row_id.is_some());
         let by_id = row_id.as_deref() == Some(query.session);
         let standalone = native_sidebar::reads_row_labels(
             standalone_title,
@@ -335,6 +338,8 @@ pub struct Listing {
     /// choice of the mode switch.
     pub more: Option<NodeRef>,
     pub rows: usize,
+    /// Of `rows`, those whose URL names the session they open.
+    pub identified: usize,
     /// The areas searched.
     pub navigation: usize,
     /// For an app whose rows sit in a page without a landmark: the pages.
@@ -485,6 +490,7 @@ fn pass<H: AxHost + ?Sized>(
             listing.more.is_some(),
         );
         listing.rows += found.rows;
+        listing.identified += found.identified;
         for &index in &found.code_mode {
             code_mode.extend(pressable(&mut *host, index));
         }
@@ -529,6 +535,7 @@ fn pass<H: AxHost + ?Sized>(
             _ => None,
         };
         listing.rows = 0;
+        listing.identified = 0;
     }
     // Every node kept is of an area's capture.
     host.release(&shell);
@@ -990,6 +997,55 @@ AXApplication title="Claude"
         // Three rows asked whether they press, and the later two compared
         // with those before them.
         assert_eq!(found.asked, 3 + 1 + 2);
+    }
+
+    /// As ChatGPT's list of Codex threads on 2026-11-27: rows are links
+    /// that carry no thread id, two of them with one title and one with
+    /// none.
+    const SHARED: &str = r#"
+AXApplication title="ChatGPT"
+  AXWindow title="ChatGPT"
+    AXWebArea url="app://-/index.html"
+      AXGroup id="app-shell-sidebar"
+        AXLink title="Fix the build" url="app://-/index.html#_r_1_"
+        AXLink title="Fix the build" url="app://-/index.html#_r_2_"
+        AXLink url="app://-/index.html#_r_3_"
+        AXLink title="Only one" url="app://-/index.html#_r_4_"
+"#;
+
+    #[test]
+    fn a_title_two_rows_share_or_none_names_no_row() {
+        let look = |title: &str, unique: bool| {
+            let mut host = ReplayHost::new(vec![tree(SHARED)]);
+            let found = list(
+                &mut host,
+                &CODEX,
+                false,
+                &Query {
+                    session: "thread",
+                    title,
+                    title_is_unique: unique,
+                    exact_navigation: false,
+                },
+                |_| None,
+                |_| None,
+                LONG,
+            )
+            .unwrap();
+            assert!(found.complete);
+            // No row says which thread it opens.
+            assert_eq!((found.navigation, found.rows, found.identified), (1, 4, 0));
+            found.candidates.len()
+        };
+        assert_eq!(look("Only one", true), 1);
+        // The catalog knows the title is shared: no row is a candidate.
+        assert_eq!(look("Fix the build", false), 0);
+        // A catalog that does not know it yet finds both rows, and a
+        // navigation presses neither.
+        assert_eq!(look("Fix the build", true), 2);
+        // No title: the row without a name is not one either.
+        assert_eq!(look("", false), 0);
+        assert_eq!(look("", true), 0);
     }
 
     #[test]

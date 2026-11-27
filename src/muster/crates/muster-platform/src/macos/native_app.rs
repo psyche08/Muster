@@ -421,6 +421,8 @@ struct SidebarScan {
     more: Option<Element>,
     provider_unavailable: bool,
     complete: bool,
+    /// Rows whose URL names the session they open.
+    identified: usize,
     /// Times the shell was read, and questions asked of the app outside a
     /// walk. The trace carries both; only the device test reads them here.
     #[cfg(test)]
@@ -495,6 +497,7 @@ fn scan_sidebar(
                 more: None,
                 provider_unavailable: false,
                 complete: false,
+                identified: 0,
                 #[cfg(test)]
                 passes: 0,
                 #[cfg(test)]
@@ -590,6 +593,7 @@ fn scan_sidebar(
         provider_unavailable: listing.provider_unavailable,
         more,
         complete,
+        identified: listing.identified,
         #[cfg(test)]
         passes,
         #[cfg(test)]
@@ -742,6 +746,8 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
             rows: scan.rows,
             navigation: scan.navigation,
             complete: scan.complete,
+            title_usable: muster_agent::native_sidebar::title_usable(title, unique),
+            identified: scan.identified,
         })
     }
     fn requires_exact_route(&self) -> bool {

@@ -587,9 +587,14 @@ Progress of step 5a, in the order it lands:
   - Codex rows carry no thread URL on the current build, so a row is
     matched by its title only, and only when the catalog says the title
     is unique. A thread whose title is shared or empty has no candidate
-    in a complete look, and the navigation reports that the app did not
-    expose the session, which names the wrong cause. Nothing is pressed.
-    The refusal needs its own text, and a route by the thread's id.
+    in a complete look, and the navigation reported that the app did not
+    expose the session, which names the wrong cause, after pressing the
+    control that lists older rows where there was one. The same holds
+    for a Claude session whose desktop id is known and whose title is
+    not. The refusal now has its own text and presses nothing: a list
+    with rows, none of which names a session by id, cannot show the row
+    of a session without a usable title. Reaching such a session needs a
+    route by its id, which is still open.
   - The look with `claude_sidebar` off finds no area in Claude's window.
     No production caller makes it: Claude's root is always one window,
     so every look at its list is the background look. The flag is a
@@ -960,6 +965,7 @@ One installed build covers the list. "Read" checks neither press nor type;
 | `6aacc604` session scan on the look flow | The session scan is `surface::sight` on one `LiveHost`: frame, views, window facts, controls and the second read of the submit candidates are decided in Shared Rust. Same captures, budgets, errors and log lines; the trace lines of the frame are written after the controls are read | `displayed_session_surface_and_controls_on_device` on Claude and Codex: its `compare` line says `view=same composer=same sends=same`, equal buttons and equal `stale` between the look in one piece and the captures read one by one | Covered by the send, queue and stop checks of `d7f26c7e`; with one Codex thread in two windows the view in the main window is used |
 | `b0d37c58` session list on the list flow | A navigation's look at the sidebar, and the return row of a restoration, are `sidebar::list` on one `LiveHost`. Same captures, readings, budgets and trace lines; the lines of a pass are written once the look is over. A listed control whose element the host no longer holds, and an area the host could not capture, make the look incomplete and never read as a session that is not listed. One new trace line, `look passes=N asked=M`: the passes and the questions asked of the app outside a walk | `session_list_look_on_device` on Claude (in front and with `MUSTER_SIDEBAR_TEST_BACKGROUND=1`) and on ChatGPT (Codex): `list` and `by_hand` agree on areas, candidates, `more` and `complete`; `asked` stays in the order of the rows that matched. Read-only, no press | One navigation to a session that is not displayed, in Claude Code and in Codex |
 | `1e16c185` discovery on a frame capture | The periodic look for shown sessions is `surface::shown` on one `LiveHost`: a frame capture keyed as the session scan keys it. A web area nested in a conversation's view is no longer seen, and a session shown twice is named once | The daemon log after a start with Claude and ChatGPT open: each displayed session attaches as before (`desktop shows session`), and no new `AX attach` warning | None |
+| `%SHA%` refusal for a session without a usable title | A complete look at a list with rows, none identified by id, for a session whose title is missing or shared, refuses with "cannot tell this session's row from the others" and no longer presses the control that lists older rows. Every other refusal keeps its text | None: the refusal is decided in Shared Rust and replayed | None; nothing is pressed |
 
 Read checks do not need an installed build: a test binary started from a
 shell on the development Mac is trusted for Accessibility, so the ignored
