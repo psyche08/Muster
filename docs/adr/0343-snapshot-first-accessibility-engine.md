@@ -554,9 +554,16 @@ Progress of step 5a, in the order it lands:
 - `host::Reading` owns the attribute names each walk reads; the live
   walks ask for them and a test ties `Reading::of` to them, so the replay
   and the live walk cannot drift apart.
-- Still to do in 5a: the control scan and the session list through the
-  host, discovery and the periodic observation on captures, routes 1 and
-  3 of D12.
+- `surface::sight` is one look at an app for a session as a flow on
+  `AxHost`: the frame, the views, the window facts where several views
+  show the session, the controls of the one view and a second read of
+  the state of its submit candidates. It returns what the look found and
+  repeats nothing; the caller's `Look` decides what follows. The host
+  gained the two reads this needs, `enabled` and `places`. The flow is
+  tested on `ReplayHost` and is not yet what the session scan calls.
+- Still to do in 5a: the session scan and the session list on these
+  flows, discovery and the periodic observation on captures, routes 1
+  and 3 of D12.
 
 Ordering against ADR 0341, which is implemented in parallel:
 

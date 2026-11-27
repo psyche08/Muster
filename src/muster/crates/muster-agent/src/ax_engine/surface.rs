@@ -8,10 +8,15 @@
 //! pays for a transcript it does not need.
 use std::time::Duration;
 
-use crate::ax_engine::capture::{Capture, Descent};
+use crate::ax_engine::capture::{Capture, Descent, NodeRef};
+use crate::ax_engine::controls::{self, Found};
+use crate::ax_engine::failure::AxFailure;
+use crate::ax_engine::host::{AxHost, Reading};
+use crate::ax_engine::plan;
 use crate::ax_engine::port::Priority;
 use crate::desktop_chat::{AxNode, AxTree};
-use crate::native_scan::{ScanStop, descend_web_area};
+use crate::native_scan::{ScanStop, ViewPlace, choose_view, descend_web_area};
+use crate::profile::Controls;
 
 /// What a web area's own key, its URL and title, says it shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -226,6 +231,134 @@ impl TreeState {
             return None;
         }
         READINESS_PAUSES.get(looks.checked_sub(1)?).copied()
+    }
+}
+
+/// The one view that shows a session, and its controls.
+#[derive(Debug)]
+pub struct Seen {
+    /// The view's web area, a node of the frame.
+    pub view: NodeRef,
+    /// How many views show the session; above one, the window facts chose
+    /// this one.
+    pub views: usize,
+    /// The capture of the web area. Its `stop` says whether it is whole;
+    /// one that is not proves no control absent.
+    pub controls: Capture,
+    pub found: Found,
+    /// Submit candidates the app destroyed between the walk and the
+    /// second read of their state.
+    pub gone: usize,
+}
+
+/// What one look at an app says about a session.
+#[derive(Debug)]
+pub enum Sight {
+    Seen(Box<Seen>),
+    /// The frame stopped early: it proves neither presence nor absence.
+    Incomplete(ScanStop),
+    /// No view shows the session, and what each one shows is known.
+    NotOpen,
+    /// No view shows the session and the app has not built its tree, so
+    /// that proves nothing yet (D5). With the web areas met, eight at
+    /// most, for the caller to nudge.
+    NotReady(TreeState, Vec<NodeRef>),
+    /// A conversation is on screen whose session could not be proven, for
+    /// this reason (D13).
+    Unproven(&'static str),
+    /// Several views show the session and none is chosen: the look is
+    /// bound to one window, where the facts are not asked for, or the
+    /// facts given name no single view.
+    Several(usize, Vec<ViewPlace>),
+}
+
+/// One look, with the frame it rests on.
+#[derive(Debug)]
+pub struct Sighting {
+    pub frame: Capture,
+    /// The web areas of the frame.
+    pub areas: Vec<Area>,
+    pub sight: Sight,
+}
+
+/// One look at the app for `session`: a frame capture, and where exactly
+/// one view shows the session, a capture of that view's controls with the
+/// state of its submit candidates read again. Reads only.
+///
+/// `resolve` says what a web area shows. `one_window` is set when the
+/// host begins at a single window: two views there are a conflict that no
+/// window fact settles. Each capture has `budget` to itself.
+///
+/// Fails only as a capture fails (`AxHost::capture`); everything a look
+/// can find, a frame that stopped early included, is a `Sight`.
+pub fn sight<H: AxHost + ?Sized>(
+    host: &mut H,
+    rules: &Controls,
+    resolve: impl FnMut(&AxNode) -> Key,
+    session: &str,
+    one_window: bool,
+    budget: Duration,
+) -> Result<Sighting, AxFailure> {
+    let mut areas = Areas::new(resolve);
+    let frame = host.capture(
+        None,
+        Reading::Frame,
+        budget,
+        &mut |tree: &AxTree, index: usize| areas.descent(tree, index),
+    )?;
+    let areas = areas.seen().to_vec();
+    let found = views(&frame, &areas, session);
+    // The views, and the one to read when it is decided.
+    let (count, view, places) = match found {
+        Views::Incomplete(stop) => return Ok(sighting(frame, areas, Sight::Incomplete(stop))),
+        Views::Unproven(reason) => return Ok(sighting(frame, areas, Sight::Unproven(reason))),
+        Views::NotOpen => {
+            let state = TreeState::of(&frame, &areas);
+            let sight = if state.may_pass() {
+                let met = areas
+                    .iter()
+                    .take(8)
+                    .filter_map(|area| frame.node_ref(area.index))
+                    .collect();
+                Sight::NotReady(state, met)
+            } else {
+                Sight::NotOpen
+            };
+            return Ok(sighting(frame, areas, sight));
+        }
+        Views::One(view) => (1, frame.node_ref(view), Vec::new()),
+        Views::Several(views) if one_window => (views.len(), None, Vec::new()),
+        Views::Several(views) => {
+            let nodes: Vec<NodeRef> = views
+                .iter()
+                .filter_map(|&view| frame.node_ref(view))
+                .collect();
+            let places = host.places(&nodes);
+            let chosen = choose_view(&places).and_then(|index| nodes.get(index).copied());
+            (views.len(), chosen, places)
+        }
+    };
+    let Some(view) = view else {
+        return Ok(sighting(frame, areas, Sight::Several(count, places)));
+    };
+    let mut descent = plan::controls(rules);
+    let mut capture = host.capture(Some(view), Reading::Controls, budget, &mut descent)?;
+    let gone = controls::refresh(rules, &mut capture, |node| host.enabled(node));
+    let seen = Seen {
+        view,
+        views: count,
+        found: controls::resolve(rules, &capture),
+        controls: capture,
+        gone,
+    };
+    Ok(sighting(frame, areas, Sight::Seen(Box::new(seen))))
+}
+
+fn sighting(frame: Capture, areas: Vec<Area>, sight: Sight) -> Sighting {
+    Sighting {
+        frame,
+        areas,
+        sight,
     }
 }
 
@@ -492,6 +625,179 @@ AXApplication title="App"
         });
         assert_eq!(views(&capture, &areas, "s1"), Views::One(2));
         assert_eq!(views(&capture, &areas, "s2"), Views::Unproven("malformed"));
+    }
+
+    /// Two windows that show one conversation; the second one's submit is
+    /// disabled. In a capture of either view the composer is node 3 and
+    /// the submit node 4.
+    const TWO_WINDOWS: &str = r#"
+AXApplication title="App"
+  AXWindow title="One"
+    AXWebArea title="Session" url="https://claude.ai/epitaxy/s1"
+      AXGroup/AXLandmarkMain
+        AXGroup
+          AXTextArea title="Prompt" desc="Prompt"
+          AXButton title="Send" desc="Send"
+  AXWindow title="Two"
+    AXWebArea title="Session" url="https://claude.ai/epitaxy/s1"
+      AXGroup/AXLandmarkMain
+        AXGroup
+          AXTextArea title="Prompt" desc="Prompt"
+          AXButton title="Send" desc="Send" enabled="0"
+"#;
+
+    /// The first window of `TWO_WINDOWS` alone.
+    fn one_window() -> AxTree {
+        let lines: Vec<&str> = TWO_WINDOWS.lines().take(8).collect();
+        tree(&lines.join("\n"))
+    }
+
+    fn look(host: &mut ReplayHost, session: &str, one_window: bool) -> Sighting {
+        sight(
+            host,
+            &crate::profile::CLAUDE,
+            |node: &AxNode| Key::from(by_url(node)),
+            session,
+            one_window,
+            Duration::from_secs(2),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn one_look_reads_the_frame_and_the_controls_of_the_view() {
+        use crate::native_send::ComposerButton;
+        let mut host = ReplayHost::new(vec![one_window()]);
+        let seen = look(&mut host, "s1", false);
+        // The frame keeps the conversation's web area and reads no control.
+        assert_eq!(seen.frame.tree.nodes.len(), 3);
+        assert_eq!(seen.areas.len(), 1);
+        let Sight::Seen(seen) = seen.sight else {
+            panic!("the view is not seen")
+        };
+        assert_eq!(host.log, [(Reading::Frame, 0), (Reading::Controls, 2)]);
+        assert_eq!(seen.views, 1);
+        assert!(seen.controls.complete());
+        assert_eq!(host.origin(&seen.controls, 0), Some(2));
+        assert_eq!((seen.found.composer.as_slice(), seen.gone), (&[3][..], 0));
+        // The submit's state was read again after the walk.
+        assert_eq!(seen.controls.facts[4].enabled, Some(true));
+        assert_eq!(seen.found.send, [4]);
+        assert_eq!(seen.found.button, ComposerButton::Submit);
+    }
+
+    #[test]
+    fn a_submit_destroyed_after_the_walk_is_not_a_submit() {
+        let mut host = ReplayHost::new(vec![one_window()]);
+        host.gone = vec![6];
+        let Sight::Seen(seen) = look(&mut host, "s1", false).sight else {
+            panic!("not seen")
+        };
+        assert_eq!(seen.gone, 1);
+        assert!(seen.controls.facts[4].gone);
+        assert_eq!(seen.found.composer, [3]);
+        assert!(seen.found.send.is_empty());
+    }
+
+    #[test]
+    fn a_look_that_finds_no_view_reads_no_controls() {
+        let mut host = ReplayHost::new(vec![one_window()]);
+        assert!(matches!(look(&mut host, "s2", false).sight, Sight::NotOpen));
+        let unproven = sight(
+            &mut host,
+            &crate::profile::CLAUDE,
+            |node: &AxNode| match by_url(node) {
+                Some(_) => Key::Unproven("budget"),
+                None => Key::None,
+            },
+            "s1",
+            false,
+            Duration::from_secs(2),
+        )
+        .unwrap();
+        assert!(matches!(unproven.sight, Sight::Unproven("budget")));
+        // A tree the app has not built is told from "not open", with the
+        // web areas there are to nudge.
+        let mut unbuilt = ReplayHost::new(vec![tree(SKELETON), tree(HOLLOW)]);
+        let Sight::NotReady(state, met) = look(&mut unbuilt, "s1", false).sight else {
+            panic!("a skeleton is not ready")
+        };
+        assert_eq!((state, met.len()), (TreeState::NoWebArea, 0));
+        unbuilt.advance();
+        let hollow = look(&mut unbuilt, "s1", false);
+        let Sight::NotReady(state, met) = hollow.sight else {
+            panic!("an empty web area is not ready")
+        };
+        assert_eq!(state, TreeState::WebAreaEmpty);
+        assert_eq!(met, [hollow.frame.node_ref(2).unwrap()]);
+        for host in [&host, &unbuilt] {
+            assert!(
+                host.log
+                    .iter()
+                    .all(|(reading, _)| *reading == Reading::Frame)
+            );
+        }
+    }
+
+    #[test]
+    fn a_capture_that_stopped_early_is_shown_as_one() {
+        // The frame runs out of time: nothing is known.
+        let mut host = ReplayHost::new(vec![one_window()]);
+        host.per_read = Duration::from_secs(3);
+        assert!(matches!(
+            look(&mut host, "s1", false).sight,
+            Sight::Incomplete(ScanStop::TimeLimit)
+        ));
+        assert_eq!(host.log.len(), 1);
+        // The frame fits and the controls do not: the view is seen, and
+        // its capture says that it proves no control.
+        let mut host = ReplayHost::new(vec![one_window()]);
+        host.per_read = Duration::from_millis(900);
+        let Sight::Seen(seen) = look(&mut host, "s1", false).sight else {
+            panic!("the frame fits its budget")
+        };
+        assert_eq!(seen.controls.stop, Some(ScanStop::TimeLimit));
+        assert!(seen.found.send.is_empty());
+        assert_eq!(seen.gone, 0);
+    }
+
+    #[test]
+    fn several_views_are_settled_by_the_window_facts_or_not_at_all() {
+        use crate::native_scan::ViewPlace;
+        use crate::native_send::ComposerButton;
+        let place = |main_window, rank| ViewPlace {
+            main_window,
+            window_rank: Some(rank),
+            minimized: false,
+        };
+        // Bound to one window: a conflict, and no fact is asked for.
+        let mut host = ReplayHost::new(vec![tree(TWO_WINDOWS)]);
+        let Sight::Several(views, places) = look(&mut host, "s1", true).sight else {
+            panic!("two views in one window")
+        };
+        assert_eq!((views, places.len()), (2, 0));
+        // Windows that cannot be placed choose no view.
+        let Sight::Several(views, places) = look(&mut host, "s1", false).sight else {
+            panic!("no window is placed")
+        };
+        assert_eq!((views, places.len()), (2, 2));
+        assert!(
+            host.log
+                .iter()
+                .all(|(reading, _)| *reading == Reading::Frame)
+        );
+        // The view in the main window is read, and only that one.
+        host.places.insert(2, place(false, 0));
+        host.places.insert(8, place(true, 1));
+        let Sight::Seen(seen) = look(&mut host, "s1", false).sight else {
+            panic!("the main window's view is chosen")
+        };
+        assert_eq!(seen.views, 2);
+        assert_eq!(host.origin(&seen.controls, 0), Some(8));
+        assert_eq!(host.log.last(), Some(&(Reading::Controls, 8)));
+        // Its only submit is disabled.
+        assert_eq!(seen.found.send, [4]);
+        assert_eq!(seen.found.button, ComposerButton::Other);
     }
 
     /// The session scan's follow-up as the adapter runs it, on a replayed

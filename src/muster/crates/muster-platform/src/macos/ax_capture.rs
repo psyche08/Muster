@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 use core_foundation::base::CFType;
 use muster_agent::ax_engine::capture::{self, Capture, Descent, Facts, NodeRef};
 use muster_agent::ax_engine::failure::{AxFailure, Kind};
-use muster_agent::ax_engine::host::{AxHost, Reading};
+use muster_agent::ax_engine::host::{AxHost, Enabled, Reading};
 use muster_agent::ax_engine::plan::NODE_LIMIT;
 use muster_agent::desktop_chat::{AxNode, AxTree};
-use muster_agent::native_scan::ScanStop;
+use muster_agent::native_scan::{ScanStop, ViewPlace};
 
 use super::ax::{self, Element};
 use super::ax_port::Turn;
@@ -301,5 +301,36 @@ impl AxHost for LiveHost {
         }
         self.held.push((walked.capture.epoch, walked.elements));
         Ok(walked.capture)
+    }
+
+    fn enabled(&mut self, node: NodeRef) -> Enabled {
+        let Some(element) = self.element(node) else {
+            return Enabled::Unstated;
+        };
+        match element.attribute_result("AXEnabled") {
+            Ok(value) => ax::value_bool(&value).map_or(Enabled::Unstated, Enabled::Stated),
+            Err(ax::INVALID_ELEMENT) => Enabled::Gone,
+            Err(_) => Enabled::Unstated,
+        }
+    }
+
+    fn places(&mut self, views: &[NodeRef]) -> Vec<ViewPlace> {
+        // A view whose capture is gone has an element that answers
+        // nothing: its window cannot be placed, and no view is chosen.
+        let elements: Vec<Element> = views
+            .iter()
+            .filter_map(|&view| self.element(view).cloned())
+            .collect();
+        if elements.len() != views.len() {
+            return vec![
+                ViewPlace {
+                    main_window: false,
+                    window_rank: None,
+                    minimized: false,
+                };
+                views.len()
+            ];
+        }
+        super::native_app::view_places(&self.app, &elements)
     }
 }

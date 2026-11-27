@@ -5,7 +5,8 @@
 //! This is the decision the platform's control scan made while it walked
 //! live elements. Here it runs on the capture alone, so the recordings in
 //! `tests/fixtures/ax` exercise the code that runs in production.
-use crate::ax_engine::capture::Capture;
+use crate::ax_engine::capture::{Capture, NodeRef};
+use crate::ax_engine::host::Enabled;
 use crate::native_scan::choose_composer;
 use crate::native_send::{ComposerButton, ControlNode, actionable_submits, composer_submits_for};
 use crate::profile::Controls;
@@ -26,6 +27,46 @@ pub struct Found {
     /// Text areas matching the composer selector outside auxiliary
     /// regions, before the choice among them.
     pub candidates: usize,
+}
+
+/// Reads again, with `read`, the state a press depends on: whether each
+/// submit and stop candidate of a complete `capture` is enabled. Returns
+/// how many of them the app has destroyed since the walk.
+///
+/// Electron rebuilds the composer and its controls around a write. A
+/// candidate destroyed meanwhile can press nothing and must not make the
+/// live control ambiguous; `resolve` leaves it out.
+pub fn refresh(
+    controls: &Controls,
+    capture: &mut Capture,
+    mut read: impl FnMut(NodeRef) -> Enabled,
+) -> usize {
+    if !capture.complete() {
+        return 0;
+    }
+    let mut gone = 0;
+    for index in 0..capture.tree.nodes.len() {
+        let node = &capture.tree.nodes[index];
+        let pressable =
+            controls.send.matches(node) || (node.role == "AXButton" && controls.stop.matches(node));
+        if !pressable {
+            continue;
+        }
+        let Some(at) = capture.node_ref(index) else {
+            continue;
+        };
+        let facts = &mut capture.facts[index];
+        match read(at) {
+            Enabled::Stated(enabled) => facts.enabled = Some(enabled),
+            Enabled::Unstated => facts.enabled = None,
+            Enabled::Gone => {
+                facts.enabled = None;
+                facts.gone = true;
+                gone += 1;
+            }
+        }
+    }
+    gone
 }
 
 /// Resolves the controls in `capture`, whose node 0 is the conversation's
