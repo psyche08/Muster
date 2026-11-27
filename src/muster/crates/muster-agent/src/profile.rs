@@ -92,6 +92,55 @@ pub enum Draft {
     Selection,
 }
 
+/// How the URL of a page names what the page shows. A navigation records
+/// the page it leaves and returns to it by this name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pages {
+    /// The form of a session page's URL; `None`: no URL names a session.
+    pub code: Option<CodePage>,
+    /// The app's Chat conversations; `None`: it shows none.
+    pub chat: Option<ChatPage>,
+}
+
+/// How a session page's URL names its session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodePage {
+    /// The app's own id of the conversation, which its registry maps to
+    /// the session (Claude: `/epitaxy/<desktop id>`).
+    DesktopId,
+    /// The session's id itself (Codex: `codex://threads/<id>` and
+    /// `app://-/thread/<id>`).
+    Thread,
+    /// A popout window's route carries the id; the main window shows the
+    /// session the app's runtime calls current (CatDesk).
+    Route,
+}
+
+/// A Chat conversation's page: `https://<host><segment><uuid>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChatPage {
+    pub host: &'static str,
+    pub segment: &'static str,
+}
+
+impl Pages {
+    pub const NONE: Pages = Pages {
+        code: None,
+        chat: None,
+    };
+
+    /// The Chat conversation `raw` is the page of.
+    pub fn chat_id(&self, raw: &str) -> Option<String> {
+        let page = self.chat?;
+        let url = url::Url::parse(raw).ok()?;
+        if url.scheme() != "https" || url.host_str() != Some(page.host) {
+            return None;
+        }
+        let id = url.path().strip_prefix(page.segment)?;
+        crate::viewer::is_uuid(id).then(|| id.to_ascii_lowercase())
+    }
+}
+
 /// Where the sessions a user can switch to are listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionList {
@@ -283,6 +332,11 @@ pub struct Controls {
     /// Named permission group, whose text and buttons form one decision.
     pub permission_card_prefix: Option<&'static str>,
     pub sessions: SessionList,
+    /// Whether an operation on a session is bound to the one window that
+    /// shows it: the app can show a session per window, and nothing is
+    /// read or pressed in another (ADR 0296). False: the app as a whole.
+    pub bound_window: bool,
+    pub pages: Pages,
     /// `None`: the app has no queued send.
     pub queue: Option<Queue>,
     /// `None`: none that Muster reads (CatDesk's store holds no questions).
@@ -848,6 +902,8 @@ impl Controls {
         approval_scope: ApprovalScope::WebArea,
         permission_card_prefix: None,
         sessions: SessionList::PageRows,
+        bound_window: false,
+        pages: Pages::NONE,
         queue: None,
         questions: None,
     };
@@ -1251,6 +1307,44 @@ AXWebArea title="Session - Claude Code"
         };
         assert!(outside_main(&CLAUDE));
         assert!(!outside_main(&CODEX));
+    }
+
+    /// Which page a URL names is profile data: the form of a session
+    /// page, and where the app's Chat conversations live.
+    #[test]
+    fn a_profile_states_its_page_urls_and_its_window_scope() {
+        const ID: &str = "0199A4E7-1D2C-7AB0-8C3D-4E5F60718293";
+        let lower = ID.to_ascii_lowercase();
+        assert_eq!(CLAUDE.pages.code, Some(CodePage::DesktopId));
+        assert_eq!(CODEX.pages.code, Some(CodePage::Thread));
+        assert_eq!(CATDESK.pages.code, Some(CodePage::Route));
+        assert_eq!(Controls::UNRECORDED.pages, Pages::NONE);
+        let claude = |raw: &str| CLAUDE.pages.chat_id(raw);
+        assert_eq!(
+            claude(&format!("https://claude.ai/chat/{ID}")),
+            Some(lower.clone())
+        );
+        // Another host, another scheme, another path, and no UUID.
+        assert_eq!(claude(&format!("https://chatgpt.com/chat/{ID}")), None);
+        assert_eq!(claude(&format!("http://claude.ai/chat/{ID}")), None);
+        assert_eq!(claude(&format!("https://claude.ai/project/{ID}")), None);
+        assert_eq!(claude("https://claude.ai/chat/new"), None);
+        assert_eq!(claude("https://claude.ai/new"), None);
+        assert_eq!(claude("not a url"), None);
+        let codex = |raw: &str| CODEX.pages.chat_id(raw);
+        assert_eq!(codex(&format!("https://chatgpt.com/c/{ID}")), Some(lower));
+        assert_eq!(codex(&format!("https://claude.ai/chat/{ID}")), None);
+        assert_eq!(
+            CATDESK
+                .pages
+                .chat_id(&format!("https://claude.ai/chat/{ID}")),
+            None
+        );
+        // Claude and Codex show a session per window; CatDesk is read whole.
+        assert!(CLAUDE.bound_window);
+        assert!(CODEX.bound_window);
+        assert!(!CATDESK.bound_window);
+        assert!(!Controls::UNRECORDED.bound_window);
     }
 
     /// A look that reads one window only takes Claude's list from the

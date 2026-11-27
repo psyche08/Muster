@@ -4,11 +4,8 @@ use muster_agent::{
     Error,
     native_navigation::restore::{Inspection, Navigation},
     native_scan::{inspection_window, preferred_window},
+    profile::Controls,
 };
-
-pub(super) fn scoped(provider: &str) -> bool {
-    matches!(provider, "claude" | "codex")
-}
 
 /// A window that can hold a session: not a dialog and not a floating one.
 fn holds_sessions(window: &Element) -> bool {
@@ -129,8 +126,10 @@ pub(crate) fn root(app: &Element) -> Result<Element, Error> {
     Navigation::bind_window(selected(app, Navigation::inspection().as_ref())?)
 }
 
-pub(super) fn for_provider(app: &Element, provider: &str) -> Result<Element, Error> {
-    if scoped(provider) {
+/// Where an operation of the app reads: the one window bound to it where
+/// the profile says so, else the application.
+pub(super) fn for_profile(app: &Element, controls: &Controls) -> Result<Element, Error> {
+    if controls.bound_window {
         root(app)
     } else {
         Ok(app.clone())

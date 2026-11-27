@@ -267,8 +267,25 @@ struct ControlsSection {
     #[serde(default)]
     skip_panels: bool,
     sessions: SessionsSpec,
+    #[serde(default)]
+    bound_window: bool,
+    pages: Option<PagesSpec>,
     queue: Option<QueueSpec>,
     questions: Option<QuestionsSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PagesSpec {
+    code: Option<String>,
+    chat: Option<ChatPageSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChatPageSpec {
+    host: String,
+    segment: String,
 }
 
 #[derive(Deserialize)]
@@ -869,9 +886,38 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             Some(other) => at.fail(format!("invalid approval_scope {other:?}")),
         };
         let skip_panels = spec.skip_panels;
+        let bound_window = spec.bound_window;
+        let pages = match &spec.pages {
+            Some(pages) => {
+                let code = match pages.code.as_deref() {
+                    Some("desktop-id") => "Some(CodePage::DesktopId)",
+                    Some("thread") => "Some(CodePage::Thread)",
+                    Some("route") => "Some(CodePage::Route)",
+                    Some(other) => at.fail(format!(
+                        "pages.code {other:?}: expected desktop-id, thread or route"
+                    )),
+                    None => "None",
+                };
+                let chat = match &pages.chat {
+                    Some(chat) => {
+                        if chat.host.is_empty() || !chat.segment.starts_with('/') {
+                            at.fail("pages.chat needs a host and a segment that begins with /");
+                        }
+                        format!(
+                            "Some(ChatPage {{ host: {}, segment: {} }})",
+                            lit(&chat.host),
+                            lit(&chat.segment)
+                        )
+                    }
+                    None => "None".into(),
+                };
+                format!("Pages {{ code: {code}, chat: {chat} }}")
+            }
+            None => "Pages::NONE".into(),
+        };
         let _ = write!(
             self.out,
-            "/// {doc}\npub static {name}: Controls = Controls {{\n    composer: {composer},\n    composer_scope: {composer_scope},\n    auxiliary_regions: {},\n    transcript_regions: {},\n    skip_panels: {skip_panels},\n    placeholders: {},\n    draft: {draft},\n    send: {send},\n    stop: {stop},\n    approve: {approve},\n    approval_scope: {approval_scope},\n    permission_card_prefix: {permission_card_prefix},\n    sessions: {sessions},\n    queue: {queue},\n    questions: {questions},\n}};\n\n",
+            "/// {doc}\npub static {name}: Controls = Controls {{\n    composer: {composer},\n    composer_scope: {composer_scope},\n    auxiliary_regions: {},\n    transcript_regions: {},\n    skip_panels: {skip_panels},\n    placeholders: {},\n    draft: {draft},\n    send: {send},\n    stop: {stop},\n    approve: {approve},\n    approval_scope: {approval_scope},\n    permission_card_prefix: {permission_card_prefix},\n    sessions: {sessions},\n    bound_window: {bound_window},\n    pages: {pages},\n    queue: {queue},\n    questions: {questions},\n}};\n\n",
             list(&spec.auxiliary_regions),
             list(&spec.transcript_regions),
             list(&spec.placeholders),
