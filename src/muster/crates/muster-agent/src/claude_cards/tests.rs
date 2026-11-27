@@ -328,7 +328,7 @@ fn streaming_snapshot_keeps_proposal_before_tail_window() {
     )
     .unwrap();
     assert!(
-        crate::questions::read_snapshot(&path, crate::model::Provider::Claude, "s")
+        crate::questions::read_snapshot(&path, crate::claude::PROVIDER, "s")
             .unwrap()
             .find("question:a")
             .is_some()
@@ -348,7 +348,7 @@ fn normalized_replies_match_desktop_unicode_and_utf16_boundaries() {
 #[test]
 fn jsonl_cards_replace_successful_tools_but_keep_errors_and_reset_plan() {
     let mut reader = crate::jsonl::Reader::new(
-        crate::model::Provider::Claude,
+        crate::claude::PROVIDER,
         crate::claude::records(),
         &crate::claude::HOOKS,
         crate::model::SessionMeta::default(),

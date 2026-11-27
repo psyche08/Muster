@@ -4,6 +4,7 @@
 //! Desktop Chat-mode conversations (`desktop_chat`) have no transcript: the
 //! platform reports what the app shows and the service keeps it.
 
+pub mod app_link;
 pub mod attachments;
 mod cache;
 pub mod catalog;
@@ -51,12 +52,15 @@ pub mod organization;
 pub mod plugin_control;
 pub mod prediction;
 pub mod profile;
+mod provider;
 pub mod questions;
 pub mod queue;
 pub mod receipt;
 mod recency;
+pub mod route;
 mod search;
 mod sections;
+pub mod session_ref;
 pub mod side_chat;
 pub mod text;
 pub mod transcript;
@@ -76,6 +80,7 @@ use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessSta
 use crate::desktop_chat::{ChatApp, ChatKey, ChatLine, ChatTranscript};
 pub use crate::model::{AgentMessage, AgentSession, PendingInteraction};
 use crate::model::{ControllerKind, Message, MessageKind, Provider, Role, SessionState};
+use crate::session_ref::{Domain, SessionRef};
 use crate::viewer::{Discovered, Viewer};
 
 mod config;
@@ -207,14 +212,14 @@ pub struct AgentService {
     cloud: Vec<Arc<cloud::Source>>,
     /// Wakes the cloud loop after a send or a newly opened session watch.
     cloud_wake: tokio::sync::Notify,
-    /// Transcript heads the catalog scans have read, by provider.
-    heads: Arc<Mutex<(codex::Heads, claude::Heads)>>,
+    /// The catalog scans' rows, and what the drivers keep between scans.
     sources: Arc<Mutex<discovery::Sources>>,
     scan_lock: tokio::sync::Mutex<()>,
     metadata_lock: tokio::sync::Mutex<()>,
     cli: Option<Arc<cli::Source>>,
     /// DeepSeek Harness's Muster plugin, when the app's home is known.
-    deepseek: Option<Arc<deepseek_app::Link>>,
+    /// The apps driven through an interface of their own, each with its link.
+    links: Vec<(Provider, Arc<dyn app_link::AppLink>)>,
     /// Sessions whose suggestion may be due; `None` without a predictor.
     predict: Option<mpsc::UnboundedSender<String>>,
     archive: Arc<muster_archive::Archive>,

@@ -27,7 +27,7 @@ use crate::profile::{Cloud, CloudApi, field};
 use crate::text::clip;
 
 /// Cloud session ids carry the provider: `cloud:claude:session_…`.
-pub const PREFIX: &str = "cloud:";
+pub const PREFIX: &str = crate::session_ref::CLOUD_PREFIX;
 /// Sessions per page of the Claude list, and how many pages one listing reads.
 const PAGE: usize = 100;
 const MAX_PAGES: usize = 5;
@@ -51,14 +51,10 @@ pub fn session_id(provider: Provider, remote: &str) -> String {
 
 /// The provider and the provider's own id behind a cloud session id.
 pub fn parse(id: &str) -> Option<(Provider, &str)> {
-    let rest = id.strip_prefix(PREFIX)?;
-    let (provider, remote) = rest.split_once(':')?;
-    let provider = Provider::parse(provider)?;
-    let safe = !remote.is_empty()
-        && remote
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-    safe.then_some((provider, remote))
+    match crate::session_ref::SessionRef::parse(id) {
+        crate::session_ref::SessionRef::Cloud { provider, remote } => Some((provider, remote)),
+        _ => None,
+    }
 }
 
 pub fn is_cloud(id: &str) -> bool {
@@ -1078,7 +1074,7 @@ mod tests {
 
     fn claude_source(home: &Path, http: Arc<FakeHttp>) -> Source {
         Source::new(
-            Provider::Claude,
+            crate::claude::PROVIDER,
             crate::profile::cloud("claude").unwrap(),
             home.into(),
             http,
@@ -1087,7 +1083,7 @@ mod tests {
 
     fn codex_source(home: &Path, http: Arc<FakeHttp>) -> Source {
         Source::new(
-            Provider::Codex,
+            crate::codex::PROVIDER,
             crate::profile::cloud("codex").unwrap(),
             home.into(),
             http,
@@ -1096,9 +1092,9 @@ mod tests {
 
     #[test]
     fn ids_carry_the_provider_and_refuse_unsafe_remote_ids() {
-        let id = session_id(Provider::Claude, "session_01AB");
+        let id = session_id(crate::claude::PROVIDER, "session_01AB");
         assert_eq!(id, "cloud:claude:session_01AB");
-        assert_eq!(parse(&id), Some((Provider::Claude, "session_01AB")));
+        assert_eq!(parse(&id), Some((crate::claude::PROVIDER, "session_01AB")));
         assert!(is_cloud("cloud:codex:task_e_123"));
         assert!(!is_cloud("cloud:codex:"));
         assert!(!is_cloud("cloud:codex:a/b"));

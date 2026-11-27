@@ -10,47 +10,20 @@ pub(crate) fn watch_homes(
 ) -> (Option<notify::RecommendedWatcher>, bool) {
     use notify::event::EventKind;
     use notify::{RecursiveMode, Watcher};
-    let roots = [
-        (config.codex_home.clone(), RecursiveMode::NonRecursive),
-        (
-            config.codex_home.as_ref().map(|h| h.join("sessions")),
-            RecursiveMode::Recursive,
-        ),
-        (
-            config
-                .codex_home
-                .as_ref()
-                .map(|h| h.join("archived_sessions")),
-            RecursiveMode::Recursive,
-        ),
-        (
-            config.claude_home.as_ref().map(|h| h.join("projects")),
-            RecursiveMode::Recursive,
-        ),
-        (config.claude_desktop.clone(), RecursiveMode::Recursive),
-        (
-            config
-                .claude_desktop
-                .as_ref()
-                .and_then(|p| p.parent())
-                .map(|p| p.join("Local Storage/leveldb")),
-            RecursiveMode::Recursive,
-        ),
-        (config.catdesk_home.clone(), RecursiveMode::Recursive),
-        // Not all of ~/.dsh: its profiles hold installed packages.
-        (
-            config.deepseek_home.as_ref().map(|h| h.join("sessions")),
-            RecursiveMode::Recursive,
-        ),
-        (
-            config.deepseek_home.as_ref().map(|h| h.join("storages")),
-            RecursiveMode::Recursive,
-        ),
-    ];
+    let roots: Vec<(PathBuf, RecursiveMode)> = Provider::all()
+        .flat_map(|provider| provider.driver().watch_roots(config))
+        .map(|root| {
+            let mode = if root.recursive {
+                RecursiveMode::Recursive
+            } else {
+                RecursiveMode::NonRecursive
+            };
+            (root.path, mode)
+        })
+        .collect();
     let aliases: Vec<_> = roots
         .iter()
-        .filter_map(|(root, _)| root.as_ref())
-        .map(|root| (discovery::canonical_path(root), root.clone()))
+        .map(|(root, _)| (discovery::canonical_path(root), root.clone()))
         .collect();
     let watched_config = config.clone();
     let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
@@ -114,9 +87,7 @@ pub(crate) fn watch_homes(
         }
     };
     let mut complete = true;
-    for (root, mode) in roots {
-        let Some(mut root) = root else { continue };
-        let mut mode = mode;
+    for (mut root, mut mode) in roots {
         if !root.is_dir() {
             if let Some(parent) = root.parent().filter(|p| p.is_dir()) {
                 root = parent.to_owned();

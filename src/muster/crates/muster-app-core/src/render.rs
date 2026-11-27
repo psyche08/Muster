@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::Ctx;
 use crate::state::State;
+use muster_agent::route::Capability;
+use muster_agent::session_ref::Domain;
 
 #[cfg(test)]
 pub fn view_model(state: &State) -> app::ViewModel {
@@ -161,9 +163,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                     ..Default::default()
                 })
                 .collect(),
-            native_create_apps: crate::update::native_create::APPS
-                .iter()
-                .map(|app| (*app).into())
+            native_create_apps: crate::update::native_create::apps()
+                .into_iter()
+                .map(Into::into)
                 .collect(),
             device_id: state.agents.device_id.clone(),
             native_sections: state.agents.native_sections.clone(),
@@ -330,15 +332,15 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             can_interrupt: matches!(chat.session.state.as_str(), "running" | "waiting_approval")
                 && chat.session.mode != "cloud"
                 && chat.session.mode != "sidechat"
-                && offers(&chat.session, |c| c.interrupt),
+                && offers(&chat.session, Capability::Interrupt),
             can_choose_model: !matches!(
                 chat.session.mode.as_str(),
                 "cloud" | "cli" | "orca" | "sidechat"
-            ) && offers(&chat.session, |c| c.model_options),
+            ) && offers(&chat.session, Capability::ModelOptions),
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
                 && chat.session.mode != "chat"
                 && chat.session.mode != "cloud"
-                && offers(&chat.session, |c| c.files),
+                && offers(&chat.session, Capability::Files),
             provider_label: provider_label(&chat.session),
             composer_suggestion: if chat.session.read_only {
                 String::new()
@@ -1350,14 +1352,12 @@ fn join_text(join: &app::JoinView) -> String {
 }
 
 /// Whether the session's app declares a capability in its profile
-/// (`muster_agent::profile`). A provider this build has no profile for (a
+/// (`muster_agent::route`). A provider this build has no profile for (a
 /// newer daemon's app) is not hidden: the target still decides every call.
-fn offers(
-    session: &muster_proto::v1::AgentSession,
-    pick: fn(&muster_agent::profile::Capabilities) -> bool,
-) -> bool {
+fn offers(session: &muster_proto::v1::AgentSession, capability: Capability) -> bool {
     !session.read_only
-        && muster_agent::profile::capabilities(&session.provider).is_none_or(|c| pick(&c))
+        && muster_agent::route::capabilities(&session.provider, Domain::App)
+            .is_none_or(|offered| offered.offers(capability))
 }
 
 /// The provider as the user knows it: a Chat-mode conversation is the

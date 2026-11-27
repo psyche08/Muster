@@ -26,7 +26,7 @@ use muster_proto::v1::{InteractionQuestion, QuestionAnswer, QuestionOption};
 use serde_json::{Value, json};
 
 use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessState};
-use crate::model::{ControllerKind, PendingInteraction, Provider, SessionState};
+use crate::model::{ControllerKind, PendingInteraction, SessionState};
 use crate::plugin_control::{self, Contract};
 use crate::{AgentService, Error};
 
@@ -44,17 +44,15 @@ const QUESTION: &str = "dsh-question:";
 
 /// The plugin's socket under the app's home.
 pub fn socket(home: &Path) -> Option<PathBuf> {
-    Some(home.join(Provider::Deepseek.profile().plugin?.socket))
+    Some(home.join(crate::deepseek::PROVIDER.profile().plugin?.socket))
 }
 
-/// Who the process serving the socket is. musterd answers with the
-/// platform's code signature and launch-time checks.
-pub trait Host: Send + Sync {
-    /// The launch identity of `pid` when it is genuinely DeepSeek Harness.
-    fn verify(&self, pid: u32) -> Option<ProcessIdentity>;
-    /// Whether `process` has exited (its pid is gone or was reused).
-    fn exited(&self, process: ProcessIdentity) -> bool;
-}
+/// Who the process serving the socket is: the host of any app's local
+/// interface, under the name this module has always given it.
+pub use crate::app_link::Host;
+
+/// How often the daemon reads the plugin.
+const PERIOD: Duration = Duration::from_secs(1);
 
 /// Why an exchange with the plugin failed.
 #[derive(Debug, PartialEq, Eq)]
@@ -452,7 +450,7 @@ impl Link {
     /// Reads the plugin's state, bound to the process that serves it.
     fn read(&self, host: &dyn Host) -> Status {
         let previous = self.status.lock().unwrap().clone();
-        let protocol = Provider::Deepseek
+        let protocol = crate::deepseek::PROVIDER
             .profile()
             .plugin
             .map_or(0, |plugin| plugin.protocol);
@@ -899,6 +897,18 @@ impl Controller for PluginController {
     async fn stop(&self) {}
 }
 
+impl crate::app_link::AppLink for Link {
+    fn period(&self) -> Duration {
+        PERIOD
+    }
+    fn refresh(self: Arc<Self>, agent: &AgentService, host: &dyn Host) {
+        refresh(agent, &self, host);
+    }
+    fn as_any(self: Arc<Self>) -> Arc<dyn std::any::Any + Send + Sync> {
+        self
+    }
+}
+
 /// Reads the plugin once and brings the service up to date: controllers
 /// for the app's listed sessions bound to the launch that serves it, their
 /// state and waiting interactions, and their detachment when that launch
@@ -912,7 +922,7 @@ pub fn refresh(agent: &AgentService, link: &Arc<Link>, host: &dyn Host) {
         let _ = events.try_send((session.to_string(), event));
     };
     if let Status::Live(process, _) = &status {
-        for session in agent.list(Some(Provider::Deepseek), 0) {
+        for session in agent.list(Some(crate::deepseek::PROVIDER), 0) {
             let controller = PluginController::new(session.id, *process, link.clone());
             agent.attach_native(controller as Arc<dyn Controller>);
         }

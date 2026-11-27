@@ -1,5 +1,5 @@
 //! Temporary provider forks. A client names a catalog session, never a path or executable.
-use crate::{Discovered, Error, Provider};
+use crate::{Discovered, Error};
 use muster_proto::v1::AgentSession;
 use serde::Serialize;
 
@@ -62,16 +62,17 @@ fn prompt(r: &Question) -> Result<String, Error> {
 }
 
 pub(crate) async fn ask(source: &Discovered, r: &Question) -> Result<String, Error> {
-    if source.id != r.session
-        || !crate::viewer::is_uuid(&source.id)
-        || source.hidden
-        || source.archived
-        || !matches!(source.provider, Provider::Codex | Provider::Claude)
-    {
+    let ask = source.provider.driver().side_chat().filter(|_| {
+        source.id == r.session
+            && crate::viewer::is_uuid(&source.id)
+            && !source.hidden
+            && !source.archived
+    });
+    let Some(ask) = ask else {
         return Err(Error::Unavailable(
             "Side chat requires a local Codex or Claude Code conversation".into(),
         ));
-    }
+    };
     let input = prompt(r)?;
     let _slot = WORKERS
         .try_acquire()
@@ -83,12 +84,27 @@ pub(crate) async fn ask(source: &Discovered, r: &Question) -> Result<String, Err
                 source.provider.as_str()
             ))
         })?;
-    let answer = if source.provider == Provider::Codex {
+    let answer = ask(&program, source, &input).await?;
+    if answer.trim().is_empty() || answer.len() > MAX_ANSWER {
+        return Err(Error::Unavailable(
+            "The side answer was empty or too long; try a narrower question".into(),
+        ));
+    }
+    Ok(answer)
+}
+
+/// Codex answers in a fork of the thread it never writes back.
+pub(crate) fn codex_answer<'a>(
+    program: &'a Path,
+    source: &'a Discovered,
+    input: &'a str,
+) -> crate::provider::SideAnswer<'a> {
+    Box::pin(async move {
         crate::prediction::side_answer(
-            &program,
+            program,
             &source.id,
             (!crate::codex_history::is(source)).then_some(source.path.as_path()),
-            &input,
+            input,
         )
         .await
         .map_err(|_| {
@@ -96,16 +112,17 @@ pub(crate) async fn ask(source: &Discovered, r: &Question) -> Result<String, Err
                 "Codex could not answer in a temporary fork; check the CLI version and sign-in"
                     .into(),
             )
-        })?
-    } else {
-        claude(&program, &source.id, &source.meta.cwd, &input).await?
-    };
-    if answer.trim().is_empty() || answer.len() > MAX_ANSWER {
-        return Err(Error::Unavailable(
-            "The side answer was empty or too long; try a narrower question".into(),
-        ));
-    }
-    Ok(answer)
+        })
+    })
+}
+
+/// Claude Code answers in a fork of the session it does not persist.
+pub(crate) fn claude_answer<'a>(
+    program: &'a Path,
+    source: &'a Discovered,
+    input: &'a str,
+) -> crate::provider::SideAnswer<'a> {
+    Box::pin(claude(program, &source.id, &source.meta.cwd, input))
 }
 
 async fn claude(program: &Path, parent: &str, cwd: &Path, input: &str) -> Result<String, Error> {
@@ -174,11 +191,10 @@ async fn claude(program: &Path, parent: &str, cwd: &Path, input: &str) -> Result
 }
 
 pub fn parent(id: &str) -> Option<&str> {
-    let (parent, child) = id.strip_prefix("btw:")?.split_once(':')?;
-    (crate::viewer::is_uuid(parent)
-        && child.len() == 32
-        && child.bytes().all(|b| b.is_ascii_hexdigit()))
-    .then_some(parent)
+    match crate::session_ref::SessionRef::parse(id) {
+        crate::session_ref::SessionRef::SideChat { parent, .. } => Some(parent),
+        _ => None,
+    }
 }
 pub fn is_child(id: &str) -> bool {
     parent(id).is_some()

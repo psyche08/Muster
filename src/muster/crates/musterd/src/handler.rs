@@ -3161,21 +3161,27 @@ fn require_capability(
 /// an interrupt, a question-card answer (`answers`), a queued message
 /// (`queued:` interactions) or an ordinary prompt answer.
 fn undeclared(caps: &muster_agent::profile::Capabilities, request: &Req) -> Option<&'static str> {
-    let (offered, what) = match request {
-        Req::AgentChatOptions(_) | Req::AgentChatSetOptions(_) => {
-            (caps.model_options, "model or effort choices")
-        }
-        Req::AgentOrganize(_) => (caps.organization, "native organization"),
-        Req::AgentSend(_) => (caps.send, "sending prompts"),
-        Req::AgentInterrupt(_) => (caps.interrupt, "interrupting a turn"),
-        Req::AgentRespond(r) if !r.answers.is_empty() => (caps.questions, "question cards"),
-        Req::AgentRespond(r) if r.interaction.starts_with("queued:") => {
-            (caps.queue, "queued messages")
-        }
-        Req::AgentRespond(_) => (caps.respond, "answering prompts"),
-        _ => (true, ""),
-    };
-    (!offered).then_some(what)
+    use muster_agent::route::{Availability, CapabilitySet};
+    match CapabilitySet::declared(caps).availability(capability_of(request)?) {
+        Availability::Available => None,
+        Availability::Unsupported(what) => Some(what),
+    }
+}
+
+/// The capability a request needs of its session; `None` for a request
+/// that needs none an app could withhold.
+fn capability_of(request: &Req) -> Option<muster_agent::route::Capability> {
+    use muster_agent::route::Capability;
+    Some(match request {
+        Req::AgentChatOptions(_) | Req::AgentChatSetOptions(_) => Capability::ModelOptions,
+        Req::AgentOrganize(_) => Capability::Organize,
+        Req::AgentSend(_) => Capability::Send,
+        Req::AgentInterrupt(_) => Capability::Interrupt,
+        Req::AgentRespond(r) if !r.answers.is_empty() => Capability::Questions,
+        Req::AgentRespond(r) if r.interaction.starts_with("queued:") => Capability::Queue,
+        Req::AgentRespond(_) => Capability::Respond,
+        _ => return None,
+    })
 }
 
 /// Model and effort choices exist only where the app's profile declares
@@ -3285,17 +3291,16 @@ pub(crate) fn native_provider(daemon: &Daemon, request: &Req) -> Result<String, 
     Ok(provider)
 }
 
-/// Whether the request acts on a session its app's plugin drives (an app
-/// whose profile declares `[plugin]`: DeepSeek Harness).
+/// Whether the request acts on a session its app's plugin drives rather
+/// than its windows (DeepSeek Harness); the app's driver says so.
 fn plugin_session(daemon: &Daemon, request: &Req) -> bool {
     let Ok(session) = native_session(daemon, request) else {
         return false;
     };
     agent_of(daemon)
         .ok()
-        .and_then(|agent| agent.session(&session))
-        .and_then(|info| muster_agent::profile::app(&info.provider))
-        .is_some_and(|app| app.plugin.is_some())
+        .and_then(|agent| agent.route(&session))
+        .is_some_and(|route| route.route() == muster_agent::route::Route::Plugin)
 }
 
 pub(crate) fn native_session(daemon: &Daemon, request: &Req) -> Result<String, Error> {
@@ -3696,8 +3701,7 @@ mod setup_permission_tests {
     #[test]
     fn agent_provider_scopes_match_the_agent_service() {
         assert_eq!(
-            Provider::ALL
-                .iter()
+            Provider::all()
                 .map(|p| p.as_str())
                 .chain(muster_core::apps::NATIVE_CLIS.iter().map(|c| c.provider))
                 .collect::<Vec<_>>(),
@@ -3708,6 +3712,93 @@ mod setup_permission_tests {
     /// An operation is refused by name when the app's profile does not
     /// declare it: CatDesk has no queue and no question cards, while the
     /// Codex profile declares both. Inspection is never gated.
+    /// The answer the handler gave before it read the capability set, for
+    /// every app and every request an app can withhold: the admission
+    /// checks beside Locked Use still refuse exactly what they refused.
+    #[test]
+    fn undeclared_answers_what_the_profile_match_answered() {
+        fn before(
+            caps: &muster_agent::profile::Capabilities,
+            request: &Req,
+        ) -> Option<&'static str> {
+            let (offered, what) = match request {
+                Req::AgentChatOptions(_) | Req::AgentChatSetOptions(_) => {
+                    (caps.model_options, "model or effort choices")
+                }
+                Req::AgentOrganize(_) => (caps.organization, "native organization"),
+                Req::AgentSend(_) => (caps.send, "sending prompts"),
+                Req::AgentInterrupt(_) => (caps.interrupt, "interrupting a turn"),
+                Req::AgentRespond(r) if !r.answers.is_empty() => (caps.questions, "question cards"),
+                Req::AgentRespond(r) if r.interaction.starts_with("queued:") => {
+                    (caps.queue, "queued messages")
+                }
+                Req::AgentRespond(_) => (caps.respond, "answering prompts"),
+                _ => (true, ""),
+            };
+            (!offered).then_some(what)
+        }
+        let respond = |interaction: &str, answers: usize| {
+            Req::AgentRespond(v1::AgentRespondRequest {
+                interaction: interaction.into(),
+                session: "s".into(),
+                answers: vec![v1::QuestionAnswer::default(); answers],
+                ..Default::default()
+            })
+        };
+        let requests = [
+            Req::AgentChatOptions(Default::default()),
+            Req::AgentChatSetOptions(Default::default()),
+            Req::AgentOrganize(Default::default()),
+            Req::AgentSend(Default::default()),
+            Req::AgentInterrupt(Default::default()),
+            respond("question:1", 2),
+            respond("queued:1", 2),
+            respond("queued:1", 0),
+            respond("approval:1", 0),
+            Req::AgentInspect(Default::default()),
+        ];
+        let none = muster_agent::profile::Capabilities {
+            send: false,
+            respond: false,
+            interrupt: false,
+            questions: false,
+            queue: false,
+            files: false,
+            chat: false,
+            model_options: false,
+            organization: false,
+        };
+        let declared = muster_agent::profile::APPS
+            .iter()
+            .map(|app| &app.capabilities)
+            .chain([&none]);
+        for caps in declared {
+            for request in &requests {
+                assert_eq!(undeclared(caps, request), before(caps, request));
+            }
+        }
+    }
+
+    /// Only DeepSeek Harness is driven through Muster's plugin: the route
+    /// answers what "the profile has a plugin" answered.
+    #[test]
+    fn the_plugin_route_is_the_profile_with_a_plugin() {
+        use muster_agent::route::Route;
+        for app in muster_agent::profile::APPS.iter() {
+            assert_eq!(
+                Route::of_app(app.provider()) == Route::Plugin,
+                app.plugin.is_some(),
+                "{}",
+                app.provider()
+            );
+            assert_eq!(
+                Route::of_app(app.provider()) == Route::Plugin,
+                app.provider() == "deepseek"
+            );
+        }
+        assert_ne!(Route::of_app("unknown"), Route::Plugin);
+    }
+
     #[test]
     fn undeclared_capabilities_are_named() {
         use muster_agent::profile::{CATDESK_APP, CODEX_APP, DEEPSEEK_APP};

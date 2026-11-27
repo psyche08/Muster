@@ -98,7 +98,7 @@ struct Slow {
 }
 impl Viewer for Slow {
     fn provider(&self) -> Provider {
-        Provider::Claude
+        crate::claude::PROVIDER
     }
     fn meta(&self) -> &model::SessionMeta {
         &self.meta
@@ -212,7 +212,7 @@ async fn slow_poll_releases_catalog_and_cannot_overwrite_replaced_viewer() {
     };
     let source = Discovered {
         id: "fixture".into(),
-        provider: Provider::Claude,
+        provider: crate::claude::PROVIDER,
         path: PathBuf::from("/tmp/synthetic-transcript"),
         modified: std::time::SystemTime::UNIX_EPOCH,
         size: 0,

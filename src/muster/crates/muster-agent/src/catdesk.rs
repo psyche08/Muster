@@ -17,9 +17,96 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
+use crate::discovery::{Changes, store_changed};
 use crate::model::{Message, MessageKind, Provider, Role, SessionMeta, SessionState, title_from};
+use crate::provider::{ScanState, WatchRoot};
 use crate::text::{clip, compact, strip_hidden_blocks};
 use crate::viewer::{Discovered, Polled, Viewer};
+
+/// CatDesk, as the provider of its sessions.
+pub const PROVIDER: Provider = Provider::of(&crate::profile::CATDESK_APP);
+
+/// CatDesk's code: its home. Its store is not JSONL, so it has no hooks.
+pub struct Driver;
+
+pub static DRIVER: Driver = Driver;
+
+impl crate::provider::AppDriver for Driver {
+    fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
+        config
+            .catdesk_home
+            .iter()
+            .map(|home| WatchRoot::tree(home.clone()))
+            .collect()
+    }
+
+    fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config
+            .catdesk_home
+            .as_ref()
+            .is_some_and(|home| store_changed(changes, home, DB))
+    }
+
+    fn scan(
+        &self,
+        config: &crate::AgentConfig,
+        changes: &Changes,
+        rows: &mut Vec<Discovered>,
+        _state: &mut ScanState,
+    ) {
+        let Some(home) = &config.catdesk_home else {
+            return;
+        };
+        if store_changed(changes, home, DB) {
+            if let Ok(found) = scan_db(&home.join(DB)) {
+                rows.retain(|r| r.provider != PROVIDER);
+                rows.extend(found);
+            } else if !home.join(DB).exists() {
+                rows.retain(|r| r.provider != PROVIDER);
+            }
+        }
+    }
+
+    fn receipt(
+        &self,
+        session: &Discovered,
+        text: &str,
+    ) -> Option<std::io::Result<crate::receipt::Receipt>> {
+        Some(Receipt::new(&session.path, &session.id, text).map(crate::receipt::Receipt::catdesk))
+    }
+
+    fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
+        config.catdesk_home.as_ref()
+    }
+}
+
+/// What the running app reported about its own sessions: where each one
+/// works, and whether it is busy. The store holds no process binding.
+pub(crate) fn observe(
+    runtime: &crate::catdesk_app::Runtime,
+    catalog: &HashMap<String, Discovered>,
+    observed: &mut HashMap<String, crate::RuntimeObservation>,
+    projects: &mut Vec<(String, PathBuf)>,
+) {
+    for session in &runtime.sessions {
+        if let Some(project) = &session.project {
+            projects.push((session.id.clone(), project.clone()));
+        }
+        if catalog
+            .get(&session.id)
+            .is_some_and(|d| d.provider == PROVIDER)
+        {
+            observed.insert(
+                session.id.clone(),
+                crate::RuntimeObservation {
+                    observed: std::time::Instant::now(),
+                    activity: runtime.activity(session),
+                    process_state: crate::controller::ProcessState::Running,
+                },
+            );
+        }
+    }
+}
 
 /// The store inside the app's data directory.
 pub const DB: &str = "catpaw-memory.db";
@@ -178,7 +265,7 @@ pub(crate) fn scan_db(db: &Path) -> rusqlite::Result<Vec<Discovered>> {
             .unwrap_or_default();
         out.push(Discovered {
             id: id.to_ascii_lowercase(),
-            provider: Provider::Catdesk,
+            provider: crate::catdesk::PROVIDER,
             path: db.to_path_buf(),
             modified: time_ms(updated),
             size: count,
@@ -246,7 +333,7 @@ impl CatdeskViewer {
 
 impl Viewer for CatdeskViewer {
     fn provider(&self) -> Provider {
-        Provider::Catdesk
+        crate::catdesk::PROVIDER
     }
     fn meta(&self) -> &SessionMeta {
         &self.meta
@@ -835,7 +922,7 @@ pub(crate) mod tests {
         assert!(found[0].archived);
         assert_eq!(found[1].id, S1);
         assert_eq!(found[1].meta.title, "Sandbox 查询接口接入指南");
-        assert_eq!(found[1].provider, Provider::Catdesk);
+        assert_eq!(found[1].provider, crate::catdesk::PROVIDER);
         assert_eq!(found[1].size, 1);
         assert!(!found[1].archived);
     }

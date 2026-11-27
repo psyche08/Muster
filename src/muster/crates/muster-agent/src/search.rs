@@ -132,10 +132,7 @@ fn scan(
             !d.archived
                 && d.provider.as_str() == session.provider
                 && !d.hidden
-                && matches!(
-                    d.provider,
-                    crate::Provider::Codex | crate::Provider::Claude | crate::Provider::Deepseek
-                )
+                && d.provider.profile().records.is_some()
         }) else {
             partial = true;
             continue;
@@ -300,10 +297,7 @@ mod tests {
 #[cfg(test)]
 mod transcript_tests {
     use super::*;
-    use crate::{
-        model::{Provider, SessionMeta},
-        viewer::Discovered,
-    };
+    use crate::{model::SessionMeta, viewer::Discovered};
     #[test]
     fn searches_provider_text_but_not_tool_output_or_system_wrappers() {
         let dir = tempfile::tempdir().unwrap();
@@ -320,7 +314,7 @@ mod transcript_tests {
         .unwrap();
         let d = Discovered {
             id: "session".into(),
-            provider: Provider::Claude,
+            provider: crate::claude::PROVIDER,
             path,
             modified: std::time::SystemTime::now(),
             size: 0,
@@ -395,7 +389,7 @@ mod transcript_tests {
         std::fs::write(&path, log).unwrap();
         let d = Discovered {
             id: id.into(),
-            provider: Provider::Deepseek,
+            provider: crate::deepseek::PROVIDER,
             path,
             modified: std::time::SystemTime::now(),
             size: 0,

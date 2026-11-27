@@ -105,10 +105,21 @@ impl AgentService {
             .collect()
     }
 
-    /// DeepSeek Harness's Muster plugin, which musterd reads to drive the
-    /// app's sessions (`deepseek_app::refresh`).
+    /// The apps whose sessions are driven through an interface of their
+    /// own, each with the link musterd reads on the link's period
+    /// (`app_link::AppLink::refresh`).
+    pub fn app_links(&self) -> Vec<(Provider, Arc<dyn app_link::AppLink>)> {
+        self.links.clone()
+    }
+
+    /// DeepSeek Harness's Muster plugin, for the callers that speak its
+    /// task contract.
     pub fn deepseek_link(&self) -> Option<Arc<deepseek_app::Link>> {
-        self.deepseek.clone()
+        let (_, link) = self
+            .links
+            .iter()
+            .find(|(provider, _)| *provider == crate::deepseek::PROVIDER)?;
+        link.clone().as_any().downcast().ok()
     }
 
     /// Whether a controller is attached to this session id.
@@ -154,12 +165,12 @@ impl AgentService {
         if let Some(controller) = inner.controllers.get(id) {
             return Ok(controller.clone());
         }
-        if cloud::is_cloud(id) {
+        if Domain::of(id) == Domain::Cloud {
             return Err(Error::Unavailable(
                 "a cloud session takes prompts only; answer it in the provider's web app".into(),
             ));
         }
-        if desktop_chat::app_of(id).is_some() {
+        if Domain::of(id) == Domain::Chat {
             return Err(Error::Unavailable(
                 "no Accessibility controller: open this conversation from the desktop chat list"
                     .into(),

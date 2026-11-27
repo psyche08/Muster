@@ -55,7 +55,7 @@ fn has_options(r: &v1::AgentNativeCreateRequest) -> bool {
 /// Whether the provider's sessions are created through Muster's plugin
 /// inside its app rather than its windows (DeepSeek Harness, ADR 0167).
 fn through_plugin_app(provider: &str) -> bool {
-    muster_agent::profile::app(provider).is_some_and(|app| app.plugin.is_some())
+    muster_agent::route::Route::of_app(provider) == muster_agent::route::Route::Plugin
 }
 
 pub(crate) async fn create(
