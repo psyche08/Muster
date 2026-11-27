@@ -135,11 +135,12 @@ listed and readable, with text send and interrupt through Orca's
 terminal methods; their approvals and questions live inside the agent's
 own TUI, Orca exposes no structured answer for them, and Muster reports
 them as unsupported with that reason. Bot group rooms (`bot-group-…`
-session ids), sub-agent rows and sessions that never started are left out
-of the catalog or the transcript. A user-role message that no person typed
-(it carries `from` or `origin`, for example an automation run) stays in the
-transcript as a system row, so the turn it started is not left without a
-cause.
+session ids) and sessions that never started are left out of the catalog.
+A sub-agent's rows are left out of its session's transcript and shown as
+that sub-agent's own read-only history (section 13). A user-role message
+that no person typed (it carries `from` or `origin`, for example an
+automation run) stays in the transcript as a system row, so the turn it
+started is not left without a cause.
 
 ### 3. Session source
 
@@ -159,7 +160,8 @@ A driver module `muster-agent/src/orca_ide.rs` implements `AppDriver`:
   to Muster's history items (message, tool call and result, diff,
   approval, question, status, turn boundary). Hidden rows, sub-agent
   rows and reasoning or lifecycle status rows are filtered as Orca's own
-  window filters them.
+  window filters them. A sub-agent's rows are read by a viewer of their
+  own (section 13).
 - `observe_runtime`: when `orca-runtime.json` names a live, verified
   instance (section 5), poll `agent.list` and, for open sessions,
   `agentSession.history` with the `(epoch, sequence)` cursor, to learn
@@ -186,7 +188,7 @@ columns start empty and are filled as phase B lands.
 | | open in the app | RPC `agentSession.reveal` | unsupported: no reveal for a pane was found | reply `ok` | – | – | – |
 | | create | RPC `agent.launch` with `surface:"chat"`, an existing workspace target and Orca's default agent (section 11) | not offered (a remote caller should not start a TUI it cannot answer) | `outcome.sessionId` and `prompt.outcome = journaled`; an ambiguous result is queried with `agent.launchReplay` under the same operation id, never retried under a new one | – | – | – |
 | | project association | source: `location.workspaceId` to a path | RPC row's `worktreeId` | – | – | – | – |
-| | sub-agents | read-only: rows carrying `agentId` shown under the parent turn | unsupported | – | – | – | – |
+| | sub-agents | read-only: the rows attributed to one producer (`producer_agent_id`) are a hidden child session of the chat | unsupported | – | – | – | – |
 | History and output | paging, updates, tool calls, diffs | source `journal_items`; RPC `agentSession.history` (`before`/`after`, limit 200) while live | RPC `agent.read` (last 100 entries, lossy; marked partial) | item id and revision | – | – | – |
 | | usage | unsupported until a persisted usage field is confirmed | unsupported | – | – | – | – |
 | Lifecycle | running, waiting, idle, unknown, exited | section 3 state mapping | `agent.list` `state` | – | – | – | – |
@@ -593,7 +595,7 @@ Reading and listing:
 | State: idle, running, waiting | Read, finer under Switch | From the record alone; the turn and its prompts while the link is on |
 | Prompt cards shown to clients | Switch | Read from the store, shown only while a controller is attached |
 | Queued-message rows | Read | Listed from the store; their two actions are Switch |
-| Sub-agent rows under a parent | Open | The store records them; no row is built yet |
+| Sub-agent rows under a parent | Read | A hidden, read-only child per sub-agent, from the journal rows Orca attributes to it; see below |
 | Usage (tokens, cost) | No | No persisted usage field was found in the store |
 | Terminal agents (Orca's terminal panes) | Open | Not chat sessions: listing and reading need the control route (`agent.list`, `agent.read`), so they would be Switch |
 
@@ -645,7 +647,22 @@ Around the session:
 What "Open" would take, in the order proposed:
 
 1. **Files and Git.** Done: see the row above.
-2. **Sub-agent rows**, read-only, from the store.
+2. **Sub-agent rows**, read-only, from the store. Done. Orca keeps no
+   session for a sub-agent: its rows are in the parent's journal, each
+   with the producer's id in `journal_items.producer_agent_id`. Every
+   producer with a visible row in the current epoch of a listed chat
+   becomes one catalog row, `orca-subagent:<session>:<sub-agent>`, hidden,
+   read-only, with the chat as its parent and relation `subagent`, so the
+   clients' existing Subagents section lists it and opens its history. The
+   history is the producer's visible rows in journal order, read and
+   re-checked like the chat's own (count and revision sum). The chat's
+   own history is unchanged. A child has no controller, no prompt cards
+   and no queue; its title is `Subagent <id>`, its directory is the
+   parent's, and its state is unknown, because the record says nothing
+   about a sub-agent's work. A producer id that is not plain (letters,
+   digits, `-`, `_`, `.`, at most 128 bytes) gets no row. The row shapes
+   are from the 1.4.278 bundle and schema only; no store with sub-agent
+   rows has been read (see "To confirm on a running instance").
 3. **Muster's own archive** for Orca's sessions.
 4. **Sending on a locked Mac without unlocking it.** Shared with
    DeepSeek Harness; it changes Locked Use and needs its own decision.
@@ -1094,6 +1111,13 @@ capability that depends on it is declared.
   question and turn rows (the pending-prompt query filters on the column).
 - Whether a sub-agent's approval or question is written on a root row or
   only under the sub-agent; only root rows are offered for an answer.
+- Sub-agent rows in a real store: that a sub-agent's rows are visible
+  (`hidden = 0`) rows with `producer_agent_id` set and the same id in the
+  payload's `agentId`; what `producer_agent_id` holds for a background
+  task as against a spawned agent, and whether `producer_parent_ref`
+  nests one under another (children are listed flat under the chat); what
+  `subagent_row = 1` marks; and whether a name better than the id is
+  recorded for the title.
 - That the id of the user message Orca journals for a send equals the
   `clientOperationId` of that send.
 - That `agent_session_command_receipts` holds one row per accepted

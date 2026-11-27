@@ -5,8 +5,10 @@
 //! reader keys on `(itemId, revision)` and orders by
 //! `(sequence, sequence_index, ordinal)`.
 //!
-//! Only the session's own rows are read: hidden rows and sub-agent rows are
-//! left out, as Orca's own transcript leaves them out. A prompt that reads
+//! A session's history is its own rows: hidden rows and sub-agent rows are
+//! left out, as Orca's own transcript leaves them out. A sub-agent's rows
+//! (the ones Orca attributes to a producer, `producer_agent_id`) are read
+//! apart, as that sub-agent's history ([`Whose`]). A prompt that reads
 //! `pending` here was pending when the row was written; whether it can
 //! still be answered is the live interface's to say.
 
@@ -65,9 +67,88 @@ pub struct Page {
     pub last: Option<Cursor>,
 }
 
-/// Reads up to `limit` rows after `after` (from the start when `None`), in
-/// journal order. Two single statements, no transaction kept open.
+/// Whose rows of a session's journal a read takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose<'a> {
+    /// The session's own agent: root rows no producer is named for.
+    Own,
+    /// One sub-agent, by the id Orca attributes its rows to.
+    Subagent(&'a str),
+}
+
+impl<'a> Whose<'a> {
+    fn producer(self) -> Option<&'a str> {
+        match self {
+            Whose::Own => None,
+            Whose::Subagent(agent) => Some(agent),
+        }
+    }
+
+    /// The columns say whose row it is and the payload is checked as well:
+    /// a row whose payload names a producer is not the session's own, and
+    /// is a sub-agent's only when it names that sub-agent.
+    fn wrote(self, payload: &Value) -> bool {
+        let named = payload["agentId"].as_str().filter(|id| !id.is_empty());
+        named.is_none() || named == self.producer()
+    }
+}
+
+/// The rows [`Whose`] selects; `?N` is the producer, null for the
+/// session's own rows.
+macro_rules! whose {
+    ($n:literal) => {
+        concat!(
+            "hidden = 0 AND ((?",
+            $n,
+            " IS NULL AND root = 1 AND subagent_row = 0) OR (?",
+            $n,
+            " IS NOT NULL AND producer_agent_id = ?",
+            $n,
+            "))"
+        )
+    };
+}
+
+/// The most sub-agents listed in one read of the store.
+const MAX_SUBAGENTS: i64 = 4096;
+
+/// The sub-agents that wrote visible rows in the current epoch of any
+/// session: `(session, sub-agent)`, each session's in the order they first
+/// wrote. One statement.
+pub fn subagents(db: &Path) -> Result<Vec<(String, String)>, Error> {
+    let conn = open(db)?;
+    let mut statement = conn
+        .prepare(
+            "SELECT i.session_id, i.producer_agent_id
+             FROM journal_items i
+             JOIN journal_chat_state s ON s.session_id = i.session_id AND s.epoch = i.epoch
+             WHERE i.hidden = 0 AND i.producer_agent_id IS NOT NULL AND i.producer_agent_id != ''
+             GROUP BY i.session_id, i.producer_agent_id
+             ORDER BY i.session_id, MIN(i.ordinal)
+             LIMIT ?1",
+        )
+        .map_err(io)?;
+    let rows = statement
+        .query_map([MAX_SUBAGENTS], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(io)?;
+    rows.collect::<Result<_, _>>().map_err(io)
+}
+
+/// Reads up to `limit` of the session's own rows after `after` (from the
+/// start when `None`), in journal order.
 pub fn read(db: &Path, session: &str, after: Option<Cursor>, limit: usize) -> Result<Page, Error> {
+    read_of(db, session, Whose::Own, after, limit)
+}
+
+/// [`read`] for the rows `whose` selects. Two single statements, no
+/// transaction kept open.
+pub fn read_of(
+    db: &Path,
+    session: &str,
+    whose: Whose<'_>,
+    after: Option<Cursor>,
+    limit: usize,
+) -> Result<Page, Error> {
     let conn = open(db)?;
     let epoch: Option<String> = conn
         .query_row(
@@ -88,16 +169,17 @@ pub fn read(db: &Path, session: &str, after: Option<Cursor>, limit: usize) -> Re
         ordinal: -1,
     });
     let mut statement = conn
-        .prepare(
+        .prepare(concat!(
             "SELECT item_id, revision, sequence, sequence_index, ordinal,
                     lifecycle_state, live_work, payload_json
              FROM journal_items
              WHERE session_id = ?1 AND epoch = ?2
-               AND hidden = 0 AND root = 1 AND subagent_row = 0
                AND (sequence, sequence_index, ordinal) > (?3, ?4, ?5)
-             ORDER BY sequence, sequence_index, ordinal
-             LIMIT ?6",
-        )
+               AND ",
+            whose!("7"),
+            " ORDER BY sequence, sequence_index, ordinal
+             LIMIT ?6"
+        ))
         .map_err(io)?;
     let rows = statement
         .query_map(
@@ -107,7 +189,8 @@ pub fn read(db: &Path, session: &str, after: Option<Cursor>, limit: usize) -> Re
                 after.sequence,
                 after.index,
                 after.ordinal,
-                limit.clamp(1, MAX_PAGE) as i64
+                limit.clamp(1, MAX_PAGE) as i64,
+                whose.producer()
             ],
             |row| {
                 Ok((
@@ -138,7 +221,7 @@ pub fn read(db: &Path, session: &str, after: Option<Cursor>, limit: usize) -> Re
             continue;
         };
         // The column says whose row it is; the payload is checked as well.
-        if payload["agentId"].as_str().is_some_and(|id| !id.is_empty()) {
+        if !whose.wrote(&payload) {
             continue;
         }
         items.push(Item {
@@ -254,14 +337,35 @@ pub fn waiting(db: &Path, session: &str) -> Result<Waiting, Error> {
 /// it saw last: any difference means a shown row was revised, moved or
 /// removed, whether or not Orca gave the revision a new sequence.
 pub fn prefix(db: &Path, session: &str, epoch: &str, upto: Cursor) -> Result<(i64, i64), Error> {
+    prefix_of(db, session, Whose::Own, epoch, upto)
+}
+
+/// [`prefix`] for the rows `whose` selects.
+pub fn prefix_of(
+    db: &Path,
+    session: &str,
+    whose: Whose<'_>,
+    epoch: &str,
+    upto: Cursor,
+) -> Result<(i64, i64), Error> {
     open(db)?
         .query_row(
-            "SELECT COUNT(*), COALESCE(SUM(revision), 0)
+            concat!(
+                "SELECT COUNT(*), COALESCE(SUM(revision), 0)
              FROM journal_items
              WHERE session_id = ?1 AND epoch = ?2
-               AND hidden = 0 AND root = 1 AND subagent_row = 0
-               AND (sequence, sequence_index, ordinal) <= (?3, ?4, ?5)",
-            rusqlite::params![session, epoch, upto.sequence, upto.index, upto.ordinal],
+               AND (sequence, sequence_index, ordinal) <= (?3, ?4, ?5)
+               AND ",
+                whose!("6")
+            ),
+            rusqlite::params![
+                session,
+                epoch,
+                upto.sequence,
+                upto.index,
+                upto.ordinal,
+                whose.producer()
+            ],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(io)
@@ -679,6 +783,8 @@ mod tests {
         lifecycle: Option<&'a str>,
         hidden: bool,
         subagent: bool,
+        /// The sub-agent the row is attributed to; such a row is no root row.
+        producer: Option<&'a str>,
         body: Value,
     }
 
@@ -690,19 +796,24 @@ mod tests {
             lifecycle: None,
             hidden: false,
             subagent: false,
+            producer: None,
             body,
         }
     }
 
     fn add(db: &Path, row: Row<'_>) {
-        let payload = json!({"itemId": row.id, "revision": row.revision, "sequence": row.sequence,
+        let mut payload = json!({"itemId": row.id, "revision": row.revision, "sequence": row.sequence,
             "observedAt": 1_764_201_600_000_i64 + row.sequence * 1000, "body": row.body});
+        if let Some(producer) = row.producer {
+            payload["agentId"] = json!(producer);
+        }
         Connection::open(db)
             .unwrap()
             .execute(
                 "INSERT INTO journal_items (session_id, epoch, item_id, ordinal, revision, sequence,
-                   sequence_index, hidden, root, subagent_row, lifecycle_state, payload_json, kind)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10, ?11, ?12)",
+                   sequence_index, hidden, root, subagent_row, lifecycle_state, payload_json, kind,
+                   producer_agent_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 rusqlite::params![
                     IDLE,
                     EPOCH,
@@ -711,11 +822,12 @@ mod tests {
                     row.revision,
                     row.sequence,
                     row.hidden,
-                    !row.subagent,
+                    !row.subagent && row.producer.is_none(),
                     row.subagent,
                     row.lifecycle,
                     payload.to_string(),
-                    row.body["kind"].as_str()
+                    row.body["kind"].as_str(),
+                    row.producer
                 ],
             )
             .unwrap();
@@ -766,6 +878,78 @@ mod tests {
         let db = store(dir.path());
         assert_eq!(read(&db, IDLE, None, 10).unwrap(), Page::default());
         assert!(queued(&db, IDLE).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_subagents_rows_are_read_apart_from_the_sessions_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = journal(dir.path());
+        let by = |producer, id, sequence, text| Row {
+            producer: Some(producer),
+            ..row(id, sequence, user(text))
+        };
+        add(&db, row("own-1", 1, user("start")));
+        add(&db, by("agent-b", "b-1", 2, "b one"));
+        add(&db, by("agent-a", "a-1", 3, "a one"));
+        add(&db, row("own-2", 4, user("go on")));
+        add(&db, by("agent-b", "b-2", 5, "b two"));
+        add(
+            &db,
+            Row {
+                hidden: true,
+                ..by("agent-c", "c-1", 6, "never shown")
+            },
+        );
+        // A row attributed to one sub-agent whose payload names another.
+        add(&db, by("agent-a", "a-2", 7, "a two"));
+        Connection::open(&db)
+            .unwrap()
+            .execute(
+                "UPDATE journal_items SET producer_agent_id = 'agent-b' WHERE item_id = 'a-2'",
+                [],
+            )
+            .unwrap();
+        // Another epoch's rows name no sub-agent of this one.
+        Connection::open(&db)
+            .unwrap()
+            .execute(
+                "INSERT INTO journal_items (session_id, epoch, item_id, ordinal, revision, sequence,
+                   sequence_index, root, producer_agent_id, payload_json)
+                 VALUES (?1, 'older-epoch', 'old', 1, 0, 1, 0, 0, 'agent-old', '{}')",
+                [IDLE],
+            )
+            .unwrap();
+
+        // In the order they first wrote; one with hidden rows only is not
+        // listed.
+        let listed = subagents(&db).unwrap();
+        let pair = |agent: &str| (IDLE.to_string(), agent.to_string());
+        assert_eq!(listed, [pair("agent-b"), pair("agent-a")]);
+
+        let ids = |whose| {
+            let page = read_of(&db, IDLE, whose, None, 10).unwrap();
+            let ids: Vec<String> = page.items.iter().map(|item| item.id.clone()).collect();
+            (ids, page.rows)
+        };
+        assert_eq!(ids(Whose::Own), (vec!["own-1".into(), "own-2".into()], 2));
+        assert_eq!(ids(Whose::Subagent("agent-a")).0, ["a-1"]);
+        // The mismatched row is read and left out.
+        assert_eq!(
+            ids(Whose::Subagent("agent-b")),
+            (vec!["b-1".into(), "b-2".into()], 3)
+        );
+        assert_eq!(ids(Whose::Subagent("agent-c")), (vec![], 0));
+
+        // The check of what was read counts the same rows.
+        let end = Cursor {
+            sequence: 5,
+            index: 0,
+            ordinal: 5,
+        };
+        assert_eq!(prefix(&db, IDLE, EPOCH, end).unwrap().0, 2);
+        let of = |agent| prefix_of(&db, IDLE, Whose::Subagent(agent), EPOCH, end).unwrap();
+        assert_eq!(of("agent-b").0, 2);
+        assert_eq!(of("agent-a").0, 1);
     }
 
     #[test]
