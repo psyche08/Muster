@@ -24,6 +24,17 @@ use crate::viewer::{Discovered, Polled, Viewer};
 /// CatDesk, as the provider of its sessions.
 pub const PROVIDER: Provider = Provider::of(&crate::profile::CATDESK_APP);
 
+/// CatDesk's code: its home. Its store is not JSONL, so it has no hooks.
+pub struct Driver;
+
+pub static DRIVER: Driver = Driver;
+
+impl crate::provider::AppDriver for Driver {
+    fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
+        config.catdesk_home.as_ref()
+    }
+}
+
 /// The store inside the app's data directory.
 pub const DB: &str = "catpaw-memory.db";
 

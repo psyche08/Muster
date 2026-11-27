@@ -132,12 +132,7 @@ fn scan(
             !d.archived
                 && d.provider.as_str() == session.provider
                 && !d.hidden
-                && [
-                    crate::codex::PROVIDER,
-                    crate::claude::PROVIDER,
-                    crate::deepseek::PROVIDER,
-                ]
-                .contains(&d.provider)
+                && d.provider.profile().records.is_some()
         }) else {
             partial = true;
             continue;

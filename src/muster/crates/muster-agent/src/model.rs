@@ -49,16 +49,7 @@ impl Provider {
         &'static crate::profile::Records,
         &'static dyn crate::jsonl::Hooks,
     )> {
-        let hooks: &'static dyn crate::jsonl::Hooks = if self == crate::codex::PROVIDER {
-            &crate::codex::HOOKS
-        } else if self == crate::claude::PROVIDER {
-            &crate::claude::HOOKS
-        } else if self == crate::deepseek::PROVIDER {
-            &crate::deepseek::HOOKS
-        } else {
-            return None;
-        };
-        Some((self.profile().records?, hooks))
+        Some((self.profile().records?, self.driver().hooks()?))
     }
 
     /// The app's profile (every provider has one).

@@ -22,6 +22,21 @@ use crate::viewer::{Discovered, is_uuid};
 /// DeepSeek Harness, as the provider of its sessions.
 pub const PROVIDER: Provider = Provider::of(&crate::profile::DEEPSEEK_APP);
 
+/// DeepSeek Harness's code: its hooks and its home.
+pub struct Driver;
+
+pub static DRIVER: Driver = Driver;
+
+impl crate::provider::AppDriver for Driver {
+    fn hooks(&self) -> Option<&'static dyn Hooks> {
+        Some(&HOOKS)
+    }
+
+    fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
+        config.deepseek_home.as_ref()
+    }
+}
+
 /// The session format this build reads; another generation is skipped.
 const FORMAT: u64 = 4;
 
@@ -33,6 +48,21 @@ pub struct DeepseekHooks;
 pub static HOOKS: DeepseekHooks = DeepseekHooks;
 
 impl Hooks for DeepseekHooks {
+    /// `sessions/<project>/<session>/session.v4.jsonl[.zstd]`: the
+    /// attachments are kept beside `sessions`.
+    fn attachment_home(&self, transcript: &Path) -> Option<PathBuf> {
+        transcript
+            .ancestors()
+            .nth(3)
+            .filter(|p| p.file_name().is_some_and(|n| n == "sessions"))
+            .and_then(Path::parent)
+            .map(Path::to_owned)
+    }
+
+    fn image(&self, block: &Value, attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+        attachment_home.and_then(|root| crate::inline_image::deepseek(block, root))
+    }
+
     /// The app records a message as it was written; the grammar already
     /// leaves out the context the app adds for the model.
     fn text(&self, _role: Role, raw: &str) -> String {

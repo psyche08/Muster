@@ -19,6 +19,21 @@ use crate::viewer::{Discovered, HeadCache, head_records, is_uuid};
 /// Claude Code, as the provider of its sessions.
 pub const PROVIDER: Provider = Provider::of(&crate::profile::CLAUDE_APP);
 
+/// Claude Code's code: its hooks and its home.
+pub struct Driver;
+
+pub static DRIVER: Driver = Driver;
+
+impl crate::provider::AppDriver for Driver {
+    fn hooks(&self) -> Option<&'static dyn Hooks> {
+        Some(&HOOKS)
+    }
+
+    fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
+        config.claude_home.as_ref()
+    }
+}
+
 /// The transcript record grammar (`profiles/claude.toml`).
 pub fn records() -> &'static Records {
     crate::profile::CLAUDE_APP
@@ -36,6 +51,23 @@ pub struct ClaudeHooks;
 pub static HOOKS: ClaudeHooks = ClaudeHooks;
 
 impl Hooks for ClaudeHooks {
+    fn child_sidechain(&self) -> bool {
+        true
+    }
+
+    fn image(&self, block: &Value, _attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+        crate::inline_image::claude(block)
+    }
+
+    fn cards(&self) -> bool {
+        true
+    }
+
+    /// A model fallback notice.
+    fn other_block(&self, kind: &str, block: &Value) -> Option<String> {
+        (kind == "fallback").then(|| crate::claude_cards::fallback(block))
+    }
+
     /// A user's text with reminders stripped, pasted content unwrapped and
     /// command wrappers hidden; the assistant's with reminders stripped.
     fn text(&self, role: Role, raw: &str) -> String {

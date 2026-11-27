@@ -18,6 +18,25 @@ use crate::viewer::{Discovered, HeadCache, head_records, is_uuid};
 /// Codex, as the provider of its sessions.
 pub const PROVIDER: Provider = Provider::of(&crate::profile::CODEX_APP);
 
+/// Codex's code: its hooks, its home and its composer's hard breaks.
+pub struct Driver;
+
+pub static DRIVER: Driver = Driver;
+
+impl crate::provider::AppDriver for Driver {
+    fn hooks(&self) -> Option<&'static dyn Hooks> {
+        Some(&HOOKS)
+    }
+
+    fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
+        config.codex_home.as_ref()
+    }
+
+    fn display_prompt<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        display_prompt(text)
+    }
+}
+
 /// The rollout record grammar (`profiles/codex.toml`).
 pub fn records() -> &'static Records {
     crate::profile::CODEX_APP
@@ -132,6 +151,10 @@ pub(crate) fn display_prompt(raw: &str) -> std::borrow::Cow<'_, str> {
 }
 
 impl Hooks for CodexHooks {
+    fn image(&self, block: &Value, _attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+        crate::inline_image::codex(block, None)
+    }
+
     fn text(&self, role: Role, raw: &str) -> String {
         let text = if role == Role::Assistant {
             strip_hidden_blocks(raw)

@@ -50,6 +50,7 @@ pub mod organization;
 pub mod plugin_control;
 pub mod prediction;
 pub mod profile;
+pub mod provider;
 pub mod questions;
 pub mod queue;
 pub mod receipt;

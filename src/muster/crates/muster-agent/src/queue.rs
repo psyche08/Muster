@@ -68,11 +68,7 @@ impl QueuedMessage {
             prompt: if self.text.is_empty() {
                 "Message with attachments".into()
             } else {
-                let preview = if self.provider == crate::codex::PROVIDER {
-                    crate::codex::display_prompt(&self.text)
-                } else {
-                    std::borrow::Cow::Borrowed(self.text.as_str())
-                };
+                let preview = self.provider.driver().display_prompt(&self.text);
                 crate::text::clip(&preview, 8192)
             },
             optional: true,
