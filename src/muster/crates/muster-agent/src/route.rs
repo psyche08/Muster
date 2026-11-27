@@ -107,6 +107,11 @@ impl CapabilitySet {
             .with(Capability::Inspect, true)
     }
 
+    /// What both sets offer.
+    pub const fn both(self, other: CapabilitySet) -> CapabilitySet {
+        CapabilitySet(self.0 & other.0)
+    }
+
     pub const fn offers(self, capability: Capability) -> bool {
         self.0 & capability.bit() != 0
     }
@@ -127,6 +132,13 @@ const CLI: CapabilitySet = CapabilitySet::NONE
     .with(Capability::Respond, true)
     .with(Capability::Questions, true)
     .with(Capability::Interrupt, true);
+
+/// What never goes through an app's own control route, whatever the app:
+/// the working tree, its files and its Git history are read by the daemon
+/// from the session's directory. An app whose control waits for its
+/// owner's switch still offers these while the switch is off
+/// ([`capabilities_on`]).
+pub const APART_FROM_CONTROL: CapabilitySet = CapabilitySet::NONE.with(Capability::Files, true);
 
 /// What a session of `provider` in `domain` offers; `None` when this build
 /// has no profile to consult, which refuses nothing here.
@@ -150,11 +162,10 @@ pub fn owner_switch(provider: &str) -> Option<&'static str> {
 }
 
 /// What a session of `provider` in `domain` offers on a machine that
-/// advertises `services`: what [`capabilities`] says, and nothing where
-/// the app's capabilities wait for an [`owner_switch`] the machine does
-/// not advertise. A machine that says nothing of the switch (an older
-/// daemon, or one whose owner has it off) offers what it did before the
-/// app could be driven at all.
+/// advertises `services`: what [`capabilities`] says, cut down to
+/// [`APART_FROM_CONTROL`] where the app's control waits for an
+/// [`owner_switch`] the machine does not advertise (an older daemon, or
+/// one whose owner has it off).
 pub fn capabilities_on<S: AsRef<str>>(
     provider: &str,
     domain: Domain,
@@ -166,7 +177,11 @@ pub fn capabilities_on<S: AsRef<str>>(
         Domain::App | Domain::Chat | Domain::SideChat => owner_switch(provider)
             .is_none_or(|switch| services.iter().any(|service| service.as_ref() == switch)),
     };
-    Some(if on { declared } else { CapabilitySet::NONE })
+    Some(if on {
+        declared
+    } else {
+        declared.both(APART_FROM_CONTROL)
+    })
 }
 
 /// The channel an operation takes to its session. The set grows with the
@@ -283,9 +298,10 @@ mod tests {
     use super::*;
 
     /// Orca's control route is offered only by a machine that advertises
-    /// its owner's switch; an app with no switch is offered as declared.
+    /// its owner's switch; what never uses the route is offered either
+    /// way, and an app with no switch is offered as declared.
     #[test]
-    fn a_switched_app_offers_nothing_where_its_switch_is_not_advertised() {
+    fn a_switched_app_offers_only_what_is_apart_from_control_where_its_switch_is_not_advertised() {
         let switch = owner_switch("orca-ide").unwrap();
         assert_eq!(switch, "agent.orca-ide.control.v1");
         let declared = capabilities("orca-ide", Domain::App).unwrap();
@@ -296,13 +312,27 @@ mod tests {
             Capability::Interrupt,
             Capability::Queue,
             Capability::ModelOptions,
+            Capability::Files,
         ] {
             assert!(declared.offers(capability), "{capability:?}");
         }
         let off = capabilities_on("orca-ide", Domain::App, &["agent", "agent.chat"]).unwrap();
         for capability in Capability::ALL {
-            assert!(!off.offers(capability), "{capability:?}");
+            assert_eq!(
+                off.offers(capability),
+                capability == Capability::Files,
+                "{capability:?}"
+            );
         }
+        assert_eq!(off, declared.both(APART_FROM_CONTROL));
+        // The set is cut down, never added to: an app that declares no
+        // files offers none with its switch off.
+        assert_eq!(
+            CapabilitySet::NONE
+                .with(Capability::Send, true)
+                .both(APART_FROM_CONTROL),
+            CapabilitySet::NONE
+        );
         assert_eq!(
             capabilities_on("orca-ide", Domain::App, &["agent", switch]),
             Some(declared)

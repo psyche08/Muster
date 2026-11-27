@@ -229,7 +229,7 @@ requirement, and the daemon's rules apply as for `[plugin]`. Like
 | Field | Values | Meaning |
 |---|---|---|
 | `descriptor` | relative path | The file under the app's home that names the running instance and its socket (`orca-runtime.json`); no leading `/`, no `..` |
-| `switch` | service name, optional | The service a Mac advertises while its owner lets Muster use the interface (`agent.orca-ide.control.v1`). The interface carries a credential the app wrote for its own clients, so every capability the profile declares holds only on a Mac that advertises it: `route::capabilities_on` answers the empty set elsewhere, and the daemon refuses every operation while the switch is off |
+| `switch` | service name, optional | The service a Mac advertises while its owner lets Muster use the interface (`agent.orca-ide.control.v1`). The interface carries a credential the app wrote for its own clients, so what the profile declares of it holds only on a Mac that advertises it: elsewhere `route::capabilities_on` keeps only what never uses the interface (`route::APART_FROM_CONTROL`: `files`), and the daemon refuses every control operation while the switch is off |
 | `questions` | bool | Question cards are answered through it (the `questions` capability) |
 | `queue` | bool, optional | Messages are queued and their queue is managed through it (the `queue` capability); false when absent |
 
@@ -388,7 +388,10 @@ when the provider also declares the rollout a subagent; ordinary forks remain
 independent sessions. Claude children are discovered in
 `projects/<project>/<parent UUID>/subagents/agent-<agent ID>.jsonl`, with IDs
 scoped to the parent. Only these separate child files read `isSidechain`
-messages; parent transcripts retain their sidechain filtering.
+messages; parent transcripts retain their sidechain filtering. Orca keeps a
+sub-agent's rows in its chat's journal: each producer with visible rows is a
+child `orca-subagent:<session>:<sub-agent>` whose history is those rows
+(ADR 0340, section 13).
 
 Shared Rust projects the relationship and read-only flag, scopes navigation to
 the same device, hides composer/approval/interrupt controls, and rejects

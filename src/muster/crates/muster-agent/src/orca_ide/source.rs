@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::journal::{self, Cursor};
+use super::journal::{self, Cursor, Whose};
 use super::store::{self, Session};
 use crate::model::{Provider, SessionMeta, SessionState};
 use crate::queue::QueuedMessage;
@@ -25,9 +25,35 @@ fn meta(session: &Session) -> SessionMeta {
     }
 }
 
+/// The prefix of a sub-agent's session id:
+/// `orca-subagent:<session>:<sub-agent>`. Orca has no session for a
+/// sub-agent; the id names the rows it wrote in its parent's journal.
+const SUBAGENT_PREFIX: &str = "orca-subagent:";
+
+/// The longest sub-agent id that is given a row.
+const MAX_AGENT_ID: usize = 128;
+
+fn subagent_id(session: &str, agent: &str) -> Option<String> {
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    (plain(session) && plain(agent) && agent.len() <= MAX_AGENT_ID)
+        .then(|| format!("{SUBAGENT_PREFIX}{session}:{agent}"))
+}
+
+/// The parent session and the sub-agent of an id [`subagent_id`] made.
+fn subagent_of(id: &str) -> Option<(&str, &str)> {
+    id.strip_prefix(SUBAGENT_PREFIX)?.split_once(':')
+}
+
 /// The catalog rows of the store at `db`. Group rooms and sessions that
-/// never started are left out. A store this build cannot read is an error:
-/// the rows of an unverified schema are not guessed at.
+/// never started are left out. A sub-agent that wrote visible rows in a
+/// listed session's journal is a hidden, read-only child of that session.
+/// A store this build cannot read is an error: the rows of an unverified
+/// schema are not guessed at.
 pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
     let catalog = store::sessions(db)?;
     if catalog.refused > 0 {
@@ -37,7 +63,7 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
             catalog.refused
         );
     }
-    Ok(catalog
+    let mut rows: Vec<Discovered> = catalog
         .sessions
         .iter()
         .filter(|session| session.listable())
@@ -56,9 +82,39 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
             custom_title: false,
             entrypoint: None,
             launch: "",
-            muster_archivable: false,
+            // Orca has no archive, so Muster keeps its own (ADR 0212): the
+            // chat leaves Muster's list until Orca records it anew, and
+            // nothing of Orca's is written or asked.
+            muster_archivable: true,
         })
-        .collect())
+        .collect();
+    let children: Vec<Discovered> = journal::subagents(db)?
+        .iter()
+        .filter_map(|(session, agent)| {
+            let parent = rows.iter().find(|row| &row.id == session)?;
+            let Some(id) = subagent_id(session, agent) else {
+                log::warn!(target: "agent", "an Orca sub-agent's id is not one this build lists");
+                return None;
+            };
+            Some(Discovered {
+                id,
+                hidden: true,
+                parent_id: Some(session.clone()),
+                relation: "subagent",
+                meta: SessionMeta {
+                    title: format!("Subagent {agent}"),
+                    // The record is the parent's; whether a sub-agent is
+                    // still at work is not read from it.
+                    state: SessionState::Unknown,
+                    ..parent.meta.clone()
+                },
+                muster_archivable: false,
+                ..parent.clone()
+            })
+        })
+        .collect();
+    rows.extend(children);
+    Ok(rows)
 }
 
 /// The messages Orca holds in `session`'s queue, in queue order, each with
@@ -93,7 +149,10 @@ pub(crate) fn queued(
 /// One session's history, read from the journal a page at a time.
 pub struct OrcaViewer {
     db: PathBuf,
+    /// The session whose journal is read; a sub-agent's parent.
     session: String,
+    /// The sub-agent whose rows are read; `None` for the session's own.
+    producer: Option<String>,
     meta: SessionMeta,
     state: SessionState,
     epoch: String,
@@ -109,9 +168,14 @@ pub struct OrcaViewer {
 
 impl OrcaViewer {
     pub fn open(discovered: &Discovered) -> Self {
+        let (session, producer) = match subagent_of(&discovered.id) {
+            Some((session, agent)) => (session.to_string(), Some(agent.to_string())),
+            None => (discovered.id.clone(), None),
+        };
         Self {
             db: discovered.path.clone(),
-            session: discovered.id.clone(),
+            session,
+            producer,
             meta: discovered.meta.clone(),
             state: discovered.meta.state,
             epoch: String::new(),
@@ -119,6 +183,13 @@ impl OrcaViewer {
             read: (0, 0),
             #[cfg(test)]
             after_page: None,
+        }
+    }
+
+    fn whose(&self) -> Whose<'_> {
+        match &self.producer {
+            Some(agent) => Whose::Subagent(agent),
+            None => Whose::Own,
         }
     }
 
@@ -132,13 +203,20 @@ impl OrcaViewer {
     /// was added to `polled`.
     fn append(&mut self, polled: &mut Polled) -> Result<bool, crate::Error> {
         if let Some(upto) = self.after
-            && journal::prefix(&self.db, &self.session, &self.epoch, upto)? != self.read
+            && journal::prefix_of(&self.db, &self.session, self.whose(), &self.epoch, upto)?
+                != self.read
         {
             return Ok(false);
         }
         let start = polled.messages.len();
         loop {
-            let page = journal::read(&self.db, &self.session, self.after, journal::MAX_PAGE)?;
+            let page = journal::read_of(
+                &self.db,
+                &self.session,
+                self.whose(),
+                self.after,
+                journal::MAX_PAGE,
+            )?;
             #[cfg(test)]
             if let Some(hook) = &mut self.after_page {
                 hook();
@@ -200,6 +278,11 @@ impl Viewer for OrcaViewer {
                 self.forget();
             }
         }
+        // A sub-agent has no record of its own: its title and state stay
+        // as the catalog gave them.
+        if self.producer.is_some() {
+            return Ok(polled);
+        }
         if let Some(session) = store::session(&self.db, &self.session).map_err(io)? {
             let now = meta(&session);
             polled.meta_changed = now.title != self.meta.title || now.cwd != self.meta.cwd;
@@ -218,6 +301,7 @@ mod tests {
     use super::*;
     use crate::orca_ide::store::tests::{add_record, lease, record, settled, store as new_store};
     use rusqlite::params;
+    use serde_json::Value;
 
     fn add_item(db: &Path, session: &str, id: &str, revision: i64, sequence: i64, text: &str) {
         let conn = rusqlite::Connection::open(db).unwrap();
@@ -369,6 +453,151 @@ mod tests {
         let texts: Vec<&str> = fourth.messages.iter().map(|m| m.text.as_str()).collect();
         assert_eq!(texts, ["two", "one, moved"]);
         assert!(viewer.poll().unwrap().messages.is_empty());
+    }
+
+    fn add_subagent_item(db: &Path, agent: &str, id: &str, sequence: i64, text: &str) {
+        add_item(db, SESSION, id, 1, sequence, text);
+        rusqlite::Connection::open(db)
+            .unwrap()
+            .execute(
+                "UPDATE journal_items SET root = 0, producer_agent_id = ?1,
+                    payload_json = json_set(payload_json, '$.agentId', ?1)
+                 WHERE item_id = ?2",
+                params![agent, id],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_subagent_is_a_hidden_child_with_its_own_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = new_store(dir.path());
+        add_record(&db, SESSION, &chat());
+        add_item(&db, SESSION, "item-1", 1, 1, "one");
+        add_subagent_item(&db, "agent-1", "sub-1", 2, "looking");
+        // A sub-agent whose id could not be told from the id's own parts,
+        // and one of a session that is not listed.
+        add_subagent_item(&db, "agent:2", "sub-x", 3, "x");
+        let draft = "44444444-4444-4444-8444-444444444444";
+        let mut never_ran = record(draft, lease("released", false, false, 1), Value::Null);
+        never_ran.as_object_mut().unwrap().remove("lastTurn");
+        add_record(&db, draft, &never_ran);
+        add_item(&db, draft, "draft-1", 1, 1, "y");
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute(
+                "UPDATE journal_items SET root = 0, producer_agent_id = 'agent-3'
+                 WHERE item_id = 'draft-1'",
+                [],
+            )
+            .unwrap();
+
+        let rows = scan(&db).unwrap();
+        assert_eq!(rows.len(), 2);
+        let (parent, child) = (&rows[0], &rows[1]);
+        assert_eq!(child.id, format!("orca-subagent:{SESSION}:agent-1"));
+        assert_eq!(
+            crate::session_ref::Domain::of(&child.id),
+            crate::session_ref::Domain::App
+        );
+        assert!(child.hidden && !parent.hidden);
+        assert_eq!(child.parent_id.as_deref(), Some(SESSION));
+        assert_eq!(child.relation, "subagent");
+        assert_eq!(child.provider, parent.provider);
+        assert_eq!(child.meta.cwd, parent.meta.cwd);
+        assert_eq!(child.meta.state, SessionState::Unknown);
+        assert!(!child.muster_archivable);
+
+        // Each reads its own rows, and a new row of one is not the other's.
+        let mut own = OrcaViewer::open(parent);
+        let mut sub = OrcaViewer::open(child);
+        let texts = |polled: &Polled| -> Vec<String> {
+            polled.messages.iter().map(|m| m.text.clone()).collect()
+        };
+        assert_eq!(texts(&own.poll().unwrap()), ["one"]);
+        assert_eq!(texts(&sub.poll().unwrap()), ["looking"]);
+        add_subagent_item(&db, "agent-1", "sub-2", 4, "found it");
+        let next = sub.poll().unwrap();
+        assert!(!next.reset && !next.meta_changed && next.state.is_none());
+        assert_eq!(texts(&next), ["found it"]);
+        let quiet = own.poll().unwrap();
+        assert!(!quiet.reset && quiet.messages.is_empty());
+
+        // A sub-agent's revised row resets its history only.
+        add_subagent_item(&db, "agent-1", "sub-1", 2, "looking again");
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute(
+                "UPDATE journal_items SET revision = 2 WHERE item_id = 'sub-1'",
+                [],
+            )
+            .unwrap();
+        let revised = sub.poll().unwrap();
+        assert!(revised.reset);
+        assert_eq!(texts(&revised), ["looking again", "found it"]);
+        assert!(!own.poll().unwrap().reset);
+    }
+
+    #[tokio::test]
+    async fn muster_archives_a_chat_in_its_own_catalog_until_orca_records_it_anew() {
+        use muster_proto::v1::{AgentOrganizeRequest, agent_organize_request::Action};
+        let dir = tempfile::tempdir().unwrap();
+        let db = new_store(dir.path());
+        add_record(&db, SESSION, &chat());
+        add_item(&db, SESSION, "item-1", 1, 1, "one");
+        add_subagent_item(&db, "agent-1", "sub-1", 2, "looking");
+        // The owner's switch is off: the archive is Muster's alone.
+        let service = crate::AgentService::start(crate::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            catdesk_home: None,
+            deepseek_home: None,
+            orca: crate::orca_ide::Settings {
+                home: Some(dir.path().to_owned()),
+                control: Default::default(),
+            },
+            ..Default::default()
+        });
+        service.rescan().await;
+        let listed = || {
+            let rows = service.list(Some(crate::orca_ide::PROVIDER), 0);
+            rows.iter().any(|row| row.id == SESSION)
+        };
+        assert!(listed());
+        let shown = service.session(SESSION).unwrap();
+        assert!(shown.muster_archivable && !shown.archived);
+        assert_eq!(shown.subagents.len(), 1);
+        let child = &shown.subagents[0];
+        assert!(child.read_only && !child.muster_archivable);
+
+        let archive = |session: &str| AgentOrganizeRequest {
+            session: session.into(),
+            action: Action::Archive as i32,
+            ..Default::default()
+        };
+        assert!(!service.archives_in_muster(&archive(&child.id)));
+        assert!(service.archives_in_muster(&archive(SESSION)));
+        let stamp = || store::session(&db, SESSION).unwrap().unwrap().updated_ms;
+        let before = stamp();
+        assert_eq!(service.organize(archive(SESSION)).await.unwrap(), SESSION);
+        assert!(!listed());
+        assert_eq!(stamp(), before);
+
+        // Orca records the chat anew: it is listed again.
+        let later = SystemTime::now() + Duration::from_secs(120);
+        let later = later.duration_since(UNIX_EPOCH).unwrap().as_millis() as i64;
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute(
+                "UPDATE agent_session_records
+                 SET record_json = json_set(record_json, '$.updatedAt', ?1)
+                 WHERE session_id = ?2",
+                params![later, SESSION],
+            )
+            .unwrap();
+        service.rescan().await;
+        assert!(listed());
     }
 
     #[test]

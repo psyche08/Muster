@@ -1344,7 +1344,8 @@ AXWebArea title="Session - Claude Code"
         assert!(CLAUDE.bound_window);
         assert!(CODEX.bound_window);
         assert!(!CATDESK.bound_window);
-        assert!(!Controls::UNRECORDED.bound_window);
+        let unrecorded = Controls::UNRECORDED;
+        assert!(!unrecorded.bound_window);
     }
 
     /// A look that reads one window only takes Claude's list from the

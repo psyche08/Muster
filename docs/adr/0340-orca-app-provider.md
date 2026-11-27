@@ -130,16 +130,16 @@ owns the final choice; nothing else in this ADR depends on the spelling.
 
 ### 2. Scope of the first implementation
 
-Chat sessions are in scope for every operation. Terminal agents are
-listed and readable, with text send and interrupt through Orca's
-terminal methods; their approvals and questions live inside the agent's
-own TUI, Orca exposes no structured answer for them, and Muster reports
-them as unsupported with that reason. Bot group rooms (`bot-group-…`
-session ids), sub-agent rows and sessions that never started are left out
-of the catalog or the transcript. A user-role message that no person typed
-(it carries `from` or `origin`, for example an automation run) stays in the
-transcript as a system row, so the turn it started is not left without a
-cause.
+Chat sessions are in scope for every operation. Terminal agents are not
+implemented: section 15 is their design. Their approvals and questions
+live inside the agent's own TUI, and Orca exposes no structured answer
+for them. Bot group rooms (`bot-group-…`
+session ids) and sessions that never started are left out of the catalog.
+A sub-agent's rows are left out of its session's transcript and shown as
+that sub-agent's own read-only history (section 13). A user-role message
+that no person typed (it carries `from` or `origin`, for example an
+automation run) stays in the transcript as a system row, so the turn it
+started is not left without a cause.
 
 ### 3. Session source
 
@@ -159,7 +159,8 @@ A driver module `muster-agent/src/orca_ide.rs` implements `AppDriver`:
   to Muster's history items (message, tool call and result, diff,
   approval, question, status, turn boundary). Hidden rows, sub-agent
   rows and reasoning or lifecycle status rows are filtered as Orca's own
-  window filters them.
+  window filters them. A sub-agent's rows are read by a viewer of their
+  own (section 13).
 - `observe_runtime`: when `orca-runtime.json` names a live, verified
   instance (section 5), poll `agent.list` and, for open sessions,
   `agentSession.history` with the `(epoch, sequence)` cursor, to learn
@@ -186,14 +187,14 @@ columns start empty and are filled as phase B lands.
 | | open in the app | RPC `agentSession.reveal` | unsupported: no reveal for a pane was found | reply `ok` | – | – | – |
 | | create | RPC `agent.launch` with `surface:"chat"`, an existing workspace target and Orca's default agent (section 11) | not offered (a remote caller should not start a TUI it cannot answer) | `outcome.sessionId` and `prompt.outcome = journaled`; an ambiguous result is queried with `agent.launchReplay` under the same operation id, never retried under a new one | – | – | – |
 | | project association | source: `location.workspaceId` to a path | RPC row's `worktreeId` | – | – | – | – |
-| | sub-agents | read-only: rows carrying `agentId` shown under the parent turn | unsupported | – | – | – | – |
+| | sub-agents | read-only: the rows attributed to one producer (`producer_agent_id`) are a hidden child session of the chat | unsupported | – | – | – | – |
 | History and output | paging, updates, tool calls, diffs | source `journal_items`; RPC `agentSession.history` (`before`/`after`, limit 200) while live | RPC `agent.read` (last 100 entries, lossy; marked partial) | item id and revision | – | – | – |
 | | usage | unsupported until a persisted usage field is confirmed | unsupported | – | – | – | – |
 | Lifecycle | running, waiting, idle, unknown, exited | section 3 state mapping | `agent.list` `state` | – | – | – | – |
 | | close | RPC `agentSession.close` (stops the runtime, keeps the record) | RPC `terminal.stop` | lease `released` in a later read | – | – | – |
-| | delete, archive | not exposed: delete is permanent and Orca has no archive | not exposed | – | – | – | – |
+| | delete, archive | delete is not exposed: it is permanent. Orca has no archive; Muster's own archive hides a chat in Muster only (section 13) | not exposed | – | – | – | – |
 | | rename | RPC `agentSession.rename` | unsupported | `conversationName` in a later read | – | – | – |
-| Send | text | RPC `agentSession.send`, `delivery:"queue-if-active"` | RPC `terminal.send` | chat: `agentSession.sendRecorded{clientMessageId}` is true, then the user item appears in the journal; turn completion is a separate observation. Terminal: accepted only; marked unconfirmed | – | – | – |
+| Send | text | RPC `agentSession.send`, `delivery:"queue-if-active"` | RPC `terminal.send` | chat: `agentSession.sendRecorded{clientMessageId}` is true, then the user item appears in the journal; turn completion is a separate observation. Terminal: not implemented; the prompt receipt of section 15 | – | – | – |
 | | queue while a turn runs | same call; the reply says queued | unsupported | queued item id in `history.queuedMessages` | – | – | – |
 | | steer | RPC `agentSession.send` without `delivery`, only when the caller asked for steer and the agent declares `steering` | unsupported | as text | – | – | – |
 | Queue | list | RPC `history.queuedMessages`; source `journal_queue_cards` when closed | unsupported | – | – | – | – |
@@ -210,7 +211,7 @@ columns start empty and are filled as phase B lands.
 | | set model, effort, permission mode, plan mode | RPC `agentSession.setOption{key, value}`; exact model and effort keys are read from `options` at run time | unsupported | the value in a later `options` read | – | – | – |
 | | Chat/Code switch | not applicable | not applicable | – | – | – | – |
 | Workspace | files, Git history, diffs | Rust, on the workspace path from the record | Rust | – | – | – | – |
-| Operation recovery | status query, late receipt, explicit resend | Muster's ledger records the Orca `clientOperationId`; a retry reuses it and Orca's ledger returns the first result; `sendRecorded` answers an unknown send | terminal send has no receipt: an unknown outcome stays unknown and is never resent automatically | – | – | – | – |
+| Operation recovery | status query, late receipt, explicit resend | Muster's ledger records the Orca `clientOperationId`; a retry reuses it and Orca's ledger returns the first result; `sendRecorded` answers an unknown send | terminal send is not implemented. Its receipt and the rule that an unknown outcome is never resent are in section 15 | – | – | – | – |
 | Safety and diagnostics | authorization | `agents:orca-ide`, checked in Rust before any route | same | – | – | – | – |
 | | lock screen | the RPC needs no desktop turn; whether a locked Mac may be controlled stays the owner's Locked Use decision and is not relaxed by this route | same | – | – | – | – |
 | | version gate | `status.get`: protocol version in `[2, 3]` and the needed capability string, else that capability is unsupported with the reason "this Orca version is not verified" | same | – | – | – | – |
@@ -425,8 +426,8 @@ The main session reviewed sections 1 to 9 and decided:
    `AppDriver` and capability steps of ADR 0341 merge: the registry
    entry, `orca-ide.toml`, the driver, the host's two socket answers and
    the capability-matrix row.
-7. **Scope.** As section 2. Usage, input assistance, delete and archive
-   are not built.
+7. **Scope.** As section 2. Usage, input assistance and delete are not
+   built; archive was added later as Muster's own (section 13).
 8. **Store reads.** `mode=ro` and `query_only`, no checkpoint, no
    transaction held across calls, and a store version above the verified
    one is refused.
@@ -569,6 +570,67 @@ Not proposed: creating an Orca workspace or adding a project remotely,
 and choosing model or effort for an Orca chat (until the option keys are
 confirmed).
 
+**Three more surfaces, to decide with the above.** None is implemented.
+Each names what Orca offers (from the 1.4.278 bundle, not from a running
+instance), the field or request it needs, and which clients change.
+
+1. **Permission mode and plan mode.**
+   - Orca: `agentSession.setOption{key, value}` with the keys
+     `permissionMode` (per agent; for Claude Code `ask`, `accept-edits`,
+     `auto`, `full-access`) and `interactionMode` (`default`, `plan`;
+     applied to the next turn). `agentSession.options` lists each as a
+     descriptor with its choices, its current value and `settable`.
+   - Wire: `AgentChatOptions` gains `repeated Mode modes`, where `Mode`
+     is `{string id; string label; repeated AgentChatOption choices;
+     string note}`; `AgentChatSetOptionsRequest` gains
+     `map<string, string> modes` (descriptor id to choice name). Both
+     additive. The daemon passes only ids and values it has just read
+     from `options`.
+   - Engine: the choices request carries a model and an effort only; it
+     gains the same list. No change to `Controller`'s signature is
+     needed if the list travels inside the existing options value; that
+     is to be checked with the main session before any code.
+   - Clients: all four (Apple, Windows, Android, HarmonyOS) render one
+     more picker per mode in the options sheet, from the shared view
+     model. An old client ignores the field; a new client shows nothing
+     for a Mac that sends none.
+   - To decide: whether a remote client may raise the permission mode
+     (to `full-access`) at all, or only lower it. The proposal is to
+     list every choice but refuse a raise from a locked Mac.
+2. **Orca's image attachments.**
+   - Orca: a send's `blocks` may hold `{type: "image-ref", path}` when
+     the agent declares `imagePrompts`; at most 20 images and 64 MiB a
+     message. A controller on the same Mac may give a local absolute
+     path; the `agentSessionAttachment.upload*` requests exist for
+     remote clients.
+   - Wire: nothing. `AgentAttachment` already carries the bytes and the
+     media type, and the daemon already stores the file on the Mac.
+   - Engine: today every provider gets the stored paths appended to the
+     prompt text. The driver's send would instead receive the stored
+     attachments and decide: for Orca, an image becomes an `image-ref`
+     block and anything else stays a path in the text. That changes the
+     send surface between the engine and a driver, so it goes to the
+     main session first.
+   - Clients: none change.
+   - To confirm on a running instance: that a path outside Orca's own
+     attachment directory is accepted; if not, the upload requests are
+     used and the 384 KiB chunking applies.
+3. **Opening the chat in Orca.**
+   - Orca: `agentSession.reveal` (capability `agent-session.reveal.v1`);
+     its parameters are not confirmed.
+   - Wire: the protocol has no request that only shows a session in its
+     app. A new `AgentRevealRequest{string session; string op_id}`,
+     service `agent.reveal.v1`, advertised by a Mac that answers it,
+     under the provider's Agent control scope and the owner's switch.
+     Refused on a locked Mac: it changes what the screen shows and
+     nobody is there to see it.
+   - Engine: one more `Controller` request, or a method on the bridge
+     beside `create`; to be chosen with the main session.
+   - Clients: one menu item on a session row, on all four, shown only
+     for a Mac that advertises the service.
+   - The least useful of the three; it can be dropped without loss to
+     the others.
+
 ### 13. Operation coverage
 
 What "all agent operations" comes to for an Orca chat session: every
@@ -593,9 +655,9 @@ Reading and listing:
 | State: idle, running, waiting | Read, finer under Switch | From the record alone; the turn and its prompts while the link is on |
 | Prompt cards shown to clients | Switch | Read from the store, shown only while a controller is attached |
 | Queued-message rows | Read | Listed from the store; their two actions are Switch |
-| Sub-agent rows under a parent | Open | The store records them; no row is built yet |
+| Sub-agent rows under a parent | Read | A hidden, read-only child per sub-agent, from the journal rows Orca attributes to it; see below |
 | Usage (tokens, cost) | No | No persisted usage field was found in the store |
-| Terminal agents (Orca's terminal panes) | Open | Not chat sessions: listing and reading need the control route (`agent.list`, `agent.read`), so they would be Switch |
+| Terminal agents (Orca's terminal panes) | Open | Not chat sessions: listing and reading need the control route (`agent.list`, `agent.read`), so they would be Switch. Designed in section 15 |
 
 Driving a chat:
 
@@ -614,7 +676,7 @@ Driving a chat:
 | Slash-command and file completion | No | A window feature of Claude and Codex; Orca's result shapes are unconfirmed and clients offer it for those two only |
 | Compact | No | As completion |
 | Sending on a locked Mac | Switch | Through Locked Use, as for every app session. The Mac is unlocked for it although Orca does not need its window: Open, to skip the unlock for an app with a local interface |
-| Scheduled and dispatched sends | Switch | The scheduler's jobs take the same path as a send; its preflight also asks that Accessibility is granted to the daemon, which Orca does not use. Dispatch sends only to sessions it created, and it cannot create Orca's |
+| Scheduled and dispatched sends | Switch | The scheduler's jobs take the same path as a send. Its preflight asks that Accessibility is granted to the daemon only for an app driven through its windows, so not for Orca; the allowlist entry and the Locked Use setting are asked as for any app. Dispatch sends only to sessions it created, and it cannot create Orca's |
 
 Creating and organising:
 
@@ -626,7 +688,7 @@ Creating and organising:
 | Create with a model or an effort | No | Refused by name; they are set on the chat afterwards |
 | Create from the scheduler, dispatch or Locked Use | No | Refused by name: creation is a direct request to an unlocked Mac |
 | Pin, move, sections | No | Orca's sidebar has none of them |
-| Archive | No | Orca has no archive. Muster's own archive (hiding a session in Muster) is Open |
+| Archive | Read | Orca has no archive; Muster keeps its own (ADR 0212), which hides the chat in Muster only. See below |
 | Rename, delete | No | Muster has no such request for any app; Orca's delete is permanent |
 | Open the chat in Orca's window | Open | Orca has `agentSession.reveal`; Muster has no such request for any app |
 
@@ -634,28 +696,67 @@ Around the session:
 
 | Operation | Status | How, or why not |
 |---|---|---|
-| Files and Git of the working directory | Open | The daemon already answers them from the session's directory, which Orca's record gives (a folder workspace without a launch directory has none). Clients hide the tab: the profile says `files = false`, and a capability under the switch would hide it while the switch is off although nothing of it uses the control route |
-| Terminal in the working directory | Read | Not the app's: a Muster terminal in the session's directory, offered where the record gives one |
+| Files and Git of the working directory | Read | Read by the daemon from the session's directory, with the switch on or off (`route::APART_FROM_CONTROL`). A session whose record gives no directory (a folder workspace without a launch directory) has no tab in the clients, and the daemon answers "the session has no working directory" |
+| Terminal in the working directory | Read | Not the app's: a Muster terminal in the session's directory, offered where the record gives one. For a session without a directory the daemon refuses to start or restart one ("Session working directory is missing or unavailable") and nothing is created |
 | Chat mode (list, open) | No | Orca has no chat mode beside its agent sessions |
 | Side chat | No | Forks a Claude Code or Codex CLI session; an Orca chat is neither |
-| Inspect the window, question diagnostics | No | Accessibility tools; Orca is never read through Accessibility (decision 10.2) |
+| Inspect the window, question diagnostics | No | Accessibility tools; Orca is never read through Accessibility (decision 10.2). The owner's own diagnostics follow the same rule; see section 14 |
 | The look after a failed send (vision) | No | As inspect; a send's outcome comes from Orca's record |
 | Cloud sessions | No | Orca has none |
 
 What "Open" would take, in the order proposed:
 
-1. **Files and Git.** Declare files for Orca outside the switch: the
-   capability set of a switched app keeps what does not use its control
-   route. A change in `route.rs` and the profile, no new request.
-2. **Sub-agent rows**, read-only, from the store.
-3. **Muster's own archive** for Orca's sessions.
-4. **Sending on a locked Mac without unlocking it.** Shared with
-   DeepSeek Harness; it changes Locked Use and needs its own decision.
-5. **Terminal agents.** A second kind of session with its own reads and
-   its own send (`terminal.send`, which has no receipt).
+1. **Files and Git.** Done: see the row above.
+2. **Sub-agent rows**, read-only, from the store. Done. Orca keeps no
+   session for a sub-agent: its rows are in the parent's journal, each
+   with the producer's id in `journal_items.producer_agent_id`. Every
+   producer with a visible row in the current epoch of a listed chat
+   becomes one catalog row, `orca-subagent:<session>:<sub-agent>`, hidden,
+   read-only, with the chat as its parent and relation `subagent`, so the
+   clients' existing Subagents section lists it and opens its history. The
+   history is the producer's visible rows in journal order, read and
+   re-checked like the chat's own (count and revision sum). The chat's
+   own history is unchanged. A child has no controller, no prompt cards
+   and no queue; its title is `Subagent <id>`, its directory is the
+   parent's, and its state is unknown, because the record says nothing
+   about a sub-agent's work. A producer id that is not plain (letters,
+   digits, `-`, `_`, `.`, at most 128 bytes) gets no row. The row shapes
+   are from the 1.4.278 bundle and schema only; no store with sub-agent
+   rows has been read (see "To confirm on a running instance").
+3. **Muster's own archive** for Orca's sessions. Done. A listed chat is
+   offered Archive, and the request is kept in Muster's own archive file
+   (ADR 0212): nothing is written to Orca's store and nothing is asked
+   of its runtime, so it needs neither the owner's switch, Accessibility
+   nor Locked Use, and the chat stays as it was in Orca's own window.
+   The chat leaves Muster's list until the `updatedAt` of its record is
+   later than the archive, when it is listed again; Muster has no
+   unarchive of its own. A sub-agent's row is not offered it. A
+   controller already attached to the chat is not detached by it, and a
+   prompt the chat is waiting on stays in Orca.
+4. **Sending on a locked Mac without unlocking it.** Open; a proposal,
+   no code. Today a send to an Orca chat on a locked Mac takes the Locked
+   Use path of every app session: the phone's signed authorization, the
+   cover, the temporary unlock, the send, the relock. Orca's send is a
+   request on a local socket and needs none of the last four. The
+   proposal is that an operation on a provider whose route does not need
+   Accessibility (`Route::of_app(provider).needs_accessibility()` is
+   false: Orca and DeepSeek Harness) runs on a locked console without
+   the cover, without the watchdog, without the temporary unlock and
+   without waiting for the unlock and the relock to be observed. What
+   still gates the send, unchanged: the provider's Agent control scope;
+   the owner's switch for the control route (section 14); the owner's
+   Locked Use setting on that Mac, so a Mac whose owner has not allowed
+   control while locked still refuses; the signed, short-lived
+   authorization bound to the request's hash, so a person still approves
+   each operation from the phone; the operation ledger and the rule that
+   an unknown outcome is not resent. Creation stays refused on a locked
+   Mac (section 11). It is not decided here because it is shared with
+   DeepSeek Harness, changes `LOCKED_USE.md`, and lets an agent work on
+   a Mac whose screen never showed that anything was asked of it.
+5. **Terminal agents.** Open; designed in section 15, no code.
 6. **Permission and plan mode, Orca's image attachments, opening the
-   chat in Orca.** Each needs a surface the engine or the protocol does
-   not have.
+   chat in Orca.** Open; no code. What each needs is one list at the end
+   of section 12, so the protocol is decided once.
 
 Send, approval, question cards, interrupt, the queue's actions and the
 model choices are implemented in `orca_ide::live` and tested against a
@@ -860,6 +961,27 @@ by the list: the list only refuses.
   Locked Use lease, the navigation return) only refuse an app that is
   not on it. With the entry they let a request for Orca continue to the
   same route as above.
+- `scheduler::preflight`, and the check that runs while a scheduled job
+  is at work on an unlocked console, ask for the daemon's Accessibility
+  grant only where `Route::of_app` says the app is driven through
+  Accessibility. For Orca (and DeepSeek Harness) the grant is not asked:
+  a Mac that never granted it can still serve Orca's sessions once the
+  entry is there.
+
+- The diagnostics of the Mac's own user (`muster debug`). Three of them
+  read the windows of whatever process they are given, by pid or by
+  app name: `ax-dump`, `ax-windows` and `ax-sessions`. They would have
+  read Orca, which no profile rule stops, so the daemon refuses them by
+  name before the platform is asked: "Orca is never read through
+  Accessibility (ADR 0340); nothing was read". A pid counts as Orca's
+  when its executable is inside `Orca.app`, helper processes included.
+  The others start no read of Orca: `ax-select-session` on an Orca
+  session takes the app's queue and then finds no driven profile for
+  it (`native_app::profiles()` holds driven apps only) and ends with
+  "this session is not visible in its native app"; `ax-question` and
+  the remote `locked-inspect` reach a controller that has no window
+  diagnostic; `ax-chat`, `ax-chat-options` and `ax-chat-mode` take
+  Claude or ChatGPT only.
 
 The profile test `an_app_with_an_owners_switch_is_never_found_by_its_windows`
 holds the first two: an app with a `[runtime]` switch records no `gui`,
@@ -924,9 +1046,12 @@ service says whether it holds on a given Mac.
 - A Mac lists the service in its device info only while the switch is
   on, as it lists its other services.
 - `route::capabilities_on(provider, domain, services)` is the profile's
-  set for a Mac that advertises the app's switch, and the empty set for
-  one that does not. The shared core asks it with the services of the
-  session's Mac, so a client offers Orca's operations only there.
+  set for a Mac that advertises the app's switch. For one that does not
+  it is that set cut down to `route::APART_FROM_CONTROL`: what the
+  daemon does itself, never through an app's control route (the working
+  tree, its files and Git history). The shared core asks it with the
+  services of the session's Mac, so a client offers Orca's control
+  operations only there.
 - No message changes. An old client has a profile that declares nothing
   for Orca and shows what it shows today. An old Mac, and a Mac with the
   switch off, advertise no such service, so a new client shows the same.
@@ -963,6 +1088,134 @@ changes with this ADR.
 - Other clients show nothing: the policy is this Mac's and is not
   changed from another device.
 
+### 15. Terminal agents (design, not implemented)
+
+Nothing in this section is code. Every shape is read from the 1.4.278
+bundle (`out/cli/specs/agent-conversations.js`,
+`out/cli/agents/agent-conversations.js`,
+`out/shared/agent-conversations/agent-conversation-contracts.js`,
+`out/shared/rpc-contract/terminal/terminal-unary-params.js`,
+`out/cli/terminals/terminal-send.js`,
+`out/cli/runtime/connection/terminal-prompt-mutation-recovery.js`,
+`out/shared/terminal/runtime-policy/terminal-runtime-capabilities.js`
+and the host chunk `out/main/chunks/orcad-retained-source-*.js`). No
+request was sent to a running Orca.
+
+**What Orca keeps for a terminal agent.** A pane has a key
+`<tabId>:<leafUuid>` and a handle `term_<id>`; the handle changes when
+Orca restarts. Orca mints an Orca session id for the agent in the pane
+only after the agent's first hook report, and a new one after the
+agent's `/clear`. The session database has no row for it.
+
+**How a pane becomes an `AgentSession`.**
+
+| Field | Value | Note |
+|---|---|---|
+| Listed when | the owner's switch is on and the runtime answers | The list is `agent.list`, a control-route request. With the switch off a Mac lists Orca's chats (from the store) and no terminal agent |
+| Which rows | `kind: "terminal"` with a non-null `orcaSessionId` | A `chat` row is already listed from the store. A pane whose agent has not reported yet has no id that outlives a restart, so it is not listed |
+| `id` | `orca-terminal:<orcaSessionId>` | After `/clear` Orca mints a new id: the old row leaves the list and a new one appears. Muster does not join them |
+| Domain, provider | `Domain::App`, `orca-ide` | The same authorization scope as a chat |
+| Title | `title`, else the agent's name | |
+| Directory | none at first | The row gives `worktreeId`, `workspace` and `repo`; whether any of them is a path is not confirmed, so Files, Git and the terminal tab are not offered |
+| State | `working` is Running; `blocked` is WaitingApproval; `waiting` and `done` are Idle; anything else Unknown | `blocked` is shown, but cannot be answered from Muster |
+| `modified` | `updatedAt` | |
+| Parent, hidden | none, not hidden | |
+| Muster's own archive | not offered at first | The row is not from a store Muster reads, so "listed again when it changes" cannot be checked while the switch is off |
+
+Capabilities: history is `partial`; approvals and question cards are
+unsupported with the reason "answered in the agent's own terminal";
+model, effort, queue and attachments are unsupported; send and interrupt
+are unsupported until the decision below.
+
+**What partial history means.** `agent.read{id, limit}` returns the
+newest entries only, at most 100, with `limited: true` when older ones
+exist. It takes no cursor, so older entries cannot be asked for. Muster
+would show that window and say so: the history is declared partial with
+the reason "Orca gives the last 100 entries of a terminal agent". An
+entry has no id and no time, so the window has no stable revision: each
+read replaces the whole window, and its revision is a digest of the
+entries. An entry with `shortened: true` is text Orca cut, and is shown
+as cut. `kind: "tool"` becomes a tool row from `tools[{name, state}]`,
+`kind: "error"` an error row, `pending: true` an unfinished row.
+`agent_no_transcript` is an empty history with that reason. Every read
+is a request to Orca's runtime, so it is made only while a client has
+the session open and no more often than once in two seconds.
+`terminal.read` is not history: it is the pane's screen text.
+
+**Requests and what the bundle confirms.**
+
+| Request | Parameters | Result | Bundle confirms | Left for a running instance |
+|---|---|---|---|---|
+| `agent.list` | `{worktreeId?, state?}` | rows `{orcaSessionId \| null, kind, agent, state, worktreeId, workspace, repo, hostId, paneKey, title, lastAssistantMessage, updatedAt}`, `truncated`, `hostScope` | the parameter schema in the host chunk; the row fields in the shared contract and the CLI's formatter; states `working`, `blocked`, `waiting`, `done` | what `workspace` holds; how many rows before `truncated`; whether a pane without an id is listed |
+| `agent.show` | `{id}` | `{orcaSessionId, kind, places[]}` | parameters; the three result fields | the fields of a place |
+| `agent.read` | `{id, limit?}`, `limit` an integer from 1 to 100, 20 when absent | `{entries[{kind, role, text, tools[{name, state}], shortened, pending}], limited, state}` | the parameter schema with its maximum; the entry fields | the order of entries; which `kind` values occur beside `message`, `tool`, `error` |
+| refusals of the three | | codes `agent_unknown`, `agent_provider_id`, `agent_terminal_handle`, `agent_invalid_id`, `agent_unavailable`, `agent_no_transcript` | the six codes, as one table in the host chunk | which code a `/clear`ed id gets |
+| `terminal.send`, a prompt | `{terminal, text, enter: true, agentPrompt: true, client: {id, type: "desktop"}, requireAgentStatus?: "sendable", waitSubmitMs?}` and, on the frame, `orchestrationRequestId` | `send{accepted, refusedReason?, bytesWritten, handle, prompt{requestId, stages[], provider, observation, processIncarnation, generation, baselineWorkingSequence}}` | the parameters; that exactly this combination is a durable mutation keyed by `orchestrationRequestId`; the result fields; the stages `input_accepted` and `turn_started`; the observations `supported`, `unsupported`, `permission`, `incarnation_replaced`; the error codes `agent_prompt_blocked`, `agent_prompt_stalled`, `terminal_handle_stale`, `terminal_not_writable`, `terminal_exited`, `terminal_gone` | all of it in practice: how long `turn_started` takes, which agents give `supported` |
+| `terminal.send`, an interrupt | `{terminal, interrupt: true}` | `send{accepted, bytesWritten, handle}` | the parameter; that it is not a durable mutation | whether the agent stops |
+| `terminal.read` | `{terminal, cursor?, limit?, screen?}` | `{status, source, draft, nextCursor, oldestCursor, latestCursor, truncated, limited, tail[]}` | the fields | what `draft` holds for each agent's composer |
+| `terminal.wait` | `{terminal, for: "exit" \| "tui-idle", timeoutMs?}` | | the parameters | |
+| `status.get` capabilities | | `terminal.prompt-delivery.v1`, `terminal.send-approval-guard.v1` | the two strings and that the CLI checks the first before a prompt send | which hosts advertise them |
+
+**A terminal send has a receipt after all.** Earlier text in this ADR
+said it has none. That holds for raw input and for the interrupt, not
+for a prompt. In the bundle, a `terminal.send` with `agentPrompt: true`,
+non-empty `text`, `enter: true`, no `interrupt`, and
+`client.type: "desktop"` is a durable mutation: the client mints a UUID,
+sends it as `orchestrationRequestId`, and a host that advertises
+`terminal.prompt-delivery.v1` answers with `send.prompt`. Sending the
+same request again with the same id does not type again; it observes the
+prompt already recorded. The stage `turn_started` is Orca's own
+observation that the agent began to work after this input (a later
+hook report or working sequence than the baseline in the receipt).
+
+**How a send's outcome would be established.** By that receipt, and by
+nothing else:
+
+- **Sent**: `accepted` is true and `stages` contains `turn_started`.
+- **Not sent**: `accepted` is false, with `refusedReason`; nothing was
+  written (`bytesWritten` is 0).
+- **Unknown**: everything else. That includes a reply that was lost; an
+  `agent_prompt_blocked` or `agent_prompt_stalled` error raised after
+  the input was written; `observation` of `incarnation_replaced` or
+  `permission`; and `provider: "unsupported"`, where Orca wrote the
+  input but has no way to see the agent take it.
+- **Recovering an unknown**: `lookup_send` reissues the same request
+  with the same `orchestrationRequestId` and a `waitSubmitMs`, and only
+  to a runtime whose `runtimeId` is the one that took the first request.
+  A different `runtimeId`, a stale handle or a second unknown leaves the
+  outcome unknown. It is never typed again without the user's explicit
+  release, as for every provider.
+- **Reading the pane back does not establish it.** `terminal.read`'s
+  `draft` can show that the text still sits in the agent's composer, and
+  the tail can show the agent answering, but neither is tied to this
+  request: the same text may have been typed by the person at the Mac.
+  It may be shown to the user beside an unknown outcome; it never turns
+  unknown into sent or not sent.
+
+So a send is offered only where the receipt exists: the host advertises
+`terminal.prompt-delivery.v1`, and the last receipt for that pane did
+not say `provider: "unsupported"`. Elsewhere it is unsupported with the
+reason "this Orca cannot confirm a prompt typed into a terminal", not
+sent and marked unconfirmed.
+
+An interrupt has no receipt. It would be reported as accepted, and
+"stopped" would be the state in `agent.list` leaving `working`. It is
+proposed only together with send.
+
+**To decide before any code.**
+
+1. Whether Muster may send as `client.type: "desktop"`. The durable
+   path requires it. Muster does act for the person at that Mac, but
+   the value names Orca's own window, and Orca's own guidance for
+   another agent is "use orca orchestration send; never type into its
+   input".
+2. Whether listing only panes with an Orca session id is acceptable, or
+   panes without one should be listed by pane key and vanish on restart.
+3. Whether terminal agents are worth the second kind of session before
+   any of this ADR has been run against a real Orca. The proposal is to
+   do the read side (list, show, read) first, after device acceptance
+   of the chat side, and send only after decision 1.
+
 ## Alternatives
 
 - **Drive the window through accessibility.** It could not be recorded
@@ -998,8 +1251,10 @@ changes with this ADR.
   version is admitted.
 - Muster reads another app's local credential. This is the one decision
   in this ADR that needs the owner's explicit yes.
-- Terminal agents stay second-class: no approvals, no questions, sends
-  without a receipt.
+- Terminal agents are not implemented. As designed in section 15 they
+  stay second-class: listed only while the owner's switch is on, the
+  last 100 entries of history, no approvals, no questions, and a send
+  only where Orca returns a prompt receipt.
 - Orca records Muster's messages as sent by an agent.
 - The session database schema (record schema version 2) is also
   undocumented; the reader checks the version and refuses a newer one
@@ -1093,6 +1348,16 @@ capability that depends on it is declared.
   question and turn rows (the pending-prompt query filters on the column).
 - Whether a sub-agent's approval or question is written on a root row or
   only under the sub-agent; only root rows are offered for an answer.
+- That Orca moves a record's `updatedAt` forward when the chat is used
+  again (a new turn), which is what lists a chat archived in Muster
+  again.
+- Sub-agent rows in a real store: that a sub-agent's rows are visible
+  (`hidden = 0`) rows with `producer_agent_id` set and the same id in the
+  payload's `agentId`; what `producer_agent_id` holds for a background
+  task as against a spawned agent, and whether `producer_parent_ref`
+  nests one under another (children are listed flat under the chat); what
+  `subagent_row = 1` marks; and whether a name better than the id is
+  recorded for the title.
 - That the id of the user message Orca journals for a send equals the
   `clientOperationId` of that send.
 - That `agent_session_command_receipts` holds one row per accepted

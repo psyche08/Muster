@@ -340,6 +340,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
                 && chat.session.mode != "chat"
                 && chat.session.mode != "cloud"
+                // No directory, nothing to browse: the daemon would
+                // answer "the session has no working directory".
+                && !chat.session.cwd.is_empty()
                 && offers(state, &chat.session, Capability::Files),
             provider_label: provider_label(&chat.session),
             composer_suggestion: if chat.session.read_only {
@@ -1261,6 +1264,9 @@ mod tests {
         let session = &mut state.chat.as_mut().unwrap().session;
         session.mode = String::new();
         session.state = "idle".into();
+        // A session whose record gives no directory has no files to show.
+        assert!(!view_model(&state).chat.unwrap().can_browse_files);
+        state.chat.as_mut().unwrap().session.cwd = "/Users/example/project".into();
         let chat = view_model(&state).chat.unwrap();
         assert!(!chat.can_interrupt && chat.can_choose_model && chat.can_browse_files);
         assert_eq!(chat.provider_label, "Codex");
@@ -1639,6 +1645,15 @@ mod owner_switch_tests {
             // An app without a switch is offered as its profile declares.
             assert!(offers(&state, &session("claude", "off"), capability));
             assert!(offers(&state, &session("claude", "unknown"), capability));
+        }
+        // Files are read by the daemon from the session's directory, not
+        // through the control route: offered with the switch on or off.
+        for device in ["on", "off", "unknown", "phone"] {
+            assert!(offers(
+                &state,
+                &session("orca-ide", device),
+                Capability::Files
+            ));
         }
         state.self_info = Some(info(&[switch]));
         assert!(offers(
