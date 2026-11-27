@@ -18,7 +18,7 @@ struct QueuedMessages: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("待发消息 · \(messages.count)", systemImage: "text.line.first.and.arrowtriangle.forward")
-                .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+                .chatFont(.caption.weight(.medium)).foregroundStyle(palette.secondary)
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(messages, id: \.id) { message in
@@ -26,12 +26,12 @@ struct QueuedMessages: View {
                             // Selectable Text already exposes its contents to AX. A label
                             // override can recurse through AppKit in optimized macOS builds.
                             Text(message.prompt)
-                                .font(.subheadline).foregroundStyle(palette.text)
+                                .chatFont(.secondary).foregroundStyle(palette.text)
                                 .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
                             ForEach(message.options, id: \.self) { option in
                                 QueuedAction(option: option) { respond(message.id, option) }
-                                    .font(.caption.weight(.semibold)).buttonStyle(.bordered)
+                                    .chatFont(.control.weight(.medium)).buttonStyle(.bordered)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .disabled(submitting || outcomeUnknown)
                             }
@@ -50,7 +50,7 @@ struct QueuedMessages: View {
             .frame(height: min(max(contentHeight, 1), 180))
             if !error.isEmpty {
                 Label(error, systemImage: outcomeUnknown ? "clock.badge.questionmark" : "exclamationmark.circle")
-                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    .chatFont(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(12)

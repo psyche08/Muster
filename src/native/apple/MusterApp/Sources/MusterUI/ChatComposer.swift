@@ -85,20 +85,20 @@ struct ChatComposer: View {
                     if chat.completing { ProgressView().controlSize(.small) }
                 }
                 if !chat.completionError.isEmpty {
-                    Text(chat.completionError).font(.caption).foregroundStyle(.secondary)
+                    Text(chat.completionError).chatFont(.caption).foregroundStyle(.secondary)
                 }
             }
             if text.isEmpty && !chat.composerSuggestion.isEmpty {
                 HStack(alignment: .center, spacing: 8) {
                     Text(chat.composerSuggestion).textSelection(.enabled)
-                        .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                        .chatFont(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     Button {
                         draftText.wrappedValue = chat.composerSuggestion
                         #if os(iOS)
                         keyboardFocusRequest += 1
                         #endif
                     } label: {
-                        Label("Use", systemImage: "arrow.down.to.line").font(.callout)
+                        Label("Use", systemImage: "arrow.down.to.line").chatFont(.control)
                             .frame(minWidth: 44, minHeight: 44).padding(.horizontal, 8)
                             .contentShape(Rectangle())
                     }
@@ -135,7 +135,7 @@ struct ChatComposer: View {
                         .disabled(busy)
                         #endif
                         sideChatButton
-                        Text(chat.providerLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(chat.providerLabel).chatFont(.control).foregroundStyle(.secondary).lineLimit(1)
                         Spacer(minLength: 0)
                         if busy { ProgressView().controlSize(.small) }
                         sendControl
@@ -150,7 +150,7 @@ struct ChatComposer: View {
             .overlay(RoundedRectangle(cornerRadius: compact ? 22 : style.composerRadius)
                 .stroke(palette.border.opacity(style == .claude ? 1 : 0.5)))
             if style == .claude && !compact { controls.padding(.horizontal, 4) }
-            if let error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if let error { Text(error).chatFont(.caption).foregroundStyle(.red).textSelection(.enabled) }
         }
         .fileImporter(isPresented: $importer, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             switch result {
@@ -196,7 +196,7 @@ struct ChatComposer: View {
         .sheet(item: $preview) { item in
             VStack(spacing: 12) {
                 HStack {
-                    Text(item.value.name).font(.headline).lineLimit(2)
+                    Text(item.value.name).chatFont(.body.weight(.semibold)).lineLimit(2)
                     Spacer()
                     Button("Done") { preview = nil }
                 }
@@ -250,7 +250,7 @@ struct ChatComposer: View {
             sideChatButton
             if style == .claude { Spacer() }
             Text(chat.providerLabel)
-                .font(.system(size: ChatStyle.secondarySize)).foregroundStyle(palette.secondary)
+                .chatFont(.control).foregroundStyle(palette.secondary)
             if style != .claude { Spacer() }
             if busy { ProgressView().controlSize(.small) }
             sendControl
@@ -306,16 +306,16 @@ struct ChatComposer: View {
         TextField(placeholder, text: draftText, axis: .vertical)
             // Avoid SwiftUI recursively deriving the multiline field's AX label.
             .accessibilityLabel("Message")
-            .textFieldStyle(.plain).lineLimit((style == .claude ? 1 : 3)...8)
+            .chatFont(style.composer).textFieldStyle(.plain).lineLimit((style == .claude ? 1 : 3)...8)
             .frame(minHeight: style == .claude ? 28 : 60, alignment: .topLeading)
             .disabled(busy).onSubmit(send)
             .modifier(ComposerReturnKey(send: send))
             .onPasteCommand(of: [.image, .fileURL], perform: load)
         #else
         ZStack(alignment: .topLeading) {
-            if text.isEmpty { Text(placeholder).lineLimit(2).foregroundStyle(.secondary).padding(.top, 1) }
+            if text.isEmpty { Text(placeholder).chatFont(style.composer).lineLimit(2).foregroundStyle(.secondary).padding(.top, 1) }
             // Top and bottom: the keyboard is up from the start, below the crease.
-            PasteTextEditor(text: draftText, disabled: busy, fontSize: ChatStyle.bodySize * style.bodyScale, minimumHeight: compact ? 26 : (style == .claude ? 28 : 60),
+            PasteTextEditor(text: draftText, disabled: busy, fontSize: style.composer.pointSize(), minimumHeight: compact ? 26 : (style == .claude ? 28 : 60),
                             inAppKeyboard: !keyboardPrefs.systemKeyboard, compactKeyboard: layout.flex, autoFocus: layout.flex, focusRequest: keyboardFocusRequest, dock: keyboardDock) { images in
                 for (index, data) in images.enumerated() {
                     do { try add(data, name: "Pasted image \(index + 1).png", type: .png) }
@@ -337,9 +337,9 @@ struct ChatComposer: View {
                 }
             }.buttonStyle(.plain).accessibilityLabel("Preview \(item.value.name)")
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.value.name).font(.caption).lineLimit(1).frame(maxWidth: 150, alignment: .leading)
+                Text(item.value.name).chatFont(.caption).lineLimit(1).frame(maxWidth: 150, alignment: .leading)
                 Text(ByteCountFormatter.string(fromByteCount: Int64(item.value.data.count), countStyle: .file))
-                    .font(.caption2).foregroundStyle(palette.secondary)
+                    .chatFont(.badge).foregroundStyle(palette.secondary)
             }
             Button { attachments.removeAll { $0.id == item.id } } label: {
                 Image(systemName: "xmark.circle.fill").foregroundStyle(palette.secondary)
@@ -360,10 +360,10 @@ struct ChatComposer: View {
 
     private func unconfirmed(_ refusal: Muster_App_UnconfirmedSend) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("上一条消息还没有在 Mac 上确认送达").font(.subheadline.weight(.semibold))
+            Text("上一条消息还没有在 Mac 上确认送达").chatFont(.secondary.weight(.semibold))
             Text("重试将按正常流程发送输入框中的内容；忽略将关闭此提示。")
-                .font(.caption).fixedSize(horizontal: false, vertical: true)
-            Text(refusal.message).font(.caption2).foregroundStyle(.secondary)
+                .chatFont(.caption).fixedSize(horizontal: false, vertical: true)
+            Text(refusal.message).chatFont(.badge).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             HStack {
                 Button("重试") { send(releasing: refusal.token) }

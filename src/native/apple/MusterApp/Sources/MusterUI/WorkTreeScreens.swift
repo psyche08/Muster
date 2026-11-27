@@ -24,7 +24,7 @@ struct FilesView: View {
                         Image(systemName: entry.dir ? "folder" : "doc.text").foregroundStyle(entry.dir ? Color.accentColor : Color.secondary)
                         Text(entry.name)
                         Spacer()
-                        if !entry.dir { Text(bytes(entry.size)).font(.footnote).foregroundStyle(.secondary) }
+                        if !entry.dir { Text(bytes(entry.size)).chatFont(.caption).foregroundStyle(.secondary) }
                     }
                     .contentShape(Rectangle())
                 }
@@ -64,8 +64,8 @@ struct FileView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(file.isDiff ? "Recorded turn changes" : "Current file contents").font(.caption).foregroundStyle(.secondary)
-                if file.truncated { Text("Preview truncated").font(.caption).foregroundStyle(.orange) }
+                Text(file.isDiff ? "Recorded turn changes" : "Current file contents").chatFont(.caption).foregroundStyle(.secondary)
+                if file.truncated { Text("Preview truncated").chatFont(.caption).foregroundStyle(.orange) }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(10).background(.bar)
         }
         .navigationTitle(file.path)
@@ -99,7 +99,7 @@ struct SourcePreview: View {
                     .background(color(line).opacity(diff ? 0.08 : 0))
                 }
             }
-            .font(.system(.caption, design: .monospaced)).fixedSize(horizontal: true, vertical: false)
+            .chatFont(.code).fixedSize(horizontal: true, vertical: false)
             .padding(.vertical, 8)
         }
     }
@@ -128,9 +128,9 @@ struct GitView: View {
                 List(git.commits, id: \.hash) { commit in
                     Button { core.openGit(diffCommit: commit.hash) } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(commit.subject).font(.headline).lineLimit(2)
+                            Text(commit.subject).chatFont(.body.weight(.medium)).lineLimit(2)
                             Text("\(String(commit.hash.prefix(8))) · \(commit.author) · \(relative(commit.tsUnix))")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .chatFont(.caption).foregroundStyle(.secondary)
                         }
                         .contentShape(Rectangle())
                     }
