@@ -144,7 +144,11 @@ and no Claude font or logo asset is copied. DeepSeek follows the DeepSeek Harnes
 0.2.1 client's alias palette (white/#151517 canvas, bluish surfaces, four label
 levels, business blue for actions and links, 20pt user bubbles and a 28pt
 composer panel), uses system typography, and is otherwise identical in behavior.
-All three styles follow system light/dark appearance and retain Markdown,
+Every Apple Agent-session surface takes its type from one token table
+(`ChatFont` in `ChatStyle.swift`) whose macOS values are Codex desktop's
+defaults; the Claude style enlarges the body and composer by 1.125 and the
+DeepSeek style keeps a 1.5 body line height
+([ADR 0342](adr/0342-codex-typography-tokens.md)). All three styles follow system light/dark appearance and retain Markdown,
 collapsed activity/compact context, file changes, turn accounting, attachments
 and preview. The Mac session header and trace page use the DeepSeek Harness
 chrome and layout for every style; see
