@@ -16,8 +16,8 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
-use crate::model::SessionState;
 use crate::Error;
+use crate::model::SessionState;
 
 /// The store inside the app's data directory.
 pub const DB: &str = "agent-session-domain.db";
@@ -500,8 +500,9 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = store(dir.path());
         let conn = open(&db).unwrap();
-        assert!(conn
-            .execute("DELETE FROM agent_session_records", [])
-            .is_err());
+        assert!(
+            conn.execute("DELETE FROM agent_session_records", [])
+                .is_err()
+        );
     }
 }

@@ -295,13 +295,17 @@ mod tests {
 
     #[test]
     fn no_agent_is_a_refusal_not_a_guess() {
-        assert!(found(&["claude"], Some("blank"), &[])
-            .default_agent()
-            .is_err());
+        assert!(
+            found(&["claude"], Some("blank"), &[])
+                .default_agent()
+                .is_err()
+        );
         assert!(found(&[], None, &[]).default_agent().is_err());
-        assert!(found(&["claude"], None, &["claude"])
-            .default_agent()
-            .is_err());
+        assert!(
+            found(&["claude"], None, &["claude"])
+                .default_agent()
+                .is_err()
+        );
         assert!(installed(&json!({"settings": {}})).is_err());
         // A host that sends no settings still lists its agents.
         assert_eq!(

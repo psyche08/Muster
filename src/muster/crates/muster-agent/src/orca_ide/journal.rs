@@ -16,9 +16,9 @@ use muster_proto::v1::{InteractionQuestion, QuestionOption};
 use serde_json::Value;
 
 use super::store::open;
+use crate::Error;
 use crate::model::{Message, MessageKind, Role};
 use crate::text::{clip, compact};
-use crate::Error;
 
 const MAX_TEXT: usize = 16_384;
 /// The most rows one read returns.
@@ -527,7 +527,7 @@ pub fn queued(db: &Path, session: &str) -> Result<Vec<QueuedCard>, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::store::tests::{store, IDLE};
+    use super::super::store::tests::{IDLE, store};
     use super::*;
     use rusqlite::Connection;
     use serde_json::json;
@@ -626,10 +626,12 @@ mod tests {
         assert_eq!(rest.items.len(), 1);
         assert_eq!(rest.items[0].id, "c");
         assert_eq!(rest.items[0].observed_ms, 1_764_201_609_000);
-        assert!(read(&db, IDLE, Some(rest.items[0].at), 10)
-            .unwrap()
-            .items
-            .is_empty());
+        assert!(
+            read(&db, IDLE, Some(rest.items[0].at), 10)
+                .unwrap()
+                .items
+                .is_empty()
+        );
     }
 
     #[test]

@@ -30,7 +30,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::Error;
@@ -1956,9 +1956,11 @@ mod tests {
                 if request["method"] == "status.get" {
                     vec![reply(request, ready(&[STRUCTURED]))]
                 } else {
-                    vec![json!({"id": request["id"], "ok": true, "result": {},
+                    vec![
+                        json!({"id": request["id"], "ok": true, "result": {},
                             "_meta": {"runtimeId": "runtime-2"}})
-                    .to_string()]
+                        .to_string(),
+                    ]
                 }
             }));
             let link = Link::open(&restarted.config(), &machine).unwrap();
