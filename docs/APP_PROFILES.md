@@ -229,7 +229,7 @@ requirement, and the daemon's rules apply as for `[plugin]`. Like
 | Field | Values | Meaning |
 |---|---|---|
 | `descriptor` | relative path | The file under the app's home that names the running instance and its socket (`orca-runtime.json`); no leading `/`, no `..` |
-| `switch` | service name, optional | The service a Mac advertises while its owner lets Muster use the interface (`agent.orca-ide.control.v1`). The interface carries a credential the app wrote for its own clients, so every capability the profile declares holds only on a Mac that advertises it: `route::capabilities_on` answers the empty set elsewhere, and the daemon refuses every operation while the switch is off |
+| `switch` | service name, optional | The service a Mac advertises while its owner lets Muster use the interface (`agent.orca-ide.control.v1`). The interface carries a credential the app wrote for its own clients, so what the profile declares of it holds only on a Mac that advertises it: elsewhere `route::capabilities_on` keeps only what never uses the interface (`route::APART_FROM_CONTROL`: `files`), and the daemon refuses every control operation while the switch is off |
 | `questions` | bool | Question cards are answered through it (the `questions` capability) |
 | `queue` | bool, optional | Messages are queued and their queue is managed through it (the `queue` capability); false when absent |
 

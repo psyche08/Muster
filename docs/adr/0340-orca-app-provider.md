@@ -634,7 +634,7 @@ Around the session:
 
 | Operation | Status | How, or why not |
 |---|---|---|
-| Files and Git of the working directory | Open | The daemon already answers them from the session's directory, which Orca's record gives (a folder workspace without a launch directory has none). Clients hide the tab: the profile says `files = false`, and a capability under the switch would hide it while the switch is off although nothing of it uses the control route |
+| Files and Git of the working directory | Read | Read by the daemon from the session's directory, with the switch on or off (`route::APART_FROM_CONTROL`). A session whose record gives no directory (a folder workspace without a launch directory) has no tab in the clients, and the daemon answers "the session has no working directory" |
 | Terminal in the working directory | Read | Not the app's: a Muster terminal in the session's directory, offered where the record gives one |
 | Chat mode (list, open) | No | Orca has no chat mode beside its agent sessions |
 | Side chat | No | Forks a Claude Code or Codex CLI session; an Orca chat is neither |
@@ -644,9 +644,7 @@ Around the session:
 
 What "Open" would take, in the order proposed:
 
-1. **Files and Git.** Declare files for Orca outside the switch: the
-   capability set of a switched app keeps what does not use its control
-   route. A change in `route.rs` and the profile, no new request.
+1. **Files and Git.** Done: see the row above.
 2. **Sub-agent rows**, read-only, from the store.
 3. **Muster's own archive** for Orca's sessions.
 4. **Sending on a locked Mac without unlocking it.** Shared with
@@ -924,9 +922,12 @@ service says whether it holds on a given Mac.
 - A Mac lists the service in its device info only while the switch is
   on, as it lists its other services.
 - `route::capabilities_on(provider, domain, services)` is the profile's
-  set for a Mac that advertises the app's switch, and the empty set for
-  one that does not. The shared core asks it with the services of the
-  session's Mac, so a client offers Orca's operations only there.
+  set for a Mac that advertises the app's switch. For one that does not
+  it is that set cut down to `route::APART_FROM_CONTROL`: what the
+  daemon does itself, never through an app's control route (the working
+  tree, its files and Git history). The shared core asks it with the
+  services of the session's Mac, so a client offers Orca's control
+  operations only there.
 - No message changes. An old client has a profile that declares nothing
   for Orca and shows what it shows today. An old Mac, and a Mac with the
   switch off, advertise no such service, so a new client shows the same.
