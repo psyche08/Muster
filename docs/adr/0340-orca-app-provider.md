@@ -585,14 +585,14 @@ credential.
 | List, watch | B2, done (store) | B3: open panes through RPC `agent.list` |
 | History, updates | B2, done (journal) | B3: `agent.read`, last 100 entries, marked partial |
 | State (running, waiting, idle) | B2, done: persisted state from the record, live state while the link is on | B3 |
-| Send text | B2, done; not declared (see below) | B3: `terminal.send`, never confirmed |
-| Approval | B2, done; not declared (see below) | later: a TUI prompt has no structured form |
-| Question cards | B2, done; not declared (see below) | later: as approval |
-| Interrupt | B2, done; not declared (see below) | B3: the interrupt key through `terminal.send` |
+| Send text | B2, done; declared under the owner's switch (section 14) | B3: `terminal.send`, never confirmed |
+| Approval | B2, done; declared under the owner's switch (section 14) | later: a TUI prompt has no structured form |
+| Question cards | B2, done; declared under the owner's switch (section 14) | later: as approval |
+| Interrupt | B2, done; declared under the owner's switch (section 14) | B3: the interrupt key through `terminal.send` |
 | Lookup of an unknown send | B2, done: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
-| Queue: list, send now, delete | B2, done: listed from the store; the two actions are not declared (see below) | later: unsupported by Orca |
+| Queue: list, send now, delete | B2, done: listed from the store; the two actions are declared under the owner's switch (section 14) | later: unsupported by Orca |
 | Queue: edit, reorder, resume a paused queue | later: the edit and move results are unconfirmed, and the engine has no row for a paused queue | later: unsupported by Orca |
-| Model and effort | B2, done in the controller; not declared, and the daemon's request path does not reach it yet (see below) | later: unsupported by Orca |
+| Model and effort | B2, done; declared under the owner's switch (section 14) | later: unsupported by Orca |
 | Permission mode, plan mode | B3: the engine has no surface for them | later: unsupported by Orca |
 | Create | B2, done; reachable only while the link is on: direct request to an unlocked Mac, Orca's default agent. Not listed to clients (`creation_rank` is none) | later: not offered |
 | Create with a chosen agent, agent listing | B2, done on the Mac: `Bridge::create_as` and `Bridge::agents`; no request carries an agent until section 12 is decided | later: not offered |
@@ -604,13 +604,14 @@ credential.
 | Usage | later: no persisted usage field is confirmed | later |
 | Completions, compact | later: result shapes unconfirmed | later |
 
-Send, approval, question cards and interrupt are implemented in
-`orca_ide::live` and tested against a scripted peer, but the profile still
-declares none of them: the driver builds the link only while
-`AgentConfig.orca.rpc` is on, and no setting or policy turns it on yet. The
-profile's capabilities and the switch's source land together, once the
-owner has agreed to the use of Orca's credential. Until then an Orca chat
-is listed and read, and every control request is refused by name.
+Send, approval, question cards, interrupt, the queue's actions and the
+model choices are implemented in `orca_ide::live` and tested against a
+scripted peer. The profile declares them, and they hold on a Mac only
+while its owner has the control route's switch on (section 14). The
+switch is off unless the owner turns it on: until then an Orca chat is
+listed and read, and every control request is refused by name. None of
+it has been run against a real Orca; what that needs confirmed is listed
+under "To confirm on a running instance".
 
 How the controller works:
 
@@ -661,10 +662,10 @@ How the controller works:
   changed. An answer whose shape this build does not read offers
   nothing, and so does one in which two choices share an id or, after
   shared labels gave way to ids, a name.
-  The daemon's chat-options request still asks for Accessibility and an
-  unlocked desktop and opens the app's window before it calls the
-  controller, which a chat on the control route needs none of; that path
-  is changed when the capability is declared.
+  The daemon's chat-options request asks for Accessibility and an
+  unlocked desktop and opens the app's window only for an app driven
+  through its windows; for a session on `Route::Plugin` it asks the
+  controller directly, under the provider's queue.
 - **A chosen agent.** `Bridge::create_as` starts the chat under a named
   agent only when `preflight.installedAgents` lists it for the workspace
   and it is not turned off; otherwise nothing is created, and no other
@@ -676,8 +677,8 @@ How the controller works:
 - **Listing Orca for creation** is the driver's `creation_rank`, which
   stays none. The list of creatable apps is the same on every client and
   for every Mac; it cannot say that one Mac's Orca control route is on.
-  Orca joins it when the route's switch has a source and section 12's
-  choices read can say why a Mac offers nothing.
+  Orca joins it when section 12's choices read can say, per Mac, why
+  nothing can be created there.
 - **Between two reads of the link** a controller's call accepts the
   runtime socket only when the kernel names the pid of the launch the
   daemon's host verified at the last read (`live::Launch`); the code
