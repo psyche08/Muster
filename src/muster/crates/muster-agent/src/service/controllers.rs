@@ -1,0 +1,175 @@
+//! Attached controllers and their events.
+
+use crate::*;
+
+impl AgentService {
+    pub(crate) async fn controller_loop(
+        self: Arc<Self>,
+        mut rx: mpsc::Receiver<(String, ControllerEvent)>,
+    ) {
+        while let Some((session, event)) = rx.recv().await {
+            match event {
+                ControllerEvent::State(_) => {
+                    let projected = Self::project_locked(&self.inner.lock().unwrap(), &session);
+                    if let Some(s) = projected {
+                        let _ = self.events.send(Event::State(s));
+                    }
+                }
+                ControllerEvent::Interaction(interaction) => {
+                    self.inner
+                        .lock()
+                        .unwrap()
+                        .interactions
+                        .insert(interaction.id.clone(), session.clone());
+                    let _ = self.events.send(Event::Interaction(interaction));
+                }
+                ControllerEvent::Resolved { interaction } => {
+                    self.inner.lock().unwrap().interactions.remove(&interaction);
+                    let _ = self.events.send(Event::InteractionResolved {
+                        session,
+                        interaction,
+                    });
+                }
+                ControllerEvent::Detached { process } => {
+                    let projected = {
+                        let mut inner = self.inner.lock().unwrap();
+                        // A late exit from an older app launch cannot detach its replacement.
+                        if !inner
+                            .controllers
+                            .get(&session)
+                            .is_some_and(|c| c.process_identity() == process)
+                        {
+                            continue;
+                        }
+                        inner.controllers.remove(&session);
+                        inner.exited.insert(session.clone());
+                        inner.interactions.retain(|_, s| s != &session);
+                        Self::project_locked(&inner, &session)
+                    };
+                    if let Some(s) = projected {
+                        let _ = self.events.send(Event::State(s));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Attaches a controller musterd built from a platform channel.
+    pub fn attach(&self, controller: Arc<dyn Controller>) {
+        let id = controller.session_id();
+        {
+            let mut inner = self.inner.lock().unwrap();
+            inner.exited.remove(&id);
+            inner.controllers.insert(id.clone(), controller);
+        }
+        if let Some(s) = self.session(&id) {
+            let _ = self.events.send(Event::State(s));
+        }
+    }
+
+    /// Attaches a desktop Accessibility controller unless one is already
+    /// attached to a live app process for this session. A background scan
+    /// and an operation can both find the session unattached; the first one
+    /// wins, so an in-flight write and its unknown-outcome replay guard are
+    /// never replaced by a fresh controller. Returns whether it attached.
+    pub fn attach_native(&self, controller: Arc<dyn Controller>) -> bool {
+        let id = controller.session_id();
+        {
+            let mut inner = self.inner.lock().unwrap();
+            if inner
+                .controllers
+                .get(&id)
+                .is_some_and(|existing| existing.process_state() != ProcessState::Ended)
+            {
+                return false;
+            }
+            inner.exited.remove(&id);
+            inner.controllers.insert(id.clone(), controller);
+        }
+        if let Some(s) = self.session(&id) {
+            let _ = self.events.send(Event::State(s));
+        }
+        true
+    }
+
+    /// The sessions a controller of `kind` drives, with the app launch
+    /// each is bound to.
+    pub fn controllers_of(&self, kind: ControllerKind) -> Vec<(String, ProcessIdentity)> {
+        self.inner
+            .lock()
+            .unwrap()
+            .controllers
+            .iter()
+            .filter(|(_, c)| c.kind() == kind)
+            .map(|(id, c)| (id.clone(), c.process_identity()))
+            .collect()
+    }
+
+    /// DeepSeek Harness's Muster plugin, which musterd reads to drive the
+    /// app's sessions (`deepseek_app::refresh`).
+    pub fn deepseek_link(&self) -> Option<Arc<deepseek_app::Link>> {
+        self.deepseek.clone()
+    }
+
+    /// Whether a controller is attached to this session id.
+    pub fn has_controller(&self, id: &str) -> bool {
+        self.inner.lock().unwrap().controllers.contains_key(id)
+    }
+
+    /// Keep live or temporarily unobservable controllers, including their
+    /// unknown-delivery guards. Only a confirmed process exit permits reattach.
+    pub fn retains_native_controller(&self, id: &str) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .controllers
+            .get(id)
+            .is_some_and(|c| {
+                c.kind() == ControllerKind::NativeApp && c.process_state() != ProcessState::Ended
+            })
+    }
+
+    /// Clone before OS calls: never hold the catalog mutex across Accessibility IPC.
+    pub fn native_surface_ready(&self, id: &str) -> Result<bool, Error> {
+        let controller = self.inner.lock().unwrap().controllers.get(id).cloned();
+        match controller {
+            Some(c) if c.kind() == ControllerKind::NativeApp => c.native_surface_ready(),
+            _ => Ok(false),
+        }
+    }
+
+    pub fn inspection_navigation(&self, id: &str) -> native_navigation::restore::Navigation {
+        let controller = self.inner.lock().unwrap().controllers.get(id).cloned();
+        let hint = controller.and_then(|c| c.inspection_window());
+        native_navigation::restore::Navigation::for_inspection(id, hint)
+    }
+
+    pub(crate) fn controller(&self, id: &str) -> Result<Arc<dyn Controller>, Error> {
+        let inner = self.inner.lock().unwrap();
+        if inner.catalog.get(id).is_some_and(|d| d.hidden) {
+            return Err(Error::Unavailable(
+                "Subagent transcripts are read-only; use the parent session".into(),
+            ));
+        }
+        if let Some(controller) = inner.controllers.get(id) {
+            return Ok(controller.clone());
+        }
+        if cloud::is_cloud(id) {
+            return Err(Error::Unavailable(
+                "a cloud session takes prompts only; answer it in the provider's web app".into(),
+            ));
+        }
+        if desktop_chat::app_of(id).is_some() {
+            return Err(Error::Unavailable(
+                "no Accessibility controller: open this conversation from the desktop chat list"
+                    .into(),
+            ));
+        }
+        if !inner.catalog.contains_key(id) {
+            return Err(Error::NotFound(format!("session {id}")));
+        }
+        Err(Error::Unavailable(
+            "no Accessibility controller: open this session in its desktop app and grant Accessibility access".into(),
+        ))
+    }
+}
