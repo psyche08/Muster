@@ -444,7 +444,7 @@ fn scan_sidebar(
     title_is_unique: bool,
     resolver: &Resolver,
     trace: &Trace,
-    claude_sidebar: bool,
+    one_window: bool,
 ) -> SidebarScan {
     use muster_agent::ax_engine::sidebar;
     use muster_agent::profile::SessionList;
@@ -459,7 +459,7 @@ fn scan_sidebar(
     let listing = sidebar::list(
         &mut host,
         controls,
-        claude_sidebar,
+        one_window,
         &query,
         |node: &muster_agent::desktop_chat::AxNode| {
             let part = |text: &String| (!text.is_empty()).then(|| text.clone());
@@ -722,8 +722,12 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
         }
     }
     fn sidebar(&self) -> Result<muster_agent::native_navigation::Sidebar<Element>, Error> {
-        let claude_sidebar = self.sidebar_only() && self.profile.provider() == "claude";
-        let registry_title = claude_sidebar
+        let one_window = self.sidebar_only();
+        // Claude is the one app with an `in_window` rule, and such a look
+        // names its rows as Claude's registry does, whose title can differ
+        // from the catalog's. The registry is Claude's own; another app
+        // with the rule needs its own source for the title.
+        let registry_title = (one_window && self.profile.controls().in_window().is_some())
             .then(|| {
                 let root = muster_agent::claude::desktop_registry()?;
                 muster_agent::claude::desktop_navigation_title(&root, self.session)
@@ -742,7 +746,7 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
             unique,
             self.resolver,
             self.trace,
-            claude_sidebar,
+            one_window,
         );
         if scan.provider_unavailable && scan.navigation == 0 && scan.complete {
             return Err(Error::Unavailable(
@@ -3405,21 +3409,14 @@ mod inspection_tests {
                     .and_then(muster_agent::native_sidebar::codex_thread_id)
             })
         };
-        let claude_sidebar = background && provider == "claude";
+        let one_window = background;
         let unique = !title.is_empty();
         let short = &session[..8.min(session.len())];
 
         let trace = Trace::new("sidebar_test", &provider, &session);
         let started = std::time::Instant::now();
         let scan = scan_sidebar(
-            profile,
-            &root,
-            &session,
-            &title,
-            unique,
-            &resolver,
-            &trace,
-            claude_sidebar,
+            profile, &root, &session, &title, unique, &resolver, &trace, one_window,
         );
         eprintln!(
             "provider={provider} session={short} list=(passes={} areas={} rows={} candidates={} more={} complete={} asked={}, {} ms)",
@@ -3472,7 +3469,7 @@ mod inspection_tests {
             let mut plan = sidebar::Shell::new(
                 sidebar::Rules {
                     controls,
-                    claude_sidebar,
+                    one_window,
                     skip_main,
                 },
                 &resolve,
@@ -3488,7 +3485,9 @@ mod inspection_tests {
             areas = plan.navigation.len();
             complete = shell.complete();
             for &at in &plan.navigation {
-                let in_chat = claude_sidebar && sidebar::in_chat_page(&shell.tree, at);
+                let in_chat = one_window
+                    && controls.in_window().is_some()
+                    && sidebar::in_chat_page(&shell.tree, at);
                 chat |= in_chat;
                 let area = host
                     .capture(
