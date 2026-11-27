@@ -11,10 +11,11 @@ pub(super) fn scoped(provider: &str) -> bool {
 }
 
 pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result<Element, Error> {
-    let mut windows = app
-        .attribute("AXWindows")
-        .map(|v| Element::elements_of(&v))
-        .unwrap_or_default();
+    // A failed read is kept apart from an empty list (ADR 0343 D5).
+    let (mut windows, read_error) = match app.attribute_result("AXWindows") {
+        Ok(value) => (Element::elements_of(&value), None),
+        Err(code) => (Vec::new(), Some(code)),
+    };
     let focused = app.element("AXFocusedWindow");
     let main = app.element("AXMainWindow");
     let eligible = |w: &Element| {
@@ -71,7 +72,33 @@ pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result
         })
         .cloned()
     };
-    selected.ok_or_else(|| Error::Unavailable("No usable desktop session window".into()))
+    selected.ok_or_else(|| {
+        use muster_agent::ax_engine::failure::Context;
+        use muster_agent::ax_engine::frame::{FrameState, Windows};
+        let usable: Vec<_> = windows.iter().filter(|w| eligible(w)).collect();
+        let facts = Windows {
+            read_error,
+            listed: windows.len(),
+            eligible: usable.len(),
+            minimized: usable
+                .iter()
+                .filter(|w| w.bool("AXMinimized") == Some(true))
+                .count(),
+        };
+        let locked = super::lock::session_state().is_some_and(|s| s.screen_locked || !s.login_done);
+        let state = FrameState::of(locked, &facts, inspection.is_some());
+        let failure = state.failure();
+        // The caller reports the refusal; this records which case it was.
+        log::debug!(
+            "{} frame={} windows={} eligible={} minimized={}",
+            failure.line(&Context::default()),
+            state.name(),
+            facts.listed,
+            facts.eligible,
+            facts.minimized
+        );
+        failure.into_error(state.message())
+    })
 }
 
 pub(crate) fn root(app: &Element) -> Result<Element, Error> {
