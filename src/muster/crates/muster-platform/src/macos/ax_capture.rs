@@ -89,7 +89,7 @@ pub(super) fn controls(
                 .map_err(|code| ScanStop::NodeRead(Some(code)))?;
             // A live element always has a role; one without is going away.
             let (node, facts) = control_node(&values).ok_or(ScanStop::NodeRead(None))?;
-            Ok((node, facts, values.into_iter().nth(4).flatten()))
+            Ok((node, facts, Ok(values.into_iter().nth(4).flatten())))
         },
         descent,
     )
@@ -128,9 +128,106 @@ pub(super) fn frame(root: &Element, descent: impl FnMut(&AxTree, usize) -> Desce
                 ..Default::default()
             };
             let children = values.get_mut(3).and_then(Option::take);
-            Ok((node, Facts::default(), children))
+            Ok((node, Facts::default(), Ok(children)))
         },
         descent,
+    )
+}
+
+/// A node as read: what the capture keeps of it, and its `AXChildren`
+/// value or why that could not be read. The latter stops the walk only if
+/// the plan enters the node.
+type Read = (AxNode, Facts, Result<Option<CFType>, ScanStop>);
+
+/// What a walk of the app's shell reads of each node (see `shell`).
+const SHELL_ATTRIBUTES: [&str; 8] = [
+    "AXRole",
+    "AXSubrole",
+    "AXTitle",
+    "AXDescription",
+    "AXURL",
+    "AXIdentifier",
+    "AXDOMIdentifier",
+    "AXChildren",
+];
+
+/// What a walk of a session list reads of each node: the shell's
+/// attributes, a row's label texts and whether a choice is enabled.
+const LIST_ATTRIBUTES: [&str; 10] = [
+    "AXRole",
+    "AXSubrole",
+    "AXTitle",
+    "AXDescription",
+    "AXURL",
+    "AXIdentifier",
+    "AXDOMIdentifier",
+    "AXChildren",
+    "AXValue",
+    "AXEnabled",
+];
+
+/// Reads `names`, which begin as `SHELL_ATTRIBUTES` does. An attribute the
+/// app does not state is empty; a request the app did not answer, and
+/// children it answered with an error, are not an empty node.
+fn named(element: &Element, names: &[&str]) -> Result<Read, ScanStop> {
+    let mut values = element
+        .attributes_checked(names)
+        .map_err(|code| ScanStop::NodeRead(Some(code)))?;
+    let value = |i: usize| values.get(i).and_then(|v| v.as_ref().ok()?.as_ref());
+    let text = |i: usize| value(i).and_then(ax::value_string);
+    let role = text(0).unwrap_or_default();
+    let title = text(2);
+    let stated = text(8);
+    let facts = Facts {
+        enabled: value(9).and_then(ax::value_bool),
+        unread_text: names.len() > 8
+            && role == "AXStaticText"
+            && title.is_none()
+            && stated.is_none(),
+        ..Default::default()
+    };
+    let node = AxNode {
+        role,
+        subrole: text(1).unwrap_or_default(),
+        title: title.unwrap_or_default(),
+        description: text(3).unwrap_or_default(),
+        url: text(4).unwrap_or_default(),
+        identifier: text(5)
+            .filter(|id| !id.is_empty())
+            .or_else(|| text(6))
+            .unwrap_or_default(),
+        value: stated.unwrap_or_default(),
+        enabled: facts.enabled.unwrap_or(false),
+        ..Default::default()
+    };
+    let children = match values.swap_remove(7) {
+        Ok(Some(list)) if Element::is_list(&list) => Ok(Some(list)),
+        Ok(Some(_)) => Err(ScanStop::NodeRead(None)),
+        Ok(None) => Ok(None),
+        Err(code) => Err(ScanStop::NodeRead(Some(code))),
+    };
+    Ok((node, facts, children))
+}
+
+/// Walks the app's shell looking for its session lists, under the plan of
+/// `ax_engine::sidebar::Shell`. Never reads a value: a draft or a
+/// transcript the plan enters is not copied.
+pub(super) fn shell(root: &Element, descent: impl FnMut(&AxTree, usize) -> Descent) -> Walked {
+    walk(
+        root,
+        ax::WALK_BUDGET,
+        |element| named(element, &SHELL_ATTRIBUTES),
+        descent,
+    )
+}
+
+/// Walks one session list whole, with the texts its rows are named by.
+pub(super) fn list(root: &Element) -> Walked {
+    walk(
+        root,
+        ax::WALK_BUDGET,
+        |element| named(element, &LIST_ATTRIBUTES),
+        |_, _| Descent::Enter,
     )
 }
 
@@ -139,7 +236,7 @@ pub(super) fn frame(root: &Element, descent: impl FnMut(&AxTree, usize) -> Desce
 fn walk(
     root: &Element,
     budget: Duration,
-    mut read: impl FnMut(&Element) -> Result<(AxNode, Facts, Option<CFType>), ScanStop>,
+    mut read: impl FnMut(&Element) -> Result<Read, ScanStop>,
     mut descent: impl FnMut(&AxTree, usize) -> Descent,
 ) -> Walked {
     let mut turn = Turn::take(root);
@@ -181,16 +278,20 @@ fn walk(
         elements.push(element);
         match descent(builder.tree(), index) {
             Descent::Keep => builder.keep(index),
-            Descent::Enter => {
-                if let Some(children) = children.as_ref() {
-                    stack.extend(
-                        Element::elements_of(children)
-                            .into_iter()
-                            .rev()
-                            .map(|child| (child, Some(index))),
-                    );
+            Descent::Enter => match children {
+                Ok(Some(children)) => stack.extend(
+                    Element::elements_of(&children)
+                        .into_iter()
+                        .rev()
+                        .map(|child| (child, Some(index))),
+                ),
+                Ok(None) => {}
+                // What lies below a node the plan enters is unknown.
+                Err(stop) => {
+                    builder.stop(stop);
+                    break;
                 }
-            }
+            },
         }
     }
     Walked {
