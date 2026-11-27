@@ -577,6 +577,18 @@ Progress of step 5a, in the order it lands:
   landmark (`pages`) are still read by the platform.
 - Still to do in 5a: discovery and the periodic observation on captures,
   and route 3 of D12 once a recording shows a collapsed parent.
+- Found by the device run at `b0d37c58`, not caused by it, and left for
+  step 6 with a recording each:
+  - Codex rows carry no thread URL on the current build, so a row is
+    matched by its title only, and only when the catalog says the title
+    is unique. A thread whose title is shared or empty has no candidate
+    in a complete look, and the navigation reports that the app did not
+    expose the session, which names the wrong cause. Nothing is pressed.
+    The refusal needs its own text, and a route by the thread's id.
+  - The look with `claude_sidebar` off finds no area in Claude's window.
+    No production caller makes it: Claude's root is always one window,
+    so every look at its list is the background look. The flag is a
+    profile rule in disguise and goes when the profile states it.
 
 Ordering against ADR 0341, which is implemented in parallel:
 
@@ -963,6 +975,8 @@ Read checks run so far (2026-11-27, integration session, on
 | ChatGPT (Codex), displayed session, at `38ec850a` | One look before the warm-up resolved in 44 ms. Frame 14 nodes in 0 ms, 1 web area, resolved, one view. Controls 745 nodes in 27 ms, 1 composer, button `other`. `scan_surface` 29 ms |
 | Claude, displayed session, at `6aacc604` | One look before the warm-up resolved in 214 ms. Frame 19 nodes in 3 ms, 2 web areas, 1 resolved, 1 kept, one view. Controls 106 nodes in 3 ms, 1 composer, button `other`. `scan_surface` 6 ms. The look in one piece against the captures read one by one: same view, same composer, button `other` both, 0 stale both. Both found no submit, the composer being empty, so the comparison of submit candidates compared nothing |
 | ChatGPT (Codex), displayed session, at `6aacc604` | One look before the warm-up resolved in 45 ms. Frame 14 nodes in 0 ms, 1 web area, resolved, one view. Controls 745 nodes in 27 ms, 1 composer, button `other`. `scan_surface` 29 ms. Same view, same composer, button `other` both, 0 stale both; no submit on either side, as for Claude |
+| Claude, session list, at `b0d37c58` | Background look: one pass, 1 area, 104 rows, 1 candidate, the "more" control present, complete, 2 questions asked outside a walk, 47 ms; the captures read one by one found the same element. The look in front found no area in two passes, as the old steps did, and compared nothing |
+| ChatGPT (Codex), session list, at `b0d37c58` | With the thread's title: one pass, 1 area, 107 rows, 1 candidate, no "more" control, complete, 1 question, 44 ms; same element one by one. Without a title: 0 candidates of 107 rows on both sides, since no row carries the thread's id |
 
 These cover the shell and list captures of `ae12fab3` with a row matched by
 URL id and by title. `displayed_session_surface_and_controls_on_device`
