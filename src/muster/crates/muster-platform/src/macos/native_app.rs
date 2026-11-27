@@ -1002,6 +1002,10 @@ impl Surface {
     }
 }
 
+/// Finds the surface of a session, looking as the caller's port priority
+/// says. A new periodic or background caller must run under
+/// `with_priority(Observation | Discovery)`: the default priority is an
+/// operation's, which waits for the app and looks again (ADR 0343 D5).
 fn find_surface(
     profile: &AppProfile,
     app: &Element,
@@ -1048,8 +1052,13 @@ enum SurfaceScan {
     /// that proves nothing yet (ADR 0343 D5). With the empty web areas met.
     NotReady(muster_agent::ax_engine::surface::TreeState, Vec<Element>),
     /// A conversation on screen whose session could not be proven, with
-    /// the reason's name and the nodes the frame read (ADR 0343 D13).
-    Unproven(&'static str, usize),
+    /// the reason's name and what the frame read (ADR 0343 D13).
+    Unproven {
+        reason: &'static str,
+        nodes: usize,
+        web_areas: usize,
+        elapsed: Duration,
+    },
     Failed(Error),
 }
 
@@ -1125,7 +1134,12 @@ fn find_surface_traced(
                 // Not one of the walks a failed node read may repeat.
                 attempts -= 1;
             }
-            Err(SurfaceScan::Unproven(reason, nodes)) => {
+            Err(SurfaceScan::Unproven {
+                reason,
+                nodes,
+                web_areas,
+                elapsed,
+            }) => {
                 unproven += 1;
                 let out_of_time = reason == muster_agent::claude_identity::Unproven::Budget.name();
                 if look.identity_again(unproven, out_of_time) {
@@ -1143,6 +1157,8 @@ fn find_surface_traced(
                         provider: Some(profile.provider()),
                         session: Some(session),
                         nodes: Some(nodes),
+                        elapsed_ms: Some(elapsed.as_millis()),
+                        web_areas: Some(web_areas),
                         attempts: Some(unproven),
                         ..Default::default()
                     })
@@ -1323,7 +1339,12 @@ fn scan_surface(
                 .into());
         }
         Views::Unproven(reason) => {
-            return Err(SurfaceScan::Unproven(reason, capture.tree.nodes.len()));
+            return Err(SurfaceScan::Unproven {
+                reason,
+                nodes: capture.tree.nodes.len(),
+                web_areas: areas.len(),
+                elapsed,
+            });
         }
         Views::NotOpen => {
             let state = surface::TreeState::of(&capture, areas);
@@ -3289,7 +3310,7 @@ mod inspection_tests {
             Ok(surface) => surface,
             Err(SurfaceScan::Incomplete(stop)) => panic!("scan incomplete: {}", stop.describe()),
             Err(SurfaceScan::NotReady(state, _)) => panic!("tree not ready: {}", state.name()),
-            Err(SurfaceScan::Unproven(reason, _)) => panic!("identity unproven: {reason}"),
+            Err(SurfaceScan::Unproven { reason, .. }) => panic!("identity unproven: {reason}"),
             Err(SurfaceScan::Failed(_)) => panic!("scan failed"),
         };
         eprintln!(

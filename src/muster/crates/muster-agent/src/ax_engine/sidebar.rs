@@ -470,10 +470,9 @@ mod tests {
         // The link whose labels are the title and "Running".
         assert_eq!(found.candidates, [45]);
         assert_eq!(capture.tree.nodes[45].role, "AXLink");
-        // This build's "Show more sessions" is not the profile's "more"
-        // control yet (ADR 0343 D12).
+        // This build names the "more" control as a whole (ADR 0343 D12).
         assert_eq!(capture.tree.nodes[738].title, "Show more sessions");
-        assert!(found.more.is_empty());
+        assert_eq!(found.more, [738]);
     }
 
     const CHAT: &str = r#"
