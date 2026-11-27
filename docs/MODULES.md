@@ -89,7 +89,7 @@ authorization decision to live in Shared Rust. This is where each one is:
 | Link paths, carriers, health, hysteresis | `muster-net::magicsock`, `secure_relay`, `node` | Phones use the lighter relay-only profile |
 | Pairing, gossip, forwarding, vnet filtering | `muster-net::pair`, `gossip`, `forward`, `vnet` | |
 | Operation idempotency | `muster-store` OperationLedger, `musterd::handler::ledgered` | Applied / duplicate / conflict / unknown |
-| Agent session catalog, viewers, change push | `muster-agent` (`lib.rs` service; `jsonl` engine over the profiles' record grammar with `codex` / `claude` / `deepseek` hooks, reading DeepSeek Harness's Zstandard-framed logs through `transcript`; `catdesk` store reader; `deepseek_app`, DeepSeek Harness driven through Muster's plugin, `deploy/deepseek-harness`) | |
+| Agent session catalog, viewers, change push | `muster-agent` (`service/*`, one module per concern of the agent service, state types in `lib.rs`; `provider`, the per-app drivers the service asks instead of comparing providers; `session_ref`, the session-id grammar and its five domains; `route`, what a session offers and the channel an operation takes (ADR 0341); `jsonl` engine over the profiles' record grammar with `codex` / `claude` / `deepseek` hooks, reading DeepSeek Harness's Zstandard-framed logs through `transcript`; `catdesk` store reader; `deepseek_app`, DeepSeek Harness driven through Muster's plugin, `deploy/deepseek-harness`) | |
 | Session control through Accessibility | `muster-agent::controller` trait; `muster-platform::macos::native_app`, `native_chat` | Engine checks: process signature and start time, the target app's input generation (`muster-agent::local_input`), exact echo, one press per attempt, receipts |
 | Desktop Chat mode parsing | `muster-agent::desktop_chat` | Interprets AX snapshots; the platform presses what it is given |
 | Question cards, queued prompts, send receipts | `muster-agent::questions`, `queue`, `receipt`, `unconfirmed` | |
@@ -136,18 +136,25 @@ grammar (`muster-core::scope`), and the app registry (`muster-core::apps`).
 1. Register its identity in `muster_core::apps` (provider, labels, bundle id,
    signing team) and add the provider to the join defaults if it should be
    granted by default.
-2. Write `profiles/<provider>.toml` and add the provider to the `APPS` list
-   in `muster-agent/build.rs`. The build fails on an unknown field, an
-   unknown strategy or an unresolved `$label`.
+2. Write `profiles/<provider>.toml`; `muster-agent/build.rs` compiles every
+   file in that directory. The build fails on an unknown field, an unknown
+   strategy, an unresolved `$label` or a provider the registry does not
+   name.
 3. Record its idle, running and (if any) question-card trees with
    `muster debug ax-dump`, redact them with `scripts/redact-ax-dump.py`, and
    prove the selectors in `profile.rs` tests against the recordings.
-4. Give it a session source (a viewer) if neither `jsonl` nor `sqlite`
-   describes it, and a resolver if none of the `session_key` strategies does.
+4. Give it a driver (`muster_agent::provider::AppDriver`, one line in
+   `provider/drivers.rs`) only for what the profile cannot say: where its
+   sessions are found, its queue, question cards, sidebar files or a route
+   other than Accessibility. Every method has a default, so an app whose
+   profile says everything has no driver. Add a resolver if none of the
+   `session_key` strategies fits.
 5. Accept each declared capability on a device (LOCKED_USE.md).
 
-No enum needs a new variant for steps 1–3: the daemon's queues, locks,
-resolvers and capability checks are built from `profile::APPS`.
+No enum needs a new variant and no file under `muster-agent/src/service/`
+needs an edit: the daemon's queues, locks, resolvers and capability checks
+are built from `profile::APPS`, and the service asks the app's driver
+(ADR 0341 records what still names an app, and why).
 
 ## 6. Size, for Orientation
 
@@ -161,7 +168,7 @@ and where a split pays first:
 | `muster-platform/src/macos/native_app.rs` | 1.7K | The Accessibility controller engine |
 | `muster-platform/src/macos/native_chat.rs` | 1.7K | The Chat-mode driver |
 | `musterd/src/handler.rs` | 1.7K | Request admission and dispatch |
-| `muster-agent/src/lib.rs` | 1.5K | The agent service |
+| `muster-agent/src/service/` | 3.0K in 16 files | The agent service, one module per concern; `lib.rs` (0.2K) keeps the module list and the state types |
 | `muster-net/src/node.rs`, `magicsock.rs` | 1.5K, 1.3K | The link and its paths |
 | `muster-core/src/roster.rs` | 1.5K | The roster fold |
 

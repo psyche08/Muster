@@ -4,8 +4,11 @@
 //! through `op_request_from` and settles as OpDone("native_create").
 use super::*;
 
-/// The desktop apps a session can be created in, in the order offered.
-pub(crate) const APPS: [&str; 2] = ["claude", "codex"];
+/// The desktop apps a session can be created in, in the order offered:
+/// the registry's answer, so an app joins by its driver saying so.
+pub(crate) fn apps() -> Vec<&'static str> {
+    muster_agent::route::creatable()
+}
 
 /// The members a desktop session can be created on.
 pub(crate) fn hosts(state: &State) -> Vec<v1::MemberView> {
@@ -30,7 +33,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
     }
     let directory = input.directory.trim().to_owned();
     if !hosts(state).iter().any(|m| m.device_id == input.device_id)
-        || !APPS.contains(&input.provider.as_str())
+        || !apps().contains(&input.provider.as_str())
         || !directory.starts_with('/')
         || input.prompt.trim().is_empty()
     {

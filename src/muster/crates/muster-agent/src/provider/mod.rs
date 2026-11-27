@@ -247,6 +247,18 @@ pub(crate) trait AppDriver: Send + Sync {
         Route::Accessibility
     }
 
+    /// The app's own local interface, when its sessions are driven through
+    /// one rather than its windows.
+    fn link(&self, _config: &AgentConfig) -> Option<std::sync::Arc<dyn crate::app_link::AppLink>> {
+        None
+    }
+
+    /// The app's place among those a client may ask a Mac to start a
+    /// session in by its first message; `None` when it is not offered.
+    fn creation_rank(&self) -> Option<u8> {
+        None
+    }
+
     /// What confirms a change to the app's sidebar; `None` when Muster
     /// cannot organize the app's sessions.
     fn organizer(&self) -> Option<&'static dyn Organizer> {

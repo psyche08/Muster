@@ -19,11 +19,9 @@ impl AgentService {
             }
             None => (None, None),
         };
-        let deepseek = config
-            .deepseek_home
-            .as_deref()
-            .and_then(deepseek_app::socket)
-            .map(deepseek_app::Link::new);
+        let links = Provider::all()
+            .filter_map(|p| Some((p, p.driver().link(&config)?)))
+            .collect();
         let archive = Arc::new(muster_archive::Archive::open(config.muster_archive.clone()));
         let sides = side_chat::journal::Store::open(config.side_chat_db.as_deref())
             .map_err(|e| log::warn!("side chats unavailable: {e}"))
@@ -62,7 +60,7 @@ impl AgentService {
             scan_lock: Default::default(),
             metadata_lock: Default::default(),
             cli,
-            deepseek,
+            links,
             predict,
             archive,
         });

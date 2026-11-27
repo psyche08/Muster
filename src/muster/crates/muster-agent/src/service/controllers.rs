@@ -105,10 +105,21 @@ impl AgentService {
             .collect()
     }
 
-    /// DeepSeek Harness's Muster plugin, which musterd reads to drive the
-    /// app's sessions (`deepseek_app::refresh`).
+    /// The apps whose sessions are driven through an interface of their
+    /// own, each with the link musterd reads on the link's period
+    /// (`app_link::AppLink::refresh`).
+    pub fn app_links(&self) -> Vec<(Provider, Arc<dyn app_link::AppLink>)> {
+        self.links.clone()
+    }
+
+    /// DeepSeek Harness's Muster plugin, for the callers that speak its
+    /// task contract.
     pub fn deepseek_link(&self) -> Option<Arc<deepseek_app::Link>> {
-        self.deepseek.clone()
+        let (_, link) = self
+            .links
+            .iter()
+            .find(|(provider, _)| *provider == crate::deepseek::PROVIDER)?;
+        link.clone().as_any().downcast().ok()
     }
 
     /// Whether a controller is attached to this session id.

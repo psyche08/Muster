@@ -626,7 +626,7 @@ impl Daemon {
                 daemon.agent_operations.clone(),
             ));
             daemon.tasks.lock().unwrap().push(bridge);
-            let plugin = tokio::spawn(agent_bridge::deepseek_plugin(agent.clone()));
+            let plugin = tokio::spawn(agent_bridge::app_links(agent.clone()));
             daemon.tasks.lock().unwrap().push(plugin);
             let compact = tokio::spawn(idle_compact::run(Arc::downgrade(&daemon)));
             daemon.tasks.lock().unwrap().push(compact);

@@ -106,6 +106,14 @@ impl crate::provider::AppDriver for Driver {
         crate::sections::deepseek_sections(config)
     }
 
+    fn link(
+        &self,
+        config: &crate::AgentConfig,
+    ) -> Option<std::sync::Arc<dyn crate::app_link::AppLink>> {
+        let socket = crate::deepseek_app::socket(config.deepseek_home.as_deref()?)?;
+        Some(crate::deepseek_app::Link::new(socket))
+    }
+
     fn route(&self) -> crate::route::Route {
         // Muster's plugin inside the app serves its sessions; its windows
         // are never driven.

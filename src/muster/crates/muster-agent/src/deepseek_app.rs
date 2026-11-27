@@ -47,14 +47,12 @@ pub fn socket(home: &Path) -> Option<PathBuf> {
     Some(home.join(crate::deepseek::PROVIDER.profile().plugin?.socket))
 }
 
-/// Who the process serving the socket is. musterd answers with the
-/// platform's code signature and launch-time checks.
-pub trait Host: Send + Sync {
-    /// The launch identity of `pid` when it is genuinely DeepSeek Harness.
-    fn verify(&self, pid: u32) -> Option<ProcessIdentity>;
-    /// Whether `process` has exited (its pid is gone or was reused).
-    fn exited(&self, process: ProcessIdentity) -> bool;
-}
+/// Who the process serving the socket is: the host of any app's local
+/// interface, under the name this module has always given it.
+pub use crate::app_link::Host;
+
+/// How often the daemon reads the plugin.
+const PERIOD: Duration = Duration::from_secs(1);
 
 /// Why an exchange with the plugin failed.
 #[derive(Debug, PartialEq, Eq)]
@@ -897,6 +895,18 @@ impl Controller for PluginController {
             .map(|_| ())
     }
     async fn stop(&self) {}
+}
+
+impl crate::app_link::AppLink for Link {
+    fn period(&self) -> Duration {
+        PERIOD
+    }
+    fn refresh(self: Arc<Self>, agent: &AgentService, host: &dyn Host) {
+        refresh(agent, &self, host);
+    }
+    fn as_any(self: Arc<Self>) -> Arc<dyn std::any::Any + Send + Sync> {
+        self
+    }
 }
 
 /// Reads the plugin once and brings the service up to date: controllers
