@@ -59,23 +59,6 @@ pub(super) fn control_node(values: &[Option<CFType>]) -> Option<(AxNode, Facts)>
     Some((node, facts))
 }
 
-/// Walks below `root` reading control metadata, at most `NODE_LIMIT` nodes
-/// and `budget` of its own time. A node that fails its read stops the walk:
-/// its subtree may have held what the caller is looking for, so the capture
-/// is not patched around it.
-pub(super) fn controls(
-    root: &Element,
-    budget: Duration,
-    descent: impl FnMut(&AxTree, usize) -> Descent,
-) -> Walked {
-    walk(
-        root,
-        budget,
-        |element| read(Reading::Controls, element),
-        descent,
-    )
-}
-
 /// A node as read: what the capture keeps of it, and its `AXChildren`
 /// value or why that could not be read. The latter stops the walk only if
 /// the plan enters the node.

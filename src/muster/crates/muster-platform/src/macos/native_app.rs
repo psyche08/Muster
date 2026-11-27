@@ -1512,37 +1512,33 @@ fn find_controls_with_budget(
     // One bounded capture of the conversation's web area, decided in
     // Shared Rust (ADR 0343 D2, D3). A transcript and, where the profile
     // says so, the panels are kept as single nodes (ADR 0307).
-    let super::ax_capture::Walked {
-        mut capture,
-        elements,
-        elapsed,
-    } = super::ax_capture::controls(web_area, budget, plan::controls(rules));
+    use muster_agent::ax_engine::host::{AxHost, Reading};
+    let mut host = super::ax_capture::LiveHost::new(web_area.clone());
+    let mut descent = plan::controls(rules);
+    let mut capture = match host.capture(None, Reading::Controls, budget, &mut descent) {
+        Ok(capture) => capture,
+        // A capture from the host's own root does not fail; if it ever
+        // does, nothing was read and nothing is proven.
+        Err(_) => {
+            return Controls {
+                composer_button: ComposerButton::Other,
+                composer: Vec::new(),
+                send: Vec::new(),
+                diagnostics: Vec::new(),
+                stop: Some(muster_agent::native_scan::ScanStop::NodeRead(None)),
+            };
+        }
+    };
+    let elapsed = host.elapsed;
     let pressable = |node: &muster_agent::desktop_chat::AxNode| {
         rules.send.matches(node) || (node.role == "AXButton" && rules.stop.matches(node))
     };
-    let mut stale = 0usize;
-    if capture.complete() {
-        // Electron rebuilds the composer and its controls around a write.
-        // The state a press depends on is read again after the walk, and a
-        // candidate the app destroyed meanwhile answers "invalid": it can
-        // press nothing and must not make the live control ambiguous. Its
-        // unreadable state otherwise refused the send as "found 2".
-        for (index, element) in elements.iter().enumerate() {
-            if !pressable(&capture.tree.nodes[index]) {
-                continue;
-            }
-            let facts = &mut capture.facts[index];
-            match element.attribute_result("AXEnabled") {
-                Ok(value) => facts.enabled = ax::value_bool(&value),
-                Err(ax::INVALID_ELEMENT) => {
-                    facts.enabled = None;
-                    facts.gone = true;
-                    stale += 1;
-                }
-                Err(_) => facts.enabled = None,
-            }
-        }
-    }
+    // Electron rebuilds the composer and its controls around a write. The
+    // state a press depends on is read again after the walk, and a
+    // candidate the app destroyed meanwhile answers "invalid": it can
+    // press nothing and must not make the live control ambiguous. Its
+    // unreadable state otherwise refused the send as "found 2".
+    let stale = controls::refresh(rules, &mut capture, |node| host.enabled(node));
     let found = controls::resolve(rules, &capture);
     let mut diagnostics = Vec::new();
     if log::log_enabled!(log::Level::Info) {
@@ -1587,7 +1583,10 @@ fn find_controls_with_budget(
         ));
     }
     let pick = |indices: &[usize]| -> Vec<Element> {
-        indices.iter().map(|&i| elements[i].clone()).collect()
+        indices
+            .iter()
+            .filter_map(|&i| host.element(capture.node_ref(i)?).cloned())
+            .collect()
     };
     Controls {
         composer: pick(&found.composer),
@@ -3327,29 +3326,31 @@ mod inspection_tests {
         let web_area = &frame.elements[view];
 
         let rules = profile.controls();
-        let mut walked =
-            super::super::ax_capture::controls(web_area, ax::WALK_BUDGET, plan::controls(rules));
+        // The controls as production reads them: through the live host,
+        // with the state of each press candidate read again after the walk.
+        let (walked, stale) = {
+            use muster_agent::ax_engine::host::{AxHost, Reading};
+            let mut host = super::super::ax_capture::LiveHost::new(web_area.clone());
+            let mut descent = plan::controls(rules);
+            let mut capture = host
+                .capture(None, Reading::Controls, ax::WALK_BUDGET, &mut descent)
+                .unwrap();
+            let stale = controls::refresh(rules, &mut capture, |node| host.enabled(node));
+            let elements = (0..capture.tree.nodes.len())
+                .map(|index| {
+                    host.element(capture.node_ref(index).unwrap())
+                        .unwrap()
+                        .clone()
+                })
+                .collect();
+            let walked = super::super::ax_capture::Walked {
+                elements,
+                elapsed: host.elapsed,
+                capture,
+            };
+            (walked, stale)
+        };
         let (sampled, gone, wrong) = misaligned(&walked);
-        // As the production scan does: the state of each press candidate
-        // is read again after the walk.
-        let mut stale = 0;
-        for (index, element) in walked.elements.iter().enumerate() {
-            let node = &walked.capture.tree.nodes[index];
-            if !(rules.send.matches(node) || (node.role == "AXButton" && rules.stop.matches(node)))
-            {
-                continue;
-            }
-            let facts = &mut walked.capture.facts[index];
-            match element.attribute_result("AXEnabled") {
-                Ok(value) => facts.enabled = ax::value_bool(&value),
-                Err(ax::INVALID_ELEMENT) => {
-                    facts.enabled = None;
-                    facts.gone = true;
-                    stale += 1;
-                }
-                Err(_) => facts.enabled = None,
-            }
-        }
         let found = controls::resolve(rules, &walked.capture);
         let name = |button: ComposerButton| match button {
             ComposerButton::Submit => "submit",
