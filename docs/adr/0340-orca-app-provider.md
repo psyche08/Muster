@@ -448,6 +448,27 @@ The creation request has no agent field, and B2 adds none. The Mac:
 keys are unconfirmed, and a request that names either is refused rather
 than created with a different model than asked.
 
+In the daemon (`musterd::native_create`):
+
+- The scheduler and Locked Use never create through a local interface;
+  the refusal names the app from the registry.
+- A direct request is well formed for every provider on `Route::Plugin`.
+  Which interface creates is decided by the concrete type of the link the
+  app's driver built (`deepseek_app::Link`, `orca_ide::live::Bridge`); a
+  link of another type creates nothing.
+- Orca's path asks nothing of Orca and writes no ledger entry until the
+  link shows a verified launch, so "Orca is not running" and "control is
+  turned off" stay retryable. The Mac must be unlocked, and the app's
+  bundle id must be in the target's local allowlist, as for every app.
+- The launch's own answer is the receipt. `journaled` completes the
+  operation with the session Orca named. `not-delivered` and an answer
+  that is lost twice are unknown outcomes that name the chat when it is
+  known: something was created, so the creation is never asked for again.
+  `unconfirmed` waits for the first message to show in that session's
+  journal, then is an unknown outcome too.
+- Orca is not in `route::creatable()` in B2, so no client lists it; the
+  listing and the agent choice are section 12.
+
 ### 12. Proposal (B3, not implemented): choosing the agent and listing choices
 
 This changes the wire protocol and all four native clients. It is a
@@ -551,7 +572,7 @@ credential.
 | Lookup of an unknown send | B2, done: `sendRecorded`; unknown stays unknown, never resent | later: a terminal send has no receipt |
 | Queue: list, send now, delete, edit | B3: needs a queue row constructor outside the Orca module | later: unsupported by Orca |
 | Model, effort, modes | B3: option keys are unconfirmed | later: unsupported by Orca |
-| Create | B2 (creation step): direct request to an unlocked Mac, Orca's default agent | later: not offered |
+| Create | B2, done; reachable only while the link is on: direct request to an unlocked Mac, Orca's default agent. Not listed to clients (`creation_rank` is none) | later: not offered |
 | Create with a chosen agent, agent listing | B3 (section 12, protocol change) | later: not offered |
 | Open in the app, rename, close | B3 | B3: close only |
 | Archive, delete | later: Orca has no archive and delete is permanent | later |

@@ -21,6 +21,7 @@ use muster_proto::v1::QuestionAnswer;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use super::create::{self, Launched};
 use super::journal::{self, Prompt, Turn};
 use super::rpc::{self, CallError, Request};
 use super::store::{self, Lease};
@@ -35,6 +36,8 @@ const PERIOD: Duration = Duration::from_secs(2);
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// How long Orca may stay silent on a send.
 const SEND_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long Orca may stay silent while it starts a chat.
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The prefix of an interaction id: `orca-prompt:<item id>@<revision>`.
 const PROMPT: &str = "orca-prompt:";
@@ -242,18 +245,24 @@ fn fresh_id() -> Result<String, Error> {
     rpc::operation_id(now_ms(), entropy)
 }
 
-/// The part of a send's Orca operation id that follows from Muster's
-/// operation, so that the send can be found again after a daemon restart.
-fn send_mark(session: &str, operation: &str) -> [u8; 16] {
+/// The part of an Orca operation id that follows from Muster's operation:
+/// sixteen bytes of a hash over what the request is for.
+fn mark(purpose: &str, subject: &str, operation: &str) -> [u8; 16] {
     let mut hasher = Sha256::new();
-    hasher.update(b"muster.orca.send\0");
-    hasher.update(session.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(operation.as_bytes());
+    for part in [purpose, subject, operation] {
+        hasher.update(part.as_bytes());
+        hasher.update(b"\0");
+    }
     let digest = hasher.finalize();
     let mut mark = [0u8; 16];
     mark.copy_from_slice(&digest[..16]);
     mark
+}
+
+/// A send's mark, so that the send can be found again after a daemon
+/// restart.
+fn send_mark(session: &str, operation: &str) -> [u8; 16] {
+    mark("muster.orca.send", session, operation)
 }
 
 impl Bridge {
@@ -433,6 +442,72 @@ impl Bridge {
         }
         self.confirm_pending(session, operation)?;
         Ok(true)
+    }
+
+    /// The launch of Orca the link is read on. An error says why no chat
+    /// can be created now; nothing was asked of Orca.
+    pub fn serving(&self) -> Result<ProcessIdentity, Error> {
+        self.status.lock().unwrap().process().ok_or_else(|| {
+            Error::Unavailable(
+                "Orca is not running on this Mac, or this Orca version is not verified".into(),
+            )
+        })
+    }
+
+    /// Starts a chat in the Orca workspace at `directory` with `text` as
+    /// its first message, under Orca's default agent (ADR 0340, section
+    /// 11). The two reads that choose the workspace and the agent create
+    /// nothing. The launch is one request under one operation id: a reply
+    /// that is lost is asked for again with that same request, which Orca
+    /// answers from its record of the operation, and a second silence is
+    /// an unknown outcome. Blocking.
+    pub fn create(
+        &self,
+        process: ProcessIdentity,
+        operation: &str,
+        directory: &str,
+        text: &str,
+    ) -> Result<Launched, Error> {
+        let Some((link, _)) = self.live(process) else {
+            return Err(Error::Unavailable(
+                "Orca is no longer running in the launch that was read; nothing was created".into(),
+            ));
+        };
+        let host = Launch(process);
+        let shown = match link.call(&host, &Request::worktree_show(directory)?, TIMEOUT) {
+            Ok(shown) => shown,
+            Err(CallError::Refused(refusal)) => {
+                return Err(Error::Unavailable(format!(
+                    "Orca has no workspace at this directory ({}); nothing was created",
+                    refusal.code
+                )));
+            }
+            Err(other) => return Err(other.into()),
+        };
+        let workspace = create::workspace(&shown)?;
+        let found = link.call(
+            &host,
+            &Request::installed_agents(&workspace.id, workspace.host.as_deref())?,
+            TIMEOUT,
+        )?;
+        let installed = create::installed(&found)?;
+        let agent = installed.default_agent()?;
+        let id = rpc::operation_id(now_ms(), mark("muster.orca.launch", directory, operation))?;
+        let replay = link.host().offers(rpc::LAUNCH_REPLAY_REQUIRED);
+        let request = Request::launch(&id, agent, &workspace.id, text, replay)?;
+        crate::control_guard::check()?;
+        let launch = || link.call(&host, &request, LAUNCH_TIMEOUT);
+        let result = match launch() {
+            // The first attempt may have created the chat, whatever the
+            // second one met.
+            Err(CallError::Unknown(_)) => launch().map_err(|error| {
+                Error::UnknownOutcome(format!(
+                    "Orca did not confirm the launch ({error}); it is not sent again"
+                ))
+            })?,
+            other => other?,
+        };
+        create::launched(&rpc::outcome(result)?)
     }
 
     fn confirm_pending(&self, session: &str, operation: &str) -> Result<(), Error> {
@@ -1292,6 +1367,103 @@ mod tests {
         assert!(bridge.lookup(chat.process, SESSION, "op-9").unwrap());
         assert_eq!(orca.methods(), ["agentSession.sendRecorded"]);
         assert_eq!(orca.params(0)["clientMessageId"], id.as_str());
+    }
+
+    const LAUNCH: [&str; 4] = [
+        "agent.launch.v2",
+        "agent.launch.replay.v1",
+        "agent.launch.surface.v1",
+        "agent.launch.local-presentation.v1",
+    ];
+
+    /// An Orca with one workspace and two agents, whose launch answers
+    /// what `launch` returns.
+    fn creating(launch: fn() -> Option<Value>) -> Script {
+        Box::new(move |request| match request["method"].as_str().unwrap() {
+            "worktree.show" => Some(json!({"worktree": {"id": "ws-1", "hostId": "local"}})),
+            "preflight.installedAgents" => Some(json!({"agents": ["codex", "claude"],
+                "settings": {"defaultTuiAgent": "codex", "disabledTuiAgents": []}})),
+            _ => launch(),
+        })
+    }
+
+    fn chat_started() -> Option<Value> {
+        Some(
+            json!({"outcome": {"kind": "structured", "handle": "structworker_1",
+                "sessionId": SESSION},
+            "worktreeId": "ws-1",
+            "prompt": {"delivery": "submit", "outcome": "journaled", "messageId": "m-1"}}),
+        )
+    }
+
+    #[test]
+    fn a_chat_is_created_in_the_workspace_under_orcas_default_agent() {
+        let orca = Orca::start(&LAUNCH, creating(chat_started));
+        let (bridge, chat) = orca.chat();
+        assert_eq!(bridge.serving().unwrap(), chat.process);
+        let launched = bridge
+            .create(chat.process, "op-1", "/Users/example/project", "hello")
+            .unwrap();
+        assert_eq!(launched.session_id, SESSION);
+        assert_eq!(
+            launched.first_message,
+            create::FirstMessage::Journaled("m-1".into())
+        );
+        assert_eq!(
+            orca.methods(),
+            ["worktree.show", "preflight.installedAgents", "agent.launch"]
+        );
+        assert_eq!(orca.params(0)["worktree"], "path:/Users/example/project");
+        assert_eq!(orca.params(1)["worktreeId"], "ws-1");
+        let launch = orca.params(2);
+        assert_eq!(launch["agent"], "codex");
+        assert_eq!(launch["target"]["worktree"], "id:ws-1");
+        assert_eq!(launch["surface"], "chat");
+        assert_eq!(launch["presentation"], "background");
+        assert_eq!(launch["prompt"]["text"], "hello");
+    }
+
+    #[test]
+    fn a_launch_with_no_reply_is_asked_for_again_under_the_same_id_only() {
+        let orca = Orca::start(&LAUNCH, creating(|| None));
+        let (bridge, chat) = orca.chat();
+        let lost = bridge.create(chat.process, "op-1", "/Users/example/project", "hello");
+        assert!(matches!(lost, Err(Error::UnknownOutcome(_))));
+        let methods = orca.methods();
+        assert_eq!(methods[2..], ["agent.launch", "agent.launch"]);
+        assert_eq!(orca.params(2), orca.params(3));
+    }
+
+    #[test]
+    fn a_creation_orca_cannot_place_writes_nothing() {
+        // No verified launch capability: the reads pass, the launch is
+        // never written.
+        let orca = Orca::start(&[STRUCTURED], creating(chat_started));
+        let (bridge, chat) = orca.chat();
+        let refused = bridge.create(chat.process, "op-1", "/Users/example/project", "hello");
+        assert!(matches!(refused, Err(Error::Unavailable(_))));
+        assert_eq!(
+            orca.methods(),
+            ["worktree.show", "preflight.installedAgents"]
+        );
+
+        // Orca is set to start no agent.
+        let blank = Orca::start(
+            &LAUNCH,
+            Box::new(|request| match request["method"].as_str().unwrap() {
+                "worktree.show" => Some(json!({"worktree": {"id": "ws-1"}})),
+                _ => Some(json!({"agents": ["codex"],
+                    "settings": {"defaultTuiAgent": "blank"}})),
+            }),
+        );
+        let (bridge, chat) = blank.chat();
+        let refused = bridge.create(chat.process, "op-1", "/Users/example/project", "hello");
+        assert!(matches!(refused, Err(Error::Unavailable(_))));
+        assert_eq!(blank.methods().len(), 2);
+
+        // A link that was never read serves nothing.
+        let unread = Bridge::new(blank.dir.path().to_owned());
+        assert!(matches!(unread.serving(), Err(Error::Unavailable(_))));
     }
 
     #[test]
