@@ -51,6 +51,11 @@ impl NodeRef {
     pub fn index(self) -> usize {
         self.index
     }
+
+    /// The capture this node belongs to.
+    pub fn epoch(self) -> u64 {
+        self.epoch
+    }
 }
 
 /// A bounded copy of a subtree in document order: parents precede their

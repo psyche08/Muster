@@ -523,7 +523,15 @@ Progress of step 5a, in the order it lands:
   two gaps that the routes of D12 close: the list sits inside the
   conversation's web area, which a foreground look leaves out, and its
   "Show more sessions" control is not the profile's "more" control.
-- Still to do in 5a: `AxHost` and `ReplayHost`, discovery and the periodic
+- The walk loop itself is `ax_engine::capture::walk`, shared by the live
+  adapter and the replay of a recording, and tested with a scripted source
+  that fails reads, repeats elements and spends time.
+- `ax_engine::host` holds the reading half of `AxHost` and a `ReplayHost`
+  that plays scenes of recordings with injected faults. A reading states
+  which attributes a walk copies; only the list reading copies a value.
+  The platform does not implement the trait yet: the scans above still
+  call `ax_capture` directly.
+- Still to do in 5a: the platform's `AxHost`, discovery and the periodic
   observation on captures, the readiness step, D12.
 
 Ordering against ADR 0341, which is implemented in parallel:
