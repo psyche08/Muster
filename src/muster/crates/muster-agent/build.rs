@@ -297,6 +297,9 @@ struct SessionsSpec {
 struct MoreSpec {
     prefix: String,
     suffix: String,
+    /// Whole names the control also goes by.
+    #[serde(default)]
+    names: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -730,9 +733,10 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             "sidebar" => {
                 let more = match &spec.sessions.more {
                     Some(more) => format!(
-                        "Some(More {{ prefix: {}, suffix: {} }})",
+                        "Some(More {{ prefix: {}, suffix: {}, names: {} }})",
                         lit(&more.prefix),
-                        lit(&more.suffix)
+                        lit(&more.suffix),
+                        list(&more.names)
                     ),
                     None => "None".into(),
                 };

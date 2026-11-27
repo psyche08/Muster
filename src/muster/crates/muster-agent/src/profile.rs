@@ -123,19 +123,23 @@ pub enum SessionList {
     PageRows,
 }
 
-/// A control named `prefix`, a count, then `suffix` ("Show 20 more in
-/// Recents").
+/// The control that reveals more of a session list. Builds name it
+/// differently: `prefix`, a count, then `suffix` ("Show 20 more in
+/// Recents"), or one of `names` as a whole ("Show more sessions").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct More {
     pub prefix: &'static str,
     pub suffix: &'static str,
+    pub names: &'static [&'static str],
 }
 
 impl More {
     pub fn matches(&self, name: &str) -> bool {
-        name.strip_prefix(self.prefix)
-            .and_then(|rest| rest.strip_suffix(self.suffix))
-            .is_some_and(|count| !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()))
+        self.names.contains(&name)
+            || name
+                .strip_prefix(self.prefix)
+                .and_then(|rest| rest.strip_suffix(self.suffix))
+                .is_some_and(|count| !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()))
     }
 }
 
@@ -1808,9 +1812,11 @@ AXWebArea title="Session - Claude Code"
         assert_eq!(state(CODEX_DESKTOP_RUNNING_DRAFT, &CODEX), Unknown);
     }
 
-    /// Claude's Recents list older sessions behind "Show <count> more".
+    /// Claude's Recents list older sessions behind "Show <count> more in
+    /// Recents", or behind "Show more sessions" in the build recorded on
+    /// 2026-11-24.
     #[test]
-    fn more_sessions_control_is_named_with_a_count() {
+    fn more_sessions_control_is_named_with_a_count_or_as_a_whole() {
         let SessionList::Sidebar {
             more: Some(more), ..
         } = CLAUDE.sessions
@@ -1819,8 +1825,11 @@ AXWebArea title="Session - Claude Code"
         };
         assert!(more.matches("Show 20 more in Recents"));
         assert!(more.matches("Show 5 more in Recents"));
+        assert!(more.matches("Show more sessions"));
         for name in [
             "Show more",
+            "Show more sessions now",
+            "Show 20 more sessions",
             "Show  more in Recents",
             "Show twenty more in Recents",
             "Show 20 more in Pinned",
