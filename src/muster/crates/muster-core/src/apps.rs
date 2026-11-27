@@ -76,8 +76,19 @@ pub const DEEPSEEK: DesktopApp = DesktopApp {
     team_id: "NAN929V4UM",
 };
 
+/// Orca.app (ADR 0340); it has no separate Chat mode. Its provider is not
+/// [`CLI_GROUP`]: that older name stands for Muster's own CLI sessions.
+pub const ORCA_IDE: DesktopApp = DesktopApp {
+    provider: "orca-ide",
+    agent_label: "Orca",
+    source_label: "Orca",
+    chat: None,
+    bundle_id: "com.stablyai.orca",
+    team_id: "6CX3WHS9HZ",
+};
+
 /// Every app, in the order lists show them.
-pub static APPS: [&DesktopApp; 4] = [&CODEX, &CLAUDE, &CATDESK, &DEEPSEEK];
+pub static APPS: [&DesktopApp; 5] = [&CODEX, &CLAUDE, &CATDESK, &DEEPSEEK, &ORCA_IDE];
 
 /// The app whose agent provider is `provider`.
 pub fn app(provider: &str) -> Option<&'static DesktopApp> {
@@ -272,6 +283,7 @@ mod tests {
                 "claude",
                 "catdesk",
                 "deepseek",
+                "orca-ide",
                 "codex-cli",
                 "claude-cli"
             ]
@@ -304,6 +316,7 @@ mod tests {
             ("claude", "Claude"),
             ("catdesk", "Catdesk"),
             ("deepseek", "DeepSeek"),
+            ("orca-ide", "Orca"),
             ("codex-cli", "Codex CLI"),
             ("claude-cli", "Claude Code CLI"),
             ("orca", "CLI"),
@@ -332,6 +345,11 @@ mod tests {
         assert_eq!(
             app("deepseek").unwrap().requirement(),
             "identifier \"com.deepseek.dsh\" and anchor apple generic and certificate leaf[subject.OU] = \"NAN929V4UM\""
+        );
+        // The installed Orca 1.4.278's signature (codesign -dv).
+        assert_eq!(
+            app("orca-ide").unwrap().requirement(),
+            "identifier \"com.stablyai.orca\" and anchor apple generic and certificate leaf[subject.OU] = \"6CX3WHS9HZ\""
         );
     }
 }

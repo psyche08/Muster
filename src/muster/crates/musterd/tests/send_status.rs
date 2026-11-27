@@ -34,6 +34,7 @@ async fn locked_receipt_lookup_requires_current_grants_and_exact_original_body()
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });

@@ -15,7 +15,7 @@ use serde::Deserialize;
 /// The order `profile::APPS` lists the apps in, which is the order the
 /// daemon scans them in. Every `profiles/<provider>.toml` is an app; one
 /// this list does not name follows the ones it does, by name.
-const ORDER: [&str; 4] = ["claude", "codex", "catdesk", "deepseek"];
+const ORDER: [&str; 5] = ["claude", "codex", "catdesk", "deepseek", "orca-ide"];
 
 /// The file beside the profiles that is not one.
 const VOCABULARY: &str = "vocabulary.toml";
@@ -55,6 +55,9 @@ struct AppFile {
     controls: Option<ControlsSection>,
     /// The app's sessions are driven through Muster's own plugin inside it.
     plugin: Option<PluginSection>,
+    /// The app's sessions are driven through the app's own local runtime
+    /// interface.
+    runtime: Option<RuntimeSection>,
     chat: Option<ChatSection>,
     cloud: Option<CloudSection>,
 }
@@ -67,6 +70,17 @@ struct PluginSection {
     socket: String,
     protocol: u32,
     questions: bool,
+}
+
+/// `[runtime]`: the app itself serves its sessions over a local interface
+/// of its own, which a descriptor file in its home names (Orca, ADR 0340).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeSection {
+    descriptor: String,
+    questions: bool,
+    #[serde(default)]
+    queue: bool,
 }
 
 /// `[cloud]`: the app's cloud sessions, read and written through the
@@ -1003,11 +1017,19 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             None => "None".into(),
         };
         let caps = &file.capabilities;
-        // An app is driven through controls its profile records, or through
-        // Muster's plugin inside it; one with neither is viewed and declares
-        // nothing that drives it.
-        if file.controls.is_some() && file.plugin.is_some() {
-            root.fail("an app is driven through [controls] or through [plugin], not both");
+        // An app is driven through controls its profile records, through
+        // Muster's plugin inside it, or through a runtime interface of its
+        // own; one with none of them is viewed and declares nothing that
+        // drives it.
+        let ways = [
+            file.controls.is_some(),
+            file.plugin.is_some(),
+            file.runtime.is_some(),
+        ];
+        if ways.iter().filter(|way| **way).count() > 1 {
+            root.fail(
+                "an app is driven through one of [controls], [plugin] and [runtime], not several",
+            );
         }
         if file.controls.is_none() {
             if app.gui.is_some() || app.session_key.is_some() {
@@ -1015,15 +1037,39 @@ pub static {name}_CLOUD: Cloud = Cloud {{
                     "gui and session_key find windows to drive: they need a [controls] table",
                 );
             }
-            if caps.model_options || file.chat.is_some() {
+            if file.chat.is_some() {
                 at.in_table("capabilities")
-                    .fail("model options and Chat mode need a [controls] table");
+                    .fail("Chat mode needs a [controls] table");
             }
-            if file.plugin.is_none() && (caps.send || caps.respond || caps.interrupt) {
+            if caps.model_options && file.runtime.is_none() {
                 at.in_table("capabilities")
-                    .fail("send, respond and interrupt need a [controls] or [plugin] table");
+                    .fail("model options need a [controls] or [runtime] table");
+            }
+            if file.plugin.is_none()
+                && file.runtime.is_none()
+                && (caps.send || caps.respond || caps.interrupt)
+            {
+                at.in_table("capabilities").fail(
+                    "send, respond and interrupt need a [controls], [plugin] or [runtime] table",
+                );
             }
         }
+        let runtime = match &file.runtime {
+            Some(runtime) => {
+                if runtime.descriptor.is_empty()
+                    || runtime.descriptor.starts_with('/')
+                    || runtime.descriptor.contains("..")
+                {
+                    root.in_table("runtime")
+                        .fail("descriptor is a relative file name under the app's home");
+                }
+                format!(
+                    "Some(&Runtime {{ descriptor: {} }})",
+                    lit(&runtime.descriptor)
+                )
+            }
+            None => "None".into(),
+        };
         let plugin = match &file.plugin {
             Some(plugin) => {
                 if file.source.is_none() {
@@ -1098,12 +1144,14 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             .controls
             .as_ref()
             .is_some_and(|c| c.questions.is_some())
-            || file.plugin.as_ref().is_some_and(|p| p.questions);
-        let queue = file.controls.as_ref().is_some_and(|c| c.queue.is_some());
+            || file.plugin.as_ref().is_some_and(|p| p.questions)
+            || file.runtime.as_ref().is_some_and(|r| r.questions);
+        let queue = file.controls.as_ref().is_some_and(|c| c.queue.is_some())
+            || file.runtime.as_ref().is_some_and(|r| r.queue);
         let app_name = format!("{name}_APP");
         let _ = write!(
             self.out,
-            "/// {doc}\npub static {app_name}: App = App {{\n    app: &muster_core::apps::{name},\n    executable: {},\n    gui: {gui},\n    session_key: {session_key},\n    source: {source},\n    records: {records},\n    lock: {},\n    capabilities: Capabilities {{\n        send: {},\n        respond: {},\n        interrupt: {},\n        questions: {},\n        queue: {},\n        files: {},\n        chat: {},\n        model_options: {},\n        organization: {},\n    }},\n    controls: {controls},\n    plugin: {plugin},\n    chat: {chat},\n    cloud: {cloud},\n}};\n\n",
+            "/// {doc}\npub static {app_name}: App = App {{\n    app: &muster_core::apps::{name},\n    executable: {},\n    gui: {gui},\n    session_key: {session_key},\n    source: {source},\n    records: {records},\n    lock: {},\n    capabilities: Capabilities {{\n        send: {},\n        respond: {},\n        interrupt: {},\n        questions: {},\n        queue: {},\n        files: {},\n        chat: {},\n        model_options: {},\n        organization: {},\n    }},\n    controls: {controls},\n    plugin: {plugin},\n    runtime: {runtime},\n    chat: {chat},\n    cloud: {cloud},\n}};\n\n",
             lit(&app.executable),
             lit(&app.lock),
             caps.send,

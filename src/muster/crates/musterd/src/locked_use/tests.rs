@@ -351,6 +351,7 @@ async fn start_fixture(
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });

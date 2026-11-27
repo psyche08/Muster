@@ -57,6 +57,7 @@ async fn a_native_attach_never_replaces_a_controller_of_a_live_app() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
@@ -107,6 +108,7 @@ async fn runtime_overrides_stale_transcript_and_late_exit_cannot_detach_new_laun
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
@@ -208,6 +210,7 @@ async fn worker_file_evidence_tracks_background_turn_without_granting_control() 
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
@@ -274,6 +277,7 @@ async fn paginated_history_thread_takes_evidence_from_its_open_rollout() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
@@ -322,6 +326,7 @@ async fn resumed_rollout_is_selected_by_message_time_not_directory_order() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
@@ -353,6 +358,7 @@ async fn claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks() {
         claude_home: Some(dir.path().into()),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });

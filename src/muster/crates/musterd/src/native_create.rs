@@ -20,10 +20,10 @@ const UNLOCKED_RECEIPT: Duration = Duration::from_secs(15);
 /// scheduler and Locked Use run.
 pub(crate) fn validate(r: &v1::AgentNativeCreateRequest) -> Result<(), Error> {
     if through_plugin_app(&r.provider) {
-        return Err(Error::Unavailable(
-            "DeepSeek Harness sessions are created only on a direct request to an unlocked Mac"
-                .into(),
-        ));
+        let label = muster_core::apps::app(&r.provider).map_or("These", |app| app.agent_label);
+        return Err(Error::Unavailable(format!(
+            "{label} sessions are created only on a direct request to an unlocked Mac"
+        )));
     }
     well_formed(r, &["codex", "claude"])
 }
@@ -52,8 +52,9 @@ fn has_options(r: &v1::AgentNativeCreateRequest) -> bool {
     !r.model.is_empty() || !r.effort.is_empty()
 }
 
-/// Whether the provider's sessions are created through Muster's plugin
-/// inside its app rather than its windows (DeepSeek Harness, ADR 0167).
+/// Whether the provider's sessions are created through a local interface
+/// its app serves rather than its windows (DeepSeek Harness, ADR 0167;
+/// Orca, ADR 0340).
 fn through_plugin_app(provider: &str) -> bool {
     muster_agent::route::Route::of_app(provider) == muster_agent::route::Route::Plugin
 }
@@ -438,10 +439,21 @@ mod tests {
         for provider in ["codex", "claude"] {
             validate(&request(provider)).unwrap();
         }
-        assert!(matches!(
-            validate(&request("deepseek")),
-            Err(Error::Unavailable(_))
-        ));
+        // The wording names the app, and DeepSeek Harness's is unchanged.
+        match validate(&request("deepseek")) {
+            Err(Error::Unavailable(why)) => assert_eq!(
+                why,
+                "DeepSeek Harness sessions are created only on a direct request to an unlocked Mac"
+            ),
+            other => panic!("{other:?}"),
+        }
+        match validate(&request("orca-ide")) {
+            Err(Error::Unavailable(why)) => assert_eq!(
+                why,
+                "Orca sessions are created only on a direct request to an unlocked Mac"
+            ),
+            other => panic!("{other:?}"),
+        }
         assert!(matches!(
             validate(&request("gemini")),
             Err(Error::Invalid(_))

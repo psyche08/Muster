@@ -40,6 +40,7 @@ fn config(dir: &std::path::Path, relay: Option<String>, name: &str) -> DaemonCon
         claude_home: Some(dir.join("claude")),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(50),
         rescan: Duration::from_millis(200),
