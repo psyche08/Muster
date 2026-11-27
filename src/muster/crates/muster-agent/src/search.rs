@@ -297,10 +297,7 @@ mod tests {
 #[cfg(test)]
 mod transcript_tests {
     use super::*;
-    use crate::{
-        model::{Provider, SessionMeta},
-        viewer::Discovered,
-    };
+    use crate::{model::SessionMeta, viewer::Discovered};
     #[test]
     fn searches_provider_text_but_not_tool_output_or_system_wrappers() {
         let dir = tempfile::tempdir().unwrap();
