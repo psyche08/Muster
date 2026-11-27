@@ -1269,7 +1269,17 @@ fn scan_surface(
         one_window,
         ax::WALK_BUDGET,
     )
-    .map_err(|failure| failure.into_error("The app changed while it was read; not sent"))?;
+    .map_err(|failure| {
+        // Only a root the host no longer holds is "changed"; any other
+        // failure of a capture is the app not being read.
+        let message = match failure.kind {
+            muster_agent::ax_engine::failure::Kind::Stale => {
+                "The app changed while it was read; not sent"
+            }
+            _ => "The app could not be read; not sent",
+        };
+        failure.into_error(message)
+    })?;
     let elapsed = host.elapsed_of(&capture);
     let areas = areas.as_slice();
     let found = surface::views(&capture, areas, session);
@@ -1600,15 +1610,34 @@ fn controls_of(
             capture.stop.map(|s| s.describe())
         ));
     }
-    let pick = |indices: &[usize]| -> Vec<Element> {
+    let pick = |indices: &[usize]| -> Option<Vec<Element>> {
         indices
             .iter()
-            .filter_map(|&i| host.element(capture.node_ref(i)?).cloned())
+            .map(|&i| host.element(capture.node_ref(i)?).cloned())
             .collect()
     };
+    let (Some(composer), Some(send)) = (pick(&found.composer), pick(&found.send)) else {
+        // A control without its element can be neither pressed nor
+        // counted. Leaving it out would turn "found 2" into "found 1", so
+        // the scan says what an incomplete one says: nothing is proven.
+        log::warn!(
+            "native_app controls: the host no longer holds a resolved control ({} composers, {} sends)",
+            found.composer.len(),
+            found.send.len()
+        );
+        diagnostics.push("controls element_missing=true".to_string());
+        return Controls {
+            composer_button: ComposerButton::Other,
+            composer: Vec::new(),
+            send: Vec::new(),
+            diagnostics,
+            stop: Some(muster_agent::native_scan::ScanStop::NodeRead(None)),
+            stale,
+        };
+    };
     Controls {
-        composer: pick(&found.composer),
-        send: pick(&found.send),
+        composer,
+        send,
         diagnostics,
         composer_button: found.button,
         stop: capture.stop,
