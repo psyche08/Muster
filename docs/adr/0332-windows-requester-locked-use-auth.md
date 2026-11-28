@@ -1,4 +1,4 @@
-# ADR 0331. Make local confirmation optional for Windows Locked Use requests
+# ADR 0332. Make local confirmation optional for Windows Locked Use requests
 
 - Date: 2026-11-28
 - Status: Accepted for implementation
