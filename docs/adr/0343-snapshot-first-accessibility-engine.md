@@ -801,7 +801,25 @@ The whole navigation keeps its 10 s budget.
    The device check reports where a capture or identity check stopped,
    with bounded tree and candidate counts and the AX stop reason. This
    distinguishes drift in the full window from a successful excerpt replay.
-   Navigation, selection, and restoration require separate write acceptance.
+   **Read-only device evidence, 2026-11-28.** In three operator-prepared
+   states (expanded, collapsed, expanded) the signed app had one session
+   window and one parent disclosure. The selected child's link and matching
+   provenance were present once, absent, then present once. The complete
+   sidebar captures contained 326, 688, and 723 nodes respectively. The
+   operator changed the disclosure between runs.
+
+   **Attended navigation acceptance (pending).** The ignored macOS test
+   `nested_session_navigation_and_restore_on_device` takes the same provider
+   and child session variables and requires explicit
+   `MUSTER_WINDOW_TEST_NAVIGATION=select-and-restore`. Start with a different
+   identifiable Code session with an in-window return row, the parent
+   collapsed, one session window and an idle console. Under the provider's
+   desktop lock it captures the original, selects the child through the
+   production navigator, checks its identity and the disclosure journal,
+   and immediately invokes production restoration. It verifies both the
+   original page and the re-collapsed disclosure. It attaches no controller.
+   A return under the daemon's delayed scheduling policy remains a distinct
+   acceptance item.
 4. **Bring a row into the rendered range.** An AX scroll action on the list
    region. Not implemented: no evidence of virtualisation exists. It is
    named so that a future recording can justify it in a new ADR.

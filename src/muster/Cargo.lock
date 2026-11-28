@@ -2441,6 +2441,7 @@ dependencies = [
  "log",
  "muster-agent",
  "muster-core",
+ "muster-paths",
  "muster-proto",
  "muster-store",
  "muster-windows-tpm",
