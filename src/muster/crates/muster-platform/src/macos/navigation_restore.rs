@@ -435,3 +435,110 @@ impl Snapshot {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use muster_agent::{
+        ax_engine::sidebar::nested::State,
+        control_guard,
+        desktop_lock::{DesktopLocks, LockKind, MAX_TTL},
+        model::Provider,
+        native_navigation::{admit_inspection, restore::Navigation},
+    };
+    use std::sync::Arc;
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "attended: expands one parent, selects its child, then restores the original desktop"]
+    async fn nested_session_navigation_and_restore_on_device() {
+        assert!(
+            std::env::var("MUSTER_WINDOW_TEST_NAVIGATION").as_deref() == Ok("select-and-restore"),
+            "stage=explicit_opt_in"
+        );
+        let name = std::env::var("MUSTER_WINDOW_TEST_PROVIDER").expect("stage=provider_env");
+        let child = std::env::var("MUSTER_WINDOW_TEST_SESSION").expect("stage=child_env");
+        let source = Provider::parse(&name).expect("stage=profile");
+        let profile = source.profile();
+        assert!(
+            source == Provider::of(&native_app::CLAUDE_APP),
+            "stage=fixture_provider"
+        );
+        let target = source
+            .nested_session(&child)
+            .expect("stage=registry_relationship");
+        assert!(super::super::ax::trusted(), "stage=ax_permission");
+        let locks =
+            DesktopLocks::new(muster_paths::desktop_lock_dir().expect("stage=lock_directory"));
+        let started = std::time::Instant::now();
+        let _provider = locks
+            .try_acquire(
+                profile.lock,
+                LockKind::Agent,
+                "attended nested session navigation",
+                MAX_TTL,
+            )
+            .ok()
+            .expect("stage=provider_lock");
+        let scope = Navigation::default();
+        scope.scope(async {
+            let snapshot = Arc::new(Snapshot::capture(profile, true).expect("stage=capture"));
+            let window = snapshot.window.as_ref().expect("stage=bound_window");
+            let Some(original @ Page::Code(original_id)) = snapshot.original.as_ref() else {
+                panic!("stage=original_code_session")
+            };
+            let destination = Page::Code(child.clone());
+            assert!(original != &destination, "stage=already_on_target");
+            assert!(super::super::session_window::sole(&snapshot.app, window), "stage=sole_window");
+            let collapsed = || {
+                let state = native_app::nested_controls(
+                    profile, window, &target, super::super::ax::WALK_BUDGET, &mut Default::default(),
+                );
+                matches!(state, Some(State::Collapsed(_)))
+            };
+            assert!(collapsed(), "stage=initial_disclosure");
+            let links = snapshot.exact_links(original);
+            let can_return = match links.as_slice() {
+                [_] => true,
+                [] => native_app::claude_return_row(window, original_id).is_some(),
+                _ => false,
+            };
+            assert!(can_return, "stage=original_return_row");
+            admit_inspection(Some(input::user_input_idle())).expect("stage=idle_console");
+            snapshot.owns(original, snapshot.front).expect("stage=original_ownership");
+            snapshot.enable_disclosure(&scope);
+
+            let owner = snapshot.clone();
+            let guard = Arc::new(move || {
+                started.elapsed() < MAX_TTL
+                    && input::user_input_generation() == owner.hid
+                    && front() == Some(owner.front)
+                    && owner.window.as_ref().is_some_and(|w| super::super::session_window::sole(&owner.app, w))
+            });
+            control_guard::scope(guard, async {
+                let resolver = native_app::claude_resolver();
+                let selected = native_app::select_session(
+                    profile, snapshot.target.pid, &child, &target.child_title, true,
+                    &resolver, false, true,
+                ).await;
+                scope.drain().await;
+                // Collect observations before asserting so a selection failure
+                // after a press still takes the production cleanup path.
+                let reached = snapshot.disclosure.lock().unwrap().as_ref()
+                    .is_some_and(|entry| entry.reached_child && entry.target == target);
+                let verified = selected.is_ok() && snapshot.owns(&destination, snapshot.front).is_ok();
+                let returned = if scope.dispatched() {
+                    snapshot.restore(&destination, snapshot.front).await
+                } else {
+                    Ok(())
+                };
+                let original_shown = snapshot.owns(original, snapshot.front).is_ok();
+                let folded = collapsed();
+                eprintln!("selected={} verified={verified} reached_child={reached} restore_completed={} original_shown={original_shown} collapsed={folded}", selected.is_ok(), returned.is_ok());
+                if let Err(error) = returned { panic!("stage=restore: {error}"); }
+                assert!(original_shown && folded, "stage=restored_state");
+                assert!(selected.is_ok(), "stage=select");
+                assert!(verified && reached, "stage=target_identity");
+            }).await;
+        }).await;
+    }
+}
