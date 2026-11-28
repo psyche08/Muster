@@ -3339,6 +3339,69 @@ mod inspection_tests {
         assert!(super::super::session_window::root(&app).unwrap() == selected);
     }
 
+    /// Read the recorded disclosure state without changing any AX attribute or
+    /// pressing a control. The operator supplies the child CLI ID and the state.
+    #[test]
+    #[ignore = "requires an unlocked Mac and a nested session in its provider's only session window"]
+    fn nested_session_disclosure_on_device() {
+        use super::super::session_window;
+        use muster_agent::ax_engine::sidebar::nested::State;
+        use muster_agent::model::Provider;
+
+        let provider = std::env::var("MUSTER_WINDOW_TEST_PROVIDER").expect("stage=provider_env");
+        let child = std::env::var("MUSTER_WINDOW_TEST_SESSION").expect("stage=child_env");
+        let expected = std::env::var("MUSTER_WINDOW_TEST_DISCLOSURE").expect("stage=state_env");
+        assert!(
+            matches!(expected.as_str(), "collapsed" | "expanded"),
+            "stage=expected_state"
+        );
+        let source = Provider::parse(&provider).expect("stage=profile");
+        let profile = source.profile();
+        assert!(
+            profile.controls().bound_window
+                && profile
+                    .controls()
+                    .in_window()
+                    .and_then(|rule| rule.disclosure)
+                    .is_some(),
+            "stage=disclosure_profile"
+        );
+        let target = source
+            .nested_session(&child)
+            .expect("stage=registry_relationship");
+        assert!(ax::trusted(), "stage=ax_permission");
+        let pids = app_pids(profile);
+        let [pid] = pids.as_slice() else {
+            panic!("stage=provider_process matches={}", pids.len());
+        };
+        assert!(
+            codesign::process_satisfies(*pid, &profile.app.requirement()),
+            "stage=signature"
+        );
+        let app = Element::application(*pid);
+        let window = session_window::root(&app).expect("stage=window_selection");
+        assert!(session_window::sole(&app, &window), "stage=sole_window");
+        let found = nested_controls(profile, &window, &target, ax::WALK_BUDGET)
+            .expect("stage=nested_controls");
+        let (state, toggle, row) = match found {
+            State::Collapsed(toggle) => ("collapsed", toggle, None),
+            State::Expanded(toggle, row) => ("expanded", toggle, row),
+        };
+        eprintln!(
+            "state={state} toggles=1 children={}",
+            usize::from(row.is_some())
+        );
+        assert_eq!(state, expected, "stage=disclosure_state");
+        check_toggle(&window, &toggle).expect("stage=live_toggle");
+        if state == "expanded" {
+            assert!(
+                row.is_some_and(|child| window.contains(&child)),
+                "stage=unique_child"
+            );
+        }
+        assert!(session_window::sole(&app, &window), "stage=window_recheck");
+    }
+
     /// Discovers the sessions an app shows as the scan tick does, then
     /// names them once more with the walk discovery made before (every
     /// node, one request each) and compares. Presses nothing, writes
