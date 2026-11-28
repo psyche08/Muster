@@ -1,4 +1,4 @@
-//! Requester-local macOS preference. A marker outside the evictable view cache
+//! Requester-local desktop preference. A marker outside the evictable view cache
 //! records opt-in. If storage cannot be inspected, keep the prompt enabled.
 use std::{
     fs, io,
@@ -13,8 +13,9 @@ pub(crate) struct Preference {
 impl Preference {
     pub(crate) fn load(dir: &Path) -> Self {
         let path = dir.join("require-locked-use-auth");
-        let required =
-            !matches!(fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound);
+        // On Windows, a non-directory parent also gives NotFound for the marker.
+        let required = fs::create_dir_all(dir).is_err()
+            || !matches!(fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound);
         Self { path, required }
     }
 
@@ -23,8 +24,8 @@ impl Preference {
     }
 
     pub(crate) fn set(&mut self, required: bool) -> io::Result<()> {
+        fs::create_dir_all(self.path.parent().expect("preference directory"))?;
         if required {
-            fs::create_dir_all(self.path.parent().expect("preference directory"))?;
             match fs::File::create_new(&self.path) {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
                 result => {
