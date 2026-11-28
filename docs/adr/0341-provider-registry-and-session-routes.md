@@ -521,7 +521,7 @@ entries, and one Codex-named lookup by title in `titles.rs`.
   chat, the session terminal and Locked Use are not capabilities yet: no
   profile declares them, and their rules stay where they are.
 
-### Not done, and why
+### Outstanding at the 2026-11-27 migration checkpoint
 
 - **The daemon still resolves the session more than once per request.**
   `plugin_session` reads the route, `undeclared` reads the capability set
@@ -591,3 +591,21 @@ above (106 test targets, two failures that predate this work).
   checks add nothing.
 
 No device acceptance is planned: no control is located differently.
+
+### Follow-up decision (2026-11-28): daemon operation routing
+
+At dispatch, resolve an agent operation's session once and pass its id to
+the cloud or desktop handler. The cloud handler looks up only the provider.
+The shared service uses the same parsed id for its domain and provider
+lookup when constructing a route. The desktop handler reuses that route for plugin selection and the desktop profile capability
+check. Keep the result of a failed lookup until the existing error boundary:
+an unavailable Accessibility permission takes precedence over an unknown
+interaction. Keep the live owner-switch check and the separate Locked Use
+admission, authorization and publication checks at their existing points.
+Caching across a queue or unlock could retain a stale interaction or policy.
+
+Independent-session checks classify the resolved id by domain even when the
+catalog has no row. Requiring a catalog route for this decision would send
+unknown CLI/cloud sessions through desktop admission and change their refusal.
+Verify the daemon handler regressions, including legacy CLI, uncataloged cloud,
+invalid ids, and plugin/capability refusals, on the integration checkout.

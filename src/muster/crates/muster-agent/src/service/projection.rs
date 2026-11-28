@@ -225,7 +225,11 @@ impl AgentService {
 
     /// Resolve the provider for access checks without constructing a detail tree.
     pub fn session_provider(&self, id: &str) -> Option<String> {
-        let provider = match SessionRef::parse(id) {
+        self.provider_for_session(id, SessionRef::parse(id))
+    }
+
+    fn provider_for_session(&self, id: &str, session: SessionRef<'_>) -> Option<String> {
+        let provider = match session {
             SessionRef::Cli { .. } => return self.cli.as_ref()?.session_provider(id),
             SessionRef::Chat { app, .. } => app.provider(),
             SessionRef::SideChat { .. } => {
@@ -242,8 +246,9 @@ impl AgentService {
     /// out: its domain, provider, capabilities and the channel operations
     /// take. As cheap as `session_provider`.
     pub fn route(&self, id: &str) -> Option<route::SessionRoute> {
-        let provider = self.session_provider(id)?;
-        Some(route::SessionRoute::of(Domain::of(id), provider))
+        let session = SessionRef::parse(id);
+        let provider = self.provider_for_session(id, session)?;
+        Some(route::SessionRoute::of(session.domain(), provider))
     }
 
     pub fn session(&self, id: &str) -> Option<AgentSession> {
