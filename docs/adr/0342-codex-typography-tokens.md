@@ -1,7 +1,8 @@
 # ADR 0342: Codex typography tokens for the Agent-session surfaces
 
 - Date: 2026-11-27
-- Status: Accepted for implementation; Apple build, tests and visual check pending
+- Status: Implemented. macOS package tests and both Apple Release builds passed.
+  iOS tests, installation and visual acceptance remain pending.
 - Related: [0086](0086-dsh-session-chrome-and-trace.md) (session chrome and
   conversation styles), [0106](0106-deepseek-harness-session-adaptation.md)
   (DeepSeek process rows), [AGENT_INTERFACE.md](../AGENT_INTERFACE.md)
@@ -208,16 +209,22 @@ shell is outdated and was not considered.
 
 ## Verification
 
-- Source: `ChatTypographyTests` (macOS) checks every token's size, weight,
-  design and line height against the Codex table, the line-spacing
-  arithmetic, and the Claude and DeepSeek differences.
-- Builds and tests: run by the coordinating session on `feature/refactor`.
-  The commands are `swift test` in `src/native/apple/MusterApp`, and
-  `xcodebuild` builds of `Muster.xcodeproj` for the macOS (`MusterMac`) and
-  iOS (`MusteriOS`, `MusterMobileTests`) schemes. Results pending.
-- Visual check pending: compare with Codex at default settings, in light and
-  dark, for the session list, conversation (Markdown headings, lists, code
-  blocks, tables), tool and activity rows, turn changes and diffs, question
-  and approval cards, queued messages, the composer, the session header, and
-  the Claude and DeepSeek styles; on iOS, also the largest Dynamic Type
-  setting.
+The coordinating session ran these checks in the primary checkout of
+`feature/refactor` on 2026-11-28.
+
+- All 130 macOS Swift package tests passed on the final full run. The six
+  `ChatTypographyTests` cover token sizes, weights, designs, line heights,
+  line-spacing arithmetic and the Claude and DeepSeek differences.
+- The initial full run had one failure. After an explicit jump to the latest
+  message, `testRecyclingPrependGrowthResizeAndRelease` measured a 90 pt gap
+  against a limit of 5 pt. The same test passed three consecutive isolated
+  runs and the final full run. The cause remains undetermined.
+- The `MusterMac` (arm64 macOS) and `MusteriOS` (generic iOS device) schemes
+  both built successfully in Release with `CODE_SIGNING_ALLOWED=NO`.
+- The `MusterMobileTests` iOS suite and installation on macOS and iOS remain
+  pending. Visual acceptance also remains pending. Compare the session list,
+  conversation (Markdown headings, lists, code blocks and tables), tool and
+  activity rows, turn changes and diffs, question and approval cards, queued
+  messages, composer and session header with Codex at its defaults in light
+  and dark mode. Check the Claude and DeepSeek styles and, on iOS, the largest
+  Dynamic Type setting.
