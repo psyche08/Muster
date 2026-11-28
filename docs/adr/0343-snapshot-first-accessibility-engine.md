@@ -785,7 +785,10 @@ The whole navigation keeps its 10 s budget.
    provenance. An owned return snapshot is required before expansion.
    Cleanup re-reads the same relationship and expanded control under the
    original return policy, including when only the disclosure changed.
-   A missing child, duplicate control, incomplete capture, or lost owner
+   The app driver supplies the registry binding and the window profile names
+   the disclosure. Each complete page of Recents can locate the collapsed
+   parent, including the final page produced by a reveal press. A missing
+   child, duplicate control, incomplete capture, or lost owner
    cannot authorize a further press. Verify with both recording replays,
    registry collision cases, and a separate attended device operation.
 4. **Bring a row into the rendered range.** An AX scroll action on the list

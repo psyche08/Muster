@@ -190,6 +190,17 @@ pub struct InWindow {
     /// The heading of the alert the app shows in place of its page while
     /// its service cannot be reached.
     pub unavailable: Option<&'static str>,
+    /// The nested-session disclosure labels recorded for this sidebar.
+    pub disclosure: Option<Disclosure>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Disclosure {
+    pub show: &'static str,
+    pub hide: &'static str,
+    pub sessions: &'static [&'static str],
+    pub pending: &'static [&'static str],
+    pub unread: &'static [&'static str],
 }
 
 impl InWindow {
@@ -1362,6 +1373,9 @@ AXWebArea title="Session - Claude Code"
         assert!(rule.lists("app-shell-sidebar", "", ""));
         // Which identifier is the sidebar's is the profile's to say.
         assert_eq!(rule.identifiers, ["app-shell-sidebar"]);
+        let disclosure = rule.disclosure.expect("recorded nested session labels");
+        assert_eq!(disclosure.show, "Show ");
+        assert_eq!(disclosure.hide, "Hide nested sessions ");
         let unidentified = InWindow {
             identifiers: &[],
             ..rule

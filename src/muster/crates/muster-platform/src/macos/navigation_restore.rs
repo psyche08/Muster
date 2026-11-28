@@ -38,7 +38,7 @@ fn window(app: &Element) -> Option<Element> {
 
 /// The page `raw` names, by the profile's page forms. A session page is
 /// resolved as its form says; the ids come from the app's own data.
-fn from_url(controls: &Controls, raw: &str) -> Option<Page> {
+pub(super) fn from_url(controls: &Controls, raw: &str) -> Option<Page> {
     url::Url::parse(raw).ok()?;
     let code = controls.pages.code.and_then(|form| match form {
         CodePage::DesktopId => native_app::cli_session_from_url(raw),
@@ -144,7 +144,14 @@ impl Snapshot {
         })
     }
     pub fn enable_disclosure(self: &std::sync::Arc<Self>, scope: &restore::Navigation) {
-        if !self.single_window || self.profile.provider() != "claude" {
+        if !self.single_window
+            || self
+                .profile
+                .controls()
+                .in_window()
+                .and_then(|rule| rule.disclosure)
+                .is_none()
+        {
             return;
         }
         if let Some(page) = self.original.clone() {
@@ -384,7 +391,7 @@ impl Snapshot {
 
     fn restore_disclosure(
         &self,
-        target: &muster_agent::claude::NestedSession,
+        target: &muster_agent::ax_engine::sidebar::nested::NestedSession,
         page: &Page,
         expected: ProcessIdentity,
         permit: &ActionPermit,
@@ -393,7 +400,7 @@ impl Snapshot {
         let w = self
             .current_window()
             .ok_or_else(|| unavailable("nested session window changed"))?;
-        let state = || native_app::nested_controls(&w, target, permit.remaining());
+        let state = || native_app::nested_controls(self.profile, &w, target, permit.remaining());
         match state() {
             Some(State::Expanded(toggle, _)) => {
                 self.owns(page, expected)?;

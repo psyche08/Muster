@@ -78,6 +78,14 @@ pub(crate) type SideChat = for<'a> fn(&'a Path, &'a Discovered, &'a str) -> Side
 
 /// One app's code. Every method has the answer of an app that needs none.
 pub(crate) trait AppDriver: Send + Sync {
+    /// Resolve an app-owned nested relationship for a window sidebar.
+    fn nested_session(
+        &self,
+        _session: &str,
+    ) -> Option<crate::ax_engine::sidebar::nested::NestedSession> {
+        None
+    }
+
     /// What the record grammar of a JSONL source cannot say; `None` for a
     /// source that is not JSONL.
     fn hooks(&self) -> Option<&'static dyn Hooks> {
@@ -280,6 +288,14 @@ impl AppDriver for Profiled {}
 static PROFILED: Profiled = Profiled;
 
 impl Provider {
+    pub fn nested_session(
+        self,
+        session: &str,
+    ) -> Option<crate::ax_engine::sidebar::nested::NestedSession> {
+        self.profile().controls().in_window()?.disclosure?;
+        self.driver().nested_session(session)
+    }
+
     /// The app's code.
     pub(crate) fn driver(self) -> &'static dyn AppDriver {
         match drivers::DRIVERS.iter().find(|(named, _)| *named == self) {
