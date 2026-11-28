@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use muster_agent::desktop_lock::LockKind;
 use muster_agent::model::Provider;
+use muster_agent::session_ref::Domain;
 use muster_core::{Decision, DeviceId, Permission, TargetState, authorize};
 use muster_proto::v1::{self, error::Code, op_result::Status, request::Req, response::Resp};
 use muster_rpc::{Context, EventSink, Handler, HandlerFuture, Principal, err};
@@ -2450,15 +2451,6 @@ async fn dispatch(
             }
         }
         Req::AgentMessages(r) => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
-        request @ (Req::AgentSend(_)
-        | Req::AgentRespond(_)
-        | Req::AgentInterrupt(_)
-        | Req::AgentComplete(_)
-        | Req::AgentInspect(_))
-            if cli_session(daemon, &request) =>
-        {
-            cli_operation(daemon, request).await?
-        }
         Req::AgentOrganize(r) if muster_archive_request(daemon, &r) => {
             // Boxed: `dispatch` is polled on the app core's default-sized
             // worker stacks, and the organize future would enlarge every arm.
@@ -2468,17 +2460,20 @@ async fn dispatch(
         | Req::AgentRespond(_)
         | Req::AgentInterrupt(_)
         | Req::AgentComplete(_)
-        | Req::AgentInspect(_))
-            if cloud_session(daemon, &request) =>
-        {
-            cloud_operation(daemon, request).await?
-        }
-        request @ (Req::AgentSend(_)
-        | Req::AgentRespond(_)
-        | Req::AgentInterrupt(_)
-        | Req::AgentComplete(_)
         | Req::AgentOrganize(_)
         | Req::AgentInspect(_)) => {
+            // Organization either used Muster's catalog above or needs the
+            // desktop; only the other operations have CLI/cloud handlers.
+            let session = native_session(daemon, &request);
+            if !matches!(request, Req::AgentOrganize(_))
+                && let Ok(id) = &session
+            {
+                match Domain::of(id) {
+                    Domain::Cli => return cli_operation(daemon, request).await,
+                    Domain::Cloud => return cloud_operation(daemon, request, id).await,
+                    _ => {}
+                }
+            }
             let weak = Arc::downgrade(daemon);
             let context = ctx.clone();
             let original = request.clone();
@@ -2487,7 +2482,8 @@ async fn dispatch(
                     authorize_request(&d, &context, &original, &access_for(&original)).is_ok()
                 })
             });
-            muster_agent::control_guard::scope(allowed, locked_operation(daemon, request)).await?
+            muster_agent::control_guard::scope(allowed, native_operation(daemon, request, session))
+                .await?
         }
         request @ (Req::AgentChats(_)
         | Req::AgentChatOpen(_)
@@ -2551,8 +2547,8 @@ async fn side_chat_operation(
 
 fn independent_session(daemon: &Daemon, request: &Req) -> bool {
     tmux_request(request)
-        || cloud_session(daemon, request)
-        || cli_session(daemon, request)
+        || native_session(daemon, request)
+            .is_ok_and(|id| matches!(Domain::of(&id), Domain::Cli | Domain::Cloud))
         || muster_archive(daemon, request)
 }
 /// An archive Muster keeps in its own catalog (ADR 0212): it drives no native
@@ -2581,11 +2577,6 @@ async fn muster_archive_operation(
         async move { Ok(agent.organize(request).await?) },
     )
     .await
-}
-fn cli_session(daemon: &Daemon, request: &Req) -> bool {
-    native_session(daemon, request)
-        .ok()
-        .is_some_and(|s| muster_agent::cli::is_cli(&s))
 }
 async fn cli_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
     use muster_agent::cli::Action;
@@ -2652,12 +2643,6 @@ async fn cli_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error
     .await
 }
 
-fn cloud_session(daemon: &Daemon, request: &Req) -> bool {
-    native_session(daemon, request)
-        .ok()
-        .is_some_and(|session| muster_agent::cloud::is_cloud(&session))
-}
-
 /// What a cloud session does not offer, by name: a prompt where the
 /// profile withholds it, and always approvals, interrupts and inspection,
 /// which stay with the provider's web app.
@@ -2675,14 +2660,13 @@ fn cloud_undeclared(cloud: &muster_agent::profile::Cloud, request: &Req) -> Opti
 /// app, Accessibility, desktop lock or Locked Use involved; the access
 /// rules that admitted the request, the profile's cloud capabilities and
 /// the idempotency ledger still apply.
-pub(crate) async fn cloud_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
+async fn cloud_operation(daemon: &Arc<Daemon>, request: Req, session: &str) -> Result<Resp, Error> {
     let agent = agent_of(daemon)?.clone();
-    let session = native_session(daemon, &request)?;
-    let info = agent
-        .session(&session)
+    let provider = agent
+        .session_provider(session)
         .ok_or_else(|| Error::NotFound(format!("session {session}")))?;
-    let cloud = muster_agent::profile::cloud(&info.provider)
-        .ok_or_else(|| Error::Unavailable(format!("{} has no cloud sessions", info.provider)))?;
+    let cloud = muster_agent::profile::cloud(&provider)
+        .ok_or_else(|| Error::Unavailable(format!("{provider} has no cloud sessions")))?;
     if let Some(what) = cloud_undeclared(cloud, &request) {
         return Err(Error::Unavailable(format!(
             "{} does not offer {what}",
@@ -2876,10 +2860,25 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
         .await;
     }
 
+    let session = native_session(daemon, &request);
+    native_operation(daemon, request, session).await
+}
+
+async fn native_operation(
+    daemon: &Arc<Daemon>,
+    request: Req,
+    session: Result<String, Error>,
+) -> Result<Resp, Error> {
     // A session driven through its app's plugin (DeepSeek Harness, ADR
     // 0074) needs no Accessibility, input quiet or navigation; the queue,
     // the desktop lock, Locked Use and the ledger apply as to any session.
-    let plugin = plugin_session(daemon, &request);
+    let route = session
+        .as_ref()
+        .ok()
+        .and_then(|id| daemon.agent()?.route(id));
+    let plugin = route
+        .as_ref()
+        .is_some_and(|r| r.route() == muster_agent::route::Route::Plugin);
     // Fail before the operation ledger or attachment writes: missing OS
     // permission is a setup prerequisite, not an ambiguous attempted send.
     if !plugin && daemon.platform().accessibility() == Some(false) {
@@ -2898,8 +2897,9 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
         return chat_control(daemon, request).await;
     }
     let agent = agent_of(daemon)?;
-    let session = native_session(daemon, &request)?;
-    require_capability(daemon, agent, &session, &request)?;
+    let session = session?;
+    let app = route.and_then(|r| muster_agent::profile::app(&r.provider));
+    require_capability(daemon, app, &request)?;
     agent.require_desktop_input(&session)?;
     if plugin && !agent.has_controller(&session) {
         return Err(Error::Unavailable(no_local_interface(agent, &session)));
@@ -3171,14 +3171,10 @@ fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> Stri
 /// checks decide those.
 fn require_capability(
     daemon: &Daemon,
-    agent: &muster_agent::AgentService,
-    session: &str,
+    app: Option<&muster_agent::profile::App>,
     request: &Req,
 ) -> Result<(), Error> {
-    let Some(app) = agent
-        .session(session)
-        .and_then(|info| muster_agent::profile::app(&info.provider))
-    else {
+    let Some(app) = app else {
         return Ok(());
     };
     // What the profile declares for an app with an owner's switch holds
@@ -3526,7 +3522,10 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
     }
     // Before any unlock: a session no desktop app shows has no input channel.
     agent_of(daemon)?.require_desktop_input(&session)?;
-    require_capability(daemon, agent_of(daemon)?, &session, request)?;
+    let app = info
+        .as_ref()
+        .and_then(|row| muster_agent::profile::app(&row.provider));
+    require_capability(daemon, app, request)?;
     Ok(provider)
 }
 
@@ -3753,6 +3752,62 @@ mod setup_permission_tests {
             "opaque:one"
         );
         assert!(terminal_for(&daemon, "ghostty:").is_err());
+        daemon.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn uncataloged_session_routes_and_native_error_precedence() {
+        struct MissingAccessibility;
+        impl crate::Platform for MissingAccessibility {
+            fn accessibility(&self) -> Option<bool> {
+                Some(false)
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = crate::DaemonConfig::new(dir.path());
+        config.listen = false;
+        config.cloud = false;
+        config.agent = Some(muster_agent::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            catdesk_home: None,
+            deepseek_home: None,
+            ..Default::default()
+        });
+        let daemon = Daemon::start_with(config, Arc::new(MissingAccessibility), None)
+            .await
+            .unwrap();
+
+        for (id, independent) in [
+            ("orca:00ff:0a0b", true),
+            ("codex-cli:00ff:0a0b", true),
+            ("cloud:claude:missing", true),
+            ("cloud:claude:bad/id", false),
+            ("missing-desktop-session", false),
+        ] {
+            let request = Req::AgentInspect(v1::AgentInspectRequest {
+                session: id.into(),
+                ..Default::default()
+            });
+            assert!(daemon.agent().unwrap().route(id).is_none());
+            assert_eq!(independent_session(&daemon, &request), independent, "{id}");
+        }
+
+        let request = Req::AgentRespond(v1::AgentRespondRequest {
+            session: "missing-desktop-session".into(),
+            interaction: "missing-interaction".into(),
+            ..Default::default()
+        });
+        assert!(matches!(
+            native_session(&daemon, &request),
+            Err(Error::NotFound(_))
+        ));
+        assert!(matches!(
+            locked_operation(&daemon, request).await,
+            Err(Error::Unavailable(detail)) if detail.contains("Accessibility is not granted")
+        ));
         daemon.shutdown().await;
     }
 
