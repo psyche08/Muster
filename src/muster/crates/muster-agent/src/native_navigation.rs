@@ -4,8 +4,8 @@ pub mod restore;
 
 use crate::{Error, control_guard, native_step::Step};
 use crate::{
+    ax_engine::sidebar::nested::NestedSession,
     ax_engine::sidebar::nested::{State as NestedState, Toggle},
-    claude::NestedSession,
 };
 use std::time::Duration;
 
@@ -271,18 +271,22 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
             }
             // A proven collapsed parent already accounts for the missing row.
             // Pagination would dispatch a different preparation first.
-            let nested = if sidebar.complete && sidebar.candidates.is_empty() {
-                host.nested_target().and_then(|target| {
-                    match host.nested_state(&target, chain.remaining()) {
-                        Some(NestedState::Collapsed(toggle)) => Some((target, toggle)),
-                        _ => None,
-                    }
-                })
-            } else {
-                None
-            };
-            for _ in 0..budget.expansions {
-                if nested.is_some() || !sidebar.complete || !sidebar.candidates.is_empty() {
+            let target = (sidebar.complete && sidebar.candidates.is_empty())
+                .then(|| host.nested_target())
+                .flatten();
+            let mut nested = None;
+            for page in 0..=budget.expansions {
+                if !sidebar.complete || !sidebar.candidates.is_empty() {
+                    break;
+                }
+                if let Some(target) = &target
+                    && let Some(NestedState::Collapsed(toggle)) =
+                        host.nested_state(target, chain.remaining())
+                {
+                    nested = Some((target, toggle));
+                    break;
+                }
+                if page == budget.expansions {
                     break;
                 }
                 let Some(more) = sidebar.more.take() else {
@@ -315,7 +319,7 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
             if let Some((target, toggle)) = nested {
                 check()?;
                 host.check_navigation()?;
-                host.expand(&target, &toggle, &permit)?;
+                host.expand(target, &toggle, &permit)?;
                 expanded_parent = true;
                 let step = Step::new(
                     "expanded parent session",
@@ -324,7 +328,7 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
                 loop {
                     check()?;
                     step.check()?;
-                    let state = host.nested_state(&target, step.remaining());
+                    let state = host.nested_state(target, step.remaining());
                     check()?;
                     step.check()?;
                     match state {
@@ -439,6 +443,7 @@ mod tests {
         action_delay: Duration,
         pages: usize,
         nested: bool,
+        parent_page: usize,
         expanded: AtomicBool,
         wrong_parent: bool,
     }
@@ -514,6 +519,9 @@ mod tests {
             })
         }
         fn nested_state(&self, _: &NestedSession, _: Duration) -> Option<NestedState<bool>> {
+            if self.presses.load(SeqCst) < self.parent_page {
+                return None;
+            }
             let toggle = Toggle {
                 control: false,
                 name: "disclosure".into(),
@@ -575,6 +583,26 @@ mod tests {
             expansions: 5,
         }
     }
+    #[tokio::test]
+    async fn nested_parent_first_rendered_on_last_page_is_expanded() {
+        let host = Fixture {
+            nested: true,
+            parent_page: 2,
+            pages: 3,
+            no_rows: true,
+            background: true,
+            ..Default::default()
+        };
+        let limit = Budget {
+            expansions: 2,
+            ..budget()
+        };
+        assert!(select(&host, limit).await.is_ok());
+        assert!(host.expanded.load(SeqCst));
+        assert_eq!(host.presses.load(SeqCst), 3); // two pages, then the child
+        assert_eq!(host.dispatches.load(SeqCst), 0);
+    }
+
     #[tokio::test]
     async fn nested_route_presses_once_and_requires_both_relationship_and_destination() {
         for (wrong_parent, missing, presses, success) in [

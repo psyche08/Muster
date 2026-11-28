@@ -1,6 +1,17 @@
 //! The Claude nested-session controls recorded for ADR 0343 D12.
 use super::*;
-use crate::claude::NestedSession;
+use crate::profile::Disclosure;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NestedSession {
+    pub child: String,
+    pub parent: String,
+    pub child_desktop: String,
+    pub parent_desktop: String,
+    pub child_title: String,
+    pub parent_title: String,
+    pub provenance: String,
+}
 
 /// Keep the observed accessible name so a toggle which changed state
 /// before dispatch cannot perform the opposite action.
@@ -13,9 +24,9 @@ pub enum State<C> {
     Expanded(Toggle<C>, Option<C>),
 }
 
-fn collapsed_name(name: &str, parent: &str) -> bool {
+fn collapsed_name(rule: Disclosure, name: &str, parent: &str) -> bool {
     let Some(counts) = name
-        .strip_prefix("Show ")
+        .strip_prefix(rule.show)
         .and_then(|s| s.strip_suffix(parent))
         .and_then(|s| s.strip_suffix(' '))
     else {
@@ -30,20 +41,14 @@ fn collapsed_name(name: &str, parent: &str) -> bool {
                 && labels.contains(&label)
         })
     }
-    if !counted(
-        parts.next().unwrap_or_default(),
-        &["nested session", "nested sessions"],
-    ) {
+    if !counted(parts.next().unwrap_or_default(), rule.sessions) {
         return false;
     }
     let mut rest = parts.peekable();
-    if rest
-        .peek()
-        .is_some_and(|s| counted(s, &["needs input", "need input"]))
-    {
+    if rest.peek().is_some_and(|s| counted(s, rule.pending)) {
         rest.next();
     }
-    if rest.peek().is_some_and(|s| counted(s, &["unread"])) {
+    if rest.peek().is_some_and(|s| counted(s, rule.unread)) {
         rest.next();
     }
     rest.next().is_none()
@@ -89,8 +94,10 @@ pub fn observe<H: AxHost + ?Sized>(
     host: &mut H,
     controls: &Controls,
     target: &NestedSession,
+    is_session_page: impl Fn(&str) -> bool,
     budget: Duration,
 ) -> Option<State<NodeRef>> {
+    let disclosure = controls.in_window()?.disclosure?;
     let started = std::time::Instant::now();
     let mut plan = Shell::new(
         Rules {
@@ -113,9 +120,7 @@ pub fn observe<H: AxHost + ?Sized>(
             .tree
             .ancestors(*region)
             .find(|&a| shell.tree.nodes[a].role == "AXWebArea")
-            .is_some_and(|a| {
-                crate::claude_identity::session_from_url(&shell.tree.nodes[a].url).is_some()
-            })
+            .is_some_and(|a| is_session_page(&shell.tree.nodes[a].url))
     {
         return None;
     }
@@ -137,12 +142,12 @@ pub fn observe<H: AxHost + ?Sized>(
     if parents.next().is_some() {
         return None;
     }
-    let hide = format!("Hide nested sessions {}", target.parent_title);
+    let hide = format!("{}{}", disclosure.hide, target.parent_title);
     let mut toggles = tree.preorder(parent).into_iter().filter(|&i| {
         let n = &tree.nodes[i];
         n.role == "AXButton"
             && tree.ancestors(i).find(|&a| tree.nodes[a].role == "AXLink") == Some(parent)
-            && (n.label() == hide || collapsed_name(n.label(), &target.parent_title))
+            && (n.label() == hide || collapsed_name(disclosure, n.label(), &target.parent_title))
     });
     let index = toggles.next()?;
     let control = area.node_ref(index)?;
@@ -196,7 +201,13 @@ mod tests {
             parent_title: "Example parent".into(),
             provenance: "Started by Claude from Example parent".into(),
         };
-        observe(&mut host, &CLAUDE, &target, Duration::from_secs(2))
+        observe(
+            &mut host,
+            &CLAUDE,
+            &target,
+            |url| crate::claude_identity::session_from_url(url).is_some(),
+            Duration::from_secs(2),
+        )
     }
 
     #[test]

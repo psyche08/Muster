@@ -166,6 +166,13 @@ sidebars = ["Sidebar", "侧边栏", "側邊欄"]
 identifiers = ["app-shell-sidebar"]
 unavailable = "Claude is temporarily unavailable"
 
+[controls.sessions.in_window.disclosure]
+show = "Show "
+hide = "Hide nested sessions "
+sessions = ["nested session", "nested sessions"]
+pending = ["needs input", "need input"]
+unread = ["unread"]
+
 # A session page's URL carries the app's own id of the conversation, which
 # its registry maps to the session; a Chat conversation is a claude.ai page.
 [controls.pages]

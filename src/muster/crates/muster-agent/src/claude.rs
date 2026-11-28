@@ -5,6 +5,7 @@
 //! metadata, the desktop registry and the [`Hooks`] the grammar cannot
 //! express (titles, pasted content, the prompt queue, usage).
 
+use crate::ax_engine::sidebar::nested::NestedSession;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -27,6 +28,10 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    fn nested_session(&self, session: &str) -> Option<NestedSession> {
+        desktop_nested_session(&desktop_registry()?, session)
+    }
+
     fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
         let mut roots = Vec::new();
         if let Some(home) = &config.claude_home {
@@ -867,7 +872,7 @@ pub fn desktop_navigation_id(root: &Path, session: &str) -> Option<String> {
 /// sidebar, so it counts against uniqueness without being a candidate; an
 /// untitled one can collide with no title.
 pub fn desktop_navigation_title(root: &Path, session: &str) -> Option<(String, bool)> {
-    let entries = navigation_entries(root)?;
+    let entries = navigation_entries(root, false)?;
     let mut matching = entries
         .iter()
         .filter(|e| !e.archived && !e.title.trim().is_empty() && e.cli.as_deref() == Some(session));
@@ -884,7 +889,6 @@ pub fn desktop_navigation_title(root: &Path, session: &str) -> Option<(String, b
 struct NavigationEntry {
     account: PathBuf,
     desktop: String,
-    recorded: Option<String>,
     cli: Option<String>,
     title: String,
     archived: bool,
@@ -892,21 +896,10 @@ struct NavigationEntry {
     fork: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NestedSession {
-    pub child: String,
-    pub parent: String,
-    pub child_desktop: String,
-    pub parent_desktop: String,
-    pub child_title: String,
-    pub parent_title: String,
-    pub provenance: String,
-}
-
 /// Only one live child and parent record in the same account can name a
 /// disclosure. An unregistered conversation still counts as a title collision.
 pub fn desktop_nested_session(root: &Path, session: &str) -> Option<NestedSession> {
-    let entries = navigation_entries(root)?;
+    let entries = navigation_entries(root, true)?;
     let mut children = entries.iter().filter(|e| e.cli.as_deref() == Some(session));
     let child = children.next()?;
     if children.next().is_some() {
@@ -923,7 +916,6 @@ pub fn desktop_nested_session(root: &Path, session: &str) -> Option<NestedSessio
     }
     for row in [child, parent] {
         if row.archived
-            || row.recorded.as_deref() != Some(row.desktop.as_str())
             || row.title.trim().is_empty()
             || entries.iter().any(|other| {
                 !std::ptr::eq(row, other)
@@ -951,7 +943,7 @@ pub fn desktop_nested_session(root: &Path, session: &str) -> Option<NestedSessio
     })
 }
 
-fn navigation_entries(root: &Path) -> Option<Vec<NavigationEntry>> {
+fn navigation_entries(root: &Path, require_identity: bool) -> Option<Vec<NavigationEntry>> {
     let mut entries = Vec::new();
     let mut seen = 0;
     for org in std::fs::read_dir(root).ok()? {
@@ -982,10 +974,18 @@ fn navigation_entries(root: &Path) -> Option<Vec<NavigationEntry>> {
                     return None;
                 }
                 let v: Value = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+                if require_identity
+                    && (v["sessionId"].as_str() != Some(stem)
+                        || (!v["isArchived"].is_null() && !v["isArchived"].is_boolean())
+                        || (!v["cliSessionId"].is_null()
+                            && !v["cliSessionId"].as_str().is_some_and(is_uuid))
+                        || (!v["title"].is_null() && !v["title"].is_string()))
+                {
+                    return None;
+                }
                 entries.push(NavigationEntry {
                     account: user.path(),
                     desktop: stem.to_owned(),
-                    recorded: v["sessionId"].as_str().map(str::to_owned),
                     cli: v["cliSessionId"]
                         .as_str()
                         .filter(|id| is_uuid(id))
@@ -1458,6 +1458,12 @@ mod navigation_identity_tests {
         assert!(desktop_nested_session(dir.path(), child_cli).is_none());
         std::fs::remove_file(file(&other, parent)).unwrap();
         let extra = "local_00000000-0000-4000-8000-000000000003";
+        write(
+            &other,
+            extra,
+            serde_json::json!({"sessionId":child,"title":"Unrelated"}),
+        );
+        assert!(desktop_nested_session(dir.path(), child_cli).is_none());
         write(
             &other,
             extra,

@@ -15,7 +15,7 @@ pub struct Inspection {
 }
 #[derive(Clone)]
 pub struct BorrowedDisclosure {
-    pub target: crate::claude::NestedSession,
+    pub target: crate::ax_engine::sidebar::nested::NestedSession,
     pub reached_child: bool,
 }
 pub type DisclosureSlot = Arc<Mutex<Option<BorrowedDisclosure>>>;
@@ -65,7 +65,7 @@ impl Navigation {
 
     /// Journal before AXPress: even an error may follow a delivered press.
     pub fn expand(
-        target: &crate::claude::NestedSession,
+        target: &crate::ax_engine::sidebar::nested::NestedSession,
         press: impl FnOnce() -> Result<(), Error>,
         check: impl FnOnce() -> Result<(), Error>,
     ) -> Result<(), Error> {
@@ -218,7 +218,7 @@ mod tests {
     async fn nested_disclosure_requires_owner_and_journals_even_a_failed_press() {
         let scope = Navigation::default();
         let slot = DisclosureSlot::default();
-        let target = crate::claude::NestedSession {
+        let target = crate::ax_engine::sidebar::nested::NestedSession {
             parent: "parent".into(),
             child: "child".into(),
             parent_desktop: "parent-desktop".into(),

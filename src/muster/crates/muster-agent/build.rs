@@ -326,6 +326,17 @@ struct InWindowSpec {
     identifiers: Vec<String>,
     /// The heading of the app's "unavailable" alert.
     unavailable: Option<String>,
+    disclosure: Option<DisclosureSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisclosureSpec {
+    show: String,
+    hide: String,
+    sessions: Vec<String>,
+    pending: Vec<String>,
+    unread: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -784,8 +795,32 @@ pub static {name}_CLOUD: Cloud = Cloud {{
                         if rule.identifiers.iter().any(String::is_empty) {
                             at.fail("sessions.in_window.identifiers holds an empty identifier");
                         }
+                        let disclosure = match &rule.disclosure {
+                            Some(d) => {
+                                if d.show.trim().is_empty()
+                                    || d.hide.trim().is_empty()
+                                    || d.sessions.is_empty()
+                                    || d.sessions
+                                        .iter()
+                                        .chain(&d.pending)
+                                        .chain(&d.unread)
+                                        .any(|s| s.trim().is_empty())
+                                {
+                                    at.fail("sessions.in_window.disclosure has an empty label");
+                                }
+                                format!(
+                                    "Some(Disclosure {{ show: {}, hide: {}, sessions: {}, pending: {}, unread: {} }})",
+                                    lit(&d.show),
+                                    lit(&d.hide),
+                                    list(&d.sessions),
+                                    list(&d.pending),
+                                    list(&d.unread)
+                                )
+                            }
+                            None => "None".into(),
+                        };
                         format!(
-                            "Some(InWindow {{ sidebars: {}, identifiers: {}, unavailable: {} }})",
+                            "Some(InWindow {{ sidebars: {}, identifiers: {}, unavailable: {}, disclosure: {disclosure} }})",
                             list(&rule.sidebars),
                             list(&rule.identifiers),
                             match &rule.unavailable {

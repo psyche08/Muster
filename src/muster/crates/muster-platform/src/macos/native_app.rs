@@ -783,25 +783,22 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
             identified: scan.identified,
         })
     }
-    fn nested_target(&self) -> Option<muster_agent::claude::NestedSession> {
-        if self.profile.provider() != "claude" || self.app == self.root {
+    fn nested_target(&self) -> Option<muster_agent::ax_engine::sidebar::nested::NestedSession> {
+        if self.app == self.root {
             return None;
         }
-        muster_agent::claude::desktop_nested_session(
-            &muster_agent::claude::desktop_registry()?,
-            self.session,
-        )
+        muster_agent::model::Provider::of(self.profile).nested_session(self.session)
     }
     fn nested_state(
         &self,
-        target: &muster_agent::claude::NestedSession,
+        target: &muster_agent::ax_engine::sidebar::nested::NestedSession,
         budget: Duration,
     ) -> Option<muster_agent::ax_engine::sidebar::nested::State<Element>> {
-        nested_controls(&self.root, target, budget)
+        nested_controls(self.profile, &self.root, target, budget)
     }
     fn expand(
         &self,
-        target: &muster_agent::claude::NestedSession,
+        target: &muster_agent::ax_engine::sidebar::nested::NestedSession,
         toggle: &muster_agent::ax_engine::sidebar::nested::Toggle<Element>,
         permit: &muster_agent::native_navigation::ActionPermit,
     ) -> Result<(), Error> {
@@ -1023,17 +1020,16 @@ pub(super) fn check_toggle(
 }
 
 pub(super) fn nested_controls(
+    profile: &'static AppProfile,
     window: &Element,
-    target: &muster_agent::claude::NestedSession,
+    target: &muster_agent::ax_engine::sidebar::nested::NestedSession,
     budget: Duration,
 ) -> Option<muster_agent::ax_engine::sidebar::nested::State<Element>> {
     use muster_agent::ax_engine::sidebar::nested::{self, State, Toggle};
     let start = std::time::Instant::now();
-    if muster_agent::claude::desktop_nested_session(
-        &muster_agent::claude::desktop_registry()?,
-        &target.child,
-    )
-    .as_ref()
+    if muster_agent::model::Provider::of(profile)
+        .nested_session(&target.child)
+        .as_ref()
         != Some(target)
     {
         return None;
@@ -1041,8 +1037,14 @@ pub(super) fn nested_controls(
     let mut host = super::ax_capture::LiveHost::new(window.clone());
     let state = nested::observe(
         &mut host,
-        CLAUDE_APP.controls(),
+        profile.controls(),
         target,
+        |url| {
+            matches!(
+                super::navigation_restore::from_url(profile.controls(), url),
+                Some(muster_agent::native_navigation::restore::Page::Code(_))
+            )
+        },
         budget.saturating_sub(start.elapsed()).min(ax::WALK_BUDGET),
     )?;
     let toggle = |t: Toggle<_>| {
