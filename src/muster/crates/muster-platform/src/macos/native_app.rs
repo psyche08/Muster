@@ -794,7 +794,13 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
         target: &muster_agent::ax_engine::sidebar::nested::NestedSession,
         budget: Duration,
     ) -> Option<muster_agent::ax_engine::sidebar::nested::State<Element>> {
-        nested_controls(self.profile, &self.root, target, budget)
+        nested_controls(
+            self.profile,
+            &self.root,
+            target,
+            budget,
+            &mut Default::default(),
+        )
     }
     fn expand(
         &self,
@@ -1024,14 +1030,15 @@ pub(super) fn nested_controls(
     window: &Element,
     target: &muster_agent::ax_engine::sidebar::nested::NestedSession,
     budget: Duration,
+    evidence: &mut muster_agent::ax_engine::sidebar::nested::Evidence,
 ) -> Option<muster_agent::ax_engine::sidebar::nested::State<Element>> {
     use muster_agent::ax_engine::sidebar::nested::{self, State, Toggle};
     let start = std::time::Instant::now();
-    if muster_agent::model::Provider::of(profile)
-        .nested_session(&target.child)
-        .as_ref()
-        != Some(target)
-    {
+    *evidence = Default::default();
+    evidence.stage = "registry_recheck";
+    let current = muster_agent::model::Provider::of(profile).nested_session(&target.child);
+    evidence.registry_ms = start.elapsed().as_millis();
+    if current.as_ref() != Some(target) {
         return None;
     }
     let mut host = super::ax_capture::LiveHost::new(window.clone());
@@ -1046,14 +1053,17 @@ pub(super) fn nested_controls(
             )
         },
         budget.saturating_sub(start.elapsed()).min(ax::WALK_BUDGET),
+        evidence,
     )?;
+    let observed = evidence.stage;
+    evidence.stage = "live_handle";
     let toggle = |t: Toggle<_>| {
         Some(Toggle {
             control: host.element(t.control)?.clone(),
             name: t.name,
         })
     };
-    Some(match state {
+    let state = match state {
         State::Collapsed(t) => State::Collapsed(toggle(t)?),
         State::Expanded(t, child) => State::Expanded(
             toggle(t)?,
@@ -1062,7 +1072,9 @@ pub(super) fn nested_controls(
                 None => None,
             },
         ),
-    })
+    };
+    evidence.stage = observed;
+    Some(state)
 }
 
 /// Restoration must stay in the original window and must not page the sidebar
@@ -3381,8 +3393,10 @@ mod inspection_tests {
         let app = Element::application(*pid);
         let window = session_window::root(&app).expect("stage=window_selection");
         assert!(session_window::sole(&app, &window), "stage=sole_window");
-        let found = nested_controls(profile, &window, &target, ax::WALK_BUDGET)
-            .expect("stage=nested_controls");
+        let mut evidence = muster_agent::ax_engine::sidebar::nested::Evidence::default();
+        let found = nested_controls(profile, &window, &target, ax::WALK_BUDGET, &mut evidence);
+        eprintln!("nested {evidence:?}");
+        let found = found.expect("stage=nested_controls");
         let (state, toggle, row) = match found {
             State::Collapsed(toggle) => ("collapsed", toggle, None),
             State::Expanded(toggle, row) => ("expanded", toggle, row),

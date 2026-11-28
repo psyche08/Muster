@@ -798,6 +798,9 @@ The whole navigation keeps its 10 s budget.
    to `collapsed` or `expanded` to match the operator's setup. It checks
    one signed process and one session window, resolves the registry pair
    through the driver, and reads the production disclosure and child handles.
+   The device check reports where a capture or identity check stopped,
+   with bounded tree and candidate counts and the AX stop reason. This
+   distinguishes drift in the full window from a successful excerpt replay.
    Navigation, selection, and restoration require separate write acceptance.
 4. **Bring a row into the rendered range.** An AX scroll action on the list
    region. Not implemented: no evidence of virtualisation exists. It is
