@@ -1,0 +1,33 @@
+AXApplication title="Claude"
+  AXWindow/AXStandardWindow title="Claude"
+    AXGroup title="Claude"
+      AXGroup
+        AXGroup
+          AXGroup
+            AXGroup
+              AXGroup
+                AXGroup
+                  AXScrollArea
+                    AXWebArea title="Example" url="https://claude.ai/epitaxy/local_00000000-0000-4000-8000-000000000001"
+                      AXGroup
+                        AXGroup id="root"
+                          AXGroup
+                            AXGroup
+                              AXGroup/AXLandmarkComplementary title="Sidebar" desc="Sidebar"
+                                AXGroup id="node-1"
+                                  AXGroup
+                                    AXGroup
+                                      AXGroup
+                                        AXGroup id="node-2"
+                                          AXGroup
+                                            AXLink title="Example parent Awaiting input" desc="Example parent Awaiting input"
+                                              AXGroup id="node-3"
+                                                AXGroup id="node-4"
+                                                  AXStaticText value="Example parent"
+                                                  AXStaticText value="Awaiting input"
+                                              AXGroup id="node-5"
+                                                AXButton title="Show 4 nested sessions, 2 need input, 2 unread Example parent" id="node-6"
+                                            AXGroup
+                                              AXPopUpButton title="More options for Example parent" desc="More options for Example parent" id="node-18"
+                                        AXGroup id="node-7"
+                                          AXStaticText value="Quick reply and approval controls available — press Tab until focus enters the c…"

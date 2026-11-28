@@ -8,6 +8,8 @@
 //! Whether a control can be pressed is not in a capture. `rows` returns
 //! candidates by name; `list`, the whole look as a flow on a host (D8),
 //! keeps those the app says can be pressed.
+pub mod nested;
+
 use std::time::Duration;
 
 use crate::ax_engine::capture::{Capture, Descent, NodeRef};

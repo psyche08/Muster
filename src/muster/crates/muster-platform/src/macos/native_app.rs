@@ -783,6 +783,43 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
             identified: scan.identified,
         })
     }
+    fn nested_target(&self) -> Option<muster_agent::claude::NestedSession> {
+        if self.profile.provider() != "claude" || self.app == self.root {
+            return None;
+        }
+        muster_agent::claude::desktop_nested_session(
+            &muster_agent::claude::desktop_registry()?,
+            self.session,
+        )
+    }
+    fn nested_state(
+        &self,
+        target: &muster_agent::claude::NestedSession,
+        budget: Duration,
+    ) -> Option<muster_agent::ax_engine::sidebar::nested::State<Element>> {
+        nested_controls(&self.root, target, budget)
+    }
+    fn expand(
+        &self,
+        target: &muster_agent::claude::NestedSession,
+        toggle: &muster_agent::ax_engine::sidebar::nested::Toggle<Element>,
+        permit: &muster_agent::native_navigation::ActionPermit,
+    ) -> Result<(), Error> {
+        muster_agent::native_navigation::restore::Navigation::expand(
+            target,
+            || {
+                toggle.control.press().map_err(|_| {
+                    Error::Unavailable("parent disclosure press failed; not retried".into())
+                })
+            },
+            || {
+                self.check()?;
+                self.check_navigation()?;
+                check_toggle(&self.root, toggle)?;
+                permit.check(self.generation())
+            },
+        )
+    }
     fn requires_exact_route(&self) -> bool {
         self.profile.requires_exact_navigation()
     }
@@ -971,6 +1008,59 @@ fn catdesk_rows(
     let complete = rows.capture.complete();
     host.release(&rows.capture);
     (found, lost, complete)
+}
+
+pub(super) fn check_toggle(
+    window: &Element,
+    toggle: &muster_agent::ax_engine::sidebar::nested::Toggle<Element>,
+) -> Result<(), Error> {
+    if !window.contains(&toggle.control)
+        || toggle.control.string("AXTitle").as_deref() != Some(toggle.name.as_str())
+    {
+        return Err(Error::Conflict("parent disclosure changed".into()));
+    }
+    Ok(())
+}
+
+pub(super) fn nested_controls(
+    window: &Element,
+    target: &muster_agent::claude::NestedSession,
+    budget: Duration,
+) -> Option<muster_agent::ax_engine::sidebar::nested::State<Element>> {
+    use muster_agent::ax_engine::sidebar::nested::{self, State, Toggle};
+    let start = std::time::Instant::now();
+    if muster_agent::claude::desktop_nested_session(
+        &muster_agent::claude::desktop_registry()?,
+        &target.child,
+    )
+    .as_ref()
+        != Some(target)
+    {
+        return None;
+    }
+    let mut host = super::ax_capture::LiveHost::new(window.clone());
+    let state = nested::observe(
+        &mut host,
+        CLAUDE_APP.controls(),
+        target,
+        budget.saturating_sub(start.elapsed()).min(ax::WALK_BUDGET),
+    )?;
+    let toggle = |t: Toggle<_>| {
+        Some(Toggle {
+            control: host.element(t.control)?.clone(),
+            name: t.name,
+        })
+    };
+    Some(match state {
+        State::Collapsed(t) => State::Collapsed(toggle(t)?),
+        State::Expanded(t, child) => State::Expanded(
+            toggle(t)?,
+            match child {
+                Some(row) => Some(host.element(row)?.clone()),
+                None => None,
+            },
+        ),
+    })
 }
 
 /// Restoration must stay in the original window and must not page the sidebar
