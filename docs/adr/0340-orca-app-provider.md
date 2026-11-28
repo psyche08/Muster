@@ -1323,11 +1323,18 @@ compiled bundle; `status.get`, `agent.list`, `agent.show` and
 
 ### To confirm on a running instance
 
-Nothing below has been checked against a running Orca: the owner has not
-yet agreed to the use of the instance's credential, and one check that
-needs no credential could not be repeated because the Mac that runs Orca
-was unreachable. Each item is settled at device acceptance, before the
-capability that depends on it is declared.
+The owner authorized the Muster adapter to create a scratch chat, send
+a message, check its receipt, and leave “Control Orca sessions” enabled
+on the acceptance Mac. The initial check found the switch off. The
+installed Muster 1.1.48 explicitly reported that it did not support
+`orca-ide`. Its advertised `agent.orca.v1` identifies the separate Orca
+CLI provider.
+
+All 130 synthetic tests under `orca_ide` passed, including chat creation,
+queuing and checking a receipt with the same operation id, and reading
+back an outcome without resending. Apple timestamp signing for the new
+build was still pending at this checkpoint. This run made no writes to
+the live instance. The checks below still require device evidence.
 
 - `status.get`: the field names `runtimeId`, `graphStatus`,
   `capabilities`, `runtimeProtocolVersion` (or `protocolVersion`),
