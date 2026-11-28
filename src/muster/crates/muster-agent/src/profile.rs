@@ -826,6 +826,12 @@ pub struct App {
 }
 
 impl App {
+    /// The local owner opts in to a switched runtime by listing its bundle.
+    pub fn runtime_control_allowed(&self, allowlist: &[String]) -> bool {
+        self.runtime.and_then(|runtime| runtime.switch).is_none()
+            || allowlist.iter().any(|id| id == self.app.bundle_id)
+    }
+
     /// The agent provider (`claude`, `codex`, `catdesk`, `deepseek`).
     pub fn provider(&self) -> &'static str {
         self.app.provider

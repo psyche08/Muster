@@ -206,6 +206,23 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         }),
         terminal: None,
         policy: state.policy.clone(),
+        application_access: state
+            .policy
+            .as_ref()
+            .filter(|_| state.screen == app::Screen::Settings)
+            .map(|policy| {
+                let bundles = state
+                    .application_access_draft
+                    .as_ref()
+                    .unwrap_or(&policy.ax_allowlist);
+                let orca = &muster_agent::profile::ORCA_IDE_APP;
+                app::ApplicationAccessView {
+                    bundles: bundles.clone(),
+                    orca_bundle_id: orca.app.bundle_id.into(),
+                    orca_enabled: orca.runtime_control_allowed(bundles),
+                    changed: bundles != &policy.ax_allowlist,
+                }
+            }),
         embedded: state.embedded,
         require_locked_use_auth: state.locked_use_auth.as_ref().is_some_and(|p| p.required()),
         files: state.files.clone(),

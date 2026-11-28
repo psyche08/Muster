@@ -1065,28 +1065,22 @@ debug request, which is not where settings live. The allowlist already
 has a local-only request, a CLI and a screen. Its cost is its name: the
 list was introduced for apps driven through Accessibility, and for Orca
 an entry now also means "Muster may use the credential Orca keeps on
-this Mac". The Mac app should say so where the owner adds the app; that
-screen is a follow-up, not part of this change.
+this Mac". The Mac app explains the credential at the point where the owner enables control.
 
-**Proposal (not implemented): the toggle in the Mac app.** No Swift
-changes with this ADR.
+**Mac local policy editor.** Application access presents “Control Orca
+sessions” when Launch Services locates the profiled bundle on this Mac.
+The caption explains sending, prompt responses, the local access key,
+and which chats remain readable when control is off. The bundle id
+remains visible in the ordinary list. Both controls edit one app-core
+allowlist draft. Rust projects that list, the switch position and whether
+it differs from the saved list. Save policy sends the edited list with
+the rest of the form to the existing local policy setter. Editing the
+form never opens Orca or reads its key.
 
-- Where: the local policy screen of the Mac app
-  (`MusterUI/NetworkScreens.swift`), section "Application access", which
-  today lists `policy.axAllowlist` as bare bundle ids with "Remove" and a
-  text field with "Add".
-- What: above that list, one row shown only on a Mac where Orca is
-  installed: a toggle "Control Orca sessions", with the caption "Lets
-  Muster send to Orca's sessions and answer their prompts, using the
-  access key Orca keeps on this Mac. Orca is not read through
-  Accessibility. Off: its sessions are listed and read only."
-- How: the toggle is on while `policy.axAllowlist` contains
-  `com.stablyai.orca`, and adds or removes that one entry. The screen
-  saves as it does now, with the existing `policy.set` request over the
-  local socket. No new request, field or store.
-- The bare-id list keeps showing the entry, so the two never disagree.
-- Other clients show nothing: the policy is this Mac's and is not
-  changed from another device.
+Verification covers editing from either control, repeated edits, removal
+of duplicate entries and saving to the local daemon after viewing a
+peer. Device acceptance requires checking the row with Orca installed
+and absent, saving, and reopening Settings on a Mac.
 
 ### 15. Terminal agents (design, not implemented)
 

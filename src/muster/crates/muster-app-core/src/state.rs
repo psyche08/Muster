@@ -420,6 +420,7 @@ pub struct State {
     pub network: Option<v1::NetworkStatus>,
     pub pending: Vec<v1::PendingJoin>,
     pub policy: Option<v1::Policy>,
+    pub application_access_draft: Option<Vec<String>>,
     pub selected: String,
     pub invite: Option<app::InviteView>,
     pub join: app::JoinView,
@@ -562,6 +563,7 @@ impl State {
             network: None,
             pending: Vec::new(),
             policy: None,
+            application_access_draft: None,
             selected: String::new(),
             invite: None,
             join: app::JoinView {
@@ -805,6 +807,7 @@ impl State {
             screen
         };
         if self.screen != screen {
+            self.application_access_draft = None;
             self.terminal_creation = None;
             self.stack.push(self.screen);
             if self.stack.len() > 16 {
@@ -892,6 +895,7 @@ impl State {
         if !self.can_go_back() {
             return;
         }
+        self.application_access_draft = None;
         match self.stack.pop() {
             Some(previous) => {
                 self.screen = if previous == Screen::Home {
