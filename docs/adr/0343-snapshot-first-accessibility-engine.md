@@ -791,6 +791,14 @@ The whole navigation keeps its 10 s budget.
    child, duplicate control, incomplete capture, or lost owner
    cannot authorize a further press. Verify with both recording replays,
    registry collision cases, and a separate attended device operation.
+   For read-only device verification, run the ignored macOS test
+   `nested_session_disclosure_on_device` twice with
+   `MUSTER_WINDOW_TEST_PROVIDER`, the child CLI ID in
+   `MUSTER_WINDOW_TEST_SESSION`, and `MUSTER_WINDOW_TEST_DISCLOSURE` set
+   to `collapsed` or `expanded` to match the operator's setup. It checks
+   one signed process and one session window, resolves the registry pair
+   through the driver, and reads the production disclosure and child handles.
+   Navigation, selection, and restoration require separate write acceptance.
 4. **Bring a row into the rendered range.** An AX scroll action on the list
    region. Not implemented: no evidence of virtualisation exists. It is
    named so that a future recording can justify it in a new ADR.
