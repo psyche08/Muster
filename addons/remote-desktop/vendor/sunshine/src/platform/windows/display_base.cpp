@@ -524,7 +524,9 @@ namespace platf::dxgi {
           dxgi::output_t output_tmp {output_p};
 
           DXGI_OUTPUT_DESC desc;
-          output_tmp->GetDesc(&desc);
+          if (FAILED(output_tmp->GetDesc(&desc))) {
+            continue;
+          }
 
           if (!output_name.empty() && desc.DeviceName != output_name) {
             continue;
@@ -1113,7 +1115,9 @@ namespace platf {
         dxgi::output_t output {output_p};
 
         DXGI_OUTPUT_DESC desc;
-        output->GetDesc(&desc);
+        if (FAILED(output->GetDesc(&desc))) {
+          continue;
+        }
 
         auto device_name = utf_utils::to_utf8(desc.DeviceName);
 
