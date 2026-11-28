@@ -592,8 +592,10 @@ Progress of step 5a, in the order it lands:
   page by its URL, and `sidebar::page_rows` the rows of a page without a
   landmark; the navigation restore and CatDesk's list read through them.
   With these no navigation or list path walks the app outside a capture.
-- Still to do in 5a: route 3 of D12 once a recording shows a collapsed
-  parent.
+- The Claude recordings for D12 route 3 show the same parent link with
+  Show and Hide buttons and child links with an exact provenance label.
+  Replay covers these two states. Live navigation and restoration remain
+  separate device acceptance items.
 - Found by the device run at `b0d37c58`, not caused by it, and left for
   step 6 with a recording each:
   - Codex rows carry no thread URL on the current build, so a row is
@@ -661,7 +663,7 @@ enters the repository.
 |---|---|---|
 | Recording: a permission card pending in Claude Code, and one in Codex | 6.4: the background observation stops reading whole conversations every period | 5 min each: start a command that asks, leave the card, dump, answer it |
 | Recording: Claude's split view, two sessions side by side | Whether discovery and the session scan see the second pane; no rule is written before | 3 min |
-| Recording: a child session under an expanded and under a collapsed parent in Claude | D12 route 3, the session behind a collapsed parent | 5 min |
+| Attended navigation to a child under a collapsed parent, with return | D12 route 3 device acceptance (both recordings received) | 5 min |
 | Recording: Codex with a question pending; Codex with one message queued | 6.3 and 6.5 | 5 min each |
 | Recording: the model menu open, and a row's menu open, in Claude Code and in Codex | 6.6 and 6.7 | 10 min for the four |
 | Recording: the new-session page of Claude Code and of Codex, project picker closed and open | 6.8 | 10 min |
@@ -778,8 +780,14 @@ The whole navigation keeps its 10 s budget.
    parent's row is rendered with a collapsed disclosure, press that
    disclosure once and capture again. Restored by pressing it again after
    the operation, under the navigation-restore rules (ADR 0203). This route
-   is implemented only after a recording shows the disclosure and the child
-   row; until then such a session ends at route 5 or as `NotListed`.
+   uses a complete same-account registry relationship, unique titles, the
+   disclosure inside its parent link, and the child link with its exact
+   provenance. An owned return snapshot is required before expansion.
+   Cleanup re-reads the same relationship and expanded control under the
+   original return policy, including when only the disclosure changed.
+   A missing child, duplicate control, incomplete capture, or lost owner
+   cannot authorize a further press. Verify with both recording replays,
+   registry collision cases, and a separate attended device operation.
 4. **Bring a row into the rendered range.** An AX scroll action on the list
    region. Not implemented: no evidence of virtualisation exists. It is
    named so that a future recording can justify it in a new ADR.
@@ -858,8 +866,7 @@ The app's own search or quick-open is not a route. It needs keyboard focus
 in the app and typed text, which background paths forbid, and nothing here
 shows a session that only search could reach.
 
-Still missing: a recording with a child session under an expanded and a
-collapsed parent; a recording after pressing `Show more sessions`; a Codex
+Still missing: a recording after pressing `Show more sessions`; a Codex
 session that fails with "did not expose"; Claude's split view with two
 sessions in one window.
 

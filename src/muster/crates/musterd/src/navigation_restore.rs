@@ -261,6 +261,9 @@ pub(crate) async fn run<T>(
             .flatten()
             .map(Arc::new),
     };
+    if let Some(snapshot) = &original {
+        snapshot.enable_disclosure(&scope);
+    }
     let mut op = Operation {
         daemon: Arc::downgrade(daemon),
         app,

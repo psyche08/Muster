@@ -102,6 +102,7 @@ pub struct Snapshot {
     hidden: Option<bool>,
     minimized: Option<bool>,
     hid: u64,
+    disclosure: restore::DisclosureSlot,
     pub creation: std::sync::Arc<std::sync::Mutex<Option<CreationForm>>>,
 }
 impl Snapshot {
@@ -139,8 +140,21 @@ impl Snapshot {
             minimized,
             hid,
             creation: Default::default(),
+            disclosure: Default::default(),
         })
     }
+    pub fn enable_disclosure(self: &std::sync::Arc<Self>, scope: &restore::Navigation) {
+        if !self.single_window || self.profile.provider() != "claude" {
+            return;
+        }
+        if let Some(page) = self.original.clone() {
+            let snapshot = self.clone();
+            scope.enable_disclosure(self.disclosure.clone(), move || {
+                snapshot.owns(&page, snapshot.front)
+            });
+        }
+    }
+
     fn current_window(&self) -> Option<Element> {
         if self.single_window {
             let current =
@@ -226,8 +240,26 @@ impl Snapshot {
             self.owns(page, owner)?;
             permit.check(input::user_input_generation())
         };
-        guard(destination, expected)?;
         let original = self.original.as_ref();
+        let nested = self.disclosure.lock().unwrap().clone();
+        // A failed expansion may have left the original page in place.
+        // Only the two pages bound to this operation can own its cleanup.
+        let destination = match guard(destination, expected) {
+            Ok(()) => destination,
+            Err(_)
+                if nested.as_ref().is_some_and(|entry| !entry.reached_child)
+                    && let Some(page) = original =>
+            {
+                guard(page, expected)?;
+                page
+            }
+            Err(error) => return Err(error),
+        };
+        let collapse = if let Some(target) = nested {
+            self.restore_disclosure(&target.target, destination, expected, &permit)
+        } else {
+            Ok(())
+        };
         let owner = expected;
         if let Some(page) = original
             && page != destination
@@ -347,6 +379,44 @@ impl Snapshot {
                 ));
             }
         }
+        collapse
+    }
+
+    fn restore_disclosure(
+        &self,
+        target: &muster_agent::claude::NestedSession,
+        page: &Page,
+        expected: ProcessIdentity,
+        permit: &ActionPermit,
+    ) -> Result<(), Error> {
+        use muster_agent::ax_engine::sidebar::nested::State;
+        let w = self
+            .current_window()
+            .ok_or_else(|| unavailable("nested session window changed"))?;
+        let state = || native_app::nested_controls(&w, target, permit.remaining());
+        match state() {
+            Some(State::Expanded(toggle, _)) => {
+                self.owns(page, expected)?;
+                native_app::check_toggle(&w, &toggle)?;
+                permit.check(input::user_input_generation())?;
+                toggle
+                    .control
+                    .press()
+                    .map_err(|_| unavailable("parent collapse failed; not retried"))?;
+                if !matches!(state(), Some(State::Collapsed(_))) {
+                    return Err(unavailable(
+                        "parent collapse was dispatched but not confirmed",
+                    ));
+                }
+            }
+            Some(State::Collapsed(_)) => {}
+            None => {
+                return Err(unavailable(
+                    "expanded parent could not be uniquely identified",
+                ));
+            }
+        }
+        self.disclosure.lock().unwrap().take();
         Ok(())
     }
 }

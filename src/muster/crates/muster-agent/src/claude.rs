@@ -867,6 +867,91 @@ pub fn desktop_navigation_id(root: &Path, session: &str) -> Option<String> {
 /// sidebar, so it counts against uniqueness without being a candidate; an
 /// untitled one can collide with no title.
 pub fn desktop_navigation_title(root: &Path, session: &str) -> Option<(String, bool)> {
+    let entries = navigation_entries(root)?;
+    let mut matching = entries
+        .iter()
+        .filter(|e| !e.archived && !e.title.trim().is_empty() && e.cli.as_deref() == Some(session));
+    let first = matching.next()?;
+    if matching.any(|e| e.title != first.title) {
+        return None;
+    }
+    let unique = entries
+        .iter()
+        .all(|e| e.archived || e.title != first.title || e.cli.as_deref() == Some(session));
+    Some((first.title.clone(), unique))
+}
+
+struct NavigationEntry {
+    account: PathBuf,
+    desktop: String,
+    recorded: Option<String>,
+    cli: Option<String>,
+    title: String,
+    archived: bool,
+    parent: Option<String>,
+    fork: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NestedSession {
+    pub child: String,
+    pub parent: String,
+    pub child_desktop: String,
+    pub parent_desktop: String,
+    pub child_title: String,
+    pub parent_title: String,
+    pub provenance: String,
+}
+
+/// Only one live child and parent record in the same account can name a
+/// disclosure. An unregistered conversation still counts as a title collision.
+pub fn desktop_nested_session(root: &Path, session: &str) -> Option<NestedSession> {
+    let entries = navigation_entries(root)?;
+    let mut children = entries.iter().filter(|e| e.cli.as_deref() == Some(session));
+    let child = children.next()?;
+    if children.next().is_some() {
+        return None;
+    }
+    let parent_id = child.parent.as_deref()?;
+    let mut parents = entries
+        .iter()
+        .filter(|e| e.desktop == parent_id && e.account == child.account);
+    let parent = parents.next()?;
+    let parent_cli = parent.cli.as_ref()?;
+    if parents.next().is_some() || parent_cli == session {
+        return None;
+    }
+    for row in [child, parent] {
+        if row.archived
+            || row.recorded.as_deref() != Some(row.desktop.as_str())
+            || row.title.trim().is_empty()
+            || entries.iter().any(|other| {
+                !std::ptr::eq(row, other)
+                    && (other.desktop == row.desktop
+                        || other.cli == row.cli
+                        || (!other.archived && other.title == row.title))
+            })
+        {
+            return None;
+        }
+    }
+    let from = if child.fork {
+        "Forked from"
+    } else {
+        "Started by Claude from"
+    };
+    Some(NestedSession {
+        child: session.to_owned(),
+        parent: parent_cli.clone(),
+        child_desktop: child.desktop.clone(),
+        parent_desktop: parent.desktop.clone(),
+        child_title: child.title.clone(),
+        parent_title: parent.title.clone(),
+        provenance: format!("{from} {}", parent.title),
+    })
+}
+
+fn navigation_entries(root: &Path) -> Option<Vec<NavigationEntry>> {
     let mut entries = Vec::new();
     let mut seen = 0;
     for org in std::fs::read_dir(root).ok()? {
@@ -896,35 +981,24 @@ pub fn desktop_navigation_title(root: &Path, session: &str) -> Option<(String, b
                 if seen > MAX_FILES || !meta.is_file() || meta.len() > 4 << 20 {
                     return None;
                 }
-                let v: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-                if v["isArchived"].as_bool().unwrap_or(false) {
-                    continue;
-                }
-                let Some(title) = v["title"].as_str().filter(|title| !title.trim().is_empty())
-                else {
-                    continue;
-                };
-                let id = v["cliSessionId"]
-                    .as_str()
-                    .filter(|id| is_uuid(id))
-                    .map(str::to_ascii_lowercase);
-                entries.push((id, title.to_owned()));
+                let v: Value = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+                entries.push(NavigationEntry {
+                    account: user.path(),
+                    desktop: stem.to_owned(),
+                    recorded: v["sessionId"].as_str().map(str::to_owned),
+                    cli: v["cliSessionId"]
+                        .as_str()
+                        .filter(|id| is_uuid(id))
+                        .map(str::to_ascii_lowercase),
+                    title: v["title"].as_str().unwrap_or_default().to_owned(),
+                    archived: v["isArchived"].as_bool().unwrap_or(false),
+                    parent: v["spawnedFrom"]["sessionId"].as_str().map(str::to_owned),
+                    fork: v["spawnedFrom"]["userFork"] == true,
+                });
             }
         }
     }
-    let titles: HashSet<_> = entries
-        .iter()
-        .filter(|(id, _)| id.as_deref() == Some(session))
-        .map(|(_, title)| title)
-        .collect();
-    if titles.len() != 1 {
-        return None;
-    }
-    let title = (*titles.into_iter().next()?).clone();
-    let unique = entries
-        .iter()
-        .all(|(id, other)| other != &title || id.as_deref() == Some(session));
-    Some((title, unique))
+    Some(entries)
 }
 
 /// Claude.app is the only input channel for a Claude Code session. A
@@ -1348,6 +1422,48 @@ mod navigation_identity_tests {
         std::fs::create_dir_all(&other).unwrap();
         std::fs::copy(&file, other.join(format!("{DESKTOP}.json"))).unwrap();
         assert_eq!(desktop_navigation_id(dir.path(), CLI), None);
+    }
+
+    #[test]
+    fn nested_navigation_needs_unique_same_account_relationship_and_titles() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("org/user");
+        let other = dir.path().join("org/other");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let parent = "local_00000000-0000-4000-8000-000000000001";
+        let child = "local_00000000-0000-4000-8000-000000000002";
+        let parent_cli = &parent[6..];
+        let child_cli = &child[6..];
+        let file = |account: &Path, id: &str| account.join(format!("{id}.json"));
+        let write = |account: &Path, id: &str, value: Value| {
+            std::fs::write(file(account, id), value.to_string()).unwrap()
+        };
+        write(
+            &user,
+            child,
+            serde_json::json!({"sessionId":child,"cliSessionId":child_cli,"title":"Child","spawnedFrom":{"sessionId":parent}}),
+        );
+        let record =
+            serde_json::json!({"sessionId":parent,"cliSessionId":parent_cli,"title":"Parent"});
+        write(&other, parent, record.clone());
+        assert!(desktop_nested_session(dir.path(), child_cli).is_none());
+        std::fs::rename(file(&other, parent), file(&user, parent)).unwrap();
+        let bound = desktop_nested_session(dir.path(), child_cli).unwrap();
+        assert_eq!(
+            (bound.parent.as_str(), bound.provenance.as_str()),
+            (parent_cli, "Started by Claude from Parent")
+        );
+        write(&other, parent, record);
+        assert!(desktop_nested_session(dir.path(), child_cli).is_none());
+        std::fs::remove_file(file(&other, parent)).unwrap();
+        let extra = "local_00000000-0000-4000-8000-000000000003";
+        write(
+            &other,
+            extra,
+            serde_json::json!({"sessionId":extra,"title":"Child"}),
+        );
+        assert!(desktop_nested_session(dir.path(), child_cli).is_none());
     }
 
     #[test]

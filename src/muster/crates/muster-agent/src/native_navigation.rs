@@ -3,6 +3,10 @@
 pub mod restore;
 
 use crate::{Error, control_guard, native_step::Step};
+use crate::{
+    ax_engine::sidebar::nested::{State as NestedState, Toggle},
+    claude::NestedSession,
+};
 use std::time::Duration;
 
 pub struct Sidebar<C> {
@@ -68,6 +72,24 @@ pub trait Host: Send + Sync {
         None
     }
     fn sidebar(&self) -> Result<Sidebar<Self::Control>, Error>;
+    fn nested_target(&self) -> Option<NestedSession> {
+        None
+    }
+    fn nested_state(
+        &self,
+        _target: &NestedSession,
+        _budget: Duration,
+    ) -> Option<NestedState<Self::Control>> {
+        None
+    }
+    fn expand(
+        &self,
+        _target: &NestedSession,
+        _toggle: &Toggle<Self::Control>,
+        _permit: &ActionPermit,
+    ) -> Result<(), Error> {
+        Err(Error::Unavailable("no nested disclosure available".into()))
+    }
     fn exact_route(&self) -> Option<String>;
     fn requires_exact_route(&self) -> bool {
         false
@@ -212,6 +234,7 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
     };
     check()?;
     let mut routed = false;
+    let mut expanded_parent = false;
     match ready {
         Ready::Visible(surface) => return Ok((surface, generation)),
         Ready::Route(route, sole) => {
@@ -246,8 +269,20 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
             if sidebar.unnameable() {
                 return Err(Error::Unavailable(UNNAMEABLE.into()));
             }
+            // A proven collapsed parent already accounts for the missing row.
+            // Pagination would dispatch a different preparation first.
+            let nested = if sidebar.complete && sidebar.candidates.is_empty() {
+                host.nested_target().and_then(|target| {
+                    match host.nested_state(&target, chain.remaining()) {
+                        Some(NestedState::Collapsed(toggle)) => Some((target, toggle)),
+                        _ => None,
+                    }
+                })
+            } else {
+                None
+            };
             for _ in 0..budget.expansions {
-                if !sidebar.complete || !sidebar.candidates.is_empty() {
+                if nested.is_some() || !sidebar.complete || !sidebar.candidates.is_empty() {
                     break;
                 }
                 let Some(more) = sidebar.more.take() else {
@@ -275,6 +310,31 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
                 }
                 if sidebar.rows <= before {
                     break;
+                }
+            }
+            if let Some((target, toggle)) = nested {
+                check()?;
+                host.check_navigation()?;
+                host.expand(&target, &toggle, &permit)?;
+                expanded_parent = true;
+                let step = Step::new(
+                    "expanded parent session",
+                    budget.expansion.min(chain.remaining()),
+                );
+                loop {
+                    check()?;
+                    step.check()?;
+                    let state = host.nested_state(&target, step.remaining());
+                    check()?;
+                    step.check()?;
+                    match state {
+                        Some(NestedState::Expanded(_, Some(child))) => {
+                            sidebar.candidates.push(child);
+                            break;
+                        }
+                        None => return Err(Error::Unavailable("nested session relationship or list could not be verified after expansion".into())),
+                        _ => tokio::time::sleep(budget.poll.min(step.remaining())).await,
+                    }
                 }
             }
             if host.sidebar_only() && sidebar.complete && sidebar.candidates.is_empty() {
@@ -317,6 +377,9 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
                     "AX navigation phase=verified elapsed_ms={}",
                     chain.elapsed().as_millis()
                 );
+                if expanded_parent {
+                    restore::Navigation::reached_child();
+                }
                 return Ok((surface, generation));
             }
             if refreshes < 3 && verify.elapsed() >= Duration::from_secs(refreshes) {
@@ -375,6 +438,9 @@ mod tests {
         slow_expansion: bool,
         action_delay: Duration,
         pages: usize,
+        nested: bool,
+        expanded: AtomicBool,
+        wrong_parent: bool,
     }
     #[async_trait::async_trait]
     impl Host for Fixture {
@@ -436,6 +502,38 @@ mod tests {
                 identified: 0,
             })
         }
+        fn nested_target(&self) -> Option<NestedSession> {
+            self.nested.then(|| NestedSession {
+                child: "child".into(),
+                parent: "parent".into(),
+                child_desktop: "child-desktop".into(),
+                parent_desktop: "parent-desktop".into(),
+                child_title: "Child".into(),
+                parent_title: "Parent".into(),
+                provenance: "Started by Claude from Parent".into(),
+            })
+        }
+        fn nested_state(&self, _: &NestedSession, _: Duration) -> Option<NestedState<bool>> {
+            let toggle = Toggle {
+                control: false,
+                name: "disclosure".into(),
+            };
+            if self.expanded.load(SeqCst) {
+                (!self.wrong_parent).then_some(NestedState::Expanded(toggle, Some(true)))
+            } else {
+                Some(NestedState::Collapsed(toggle))
+            }
+        }
+        fn expand(
+            &self,
+            _: &NestedSession,
+            _: &Toggle<bool>,
+            permit: &ActionPermit,
+        ) -> Result<(), Error> {
+            permit.check(self.generation())?;
+            assert!(!self.expanded.swap(true, SeqCst));
+            Ok(())
+        }
         fn requires_exact_route(&self) -> bool {
             self.require_exact
         }
@@ -477,6 +575,29 @@ mod tests {
             expansions: 5,
         }
     }
+    #[tokio::test]
+    async fn nested_route_presses_once_and_requires_both_relationship_and_destination() {
+        for (wrong_parent, missing, presses, success) in [
+            (false, false, 1, true),
+            (true, false, 0, false),
+            (false, true, 1, false),
+        ] {
+            let host = Fixture {
+                nested: true,
+                background: true,
+                no_rows: true,
+                pages: 1,
+                wrong_parent,
+                missing,
+                ..Default::default()
+            };
+            assert_eq!(select(&host, budget()).await.is_ok(), success);
+            assert!(host.expanded.load(SeqCst));
+            assert_eq!(host.presses.load(SeqCst), presses);
+            assert_eq!(host.dispatches.load(SeqCst), 0);
+        }
+    }
+
     #[tokio::test]
     async fn missing_local_uuid_mapping_never_queries_or_presses_a_title() {
         let host = Fixture {
