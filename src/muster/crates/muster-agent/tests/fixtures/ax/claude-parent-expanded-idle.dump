@@ -1,0 +1,27 @@
+AXWindow/AXStandardWindow
+  AXGroup
+    AXWebArea url="file:///example/main_window/index.html"
+    AXWebArea url="https://claude.ai/epitaxy/local_00000000-0000-4000-8000-000000000002"
+      AXGroup/AXLandmarkComplementary title="Sidebar" desc="Sidebar"
+        AXGroup
+          AXGroup
+            AXHeading title="Recents"
+          AXGroup
+            AXGroup
+              AXLink title="Example parent" desc="Example parent"
+                AXGroup
+                  AXGroup
+                    AXStaticText value="Example parent"
+                AXGroup
+                  AXButton title="Hide nested sessions Example parent"
+              AXGroup
+                AXPopUpButton title="More options for Example parent"
+          AXGroup
+            AXGroup
+              AXGroup
+                AXLink title="Child B Started by Claude from Example parent" desc="Child B Started by Claude from Example parent"
+                  AXGroup
+                    AXStaticText value="Child B"
+                    AXStaticText value="Started by Claude from Example parent"
+                AXGroup
+                  AXPopUpButton title="More options for Child B"

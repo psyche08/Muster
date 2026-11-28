@@ -400,7 +400,15 @@ impl Snapshot {
         let w = self
             .current_window()
             .ok_or_else(|| unavailable("nested session window changed"))?;
-        let state = || native_app::nested_controls(self.profile, &w, target, permit.remaining());
+        let state = || {
+            native_app::nested_controls(
+                self.profile,
+                &w,
+                target,
+                permit.remaining(),
+                &mut Default::default(),
+            )
+        };
         match state() {
             Some(State::Expanded(toggle, _)) => {
                 self.owns(page, expected)?;
