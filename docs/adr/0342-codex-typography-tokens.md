@@ -2,7 +2,8 @@
 
 - Date: 2026-11-27
 - Status: Implemented. macOS package tests and both Apple Release builds passed.
-  iOS tests, installation and visual acceptance remain pending.
+  The iOS simulator suite passed 31 of 34 tests. Installation on a Mac or a
+  physical iOS device and visual acceptance remain pending.
 - Related: [0086](0086-dsh-session-chrome-and-trace.md) (session chrome and
   conversation styles), [0106](0106-deepseek-harness-session-adaptation.md)
   (DeepSeek process rows), [AGENT_INTERFACE.md](../AGENT_INTERFACE.md)
@@ -221,8 +222,27 @@ The coordinating session ran these checks in the primary checkout of
   runs and the final full run. The cause remains undetermined.
 - The `MusterMac` (arm64 macOS) and `MusteriOS` (generic iOS device) schemes
   both built successfully in Release with `CODE_SIGNING_ALLOWED=NO`.
-- The `MusterMobileTests` iOS suite and installation on macOS and iOS remain
-  pending. Visual acceptance also remains pending. Compare the session list,
+- The Debug `MusterMobileTests` suite ran on an iPad mini (A17 Pro) simulator
+  with iOS 27.0. The initial link of Xcode's dynamic `MusterUI` package product
+  failed on unresolved Rust FFI symbols. Passing the arm64 iOS simulator
+  `libmuster_ffi.a` through `OTHER_LDFLAGS` along with VideoToolbox, AVFoundation,
+  CoreMedia and CoreVideo allowed the suite to run. Of 34 tests, 31 passed and
+  three failed with four assertions.
+- Two failures reproduce observations recorded in [ADR 0106](0106-deepseek-harness-session-adaptation.md).
+  The exported log lacked the expected high-CPU stack sample, and the built-in
+  keyboard had no window after switching back to it. The keyboard fixture
+  constructs the editor directly with a fixed 16 pt font. This decision left
+  the editor's keyboard-switching code and the stack monitor unchanged.
+- `testEarlierPagesDuringAnActiveGestureKeepTheReadersRow` reported the other
+  two failures. The same row moved from −1 pt to 27 pt after older messages
+  arrived and stayed at 27 pt after the gesture ended (4 pt tolerance). The
+  test tracks the first message, while the controller prioritizes rows
+  starting within 0.5 pt of the viewport top or below it. A row starting at
+  −1 pt falls outside that priority group. The typography change preserved
+  the test and controller but changed the Markdown metrics used by its rows.
+  The run did not record which row the controller anchored. Attribution of
+  the 28 pt shift remains open without a matching pre-change run.
+- Visual acceptance remains pending. Compare the session list,
   conversation (Markdown headings, lists, code blocks and tables), tool and
   activity rows, turn changes and diffs, question and approval cards, queued
   messages, composer and session header with Codex at its defaults in light
