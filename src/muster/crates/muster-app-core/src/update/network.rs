@@ -538,7 +538,33 @@ pub(super) fn intent_set_network_access_mode(
     );
 }
 
-pub(super) fn intent_set_policy(state: &mut State, ctx: &Ctx, p: app::SetPolicy) {
+pub(super) fn edit_application_access(state: &mut State, edit: app::EditApplicationAccess) {
+    let Some(policy) = state.policy.as_ref() else {
+        return;
+    };
+    let id = edit.bundle_id.trim();
+    if state.screen != Screen::Settings || id.is_empty() {
+        return;
+    }
+    let list = state
+        .application_access_draft
+        .get_or_insert_with(|| policy.ax_allowlist.clone());
+    if edit.enabled {
+        if !list.iter().any(|bundle| bundle == id) {
+            list.push(id.to_owned());
+        }
+    } else {
+        list.retain(|bundle| bundle != id);
+    }
+    if *list == policy.ax_allowlist {
+        state.application_access_draft = None;
+    }
+}
+
+pub(super) fn intent_set_policy(state: &mut State, ctx: &Ctx, mut p: app::SetPolicy) {
+    if let (Some(policy), Some(list)) = (&mut p.policy, &state.application_access_draft) {
+        policy.ax_allowlist.clone_from(list);
+    }
     // Settings loads its policy from the local daemon even after viewing another member.
     admin_request(
         state,

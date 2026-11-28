@@ -485,6 +485,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         ),
         It::SetScopes(s) => network::intent_set_scopes(state, ctx, s),
         It::SetNetworkAccessMode(r) => network::intent_set_network_access_mode(state, ctx, r),
+        It::EditApplicationAccess(edit) => network::edit_application_access(state, edit),
         It::SetPolicy(p) => network::intent_set_policy(state, ctx, p),
         It::SelectDevice(s) => network::intent_select_device(state, s),
         It::SetDeviceLockedUse(r) => manual_locked_use::set(state, ctx, r),
@@ -702,7 +703,12 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::Pending(p) => network::msg_pending(state, ctx, p),
         Msg::BrowserStatus { device, result } => network::msg_browser_status(state, device, result),
         Msg::BrowserResult { device, result } => network::msg_browser_result(state, device, result),
-        Msg::Policy(Ok(policy)) => state.policy = Some(policy),
+        Msg::Policy(Ok(policy)) => {
+            if state.policy.as_ref() != Some(&policy) {
+                state.application_access_draft = None;
+                state.policy = Some(policy);
+            }
+        }
         Msg::Policy(Err(error)) => log::debug!("policy: {error}"),
         Msg::Invite(result) => network::msg_invite(state, result),
         Msg::JoinProgress(phase, message) => state.join = app::JoinView { phase, message },
