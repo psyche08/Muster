@@ -18,6 +18,8 @@ Removing the workstation lock check from monitor capture could expose a differen
 
 ## Consequences
 
+Select the DXGI adapter attached to the window's monitor. Probing whole-monitor duplication during enumeration or encoder setup would add an unrelated prerequisite to window capture.
+
 The lock window may disappear when Windows presents sign-in. Ending that lease prevents an old viewer from following a window handle into an unrelated application. The sign-in screen, pointer and keyboard require separate device acceptance.
 
 ## Verification

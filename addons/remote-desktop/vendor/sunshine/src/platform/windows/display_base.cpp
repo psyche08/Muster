@@ -435,6 +435,18 @@ namespace platf::dxgi {
     return false;
   }
 
+  static bool accepts_output(adapter_t &adapter, output_t &output, const DXGI_OUTPUT_DESC &desc, bool enumeration_only) {
+    if (!desc.AttachedToDesktop) {
+      return false;
+    }
+    if (muster_lock_window::window) {
+      // WGC needs the window's display adapter, but never duplicates its monitor.
+      return desc.Monitor && muster_lock_window::current() &&
+             MonitorFromWindow(muster_lock_window::window, MONITOR_DEFAULTTONULL) == desc.Monitor;
+    }
+    return test_dxgi_duplication(adapter, output, enumeration_only);
+  }
+
   /**
    * @brief Hook for NtGdiDdDDIGetCachedHybridQueryValue() from win32u.dll.
    * @param gpuPreference A pointer to the location where the preference will be written.
@@ -518,7 +530,7 @@ namespace platf::dxgi {
             continue;
           }
 
-          if (desc.AttachedToDesktop && test_dxgi_duplication(adapter_tmp, output_tmp, false)) {
+          if (accepts_output(adapter_tmp, output_tmp, desc, false)) {
             output = std::move(output_tmp);
 
             offset_x = desc.DesktopCoordinates.left;
@@ -1115,7 +1127,7 @@ namespace platf {
           << std::endl;
 
         // Don't include the display in the list if we can't actually capture it
-        if (desc.AttachedToDesktop && dxgi::test_dxgi_duplication(adapter, output, true)) {
+        if (dxgi::accepts_output(adapter, output, desc, true)) {
           display_names.emplace_back(std::move(device_name));
         }
       }
