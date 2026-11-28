@@ -223,7 +223,7 @@ impl AppCore {
 
 async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
     let mut state = State::new(ctx.backend.is_embedded(), ctx.backend.device_id());
-    if cfg!(target_os = "macos") && !state.embedded {
+    if cfg!(any(target_os = "macos", target_os = "windows")) && !state.embedded {
         state.locked_use_auth = Some(locked_use_auth::Preference::load(&dir));
     }
     state.desktop_preferences = desktop_preferences::Preferences::load(&dir);

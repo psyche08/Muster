@@ -93,6 +93,16 @@ internal static class WorkspaceLayoutTests
                 throw new Exception("Send action unavailable or clipped");
             Capture(width == 1160 ? "workspace-conversation.png" : "workspace-compact.png");
         }
-        Console.WriteLine($"Passed full workspace split, welcome and composer at two widths, {form.DeviceDpi} DPI.");
+        var confirmation = (CheckBox)detail.Controls.Find("RequireLockedUseAuth", true).Single();
+        if (confirmation.Visible) throw new Exception("Device preference visible in a conversation");
+        vm.Screen = Page.Settings;
+        form.Render(vm);
+        var categories = (ListBox)workspace.Controls.Find("SettingsGroups", true).Single();
+        categories.SelectedItem = "This device";
+        if (!confirmation.Visible || confirmation.Checked) throw new Exception("Expected confirmation disabled by default");
+        vm.RequireLockedUseAuth = true;
+        form.Render(vm);
+        if (!confirmation.Checked) throw new Exception("Saved Locked Use preference missing from Settings");
+        Console.WriteLine($"Passed full workspace split, welcome and composer at two widths, and Locked Use settings, {form.DeviceDpi} DPI.");
     }
 }
