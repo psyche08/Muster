@@ -18,13 +18,8 @@ enum DeepSeekChat {
     static let bodyMaxHeight: CGFloat = 260
     /// DSH keeps the user's bubble within 70.2% of its 748pt chat column.
     static let userMaxWidth: CGFloat = 525
-    #if os(macOS)
-    static let secondarySize: CGFloat = 13
-    static let codeSize: CGFloat = 11
-    #else
-    static let secondarySize: CGFloat = 15
-    static let codeSize: CGFloat = 13
-    #endif
+    // Type comes from the shared tokens: DSH's 13pt secondary and 11pt code
+    // sizes equal Codex's `secondary` and `codeSmall` (ADR 0342).
 }
 
 /// One DSH process row header: optional glyph, label, optional status and a
@@ -42,7 +37,7 @@ struct DeepSeekRowTitle: View {
         HStack(spacing: DeepSeekChat.glyphGap) {
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: DeepSeekChat.secondarySize))
+                    .chatFont(.secondary)
                     .frame(width: DeepSeekChat.glyphBox, height: DeepSeekChat.glyphBox)
             }
             Text(title).lineLimit(1).truncationMode(.tail)
@@ -50,7 +45,7 @@ struct DeepSeekRowTitle: View {
             // A completed row carries no mark; failure stays explicit.
             if status != "completed" { ToolStatus(status: status) }
             Image(systemName: "chevron.down")
-                .font(.system(size: DeepSeekChat.secondarySize - 3, weight: .semibold))
+                .chatFont(.micro.weight(.semibold))
                 .rotationEffect(.degrees(expanded ? 180 : 0))
                 .padding(.leading, 2)
             Spacer(minLength: 0)
@@ -69,7 +64,7 @@ struct DeepSeekRowBody<Content: View>: View {
 
     var body: some View {
         content()
-            .font(.system(size: DeepSeekChat.codeSize, design: .monospaced))
+            .chatFont(.codeSmall)
             .foregroundStyle(palette.secondary)
             .padding(EdgeInsets(top: 10, leading: 12, bottom: 12, trailing: 16))
             .frame(maxWidth: .infinity, alignment: .leading)

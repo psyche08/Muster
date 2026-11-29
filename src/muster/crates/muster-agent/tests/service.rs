@@ -4,7 +4,6 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
 
-use muster_agent::model::Provider;
 use muster_agent::{AgentConfig, AgentService, Event};
 
 #[tokio::test]
@@ -46,6 +45,7 @@ async fn claude_navigation_remains_uuid_only_across_renames_and_duplicate_titles
         claude_home: Some(home),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: Some(registry.clone()),
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -131,6 +131,7 @@ async fn native_codex_title_must_identify_one_session_even_when_another_is_newer
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -232,6 +233,7 @@ async fn a_renamed_claude_session_is_found_by_its_new_title() {
         claude_home: Some(dir.path().into()),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -299,6 +301,7 @@ async fn lists_pages_and_pushes_appended_messages() {
         claude_home: Some(claude_home),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(50),
         rescan: Duration::from_millis(200),
@@ -308,7 +311,10 @@ async fn lists_pages_and_pushes_appended_messages() {
     service.rescan().await;
     let all = service.list(None, 0);
     assert_eq!(all.len(), 2);
-    assert_eq!(service.list(Some(Provider::Claude), 0).len(), 1);
+    assert_eq!(
+        service.list(Some(muster_agent::claude::PROVIDER), 0).len(),
+        1
+    );
     let claude = service.session(claude_id).unwrap();
     assert_eq!(claude.title, "hi claude");
     assert_eq!(claude.provider, "claude");
@@ -382,7 +388,10 @@ async fn lists_pages_and_pushes_appended_messages() {
     })
     .await
     .expect("list change pushed");
-    assert_eq!(service.list(Some(Provider::Codex), 0).len(), 2);
+    assert_eq!(
+        service.list(Some(muster_agent::codex::PROVIDER), 0).len(),
+        2
+    );
 
     // Files and git are confined to the session cwd.
     let listing = service.files(codex_id, "").await.unwrap();
@@ -423,6 +432,7 @@ async fn watcher_pushes_without_polling() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -505,6 +515,7 @@ async fn transcript_discovery_never_grants_cli_control() {
         claude_home: Some(claude),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..AgentConfig::default()
     });
@@ -559,6 +570,7 @@ async fn list_recency_uses_messages_not_file_touch_or_metadata() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -599,6 +611,7 @@ async fn queue_changes_push_without_a_transcript_write_or_visible_controller() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(30),
         ..AgentConfig::default()
@@ -671,6 +684,7 @@ async fn command_line_claude_sessions_are_refused_before_any_desktop_lookup() {
         claude_home: Some(dir.path().into()),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -721,6 +735,7 @@ async fn sessions_archived_in_claude_app_are_hidden_and_refused_before_unlock() 
         claude_home: Some(dir.path().into()),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: Some(registry.path().into()),
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -825,6 +840,7 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
         claude_home: Some(claude),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -867,7 +883,10 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
         ("idle", "running")
     );
     assert_eq!(by_id(codex_id).state, "running");
-    assert_eq!(service.list(Some(Provider::Codex), 0).len(), 1);
+    assert_eq!(
+        service.list(Some(muster_agent::codex::PROVIDER), 0).len(),
+        1
+    );
     assert!(service.session(claude_id).is_some());
     assert!(service.pending(claude_id).is_empty());
 
@@ -956,6 +975,7 @@ async fn reopening_reads_new_bytes_before_the_background_poll() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -995,6 +1015,7 @@ async fn active_session_watches_outlive_idle_eviction_and_release_independently(
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(10),
         idle_evict: Duration::from_millis(30),
@@ -1049,6 +1070,7 @@ async fn resumed_transcript_notifies_watchers_to_reload_the_new_segment() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -1106,6 +1128,7 @@ async fn claude_queue_is_visible_and_retires_when_provider_dequeues_it() {
         claude_home: Some(dir.path().into()),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(30),
         ..Default::default()
@@ -1193,6 +1216,7 @@ async fn index_only_rename_pushes_without_waiting_for_periodic_rescan() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
         ..AgentConfig::default()
@@ -1235,6 +1259,7 @@ async fn entry_refresh_uses_native_uuid_title_and_survives_a_sidebar_rescan() {
         claude_desktop: Some(registry),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
         ..Default::default()
@@ -1296,6 +1321,7 @@ async fn cli_started_claude_sessions_archive_in_muster_until_new_activity() {
         claude_home: Some(home),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: Some(registry),
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -1306,7 +1332,7 @@ async fn cli_started_claude_sessions_archive_in_muster_until_new_activity() {
     service.rescan().await;
     let listed = |service: &AgentService, id: &str| {
         service
-            .list(Some(Provider::Claude), 0)
+            .list(Some(muster_agent::claude::PROVIDER), 0)
             .into_iter()
             .find(|s| s.id == id)
     };

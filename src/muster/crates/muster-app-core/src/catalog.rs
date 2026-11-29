@@ -1,5 +1,7 @@
 //! Display-only native sections and family trees. Identity is (device, provider, UUID).
 use crate::state::State;
+use muster_agent::route::Capability;
+use muster_agent::session_ref::Domain;
 use muster_proto::{
     app::{AgentCatalogRow, AgentCatalogSection},
     v1::AgentSession,
@@ -270,18 +272,9 @@ pub(crate) fn launch_label(launch: &str) -> &'static str {
     }
 }
 fn provider_title(provider: &str) -> String {
-    if let Some(cli) = muster_core::apps::native_cli(provider) {
-        return cli.label.into();
-    }
-    match provider {
-        "codex" => "Codex",
-        "claude" => "Claude",
-        "deepseek" => "DeepSeek",
-        "catdesk" => "Catdesk",
-        "orca" => "CLI",
-        other => other,
-    }
-    .into()
+    muster_core::apps::source_label(provider)
+        .unwrap_or(provider)
+        .into()
 }
 fn append(
     s: &AgentSession,
@@ -677,7 +670,8 @@ pub(crate) fn can_organize(state: &State, s: &AgentSession) -> bool {
         && !s.muster_archivable
         && s.mode == "code"
         && muster_agent::viewer::is_uuid(&s.id)
-        && matches!(s.provider.as_str(), "codex" | "claude")
+        && muster_agent::route::capabilities(&s.provider, Domain::App)
+            .is_some_and(|offered| offered.offers(Capability::Organize))
         && !state.offline(&s.device_id)
 }
 

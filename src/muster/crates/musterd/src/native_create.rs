@@ -5,7 +5,8 @@
 //! later from transcripts alone, never touching the desktop (ADR 0097).
 //! DeepSeek Harness is created through Muster's plugin inside it instead,
 //! without Accessibility and only on a direct request to an unlocked Mac, in
-//! a session named from the operation (ADR 0167).
+//! a session named from the operation (ADR 0167). Orca is created through
+//! the runtime interface it serves, on the same terms (ADR 0340).
 use crate::{Daemon, Error};
 use muster_agent::native_options::valid_name;
 use muster_proto::v1::{self, response::Resp};
@@ -20,10 +21,10 @@ const UNLOCKED_RECEIPT: Duration = Duration::from_secs(15);
 /// scheduler and Locked Use run.
 pub(crate) fn validate(r: &v1::AgentNativeCreateRequest) -> Result<(), Error> {
     if through_plugin_app(&r.provider) {
-        return Err(Error::Unavailable(
-            "DeepSeek Harness sessions are created only on a direct request to an unlocked Mac"
-                .into(),
-        ));
+        let label = muster_core::apps::app(&r.provider).map_or("These", |app| app.agent_label);
+        return Err(Error::Unavailable(format!(
+            "{label} sessions are created only on a direct request to an unlocked Mac"
+        )));
     }
     well_formed(r, &["codex", "claude"])
 }
@@ -52,10 +53,19 @@ fn has_options(r: &v1::AgentNativeCreateRequest) -> bool {
     !r.model.is_empty() || !r.effort.is_empty()
 }
 
-/// Whether the provider's sessions are created through Muster's plugin
-/// inside its app rather than its windows (DeepSeek Harness, ADR 0167).
+/// Whether the provider's sessions are created through a local interface
+/// its app serves rather than its windows (DeepSeek Harness, ADR 0167;
+/// Orca, ADR 0340).
 fn through_plugin_app(provider: &str) -> bool {
-    muster_agent::profile::app(provider).is_some_and(|app| app.plugin.is_some())
+    muster_agent::route::Route::of_app(provider) == muster_agent::route::Route::Plugin
+}
+
+/// The providers whose sessions are created through a local interface.
+fn local_interface_providers() -> Vec<&'static str> {
+    muster_agent::model::Provider::all()
+        .map(|provider| provider.as_str())
+        .filter(|provider| through_plugin_app(provider))
+        .collect()
 }
 
 pub(crate) async fn create(
@@ -66,12 +76,14 @@ pub(crate) async fn create(
     if windows {
         validate(&r)?;
     } else {
-        well_formed(&r, &["deepseek"])?;
-        // The plugin's task contract (ADR 0163) takes no model or effort.
+        well_formed(&r, &local_interface_providers())?;
+        // Neither the plugin's task contract (ADR 0163) nor Orca's launch
+        // as Muster uses it (ADR 0340) takes a model or an effort.
         if has_options(&r) {
-            return Err(muster_agent::native_options::create_refused(
-                "DeepSeek Harness sessions take no model or effort from Muster",
-            )
+            let label = muster_core::apps::app(&r.provider).map_or("These", |app| app.agent_label);
+            return Err(muster_agent::native_options::create_refused(format!(
+                "{label} sessions take no model or effort from Muster"
+            ))
             .into());
         }
     }
@@ -164,7 +176,7 @@ async fn owned(
         .agent()
         .ok_or_else(|| Error::Unavailable("Agent service unavailable".into()))?
         .clone();
-    if app.plugin.is_some() {
+    if app.local_interface() {
         return through_plugin(daemon, r, agent, path, receipt_budget, console).await;
     }
     control_guard::check()?;
@@ -234,13 +246,148 @@ async fn owned(
     .await
 }
 
+/// Creation through the app's local interface. Which interface is decided
+/// by the type of the link the app's driver built, never by the provider's
+/// name: a link this function does not know creates nothing. An app with
+/// no link is answered by what its profile says it would be driven through.
+#[cfg(target_os = "macos")]
+async fn through_plugin(
+    daemon: &Arc<Daemon>,
+    r: v1::AgentNativeCreateRequest,
+    agent: Arc<muster_agent::AgentService>,
+    path: std::path::PathBuf,
+    receipt_budget: Duration,
+    console: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
+) -> Result<Resp, Error> {
+    let app = muster_agent::profile::app(&r.provider).unwrap();
+    let link = agent
+        .app_links()
+        .into_iter()
+        .find(|(provider, _)| provider.as_str() == r.provider)
+        .map(|(_, link)| link.as_any());
+    match link {
+        Some(link) if link.is::<muster_agent::deepseek_app::Link>() => {
+            through_deepseek(daemon, r, agent, path, receipt_budget, console).await
+        }
+        Some(link) => match link.downcast::<muster_agent::orca_ide::live::Bridge>() {
+            Ok(bridge) => {
+                through_orca(daemon, r, agent, bridge, path, receipt_budget, console).await
+            }
+            Err(_) => Err(Error::Unavailable(format!(
+                "{} sessions cannot be created from Muster",
+                app.app.agent_label
+            ))),
+        },
+        // The plugin's own path says what is missing.
+        None if app.plugin.is_some() => {
+            through_deepseek(daemon, r, agent, path, receipt_budget, console).await
+        }
+        None => Err(Error::Unavailable(format!(
+            "{} is not running on this Mac, its version is not one Muster supports, or its control through Muster is turned off. Nothing was created.",
+            app.app.agent_label
+        ))),
+    }
+}
+
+/// Creation through Orca's runtime interface (ADR 0340, section 11): Orca
+/// starts a chat in the workspace at the canonical directory, under its own
+/// default agent, with the prompt as the first message, and names the
+/// session. Nothing is asked of Orca before the link shows a verified
+/// launch, so until then the operation stays retryable and unledgered. No
+/// window is touched.
+#[cfg(target_os = "macos")]
+async fn through_orca(
+    daemon: &Arc<Daemon>,
+    r: v1::AgentNativeCreateRequest,
+    agent: Arc<muster_agent::AgentService>,
+    bridge: Arc<muster_agent::orca_ide::live::Bridge>,
+    path: std::path::PathBuf,
+    receipt_budget: Duration,
+    console: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
+) -> Result<Resp, Error> {
+    use muster_agent::orca_ide::create::FirstMessage;
+    use muster_agent::{control_guard, desktop_lock::LockKind};
+    use muster_proto::Message;
+    let app = muster_agent::profile::app(&r.provider).unwrap();
+    let cwd = path
+        .to_str()
+        .ok_or_else(|| Error::Invalid("Native directory is not UTF-8".into()))?
+        .to_owned();
+    let process = bridge.serving()?;
+    let provider_lock =
+        crate::agent_bridge::hold(daemon, app, LockKind::Agent, "create native session").await?;
+    let body = r.encode_to_vec();
+    crate::handler::ledgered(
+        daemon,
+        &r.op_id,
+        "agent.native_create",
+        &r.provider,
+        true,
+        &body,
+        async {
+            let held = (provider_lock, console);
+            let platform = daemon.platform().clone();
+            let (operation, prompt) = (r.op_id.clone(), r.prompt.clone());
+            let launched = control_guard::spawn_blocking(move || {
+                let _held = held;
+                // The queue may have waited: check the Mac again just
+                // before Orca is asked.
+                if platform.locked() {
+                    return Err(muster_agent::Error::Unavailable(
+                        "The Mac is no longer unlocked; nothing was created".into(),
+                    ));
+                }
+                bridge.create(process, &operation, &cwd, &prompt)
+            })
+            .await
+            .map_err(|e| Error::UnknownOutcome(e.to_string()))?;
+            let launched = match launched {
+                Ok(launched) => launched,
+                Err(muster_agent::Error::UnknownOutcome(why)) => {
+                    return Err(Error::UnknownOutcome(why));
+                }
+                Err(refused) => return Err(refused.into()),
+            };
+            let session = launched.session_id;
+            match launched.first_message {
+                FirstMessage::Journaled(_) => Ok(session),
+                // The chat exists, so this is not "nothing happened", and
+                // the creation must not be asked for again.
+                FirstMessage::NotDelivered => Err(Error::UnknownOutcome(format!(
+                    "Orca created the chat {session} but did not deliver its first message; open the chat and send it there, never create again"
+                ))),
+                FirstMessage::Unconfirmed => {
+                    // Orca named the session; its journal says whether the
+                    // message is in it.
+                    let deadline = tokio::time::Instant::now() + receipt_budget;
+                    loop {
+                        agent.rescan().await;
+                        if first_message_is(&agent, &r.provider, &session, &r.prompt).await {
+                            return Ok(session);
+                        }
+                        if tokio::time::Instant::now() >= deadline
+                            || control_guard::check().is_err()
+                        {
+                            return Err(Error::UnknownOutcome(format!(
+                                "Orca created the chat {session}; its first message is not in the chat yet. Read the chat, never create again"
+                            )));
+                        }
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                    }
+                }
+            }
+        },
+    )
+    .await
+}
+
 /// Creation through Muster's plugin inside the app (ADR 0167): the plugin's
 /// `task.create.v1` makes the session named from the operation in the
 /// canonical directory, then its first message is sent as any prompt is. The
 /// receipt is exact, and a retry of the operation can only name the same
 /// session. No window is touched.
 #[cfg(target_os = "macos")]
-async fn through_plugin(
+async fn through_deepseek(
     daemon: &Arc<Daemon>,
     r: v1::AgentNativeCreateRequest,
     agent: Arc<muster_agent::AgentService>,
@@ -438,14 +585,37 @@ mod tests {
         for provider in ["codex", "claude"] {
             validate(&request(provider)).unwrap();
         }
-        assert!(matches!(
-            validate(&request("deepseek")),
-            Err(Error::Unavailable(_))
-        ));
+        // The wording names the app, and DeepSeek Harness's is unchanged.
+        match validate(&request("deepseek")) {
+            Err(Error::Unavailable(why)) => assert_eq!(
+                why,
+                "DeepSeek Harness sessions are created only on a direct request to an unlocked Mac"
+            ),
+            other => panic!("{other:?}"),
+        }
+        match validate(&request("orca-ide")) {
+            Err(Error::Unavailable(why)) => assert_eq!(
+                why,
+                "Orca sessions are created only on a direct request to an unlocked Mac"
+            ),
+            other => panic!("{other:?}"),
+        }
         assert!(matches!(
             validate(&request("gemini")),
             Err(Error::Invalid(_))
         ));
+    }
+
+    /// Direct creation through a local interface is well formed for every
+    /// app on that route and for no other.
+    #[test]
+    fn local_interface_creation_covers_the_plugin_route() {
+        let providers = local_interface_providers();
+        assert!(providers.contains(&"deepseek"));
+        assert!(providers.contains(&"orca-ide"));
+        assert!(!providers.contains(&"codex") && !providers.contains(&"claude"));
+        well_formed(&request("orca-ide"), &providers).unwrap();
+        assert!(well_formed(&request("claude"), &providers).is_err());
     }
 
     /// A model or effort is a name exactly as the app shows it; anything

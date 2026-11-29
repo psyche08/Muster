@@ -15,9 +15,111 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::discovery::{Changes, replace_paths, scoped_paths};
 use crate::jsonl::Hooks;
 use crate::model::{Message, MessageKind, Provider, Role, SessionMeta, title_from};
+use crate::provider::{ScanState, WatchRoot};
 use crate::viewer::{Discovered, is_uuid};
+
+/// DeepSeek Harness, as the provider of its sessions.
+pub const PROVIDER: Provider = Provider::of(&crate::profile::DEEPSEEK_APP);
+
+/// DeepSeek Harness's code: its hooks and its home.
+pub struct Driver;
+
+pub static DRIVER: Driver = Driver;
+
+impl crate::provider::AppDriver for Driver {
+    /// Not all of the home: its profiles hold installed packages.
+    fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
+        let Some(home) = &config.deepseek_home else {
+            return Vec::new();
+        };
+        vec![
+            WatchRoot::tree(home.join("sessions")),
+            WatchRoot::tree(home.join("storages")),
+        ]
+    }
+
+    fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config
+            .deepseek_home
+            .as_ref()
+            .is_some_and(|home| changes.touches(&home.join("sessions")))
+    }
+
+    fn metadata_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config
+            .deepseek_home
+            .as_ref()
+            .is_some_and(|home| changes.touches(&home.join("storages")))
+    }
+
+    fn scan(
+        &self,
+        config: &crate::AgentConfig,
+        changes: &Changes,
+        rows: &mut Vec<Discovered>,
+        _state: &mut ScanState,
+    ) {
+        let Some(home) = &config.deepseek_home else {
+            return;
+        };
+        let mut paths = scoped_paths(changes, &[home.join("sessions")]);
+        // Native projection metadata may rename/archive any session.
+        if changes.touches(&home.join("storages")) {
+            paths = vec![home.join("sessions")];
+        }
+        // The source can rotate between plain and compressed generations.
+        let root = home.join("sessions");
+        for path in &mut paths {
+            if let Ok(relative) = path.strip_prefix(&root) {
+                let parts: Vec<_> = relative.components().take(2).collect();
+                *path = parts.iter().fold(root.clone(), |p, c| p.join(c));
+            }
+        }
+        replace_paths(rows, PROVIDER, &paths, scan_paths(home, &paths));
+    }
+
+    /// Its sessions are driven through the plugin, never by a prompt typed
+    /// into its window, and its log is not a raw transcript to tail.
+    fn receipt(
+        &self,
+        _session: &Discovered,
+        _text: &str,
+    ) -> Option<std::io::Result<crate::receipt::Receipt>> {
+        Some(Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "DeepSeek Harness sessions take no prompts",
+        )))
+    }
+
+    fn hooks(&self) -> Option<&'static dyn Hooks> {
+        Some(&HOOKS)
+    }
+
+    fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
+        config.deepseek_home.as_ref()
+    }
+
+    fn sections(&self, config: &crate::AgentConfig) -> Option<crate::sections::Read> {
+        crate::sections::deepseek_sections(config)
+    }
+
+    fn link(
+        &self,
+        config: &crate::AgentConfig,
+    ) -> Option<std::sync::Arc<dyn crate::app_link::AppLink>> {
+        let socket = crate::deepseek_app::socket(config.deepseek_home.as_deref()?)?;
+        Some(crate::deepseek_app::Link::new(socket))
+    }
+
+    fn route(&self) -> crate::route::Route {
+        // Muster's plugin inside the app serves its sessions; its windows
+        // are never driven.
+        crate::route::Route::Plugin
+    }
+}
 
 /// The session format this build reads; another generation is skipped.
 const FORMAT: u64 = 4;
@@ -30,6 +132,21 @@ pub struct DeepseekHooks;
 pub static HOOKS: DeepseekHooks = DeepseekHooks;
 
 impl Hooks for DeepseekHooks {
+    /// `sessions/<project>/<session>/session.v4.jsonl[.zstd]`: the
+    /// attachments are kept beside `sessions`.
+    fn attachment_home(&self, transcript: &Path) -> Option<PathBuf> {
+        transcript
+            .ancestors()
+            .nth(3)
+            .filter(|p| p.file_name().is_some_and(|n| n == "sessions"))
+            .and_then(Path::parent)
+            .map(Path::to_owned)
+    }
+
+    fn image(&self, block: &Value, attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+        attachment_home.and_then(|root| crate::inline_image::deepseek(block, root))
+    }
+
     /// The app records a message as it was written; the grammar already
     /// leaves out the context the app adds for the model.
     fn text(&self, _role: Role, raw: &str) -> String {
@@ -99,7 +216,7 @@ impl Hooks for DeepseekHooks {
 
 /// The app's state directory, when it holds sessions.
 pub fn home() -> Option<PathBuf> {
-    let records = Provider::Deepseek.profile().records?;
+    let records = crate::deepseek::PROVIDER.profile().records?;
     let home = crate::jsonl::home(records)?;
     home.join("sessions").is_dir().then_some(home)
 }
@@ -234,7 +351,7 @@ fn session(home: &Path, dir: &Path, archived: &HashSet<String>) -> Option<Discov
     let is_archived = archived.contains(&id);
     let mut found = Discovered {
         id,
-        provider: Provider::Deepseek,
+        provider: crate::deepseek::PROVIDER,
         path,
         modified,
         size: stat.len(),

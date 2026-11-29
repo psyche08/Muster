@@ -142,6 +142,19 @@ pub struct DaemonConfig {
     pub log_upload: Option<String>,
 }
 
+/// Whether `policy` lets Muster drive `app` through the interface the app
+/// itself serves. Such an interface (a profile `[runtime]`) carries a
+/// credential the app wrote for its own clients, so it is used only where
+/// this machine's owner put the app in the local list of apps Muster may
+/// drive; an app without one needs no such switch here (ADR 0340, section
+/// 14). The policy is local: only the local socket changes it.
+pub fn control_allowed(
+    policy: &muster_core::LocalPolicy,
+    app: &muster_agent::profile::App,
+) -> bool {
+    app.runtime_control_allowed(&policy.ax_allowlist)
+}
+
 pub type SignerFactory = Arc<dyn Fn(&Store) -> anyhow::Result<SharedSigner> + Send + Sync>;
 
 impl std::fmt::Debug for DaemonConfig {
@@ -447,12 +460,27 @@ impl Daemon {
             agent.side_chat_db = Some(config.dir.join("side-chats.sqlite"));
             agent.history_cache = Some(config.dir.join("history-index"));
             agent.muster_archive = Some(config.dir.join("session-archive.json"));
+            // Where a look at a desktop app that ended without an answer
+            // keeps its shape, content-free and bounded (ADR 0343 D9).
+            #[cfg(target_os = "macos")]
+            muster_agent::ax_engine::ring::open(&config.dir.join("ax-ring"));
             if config.cloud && agent.cloud_http.is_none() {
                 match cloud_http::Client::connect() {
                     Ok(http) => agent.cloud_http = Some(http),
                     Err(error) => log::warn!("cloud sessions off: no HTTPS client: {error}"),
                 }
             }
+            // The owner's switch of Orca's control route, read from the
+            // policy each time it is asked (ADR 0340, section 14).
+            agent.orca.control = muster_agent::orca_ide::Switch::by({
+                let policy = policy.clone();
+                move || {
+                    control_allowed(
+                        &policy.read().unwrap(),
+                        &muster_agent::profile::ORCA_IDE_APP,
+                    )
+                }
+            });
             if agent.cli_runtime.is_none() {
                 match muster_agent::cli::runtime::NativeRuntime::open(&config.dir.join("orca")) {
                     Ok(runtime) => agent.cli_runtime = Some(runtime),
@@ -626,7 +654,7 @@ impl Daemon {
                 daemon.agent_operations.clone(),
             ));
             daemon.tasks.lock().unwrap().push(bridge);
-            let plugin = tokio::spawn(agent_bridge::deepseek_plugin(agent.clone()));
+            let plugin = tokio::spawn(agent_bridge::app_links(agent.clone()));
             daemon.tasks.lock().unwrap().push(plugin);
             let compact = tokio::spawn(idle_compact::run(Arc::downgrade(&daemon)));
             daemon.tasks.lock().unwrap().push(compact);
@@ -1051,6 +1079,11 @@ impl Daemon {
     }
     pub fn policy(&self) -> &SharedPolicy {
         &self.policy
+    }
+    /// Whether this machine's owner has the control route of `app` on
+    /// ([`control_allowed`]), as the policy says now.
+    pub fn control_allowed(&self, app: &muster_agent::profile::App) -> bool {
+        control_allowed(&self.policy.read().unwrap(), app)
     }
     pub fn name(&self) -> String {
         self.roster()

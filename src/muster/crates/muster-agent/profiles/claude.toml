@@ -84,6 +84,9 @@ mark_final = true
 activity_on_messages = true
 
 [controls]
+# The app can show a session per window: an operation is bound to the one
+# window that shows its session (ADR 0296).
+bound_window = true
 permission_card_prefix = "Permission request:"
 # ProseMirror re-reads its DOM: the prompt is set as the composer's value.
 draft = "value"
@@ -144,10 +147,37 @@ separate_conversation_views = true
 # when it finds no session list outside it (ADR 0307).
 outside_main = true
 
-# Recents hide older sessions behind "Show <count> more in Recents".
+# Recents hide older sessions behind "Show <count> more in Recents"; the
+# build recorded on 2026-11-24 names the control "Show more sessions".
 [controls.sessions.more]
 prefix = "Show "
 suffix = " more in Recents"
+names = ["Show more sessions"]
+
+# A look that reads one window only (an operation bound to a window, or an
+# inspection while Claude is not in front) reads inside the conversation's
+# web area: the sidebar is a complementary landmark there, beside landmarks
+# that hold tools and approval controls, and only the one named here lists
+# sessions (recorded 2026-11-27), as does the node the app shell identifies
+# as its sidebar. While the service cannot be reached the page is an alert
+# with this heading.
+[controls.sessions.in_window]
+sidebars = ["Sidebar", "侧边栏", "側邊欄"]
+identifiers = ["app-shell-sidebar"]
+unavailable = "Claude is temporarily unavailable"
+
+[controls.sessions.in_window.disclosure]
+show = "Show "
+hide = "Hide nested sessions "
+sessions = ["nested session", "nested sessions"]
+pending = ["needs input", "need input"]
+unread = ["unread"]
+
+# A session page's URL carries the app's own id of the conversation, which
+# its registry maps to the session; a Chat conversation is a claude.ai page.
+[controls.pages]
+code = "desktop-id"
+chat = { host = "claude.ai", segment = "/chat/" }
 
 # A prompt sent while a turn runs waits in the conversation as an unread
 # message whose toolbar ("Message actions") offers Send now, which stops the

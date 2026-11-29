@@ -345,6 +345,14 @@ impl Daemon {
                         .map(|c| format!("agent.{}.v1", c.provider)),
                 );
             }
+            // An app's own control route, only while this machine's owner
+            // has it on (ADR 0340, section 14).
+            services.extend(
+                muster_agent::profile::APPS
+                    .iter()
+                    .filter(|app| self.control_allowed(app))
+                    .filter_map(|app| app.runtime?.switch.map(str::to_string)),
+            );
             services.push("agent.side_chat.v1".to_string());
             services.push("agent.attachments".to_string());
             services.push("agent.send.status.v1".to_string());

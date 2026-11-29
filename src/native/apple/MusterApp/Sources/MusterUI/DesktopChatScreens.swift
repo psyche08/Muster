@@ -125,7 +125,7 @@ struct WorkspaceWelcome: View {
     var body: some View {
         VStack(spacing: 14) {
             MusterMark(size: 72)
-            Text(chat ? "Chat with \(appName)" : "Your agents").font(.title2.weight(.semibold))
+            Text(chat ? "Chat with \(appName)" : "Your agents").chatFont(.screenTitle)
             Text(chat
                  ? "Choose a conversation on the left, or start a new one. It is shown in \(appName) on a Mac, and its replies are read from there."
                  : "Choose a Claude or Codex session on the left to follow it and send it messages.")
@@ -168,7 +168,7 @@ struct ChatOptionsSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(model.name)
                                     if !model.detail.isEmpty {
-                                        Text(model.detail).font(.caption).foregroundStyle(.secondary)
+                                        Text(model.detail).chatFont(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer()
@@ -190,7 +190,7 @@ struct ChatOptionsSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(effort.name)
                                     if !effort.detail.isEmpty {
-                                        Text(effort.detail).font(.caption).foregroundStyle(.secondary)
+                                        Text(effort.detail).chatFont(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer()

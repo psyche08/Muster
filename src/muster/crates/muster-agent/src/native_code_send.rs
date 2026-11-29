@@ -80,7 +80,7 @@ pub fn send(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{model::Provider, receipt::Receipt};
+    use crate::receipt::Receipt;
     use std::{
         cell::{Cell, RefCell},
         fs::OpenOptions,
@@ -128,7 +128,7 @@ mod tests {
         fn run(&self, pending: &WriteGuard) -> Result<(), Error> {
             let path = self.path.clone();
             let source: receipt::Source = Arc::new(move |text| {
-                Receipt::new(&path, Provider::Codex, text)
+                Receipt::new(&path, crate::codex::PROVIDER, text)
                     .map_err(|e| Error::Unavailable(e.to_string()))
             });
             send(self, ID, "sample prompt", &source, pending)

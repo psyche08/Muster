@@ -1,0 +1,74 @@
+AXApplication title="Claude"
+  AXWindow/AXStandardWindow title="Claude"
+    AXGroup title="Claude"
+      AXGroup
+        AXGroup
+          AXGroup
+            AXGroup
+              AXGroup
+                AXGroup
+                  AXScrollArea
+                    AXWebArea title="Example" url="https://claude.ai/epitaxy/local_00000000-0000-4000-8000-000000000001"
+                      AXGroup
+                        AXGroup id="root"
+                          AXGroup
+                            AXGroup
+                              AXGroup/AXLandmarkComplementary title="Sidebar" desc="Sidebar"
+                                AXGroup id="node-1"
+                                  AXGroup
+                                    AXGroup
+                                      AXGroup
+                                        AXGroup id="node-2"
+                                          AXGroup
+                                            AXLink title="Example parent Awaiting input" desc="Example parent Awaiting input"
+                                              AXGroup id="node-3"
+                                                AXGroup id="node-4"
+                                                  AXStaticText value="Example parent"
+                                                  AXStaticText value="Awaiting input"
+                                              AXGroup id="node-5"
+                                                AXButton title="Hide nested sessions Example parent" id="node-6"
+                                            AXGroup
+                                              AXPopUpButton title="More options for Example parent" desc="More options for Example parent"
+                                        AXGroup id="node-7"
+                                          AXStaticText value="Quick reply and approval controls available — press Tab until focus enters the c…"
+                                        AXGroup
+                                          AXGroup id="node-8"
+                                            AXGroup
+                                              AXLink title="Child A Started by Claude from Example parent Awaiting input" desc="Child A Started by Claude from Example parent Awaiting input"
+                                                AXGroup id="node-9"
+                                                  AXStaticText value="Child A"
+                                                  AXStaticText value="Started by Claude from Example parent"
+                                                  AXStaticText value="Awaiting input"
+                                              AXGroup
+                                                AXPopUpButton title="More options for Child A" desc="More options for Child A"
+                                          AXGroup id="node-10"
+                                            AXStaticText value="Quick reply and approval controls available — press Tab until focus enters the c…"
+                                          AXGroup id="node-11"
+                                            AXGroup
+                                              AXLink title="Child B Started by Claude from Example parent Awaiting input" desc="Child B Started by Claude from Example parent Awaiting input"
+                                                AXGroup id="node-12"
+                                                  AXStaticText value="Child B"
+                                                  AXStaticText value="Started by Claude from Example parent"
+                                                  AXStaticText value="Awaiting input"
+                                              AXGroup
+                                                AXPopUpButton title="More options for Child B" desc="More options for Child B"
+                                          AXGroup id="node-13"
+                                            AXStaticText value="Quick reply and approval controls available — press Tab until focus enters the c…"
+                                          AXGroup id="node-14"
+                                            AXGroup
+                                              AXLink title="Child C Started by Claude from Example parent Unread response" desc="Child C Started by Claude from Example parent Unread response"
+                                                AXGroup id="node-15"
+                                                  AXStaticText value="Child C"
+                                                  AXStaticText value="Started by Claude from Example parent"
+                                                  AXStaticText value="Unread response"
+                                              AXGroup
+                                                AXPopUpButton title="More options for Child C" desc="More options for Child C"
+                                          AXGroup id="node-16"
+                                            AXGroup
+                                              AXLink title="Child D Started by Claude from Example parent Unread response" desc="Child D Started by Claude from Example parent Unread response"
+                                                AXGroup id="node-17"
+                                                  AXStaticText value="Child D"
+                                                  AXStaticText value="Started by Claude from Example parent"
+                                                  AXStaticText value="Unread response"
+                                              AXGroup
+                                                AXPopUpButton title="More options for Child D" desc="More options for Child D"

@@ -114,24 +114,44 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
     }
 }
 
-/// DeepSeek Harness's sessions, driven through Muster's plugin inside the
-/// app (ADR 0074): read it every second and keep the service's controllers
+/// The sessions of every app driven through an interface of its own
+/// (DeepSeek Harness through Muster's plugin inside it, ADR 0074): read
+/// each app's link on the link's period and keep the service's controllers
 /// bound to the app launch that serves it. No Accessibility is involved.
+/// An app the registry gives no signing requirement cannot be verified and
+/// is not driven.
 #[cfg(target_os = "macos")]
-pub(crate) async fn deepseek_plugin(agent: Arc<AgentService>) {
-    let Some(link) = agent.deepseek_link() else {
-        return;
-    };
-    let mut tick = tokio::time::interval(Duration::from_secs(1));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        tick.tick().await;
-        let (agent, link) = (agent.clone(), link.clone());
-        let _ = tokio::task::spawn_blocking(move || {
-            muster_agent::deepseek_app::refresh(&agent, &link, &SignedDeepseek);
-        })
-        .await;
+pub(crate) async fn app_links(agent: Arc<AgentService>) {
+    let mut loops = tokio::task::JoinSet::new();
+    for (provider, link) in agent.app_links() {
+        let Some(app) = muster_core::apps::app(provider.as_str()) else {
+            log::warn!("{}: no signing requirement; not driven", provider.as_str());
+            continue;
+        };
+        let host = Arc::new(SignedApp {
+            requirement: app.requirement(),
+        });
+        let agent = agent.clone();
+        let name = provider.as_str().to_owned();
+        loops.spawn(async move {
+            let mut tick = tokio::time::interval(link.period());
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tick.tick().await;
+                let (agent, link, host) = (agent.clone(), link.clone(), host.clone());
+                let read = tokio::task::spawn_blocking(move || {
+                    link.refresh(&agent, &*host);
+                })
+                .await;
+                // A read that panicked is tried again at the next tick; it
+                // is not lost without a trace.
+                if let Err(error) = read {
+                    log::error!("{name}: reading the app's local interface failed: {error}");
+                }
+            }
+        });
     }
+    while loops.join_next().await.is_some() {}
 }
 
 /// Whether DeepSeek Harness's plugin runs inside the signed desktop App
@@ -148,18 +168,21 @@ pub(crate) fn deepseek_desktop(
     )
 }
 
-/// The process serving the plugin socket is DeepSeek Harness when it
-/// satisfies the app's code signing requirement; its launch time, read on
-/// both sides of that check, binds a pid that is not reused meanwhile.
+/// The process serving an app's local interface is that app when it
+/// satisfies the app's code signing requirement, as the registry states
+/// it; its launch time, read on both sides of that check, binds a pid that
+/// is not reused meanwhile.
 #[cfg(target_os = "macos")]
-struct SignedDeepseek;
+struct SignedApp {
+    requirement: String,
+}
 
 #[cfg(target_os = "macos")]
-impl muster_agent::deepseek_app::Host for SignedDeepseek {
+impl muster_agent::app_link::Host for SignedApp {
     fn verify(&self, pid: u32) -> Option<muster_agent::controller::ProcessIdentity> {
         use muster_platform::macos::codesign;
         let start = codesign::process_start(pid)?;
-        if !codesign::process_satisfies(pid, &muster_core::apps::DEEPSEEK.requirement())
+        if !codesign::process_satisfies(pid, &self.requirement)
             || codesign::process_start(pid) != Some(start)
         {
             return None;
@@ -170,6 +193,12 @@ impl muster_agent::deepseek_app::Host for SignedDeepseek {
         let current =
             muster_platform::macos::codesign::observe_process_start(process.pid).map_err(|_| ());
         process.observe(current) == muster_agent::controller::ProcessState::Ended
+    }
+    fn private_file(&self, path: &std::path::Path) -> bool {
+        muster_platform::macos::local_socket::private_file(path)
+    }
+    fn socket_peer(&self, socket: &std::os::unix::net::UnixStream) -> Option<u32> {
+        muster_platform::macos::local_socket::peer_pid(socket)
     }
 }
 
@@ -310,8 +339,12 @@ pub async fn hold(
     } else {
         None
     };
+    // A platform without desktop control never reads the host's foreground
+    // window: the operation is refused for lack of control (ADR 0343).
     #[cfg(target_os = "macos")]
-    if let Some(profile) = muster_agent::profile::app(app.provider()).filter(|p| p.plugin.is_none())
+    if drives_desktop(daemon.platform().as_ref())
+        && let Some(profile) =
+            muster_agent::profile::app(app.provider()).filter(|p| !p.local_interface())
     {
         muster_agent::control_guard::spawn_blocking_async(async move {
             if let muster_agent::local_input::Owner::Process(front) =

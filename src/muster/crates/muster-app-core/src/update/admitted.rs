@@ -36,7 +36,7 @@ fn counts(chat: &Chat, texts: &[String]) -> Vec<(usize, usize)> {
             if text == &recorded
                 || (chat.session.provider == "codex"
                     && muster_agent::receipt::text_matches(
-                        muster_agent::model::Provider::Codex,
+                        muster_agent::codex::PROVIDER,
                         text,
                         &recorded,
                     ))

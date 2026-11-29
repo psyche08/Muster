@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use muster_agent::desktop_lock::LockKind;
 use muster_agent::model::Provider;
+use muster_agent::session_ref::Domain;
 use muster_core::{Decision, DeviceId, Permission, TargetState, authorize};
 use muster_proto::v1::{self, error::Code, op_result::Status, request::Req, response::Resp};
 use muster_rpc::{Context, EventSink, Handler, HandlerFuture, Principal, err};
@@ -310,6 +311,10 @@ impl Handler for MusterHandler {
             }
             let access = access_for(&request);
             if let Err(error) = authorize_request(&daemon, &ctx, &request, &access) {
+                return fail(error);
+            }
+            // Before any queue, lock, Locked Use or ledger entry.
+            if let Err(error) = require_owner_switch(&daemon, &request) {
                 return fail(error);
             }
             if let Req::AgentSend(send) = &request
@@ -1640,10 +1645,23 @@ async fn dispatch(
                     .await?;
                     format!("AX selected {} ({})", matches[0].title, matches[0].id)
                 }
-                _ => daemon
-                    .platform()
-                    .debug(&r.what, &r.arg)
-                    .map_err(Error::Invalid)?,
+                _ => {
+                    #[cfg(target_os = "macos")]
+                    let bundle_of = muster_platform::macos::procs::process_bundle;
+                    #[cfg(not(target_os = "macos"))]
+                    let bundle_of = |_: u32| None;
+                    if let Some(app) = never_read_through_accessibility(&r.what, &r.arg, bundle_of)
+                    {
+                        return Err(Error::Invalid(format!(
+                            "{} is never read through Accessibility (ADR 0340); nothing was read",
+                            app.app.agent_label
+                        )));
+                    }
+                    daemon
+                        .platform()
+                        .debug(&r.what, &r.arg)
+                        .map_err(Error::Invalid)?
+                }
             };
             Resp::DebugText(v1::DebugText { text })
         }
@@ -2433,15 +2451,6 @@ async fn dispatch(
             }
         }
         Req::AgentMessages(r) => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
-        request @ (Req::AgentSend(_)
-        | Req::AgentRespond(_)
-        | Req::AgentInterrupt(_)
-        | Req::AgentComplete(_)
-        | Req::AgentInspect(_))
-            if cli_session(daemon, &request) =>
-        {
-            cli_operation(daemon, request).await?
-        }
         Req::AgentOrganize(r) if muster_archive_request(daemon, &r) => {
             // Boxed: `dispatch` is polled on the app core's default-sized
             // worker stacks, and the organize future would enlarge every arm.
@@ -2451,17 +2460,20 @@ async fn dispatch(
         | Req::AgentRespond(_)
         | Req::AgentInterrupt(_)
         | Req::AgentComplete(_)
-        | Req::AgentInspect(_))
-            if cloud_session(daemon, &request) =>
-        {
-            cloud_operation(daemon, request).await?
-        }
-        request @ (Req::AgentSend(_)
-        | Req::AgentRespond(_)
-        | Req::AgentInterrupt(_)
-        | Req::AgentComplete(_)
         | Req::AgentOrganize(_)
         | Req::AgentInspect(_)) => {
+            // Organization either used Muster's catalog above or needs the
+            // desktop; only the other operations have CLI/cloud handlers.
+            let session = native_session(daemon, &request);
+            if !matches!(request, Req::AgentOrganize(_))
+                && let Ok(id) = &session
+            {
+                match Domain::of(id) {
+                    Domain::Cli => return cli_operation(daemon, request).await,
+                    Domain::Cloud => return cloud_operation(daemon, request, id).await,
+                    _ => {}
+                }
+            }
             let weak = Arc::downgrade(daemon);
             let context = ctx.clone();
             let original = request.clone();
@@ -2470,7 +2482,8 @@ async fn dispatch(
                     authorize_request(&d, &context, &original, &access_for(&original)).is_ok()
                 })
             });
-            muster_agent::control_guard::scope(allowed, locked_operation(daemon, request)).await?
+            muster_agent::control_guard::scope(allowed, native_operation(daemon, request, session))
+                .await?
         }
         request @ (Req::AgentChats(_)
         | Req::AgentChatOpen(_)
@@ -2534,8 +2547,8 @@ async fn side_chat_operation(
 
 fn independent_session(daemon: &Daemon, request: &Req) -> bool {
     tmux_request(request)
-        || cloud_session(daemon, request)
-        || cli_session(daemon, request)
+        || native_session(daemon, request)
+            .is_ok_and(|id| matches!(Domain::of(&id), Domain::Cli | Domain::Cloud))
         || muster_archive(daemon, request)
 }
 /// An archive Muster keeps in its own catalog (ADR 0212): it drives no native
@@ -2564,11 +2577,6 @@ async fn muster_archive_operation(
         async move { Ok(agent.organize(request).await?) },
     )
     .await
-}
-fn cli_session(daemon: &Daemon, request: &Req) -> bool {
-    native_session(daemon, request)
-        .ok()
-        .is_some_and(|s| muster_agent::cli::is_cli(&s))
 }
 async fn cli_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
     use muster_agent::cli::Action;
@@ -2635,12 +2643,6 @@ async fn cli_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error
     .await
 }
 
-fn cloud_session(daemon: &Daemon, request: &Req) -> bool {
-    native_session(daemon, request)
-        .ok()
-        .is_some_and(|session| muster_agent::cloud::is_cloud(&session))
-}
-
 /// What a cloud session does not offer, by name: a prompt where the
 /// profile withholds it, and always approvals, interrupts and inspection,
 /// which stay with the provider's web app.
@@ -2658,14 +2660,13 @@ fn cloud_undeclared(cloud: &muster_agent::profile::Cloud, request: &Req) -> Opti
 /// app, Accessibility, desktop lock or Locked Use involved; the access
 /// rules that admitted the request, the profile's cloud capabilities and
 /// the idempotency ledger still apply.
-pub(crate) async fn cloud_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
+async fn cloud_operation(daemon: &Arc<Daemon>, request: Req, session: &str) -> Result<Resp, Error> {
     let agent = agent_of(daemon)?.clone();
-    let session = native_session(daemon, &request)?;
-    let info = agent
-        .session(&session)
+    let provider = agent
+        .session_provider(session)
         .ok_or_else(|| Error::NotFound(format!("session {session}")))?;
-    let cloud = muster_agent::profile::cloud(&info.provider)
-        .ok_or_else(|| Error::Unavailable(format!("{} has no cloud sessions", info.provider)))?;
+    let cloud = muster_agent::profile::cloud(&provider)
+        .ok_or_else(|| Error::Unavailable(format!("{provider} has no cloud sessions")))?;
     if let Some(what) = cloud_undeclared(cloud, &request) {
         return Err(Error::Unavailable(format!(
             "{} does not offer {what}",
@@ -2859,10 +2860,25 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
         .await;
     }
 
+    let session = native_session(daemon, &request);
+    native_operation(daemon, request, session).await
+}
+
+async fn native_operation(
+    daemon: &Arc<Daemon>,
+    request: Req,
+    session: Result<String, Error>,
+) -> Result<Resp, Error> {
     // A session driven through its app's plugin (DeepSeek Harness, ADR
     // 0074) needs no Accessibility, input quiet or navigation; the queue,
     // the desktop lock, Locked Use and the ledger apply as to any session.
-    let plugin = plugin_session(daemon, &request);
+    let route = session
+        .as_ref()
+        .ok()
+        .and_then(|id| daemon.agent()?.route(id));
+    let plugin = route
+        .as_ref()
+        .is_some_and(|r| r.route() == muster_agent::route::Route::Plugin);
     // Fail before the operation ledger or attachment writes: missing OS
     // permission is a setup prerequisite, not an ambiguous attempted send.
     if !plugin && daemon.platform().accessibility() == Some(false) {
@@ -2881,13 +2897,12 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
         return chat_control(daemon, request).await;
     }
     let agent = agent_of(daemon)?;
-    let session = native_session(daemon, &request)?;
-    require_capability(agent, &session, &request)?;
+    let session = session?;
+    let app = route.and_then(|r| muster_agent::profile::app(&r.provider));
+    require_capability(daemon, app, &request)?;
     agent.require_desktop_input(&session)?;
     if plugin && !agent.has_controller(&session) {
-        return Err(Error::Unavailable(
-            "DeepSeek Harness is not running with Muster's plugin on this Mac; install it (deploy/deepseek-harness) and restart the app. Nothing was sent.".into(),
-        ));
+        return Err(Error::Unavailable(no_local_interface(agent, &session)));
     }
     let what = match &request {
         Req::AgentOrganize(_) => "organize",
@@ -3131,6 +3146,23 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
     operation.await
 }
 
+/// Why a session of an app driven through its local interface has no
+/// controller. An app that serves the interface itself (`[runtime]`) is
+/// named from its profile; DeepSeek Harness's wording is its own.
+fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> String {
+    let own = agent
+        .session(session)
+        .and_then(|info| muster_agent::profile::app(&info.provider))
+        .filter(|app| app.runtime.is_some());
+    match own {
+        Some(app) => format!(
+            "{} is not running on this Mac, its version is not one Muster supports, or its control through Muster is turned off. Nothing was sent.",
+            app.app.agent_label
+        ),
+        None => "DeepSeek Harness is not running with Muster's plugin on this Mac; install it (deploy/deepseek-harness) and restart the app. Nothing was sent.".into(),
+    }
+}
+
 /// Rejects an operation the session's app does not declare in its profile
 /// (`[capabilities]`, ARCHITECTURE §3.6.4), before any queue, lock, unlock
 /// or ledger entry. A declared operation still passes every engine check,
@@ -3138,16 +3170,20 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
 /// not list, driven by a controller attached in-process): the engine's own
 /// checks decide those.
 fn require_capability(
-    agent: &muster_agent::AgentService,
-    session: &str,
+    daemon: &Daemon,
+    app: Option<&muster_agent::profile::App>,
     request: &Req,
 ) -> Result<(), Error> {
-    let Some(app) = agent
-        .session(session)
-        .and_then(|info| muster_agent::profile::app(&info.provider))
-    else {
+    let Some(app) = app else {
         return Ok(());
     };
+    // What the profile declares for an app with an owner's switch holds
+    // only while the switch is on.
+    if capability_of(request).is_some()
+        && let Some(off) = switched_off(app, &daemon.policy().read().unwrap())
+    {
+        return Err(Error::Unavailable(off));
+    }
     match undeclared(&app.capabilities, request) {
         None => Ok(()),
         Some(what) => Err(Error::Unavailable(format!(
@@ -3157,25 +3193,68 @@ fn require_capability(
     }
 }
 
+/// The answer to a request on an app whose control route this machine's
+/// owner has not turned on (`crate::control_allowed`; ADR 0340, section
+/// 14): `None` while it is on, and for an app that has no such switch.
+fn switched_off(
+    app: &muster_agent::profile::App,
+    policy: &muster_core::LocalPolicy,
+) -> Option<String> {
+    (!crate::control_allowed(policy, app)).then(|| {
+        format!(
+            "{}'s control through Muster is turned off on this Mac",
+            app.app.agent_label
+        )
+    })
+}
+
+/// Refuses, by name, a request that would drive an app whose control
+/// route this machine's owner has not turned on: an operation on one of
+/// its sessions, or a session's creation in it. Reading its sessions is
+/// not driving it. This runs before the request waits for anything.
+fn require_owner_switch(daemon: &Daemon, request: &Req) -> Result<(), Error> {
+    let provider = match request {
+        Req::AgentNativeCreate(r) => Some(r.provider.clone()),
+        Req::AgentSend(_)
+        | Req::AgentRespond(_)
+        | Req::AgentInterrupt(_)
+        | Req::AgentChatOptions(_)
+        | Req::AgentChatSetOptions(_) => native_session(daemon, request)
+            .ok()
+            .and_then(|session| daemon.agent()?.session_provider(&session)),
+        _ => None,
+    };
+    let off = provider
+        .and_then(|provider| muster_agent::profile::app(&provider))
+        .and_then(|app| switched_off(app, &daemon.policy().read().unwrap()));
+    off.map_or(Ok(()), |off| Err(Error::Unavailable(off)))
+}
+
 /// What `request` needs that `caps` does not declare, if anything: a send,
 /// an interrupt, a question-card answer (`answers`), a queued message
 /// (`queued:` interactions) or an ordinary prompt answer.
 fn undeclared(caps: &muster_agent::profile::Capabilities, request: &Req) -> Option<&'static str> {
-    let (offered, what) = match request {
-        Req::AgentChatOptions(_) | Req::AgentChatSetOptions(_) => {
-            (caps.model_options, "model or effort choices")
-        }
-        Req::AgentOrganize(_) => (caps.organization, "native organization"),
-        Req::AgentSend(_) => (caps.send, "sending prompts"),
-        Req::AgentInterrupt(_) => (caps.interrupt, "interrupting a turn"),
-        Req::AgentRespond(r) if !r.answers.is_empty() => (caps.questions, "question cards"),
-        Req::AgentRespond(r) if r.interaction.starts_with("queued:") => {
-            (caps.queue, "queued messages")
-        }
-        Req::AgentRespond(_) => (caps.respond, "answering prompts"),
-        _ => (true, ""),
-    };
-    (!offered).then_some(what)
+    use muster_agent::route::{Availability, CapabilitySet};
+    match CapabilitySet::declared(caps).availability(capability_of(request)?) {
+        Availability::Available => None,
+        Availability::Unsupported(what) => Some(what),
+    }
+}
+
+/// The capability a request needs of its session; `None` for a request
+/// that needs none an app could withhold.
+fn capability_of(request: &Req) -> Option<muster_agent::route::Capability> {
+    use muster_agent::route::Capability;
+    Some(match request {
+        Req::AgentChatOptions(_) | Req::AgentChatSetOptions(_) => Capability::ModelOptions,
+        Req::AgentOrganize(_) => Capability::Organize,
+        Req::AgentSend(_) => Capability::Send,
+        Req::AgentInterrupt(_) => Capability::Interrupt,
+        Req::AgentRespond(r) if !r.answers.is_empty() => Capability::Questions,
+        Req::AgentRespond(r) if r.interaction.starts_with("queued:") => Capability::Queue,
+        Req::AgentRespond(_) => Capability::Respond,
+        _ => return None,
+    })
 }
 
 /// Model and effort choices exist only where the app's profile declares
@@ -3185,8 +3264,16 @@ async fn session_options(
     session: &str,
     set: Option<(&str, &str)>,
 ) -> Result<v1::AgentChatOptions, Error> {
-    desktop_ready(daemon)?;
     let agent = agent_of(daemon)?.clone();
+    // A session driven through its app's own interface is asked there:
+    // no window is opened or read, so neither Accessibility nor an
+    // unlocked console is needed for it.
+    let plugin = agent
+        .route(session)
+        .is_some_and(|route| route.route() == muster_agent::route::Route::Plugin);
+    if !plugin {
+        desktop_ready(daemon)?;
+    }
     let chat = muster_agent::desktop_chat::app_of(session);
     let app = if let Some(chat) = chat {
         chat.profile()
@@ -3208,6 +3295,9 @@ async fn session_options(
             "This provider offers no model or effort choices".into(),
         ));
     }
+    if let Some(off) = switched_off(app, &daemon.policy().read().unwrap()) {
+        return Err(Error::Unavailable(off));
+    }
     let _guard =
         crate::agent_bridge::hold_session(daemon, &agent, session, "model and effort").await?;
     if let Some(chat) = chat {
@@ -3220,7 +3310,13 @@ async fn session_options(
         )
         .await;
     }
-    crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
+    if plugin {
+        if !agent.has_controller(session) {
+            return Err(Error::Unavailable(no_local_interface(&agent, session)));
+        }
+    } else {
+        crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
+    }
     Ok(agent.model_options(session, set).await?)
 }
 
@@ -3250,6 +3346,41 @@ fn chat_app(provider: &str) -> Result<muster_agent::desktop_chat::ChatApp, Error
                 .join(", ")
         ))
     })
+}
+
+/// The app an Accessibility diagnostic (`muster debug ax-dump`,
+/// `ax-windows`, `ax-sessions`) would read although it is never read
+/// through Accessibility: one whose sessions are served by a runtime of
+/// its own behind an owner's switch (Orca, ADR 0340 decision 10.2). `arg`
+/// names the target as the diagnostic takes it, a pid or an app's name;
+/// `bundle_of` says which application bundle a pid's executable is in, so
+/// that the app's helper processes are the app as well.
+fn never_read_through_accessibility(
+    what: &str,
+    arg: &str,
+    bundle_of: impl Fn(u32) -> Option<std::path::PathBuf>,
+) -> Option<&'static muster_agent::profile::App> {
+    if !matches!(what, "ax-dump" | "ax-windows" | "ax-sessions") {
+        return None;
+    }
+    let target = arg.split_whitespace().next().unwrap_or_default();
+    let bundle = target.parse::<u32>().ok().and_then(bundle_of);
+    muster_agent::profile::APPS
+        .iter()
+        .copied()
+        .filter(|app| app.runtime.is_some_and(|runtime| runtime.switch.is_some()))
+        .find(|app| {
+            // `Orca.app/Contents/MacOS/Orca`: the bundle's directory, and
+            // the name a diagnostic takes for it.
+            let directory = app.executable.split('/').next().unwrap_or_default();
+            let name = directory.strip_suffix(".app").unwrap_or(directory);
+            match &bundle {
+                Some(bundle) => bundle
+                    .components()
+                    .any(|part| part.as_os_str() == directory),
+                None => !name.is_empty() && target.eq_ignore_ascii_case(name),
+            }
+        })
 }
 
 /// For local diagnostics: a desktop app with a Chat mode, by any name a
@@ -3285,17 +3416,16 @@ pub(crate) fn native_provider(daemon: &Daemon, request: &Req) -> Result<String, 
     Ok(provider)
 }
 
-/// Whether the request acts on a session its app's plugin drives (an app
-/// whose profile declares `[plugin]`: DeepSeek Harness).
+/// Whether the request acts on a session its app's plugin drives rather
+/// than its windows (DeepSeek Harness); the app's driver says so.
 fn plugin_session(daemon: &Daemon, request: &Req) -> bool {
     let Ok(session) = native_session(daemon, request) else {
         return false;
     };
     agent_of(daemon)
         .ok()
-        .and_then(|agent| agent.session(&session))
-        .and_then(|info| muster_agent::profile::app(&info.provider))
-        .is_some_and(|app| app.plugin.is_some())
+        .and_then(|agent| agent.route(&session))
+        .is_some_and(|route| route.route() == muster_agent::route::Route::Plugin)
 }
 
 pub(crate) fn native_session(daemon: &Daemon, request: &Req) -> Result<String, Error> {
@@ -3367,6 +3497,7 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
     crate::multica::ownership::ordinary(daemon, &session)?;
     let provider = native_provider(daemon, request)?;
     let info = agent_of(daemon)?.session(&session);
+    require_owner_switch(daemon, request)?;
     let bundle = muster_core::apps::app(&provider)
         .ok_or_else(|| Error::Invalid("provider has no supported native app".into()))?
         .bundle_id;
@@ -3391,7 +3522,10 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
     }
     // Before any unlock: a session no desktop app shows has no input channel.
     agent_of(daemon)?.require_desktop_input(&session)?;
-    require_capability(agent_of(daemon)?, &session, request)?;
+    let app = info
+        .as_ref()
+        .and_then(|row| muster_agent::profile::app(&row.provider));
+    require_capability(daemon, app, request)?;
     Ok(provider)
 }
 
@@ -3402,6 +3536,11 @@ fn native_creation(daemon: &Daemon, r: &v1::AgentNativeCreateRequest) -> Result<
     crate::native_create::validate(r)?;
     if r.op_id.len() > 128 {
         return Err(Error::Invalid("operation id is too long".into()));
+    }
+    if let Some(off) = muster_agent::profile::app(&r.provider)
+        .and_then(|app| switched_off(app, &daemon.policy().read().unwrap()))
+    {
+        return Err(Error::Unavailable(off));
     }
     let bundle = muster_core::apps::app(&r.provider)
         .ok_or_else(|| Error::Invalid("provider has no supported native app".into()))?
@@ -3616,6 +3755,62 @@ mod setup_permission_tests {
         daemon.shutdown().await;
     }
 
+    #[tokio::test]
+    async fn uncataloged_session_routes_and_native_error_precedence() {
+        struct MissingAccessibility;
+        impl crate::Platform for MissingAccessibility {
+            fn accessibility(&self) -> Option<bool> {
+                Some(false)
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = crate::DaemonConfig::new(dir.path());
+        config.listen = false;
+        config.cloud = false;
+        config.agent = Some(muster_agent::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            catdesk_home: None,
+            deepseek_home: None,
+            ..Default::default()
+        });
+        let daemon = Daemon::start_with(config, Arc::new(MissingAccessibility), None)
+            .await
+            .unwrap();
+
+        for (id, independent) in [
+            ("orca:00ff:0a0b", true),
+            ("codex-cli:00ff:0a0b", true),
+            ("cloud:claude:missing", true),
+            ("cloud:claude:bad/id", false),
+            ("missing-desktop-session", false),
+        ] {
+            let request = Req::AgentInspect(v1::AgentInspectRequest {
+                session: id.into(),
+                ..Default::default()
+            });
+            assert!(daemon.agent().unwrap().route(id).is_none());
+            assert_eq!(independent_session(&daemon, &request), independent, "{id}");
+        }
+
+        let request = Req::AgentRespond(v1::AgentRespondRequest {
+            session: "missing-desktop-session".into(),
+            interaction: "missing-interaction".into(),
+            ..Default::default()
+        });
+        assert!(matches!(
+            native_session(&daemon, &request),
+            Err(Error::NotFound(_))
+        ));
+        assert!(matches!(
+            locked_operation(&daemon, request).await,
+            Err(Error::Unavailable(detail)) if detail.contains("Accessibility is not granted")
+        ));
+        daemon.shutdown().await;
+    }
+
     #[test]
     fn windows_vnet_retry_is_local_only() {
         assert!(matches!(
@@ -3696,8 +3891,7 @@ mod setup_permission_tests {
     #[test]
     fn agent_provider_scopes_match_the_agent_service() {
         assert_eq!(
-            Provider::ALL
-                .iter()
+            Provider::all()
                 .map(|p| p.as_str())
                 .chain(muster_core::apps::NATIVE_CLIS.iter().map(|c| c.provider))
                 .collect::<Vec<_>>(),
@@ -3708,6 +3902,161 @@ mod setup_permission_tests {
     /// An operation is refused by name when the app's profile does not
     /// declare it: CatDesk has no queue and no question cards, while the
     /// Codex profile declares both. Inspection is never gated.
+    /// The answer the handler gave before it read the capability set, for
+    /// every app and every request an app can withhold: the admission
+    /// checks beside Locked Use still refuse exactly what they refused.
+    #[test]
+    fn undeclared_answers_what_the_profile_match_answered() {
+        fn before(
+            caps: &muster_agent::profile::Capabilities,
+            request: &Req,
+        ) -> Option<&'static str> {
+            let (offered, what) = match request {
+                Req::AgentChatOptions(_) | Req::AgentChatSetOptions(_) => {
+                    (caps.model_options, "model or effort choices")
+                }
+                Req::AgentOrganize(_) => (caps.organization, "native organization"),
+                Req::AgentSend(_) => (caps.send, "sending prompts"),
+                Req::AgentInterrupt(_) => (caps.interrupt, "interrupting a turn"),
+                Req::AgentRespond(r) if !r.answers.is_empty() => (caps.questions, "question cards"),
+                Req::AgentRespond(r) if r.interaction.starts_with("queued:") => {
+                    (caps.queue, "queued messages")
+                }
+                Req::AgentRespond(_) => (caps.respond, "answering prompts"),
+                _ => (true, ""),
+            };
+            (!offered).then_some(what)
+        }
+        let respond = |interaction: &str, answers: usize| {
+            Req::AgentRespond(v1::AgentRespondRequest {
+                interaction: interaction.into(),
+                session: "s".into(),
+                answers: vec![v1::QuestionAnswer::default(); answers],
+                ..Default::default()
+            })
+        };
+        let requests = [
+            Req::AgentChatOptions(Default::default()),
+            Req::AgentChatSetOptions(Default::default()),
+            Req::AgentOrganize(Default::default()),
+            Req::AgentSend(Default::default()),
+            Req::AgentInterrupt(Default::default()),
+            respond("question:1", 2),
+            respond("queued:1", 2),
+            respond("queued:1", 0),
+            respond("approval:1", 0),
+            Req::AgentInspect(Default::default()),
+        ];
+        let none = muster_agent::profile::Capabilities {
+            send: false,
+            respond: false,
+            interrupt: false,
+            questions: false,
+            queue: false,
+            files: false,
+            chat: false,
+            model_options: false,
+            organization: false,
+        };
+        let declared = muster_agent::profile::APPS
+            .iter()
+            .map(|app| &app.capabilities)
+            .chain([&none]);
+        for caps in declared {
+            for request in &requests {
+                assert_eq!(undeclared(caps, request), before(caps, request));
+            }
+        }
+    }
+
+    /// An app is on the plugin route exactly when its profile records a
+    /// local interface the app serves: Muster's plugin inside it, or a
+    /// runtime of its own.
+    #[test]
+    fn the_plugin_route_is_the_profile_with_a_local_interface() {
+        use muster_agent::route::Route;
+        for app in muster_agent::profile::APPS.iter() {
+            assert_eq!(
+                Route::of_app(app.provider()) == Route::Plugin,
+                app.plugin.is_some() || app.runtime.is_some(),
+                "{}",
+                app.provider()
+            );
+        }
+        assert_ne!(Route::of_app("unknown"), Route::Plugin);
+    }
+
+    /// Orca's control route is off until this machine's owner puts the
+    /// app in the local list, and then every operation its profile
+    /// declares is admitted; an app without such a route has no switch.
+    #[test]
+    fn an_app_with_an_owners_switch_is_refused_by_name_while_it_is_off() {
+        use muster_agent::profile::{APPS, ORCA_IDE_APP};
+        let mut policy = muster_core::LocalPolicy::default();
+        assert_eq!(
+            switched_off(&ORCA_IDE_APP, &policy).as_deref(),
+            Some("Orca's control through Muster is turned off on this Mac")
+        );
+        assert!(!crate::control_allowed(&policy, &ORCA_IDE_APP));
+        for app in APPS.iter().filter(|app| app.runtime.is_none()) {
+            assert_eq!(switched_off(app, &policy), None, "{}", app.provider());
+        }
+        // Another app's entry is not Orca's.
+        policy.ax_allowlist.push("com.example.other".into());
+        assert!(switched_off(&ORCA_IDE_APP, &policy).is_some());
+        policy.ax_allowlist.push(ORCA_IDE_APP.app.bundle_id.into());
+        assert_eq!(switched_off(&ORCA_IDE_APP, &policy), None);
+        let caps = &ORCA_IDE_APP.capabilities;
+        let respond = |interaction: &str, answers: usize| {
+            Req::AgentRespond(v1::AgentRespondRequest {
+                interaction: interaction.into(),
+                session: "s".into(),
+                answers: vec![v1::QuestionAnswer::default(); answers],
+                ..Default::default()
+            })
+        };
+        for request in [
+            Req::AgentSend(v1::AgentSendRequest::default()),
+            Req::AgentInterrupt(v1::AgentInterruptRequest::default()),
+            Req::AgentChatOptions(v1::AgentChatOptionsRequest::default()),
+            respond("approval:1", 0),
+            respond("question:1", 2),
+            respond("queued:1", 0),
+        ] {
+            assert_eq!(undeclared(caps, &request), None, "{request:?}");
+        }
+    }
+
+    /// A diagnostic that reads an app's windows by pid or by name refuses
+    /// Orca, its helper processes included, and no other app.
+    #[test]
+    fn an_accessibility_diagnostic_refuses_an_app_that_is_never_read_that_way() {
+        use std::path::PathBuf;
+        let bundle_of = |pid: u32| match pid {
+            41 => Some(PathBuf::from("/Applications/Orca.app")),
+            42 => Some(PathBuf::from(
+                "/Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app",
+            )),
+            43 => Some(PathBuf::from("/Applications/Claude.app")),
+            _ => None,
+        };
+        let refused = |what: &str, arg: &str| {
+            never_read_through_accessibility(what, arg, bundle_of).map(|app| app.provider())
+        };
+        for what in ["ax-dump", "ax-windows", "ax-sessions"] {
+            for arg in ["Orca", "orca", "41", "42", "41 10,20", "Orca 10,20"] {
+                assert_eq!(refused(what, arg), Some("orca-ide"), "{what} {arg}");
+            }
+            for arg in ["", "Claude", "ChatGPT", "43", "44", "Orca.app"] {
+                assert_eq!(refused(what, arg), None, "{what} {arg}");
+            }
+        }
+        // Diagnostics that read no window of a named process.
+        for what in ["procs", "locked-use", "ax-chat"] {
+            assert_eq!(refused(what, "Orca"), None, "{what}");
+        }
+    }
+
     #[test]
     fn undeclared_capabilities_are_named() {
         use muster_agent::profile::{CATDESK_APP, CODEX_APP, DEEPSEEK_APP};

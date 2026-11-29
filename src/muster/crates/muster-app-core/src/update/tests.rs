@@ -1077,6 +1077,43 @@ async fn user_cancellation_withdraws_a_pending_operation_and_leaves_later_reads_
     ctx.backend.shutdown().await;
 }
 
+#[test]
+fn settings_orca_switch_and_bundle_list_edit_the_same_draft() {
+    let mut state = State::new(false, None);
+    state.go(Screen::Settings);
+    let orca = muster_agent::profile::ORCA_IDE_APP.app.bundle_id;
+    state.policy = Some(v1::Policy {
+        ax_allowlist: vec!["com.example.editor".into(), orca.into(), orca.into()],
+        ..Default::default()
+    });
+    let view = |s: &State| crate::render::view_model(s).application_access.unwrap();
+    let edit = |s: &mut State, id: &str, enabled| {
+        network::edit_application_access(
+            s,
+            app::EditApplicationAccess {
+                bundle_id: id.into(),
+                enabled,
+            },
+        );
+    };
+
+    let saved = view(&state);
+    assert!(saved.orca_enabled && !saved.changed);
+    edit(&mut state, &saved.orca_bundle_id, false);
+    let off = view(&state);
+    assert!(off.changed && !off.orca_enabled);
+    assert_eq!(off.bundles, ["com.example.editor"]);
+    edit(&mut state, orca, true);
+    edit(&mut state, orca, true);
+    let on = view(&state);
+    assert!(on.orca_enabled);
+    assert_eq!(on.bundles, ["com.example.editor", orca]);
+
+    state.back();
+    state.go(Screen::Settings);
+    assert_eq!(view(&state), saved);
+}
+
 #[tokio::test]
 async fn settings_saves_the_locally_displayed_policy_after_selecting_a_peer() {
     let (_dir, mut ctx, mut state) = phone().await;
@@ -1086,9 +1123,23 @@ async fn settings_saves_the_locally_displayed_policy_after_selecting_a_peer() {
     state.go(Screen::Settings);
     let daemon = ctx.backend.daemon().unwrap();
     let mut expected = daemon.policy_view();
+    state.policy = Some(expected.clone());
+    let orca = muster_agent::profile::ORCA_IDE_APP.app.bundle_id;
+    intent(
+        &mut state,
+        &ctx,
+        app::Intent {
+            it: Some(It::EditApplicationAccess(app::EditApplicationAccess {
+                bundle_id: orca.into(),
+                enabled: true,
+            })),
+        },
+    );
+    expected.ax_allowlist.push(orca.into());
     expected.open_ports = vec!["tcp/40222".into()];
     for valid in [true, false] {
         let mut draft = expected.clone();
+        draft.ax_allowlist = state.policy.as_ref().unwrap().ax_allowlist.clone();
         if !valid {
             draft.open_ports = vec!["udp/40223".into(), "not-a-rule".into()];
         }

@@ -35,6 +35,7 @@ message Intent {
     muster.v1.NetworkRenameRequest rename_device = 142;
     muster.v1.NetworkSetAccessModeRequest set_network_access_mode = 155;
     SetPolicy set_policy = 16;
+    EditApplicationAccess edit_application_access = 157;
     SelectDevice select_device = 17;
     SetRelay set_relay = 19;
     RequestAccessibility request_accessibility = 20;
@@ -225,6 +226,17 @@ message RequestTerminalAuthorization {}
 message SetCover {
   bool on = 1;
   string device_id = 2;
+}
+// Changes the unsaved application list in local Settings.
+message EditApplicationAccess {
+  string bundle_id = 1;
+  bool enabled = 2;
+}
+message ApplicationAccessView {
+  repeated string bundles = 1;
+  string orca_bundle_id = 2;
+  bool orca_enabled = 3;
+  bool changed = 4;
 }
 message SetPolicy {
   muster.v1.Policy policy = 1;
@@ -577,6 +589,7 @@ message ViewModel {
   TerminalsView terminals = 12;
   TerminalView terminal = 13;
   muster.v1.Policy policy = 15;
+  ApplicationAccessView application_access = 43;
   bool embedded = 16;  // the core runs its own link (phone) rather than a daemon's
   FilesView files = 17;
   FileView file = 18;

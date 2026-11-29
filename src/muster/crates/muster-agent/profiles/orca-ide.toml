@@ -1,0 +1,36 @@
+# Orca.app (bundle com.stablyai.orca). Schema: docs/APP_PROFILES.md.
+# Compiled by build.rs into `muster_agent::profile::ORCA_IDE_APP`.
+# Its chat sessions are read from its own SQLite store and driven through
+# the local runtime interface the app itself serves (ADR 0340), never
+# through Accessibility. The provider is `orca-ide`: `orca` is the older
+# name of Muster's own CLI sessions (ADR 0322).
+
+[app]
+provider = "orca-ide"
+doc = "Orca: chat sessions read from its session store and driven through the app's own local runtime interface."
+executable = "Orca.app/Contents/MacOS/Orca"
+# `agent-session-domain.db` in the app's data directory; the driver gives
+# the home.
+source = "sqlite"
+lock = "Orca"
+# No gui or session_key: nothing here finds its windows.
+
+# What the runtime interface offers holds only on a Mac whose owner turned
+# the interface's switch on (`[runtime].switch`; ADR 0340, section 14).
+# `files` is apart from it: the daemon reads the session's directory
+# itself, with the switch on or off.
+[capabilities]
+send = true
+respond = true
+interrupt = true
+files = true
+model_options = true
+
+# The app writes this file into its data directory while it runs; it names
+# the socket and the instance.
+[runtime]
+descriptor = "orca-runtime.json"
+# Advertised by a Mac only while its owner lets Muster use the interface.
+switch = "agent.orca-ide.control.v1"
+questions = true
+queue = true
