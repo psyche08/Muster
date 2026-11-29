@@ -14,6 +14,7 @@
 #define ____FIReference_1_boolean_INTERFACE_DEFINED__
 
 #include <Windows.Graphics.Capture.Interop.h>
+#include "muster_lock_window.h"
 #include <winrt/windows.foundation.h>
 #include <winrt/windows.foundation.metadata.h>
 #include <winrt/windows.graphics.directx.direct3d11.h>
@@ -127,7 +128,15 @@ namespace platf::dxgi {
     display->output->GetDesc(&output_desc);
 
     auto monitor_factory = winrt::get_activation_factory<winrt::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
-    if (monitor_factory == nullptr || FAILED(status = monitor_factory->CreateForMonitor(output_desc.Monitor, winrt::guid_of<winrt::IGraphicsCaptureItem>(), winrt::put_abi(item)))) {
+    if (!monitor_factory) return -1;
+    if (muster_lock_window::window) {
+      if (!muster_lock_window::current()) return -1;
+      status = monitor_factory->CreateForWindow(muster_lock_window::window, winrt::guid_of<winrt::IGraphicsCaptureItem>(), winrt::put_abi(item));
+      if (!muster_lock_window::current()) return -1;
+    } else {
+      status = monitor_factory->CreateForMonitor(output_desc.Monitor, winrt::guid_of<winrt::IGraphicsCaptureItem>(), winrt::put_abi(item));
+    }
+    if (FAILED(status)) {
       BOOST_LOG(error) << "Screen capture is not supported on this device for this release of Windows: failed to acquire display: [0x"sv << util::hex(status).to_string_view() << ']';
       return -1;
     }
