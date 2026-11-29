@@ -3729,6 +3729,94 @@ mod inspection_tests {
         }
     }
 
+    fn surface_test_resolver(provider: &str, session: &str, title: Option<String>) -> Resolver {
+        if provider == "claude" {
+            claude_resolver()
+        } else {
+            let id = session.to_owned();
+            Arc::new(move |key| {
+                key.url
+                    .as_deref()
+                    .and_then(muster_agent::native_sidebar::codex_thread_id)
+                    .or_else(|| (title.is_some() && key.title == title).then(|| id.clone()))
+            })
+        }
+    }
+
+    fn process_cpu_us() -> u64 {
+        let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+        // SAFETY: getrusage initializes the entire output on success.
+        assert_eq!(
+            unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) },
+            0
+        );
+        let usage = unsafe { usage.assume_init() };
+        let micros = |t: libc::timeval| t.tv_sec as u64 * 1_000_000 + t.tv_usec as u64;
+        micros(usage.ru_utime) + micros(usage.ru_stime)
+    }
+
+    /// Real AX calls in one test process, both orders, on the same retained
+    /// handles. The negative lookup exercises the bounded descendant scan.
+    #[test]
+    #[ignore = "needs a stable displayed session with a composer and Accessibility permission"]
+    fn session_membership_cpu_on_device() {
+        let provider = std::env::var("MUSTER_SURFACE_TEST_PROVIDER").unwrap();
+        let session = std::env::var("MUSTER_SURFACE_TEST_SESSION").unwrap();
+        let title = std::env::var("MUSTER_SURFACE_TEST_TITLE").ok();
+        let profile = profiles()
+            .into_iter()
+            .find(|p| p.provider() == provider)
+            .unwrap();
+        let [pid] = app_pids(profile)[..] else {
+            panic!("need a single provider process");
+        };
+        assert!(ax::trusted() && codesign::process_satisfies(pid, &profile.app.requirement()));
+        let app = Element::application(pid);
+        let window = super::super::session_window::root(&app).expect("need an available window");
+        let resolver = surface_test_resolver(&provider, &session, title);
+        let surface =
+            find_surface(profile, &window, &session, &resolver).expect("need a displayed session");
+        let view = &surface.web_area;
+        let composer = surface.composer.as_ref().expect("need a visible composer");
+        let stable = || {
+            super::super::session_window::root(&app).is_ok_and(|w| w == window)
+                && resolver(&WebAreaKey::of(view)).as_deref() == Some(session.as_str())
+        };
+        for (label, root, target, expected) in [
+            ("window_view", &window, view, true),
+            ("view_composer", view, composer, true),
+            ("view_excludes_window", view, &window, false),
+        ] {
+            let before = Element::contains_before_cpu_fix;
+            let after = Element::contains;
+            assert_eq!(before(root, target), expected, "warmup before: {label}");
+            assert_eq!(after(root, target), expected, "warmup after: {label}");
+            let mut cpu_us = [0_u64; 2];
+            let mut wall_us = [0_u128; 2];
+            const ROUNDS: usize = 6;
+            for round in 0..ROUNDS {
+                assert!(stable(), "session or window changed");
+                for mode in [round % 2, 1 - round % 2] {
+                    let start = std::time::Instant::now();
+                    let cpu = process_cpu_us();
+                    let found = if mode == 0 {
+                        before(root, target)
+                    } else {
+                        after(root, target)
+                    };
+                    cpu_us[mode] += process_cpu_us() - cpu;
+                    wall_us[mode] += start.elapsed().as_micros();
+                    assert_eq!(found, expected, "{label} mode={mode} round={round}");
+                }
+            }
+            assert!(stable(), "session or window changed");
+            eprintln!(
+                "membership pair={label} matches={expected} rounds={ROUNDS} before_cpu_us={} after_cpu_us={} before_wall_us={} after_wall_us={}",
+                cpu_us[0], cpu_us[1], wall_us[0], wall_us[1]
+            );
+        }
+    }
+
     /// Reads the displayed session as an attach does, and nothing more:
     /// the frame capture and its views, the control capture and what it
     /// resolves to. Presses nothing, writes nothing, moves no focus.
@@ -3762,17 +3850,7 @@ mod inspection_tests {
             Ok(root) => root,
             Err(_) => panic!("frame not ready: no usable session window"),
         };
-        let resolver: Resolver = if provider == "claude" {
-            claude_resolver()
-        } else {
-            let (id, title) = (session.clone(), title.clone());
-            Arc::new(move |key| {
-                key.url
-                    .as_deref()
-                    .and_then(muster_agent::native_sidebar::codex_thread_id)
-                    .or_else(|| (title.is_some() && key.title == title).then(|| id.clone()))
-            })
-        };
+        let resolver = surface_test_resolver(&provider, &session, title);
         let short = &session[..8.min(session.len())];
         let stop_name = |stop: Option<muster_agent::native_scan::ScanStop>| {
             stop.map_or_else(|| "complete".to_string(), |stop| stop.describe())

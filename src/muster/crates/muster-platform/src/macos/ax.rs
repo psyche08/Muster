@@ -4,7 +4,9 @@
 //! without screen pixels or keyboard focus, which is what lets a locked
 //! Mac still take input (§3.6.2, pending the P0 device check).
 
+use std::collections::HashSet;
 use std::ffi::c_void;
+use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
 use core_foundation::array::CFArray;
@@ -118,6 +120,14 @@ unsafe impl Sync for Element {}
 impl PartialEq for Element {
     fn eq(&self, other: &Self) -> bool {
         self.0 == other.0
+    }
+}
+
+impl Eq for Element {}
+
+impl Hash for Element {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.cf_hash().hash(state);
     }
 }
 
@@ -458,24 +468,31 @@ impl Element {
         Ok(Self::bounded(value))
     }
 
-    pub fn children(&self) -> Vec<Element> {
-        let Some(value) = self.attribute("AXChildren") else {
-            return Vec::new();
-        };
+    /// Confirm one reciprocal edge on the borrowed children. Only proxies
+    /// that will receive an AX request need their own messaging timeout.
+    fn lists_child(&self, child: &Element) -> bool {
+        self.attribute("AXChildren")
+            .is_some_and(|value| Self::array_lists_child(&value, child))
+    }
+
+    fn array_lists_child(value: &CFType, child: &Element) -> bool {
         if value.type_of() != CFArray::<CFType>::type_id() {
-            return Vec::new();
+            return false;
         }
-        // SAFETY: the type id matched; get rule because `value` keeps its reference.
+        // SAFETY: the type id matched; the array owns its elements.
         let array: CFArray<CFType> =
             unsafe { CFArray::wrap_under_get_rule(value.as_CFTypeRef() as CFArrayRef) };
         // SAFETY: AXUIElementGetTypeID has no preconditions.
-        let ax_type = unsafe { AXUIElementGetTypeID() };
+        let element_type = unsafe { AXUIElementGetTypeID() };
         array
             .iter()
             .take(MAX_CHILDREN)
-            .filter(|item| item.type_of() == ax_type)
-            .map(|item| Self::bounded(item.clone()))
-            .collect()
+            .any(|item| item.type_of() == element_type && *item == child.0)
+    }
+
+    pub fn children(&self) -> Vec<Element> {
+        self.attribute("AXChildren")
+            .map_or_else(Vec::new, |value| Self::elements_of(&value))
     }
 
     pub fn role(&self) -> String {
@@ -652,38 +669,44 @@ impl Element {
 
     /// Same traversal as `walk_report`, leaving out the subtrees the visitor
     /// skips. Skipped nodes still count towards the node ceiling.
-    pub fn walk_pruned(
+    pub fn walk_pruned(&self, visit: impl FnMut(&Element) -> Visit) -> (usize, &'static str, u128) {
+        let mut seen = HashSet::new();
+        self.walk_remembering(visit, |node| seen.insert(node.clone()))
+    }
+
+    fn walk_remembering(
         &self,
         mut visit: impl FnMut(&Element) -> Visit,
+        mut first_visit: impl FnMut(&Element) -> bool,
     ) -> (usize, &'static str, u128) {
         // One walk at a time per target process, the most urgent first
         // (ADR 0343 D1). Waiting for the turn is not the walk's own time.
         let mut turn = super::ax_port::Turn::take(self);
         let started = Instant::now();
         let mut queue = std::collections::VecDeque::from([self.clone()]);
-        let mut seen: Vec<Element> = Vec::new();
+        let mut nodes = 0;
         let stop = loop {
             let Some(node) = queue.pop_front() else {
                 break "complete";
             };
-            if seen.len() >= MAX_NODES {
+            if nodes >= MAX_NODES {
                 break "node_limit";
             }
             turn.checkpoint();
             if turn.walked(started) > WALK_BUDGET {
                 break "time_limit";
             }
-            if seen.contains(&node) {
+            if !first_visit(&node) {
                 continue;
             }
-            seen.push(node.clone());
+            nodes += 1;
             match visit(&node) {
                 Visit::Descend => queue.extend(node.children()),
                 Visit::Skip => {}
                 Visit::Stop => break "visitor_stop",
             }
         };
-        (seen.len(), stop, turn.walked(started).as_millis())
+        (nodes, stop, turn.walked(started).as_millis())
     }
 
     /// A false visitor result prunes only that branch. Unlike `walk_report`,
@@ -818,15 +841,22 @@ impl Element {
     /// Whether `descendant` is somewhere under this element (Electron
     /// replaces nodes, so a retained element is re-checked before use).
     pub fn contains(&self, descendant: &Element) -> bool {
+        use muster_agent::native_send::{Ancestry, Parent, reciprocal_path};
         let started = Instant::now();
-        if muster_agent::native_send::reciprocal_ancestor(
+        match reciprocal_path(
             self,
             descendant,
-            |node| node.element("AXParent"),
-            |parent, child| parent.children().contains(child),
+            |node| match node.element_result("AXParent") {
+                Ok(parent) => Parent::Element(parent),
+                Err(INVALID_ELEMENT) => Parent::InvalidElement,
+                Err(_) => Parent::Unavailable,
+            },
+            Element::lists_child,
             || started.elapsed() < Duration::from_millis(100),
         ) {
-            return true;
+            Ancestry::Present => return true,
+            Ancestry::InvalidTarget => return false,
+            Ancestry::NeedsScan => {}
         }
         // Some native controls omit AXParent. Preserve the existing bounded
         // fresh scan as fallback; a stale parent alone never establishes membership.
@@ -839,6 +869,40 @@ impl Element {
             true
         });
         found
+    }
+
+    /// The pre-change membership lookup for a read-only, same-handle device
+    /// comparison. It shares the BFS node/time bounds and port scheduling.
+    #[cfg(test)]
+    pub(super) fn contains_before_cpu_fix(&self, descendant: &Element) -> bool {
+        let started = Instant::now();
+        if muster_agent::native_send::reciprocal_ancestor(
+            self,
+            descendant,
+            |node| node.element("AXParent"),
+            |parent, child| parent.children().contains(child),
+            || started.elapsed() < Duration::from_millis(100),
+        ) {
+            return true;
+        }
+        let mut seen = Vec::new();
+        self.walk_remembering(
+            |node| {
+                if node == descendant {
+                    Visit::Stop
+                } else {
+                    Visit::Descend
+                }
+            },
+            |node| {
+                if seen.contains(node) {
+                    return false;
+                }
+                seen.push(node.clone());
+                true
+            },
+        )
+        .1 == "visitor_stop"
     }
 
     /// Chromium exposes the full tree only once asked to (the POC's
@@ -961,6 +1025,27 @@ fn intersection_center(a: [f64; 4], b: [f64; 4]) -> Option<[f32; 2]> {
 #[cfg(test)]
 mod renderer_query_tests {
     use super::*;
+    #[test]
+    fn membership_uses_cf_equality_and_the_bounded_typed_child_range() {
+        let target = Element::application(std::process::id());
+        let equal = Element::application(std::process::id());
+        let mut seen = HashSet::from([target.clone()]);
+        assert!(!seen.insert(equal.clone()));
+        let non_element = CFString::new("example").as_CFType();
+        assert!(!Element::array_lists_child(&non_element, &target));
+        let mut values = vec![non_element; MAX_CHILDREN];
+        values.push(equal.0.clone());
+        assert!(!Element::array_lists_child(
+            &CFArray::from_CFTypes(&values).as_CFType(),
+            &target
+        ));
+        values.swap(MAX_CHILDREN - 1, MAX_CHILDREN);
+        assert!(Element::array_lists_child(
+            &CFArray::from_CFTypes(&values).as_CFType(),
+            &target
+        ));
+    }
+
     #[test]
     fn batch_attribute_errors_do_not_hide_an_unreadable_subtree() {
         let error = |code: AXError| {

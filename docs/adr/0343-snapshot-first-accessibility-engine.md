@@ -269,6 +269,30 @@ time.
 - The port is not a queue of business operations: admission, the provider
   queue and Locked Use stay where they are, above it.
 
+**Polling CPU follow-up (2026-11-29).** Sampling the installed
+`ce6456ca` process found `poll_loop → check_identity → Element::contains`
+in both child reads and CFEqual. The installed and integrated membership
+paths materialized every sibling to confirm one child, then used a linear
+visited list in the bounded breadth-first fallback. Apply the same CFHash
+and CFEqual rule as the capture walk to the fallback, check child
+membership on borrowed proxies, and distinguish AX's explicit invalid
+target error from an unavailable parent. An invalid intermediate ancestor,
+missing edge or unreported parent still takes the bounded fresh scan.
+Poll cadence, the complete observation and the post-snapshot identity
+check continue to apply. A cached membership result across polls would
+miss replacements and is unsuitable.
+
+Verify invalid-target and invalid-intermediate cases separately. On the
+same unlocked device compare both implementations against the same live
+window, web area and composer, including an absent member, reporting
+wall time, process CPU time and answer agreement. Separately compare
+daemon CPU and sampled stacks under the same observation workload before
+and after installation. The ignored macOS test
+`session_membership_cpu_on_device` uses `MUSTER_SURFACE_TEST_PROVIDER`,
+`MUSTER_SURFACE_TEST_SESSION` and, for a title-keyed app,
+`MUSTER_SURFACE_TEST_TITLE`. Its six counterbalanced rounds per pair report
+total microseconds. A test-process comparison measures only membership.
+
 ### D2. One capture format, read under a plan
 
 A capture is an `AxTree` plus its stop reason, node and time counts, the
