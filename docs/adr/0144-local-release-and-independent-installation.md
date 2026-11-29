@@ -66,3 +66,28 @@ removed immediately. No SSH session owned the stop/replace/start sequence.
 Local build, notarization, remote feed signature and public download verification
 passed as recorded in ADR 0143. Physical iPhone installation and provider latency
 acceptance remain pending; these are not established by launchd completion.
+
+### Restoring the system LaunchAgent after an attended update (2026-11-29)
+
+A headless update exchanged the bundle while the previous launchd job was
+exiting. Its installer accepted a successful job lookup as recovery, discarded
+bootstrap errors, then polled only the RPC socket. The job disappeared and the
+socket stayed down until the system plist was bootstrapped separately. The old
+logs cannot distinguish a stale successful lookup from exhausted bootstrap
+retries. The service was enabled and the unchanged system plist subsequently
+worked.
+
+For the system LaunchAgent introduced by ADR 0227, record the daemon PID before
+bootout. After exchange, reconcile launchd observations with a bounded deadline.
+Wait for a departing PID, bootstrap the installed system plist when absent and
+allow a stopped system job to start without killing a running daemon. Verify
+the registered plist and a running replacement PID, then verify the expected
+commit and device identity through RPC. Preserve background-only operation for
+an update started with the UI closed. A fixed delay or opening the GUI cannot
+establish these conditions. The update lease and bundle verification still
+belong to the installer. Record launchctl failures in its local job log.
+
+Verification covers a stale job, a transient bootstrap failure, a stopped job
+and a permanent failure. Device acceptance requires a real bundle exchange,
+a different running build and PID, unchanged identity and policy, independent
+and overlay readback, and no operator startup command.
