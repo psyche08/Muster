@@ -23,3 +23,5 @@ Closed connections cannot grant a session access or veto a new listener. A missi
 ## Verification
 
 Test ownerless and process-owned TIME_WAIT rows, a valid listener, a foreign live owner and a wildcard bind. Recheck the paired viewer against the installed Windows build across successive RTSP connections. Track video and input acceptance separately.
+
+Both Windows endpoint ownership tests passed natively. A local authenticated media launch on the 1.1.130 test build confirmed the expected RTSP owner. The paired Mac viewer still failed at startup. The local check verifies the ownership rule only. The cause of the remaining viewer failure is open.
