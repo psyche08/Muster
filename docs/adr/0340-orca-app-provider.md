@@ -2,7 +2,8 @@
 
 - Date: 2026-11-27
 - Status: Accepted for implementation (design approved at the checkpoint;
-  phase B1 landed, see Verification)
+  remote chat creation, one follow-up send, its status and history readback
+  verified on device; see Verification)
 - Related: `docs/AGENT_CONTROL_DESIGN.md` section 4, ADR 0322 (the `orca`
   name), ADR 0341 (provider registry and session routes), ADR 0073/0074
   (DeepSeek: read-only source plus an app-owned control channel),
@@ -17,7 +18,7 @@ operation to be supported. In this repository `orca`, `orca:` and
 `agents:orca` already name Muster's own CLI sessions, so Orca.app needs a
 separate identity (ADR 0322).
 
-Everything below was observed read-only on one Mac on 2026-11-27: the
+The initial design drew on read-only observations on one Mac on 2026-11-27: the
 application bundle's compiled JavaScript, its bundled CLI and skill
 documentation, copies of its SQLite stores opened read-only, read-only
 CLI queries, and one accessibility dump. Nothing was clicked, typed or
@@ -178,23 +179,23 @@ runtime is unknown, not running.
 Route names: **RPC** is Orca's runtime RPC (section 5); **source** is the
 read-only store; **Rust** is Muster's own workspace service. No
 capability uses accessibility. Identity binding for every RPC row is
-section 5 plus the session UUID in the envelope. The three status
-columns start empty and are filled as phase B lands.
+section 5 plus the session UUID in the envelope. The Device column records the part of each operation observed on a real
+Mac. A dash means no result is recorded in that column.
 
 | Group | Operation | Chat | Terminal agent | Completion evidence | Impl. | Fixture / unit | Device |
 |---|---|---|---|---|---|---|---|
 | Session catalog | list, watch | source, merged with RPC `agent.list` | RPC `agent.list` (open panes only) | rows read | – | – | – |
 | | open in the app | RPC `agentSession.reveal` | unsupported: no reveal for a pane was found | reply `ok` | – | – | – |
-| | create | RPC `agent.launch` with `surface:"chat"`, an existing workspace target and Orca's default agent (section 11) | not offered (a remote caller should not start a TUI it cannot answer) | `outcome.sessionId` and `prompt.outcome = journaled`; an ambiguous result is queried with `agent.launchReplay` under the same operation id, never retried under a new one | – | – | – |
+| | create | RPC `agent.launch` with `surface:"chat"`, an existing workspace target and Orca's default agent (section 11) | not offered (a remote caller should not start a TUI it cannot answer) | `outcome.sessionId` and `prompt.outcome = journaled`; an ambiguous result is queried with `agent.launchReplay` under the same operation id, never retried under a new one | chat creation | creation and replay | chat creation returned `Applied` |
 | | project association | source: `location.workspaceId` to a path | RPC row's `worktreeId` | – | – | – | – |
 | | sub-agents | read-only: the rows attributed to one producer (`producer_agent_id`) are a hidden child session of the chat | unsupported | – | – | – | – |
-| History and output | paging, updates, tool calls, diffs | source `journal_items`; RPC `agentSession.history` (`before`/`after`, limit 200) while live | RPC `agent.read` (last 100 entries, lossy; marked partial) | item id and revision | – | – | – |
+| History and output | paging, updates, tool calls, diffs | source `journal_items`; RPC `agentSession.history` (`before`/`after`, limit 200) while live | RPC `agent.read` (last 100 entries, lossy; marked partial) | item id and revision | chat history | journal projection | readback of initial and follow-up turns |
 | | usage | unsupported until a persisted usage field is confirmed | unsupported | – | – | – | – |
 | Lifecycle | running, waiting, idle, unknown, exited | section 3 state mapping | `agent.list` `state` | – | – | – | – |
 | | close | RPC `agentSession.close` (stops the runtime, keeps the record) | RPC `terminal.stop` | lease `released` in a later read | – | – | – |
 | | delete, archive | delete is not exposed: it is permanent. Orca has no archive; Muster's own archive hides a chat in Muster only (section 13) | not exposed | – | – | – | – |
 | | rename | RPC `agentSession.rename` | unsupported | `conversationName` in a later read | – | – | – |
-| Send | text | RPC `agentSession.send`, `delivery:"queue-if-active"` | RPC `terminal.send` | chat: `agentSession.sendRecorded{clientMessageId}` is true, then the user item appears in the journal; turn completion is a separate observation. Terminal: not implemented; the prompt receipt of section 15 | – | – | – |
+| Send | text | RPC `agentSession.send`, `delivery:"queue-if-active"` | RPC `terminal.send` | chat: `agentSession.sendRecorded{clientMessageId}` is true, then the user item appears in the journal; turn completion is a separate observation. Terminal: not implemented; the prompt receipt of section 15 | chat send | send and queue | one follow-up returned `Applied` |
 | | queue while a turn runs | same call; the reply says queued | unsupported | queued item id in `history.queuedMessages` | – | – | – |
 | | steer | RPC `agentSession.send` without `delivery`, only when the caller asked for steer and the agent declares `steering` | unsupported | as text | – | – | – |
 | Queue | list | RPC `history.queuedMessages`; source `journal_queue_cards` when closed | unsupported | – | – | – | – |
@@ -211,7 +212,7 @@ columns start empty and are filled as phase B lands.
 | | set model, effort, permission mode, plan mode | RPC `agentSession.setOption{key, value}`; exact model and effort keys are read from `options` at run time | unsupported | the value in a later `options` read | – | – | – |
 | | Chat/Code switch | not applicable | not applicable | – | – | – | – |
 | Workspace | files, Git history, diffs | Rust, on the workspace path from the record | Rust | – | – | – | – |
-| Operation recovery | status query, late receipt, explicit resend | Muster's ledger records the Orca `clientOperationId`; a retry reuses it and Orca's ledger returns the first result; `sendRecorded` answers an unknown send | terminal send is not implemented. Its receipt and the rule that an unknown outcome is never resent are in section 15 | – | – | – | – |
+| Operation recovery | status query, late receipt, explicit resend | Muster's ledger records the Orca `clientOperationId`; a retry reuses it and Orca's ledger returns the first result; `sendRecorded` answers an unknown send | terminal send is not implemented. Its receipt and the rule that an unknown outcome is never resent are in section 15 | – | send status | same-id lookup | same-id status returned `Applied` |
 | Safety and diagnostics | authorization | `agents:orca-ide`, checked in Rust before any route | same | – | – | – | – |
 | | lock screen | the RPC needs no desktop turn; whether a locked Mac may be controlled stays the owner's Locked Use decision and is not relaxed by this route | same | – | – | – | – |
 | | version gate | `status.get`: protocol version in `[2, 3]` and the needed capability string, else that capability is unsupported with the reason "this Orca version is not verified" | same | – | – | – | – |
@@ -639,9 +640,9 @@ The words used:
 
 - **Read**: done, from Orca's store, with the owner's switch on or off.
 - **Switch**: done, through the control route, only while the owner's
-  switch is on (section 14). Tested against a scripted socket peer and
-  synthetic stores; not yet run against a real Orca (see "To confirm on a
-  running instance").
+  switch is on (section 14). Scripted socket and store tests cover this
+  route. The Device column in section 4 identifies the operations also
+  observed on an acceptance Mac.
 - **Open**: possible with Orca 1.4.278 and not done.
 - **No**: not possible with Orca 1.4.278, or not a thing Orca has.
 - **Blocked**: waits for a decision named in the row.
@@ -763,9 +764,9 @@ model choices are implemented in `orca_ide::live` and tested against a
 scripted peer. The profile declares them, and they hold on a Mac only
 while its owner has the control route's switch on (section 14). The
 switch is off unless the owner turns it on: until then an Orca chat is
-listed and read, and every control request is refused by name. None of
-it has been run against a real Orca; what that needs confirmed is listed
-under "To confirm on a running instance".
+listed and read, and every control request is refused by name. The live
+acceptance run exercised a follow-up send and its status query. The
+remaining runtime checks are listed under "To confirm on a running instance".
 
 How the controller works:
 
@@ -1261,8 +1262,8 @@ borrow an agent's identity to post it. It is not proposed.
 
 ## Consequences
 
-- Orca sessions get list, history and every chat operation with real
-  completion evidence, no accessibility permission and no desktop turn.
+- The adapter lists sessions, reads history and reports operation outcomes
+  without Accessibility. Section 4 records device evidence by operation.
 - The control route depends on an interface Orca does not document.
   The version gate turns an unverified Orca release into a read-only
   provider instead of sending requests whose meaning may have changed;
@@ -1281,7 +1282,7 @@ borrow an agent's identity to post it. It is not proposed.
 
 ## Verification
 
-Phase B1 (not wired into the daemon; no capability row changes status):
+At the B1 checkpoint the following components had fixture coverage before daemon integration:
 
 - `orca_ide/store.rs`: the read-only session catalog, lease adjudication
   and persisted state, with a synthetic store.
@@ -1306,12 +1307,10 @@ the main session; no protocol file is changed here. Decision: B2 adds
 no field and starts Orca's own default agent (section 11); naming the
 agent and listing the choices is the proposal of section 12.
 
-Creation, added after B1 (`orca_ide/create.rs` and three requests in
-`rpc.rs`, from the installed app's code only, each marked as not confirmed
-on a running instance): `worktree.show` by directory, the reading of
-`preflight.installedAgents` and the default-agent rule, `agent.launch` /
-`agent.launchReplay` as a background chat in an existing workspace, and
-the reading of its result.
+After B1, `orca_ide/create.rs` and `rpc.rs` added chat creation in an
+existing workspace. The adapter resolves the directory with
+`worktree.show`, selects the default agent using `preflight.installedAgents`,
+and uses `agent.launch` or `agent.launchReplay` to obtain the result.
 
 At the design checkpoint nothing was implemented or built.
 
@@ -1321,20 +1320,41 @@ behaviour, envelope, fingerprint and ledger rules as read from the
 compiled bundle; `status.get`, `agent.list`, `agent.show` and
 `agent.read` answers from the bundled CLI; the accessibility dump.
 
+### Device acceptance across two Macs
+
+The owner authorized the adapter to create a scratch chat, send a
+message, check its receipt and leave “Control Orca sessions” enabled.
+Before the update, reading the local policy showed Orca's entry already
+present. Muster 1.1.48 reported that it did not support `orca-ide`.
+Its advertised `agent.orca.v1` identifies the separate CLI provider.
+
+The acceptance Mac was updated to the signed and notarized build from
+`48de3c16`. Signing, notarization, existing policy and device identity
+checks passed. The updated daemon advertised `agent.orca-ide.control.v1`.
+
+On a second Mac, the production Muster CLI contacted the target daemon,
+which called the running Orca in a dedicated, empty folder workspace.
+
+| Observation | Result |
+|---|---|
+| Create a chat with a distinctly marked first message | `Applied` |
+| Send one distinctly marked follow-up to that chat | `Applied` |
+| Query `agent_send_status` with the follow-up's original operation id | `Applied` |
+| Read the chat history through Muster | Each exact marker occurred in one user message. Two assistant replies read `OK`. |
+
+The receiver projected a different `message.id` for the follow-up than
+the send's `request.op_id`. The receipt was checked with the request id,
+and the two user messages were counted by exact text. The relationship
+between ids in Orca's raw journal and receipt tables remains unverified.
+
+Separately, all 130 synthetic tests under `orca_ide` passed. These include
+creation, queuing and checking a receipt with the same operation id, and
+reading back an outcome without resending.
+
 ### To confirm on a running instance
 
-The owner authorized the Muster adapter to create a scratch chat, send
-a message, check its receipt, and leave “Control Orca sessions” enabled
-on the acceptance Mac. The initial check found the switch off. The
-installed Muster 1.1.48 explicitly reported that it did not support
-`orca-ide`. Its advertised `agent.orca.v1` identifies the separate Orca
-CLI provider.
-
-All 130 synthetic tests under `orca_ide` passed, including chat creation,
-queuing and checking a receipt with the same operation id, and reading
-back an outcome without resending. Apple timestamp signing for the new
-build was still pending at this checkpoint. This run made no writes to
-the live instance. The checks below still require device evidence.
+The successful operations above establish their observable Muster
+outcomes. The following Orca protocol details and scenarios remain open.
 
 - `status.get`: the field names `runtimeId`, `graphStatus`,
   `capabilities`, `runtimeProtocolVersion` (or `protocolVersion`),
@@ -1384,8 +1404,8 @@ the live instance. The checks below still require device evidence.
   nests one under another (children are listed flat under the chat); what
   `subagent_row = 1` marks; and whether a name better than the id is
   recorded for the title.
-- That the id of the user message Orca journals for a send equals the
-  `clientOperationId` of that send.
+- How the raw journal's user-message id relates to the Orca
+  `clientOperationId` for that send.
 - That `agent_session_command_receipts` holds one row per accepted
   `agentSession.send` with the caller's `operation_id`, and that
   `sendRecorded` answers `{recorded}` for that id after a restart of Orca.
@@ -1424,10 +1444,9 @@ Plan:
 - **Builds and test runs** are done by the main session on the
   integration branch; this branch runs only the layer, ADR and
   public-content checks.
-- **Device acceptance** (arranged by the main session and the owner,
-  in a scratch workspace, never in a session in use): list and history
-  against the real store; create a chat; send; send while running
-  (queued) and steer; queue send-now, edit, delete; cancel a running
+- **Remaining device acceptance** in a scratch workspace includes catalog
+  and history paging, sending while a turn runs (queued), steering,
+  queue send-now, edit and delete; cancel a running
   turn and confirm a later turn is untouched; approve and reject;
   answer single, multiple and free-text questions; answer from Orca's
   window first and confirm Muster reports "already handled"; change
