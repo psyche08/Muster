@@ -23,7 +23,7 @@ class UpdateLaunchAgentTests(unittest.TestCase):
     def test_bootout_can_show_old_pid_then_absence_and_transient_bootstrap_failure(self):
         absent = result(113, "Could not find service")
         with patch.object(agent, "launchctl", side_effect=[
-            job("running", 21), job("exiting", 21), absent, result(5, "I/O error"),
+            job("running", 21), job("SIGTERMed", 21), absent, result(5, "I/O error"),
             absent, result(0), job("running", 34)
         ]) as ctl, patch.object(agent.time, "sleep"):
             agent.restore(21)

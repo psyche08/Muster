@@ -91,3 +91,14 @@ Verification covers a stale job, a transient bootstrap failure, a stopped job
 and a permanent failure. Device acceptance requires a real bundle exchange,
 a different running build and PID, unchanged identity and policy, independent
 and overlay readback, and no operator startup command.
+
+A signed and Apple-notarized portable update on a background-only Mac reproduced
+the relevant transition. Immediately after the exchange, launchd still printed
+the previous PID with state `SIGTERMed`. The independent installer waited for
+absence, bootstrapped the system plist once and observed a new running PID.
+The GUI stayed closed. Local RPC reported the new source commit and unchanged
+identity and policy. The first connectivity check was early; independent LAN
+and overlay readbacks subsequently confirmed relay and virtual networking, with
+the same PID healthy at a further sixty-second check. No operator start command
+was issued. This exercised the target-owned portable job with unchanged product
+version and a different daemon build; the in-app feed path was not exercised.
