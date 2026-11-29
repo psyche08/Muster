@@ -293,6 +293,34 @@ and after installation. The ignored macOS test
 `MUSTER_SURFACE_TEST_TITLE`. Its six counterbalanced rounds per pair report
 total microseconds. A test-process comparison measures only membership.
 
+**Device measurements (2026-11-29).** The read-only membership comparison
+ran six counterbalanced rounds per pair on the same displayed session and
+retained handles. Every result agreed with the expected membership in
+both implementations. Times are totals across the six calls per implementation.
+
+| Membership query | Result | Before CPU (µs) | After CPU (µs) | Before wall (µs) | After wall (µs) |
+|---|---|---:|---:|---:|---:|
+| Window contains the session view | Present | 1,032 | 759 | 5,843 | 4,598 |
+| Session view contains its composer | Present | 2,403 | 2,724 | 8,367 | 10,349 |
+| Session view contains its enclosing window | Absent | 219,629 | 78,542 | 988,337 | 744,056 |
+
+The absent-member lookup used 64% less CPU. The composer lookup used
+more CPU and wall time in this run.
+
+The installed daemon was measured separately on the same machine with
+the same sampling script. Each sample is a 50-second mean, with 100%
+equal to one CPU core. The old build `ce6456ca` averaged 18.0%. The
+first sample after installing `35983f7f` averaged 22.0% and overlapped
+the restart and a large transfer from another machine. After the transfer
+ended, two further samples averaged 11.6% and 11.4%. Their mean of
+11.5% was about 36% below the old sample. The two installed revisions
+also differ in other integrated changes, so the daemon measurements
+cannot isolate the contribution of membership checks. The same-handle
+comparison above isolates the change to those checks.
+
+The affected library suites passed with 744 agent tests and 49 platform
+tests. These counts exclude duplicate reporting of subprocess tests.
+
 ### D2. One capture format, read under a plan
 
 A capture is an `AxTree` plus its stop reason, node and time counts, the
