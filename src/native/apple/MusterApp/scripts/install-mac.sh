@@ -75,14 +75,17 @@ while pgrep -x Muster >/dev/null 2>&1; do
   fi
   sleep 0.5
 done
-launchctl bootout "gui/$(id -u)/dev.linsheng.musterd" >/dev/null 2>&1 || true
+old_pid=$(/usr/bin/python3 scripts/update_launchagent.py current-pid)
+if ! launchctl bootout "gui/$(id -u)/dev.linsheng.musterd"; then
+  [ "$old_pid" = 0 ] || { echo "Could not stop the running musterd; aborting installation." >&2; exit 1; }
+fi
 rm -rf /Applications/Muster.app
 ditto "$app" /Applications/Muster.app
 agent=/Library/LaunchAgents/dev.linsheng.musterd.plist
 template=/Applications/Muster.app/Contents/Resources/SystemLaunchAgent/dev.linsheng.musterd.plist
 if [ -f "$agent" ] && [ "$(stat -f %u "$agent")" = 0 ] && cmp -s "$agent" "$template"; then
   # Unchanged definition: no password, the user's own launchd domain.
-  launchctl bootstrap "gui/$(id -u)" "$agent"
+  /usr/bin/python3 scripts/update_launchagent.py restore "$old_pid"
   echo "musterd loaded from $agent"
 else
   echo "musterd's system LaunchAgent is missing or older than this build."
