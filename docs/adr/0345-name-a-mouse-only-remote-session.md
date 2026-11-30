@@ -1,7 +1,7 @@
 # ADR 0345: Name a mouse-only Remote session instead of discarding keys silently
 
 - Date: 2026-11-30
-- Status: Accepted; physical two-Mac acceptance pending
+- Status: Accepted; physical two-Mac acceptance pending. The separate keyboard opt-in it describes was removed by [0346](0346-desktop-control-includes-the-keyboard.md)
 - Related: [0314](0314-mobile-remote-keyboard.md), [0319](0319-macos-remote-hardware-keyboard.md),
   [0287](0287-desktop-service-authorization.md)
 

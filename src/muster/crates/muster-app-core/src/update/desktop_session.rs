@@ -178,8 +178,8 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
         Msg::DesktopFinished(id, result)
     });
 }
-/// Shown while the host grants the mouse but not the keyboard.
-const KEYBOARD_OFF_STATUS: &str = "Viewing desktop · keyboard off. The host must allow the keyboard for this device and be unlocked when the session starts.";
+/// Shown while a control session carries the mouse but not the keyboard.
+const KEYBOARD_OFF_STATUS: &str = "Viewing desktop · keyboard off. The host was locked when the session started, or runs an older Muster.";
 pub(super) fn progress(state: &mut State, id: u64, event: v1::DesktopSessionProgress) {
     let Ok(phase) = Phase::try_from(event.phase) else {
         return;

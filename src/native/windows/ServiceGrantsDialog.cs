@@ -97,15 +97,10 @@ internal sealed class ServiceGrantsDialog : Form
             group.Controls.Add(selector);
             if (wholeScope == "desktop.mouse")
             {
-                var keyboard = new CheckBox { Text = "Keyboard on unlocked desktop", AutoSize = true,
-                    Checked = rule.Keyboard, Enabled = rule.Scope == "desktop.mouse" };
-                keyboard.CheckedChanged += (_, _) => rule.Keyboard = keyboard.Checked;
-                selector.TextChanged += (_, _) =>
-                {
-                    keyboard.Enabled = selector.Text.Trim() == "desktop.mouse";
-                    if (!keyboard.Enabled) keyboard.Checked = false;
-                };
-                group.Controls.Add(keyboard);
+                // desktop.mouse is control: mouse and keyboard together.
+                rule.Keyboard = false;
+                group.Controls.Add(new Label { AutoSize = true,
+                    Text = "desktop.mouse grants control: mouse and keyboard on an unlocked desktop" });
             }
         }
         foreach (var member in members)

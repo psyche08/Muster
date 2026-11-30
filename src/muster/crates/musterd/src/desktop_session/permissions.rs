@@ -106,19 +106,8 @@ impl Permissions {
         Some((
             mode,
             Lease {
-                keyboard: mode == DesktopAccess::Mouse
-                    && policy
-                        .service_grants
-                        .desktop
-                        .as_ref()
-                        .is_some_and(|grants| {
-                            !grants.all_devices
-                                && grants.rules.iter().any(|r| {
-                                    r.scope == Scope::DesktopMouse
-                                        && r.keyboard
-                                        && r.devices.contains(&peer)
-                                })
-                        }),
+                // Control is one permission: whoever may use the mouse may type.
+                keyboard: mode == DesktopAccess::Mouse,
                 peer,
                 pairing,
                 revision: state.active(&peer)?.defined_by,
@@ -299,10 +288,11 @@ mod tests {
         let (mode, mouse) = permissions.admit(&daemon, peer).unwrap();
         assert_eq!(mode, DesktopAccess::Mouse);
         assert!(mouse.current(&daemon));
-        assert!(!mouse.keyboard);
-        let mut keyboard_policy = daemon.policy_view();
-        keyboard_policy.service_grants.as_mut().unwrap().manages_desktop = true;
-        keyboard_policy
+        // Control carries the keyboard; the stored legacy flag changes nothing.
+        assert!(mouse.keyboard);
+        let mut legacy = daemon.policy_view();
+        legacy.service_grants.as_mut().unwrap().manages_desktop = true;
+        legacy
             .service_grants
             .as_mut()
             .unwrap()
@@ -311,13 +301,14 @@ mod tests {
             .unwrap()
             .rules[0]
             .keyboard = true;
-        daemon.set_policy(&keyboard_policy).unwrap();
-        let (_, keyboard) = permissions.admit(&daemon, peer).unwrap();
-        assert!(keyboard.keyboard);
-        assert!(!mouse.current(&daemon));
+        daemon.set_policy(&legacy).unwrap();
+        let (_, flagged) = permissions.admit(&daemon, peer).unwrap();
+        assert!(flagged.keyboard);
         assert!(permissions.admit(&daemon, other).is_none());
         set("desktop.view");
-        assert!(!keyboard.current(&daemon));
+        let (mode, view_only) = permissions.admit(&daemon, peer).unwrap();
+        assert_eq!(mode, DesktopAccess::View);
+        assert!(!view_only.keyboard);
         assert!(!mouse.current(&daemon));
         let mut old_client = daemon.policy_view();
         old_client.service_grants.as_mut().unwrap().desktop = None;

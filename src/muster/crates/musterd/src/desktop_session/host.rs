@@ -237,7 +237,7 @@ impl Host {
         // Which input the session carries, and which condition withheld the
         // keyboard. No key content is ever logged.
         log::info!(
-            "Desktop session input: mouse={} keyboard={} (keyboard grant={}, viewer offers keyboard={}, opened locked={})",
+            "Desktop session input: mouse={} keyboard={} (control grant={}, viewer offers keyboard={}, opened locked={})",
             launch.mouse,
             launch.keyboard,
             self.lease.keyboard,

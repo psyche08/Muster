@@ -877,7 +877,7 @@ internal sealed class Desktop : Form
                         (rules, value) => rules.Agents = value);
                     EditService("Terminals", "terminals", "terminals, terminal.view or terminal.control",
                         rules => rules.Terminals, (rules, value) => rules.Terminals = value);
-                    EditService("Desktop (all includes mouse control)", "desktop.mouse", "desktop.view or desktop.mouse",
+                    EditService("Desktop (all includes mouse and keyboard control)", "desktop.mouse", "desktop.view or desktop.mouse",
                         rules => rules.Desktop, (rules, value) => { rules.Desktop = value; rules.ManagesDesktop = true; });
                     EditService("Network", "net:*", network.AccessMode == "advanced" ? "net:* or net:tcp/443" : "",
                         rules => rules.Network, (rules, value) => rules.Network = value);

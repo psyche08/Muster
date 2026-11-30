@@ -63,12 +63,12 @@ struct LocalServiceGrantsView: View {
 
     private func summary(_ grants: Muster_V1_GrantSet?, for service: Service) -> String {
         guard let grants else { return "Existing policy" }
-        if grants.allDevices { return service == .desktop ? "All paired desktops, including mouse control" : "All paired devices" }
+        if grants.allDevices { return service == .desktop ? "All paired desktops, including control" : "All paired devices" }
         let visible = grants.rules.filter { service != .network || advanced || $0.scope == service.wholeScope }
         let assignments = visible.compactMap { rule -> String? in
             let names = members.filter { rule.deviceIds.contains($0.deviceID) }.map(\.name)
             guard !names.isEmpty else { return nil }
-            let selector = service == .desktop ? (rule.scope == "desktop.mouse" ? (rule.keyboard ? "View, mouse and keyboard" : "View and mouse") : "View only") : (rule.scope == service.wholeScope ? "All" : rule.scope)
+            let selector = service == .desktop ? (rule.scope == "desktop.mouse" ? "View and control" : "View only") : (rule.scope == service.wholeScope ? "All" : rule.scope)
             return "\(selector) → \(names.joined(separator: ", "))"
         }
         return assignments.isEmpty ? "No assigned devices" : assignments.joined(separator: "\n")
@@ -121,7 +121,7 @@ private struct ServiceGrantEditor: View {
             Form {
                 Picker("Allow access for", selection: $audience) {
                     ForEach(Audience.allCases) { option in
-                        Text(service == .desktop && option == .all ? "All paired desktops, including mouse control" : option.rawValue).tag(option)
+                        Text(service == .desktop && option == .all ? "All paired desktops, including control" : option.rawValue).tag(option)
                     }
                 }
                 if audience == .assigned {
@@ -164,13 +164,10 @@ private struct ServiceGrantEditor: View {
         case .desktop:
             Picker("Permission", selection: Binding(get: { rules[index].scope }, set: {
                 rules[index].scope = $0
-                if $0 != "desktop.mouse" { rules[index].keyboard = false }
+                rules[index].keyboard = false
             })) {
                 Text("View only").tag("desktop.view")
-                Text("View and use the mouse").tag("desktop.mouse")
-            }
-            if rules[index].scope == "desktop.mouse" {
-                Toggle("Allow keyboard on unlocked desktop", isOn: $rules[index].keyboard)
+                Text("View and control (mouse and keyboard)").tag("desktop.mouse")
             }
         case .terminals:
             Picker("Permission", selection: $rules[index].scope) {

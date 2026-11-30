@@ -450,7 +450,7 @@ struct DeviceView: View {
                             Text(vm.deviceActions.desktopSessionText)
                             Button("Stop sharing") { core.stopSharingDesktop(with: member.deviceID) }
                         } else {
-                            LabeledContent("Effective access", value: member.desktopAccess == .mouse ? "View and mouse" : member.desktopAccess == .view ? "View only" : "Off")
+                            LabeledContent("Effective access", value: member.desktopAccess == .mouse ? "View and control" : member.desktopAccess == .view ? "View only" : "Off")
                             Text("Manage incoming desktop permissions in Settings → Access to this device.")
                         }
                     }

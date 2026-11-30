@@ -3379,7 +3379,7 @@ public nonisolated struct Muster_V1_DeviceGrant: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// explicit receiver opt-in for a device-specific desktop.mouse rule
+  /// legacy: desktop.mouse now includes the keyboard; stored but not read for admission
   public var keyboard: Bool = false
 
   /// e.g. agents, agents:codex, terminals, terminal.view, net:tcp/22

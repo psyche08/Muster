@@ -676,7 +676,7 @@ message GrantSet {
 }
 
 message DeviceGrant {
-  bool keyboard = 3; // explicit receiver opt-in for a device-specific desktop.mouse rule
+  bool keyboard = 3; // legacy: desktop.mouse now includes the keyboard; stored but not read for admission
   string scope = 1; // e.g. agents, agents:codex, terminals, terminal.view, net:tcp/22
   repeated string device_ids = 2;
 }

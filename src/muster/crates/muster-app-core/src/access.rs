@@ -25,7 +25,7 @@ const OTHER: &[(&str, &str)] = &[
     ("desktop.view", "View an unlocked desktop"),
     (
         "desktop.mouse",
-        "View an unlocked desktop and use the mouse",
+        "View and control an unlocked desktop (mouse and keyboard)",
     ),
     ("browser.view", "Read browser tabs and pages"),
     ("browser.control", "Control browser pages"),
