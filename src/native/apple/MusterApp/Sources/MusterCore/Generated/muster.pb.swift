@@ -1920,11 +1920,20 @@ public nonisolated struct Muster_V1_DesktopKeyboard: Sendable {
     set {input = .key(newValue)}
   }
 
+  public var stroke: Muster_V1_DesktopKeyboard.Stroke {
+    get {
+      if case .stroke(let v)? = input {return v}
+      return Muster_V1_DesktopKeyboard.Stroke()
+    }
+    set {input = .stroke(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Input: Equatable, Sendable {
     case text(String)
     case key(Muster_V1_DesktopKeyboard.Key)
+    case stroke(Muster_V1_DesktopKeyboard.Stroke)
 
   }
 
@@ -1968,6 +1977,26 @@ public nonisolated struct Muster_V1_DesktopKeyboard: Sendable {
       .escape,
     ]
 
+  }
+
+  /// One physical key transition. `code` is a Windows virtual-key code, the
+  /// key identity GameStream carries; `modifiers` is the GameStream mask of
+  /// modifiers held after the transition: 1 Shift, 2 Control, 4 Alt/Option,
+  /// 8 Meta/Command.
+  public nonisolated struct Stroke: Sendable {
+    // SwiftProtobuf.Message conformance is added in an extension below. See the
+    // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+    // methods supported on all messages.
+
+    public var code: UInt32 = 0
+
+    public var down: Bool = false
+
+    public var modifiers: UInt32 = 0
+
+    public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+    public init() {}
   }
 
   public init() {}
@@ -9549,7 +9578,7 @@ nonisolated extension Muster_V1_DesktopPointer.Kind: SwiftProtobuf._ProtoNamePro
 
 nonisolated extension Muster_V1_DesktopKeyboard: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DesktopKeyboard"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}text\0\u{1}key\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}text\0\u{1}key\0\u{1}stroke\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9574,6 +9603,19 @@ nonisolated extension Muster_V1_DesktopKeyboard: SwiftProtobuf.Message, SwiftPro
           self.input = .key(v)
         }
       }()
+      case 4: try {
+        var v: Muster_V1_DesktopKeyboard.Stroke?
+        var hadOneofValue = false
+        if let current = self.input {
+          hadOneofValue = true
+          if case .stroke(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.input = .stroke(v)
+        }
+      }()
       default: break
       }
     }
@@ -9596,6 +9638,10 @@ nonisolated extension Muster_V1_DesktopKeyboard: SwiftProtobuf.Message, SwiftPro
       guard case .key(let v)? = self.input else { preconditionFailure() }
       try visitor.visitSingularEnumField(value: v, fieldNumber: 3)
     }()
+    case .stroke?: try {
+      guard case .stroke(let v)? = self.input else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -9611,6 +9657,46 @@ nonisolated extension Muster_V1_DesktopKeyboard: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Muster_V1_DesktopKeyboard.Key: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0UNSPECIFIED\0\u{1}BACKSPACE\0\u{1}RETURN\0\u{1}ESCAPE\0")
+}
+
+nonisolated extension Muster_V1_DesktopKeyboard.Stroke: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = Muster_V1_DesktopKeyboard.protoMessageName + ".Stroke"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}code\0\u{1}down\0\u{1}modifiers\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.code) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.down) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.modifiers) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.code != 0 {
+      try visitor.visitSingularUInt32Field(value: self.code, fieldNumber: 1)
+    }
+    if self.down != false {
+      try visitor.visitSingularBoolField(value: self.down, fieldNumber: 2)
+    }
+    if self.modifiers != 0 {
+      try visitor.visitSingularUInt32Field(value: self.modifiers, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DesktopKeyboard.Stroke, rhs: Muster_V1_DesktopKeyboard.Stroke) -> Bool {
+    if lhs.code != rhs.code {return false}
+    if lhs.down != rhs.down {return false}
+    if lhs.modifiers != rhs.modifiers {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
 }
 
 nonisolated extension Muster_V1_DesktopSessionProgress: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

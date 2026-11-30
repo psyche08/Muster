@@ -59,6 +59,7 @@ static void *input_loop(void *ctx) {
     struct input *in = ctx;
     unsigned char p[6];
     bool held = false;
+    unsigned char keys[256] = {0};
     while (transfer(in->fd, p, sizeof(p), false) == 0) {
         if (!in->mode || !atomic_load(&started)) {
             if (p[0] >= 7) break;
@@ -75,6 +76,13 @@ static void *input_loop(void *ctx) {
             if (in->mode != 2 || (p[1] != 8 && p[1] != 13 && p[1] != 27) ||
                 LiSendKeyboardEvent(p[1], KEY_ACTION_DOWN, 0) ||
                 LiSendKeyboardEvent(p[1], KEY_ACTION_UP, 0)) break;
+            continue;
+        }
+        // 9 | virtual key | down | modifier mask: one raw key transition.
+        if (p[0] == 9) {
+            if (in->mode != 2 || !p[1] || p[1] == 0xff || p[2] > 1 || p[3] > 15 ||
+                LiSendKeyboardEvent(p[1], p[2] ? KEY_ACTION_DOWN : KEY_ACTION_UP, (char)p[3])) break;
+            keys[p[1]] = p[2];
             continue;
         }
         if (p[0] > 6 || held != (p[0] == 5 || p[0] == 6)) break;
@@ -96,6 +104,9 @@ static void *input_loop(void *ctx) {
         }
     }
     if (held) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
+    // No key stays down on the host after the viewer stops sending.
+    for (int key = 1; key < 255; key++)
+        if (keys[key]) LiSendKeyboardEvent((short)key, KEY_ACTION_UP, 0);
     atomic_store(&stopping, true);
     LiInterruptConnection();
     return NULL;

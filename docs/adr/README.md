@@ -434,7 +434,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0316](0316-post-login-device-identity.md) | Accepted for verification | Verify the enrolled device identity outside the login session |
 | [0317](0317-resume-an-enrolled-windows-network-node.md) | Accepted for network startup | Resume an enrolled Windows network node by full device ID |
 | [0318](0318-windows-background-device-owner.md) | Accepted direction; migration in progress | Separate the Windows device owner from the interactive console |
-| [0319](0319-macos-remote-hardware-keyboard.md) | Accepted; physical acceptance pending | Type on the focused macOS Remote video surface |
+| [0319](0319-macos-remote-hardware-keyboard.md) | Accepted; key set superseded by 0349 | Type on the focused macOS Remote video surface |
 | [0320](0320-focused-windows-remote-keyboard.md) | Proposed | Send keyboard input from the focused Windows Remote viewer |
 | [0322](0322-native-cli-provider-identities.md) | Accepted | Give native CLI sessions provider-specific identities |
 | [0323](0323-cli-session-worktree-trust-and-auto-mode.md) | Accepted, installed-device acceptance pending | Open a CLI session in a trusted worktree, with Claude in auto mode |
@@ -457,3 +457,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0346](0346-desktop-control-includes-the-keyboard.md) | Accepted; physical acceptance pending | Desktop control is one permission covering mouse and keyboard |
 | [0347](0347-repeated-failure-log-levels.md) | Accepted | Report a repeated failure once, not on every retry |
 | [0348](0348-shared-download-store.md) | Accepted | Keep pinned build downloads in a store shared across checkouts |
+| [0349](0349-remote-key-forwarding-and-input-capture.md) | Accepted; physical acceptance pending | Forward every key and capture input on the macOS Remote viewer |

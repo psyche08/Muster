@@ -322,10 +322,20 @@ message DesktopPointer {
 }
 message DesktopKeyboard {
   enum Key { UNSPECIFIED = 0; BACKSPACE = 1; RETURN = 2; ESCAPE = 3; }
+  // One physical key transition. `code` is a Windows virtual-key code, the
+  // key identity GameStream carries; `modifiers` is the GameStream mask of
+  // modifiers held after the transition: 1 Shift, 2 Control, 4 Alt/Option,
+  // 8 Meta/Command.
+  message Stroke {
+    uint32 code = 1;
+    bool down = 2;
+    uint32 modifiers = 3;
+  }
   uint64 session = 1;
   oneof input {
     string text = 2;
     Key key = 3;
+    Stroke stroke = 4;
   }
 }
 message DesktopSessionProgress {
