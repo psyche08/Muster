@@ -1,9 +1,10 @@
 # ADR 0349: Forward every key and capture input on the macOS Remote viewer
 
 - Date: 2026-11-30
-- Status: Accepted; physical two-Mac acceptance pending
+- Status: Accepted; corrected by [0350](0350-host-engine-key-transitions.md); physical two-Mac acceptance pending
 - Related: [0314](0314-mobile-remote-keyboard.md), [0319](0319-macos-remote-hardware-keyboard.md),
-  [0330](0330-focused-remote-escape.md), [0346](0346-desktop-control-includes-the-keyboard.md)
+  [0330](0330-focused-remote-escape.md), [0346](0346-desktop-control-includes-the-keyboard.md),
+  [0350](0350-host-engine-key-transitions.md)
 
 ## Context
 
@@ -14,9 +15,15 @@ Command+Tab, Command+Space) acted on the viewer's Mac. The owner asked for
 every key to be forwarded and for a Moonlight-style capture mode whose only
 release is Control+Alt(Option)+Shift+X.
 
-The host engine already accepts GameStream key events: Sunshine injects a
-Windows virtual-key code with its down or up action, and gates every key on the
-negotiated keyboard mode, the desktop surface and an unlocked console.
+The host engine gates every key on the negotiated keyboard mode, the desktop
+surface and an unlocked console. This record first stated that the engine
+already injected any GameStream key event and therefore needed no change.
+That was wrong: the conclusion came from reading those gates and the upstream
+keyboard path, without reading the Muster filter in front of them. Since ADR
+0314 the engine delivered a key-down only for Backspace, Return and Escape, as
+one complete press, and dropped every other key and every key-up. Installed
+on two Macs, this change alone forwarded no key but those three. ADR 0350
+changes the host engine; the two records ship together.
 
 ## Decision
 
@@ -25,8 +32,9 @@ modifiers }`: a Windows virtual-key code, the transition, and the GameStream
 modifier mask. The daemon validates it (code 1..=0xFE, mask <= 0x0F) and binds
 it to the current session and keyboard grant exactly like text; the embedded
 Moonlight viewer sends it with `LiSendKeyboardEvent` and releases every key
-still down when its input stream ends. The host engine was assumed to need
-no change; it did, see [ADR 0350](0350-host-engine-key-transitions.md).
+still down when its input stream ends. The host engine must deliver each
+transition to its ordinary keyboard path; that change is
+[ADR 0350](0350-host-engine-key-transitions.md).
 
 **Input methods compose on the host.** The macOS viewer sends physical keys,
 not composed text. The host's own layout and input method turn them into
@@ -73,7 +81,9 @@ locked-start sessions inject nothing.
 ## Consequences
 
 Shortcuts, arrows, function and navigation keys work in a macOS-to-macOS
-session. A mapped Command key is the host's Command (GameStream Meta), Option
+session once the host also runs the engine of ADR 0350. Against a host
+without it, the new macOS viewer types only Backspace, Return and Escape,
+where the previous viewer also typed text. A mapped Command key is the host's Command (GameStream Meta), Option
 is Alt.
 
 Not captured, by platform or by choice: Command+Option+Escape (by choice);
@@ -101,8 +111,12 @@ This supersedes the key set of ADR 0319 and the Escape handling of ADR 0330.
 - Builds: `cargo check --workspace --tests`, `swift build --target MusterUI`,
   Swift bindings regenerated from the schema, `clang -fsyntax-only` on the
   embedded viewer.
-- Not yet verified: the embedded viewer and signed application builds,
-  installation, and physical acceptance on two Macs — shortcuts, arrows and an
+- Missed by this verification: nothing above exercises the host engine. No
+  test or review step sent a stroke through a real host, so the host filter
+  went unnoticed until the installed build was typed into. ADR 0350 records
+  the end-to-end reproduction and the stroke-by-stroke check that followed.
+- Not yet verified: physical acceptance of the viewer capture path on two
+  Macs with real key events — shortcuts, arrows and an
   input method on the host; the release chord; automatic release on session
   end and on switching away; pointer confinement, including with a second
   display; which system shortcuts the tap captures; that a view-only and a
