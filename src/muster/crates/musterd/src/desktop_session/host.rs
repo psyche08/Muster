@@ -220,18 +220,30 @@ impl Host {
         }
         #[cfg(target_os = "macos")]
         let ports = EnginePorts::MUSTER;
+        let mouse = session.with_mouse(|| ()).is_ok();
+        let viewer_keyboard = fixed_keyboard
+            || (video.is_some()
+                && hello
+                    .as_deref()
+                    .is_some_and(muster_proto::v1::DesktopStreamSettings::viewer_has_keyboard));
         let launch = Launch {
-            mouse: session.with_mouse(|| ()).is_ok(),
+            mouse,
             keyboard: !self.surface.initially_locked
                 && self.lease.keyboard
-                && (fixed_keyboard
-                    || (video.is_some()
-                        && hello.as_deref().is_some_and(
-                            muster_proto::v1::DesktopStreamSettings::viewer_has_keyboard,
-                        )))
-                && session.with_mouse(|| ()).is_ok(),
+                && viewer_keyboard
+                && mouse,
             key: rand::random(),
         };
+        // Which input the session carries, and which condition withheld the
+        // keyboard. No key content is ever logged.
+        log::info!(
+            "Desktop session input: mouse={} keyboard={} (keyboard grant={}, viewer offers keyboard={}, opened locked={})",
+            launch.mouse,
+            launch.keyboard,
+            self.lease.keyboard,
+            viewer_keyboard,
+            self.surface.initially_locked
+        );
         if !self.console_ready() {
             return Err(unavailable("desktop permission ended"));
         }

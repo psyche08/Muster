@@ -450,3 +450,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0342](0342-codex-typography-tokens.md) | Accepted for implementation | Align Agent-session typography with Codex desktop through one token table |
 | [0343](0343-snapshot-first-accessibility-engine.md) | Proposed; census and design recorded | Drive every AX flow from bounded snapshots decided in Shared Rust, through one port per target process |
 | [0344](0344-repeated-failure-log-levels.md) | Accepted | Report a repeated failure once, not on every retry |
+| [0345](0345-name-a-mouse-only-remote-session.md) | Accepted; physical acceptance pending | Name a mouse-only Remote session instead of discarding keys silently |

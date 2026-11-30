@@ -156,7 +156,9 @@ async fn exercise(native: bool, settings: Option<v1::DesktopStreamSettings>) {
     let viewing = |v: &app::ViewModel| {
         v.remote_workspace.as_ref().is_some_and(|r| {
             r.session_open
-                && r.status == "Viewing desktop"
+                // The fake host grants the native viewer the mouse only.
+                && r.status.starts_with("Viewing desktop")
+                && r.status.contains("keyboard off") == native
                 && (!native
                     || r.mouse
                         && r.native_session != 0
