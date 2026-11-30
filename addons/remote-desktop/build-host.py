@@ -43,10 +43,23 @@ def digest(path):
     return h.hexdigest()
 
 
+def download_store(cache):
+    """Where pinned archives are kept: a store shared by every checkout and
+    target directory when MUSTER_BUILD_CACHE names one, else the build cache.
+    Only checksummed downloads go there; build trees stay in the build cache."""
+    shared = os.environ.get("MUSTER_BUILD_CACHE")
+    if not shared:
+        return cache
+    store = Path(shared).expanduser() / "downloads"
+    store.mkdir(parents=True, exist_ok=True)
+    return store
+
+
 def download(cache, name, url, checksum):
-    archive = cache / name
+    store = download_store(cache)
+    archive = store / name
     if not archive.exists():
-        with tempfile.TemporaryDirectory(dir=cache) as stage:
+        with tempfile.TemporaryDirectory(dir=store) as stage:
             file = Path(stage) / name
             run("curl", "--fail", "--location", "--retry", "3", "--output", file, url)
             if digest(file) != checksum:

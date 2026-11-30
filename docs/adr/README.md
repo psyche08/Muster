@@ -456,3 +456,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0345](0345-name-a-mouse-only-remote-session.md) | Accepted; physical acceptance pending | Name a mouse-only Remote session instead of discarding keys silently |
 | [0346](0346-desktop-control-includes-the-keyboard.md) | Accepted; physical acceptance pending | Desktop control is one permission covering mouse and keyboard |
 | [0347](0347-repeated-failure-log-levels.md) | Accepted | Report a repeated failure once, not on every retry |
+| [0348](0348-shared-download-store.md) | Accepted | Keep pinned build downloads in a store shared across checkouts |
