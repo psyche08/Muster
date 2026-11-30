@@ -341,8 +341,11 @@ pub async fn hold(
     };
     // A platform without desktop control never reads the host's foreground
     // window: the operation is refused for lack of control (ADR 0343).
+    // Under a Locked Use lease the cover owns the focus and the lease's own
+    // input, revocation and relock guards protect the window (ADR 0351).
     #[cfg(target_os = "macos")]
-    if drives_desktop(daemon.platform().as_ref())
+    if !crate::locked_use::navigation_is_covered()?
+        && drives_desktop(daemon.platform().as_ref())
         && let Some(profile) =
             muster_agent::profile::app(app.provider()).filter(|p| !p.local_interface())
     {

@@ -459,3 +459,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0348](0348-shared-download-store.md) | Accepted | Keep pinned build downloads in a store shared across checkouts |
 | [0349](0349-remote-key-forwarding-and-input-capture.md) | Accepted; corrected by 0350; physical acceptance pending | Forward every key and capture input on the macOS Remote viewer |
 | [0350](0350-host-engine-key-transitions.md) | Accepted; hands-on acceptance pending | Deliver real key transitions in the Remote host engine |
+| [0351](0351-covered-lease-skips-foreground-admission.md) | Proposed; device acceptance pending | A covered Locked Use lease skips foreground window admission |

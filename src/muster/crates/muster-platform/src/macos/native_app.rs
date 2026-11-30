@@ -926,7 +926,8 @@ pub async fn select_session(
             trace: &trace,
             console: NativeConsole::observe(covered, Some(pid), focus),
             root: super::session_window::for_profile(&app, profile.controls())?,
-            foreground: if focus == muster_agent::local_input::Owner::Process(pid) {
+            // A covered window is guarded by its lease, not by focus (ADR 0351).
+            foreground: if !covered && focus == muster_agent::local_input::Owner::Process(pid) {
                 Some(super::input::quiet_foreground(pid).await?)
             } else {
                 None
