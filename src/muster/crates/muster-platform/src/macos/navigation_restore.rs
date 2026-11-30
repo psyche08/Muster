@@ -477,8 +477,7 @@ mod tests {
                 "attended nested session navigation",
                 MAX_TTL,
             )
-            .ok()
-            .expect("stage=provider_lock");
+            .unwrap_or_else(|_| panic!("stage=provider_lock"));
         let scope = Navigation::default();
         scope.scope(async {
             let snapshot = Arc::new(Snapshot::capture(profile, true).expect("stage=capture"));

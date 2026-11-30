@@ -634,6 +634,18 @@ fn watch_retry_seconds(previous: u64, live: Duration) -> u64 {
     }
 }
 
+/// How often one unchanged watch interruption is reported at warn.
+const INTERRUPTION_REPORT: Duration = Duration::from_secs(60);
+
+/// Warn for an interruption that differs from the one last reported, or
+/// that was last reported a while ago; a quick repeat is debug detail.
+fn interruption_level(reported: Option<(&str, Duration)>, error: &str) -> log::Level {
+    match reported {
+        Some((text, since)) if text == error && since < INTERRUPTION_REPORT => log::Level::Debug,
+        _ => log::Level::Warn,
+    }
+}
+
 /// A watch's first event. A stream that ends first reports its final
 /// response (a forwarding daemon's "offline" or "unreachable"), not a
 /// generic timeout. A silent link is forgotten so the retry reconnects.
@@ -689,6 +701,8 @@ fn watch_agent_traced(
     tokio::spawn(async move {
         let entry_trace_id = trace.id().to_string();
         let mut retry = 0;
+        // The interruption last reported at warn, and when.
+        let mut reported: Option<(String, std::time::Instant)> = None;
         let mut attempt_index = 0u64;
         loop {
             attempt_index += 1;
@@ -924,7 +938,13 @@ fn watch_agent_traced(
                     if let Err(error) = result {
                         retry = watch_retry_seconds(retry, live_since.map(|start| start.elapsed()).unwrap_or_default());
                         trace.record("attempt_failed",serde_json::json!({"attempt":attempt_index,"phase":phase,"retry_delay_ms":retry*1000,"error_category":match &error { Error::Invalid(_)=>"invalid",Error::Unauthorized(_)=>"unauthorized",Error::Rpc(_)=>"remote",Error::Busy(_)=>"busy",Error::Unavailable(_)=>"unavailable" }}));
-                        log::warn!("session live updates interrupted; retrying in {retry}s: {error}");
+                        let text = error.to_string();
+                        let now = std::time::Instant::now();
+                        let level = interruption_level(reported.as_ref().map(|(text, at)| (text.as_str(), now.saturating_duration_since(*at))), &text);
+                        log::log!(level, "session live updates interrupted; retrying in {retry}s: {text}");
+                        if level == log::Level::Warn {
+                            reported = Some((text, now));
+                        }
                         let _ = tx.send(loop_message(Msg::Chat {
                             token: token.clone(), device: device.clone(), session: session_id.clone(),
                             earlier: false, reset: false, outline: false, result: Err(error),
@@ -2134,5 +2154,26 @@ mod watch_retry_tests {
             assert_eq!(delay, expected);
         }
         assert_eq!(watch_retry_seconds(delay, Duration::from_secs(30)), 1);
+    }
+
+    #[test]
+    fn an_unchanged_interruption_warns_once_per_report_interval() {
+        let ended = "session watch ended";
+        assert_eq!(interruption_level(None, ended), log::Level::Warn);
+        assert_eq!(
+            interruption_level(Some((ended, Duration::from_secs(8))), ended),
+            log::Level::Debug
+        );
+        assert_eq!(
+            interruption_level(Some((ended, INTERRUPTION_REPORT)), ended),
+            log::Level::Warn
+        );
+        assert_eq!(
+            interruption_level(
+                Some((ended, Duration::from_secs(1))),
+                "refused by local policy"
+            ),
+            log::Level::Warn
+        );
     }
 }

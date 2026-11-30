@@ -125,6 +125,9 @@ where
         .flatten();
     let mut wait = first_wait(last, now_secs(), config.interval);
     let mut retry = RETRY;
+    // The failure last reported at warn. A collector that stays down answers
+    // the same way every retry; only a new answer is worth a warning.
+    let mut reported: Option<String> = None;
     loop {
         tokio::time::sleep(wait).await;
         let Some(identity) = identity() else { return };
@@ -139,18 +142,33 @@ where
                     }
                     Outcome::Nothing | Outcome::Disabled => {}
                 }
+                if reported.take().is_some() {
+                    log::info!("log upload recovered");
+                }
                 wait = config.interval;
                 retry = RETRY;
             }
             Err(error) => {
-                log::warn!(
+                log::log!(
+                    failure_level(reported.as_deref(), &error),
                     "log upload failed, retrying in {} s: {error}",
                     retry.as_secs()
                 );
+                reported = Some(error);
                 wait = retry;
                 retry = (retry * 2).min(config.interval);
             }
         }
+    }
+}
+
+/// Warn for a failure that differs from the one last reported; a repeat of
+/// the same failure is only debug detail.
+fn failure_level(reported: Option<&str>, error: &str) -> log::Level {
+    if reported == Some(error) {
+        log::Level::Debug
+    } else {
+        log::Level::Warn
     }
 }
 
@@ -320,6 +338,22 @@ async fn save(config: &Config, mut state: State, scan: &Scan) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_new_failure_is_a_warning() {
+        assert_eq!(
+            failure_level(None, "collector answered 404"),
+            log::Level::Warn
+        );
+        assert_eq!(
+            failure_level(Some("collector answered 404"), "collector answered 404"),
+            log::Level::Debug
+        );
+        assert_eq!(
+            failure_level(Some("collector answered 404"), "collector answered 503"),
+            log::Level::Warn
+        );
+    }
 
     #[test]
     fn only_https_leaves_the_machine() {

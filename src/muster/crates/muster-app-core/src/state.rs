@@ -161,8 +161,8 @@ impl Chat {
     fn turns_after(&self, end: usize) -> usize {
         let ceiling = (end + CHAT_HISTORY_PAGE).min(self.messages.len());
         let mut turns = 0;
-        for i in end + 1..ceiling {
-            if muster_proto::outline::starts_turn(&self.messages[i]) {
+        for (i, message) in self.messages.iter().enumerate().take(ceiling).skip(end + 1) {
+            if muster_proto::outline::starts_turn(message) {
                 turns += 1;
                 if turns == CHAT_HISTORY_TURNS {
                     return i;
