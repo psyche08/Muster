@@ -25,7 +25,8 @@ modifiers }`: a Windows virtual-key code, the transition, and the GameStream
 modifier mask. The daemon validates it (code 1..=0xFE, mask <= 0x0F) and binds
 it to the current session and keyboard grant exactly like text; the embedded
 Moonlight viewer sends it with `LiSendKeyboardEvent` and releases every key
-still down when its input stream ends. The host engine is unchanged.
+still down when its input stream ends. The host engine was assumed to need
+no change; it did, see [ADR 0350](0350-host-engine-key-transitions.md).
 
 **Input methods compose on the host.** The macOS viewer sends physical keys,
 not composed text. The host's own layout and input method turn them into

@@ -458,3 +458,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0347](0347-repeated-failure-log-levels.md) | Accepted | Report a repeated failure once, not on every retry |
 | [0348](0348-shared-download-store.md) | Accepted | Keep pinned build downloads in a store shared across checkouts |
 | [0349](0349-remote-key-forwarding-and-input-capture.md) | Accepted; physical acceptance pending | Forward every key and capture input on the macOS Remote viewer |
+| [0350](0350-host-engine-key-transitions.md) | Accepted; hands-on acceptance pending | Deliver real key transitions in the Remote host engine |
