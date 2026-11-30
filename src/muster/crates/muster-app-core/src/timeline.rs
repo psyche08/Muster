@@ -139,7 +139,7 @@ fn window_range(
             id: message.id.clone(),
             kind: kind.into(),
             title: title.into(),
-            default_expanded: kind == "reasoning",
+            default_expanded: false,
             message: Some(message.clone()),
             completed,
             diffs: if kind == "diff" {
@@ -383,7 +383,7 @@ fn turn(
                 id: message.id.clone(),
                 kind: if reasoning { "reasoning" } else { "message" }.into(),
                 title: if reasoning { "Reasoning" } else { "" }.into(),
-                default_expanded: reasoning,
+                default_expanded: false,
                 message: Some(message.clone()),
                 completed,
                 ..Default::default()
@@ -678,7 +678,8 @@ mod tests {
             live.iter().map(|b| &b.id).collect::<Vec<_>>(),
             done.iter().map(|b| &b.id).collect::<Vec<_>>()
         );
-        assert!(live[1].default_expanded && live[2].default_expanded);
+        // Reasoning starts collapsed; tool activity keeps its own default.
+        assert!(!live[1].default_expanded && live[2].default_expanded);
         assert_eq!(done[3].message.as_ref().unwrap().id, "answer");
     }
     #[test]
@@ -832,7 +833,10 @@ mod tests {
             ["message", "working", "message"]
         );
         let work = &out[1].children;
-        assert!(work.iter().all(|child| child.default_expanded));
+        assert!(
+            work.iter()
+                .all(|child| child.default_expanded == (child.kind != "reasoning"))
+        );
         assert_eq!(
             work.iter()
                 .map(|b| (b.kind.as_str(), b.title.as_str()))
