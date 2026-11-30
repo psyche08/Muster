@@ -1,4 +1,4 @@
-# ADR 0344: Report a repeated failure once, not on every retry
+# ADR 0347: Report a repeated failure once, not on every retry
 
 - Date: 2026-11-30
 - Status: Accepted

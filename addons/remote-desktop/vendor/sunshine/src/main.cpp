@@ -49,6 +49,7 @@
   #include <fcntl.h>
   #include <io.h>
   #include <windows.h>
+  #include "platform/windows/muster_lock_window.h"
 #else
   #include <sys/stat.h>
   #include <unistd.h>
@@ -298,6 +299,12 @@ static int run_host(int argc, char *argv[]) {
     return 0;
   }
 
+#ifdef _WIN32
+  if (muster_lock_window::window) {
+    if (grant->mouse || grant->keyboard || !muster_lock_window::current()) return 1;
+    config::video.capture = "wgc";
+  }
+#endif
   config::sunshine.flags[config::flag::FRESH_STATE] = true;
   display_cursor = grant->cursor;
   config::input.mouse = grant->mouse;
@@ -587,13 +594,15 @@ int main(int argc, char *argv[]) {
   }
 #endif
 #ifdef _WIN32
-  if (argc != 3 || std::string_view(argv[1]) != "--muster-managed" || !platf::appdata().is_absolute()) {
+  const bool window_mode = argc == 5 && std::string_view(argv[1]) == "--muster-lock-window";
+  if (window_mode && !muster_lock_window::bind(argv[2], argv[3])) return 1;
+  if ((!window_mode && (argc != 3 || std::string_view(argv[1]) != "--muster-managed")) || !platf::appdata().is_absolute()) {
     return 1;
   }
   if (_dup2(_fileno(stderr), _fileno(stdout)) != 0) {
     return 1;
   }
-  char *managed[] = {argv[0], argv[2], nullptr};
+  char *managed[] = {argv[0], argv[argc - 1], nullptr};
   return run_host(2, managed);
 #endif
 #ifdef __APPLE__

@@ -43,7 +43,7 @@ message Intent {
     OpenBrowser open_browser = 80;
     BrowserSetup browser_setup = 81;
     BrowserRun browser_run = 82;
-    bool set_require_locked_use_auth = 141; // requesting Mac only
+    bool set_require_locked_use_auth = 141; // requesting Mac or Windows desktop
     SetCover set_cover = 21;
     SetCover set_blackout = 140; // explicit target and desired on/off
     CancelLockedUse cancel_locked_use = 22;

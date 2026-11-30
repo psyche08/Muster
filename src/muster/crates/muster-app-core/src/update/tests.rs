@@ -319,7 +319,7 @@ impl crate::Shell for QuietShell {
 #[tokio::test]
 async fn background_phone_cancels_display_watches_and_network_change_keeps_them_stopped() {
     let dir = tempfile::tempdir().unwrap();
-    let shell = std::sync::Arc::new(QuietShell);
+    let shell = std::sync::Arc::new(SignedTestShell(SoftSigner::generate()));
     let config = crate::AppConfig {
         dir: dir.path().into(),
         mode: crate::Mode::Embedded {
@@ -503,7 +503,7 @@ async fn background_phone_cancels_display_watches_and_network_change_keeps_them_
         Ok(Resp::AgentChatOptions(_))
     ));
     assert!(state.locked.is_none());
-    // Load the same local preference as a socket-backed Mac at startup.
+    // Load the same local preference as a socket-backed Mac or Windows client at startup.
     state.embedded = false;
     state.self_info.as_mut().unwrap().kind = "desktop".into();
     state.locked_use_auth = Some(crate::locked_use_auth::Preference::load(dir.path()));

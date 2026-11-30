@@ -28,6 +28,7 @@ use windows_sys::Win32::{
 
 const WORKER: &str = "muster-stream-worker.exe";
 const READY: u8 = 1;
+const READY_VIEW_ONLY: u8 = 4;
 const NO_DESKTOP: u8 = 2;
 const START_FAILED: u8 = 3;
 
@@ -109,10 +110,8 @@ fn named_object(handle: *mut std::ffi::c_void, expected: &str) -> bool {
             .is_some_and(|n| String::from_utf16_lossy(&buf[..n]).eq_ignore_ascii_case(expected))
 }
 
-fn ordinary_desktop() -> bool {
-    if !muster_platform::on_unlocked_physical_console()
-        || !named_object(unsafe { GetProcessWindowStation() }, "WinSta0")
-    {
+fn default_input_desktop() -> bool {
+    if !named_object(unsafe { GetProcessWindowStation() }, "WinSta0") {
         return false;
     }
     let input = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS) };
@@ -124,6 +123,71 @@ fn ordinary_desktop() -> bool {
         CloseDesktop(input);
     }
     ordinary
+}
+
+enum CaptureSurface {
+    Desktop,
+    LockWindow {
+        hwnd: usize,
+        owner: InstalledProcess,
+    },
+}
+
+fn foreground_owner() -> (usize, u32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    let hwnd = unsafe { GetForegroundWindow() };
+    let mut pid = 0;
+    if !hwnd.is_null() {
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    }
+    (hwnd as usize, pid)
+}
+
+impl CaptureSurface {
+    fn select(session: u32) -> Option<Self> {
+        if !default_input_desktop() {
+            return None;
+        }
+        if !muster_platform::physical_console_locked()? {
+            return Some(Self::Desktop);
+        }
+        let (hwnd, pid) = foreground_owner();
+        let mut path = vec![0u16; 32768];
+        let n = unsafe {
+            windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW(
+                path.as_mut_ptr(),
+                path.len() as u32,
+            )
+        } as usize;
+        if n == 0 || n >= path.len() || hwnd == 0 || pid == 0 {
+            return None;
+        }
+        let image = PathBuf::from(OsString::from_wide(&path[..n]))
+            .join(r"SystemApps\Microsoft.LockApp_cw5n1h2txyewy\LockApp.exe");
+        let owner = InstalledProcess::open(pid, &image, Some(session)).ok()?;
+        Some(Self::LockWindow { hwnd, owner })
+    }
+    fn current(&self) -> bool {
+        if !default_input_desktop() {
+            return false;
+        }
+        match self {
+            Self::Desktop => muster_platform::physical_console_locked() == Some(false),
+            Self::LockWindow { hwnd, owner } => {
+                muster_platform::physical_console_locked() == Some(true)
+                    && owner.alive()
+                    && foreground_owner() == (*hwnd, owner.pid)
+            }
+        }
+    }
+    fn window(&self) -> Option<(u32, usize)> {
+        match self {
+            Self::Desktop => None,
+            Self::LockWindow { hwnd, owner } => Some((owner.pid, *hwnd)),
+        }
+    }
 }
 
 // Pin the kernel process object during the pipe exchange or socket checks.
@@ -191,6 +255,7 @@ pub(super) struct Lease {
     pipe: NamedPipeClient,
     _worker: InstalledProcess,
     pub(super) session: u32,
+    pub(super) view_only: bool,
 }
 impl Lease {
     pub(super) async fn closed(&mut self) -> Result<(), Error> {
@@ -228,7 +293,7 @@ pub(super) async fn request(
         pipe.write_u8(hello.len() as u8).await?;
         pipe.write_all(&hello).await?;
         let status = pipe.read_u8().await?;
-        if status != READY {
+        if !matches!(status, READY | READY_VIEW_ONLY) {
             return Ok((status, None));
         }
         Ok::<_, io::Error>((
@@ -260,6 +325,7 @@ pub(super) async fn request(
             ports,
             pipe,
             _worker: worker,
+            view_only: status == READY_VIEW_ONLY,
             session,
         },
         size,
@@ -347,11 +413,15 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
         Ok::<_, anyhow::Error>((Launch::parse(&launch)?, settings))
     })
     .await??;
-    if !ordinary_desktop() || !owns_console_account(id, sid).unwrap_or(false) {
+    let surface = CaptureSurface::select(id)
+        .filter(|s| s.current() && owns_console_account(id, sid).unwrap_or(false));
+    let Some(surface) = surface else {
         pipe.write_u8(NO_DESKTOP).await?;
         return Ok(());
-    }
+    };
     let (launch, video) = request;
+    let window = surface.window();
+    let launch = launch.for_surface(window.is_some());
     let (width, height) = host::video_mode(video.as_ref(), muster_platform::desktop_pixels())?;
     let mode = format!("{width}x{height}x{}", video.map_or(30, |s| s.fps));
     let cursor = video.is_none_or(|s| s.show_cursor);
@@ -364,7 +434,7 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
             EnginePorts::MUSTER,
             &launch,
             &mode,
-            false,
+            window,
             cursor,
         )
         .await
@@ -379,10 +449,16 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
             .engine
             .pid()
             .ok_or_else(|| unavailable("stream engine exited"))?;
-        if !ordinary_desktop() {
+        if !surface.current() {
             return Ok(());
         }
-        reply.write_u8(READY).await?;
+        reply
+            .write_u8(if window.is_some() {
+                READY_VIEW_ONLY
+            } else {
+                READY
+            })
+            .await?;
         reply.write_u32(pid).await?;
         reply.write_u16(process.ports.base()).await?;
         reply.write_u16(width).await?;
@@ -392,7 +468,7 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
     tokio::select! {
         biased;
         _ = owner.read_u8() => Ok(()),
-        _ = async { while ordinary_desktop() { sleep(Duration::from_millis(50)).await; } } => Ok(()),
+        _ = async { while surface.current() { sleep(Duration::from_millis(50)).await; } } => Ok(()),
         result = media => result,
     }
 }

@@ -344,7 +344,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .browserRun(newValue)}
   }
 
-  /// requesting Mac only
+  /// requesting Mac or Windows desktop
   public var setRequireLockedUseAuth: Bool {
     get {
       if case .setRequireLockedUseAuth(let v)? = _storage._it {return v}
@@ -831,7 +831,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     case openBrowser(Muster_App_OpenBrowser)
     case browserSetup(Muster_App_BrowserSetup)
     case browserRun(Muster_App_BrowserRun)
-    /// requesting Mac only
+    /// requesting Mac or Windows desktop
     case setRequireLockedUseAuth(Bool)
     case setCover(Muster_App_SetCover)
     /// explicit target and desired on/off

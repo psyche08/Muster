@@ -216,7 +216,14 @@ one-time signed Velopack portable-bundle installation to bootstrap metadata
 and the updater. Building or signing alone does not prove a live update.
 
 For attended portable-bundle installation, keep the Rust desktop-update lease
-open through the daemon stop and replace only the verified app bundle. Start
+open through the daemon stop and replace only the verified app bundle. For an existing, matching system LaunchAgent (ADR 0227), stage
+`src/native/apple/MusterApp/scripts/update_launchagent.py` with the installer.
+Save its `current-pid` output before bootout. After exchange, run
+`python3 update_launchagent.py restore "$old_pid"` inside the same target-owned
+job, then verify the build and identity through RPC. If the UI was closed,
+leave it closed. If it was open, restore it through normal Launch Services.
+
+For legacy installations that rely on the GUI to register the daemon, start
 with normal Launch Services. A background `open -g` can leave the process alive
 without materializing the SwiftUI window task that registers musterd (observed
 on Mac-C with 1.0.74). If the expected daemon/socket is still absent after a

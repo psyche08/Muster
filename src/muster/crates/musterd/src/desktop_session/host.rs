@@ -307,6 +307,8 @@ impl Host {
             host: self,
             process: Some(process),
         };
+        #[cfg(windows)]
+        let launch = launch.for_surface(connection.view_only);
         let mut reply = launch.encode().to_vec();
         if video.is_some() {
             reply[3] = b'2';
@@ -420,7 +422,8 @@ pub(super) async fn start(
     ports: EnginePorts,
     launch: &Launch,
     mode: &str,
-    _locked: bool,
+    #[cfg(not(windows))] _locked: bool,
+    #[cfg(windows)] lock_window: Option<(u32, usize)>,
     cursor: bool,
 ) -> Result<HostProcess, Error> {
     let (directory, warm) = if let Some(host) = parked.filter(|host| host.engine.pid().is_some()) {
@@ -521,8 +524,17 @@ pub(super) async fn start(
                 .parent()
                 .ok_or_else(|| unavailable("missing host directory"))?,
         );
-        cmd.arg("--muster-managed")
-            .arg(dir.join("sunshine.conf"))
+        #[cfg(windows)]
+        if let Some((pid, hwnd)) = lock_window {
+            cmd.arg("--muster-lock-window")
+                .arg(pid.to_string())
+                .arg(hwnd.to_string());
+        } else {
+            cmd.arg("--muster-managed");
+        }
+        #[cfg(not(windows))]
+        cmd.arg("--muster-managed");
+        cmd.arg(dir.join("sunshine.conf"))
             .env("MUSTER_DESKTOP_SESSION_DIR", dir)
             .stdout(Stdio::piped());
         #[cfg(windows)]
@@ -686,7 +698,10 @@ mod tests {
             EnginePorts::MUSTER,
             &launch,
             "1280x720x30",
+            #[cfg(not(windows))]
             false,
+            #[cfg(windows)]
+            None,
             true,
         )
         .await;

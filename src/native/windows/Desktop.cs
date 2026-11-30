@@ -17,6 +17,9 @@ internal sealed class Desktop : Form
     enum SettingsGroup { Members, Sharing, Network, Device }
     readonly ListBox settingsGroups = new() { Name = "SettingsGroups", AccessibleName = "Settings categories",
         Dock = DockStyle.Left, Width = 160, IntegralHeight = false, Visible = false };
+    readonly CheckBox requireLockedUseAuth = new() { Name = "RequireLockedUseAuth",
+        Text = "Confirm on this PC before controlling a locked Mac", AutoCheck = false,
+        Dock = DockStyle.Top, AutoSize = true, Visible = false };
     readonly FlowLayoutPanel utilities = Bar();
     readonly Button back, settings, agentsTab, chatsTab, terminalsTab, remoteTab;
     readonly TableLayoutPanel toolbar = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 1,
@@ -169,6 +172,7 @@ internal sealed class Desktop : Form
         detail.Controls.Add(actions);
         detail.Controls.Add(status);
         detail.Controls.Add(sessionTabs);
+        detail.Controls.Add(requireLockedUseAuth);
         detail.Controls.Add(title);
         Controls.Add(workspace);
         utilities.WrapContents = false;
@@ -187,6 +191,7 @@ internal sealed class Desktop : Form
         agentSidebar.Intent += Send;
         queue.Intent += Send;
         lockedUse.Intent += Send;
+        requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
         terminal.Intent += core.Send;
         conversationTerminal.Intent += core.Send;
         sessionTabs.Chosen += SelectTab;
@@ -565,6 +570,8 @@ internal sealed class Desktop : Form
         var page = v.Screen;
         settingsGroups.Visible = page == Page.Settings;
         var group = (SettingsGroup)settingsGroups.SelectedIndex;
+        requireLockedUseAuth.Visible = page == Page.Settings && group == SettingsGroup.Device;
+        requireLockedUseAuth.Checked = v.RequireLockedUseAuth;
         bool ShowGroup(SettingsGroup category) => page != Page.Settings || group == category;
         remote.Visible = page == Page.Remote;
         if (page == Page.Remote) remote.Display(v.RemoteWorkspace);

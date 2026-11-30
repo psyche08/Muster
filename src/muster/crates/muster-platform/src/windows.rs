@@ -80,18 +80,25 @@ fn session() -> Option<WTSINFOEX_LEVEL1_W> {
     }
 }
 
-fn unlocked_console(session: &WTSINFOEX_LEVEL1_W, console_id: u32) -> bool {
-    console_id != u32::MAX
-        && session.SessionId == console_id
-        && session.SessionState == WTSActive
-        && session.UserName[0] != 0
-        && session.SessionFlags as u32 == WTS_SESSIONSTATE_UNLOCK
+fn physical_lock_state(s: &WTSINFOEX_LEVEL1_W, console: u32) -> Option<bool> {
+    if console == 0
+        || console == u32::MAX
+        || s.SessionId != console
+        || s.SessionState != WTSActive
+        || s.UserName[0] == 0
+    {
+        return None;
+    }
+    match s.SessionFlags as u32 {
+        WTS_SESSIONSTATE_UNLOCK => Some(false),
+        WTS_SESSIONSTATE_LOCK => Some(true),
+        _ => None,
+    }
 }
 
-/// Whether a capture worker launched in this process's session can serve the
-/// unlocked physical console. An active RDP session can have a different ID.
-pub fn on_unlocked_physical_console() -> bool {
-    session().is_some_and(|s| unlocked_console(&s, unsafe { WTSGetActiveConsoleSessionId() }))
+/// Lock state of the caller's signed-in physical console, if known.
+pub fn physical_console_locked() -> Option<bool> {
+    physical_lock_state(&session()?, unsafe { WTSGetActiveConsoleSessionId() })
 }
 
 impl crate::Platform for Windows {
@@ -129,24 +136,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn remote_host_requires_the_signed_in_unlocked_physical_console() {
+    fn distinguishes_physical_lock_from_disconnected_or_unknown() {
         let mut session = WTSINFOEX_LEVEL1_W {
             SessionId: 7,
             SessionState: WTSActive,
             SessionFlags: WTS_SESSIONSTATE_UNLOCK as i32,
             ..Default::default()
         };
-        assert!(!unlocked_console(&session, 7));
+        assert_eq!(physical_lock_state(&session, 7), None);
         session.UserName[0] = u16::from(b'A');
-        assert!(unlocked_console(&session, 7));
-        assert!(!unlocked_console(&session, 8));
-        assert!(!unlocked_console(&session, u32::MAX));
+        assert_eq!(physical_lock_state(&session, 7), Some(false));
+        assert_eq!(physical_lock_state(&session, 8), None);
+        assert_eq!(physical_lock_state(&session, u32::MAX), None);
         session.SessionFlags = WTS_SESSIONSTATE_LOCK as i32;
-        assert!(!unlocked_console(&session, 7));
+        assert_eq!(physical_lock_state(&session, 7), Some(true));
         session.SessionFlags = WTS_SESSIONSTATE_UNKNOWN as i32;
-        assert!(!unlocked_console(&session, 7));
+        assert_eq!(physical_lock_state(&session, 7), None);
         session.SessionFlags = WTS_SESSIONSTATE_UNLOCK as i32;
         session.SessionState = WTSDisconnected;
-        assert!(!unlocked_console(&session, 7));
+        assert_eq!(physical_lock_state(&session, 7), None);
     }
 }
