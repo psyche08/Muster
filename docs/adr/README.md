@@ -461,3 +461,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0350](0350-host-engine-key-transitions.md) | Accepted; hands-on acceptance pending | Deliver real key transitions in the Remote host engine |
 | [0351](0351-covered-lease-skips-foreground-admission.md) | Proposed; device acceptance pending | A covered Locked Use lease skips foreground window admission |
 | [0352](0352-reasoning-collapsed-by-default.md) | Accepted | Reasoning starts collapsed in a session |
+| [0353](0353-supervised-macos-install.md) | Accepted for this installation | Require peer confirmation for a remote-only macOS replacement |
