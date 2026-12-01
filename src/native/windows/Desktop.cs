@@ -96,6 +96,7 @@ internal sealed class Desktop : Form
         BackColor = WorkspaceStyle.Canvas;
         title.ForeColor = WorkspaceStyle.Ink;
         status.ForeColor = WorkspaceStyle.Muted;
+        status.Font = WorkspaceStyle.SecondaryFont;
         status.Visible = false;
         status.TextChanged += (_, _) => status.Visible = status.Text.Length > 0;
         output.BorderStyle = BorderStyle.None;

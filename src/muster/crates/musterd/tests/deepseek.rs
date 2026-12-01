@@ -270,6 +270,7 @@ async fn nothing_is_sent_while_the_plugin_is_not_running() {
 /// Exercise the existing authenticated device API against the new local plugin
 /// contract. The host accepted the prompt but lost its socket reply; only a
 /// subsequent receipt lookup may settle the original operation.
+#[cfg(unix)]
 #[tokio::test]
 async fn unchanged_device_rpc_recovers_plugin_receipt_without_replay() {
     use muster_agent::controller::ProcessIdentity;

@@ -572,7 +572,7 @@ mod tests {
         v1::AgentNativeCreateRequest {
             op_id: "op".into(),
             provider: provider.into(),
-            directory: "/tmp".into(),
+            directory: std::env::temp_dir().to_string_lossy().into_owned(),
             prompt: "hi".into(),
             ..Default::default()
         }

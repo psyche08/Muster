@@ -78,11 +78,8 @@ async fn attachment_rpc_preserves_bytes_and_duplicate_does_not_upload_or_send_ag
         .unwrap();
     let capture = Arc::new(Capture::default());
     daemon.agent().unwrap().attach(capture.clone());
-    let client = muster_rpc::Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client =
+        muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let mut request = v1::AgentSendRequest {
         op_id: "upload-once".into(),
         session: "01a0e659-2de9-7f63-b80b-3b53fc7754e0".into(),
@@ -152,11 +149,8 @@ async fn missing_accessibility_is_actionable_and_does_not_stage_attachments() {
     let daemon = Daemon::start_with(config, Arc::new(MissingAccessibility), None)
         .await
         .unwrap();
-    let client = muster_rpc::Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client =
+        muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let error = client
         .call(Req::AgentSend(v1::AgentSendRequest {
             op_id: "permission-denied".into(),
@@ -198,11 +192,8 @@ async fn platform_without_desktop_control_never_selects_through_accessibility() 
     let daemon = Daemon::start_with(config, Arc::new(musterd::DefaultPlatform), None)
         .await
         .unwrap();
-    let client = muster_rpc::Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client =
+        muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let error = client
         .call(Req::AgentSend(v1::AgentSendRequest {
             op_id: "no-controller".into(),
@@ -279,11 +270,8 @@ async fn coding_options_rpc_uses_the_attached_session_controller() {
     agent.rescan().await;
     let capture = Arc::new(Capture::default());
     agent.attach_native(capture.clone());
-    let client = muster_rpc::Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client =
+        muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let Resp::AgentChatOptions(options) = client
         .call(Req::AgentChatOptions(v1::AgentChatOptionsRequest {
             session: "01a0e659-2de9-7f63-b80b-3b53fc7754e0".into(),

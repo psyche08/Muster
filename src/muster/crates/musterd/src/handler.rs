@@ -3776,9 +3776,13 @@ mod setup_permission_tests {
             deepseek_home: None,
             ..Default::default()
         });
-        let daemon = Daemon::start_with(config, Arc::new(MissingAccessibility), None)
-            .await
-            .unwrap();
+        let daemon = Daemon::start_with(
+            config,
+            Arc::new(MissingAccessibility),
+            Some(Arc::new(muster_core::SoftSigner::generate())),
+        )
+        .await
+        .unwrap();
 
         for (id, independent) in [
             ("orca:00ff:0a0b", true),

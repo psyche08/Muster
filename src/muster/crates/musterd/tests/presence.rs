@@ -7,11 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 async fn local(d: &Daemon) -> Client {
-    Client::new(
-        tokio::net::UnixStream::connect(d.socket_path())
-            .await
-            .unwrap(),
-    )
+    Client::new(muster_local::connect(&d.socket_path()).await.unwrap())
 }
 async fn cover(client: &Client, presence: &SoftSigner) -> Result<Resp, muster_rpc::Error> {
     client

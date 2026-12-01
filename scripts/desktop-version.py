@@ -1,0 +1,60 @@
+"""Resolve the integration commit's desktop version and stamp release project files."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+ANCHOR = "83af86ad489cdd4915827cfa1ba285f0f75bcb6d"  # First-parent integration of 1.2.0 (139).
+APPLE = Path("src/native/apple/MusterApp")
+
+
+def numbers(distance):
+    major, digits = divmod(120 + distance, 100)
+    minor, patch = divmod(digits, 10)
+    return f"{major}.{minor}.{patch}", 139 + distance
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stamp-next", action="store_true", help="prepare metadata for the next commit")
+    mode.add_argument("--check", action="store_true", help="verify metadata at HEAD")
+    args = parser.parse_args()
+    def git(*arguments):
+        return subprocess.check_output(["git", *arguments], cwd=ROOT, text=True).strip()
+    anchor = git("rev-parse", "--verify", ANCHOR + "^{commit}")
+    history = git("rev-list", "--first-parent", "HEAD").splitlines()
+    if anchor not in history:
+        parser.error("the 1.2.0 integration anchor is missing from the first-parent history")
+    version, build = numbers(history.index(anchor) + int(args.stamp_next))
+    if args.stamp_next or args.check:
+        fields = {
+            Path("src/native/windows/Muster.csproj"): [(r"(<Version>)[\d.]+(</Version>)", version, 1)],
+            APPLE / "project.yml": [(r'(MARKETING_VERSION: ")[\d.]+(")', version, 1),
+                                    (r'(CURRENT_PROJECT_VERSION: ")\d+(")', build, 1)],
+            APPLE / "Muster.xcodeproj/project.pbxproj": [
+                (r"(MARKETING_VERSION = )[\d.]+(;)", version, 2),
+                (r"(CURRENT_PROJECT_VERSION = )\d+(;)", build, 2)],
+        }
+        changes = {}
+        for path, settings in fields.items():
+            original = (ROOT / path).read_bytes()
+            data = original
+            for pattern, value, expected in settings:
+                def replacement(match):
+                    return match[1] + str(value).encode() + match[2]
+                data, count = re.subn(pattern.encode(), replacement, data)
+                if count != expected:
+                    parser.error(f"unexpected number of version fields in {path}")
+            if data != original:
+                changes[path] = data
+        if changes and args.check:
+            parser.error("version metadata is stale in " + ", ".join(map(str, changes)))
+        for path, data in changes.items():
+            (ROOT / path).write_bytes(data)
+    print(version)
+
+
+if __name__ == "__main__":
+    main()

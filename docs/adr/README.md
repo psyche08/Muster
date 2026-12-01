@@ -461,3 +461,6 @@ superseding decisions get new numbers and bidirectional links.
 | [0350](0350-host-engine-key-transitions.md) | Accepted; hands-on acceptance pending | Deliver real key transitions in the Remote host engine |
 | [0351](0351-covered-lease-skips-foreground-admission.md) | Proposed; device acceptance pending | A covered Locked Use lease skips foreground window admission |
 | [0352](0352-reasoning-collapsed-by-default.md) | Accepted | Reasoning starts collapsed in a session |
+| [0357](0357-windows-workspace-validation.md) | Accepted | Build the Rust workspace on Windows |
+| [0358](0358-windows-reasoning-disclosure.md) | Accepted | Honor reasoning disclosure in the Windows transcript |
+| [0359](0359-commit-derived-desktop-version.md) | Accepted | Derive desktop release numbers from the integration history |

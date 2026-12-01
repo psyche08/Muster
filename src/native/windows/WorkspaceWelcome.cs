@@ -23,6 +23,7 @@ internal sealed class WorkspaceWelcome : UserControl
         heading.Font = new Font("Segoe UI", 19, FontStyle.Bold);
         heading.ForeColor = WorkspaceStyle.Ink;
         description.ForeColor = WorkspaceStyle.Muted;
+        description.Font = WorkspaceStyle.SecondaryFont;
         description.MaximumSize = new Size(340, 0);
         WorkspaceStyle.StyleButton(create);
         create.BackColor = WorkspaceStyle.Selected;

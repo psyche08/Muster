@@ -94,11 +94,7 @@ fn append_codex(path: &std::path::Path, text: &str) {
 }
 
 async fn client(daemon: &Daemon) -> Client {
-    Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    )
+    Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap())
 }
 
 fn unauthorized<T: std::fmt::Debug>(result: &Result<T, muster_rpc::Error>) -> bool {

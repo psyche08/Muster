@@ -25,7 +25,7 @@ internal sealed partial class TranscriptSteps
     static bool HasSteps(ChatBlock b) =>
         b.Kind == "working" && (b.Children.Count > 0 || b.Details.Length > 0)
         || b.Kind == "activity" && b.ActivityRows.Count > 0;
-    public bool HasStepsMenu => chat?.Timeline.Any(HasSteps) == true;
+    public bool HasStepsMenu => VisibleBlocks().Any(e => HasSteps(e.Block) || e.Block.Kind == "reasoning");
     bool IsOpen(ChatBlock b) => groups.GetValueOrDefault(b.Id, b.DefaultExpanded);
 
     public void AppendTo(List<string> lines, List<TranscriptImage> images, List<TranscriptBlock>? blocks = null,
@@ -42,6 +42,7 @@ internal sealed partial class TranscriptSteps
         {
             if (block.Id.Length > 0) blocks?.Add(new(block.Id, lines.Count, images.Count));
             if (block.Title.Length > 0) lines.Add(block.Title);
+            if (block.Kind == "reasoning" && !expanded) continue;
             if (block.Kind is not ("summary" or "diff") && block.Message is { Role.Length: > 0 } author)
             {
                 speakers?.Add(lines.Count);
@@ -60,8 +61,9 @@ internal sealed partial class TranscriptSteps
         foreach (var root in chat.Timeline)
             foreach (var entry in Walk(root, root.Id, !HasSteps(root) || IsOpen(root))) yield return entry;
 
-        static IEnumerable<(ChatBlock, string, bool)> Walk(ChatBlock block, string work, bool expanded)
+        IEnumerable<(ChatBlock, string, bool)> Walk(ChatBlock block, string work, bool expanded)
         {
+            if (block.Kind == "reasoning") expanded = IsOpen(block);
             yield return (block, work, expanded);
             if (expanded)
                 foreach (var child in block.Children)
@@ -150,9 +152,9 @@ internal sealed partial class TranscriptSteps
 
     IEnumerable<CodeBlock> VisibleCode()
     {
-        foreach (var (block, _, _) in VisibleBlocks())
+        foreach (var (block, _, expanded) in VisibleBlocks())
         {
-            if (block.Message == null) continue;
+            if (block.Message == null || (block.Kind == "reasoning" && !expanded)) continue;
             for (int index = 0; index < block.Parts.Count; index++)
                 if (block.Parts[index] is { Kind: "code", Text.Length: > 0 } part)
                     yield return new(block.Message.Id, index, part.Language, part.Text);
@@ -207,8 +209,21 @@ internal sealed partial class TranscriptSteps
         string prompt = "";
         int ordinal = 0;
         if (chat == null) return menu;
-        foreach (var b in chat.Timeline)
+        foreach (var (b, work, visibleBody) in VisibleBlocks())
         {
+            if (b.Kind == "reasoning")
+            {
+                string action = visibleBody ? "Hide reasoning" : "Show reasoning";
+                menu.Items.Add($"{++ordinal}. {action}" + (prompt.Length > 0 ? $" — {prompt}" : ""), null, (_, _) =>
+                {
+                    if (scope != openedIn || !VisibleBlocks().Any(e => e.Block.Kind == "reasoning" &&
+                        e.Block.Id == b.Id && e.Expanded == visibleBody)) return;
+                    groups[b.Id] = !visibleBody;
+                    redraw();
+                });
+                continue;
+            }
+            if (b.Id != work) continue;
             if (b.Message is { Role: "user" } message) prompt = Label(message.Text);
             if (!HasSteps(b)) continue;
             string label = $"{++ordinal}. {Label(b.Title)}";

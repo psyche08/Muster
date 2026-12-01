@@ -38,11 +38,10 @@ internal sealed class AgentSidebar : UserControl
         list.DrawMode = DrawMode.OwnerDrawFixed;
         list.HorizontalScrollbar = false;
         var strong = new Font(list.Font, FontStyle.Bold);
-        var secondary = new Font(list.Font.FontFamily, Math.Max(8, list.Font.SizeInPoints - 1));
         void SizeRows() => list.ItemHeight = list.Font.Height * 2 + LogicalToDeviceUnits(8);
         SizeRows();
         DpiChangedAfterParent += (_, _) => SizeRows();
-        Disposed += (_, _) => { strong.Dispose(); secondary.Dispose(); };
+        Disposed += (_, _) => strong.Dispose();
         list.DrawItem += (_, e) =>
         {
             if (e.Index < 0 || e.Index >= list.Items.Count) return;
@@ -68,7 +67,7 @@ internal sealed class AgentSidebar : UserControl
                 if (meta.Length > 0)
                 {
                     line.Y += line.Height;
-                    TextRenderer.DrawText(e.Graphics, meta, secondary, line, selected ? ink : WorkspaceStyle.Muted, flags);
+                    TextRenderer.DrawText(e.Graphics, meta, WorkspaceStyle.MetadataFont, line, selected ? ink : WorkspaceStyle.Muted, flags);
                 }
             }
             e.DrawFocusRectangle();
@@ -133,6 +132,7 @@ internal sealed class AgentSidebar : UserControl
         };
         status.BackColor = BackColor;
         status.ForeColor = WorkspaceStyle.Muted;
+        status.Font = WorkspaceStyle.SecondaryFont;
         status.BorderStyle = BorderStyle.None;
         status.TextChanged += (_, _) => SizeStatus();
         status.FontChanged += (_, _) => SizeStatus();

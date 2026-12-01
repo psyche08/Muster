@@ -18,6 +18,7 @@ internal static class Program
     {
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
         Application.EnableVisualStyles();
+        Application.SetDefaultFont(WorkspaceStyle.BodyFont);
         Application.SetCompatibleTextRenderingDefault(false);
         string? captures = args switch {
             [] => null,

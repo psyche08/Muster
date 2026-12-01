@@ -6,6 +6,7 @@ internal static class Program
     static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        Application.SetDefaultFont(WorkspaceStyle.BodyFont);
         bool attach = args is ["--connect-installed"];
         string? fixture = null;
 #if MUSTER_ISOLATED_DEVELOPMENT

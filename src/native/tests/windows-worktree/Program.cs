@@ -15,6 +15,7 @@ internal static class Program
     {
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
         Application.EnableVisualStyles();
+        Application.SetDefaultFont(WorkspaceStyle.BodyFont);
         string? captures = args switch {
             [] => null,
             ["--screenshots", var path] => Directory.CreateDirectory(path).FullName,

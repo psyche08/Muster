@@ -354,3 +354,48 @@ fn read(root: &Element) -> WinResult<(AxTree, Vec<Element>)> {
 pub(crate) fn snapshot(root: &Element, _: bool) -> (AxTree, Vec<Element>) {
     read(root).unwrap_or_default()
 }
+
+#[cfg(test)]
+mod acceptance {
+    use super::*;
+
+    /// The caller starts an isolated Edge app window containing a unique fixture button.
+    /// Read back its changed accessible name after invoking through the production adapter.
+    #[test]
+    #[ignore = "requires an unlocked interactive desktop and a dedicated Edge fixture"]
+    fn operates_an_isolated_windows_application() {
+        let pid = std::env::var("MUSTER_UIA_FIXTURE_PID")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let name = std::env::var("MUSTER_UIA_FIXTURE_BUTTON").unwrap();
+        assert!(name.starts_with("Muster fixture ") && name.len() > 30);
+        let changed = format!("{name} complete");
+        let find = |expected: &str| {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            loop {
+                if let Ok(root) = chat_window(pid) {
+                    let (tree, controls) = snapshot(&root, false);
+                    if tree.complete {
+                        let mut matches = tree.nodes.iter().enumerate().filter(|(_, node)| {
+                            node.role == "AXButton" && node.title == expected && node.enabled
+                        });
+                        if let Some((index, _)) = matches.next() {
+                            assert!(matches.next().is_none(), "ambiguous fixture button");
+                            return controls[index].clone();
+                        }
+                    }
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "fixture button unavailable: {expected}"
+                );
+                std::thread::sleep(Duration::from_millis(160));
+            }
+        };
+        let button = find(&name);
+        button.set_bool("AXFocused", true).unwrap();
+        button.press().unwrap();
+        find(&changed);
+    }
+}

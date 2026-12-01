@@ -1018,9 +1018,13 @@ mod tests {
             config.agent = None;
             config.cloud = false;
             config.bind = "127.0.0.1:0".parse().unwrap();
-            let daemon = Daemon::start_with(config, Arc::new(Host(granted)), None)
-                .await
-                .unwrap();
+            let daemon = Daemon::start_with(
+                config,
+                Arc::new(Host(granted)),
+                Some(Arc::new(muster_core::SoftSigner::generate())),
+            )
+            .await
+            .unwrap();
             {
                 let mut policy = daemon.policy().write().unwrap();
                 policy.offer_agent = true;

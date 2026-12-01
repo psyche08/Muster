@@ -1733,11 +1733,12 @@ mod tests {
             json!({"id": "id-1", "authToken": "synthetic-token", "method": "status.get"})
         );
         assert_eq!(format!("{:?}", token()), "Token(..)");
-        let runtime = Runtime::parse(
-            Path::new("/data/orca"),
-            &runtime_file("/data/orca/o.sock", 77),
-        )
-        .unwrap();
+        let runtime = Runtime {
+            runtime_id: "runtime-1".into(),
+            pid: 77,
+            endpoint: "o.sock".into(),
+            token: token(),
+        };
         assert!(!format!("{runtime:?}").contains("synthetic-token"));
     }
 
@@ -1863,6 +1864,7 @@ mod tests {
         .into_bytes()
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_runtime_file_must_name_a_socket_in_its_own_directory() {
         let home = Path::new("/data/orca");
