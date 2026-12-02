@@ -3906,6 +3906,17 @@ public nonisolated struct Muster_V1_AgentSession: @unchecked Sendable {
     set {_uniqueStorage()._musterArchivable = newValue}
   }
 
+  /// Historical evidence for display only. Superseded by the next submission.
+  public var lastTurnOutcome: String {
+    get {_storage._lastTurnOutcome}
+    set {_uniqueStorage()._lastTurnOutcome = newValue}
+  }
+
+  public var lastTurnUnix: UInt64 {
+    get {_storage._lastTurnUnix}
+    set {_uniqueStorage()._lastTurnUnix = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -12888,7 +12899,7 @@ nonisolated extension Muster_V1_TerminalLines: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentSession"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}provider\0\u{1}title\0\u{1}cwd\0\u{1}state\0\u{3}updated_unix\0\u{3}message_count\0\u{1}controller\0\u{1}archived\0\u{3}device_id\0\u{3}device_name\0\u{3}process_state\0\u{1}mode\0\u{3}parent_session_id\0\u{1}subagents\0\u{3}read_only\0\u{3}transcript_notice\0\u{3}composer_suggestion\0\u{3}descendant_activity\0\u{1}relationship\0\u{1}subsessions\0\u{3}section_id\0\u{3}section_position\0\u{3}search_snippet\0\u{3}parent_title\0\u{1}pinned\0\u{1}launch\0\u{3}muster_archivable\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}provider\0\u{1}title\0\u{1}cwd\0\u{1}state\0\u{3}updated_unix\0\u{3}message_count\0\u{1}controller\0\u{1}archived\0\u{3}device_id\0\u{3}device_name\0\u{3}process_state\0\u{1}mode\0\u{3}parent_session_id\0\u{1}subagents\0\u{3}read_only\0\u{3}transcript_notice\0\u{3}composer_suggestion\0\u{3}descendant_activity\0\u{1}relationship\0\u{1}subsessions\0\u{3}section_id\0\u{3}section_position\0\u{3}search_snippet\0\u{3}parent_title\0\u{1}pinned\0\u{1}launch\0\u{3}muster_archivable\0\u{3}last_turn_outcome\0\u{3}last_turn_unix\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -12919,6 +12930,8 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
     var _subsessions: [Muster_V1_AgentSession] = []
     var _launch: String = String()
     var _musterArchivable: Bool = false
+    var _lastTurnOutcome: String = String()
+    var _lastTurnUnix: UInt64 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12957,6 +12970,8 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
       _subsessions = source._subsessions
       _launch = source._launch
       _musterArchivable = source._musterArchivable
+      _lastTurnOutcome = source._lastTurnOutcome
+      _lastTurnUnix = source._lastTurnUnix
     }
   }
 
@@ -13003,6 +13018,8 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
         case 26: try { try decoder.decodeSingularBoolField(value: &_storage._pinned) }()
         case 27: try { try decoder.decodeSingularStringField(value: &_storage._launch) }()
         case 28: try { try decoder.decodeSingularBoolField(value: &_storage._musterArchivable) }()
+        case 29: try { try decoder.decodeSingularStringField(value: &_storage._lastTurnOutcome) }()
+        case 30: try { try decoder.decodeSingularUInt64Field(value: &_storage._lastTurnUnix) }()
         default: break
         }
       }
@@ -13095,6 +13112,12 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
       if _storage._musterArchivable != false {
         try visitor.visitSingularBoolField(value: _storage._musterArchivable, fieldNumber: 28)
       }
+      if !_storage._lastTurnOutcome.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._lastTurnOutcome, fieldNumber: 29)
+      }
+      if _storage._lastTurnUnix != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._lastTurnUnix, fieldNumber: 30)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -13132,6 +13155,8 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
         if _storage._subsessions != rhs_storage._subsessions {return false}
         if _storage._launch != rhs_storage._launch {return false}
         if _storage._musterArchivable != rhs_storage._musterArchivable {return false}
+        if _storage._lastTurnOutcome != rhs_storage._lastTurnOutcome {return false}
+        if _storage._lastTurnUnix != rhs_storage._lastTurnUnix {return false}
         return true
       }
       if !storagesAreEqual {return false}

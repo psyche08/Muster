@@ -465,3 +465,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0354](0354-bound-claude-cli-titles.md) | Accepted | Show custom Claude titles on bound CLI sessions |
 | [0355](0355-peer-confirmed-staged-install.md) | Accepted | Confirm staged macOS installation from a paired viewer |
 | [0356](0356-bound-sdk-catalog-rows.md) | Accepted | Present one actionable row for a bound Claude SDK transcript |
+| [0360](0360-session-list-activity-and-client.md) | Accepted | Show a single catalog activity and client origin |

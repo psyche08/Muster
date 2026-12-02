@@ -153,6 +153,10 @@ impl Source {
                 entry.info.title = info.title;
             }
             entry.info.updated_unix = entry.info.updated_unix.max(info.updated_unix);
+            entry.info.state = info.state;
+            entry.info.process_state = info.process_state;
+            entry.info.last_turn_outcome = info.last_turn_outcome;
+            entry.info.last_turn_unix = info.last_turn_unix;
             entry.info.read_only = false;
             entry.info.transcript_notice.clear();
         }
@@ -164,6 +168,7 @@ impl Source {
         for entry in self.entries.lock().unwrap().values_mut() {
             entry.info.read_only = true;
             entry.info.state = "unknown".into();
+            entry.info.process_state = "unknown".into();
             entry.info.transcript_notice =
                 "The CLI runtime is unavailable. Cached history is read-only.".into();
             let _ = self.events.send(Event::State(entry.info.clone()));
@@ -186,6 +191,18 @@ impl Source {
             messages,
             pending,
         };
+        let boundary = items.iter().rev().find(|i| {
+            i["itemId"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("turn:") || id.starts_with("user:"))
+        });
+        let settled = boundary.filter(|i| i["body"]["kind"] == "turn");
+        next.info.last_turn_outcome = settled
+            .and_then(|i| i["body"]["state"].as_str())
+            .unwrap_or_default()
+            .into();
+        next.info.last_turn_unix =
+            settled.and_then(|i| i["observedAt"].as_u64()).unwrap_or(0) / 1000;
         next.info.message_count = next.messages.len() as u32;
         if let Some(updated) = items.iter().filter_map(|i| i["observedAt"].as_u64()).max() {
             next.info.updated_unix = next.info.updated_unix.max(updated / 1000);

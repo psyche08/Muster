@@ -81,7 +81,12 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
             meta: meta(session),
             custom_title: false,
             entrypoint: None,
-            launch: "",
+            launch: match session.agent.as_str() {
+                "codex" => "orca-codex",
+                "claude" | "claude-agent-teams" => "orca-claude",
+                "dsh" => "orca-dsh",
+                _ => "",
+            },
             // Orca has no archive, so Muster keeps its own (ADR 0212): the
             // chat leaves Muster's list until Orca records it anew, and
             // nothing of Orca's is written or asked.
@@ -101,6 +106,7 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
                 hidden: true,
                 parent_id: Some(session.clone()),
                 relation: "subagent",
+                launch: "",
                 meta: SessionMeta {
                     title: format!("Subagent {agent}"),
                     // The record is the parent's; whether a sub-agent is
