@@ -226,7 +226,7 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
             };
             row.source_label = device.clone();
             row.launch_label = client_label(s).into();
-            let (activity, hint) = list_activity(s);
+            let (activity, hint) = list_activity(s, state.offline(&s.device_id));
             row.activity = activity.into();
             row.activity_hint = hint.into();
             row.can_organize = can_organize(state, s);
@@ -271,11 +271,18 @@ fn client_label(s: &AgentSession) -> &str {
         ("orca-ide", "orca-claude") => "Orca claude",
         ("orca-ide", "orca-dsh") => "Orca dsh",
         ("catdesk", _) => "CatDesk",
+        ("orca", _) => "", // Legacy CLI group without a concrete client.
         (provider, _) => muster_core::apps::source_label(provider).unwrap_or(provider),
     }
 }
 
-fn list_activity(s: &AgentSession) -> (&'static str, &'static str) {
+fn list_activity(s: &AgentSession, offline: bool) -> (&'static str, &'static str) {
+    if offline {
+        return (
+            "unconfirmed",
+            "The host is offline. Current activity cannot be confirmed.",
+        );
+    }
     match s.state.as_str() {
         "waiting_approval" => {
             return (
@@ -529,29 +536,30 @@ mod projection_tests {
         assert!(!cli.can_organize, "the desktop app has no row to pin");
         assert!(cli.can_archive);
         let owned = row("orca:1");
-        assert_eq!(owned.launch_label, "CLI");
+        assert!(owned.launch_label.is_empty());
         assert!(!owned.can_organize && owned.can_archive);
 
         assert_eq!(
             launch_labels(&sessions),
-            ["Claude Desktop", "Claude CLI", "CLI"],
+            ["Claude Desktop", "Claude CLI", ""],
             "the flat list carries the same labels, in its order"
         );
     }
     #[test]
     fn list_activity_distinguishes_turn_evidence_within_one_indicator() {
         let mut s = AgentSession::default();
-        assert_eq!(list_activity(&s).0, "unconfirmed");
+        assert_eq!(list_activity(&s, false).0, "unconfirmed");
         s.process_state = "running".into();
-        let process = list_activity(&s);
+        let process = list_activity(&s, false);
+        assert_eq!(list_activity(&s, true).0, "unconfirmed");
         assert_eq!(process.0, "active");
         s.last_turn_outcome = "completed".into();
-        assert_eq!(list_activity(&s).0, "completed");
+        assert_eq!(list_activity(&s, false).0, "completed");
         s.state = "running".into();
-        assert_eq!(list_activity(&s).0, process.0);
-        assert_ne!(list_activity(&s).1, process.1);
+        assert_eq!(list_activity(&s, false).0, process.0);
+        assert_ne!(list_activity(&s, false).1, process.1);
         s.state = "waiting_approval".into();
-        assert_eq!(list_activity(&s).0, "waiting_approval");
+        assert_eq!(list_activity(&s, false).0, "waiting_approval");
         for (provider, launch, want) in [
             ("codex", "desktop", "ChatGPT.app"),
             ("codex-cli", "muster", "Codex CLI"),

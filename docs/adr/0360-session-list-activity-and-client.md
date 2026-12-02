@@ -20,7 +20,7 @@ Elapsed time, directories and session titles do not establish turn completion or
 
 ## Consequences
 
-Older peers still supply state and process evidence. A peer without new historical metadata cannot establish the last CLI outcome. No migration of stored sessions is required.
+Older peers still supply state and process evidence. A cached row on an offline host shows unconfirmed activity. A peer without new historical metadata cannot establish the last CLI outcome. Legacy CLI group records that do not identify a client omit the client badge. No migration of stored sessions is required.
 
 ## Verification
 
