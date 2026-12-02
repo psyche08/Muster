@@ -464,3 +464,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0357](0357-windows-workspace-validation.md) | Accepted | Build the Rust workspace on Windows |
 | [0358](0358-windows-reasoning-disclosure.md) | Accepted | Honor reasoning disclosure in the Windows transcript |
 | [0359](0359-commit-derived-desktop-version.md) | Accepted | Derive desktop release numbers from the integration history |
+| [0360](0360-windows-installer-signed-patches.md) | Accepted for implementation | Use Windows Installer publisher-signed patches for standard-user updates |

@@ -162,3 +162,14 @@ binary and source archives named in
 [`terminal_runtime.py`](installer/terminal_runtime.py). Without this setting
 the packager fetches the same files from the MSYS2 repository. Each input
 is verified before extraction.
+
+### Build an MSI baseline and MSP for validation
+
+Use WiX 3.14, Python 3 and a verified, extracted x64 portable ZIP. Supply the signing certificate as a public DER-encoded .cer. Keep the extracted baseline payload and the entire build output at their original paths for future patch builds. Use new output directories on the build volume.
+
+    python src/native/windows/installer/build-msi.py --stage D:\build\v1\extracted --certificate D:\release\publisher.cer --wix D:\tools\wix314 --output D:\build\v1\msi
+    python src/native/windows/installer/build-msi.py --stage D:\build\v2\extracted --certificate D:\release\publisher.cer --wix D:\tools\wix314 --output D:\build\v2\msi --baseline D:\build\v1\msi
+
+The builder produces unsigned candidates. It embeds the public certificate in the MSI and versions the patch family. Use the release signing provider to sign and timestamp the MSI and MSP, then verify both signatures with Windows SDK SignTool. Supply the corresponding source archives from the portable release alongside the binary distribution.
+
+The MSI authors files under the protected x64 Program Files directory at Muster\versions\managed. Migration of existing ZIP services and shortcuts and in-app update discovery require further integration. Use offline images for package validation until installed acceptance in ADR 0360 is complete.
