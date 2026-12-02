@@ -89,6 +89,9 @@ impl Source {
         let _ = self.discover().await;
         Ok(key)
     }
+    pub(crate) fn claude_bindings(&self) -> HashMap<String, String> {
+        self.runtime.claude_bindings()
+    }
     pub fn list(&self) -> Vec<AgentSession> {
         self.entries
             .lock()

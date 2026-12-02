@@ -965,7 +965,8 @@ impl<'a> AgentVisibility<'a> {
         provider_pages: bool,
         shown_sessions: &mut std::collections::BTreeSet<String>,
     ) -> Result<v1::AgentSessionPage, Error> {
-        let snapshot = self.snapshot(agent);
+        let mut snapshot = self.snapshot(agent);
+        agent.merge_bound_transcripts(&mut snapshot.sessions);
         for row in &snapshot.sessions {
             session_ids(row, shown_sessions);
         }
@@ -989,7 +990,6 @@ impl<'a> AgentVisibility<'a> {
         &self,
         agent: &muster_agent::AgentService,
         provider: Option<Provider>,
-        limit: usize,
     ) -> Vec<v1::AgentSession> {
         // Filter every provider, including independent adapters, before limiting.
         let mut sessions: Vec<_> = agent
@@ -1002,7 +1002,6 @@ impl<'a> AgentVisibility<'a> {
                 .cmp(&a.updated_unix)
                 .then_with(|| a.id.cmp(&b.id))
         });
-        sessions.truncate(if limit == 0 { 200 } else { limit });
         sessions
     }
 }
@@ -2117,7 +2116,7 @@ async fn dispatch(
             if r.grouped && r.query.trim().is_empty() {
                 let visible = AgentVisibility::new(daemon, ctx);
                 let snapshot = visible.snapshot(agent);
-                let sessions = snapshot
+                let mut sessions = snapshot
                     .sessions
                     .into_iter()
                     .filter(|s| matches_provider(&s.provider))
@@ -2127,6 +2126,7 @@ async fn dispatch(
                     .into_iter()
                     .filter(|s| matches_provider(&s.provider))
                     .collect();
+                agent.merge_bound_transcripts(&mut sessions);
                 let paginate = if r.provider_pages {
                     muster_agent::catalog::provider_page
                 } else {
@@ -2136,18 +2136,17 @@ async fn dispatch(
                 page.notice = snapshot.notice;
                 return Ok(Resp::AgentSessions(page));
             }
+            let visible = AgentVisibility::new(daemon, ctx);
+            let mut sessions = visible.list(agent, provider);
+            sessions.retain(|s| matches_provider(&s.provider));
+            let transcripts = agent.merge_bound_transcripts(&mut sessions);
             if !r.query.trim().is_empty() {
-                let visible = AgentVisibility::new(daemon, ctx);
-                let sessions = visible
-                    .list(agent, provider, usize::MAX)
-                    .into_iter()
-                    .filter(|s| matches_provider(&s.provider))
-                    .collect();
                 let mut page = agent
                     .search(
                         &r.query,
                         &r.search_cursor,
                         sessions,
+                        &transcripts,
                         if r.limit == 0 { 100 } else { r.limit as usize },
                     )
                     .await?;
@@ -2155,7 +2154,12 @@ async fn dispatch(
                 page.sessions = page
                     .sessions
                     .into_iter()
-                    .filter_map(|s| AgentVisibility::new(daemon, ctx).project(agent, s))
+                    .filter(|s| {
+                        transcripts
+                            .get(&s.id)
+                            .is_none_or(|sdk| visible.session(agent, sdk))
+                    })
+                    .filter_map(|s| visible.project(agent, s))
                     .collect();
                 return Ok(Resp::AgentSessions(page));
             }
@@ -2165,14 +2169,8 @@ async fn dispatch(
                     .into_iter()
                     .filter(|s| matches_provider(&s.provider))
                     .collect(),
-                sessions: AgentVisibility::new(daemon, ctx)
-                    .list(
-                        agent,
-                        provider,
-                        if native { usize::MAX } else { r.limit as usize },
-                    )
+                sessions: sessions
                     .into_iter()
-                    .filter(|s| matches_provider(&s.provider))
                     .take(if r.limit == 0 { 200 } else { r.limit as usize })
                     .collect(),
                 ..Default::default()

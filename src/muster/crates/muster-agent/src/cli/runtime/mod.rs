@@ -696,6 +696,17 @@ impl NativeRuntime {
             hex::encode(&session.id)
         )
     }
+    pub(super) fn claude_bindings(&self) -> HashMap<String, String> {
+        self.store
+            .lock()
+            .unwrap()
+            .sessions
+            .values()
+            .filter(|s| s.agent == "claude" && !s.provider_id.is_empty())
+            .map(|s| (self.key(s), s.provider_id.clone()))
+            .collect()
+    }
+
     pub(super) fn catalog(
         &self,
         claude_titles: Option<&HashMap<String, String>>,
