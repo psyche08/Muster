@@ -24,4 +24,7 @@ Older peers still supply state and process evidence. A cached row on an offline 
 
 ## Verification
 
-Exercise the status precedence, journal replay across restart and client mapping. Verify the installed host and paired viewer against existing sessions without changing a provider session.
+- Five catalog projection tests, the journal reopen regression, and ten native CLI tests passed on macOS. The reopen test includes a later submission that supersedes a completed turn.
+- Built the Rust daemon, FFI and macOS Release application at `9ad7d984`. The signed bundle passed strict recursive signature verification and its embedded LaunchAgent matched the installed plist on both Macs. Each installer observed the old daemon exit, the new daemon and GUI start, and a fresh device-info reply from the opposite viewer before accepting success.
+- Read the installed macOS lists through accessibility. A desktop session previously showing both unknown and process alive displayed one active indicator. Bound CLI rows showed the concrete client and retained their titles. One showed the last turn completed. Another had a newer submission after its last completion and showed unconfirmed, consistent with the journal. The viewer exposed 98 labeled rows with no generic Desktop or Muster CLI badge and no separate process-alive text.
+- Observed ChatGPT.app, Claude Desktop, Claude CLI, Codex CLI, DSH and Orca claude in the installed lists. Orca codex and Orca dsh were covered by projection tests; no live instance of either was verified. No provider session input was sent.
