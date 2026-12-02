@@ -1,5 +1,8 @@
 //! An account-local lease for the ordinary physical console. The pipe carries a
 //! bounded launch profile, never a program name, command line, file path or input.
+mod diagnostic;
+
+use self::diagnostic::CaptureStartup;
 use super::{engine::*, host};
 use crate::Error;
 use muster_net::remote_desktop::gamestream::{EnginePorts, LocalEngine};
@@ -395,6 +398,7 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
         &std::env::current_exe()?.with_file_name("musterd.exe"),
         None,
     )?;
+    let mut trace = CaptureStartup::new(muster_paths::log_dir());
     let request = timeout(Duration::from_secs(3), async {
         let mut launch = [0u8; 25];
         pipe.read_exact(&mut launch).await?;
@@ -413,6 +417,7 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
         Ok::<_, anyhow::Error>((Launch::parse(&launch)?, settings))
     })
     .await??;
+    trace.stage("console.surface", None);
     let surface = CaptureSurface::select(id)
         .filter(|s| s.current() && owns_console_account(id, sid).unwrap_or(false));
     let Some(surface) = surface else {
@@ -422,9 +427,11 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
     let (launch, video) = request;
     let window = surface.window();
     let launch = launch.for_surface(window.is_some());
+    trace.stage("display.mode", None);
     let (width, height) = host::video_mode(video.as_ref(), muster_platform::desktop_pixels())?;
     let mode = format!("{width}x{height}x{}", video.map_or(30, |s| s.fps));
     let cursor = video.is_none_or(|s| s.show_cursor);
+    trace.stage("engine.locate", None);
     let engine = program(host::CAPTURE_HOST)?;
     let (mut owner, mut reply) = tokio::io::split(pipe);
     let media = async {
@@ -436,6 +443,7 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
             &mode,
             window,
             cursor,
+            |step, status| trace.stage(step, status),
         )
         .await
         {
@@ -445,13 +453,16 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
                 return Err(error.into());
             }
         };
+        trace.stage("engine.liveness", None);
         let pid = process
             .engine
             .pid()
             .ok_or_else(|| unavailable("stream engine exited"))?;
+        trace.stage("console.recheck", None);
         if !surface.current() {
             return Ok(());
         }
+        trace.stage("broker.ready", None);
         reply
             .write_u8(if window.is_some() {
                 READY_VIEW_ONLY
@@ -463,19 +474,50 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
         reply.write_u16(process.ports.base()).await?;
         reply.write_u16(width).await?;
         reply.write_u16(height).await?;
+        trace.ready();
         Err::<(), anyhow::Error>(process.engine.exited().await.into())
     };
-    tokio::select! {
+    let (result, outcome) = tokio::select! {
         biased;
-        _ = owner.read_u8() => Ok(()),
-        _ = async { while surface.current() { sleep(Duration::from_millis(50)).await; } } => Ok(()),
-        result = media => result,
-    }
+        _ = owner.read_u8() => (Ok(()), "owner_closed"),
+        _ = async { while surface.current() { sleep(Duration::from_millis(50)).await; } } => (Ok(()), "surface_changed"),
+        result = media => (result, "failed"),
+    };
+    trace.outcome = outcome;
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn missing_engine_records_spawn_failure_without_launch_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut trace = CaptureStartup::new(Some(dir.path().into()));
+        let launch = Launch {
+            mouse: false,
+            keyboard: false,
+            key: [0xab; 20],
+        };
+        let result = host::start(
+            &dir.path().join("absent.exe"),
+            None,
+            EnginePorts::from_local_base(55000).unwrap(),
+            &launch,
+            "1280x720x30",
+            None,
+            true,
+            |step, status| trace.stage(step, status),
+        )
+        .await;
+        assert!(result.is_err());
+        drop(trace);
+        let line = std::fs::read_to_string(dir.path().join("capture-startup-failure.log")).unwrap();
+        assert!(line.contains("stage=engine.spawn"));
+        assert!(!line.contains("abab"));
+        assert!(!line.contains("absent.exe"));
+    }
 
     #[test]
     fn socket_owner_must_be_the_installed_image_in_the_expected_session() {
