@@ -134,7 +134,8 @@ struct CatalogSessionRow: View, Equatable {
                     .padding(.leading, CGFloat(min(row.depth, 8) - 1) * 14 + 6)
             }
             Button { core.openAgent(row.session.id, device: row.session.deviceID) } label: {
-                SessionRow(session: row.session, source: row.sourceLabel, launch: row.launchLabel)
+                SessionRow(session: row.session, source: row.sourceLabel, launch: row.launchLabel,
+                           activity: row.activity, activityHint: row.activityHint)
             }.buttonStyle(.plain)
             if row.expandable {
                 Button { core.agentCatalogAction(.toggleFamily, value: row.key) } label: {
@@ -366,8 +367,16 @@ struct TurnFooter: View {
 struct SessionRow: View {
     let session: Muster_V1_AgentSession
     let source: String
-    /// How the session was started (Desktop, CLI, …), projected by Rust.
+    private var activityDescription: String {
+        guard session.lastTurnUnix > 0, activity == session.lastTurnOutcome else { return activityHint }
+        let date = Date(timeIntervalSince1970: TimeInterval(session.lastTurnUnix))
+        return "\(activityHint) \(date.formatted(date: .abbreviated, time: .standard))"
+    }
+
+    /// Concrete originating client, projected by Shared Rust.
     var launch: String = ""
+    var activity: String = ""
+    var activityHint: String = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -376,13 +385,10 @@ struct SessionRow: View {
                     .chatFont(.sidebarRow).lineLimit(1).truncationMode(.tail)
                     .help(session.title.isEmpty ? session.id : session.title)
                 Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 2) {
-                    StateBadge(state: session.state)
-                        .labelStyle(.titleAndIcon)
-                    if session.processState == "running" && session.state == "unknown" {
-                        Text("process alive").chatFont(.caption).foregroundStyle(.secondary)
-                    }
-                }.fixedSize(horizontal: true, vertical: false)
+                StateBadge(state: activity)
+                    .labelStyle(.titleAndIcon)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .help(activityDescription)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if !launch.isEmpty {
@@ -419,6 +425,11 @@ struct StateBadge: View {
     let state: String
     var body: some View {
         switch state {
+        case "active": Label("active", systemImage: "circle.fill").chatFont(.caption).foregroundStyle(.green)
+        case "completed": Text("last turn completed").chatFont(.caption).foregroundStyle(.secondary)
+        case "interrupted": Text("last turn interrupted").chatFont(.caption).foregroundStyle(.secondary)
+        case "failed": Text("last turn failed").chatFont(.caption).foregroundStyle(.orange)
+        case "unconfirmed": Text("unconfirmed").chatFont(.caption).foregroundStyle(.secondary)
         case "running": Label("working", systemImage: "circle.fill").chatFont(.caption).foregroundStyle(.green)
         case "waiting_approval": Label("needs you", systemImage: "hand.raised.fill").chatFont(.caption).foregroundStyle(.orange)
         case "idle": Text("idle").chatFont(.caption).foregroundStyle(.secondary)

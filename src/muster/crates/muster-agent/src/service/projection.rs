@@ -266,6 +266,15 @@ impl AgentService {
         self.inner.lock().unwrap().sections.notices.clone()
     }
 
+    /// Coalesce only the caller's visible rows on this host. The returned map
+    /// lets search read the SDK document under its own access check.
+    pub fn merge_bound_transcripts(&self, rows: &mut Vec<AgentSession>) -> HashMap<String, String> {
+        let Some(cli) = &self.cli else {
+            return HashMap::new();
+        };
+        crate::catalog::merge_bound_transcripts(rows, &cli.claude_bindings())
+    }
+
     /// Visible sessions, newest first.
     pub fn list(&self, provider: Option<Provider>, limit: usize) -> Vec<AgentSession> {
         let inner = self.inner.lock().unwrap();

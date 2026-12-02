@@ -224,12 +224,11 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
             } else {
                 &s.device_name
             };
-            let mut origin = vec![provider_title(&s.provider)];
-            if !device.is_empty() {
-                origin.push(device.clone());
-            }
-            row.source_label = origin.join(" · ");
-            row.launch_label = launch_label(&s.launch).into();
+            row.source_label = device.clone();
+            row.launch_label = client_label(s).into();
+            let (activity, hint) = list_activity(s, state.offline(&s.device_id));
+            row.activity = activity.into();
+            row.activity_hint = hint.into();
             row.can_organize = can_organize(state, s);
             row.can_archive = can_archive(state, s);
             row.organizing = state.agent_organizing.contains(&row.key);
@@ -255,26 +254,60 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
 /// How the session was started (ADR 0212), as the provider recorded it.
 /// The flat session list's labels, one per session in the same order.
 pub(crate) fn launch_labels(sessions: &[AgentSession]) -> Vec<String> {
-    sessions
-        .iter()
-        .map(|s| launch_label(&s.launch).into())
-        .collect()
+    sessions.iter().map(|s| client_label(s).into()).collect()
 }
-pub(crate) fn launch_label(launch: &str) -> &'static str {
-    match launch {
-        "desktop" => "Desktop",
-        "cli" => "CLI",
-        "exec" => "CLI exec",
-        "ide" => "IDE",
-        "sdk" => "SDK",
-        "muster" => "Muster CLI",
-        _ => "",
+fn client_label(s: &AgentSession) -> &str {
+    match (s.provider.as_str(), s.launch.as_str()) {
+        ("chatgpt", _) | ("codex", "desktop") => "ChatGPT.app",
+        ("codex", _) if s.mode == "chat" => "ChatGPT.app",
+        ("claude", "desktop") => "Claude Desktop",
+        ("claude", _) if s.mode == "chat" => "Claude Desktop",
+        ("codex-cli", _) | ("codex", "cli" | "exec") => "Codex CLI",
+        ("claude-cli", _) | ("claude", "cli" | "exec") => "Claude CLI",
+        ("codex", "sdk") => "Codex SDK",
+        ("claude", "sdk") => "Claude SDK",
+        ("deepseek", _) => "DSH",
+        ("orca-ide", "orca-codex") => "Orca codex",
+        ("orca-ide", "orca-claude") => "Orca claude",
+        ("orca-ide", "orca-dsh") => "Orca dsh",
+        ("catdesk", _) => "CatDesk",
+        ("orca", _) => "", // Legacy CLI group without a concrete client.
+        (provider, _) => muster_core::apps::source_label(provider).unwrap_or(provider),
     }
 }
-fn provider_title(provider: &str) -> String {
-    muster_core::apps::source_label(provider)
-        .unwrap_or(provider)
-        .into()
+
+fn list_activity(s: &AgentSession, offline: bool) -> (&'static str, &'static str) {
+    if offline {
+        return (
+            "unconfirmed",
+            "The host is offline. Current activity cannot be confirmed.",
+        );
+    }
+    match s.state.as_str() {
+        "waiting_approval" => {
+            return (
+                "waiting_approval",
+                "This session is waiting for your response.",
+            );
+        }
+        "running" => return ("active", "The current turn is working."),
+        _ => {}
+    }
+    match s.last_turn_outcome.as_str() {
+        "completed" => return ("completed", "The last turn completed."),
+        "interrupted" => return ("interrupted", "The last turn was interrupted."),
+        "failed" => return ("failed", "The last turn failed."),
+        _ => {}
+    }
+    match (s.state.as_str(), s.process_state.as_str()) {
+        ("idle", _) => ("idle", "The session is idle."),
+        ("ended", _) | (_, "ended") => ("ended", "The session process has ended."),
+        (_, "running") => (
+            "active",
+            "The session process is running. Turn activity is unconfirmed.",
+        ),
+        _ => ("unconfirmed", "Current session activity is unconfirmed."),
+    }
 }
 fn append(
     s: &AgentSession,
@@ -496,21 +529,50 @@ mod projection_tests {
                 .unwrap()
         };
         let desktop = row(uuid);
-        assert_eq!(desktop.launch_label, "Desktop");
+        assert_eq!(desktop.launch_label, "Claude Desktop");
         assert!(desktop.can_organize && desktop.can_archive);
         let cli = row("aaaaaaaa-2222-4333-8444-555555555555");
-        assert_eq!(cli.launch_label, "CLI");
+        assert_eq!(cli.launch_label, "Claude CLI");
         assert!(!cli.can_organize, "the desktop app has no row to pin");
         assert!(cli.can_archive);
         let owned = row("orca:1");
-        assert_eq!(owned.launch_label, "Muster CLI");
+        assert!(owned.launch_label.is_empty());
         assert!(!owned.can_organize && owned.can_archive);
 
         assert_eq!(
             launch_labels(&sessions),
-            ["Desktop", "CLI", "Muster CLI"],
+            ["Claude Desktop", "Claude CLI", ""],
             "the flat list carries the same labels, in its order"
         );
+    }
+    #[test]
+    fn list_activity_distinguishes_turn_evidence_within_one_indicator() {
+        let mut s = AgentSession::default();
+        assert_eq!(list_activity(&s, false).0, "unconfirmed");
+        s.process_state = "running".into();
+        let process = list_activity(&s, false);
+        assert_eq!(list_activity(&s, true).0, "unconfirmed");
+        assert_eq!(process.0, "active");
+        s.last_turn_outcome = "completed".into();
+        assert_eq!(list_activity(&s, false).0, "completed");
+        s.state = "running".into();
+        assert_eq!(list_activity(&s, false).0, process.0);
+        assert_ne!(list_activity(&s, false).1, process.1);
+        s.state = "waiting_approval".into();
+        assert_eq!(list_activity(&s, false).0, "waiting_approval");
+        for (provider, launch, want) in [
+            ("codex", "desktop", "ChatGPT.app"),
+            ("codex-cli", "muster", "Codex CLI"),
+            ("deepseek", "", "DSH"),
+            ("orca-ide", "orca-codex", "Orca codex"),
+            ("orca-ide", "orca-claude", "Orca claude"),
+            ("orca-ide", "orca-dsh", "Orca dsh"),
+            ("orca-ide", "", "Orca"),
+        ] {
+            s.provider = provider.into();
+            s.launch = launch.into();
+            assert_eq!(client_label(&s), want);
+        }
     }
     #[test]
     fn ten_roots_are_shown_with_all_children_and_load_more_advances_ten() {

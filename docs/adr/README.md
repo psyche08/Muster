@@ -459,8 +459,12 @@ superseding decisions get new numbers and bidirectional links.
 | [0348](0348-shared-download-store.md) | Accepted | Keep pinned build downloads in a store shared across checkouts |
 | [0349](0349-remote-key-forwarding-and-input-capture.md) | Accepted; corrected by 0350; physical acceptance pending | Forward every key and capture input on the macOS Remote viewer |
 | [0350](0350-host-engine-key-transitions.md) | Accepted; hands-on acceptance pending | Deliver real key transitions in the Remote host engine |
-| [0351](0351-covered-lease-skips-foreground-admission.md) | Proposed; device acceptance pending | A covered Locked Use lease skips foreground window admission |
+| [0351](0351-covered-lease-skips-foreground-admission.md) | Proposed; phone-to-locked-Mac send verified | A covered Locked Use lease skips foreground window admission |
 | [0352](0352-reasoning-collapsed-by-default.md) | Accepted | Reasoning starts collapsed in a session |
+| [0353](0353-supervised-macos-install.md) | Accepted for this installation | Require peer confirmation for a remote-only macOS replacement |
+| [0354](0354-bound-claude-cli-titles.md) | Accepted | Show custom Claude titles on bound CLI sessions |
+| [0355](0355-peer-confirmed-staged-install.md) | Accepted | Confirm staged macOS installation from a paired viewer |
+| [0356](0356-bound-sdk-catalog-rows.md) | Accepted | Present one actionable row for a bound Claude SDK transcript |
 | [0357](0357-windows-workspace-validation.md) | Accepted | Build the Rust workspace on Windows |
 | [0358](0358-windows-reasoning-disclosure.md) | Accepted | Honor reasoning disclosure in the Windows transcript |
 | [0359](0359-commit-derived-desktop-version.md) | Accepted | Derive desktop release numbers from the integration history |
@@ -468,3 +472,6 @@ superseding decisions get new numbers and bidirectional links.
 | [0361](0361-windows-capture-startup-diagnostics.md) | Accepted | Record Windows capture startup failures |
 | [0362](0362-fresh-private-capture-launch-connection.md) | Accepted | Use a fresh connection for the private capture launch |
 | [0363](0363-mac-remote-activation-click.md) | Accepted | Deliver the macOS viewer activation click to the remote surface |
+| [0364](0364-windows-presence-request-deadline.md) | Accepted | Explain and expire interactive Windows presence requests |
+| [0365](0365-live-macos-transcript-items.md) | Accepted | Update live macOS transcript items in place |
+| [0366](0366-session-list-activity-and-client.md) | Accepted | Show a single catalog activity and client origin |

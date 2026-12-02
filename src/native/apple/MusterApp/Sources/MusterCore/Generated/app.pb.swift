@@ -1599,6 +1599,11 @@ public nonisolated struct Muster_App_AgentCatalogRow: Sendable {
   /// Rust-projected start origin, e.g. Desktop or CLI; empty hides it
   public var launchLabel: String = String()
 
+  /// Projected list indicator, independent of action eligibility
+  public var activity: String = String()
+
+  public var activityHint: String = String()
+
   /// Archive is offered (native organization or the daemon's own catalog)
   public var canArchive: Bool = false
 
@@ -6855,7 +6860,7 @@ nonisolated extension Muster_App_AgentOrganizationTarget: SwiftProtobuf.Message,
 
 nonisolated extension Muster_App_AgentCatalogRow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentCatalogRow"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}session\0\u{1}depth\0\u{1}expandable\0\u{1}expanded\0\u{3}parent_title\0\u{3}source_label\0\u{3}can_organize\0\u{1}organizing\0\u{1}destinations\0\u{3}removable_section\0\u{3}launch_label\0\u{3}can_archive\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}session\0\u{1}depth\0\u{1}expandable\0\u{1}expanded\0\u{3}parent_title\0\u{3}source_label\0\u{3}can_organize\0\u{1}organizing\0\u{1}destinations\0\u{3}removable_section\0\u{3}launch_label\0\u{3}can_archive\0\u{1}activity\0\u{3}activity_hint\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6876,6 +6881,8 @@ nonisolated extension Muster_App_AgentCatalogRow: SwiftProtobuf.Message, SwiftPr
       case 11: try { try decoder.decodeSingularStringField(value: &self.removableSection) }()
       case 12: try { try decoder.decodeSingularStringField(value: &self.launchLabel) }()
       case 13: try { try decoder.decodeSingularBoolField(value: &self.canArchive) }()
+      case 14: try { try decoder.decodeSingularStringField(value: &self.activity) }()
+      case 15: try { try decoder.decodeSingularStringField(value: &self.activityHint) }()
       default: break
       }
     }
@@ -6925,6 +6932,12 @@ nonisolated extension Muster_App_AgentCatalogRow: SwiftProtobuf.Message, SwiftPr
     if self.canArchive != false {
       try visitor.visitSingularBoolField(value: self.canArchive, fieldNumber: 13)
     }
+    if !self.activity.isEmpty {
+      try visitor.visitSingularStringField(value: self.activity, fieldNumber: 14)
+    }
+    if !self.activityHint.isEmpty {
+      try visitor.visitSingularStringField(value: self.activityHint, fieldNumber: 15)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6941,6 +6954,8 @@ nonisolated extension Muster_App_AgentCatalogRow: SwiftProtobuf.Message, SwiftPr
     if lhs.removableSection != rhs.removableSection {return false}
     if lhs.sourceLabel != rhs.sourceLabel {return false}
     if lhs.launchLabel != rhs.launchLabel {return false}
+    if lhs.activity != rhs.activity {return false}
+    if lhs.activityHint != rhs.activityHint {return false}
     if lhs.canArchive != rhs.canArchive {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true

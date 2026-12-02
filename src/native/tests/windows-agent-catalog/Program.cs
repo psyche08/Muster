@@ -46,6 +46,7 @@ internal static class Program
         QueuedMessagesTests.Run(captures);
         AgentSidebarTests.Run(captures);
         BrowserPanelTests.Run();
+        PresencePromptTests.Run();
         ChatOptionsTests.Run();
         Console.WriteLine("Passed conversation options, refresh and scope changes.");
         InvitePanelTests.Run();

@@ -115,6 +115,12 @@ This supersedes the key set of ADR 0319 and the Escape handling of ADR 0330.
   test or review step sent a stroke through a real host, so the host filter
   went unnoticed until the installed build was typed into. ADR 0350 records
   the end-to-end reproduction and the stroke-by-stroke check that followed.
+- On 2026-12-02 at 01:48:29 UTC, an installed macOS viewer connected to
+  an unlocked macOS host through Remote. The viewer showed keyboard and
+  mouse capture and the release chord. The host logged
+  `mouse=true keyboard=true (control grant=true, viewer offers keyboard=true, opened locked=false)`.
+  This records the session grant. The host log at session open carries no
+  per-key transitions or repeat counts.
 - Not yet verified: physical acceptance of the viewer capture path on two
   Macs with real key events — shortcuts, arrows and an
   input method on the host; the release chord; automatic release on session

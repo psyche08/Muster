@@ -17,6 +17,13 @@ use std::sync::{
 };
 use std::time::Duration;
 
+struct CatalogEvidence {
+    updated: u64,
+    pending_generation: Option<String>,
+    outcome: Option<String>,
+    observed: Option<u64>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Session {
     id: String,
@@ -696,16 +703,51 @@ impl NativeRuntime {
             hex::encode(&session.id)
         )
     }
-    pub(super) fn catalog(&self) -> Result<Vec<(String, AgentSession)>, Error> {
+    pub(super) fn claude_bindings(&self) -> HashMap<String, String> {
+        self.store
+            .lock()
+            .unwrap()
+            .sessions
+            .values()
+            .filter(|s| s.agent == "claude" && !s.provider_id.is_empty())
+            .map(|s| (self.key(s), s.provider_id.clone()))
+            .collect()
+    }
+
+    pub(super) fn catalog(
+        &self,
+        claude_titles: Option<&HashMap<String, String>>,
+    ) -> Result<Vec<(String, AgentSession)>, Error> {
         self.ensure_active()?;
         let store = self.store.lock().unwrap();
         let mut query = store
             .db
-            .prepare("SELECT session, MAX(observed) FROM items GROUP BY session")
+            .prepare(
+                "WITH summary AS (
+                SELECT session, MAX(observed) AS updated,
+                       MAX(CASE WHEN id GLOB 'user:*' OR id GLOB 'turn:*' THEN seq END) AS boundary,
+                       MAX(CASE WHEN id GLOB 'prompt:*' THEN
+                           CASE WHEN json_extract(body,'$.resolution.state') = 'pending'
+                                THEN json_extract(body,'$.generation') END END) AS pending
+                FROM items GROUP BY session
+            )
+            SELECT summary.session, updated, pending,
+                   CASE WHEN item.id GLOB 'turn:*' THEN json_extract(item.body,'$.state') END,
+                   item.observed
+            FROM summary LEFT JOIN items AS item ON item.seq = boundary",
+            )
             .map_err(db_error)?;
-        let updated: HashMap<String, u64> = query
+        let evidence: HashMap<String, CatalogEvidence> = query
             .query_map([], |row| {
-                Ok((row.get(0)?, row.get::<_, i64>(1)?.max(0) as u64))
+                Ok((
+                    row.get(0)?,
+                    CatalogEvidence {
+                        updated: row.get::<_, i64>(1)?.max(0) as u64,
+                        pending_generation: row.get(2)?,
+                        outcome: row.get(3)?,
+                        observed: row.get::<_, Option<i64>>(4)?.map(|n| n.max(0) as u64),
+                    },
+                ))
             })
             .map_err(db_error)?
             .collect::<Result<_, _>>()
@@ -714,22 +756,52 @@ impl NativeRuntime {
             .sessions
             .values()
             .map(|s| {
-                let title = Path::new(&s.cwd)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("CLI session");
+                let evidence = evidence.get(&s.id);
+                let live = !s.generation.is_empty();
+                let pending = live
+                    && evidence.and_then(|e| e.pending_generation.as_ref()) == Some(&s.generation);
+                let outcome = evidence
+                    .and_then(|e| e.outcome.as_deref())
+                    .unwrap_or_default();
+                let custom = claude_titles
+                    .filter(|_| s.agent == "claude" && !s.provider_id.is_empty())
+                    .and_then(|titles| titles.get(&s.provider_id));
+                let title = custom.cloned().unwrap_or_else(|| {
+                    let directory = Path::new(&s.cwd)
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("CLI session");
+                    format!("{} · {directory}", s.cli().label)
+                });
                 (
                     s.id.clone(),
                     AgentSession {
                         id: self.key(s),
-                        title: format!("{} · {title}", s.cli().label),
+                        title,
                         cwd: s.cwd.clone(),
-                        updated_unix: updated.get(&s.id).copied().unwrap_or(s.created_at) / 1000,
+                        updated_unix: evidence.map_or(s.created_at, |e| e.updated) / 1000,
+                        last_turn_outcome: outcome.to_owned(),
+                        last_turn_unix: evidence
+                            .filter(|_| !outcome.is_empty())
+                            .and_then(|e| e.observed)
+                            .unwrap_or(0)
+                            / 1000,
                         provider: s.cli().provider.into(),
                         mode: "cli".into(),
                         controller: s.cli().provider.into(),
-                        process_state: "unknown".into(),
-                        state: "unknown".into(),
+                        process_state: if live { "running" } else { "unknown" }.into(),
+                        state: if pending {
+                            "waiting_approval"
+                        } else if live && s.state == "running" {
+                            "running"
+                        } else if live
+                            && matches!(s.state.as_str(), "completed" | "interrupted" | "idle")
+                        {
+                            "idle"
+                        } else {
+                            "unknown"
+                        }
+                        .into(),
                         launch: crate::launch::MUSTER.into(),
                         // Muster owns this store; archiving never touches it.
                         muster_archivable: true,
@@ -948,6 +1020,86 @@ mod tests {
         assert!(NativeRuntime::open(dir.path()).is_err());
         drop(first);
         assert!(NativeRuntime::open(dir.path()).is_ok());
+    }
+    #[tokio::test]
+    async fn catalog_uses_bound_claude_titles_across_refresh_and_reopen() {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let programs = HashMap::from([("claude".into(), std::env::current_exe().unwrap())]);
+        let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+        let create = |operation| {
+            runtime
+                .create(
+                    cwd.path().to_str().unwrap(),
+                    "claude",
+                    operation,
+                    &HashMap::new(),
+                    &CreateOptions::default(),
+                )
+                .unwrap()
+        };
+        let first = create("first");
+        let second = create("second");
+        let unbound = create("unbound");
+        runtime
+            .update(&first, |s| {
+                s.provider_id = "provider-a".into();
+                s.scoped_session_id = false;
+            })
+            .unwrap();
+        runtime
+            .update(&second, |s| s.provider_id = "provider-b".into())
+            .unwrap();
+        runtime
+            .item(
+                &first,
+                "turn:old",
+                json!({"kind":"turn","state":"completed"}),
+            )
+            .unwrap();
+        runtime
+            .item(
+                &second,
+                "turn:old",
+                json!({"kind":"turn","state":"completed"}),
+            )
+            .unwrap();
+        runtime
+            .item(&second, "user:new", json!({"kind":"message","role":"user"}))
+            .unwrap();
+        let keys = [&first, &second, &unbound].map(|id| runtime.session_key(id).unwrap());
+        drop(runtime);
+
+        let runtime = NativeRuntime::open(journal.path()).unwrap();
+        let (events, _) = tokio::sync::broadcast::channel(8);
+        let source = crate::cli::Source::new(runtime, events);
+        let fallback = format!(
+            "Claude Code CLI · {}",
+            cwd.path().file_name().unwrap().to_str().unwrap()
+        );
+        let mut titles = HashMap::from([
+            ("provider-a".into(), "First review".into()),
+            ("provider-b".into(), "Second review".into()),
+        ]);
+        source.discover_with_titles(Some(&titles)).await.unwrap();
+        let completed = source.session(&keys[0]).unwrap();
+        assert_eq!(completed.last_turn_outcome, "completed");
+        assert!(completed.last_turn_unix > 0);
+        assert_eq!(completed.process_state, "unknown");
+        assert!(
+            source
+                .session(&keys[1])
+                .unwrap()
+                .last_turn_outcome
+                .is_empty()
+        );
+        let names = || keys.clone().map(|key| source.session(&key).unwrap().title);
+        assert_eq!(names(), ["First review", "Second review", &fallback]);
+        titles.insert("provider-a".into(), "Renamed review".into());
+        titles.remove("provider-b");
+        source.discover_with_titles(Some(&titles)).await.unwrap();
+        source.discover().await.unwrap();
+        assert_eq!(names(), ["Renamed review", &fallback, &fallback]);
     }
     #[tokio::test]
     #[ignore = "requires installed native Codex and Claude CLIs"]

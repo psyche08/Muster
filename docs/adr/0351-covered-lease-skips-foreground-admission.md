@@ -26,4 +26,6 @@ Under a lease, protection against physical input rests on the lease guards alone
 
 ## Verification
 
-The daemon and platform library suites pass. Device acceptance needs a signed send from a phone to a locked Mac whose provider application was frontmost before the lock; record the result here.
+The daemon and platform library suites pass.
+
+On 2026-12-01 the operator reported completing the phone-to-Mac scenario with ChatGPT frontmost immediately before locking and Codex as the destination. At 14:43:46 UTC the target daemon verified the operation signature. It admitted the operation under the covered lease and logged `native preparation ready` at 14:43:48 UTC (947 ms). The Codex provider receipt and the applied send were recorded at 14:43:49 UTC, followed by relocking under cover. The operation produced no `The foreground window is unavailable` refusal. The phone display and pre-lock foreground app were outside the daemon trace.

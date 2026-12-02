@@ -516,9 +516,8 @@ internal sealed class Desktop : Form
         {
             try
             {
-                var hwnd = Handle;
-                result.Data = ByteString.CopyFrom(await Task.Run(() =>
-                    Presence.Sign(hwnd, e.Authenticate.Reason, e.Authenticate.Message.ToByteArray())));
+                result.Data = ByteString.CopyFrom(await PresencePrompt.RequestAsync(this,
+                    e.Authenticate.Reason, e.Authenticate.Message.ToByteArray()));
                 result.Ok = true;
             }
             catch (Exception ex) { result.Error = ex.Message; }
@@ -556,7 +555,7 @@ internal sealed class Desktop : Form
         }
         else
             result.Error = $"{e.EfCase} is unavailable on this Windows client.";
-        core.Answer(id, result);
+        if (!IsDisposed && !Disposing) core.Answer(id, result);
     }
     static string Reported(string? value) => string.IsNullOrWhiteSpace(value) ? "not reported" : value;
 
@@ -762,7 +761,7 @@ internal sealed class Desktop : Form
             if (page == Page.Settings && group == SettingsGroup.Device)
             {
                 if (deviceAuthAvailable)
-                    AddAction("Register presence candidate", () => ShowPresenceReport(() => Presence.Register(Handle, core.Socket)));
+                    AddAction("Register presence candidate", () => ShowPresenceReport(() => Presence.Register(this, core.Socket)));
                 var desktopVersion = typeof(Desktop).Assembly.GetName().Version?.ToString(3);
                 lines.Add($"Desktop version    {Reported(desktopVersion)}");
                 lines.Add($"Local node version    {Reported(v.Self?.Version)}");

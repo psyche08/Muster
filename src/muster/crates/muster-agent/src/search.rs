@@ -59,6 +59,7 @@ impl AgentService {
         query: &str,
         cursor: &str,
         sessions: Vec<AgentSession>,
+        transcripts: &std::collections::HashMap<String, String>,
         limit: usize,
     ) -> Result<AgentSessionPage, Error> {
         let query = query.trim().to_string();
@@ -77,7 +78,14 @@ impl AgentService {
             sessions
                 .into_iter()
                 .map(|s| {
-                    let d = inner.catalog.get(&s.id).cloned();
+                    let (id, provider) = transcripts
+                        .get(&s.id)
+                        .map_or((&s.id, s.provider.as_str()), |sdk| (sdk, "claude"));
+                    let d = inner
+                        .catalog
+                        .get(id)
+                        .filter(|d| d.provider.as_str() == provider)
+                        .cloned();
                     (s, d)
                 })
                 .collect()
@@ -128,12 +136,9 @@ fn scan(
             page.sessions.push(session);
             continue;
         }
-        let Some(d) = discovered.filter(|d| {
-            !d.archived
-                && d.provider.as_str() == session.provider
-                && !d.hidden
-                && d.provider.profile().records.is_some()
-        }) else {
+        let Some(d) = discovered
+            .filter(|d| !d.archived && !d.hidden && d.provider.profile().records.is_some())
+        else {
             partial = true;
             continue;
         };
