@@ -1,0 +1,25 @@
+# ADR 0354: Show the bound Claude session's custom title in the CLI catalog
+
+- Date: 2026-12-02
+- Status: Accepted
+- Related: [ADR 0322](0322-native-cli-provider-identities.md) and [ADR 0341](0341-provider-registry-and-session-routes.md)
+
+## Context
+
+A Claude session can have an SDK transcript row and a Muster CLI row. The CLI journal records the provider session ID used for resume, but its catalog displays the CLI label and directory basename even after the provider session is renamed.
+
+## Decision
+
+Use the existing Claude discovery catalog as the source of custom titles. Resolve each Claude CLI row by its journaled provider session ID. Refresh the display title on existing entries as well as newly discovered ones. When that session has no custom title, use the existing CLI label and directory basename.
+
+## Alternatives
+
+Matching by directory or recency can assign another session's name. Reading transcripts a second time in the CLI runtime would duplicate provider discovery and rename handling.
+
+## Consequences
+
+Titles can follow renames without migrating the journal. The CLI ID, child resume binding, provider, and access rules keep their existing meaning. Newly created sessions can acquire a title once the provider handshake and catalog discovery have supplied it.
+
+## Verification
+
+The Rust regression passed with two bound sessions in one directory, an unbound row, a legacy key, a rename, removal of a custom title, and journal reload. All ten native CLI integration tests passed. Before installation, the macOS list RPC returned the fallback labels for both named fixtures and the unrenamed row. The installed macOS list still needs verification.

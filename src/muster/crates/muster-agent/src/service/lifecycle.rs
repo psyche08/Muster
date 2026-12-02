@@ -88,7 +88,16 @@ impl AgentService {
                         break;
                     };
                     if tick % 3 == 0 {
-                        let _ = source.discover().await;
+                        let titles = service
+                            .inner
+                            .lock()
+                            .unwrap()
+                            .catalog
+                            .values()
+                            .filter(|row| row.provider == claude::PROVIDER && row.custom_title)
+                            .map(|row| (row.id.clone(), row.meta.title.clone()))
+                            .collect();
+                        let _ = source.discover_with_titles(Some(&titles)).await;
                     }
                     let watched: Vec<_> = service
                         .inner

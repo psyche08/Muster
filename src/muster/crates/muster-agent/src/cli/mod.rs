@@ -125,8 +125,18 @@ impl Source {
     }
 
     pub async fn discover(&self) -> Result<(), Error> {
+        self.discover_with_titles(None).await
+    }
+
+    pub(crate) async fn discover_with_titles(
+        &self,
+        claude_titles: Option<&HashMap<String, String>>,
+    ) -> Result<(), Error> {
         let _guard = self.serial.lock().await;
-        let found = self.runtime.catalog().inspect_err(|_| self.offline())?;
+        let found = self
+            .runtime
+            .catalog(claude_titles)
+            .inspect_err(|_| self.offline())?;
         let mut entries = self.entries.lock().unwrap();
         for (remote, info) in found {
             let entry = entries.entry(info.id.clone()).or_insert_with(|| Entry {
@@ -135,6 +145,10 @@ impl Source {
                 messages: Vec::new(),
                 pending: Vec::new(),
             });
+            // A create also discovers rows before it has a provider catalog.
+            if claude_titles.is_some() {
+                entry.info.title = info.title;
+            }
             entry.info.updated_unix = entry.info.updated_unix.max(info.updated_unix);
             entry.info.read_only = false;
             entry.info.transcript_notice.clear();

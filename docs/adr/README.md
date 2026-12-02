@@ -462,3 +462,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0351](0351-covered-lease-skips-foreground-admission.md) | Proposed; phone-to-locked-Mac send verified | A covered Locked Use lease skips foreground window admission |
 | [0352](0352-reasoning-collapsed-by-default.md) | Accepted | Reasoning starts collapsed in a session |
 | [0353](0353-supervised-macos-install.md) | Accepted for this installation | Require peer confirmation for a remote-only macOS replacement |
+| [0354](0354-bound-claude-cli-titles.md) | Accepted | Show custom Claude titles on bound CLI sessions |

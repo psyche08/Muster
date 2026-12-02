@@ -696,7 +696,10 @@ impl NativeRuntime {
             hex::encode(&session.id)
         )
     }
-    pub(super) fn catalog(&self) -> Result<Vec<(String, AgentSession)>, Error> {
+    pub(super) fn catalog(
+        &self,
+        claude_titles: Option<&HashMap<String, String>>,
+    ) -> Result<Vec<(String, AgentSession)>, Error> {
         self.ensure_active()?;
         let store = self.store.lock().unwrap();
         let mut query = store
@@ -714,15 +717,21 @@ impl NativeRuntime {
             .sessions
             .values()
             .map(|s| {
-                let title = Path::new(&s.cwd)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("CLI session");
+                let custom = claude_titles
+                    .filter(|_| s.agent == "claude" && !s.provider_id.is_empty())
+                    .and_then(|titles| titles.get(&s.provider_id));
+                let title = custom.cloned().unwrap_or_else(|| {
+                    let directory = Path::new(&s.cwd)
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("CLI session");
+                    format!("{} · {directory}", s.cli().label)
+                });
                 (
                     s.id.clone(),
                     AgentSession {
                         id: self.key(s),
-                        title: format!("{} · {title}", s.cli().label),
+                        title,
                         cwd: s.cwd.clone(),
                         updated_unix: updated.get(&s.id).copied().unwrap_or(s.created_at) / 1000,
                         provider: s.cli().provider.into(),
@@ -948,6 +957,58 @@ mod tests {
         assert!(NativeRuntime::open(dir.path()).is_err());
         drop(first);
         assert!(NativeRuntime::open(dir.path()).is_ok());
+    }
+    #[tokio::test]
+    async fn catalog_uses_bound_claude_titles_across_refresh_and_reopen() {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let programs = HashMap::from([("claude".into(), std::env::current_exe().unwrap())]);
+        let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+        let create = |operation| {
+            runtime
+                .create(
+                    cwd.path().to_str().unwrap(),
+                    "claude",
+                    operation,
+                    &HashMap::new(),
+                    &CreateOptions::default(),
+                )
+                .unwrap()
+        };
+        let first = create("first");
+        let second = create("second");
+        let unbound = create("unbound");
+        runtime
+            .update(&first, |s| {
+                s.provider_id = "provider-a".into();
+                s.scoped_session_id = false;
+            })
+            .unwrap();
+        runtime
+            .update(&second, |s| s.provider_id = "provider-b".into())
+            .unwrap();
+        let keys = [&first, &second, &unbound].map(|id| runtime.session_key(id).unwrap());
+        drop(runtime);
+
+        let runtime = NativeRuntime::open(journal.path()).unwrap();
+        let (events, _) = tokio::sync::broadcast::channel(8);
+        let source = crate::cli::Source::new(runtime, events);
+        let fallback = format!(
+            "Claude Code CLI · {}",
+            cwd.path().file_name().unwrap().to_str().unwrap()
+        );
+        let mut titles = HashMap::from([
+            ("provider-a".into(), "First review".into()),
+            ("provider-b".into(), "Second review".into()),
+        ]);
+        source.discover_with_titles(Some(&titles)).await.unwrap();
+        let names = || keys.clone().map(|key| source.session(&key).unwrap().title);
+        assert_eq!(names(), ["First review", "Second review", &fallback]);
+        titles.insert("provider-a".into(), "Renamed review".into());
+        titles.remove("provider-b");
+        source.discover_with_titles(Some(&titles)).await.unwrap();
+        source.discover().await.unwrap();
+        assert_eq!(names(), ["Renamed review", &fallback, &fallback]);
     }
     #[tokio::test]
     #[ignore = "requires installed native Codex and Claude CLIs"]
