@@ -26,4 +26,4 @@ On the target run `python3 scripts/install-staged-macos.py install APP FULL_COMM
 
 ## Verification
 
-Exercise the exit barrier, commit comparison and peer confirmation, then install a signed build and verify from a paired Mac.
+Three regression checks passed for the exit barrier, the runtime commit and device comparison, and a missing peer acknowledgement. A signed build at `d1ab292b` was installed on a production Mac after an idle check. The outgoing process and job exited, the new daemon had a different PID, and the installed GUI started. The paired Mac queried the target through Muster. Both sides recorded the same install nonce, target, viewer, PID and commit before reporting success. The successful installation did not exercise rollback on this build.

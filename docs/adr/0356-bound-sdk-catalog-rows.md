@@ -22,4 +22,6 @@ Independent transcripts and entries without a visible counterpart remain availab
 
 ## Verification
 
-Test exact bindings, independent rows, filtered counterparts and search. On two real reviews and an independent session, compare the macOS list with the journal bindings and read history through the original addresses.
+Catalog, search and all ten native CLI integration tests passed. One separate polling regression timed out in the broad catalog run and passed when repeated individually.
+
+For two production reviews, the journal supplied two distinct provider transcript IDs. Before installation each review had a visible SDK row and a CLI row. After installation the macOS app on the host and the macOS app on a paired viewer each displayed one correctly titled Muster CLI row per review. The CLI IDs and directories matched the baseline. All four original addresses returned history. An independent SDK session remained visible in both apps. Two further SDK transcripts with the same title and directory and no CLI binding retained their distinct catalog IDs. The acceptance check read the existing sessions without sending messages or resuming a live task.
