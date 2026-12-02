@@ -26,3 +26,5 @@ Exercise a key window, a second window, return clicks, and key delivery on macOS
 
 
 On macOS, an app-local two-window fixture compiled from the remote surface recorded a button down/up and B down/up after pointer return with the window key. On deactivation, the original surface declined the activation click. The updated surface accepted it and delivered the button and B transitions after the window regained focus. The fixture used synthetic AppKit events and a local event monitor.
+
+The integrated macOS 1.3.1 (150) application at `b3391daf` includes `cf35965f`. All 21 targeted AppKit transcript and remote keyboard tests passed. Three Mac installations passed recursive signature and full daemon-stamp checks, launched the GUI, and received fresh paired-device confirmations. The Windows host remained at 1.3.0 (`4157a4f`). The handoff reported 15 successful decode checks in 15 earlier reconnections. The installed viewer's post-update pointer return, activation click, key capture and continuing video still require a paired test. The viewer was locked when the dedicated Windows input window was prepared; the window was closed without injecting input.
