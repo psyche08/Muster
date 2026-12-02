@@ -298,6 +298,9 @@ struct MacPointer: NSViewRepresentable {
         }
 
         override var acceptsFirstResponder: Bool { keyboardInput != nil }
+
+        // Deliver the click that reactivates the viewer to the remote surface.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { action != nil }
         override var isFlipped: Bool { true }
 
         // MARK: Capture

@@ -38,6 +38,17 @@ final class MacRemoteKeyboardTests: XCTestCase {
         XCTAssertFalse(RemoteKeys.isReleaseChord(keyCode: 53, flags: 0))
     }
 
+    func testActivationClickRequiresAnAttachedPointerAction() {
+        _ = NSApplication.shared
+        let surface = MacPointer.Surface()
+        XCTAssertFalse(surface.acceptsFirstMouse(for: nil))
+        surface.action = { _, _, _ in }
+        XCTAssertTrue(surface.acceptsFirstMouse(for: nil))
+        XCTAssertFalse(surface.captured)
+        surface.action = nil
+        XCTAssertFalse(surface.acceptsFirstMouse(for: nil))
+    }
+
     func testCapturedSurfaceForwardsEveryKeyUntilTheReleaseChord() throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 80, height: 60),
