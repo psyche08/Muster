@@ -18,16 +18,48 @@ final class MacConversationTests: XCTestCase {
         chat.messageCount = UInt32(chat.timeline.count); return chat
     }
     func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
-    func update(_ c: MacConversationController, _ chat: Muster_App_ChatView, jump: Int = 0, hold: Int = 0) {
+    func update(_ c: MacConversationController, _ chat: Muster_App_ChatView, jump: Int = 0, hold: Int = 0, settleAfter: Bool = true) {
         c.update(chat: chat, showsInteractions: false, spacing: 14, columnWidth: 760,
             appearance: "test", jump: jump, hold: hold, header: AnyView(Text("Earlier")),
             interactions: AnyView(EmptyView()), content: { AnyView(ConversationBlock(block: $0)) })
-        settle()
+        if settleAfter { settle() }
     }
     func show(_ c: MacConversationController) -> NSWindow {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.contentViewController = c; w.setContentSize(NSSize(width: 600, height: 600)); w.orderFront(nil); settle(); return w
     }
+    func testStreamingUpdatesPreserveVisibleHost() throws {
+        let c = MacConversationController()
+        var value = chat(0..<2)
+        update(c, value)
+        let window = show(c)
+        defer { window.close() }
+        let path = IndexPath(item: 2, section: 0)
+        let original = try XCTUnwrap(c.collection.item(at: path))
+        let host = try XCTUnwrap(original.view.subviews.first)
+        let initialHeight = host.bounds.height
+        for revision in 1...5 {
+            value.timeline[1].message.text += "\nStreaming revision \(revision)"
+            if revision == 3 {
+                value.timeline.append(chat(2..<3).timeline[0])
+                value.messageCount += 1
+            }
+            update(c, value)
+            XCTAssertTrue(c.collection.item(at: path) === original)
+            XCTAssertTrue(host.superview === original.view)
+            XCTAssertGreaterThan(host.bounds.height, 1)
+        }
+        XCTAssertGreaterThan(host.bounds.height, initialHeight)
+        for i in 3..<9 {
+            value.timeline.insert(chat(i..<(i + 1)).timeline[0], at: 2)
+            value.messageCount += 1
+            update(c, value, settleAfter: false)
+        }
+        settle()
+        XCTAssertEqual(c.collection.numberOfItems(inSection: 0), value.timeline.count + 1)
+        XCTAssertTrue(c.collection.item(at: path) === original)
+    }
+
     func testRepeatedFittingReusesHeightUntilContentOrWidthChanges() throws {
         let item = MacConversationItem()
         let probe = MacMeasurementProbe(frame: NSRect(x: 0, y: 0, width: 500, height: 200))

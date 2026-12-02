@@ -5,6 +5,7 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is ["--presence-operation"]) return PresencePrompt.RunWorker();
         ApplicationConfiguration.Initialize();
         bool attach = args is ["--connect-installed"];
         string? fixture = null;

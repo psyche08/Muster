@@ -89,18 +89,7 @@ final class MacConversationController: NSViewController {
         source = NSCollectionViewDiffableDataSource<Int, Row>(collectionView: collection) { [weak self] view, path, row in
             guard let self else { return nil }
             let item = view.makeItem(withIdentifier: .init("message"), for: path) as! MacConversationItem
-            if row == .interactions { item.attach(self.interactionHost) }
-            else {
-                let rendered: AnyView
-                switch row {
-                case .header: rendered = self.header
-                case .block(let id):
-                    guard let block = self.blocks[id], let content = self.content else { return item }
-                    rendered = content(block)
-                case .interactions: return item
-                }
-                item.render(AnyView(rendered.id(row).environment(\.transcriptDisclosures, self.disclosures).padding(.bottom, self.spacing)))
-            }
+            self.configure(item, for: row)
             return item
         }
         collection.afterLayout = { [weak self] in self?.scheduleSettle() }
@@ -123,6 +112,21 @@ final class MacConversationController: NSViewController {
                 guard let self, !self.scroll.wheelActive else { return }; self.collection.endScrolling()
             }
         ]
+    }
+
+    private func configure(_ item: MacConversationItem, for row: Row) {
+        if row == .interactions { item.attach(interactionHost) }
+        else {
+            let rendered: AnyView
+            switch row {
+            case .header: rendered = header
+            case .block(let id):
+                guard let block = blocks[id], let content = self.content else { return }
+                rendered = content(block)
+            case .interactions: return
+            }
+            item.render(AnyView(rendered.id(row).environment(\.transcriptDisclosures, disclosures).padding(.bottom, spacing)))
+        }
     }
 
     deinit { scrollObservers.forEach(NotificationCenter.default.removeObserver) }
@@ -155,7 +159,7 @@ final class MacConversationController: NSViewController {
         let previousRows = source.snapshot().itemIdentifiers
         let changed = rows.filter { row in
             switch row {
-            case .header: return restyle || previousChat?.loading != chat.loading || previousChat?.loadError != chat.loadError || previousChat?.hasEarlier_p != chat.hasEarlier_p || previousChat?.messageCount != chat.messageCount || previousChat?.session.transcriptNotice != chat.session.transcriptNotice
+            case .header: return restyle || previousChat?.loading != chat.loading || previousChat?.loadError != chat.loadError || previousChat?.hasEarlier_p != chat.hasEarlier_p || previousChat?.hasNewer_p != chat.hasNewer_p || (previousChat?.messageCount == 0) != (chat.messageCount == 0) || previousChat?.session.transcriptNotice != chat.session.transcriptNotice
             case .block(let id):
                 let formChanged = blocks[id]?.message.questions.isEmpty == false && (
                     previousChat?.interactions != chat.interactions ||
@@ -174,11 +178,26 @@ final class MacConversationController: NSViewController {
         updating = true
         if rows != previousRows || !changed.isEmpty {
             reconcilingProjection = true
-            var snapshot = NSDiffableDataSourceSnapshot<Int, Row>()
-            snapshot.appendSections([0]); snapshot.appendItems(rows)
-            let existing = Set(previousRows)
-            snapshot.reloadItems(changed.filter { existing.contains($0) })
-            source.apply(snapshot, animatingDifferences: false)
+            // Update surviving visible items before their index paths move.
+            // Offscreen items read the current projection when AppKit asks for them.
+            for row in changed {
+                guard let path = source.indexPath(for: row),
+                      let item = collection.item(at: path) as? MacConversationItem else { continue }
+                configure(item, for: row)
+            }
+            if rows != previousRows {
+                var snapshot = NSDiffableDataSourceSnapshot<Int, Row>()
+                snapshot.appendSections([0]); snapshot.appendItems(rows)
+                if !previousRows.isEmpty {
+                    // A non-diffed apply replaces surviving items even for a single insertion.
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = 0
+                        source.apply(snapshot, animatingDifferences: true)
+                    }
+                } else {
+                    source.apply(snapshot, animatingDifferences: false)
+                }
+            }
         }
         if restyle { reconcilingProjection = true; collection.collectionViewLayout?.invalidateLayout() }
         updating = false
@@ -333,6 +352,11 @@ final class MacConversationItem: NSCollectionViewItem {
     private var measuredSize: NSSize?
     override func loadView() { view = NSView() }
     func render(_ content: AnyView) {
+        if let host, host.superview === view {
+            host.setContent(content)
+            invalidateHeight()
+            return
+        }
         detach()
         let host = self.host ?? TranscriptHostingView(rootView: content)
         host.setContent(content); self.host = host

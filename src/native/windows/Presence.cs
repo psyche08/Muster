@@ -54,22 +54,26 @@ internal static class Presence
         catch { return -1; } // FFI callbacks must not unwind into Rust.
     }
 
-    public static async Task<string> Register(nint parent, string socket)
+    internal static byte[] RegistrationCandidate(nint parent)
     {
-        byte[] candidate = await Task.Run(() => {
-            if (!CngKey.Exists(KeyName, Provider))
-            {
-                var parameters = new CngKeyCreationParameters {
-                    Provider = Provider, KeyUsage = CngKeyUsages.Signing,
-                    ExportPolicy = CngExportPolicies.None, ParentWindowHandle = parent,
-                    UIPolicy = new CngUIPolicy(CngUIProtectionLevels.ForceHighProtection,
-                        "Muster presence", "Confirm each protected Muster operation.", null, "Muster")
-                };
-                using var created = CngKey.Create(CngAlgorithm.ECDsaP256, KeyName, parameters);
-            }
-            using var key = CngKey.Open(KeyName, Provider, CngKeyOpenOptions.Silent);
-            return ValidatedPublicKey(key);
-        });
+        if (!CngKey.Exists(KeyName, Provider))
+        {
+            var parameters = new CngKeyCreationParameters {
+                Provider = Provider, KeyUsage = CngKeyUsages.Signing,
+                ExportPolicy = CngExportPolicies.None, ParentWindowHandle = parent,
+                UIPolicy = new CngUIPolicy(CngUIProtectionLevels.ForceHighProtection,
+                    "Muster presence", "Confirm each protected Muster operation.", null, "Muster")
+            };
+            using var created = CngKey.Create(CngAlgorithm.ECDsaP256, KeyName, parameters);
+        }
+        using var key = CngKey.Open(KeyName, Provider, CngKeyOpenOptions.Silent);
+        return ValidatedPublicKey(key);
+    }
+
+    public static async Task<string> Register(Form owner, string socket)
+    {
+        var candidate = await PresencePrompt.RequestAsync(owner,
+            "Register this Windows device’s TPM public key so you can confirm protected Muster operations.", null);
         return await ReadReport(socket, candidate);
     }
 
