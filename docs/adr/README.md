@@ -466,3 +466,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0359](0359-commit-derived-desktop-version.md) | Accepted | Derive desktop release numbers from the integration history |
 | [0360](0360-windows-installer-signed-patches.md) | Accepted for implementation | Use Windows Installer publisher-signed patches for standard-user updates |
 | [0361](0361-windows-capture-startup-diagnostics.md) | Accepted | Record Windows capture startup failures |
+| [0362](0362-fresh-private-capture-launch-connection.md) | Accepted | Use a fresh connection for the private capture launch |

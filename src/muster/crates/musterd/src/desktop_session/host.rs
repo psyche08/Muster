@@ -483,6 +483,8 @@ pub(super) async fn start(
     let client = reqwest::Client::builder()
         .use_preconfigured_tls(config)
         .http1_only()
+        // Sunshine closes the applist connection after writing the response.
+        .pool_max_idle_per_host(0)
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(1))
