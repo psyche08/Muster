@@ -4,9 +4,19 @@
 use std::path::{Path, PathBuf};
 
 pub(crate) fn resolve(agent: &str) -> Option<PathBuf> {
+    first_native(candidates(agent, true))
+}
+
+/// The standalone CLI in the user's directories, skipping a desktop app's
+/// bundled copy: the `codex` a terminal such as Orca's runs (ADR 0374).
+pub(crate) fn resolve_standalone(agent: &str) -> Option<PathBuf> {
+    first_native(candidates(agent, false))
+}
+
+fn candidates(agent: &str, bundled: bool) -> Vec<PathBuf> {
     let home = std::env::home_dir();
     let mut candidates = Vec::new();
-    if cfg!(target_os = "macos") && agent == "codex" {
+    if bundled && cfg!(target_os = "macos") && agent == "codex" {
         let mut roots = vec![PathBuf::from("/Applications")];
         if let Some(home) = &home {
             roots.push(home.join("Applications"));
@@ -31,7 +41,7 @@ pub(crate) fn resolve(agent: &str) -> Option<PathBuf> {
         agent.into()
     };
     candidates.extend(dirs.into_iter().map(|dir| dir.join(&name)));
-    first_native(candidates)
+    candidates
 }
 
 /// The directories a login shell has and a launchd daemon's PATH
@@ -136,7 +146,9 @@ fn first_native(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf
     candidates.into_iter().find(|path| native_executable(path))
 }
 
-fn native_executable(path: &Path) -> bool {
+/// An executable Mach-O, ELF or PE file. Scripts and Node wrappers are not:
+/// they need an interpreter the daemon's PATH may not resolve.
+pub(crate) fn native_executable(path: &Path) -> bool {
     use std::io::Read;
     let Ok(metadata) = path.metadata() else {
         return false;

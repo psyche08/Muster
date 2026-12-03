@@ -5688,14 +5688,26 @@ public nonisolated struct Muster_V1_MulticaRequest: Sendable {
 
   public var containerName: String = String()
 
+  /// Read only by ROUTE; SAVE and INSTALL keep the stored routes.
+  public var route: Muster_V1_MulticaRoute {
+    get {_route ?? Muster_V1_MulticaRoute()}
+    set {_route = newValue}
+  }
+  /// Returns true if `route` has been explicitly set.
+  public var hasRoute: Bool {self._route != nil}
+  /// Clears the value of `route`. Subsequent reads from it will return its default value.
+  public mutating func clearRoute() {self._route = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
+  /// ROUTE stores `route` for one provider and nothing else (ADR 0374).
   public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
     public typealias RawValue = Int
     case check // = 0
     case save // = 1
     case install // = 2
     case progress // = 3
+    case route // = 4
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -5708,6 +5720,7 @@ public nonisolated struct Muster_V1_MulticaRequest: Sendable {
       case 1: self = .save
       case 2: self = .install
       case 3: self = .progress
+      case 4: self = .route
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -5718,6 +5731,7 @@ public nonisolated struct Muster_V1_MulticaRequest: Sendable {
       case .save: return 1
       case .install: return 2
       case .progress: return 3
+      case .route: return 4
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -5728,11 +5742,140 @@ public nonisolated struct Muster_V1_MulticaRequest: Sendable {
       .save,
       .install,
       .progress,
+      .route,
     ]
 
   }
 
   public init() {}
+
+  fileprivate var _route: Muster_V1_MulticaRoute? = nil
+}
+
+/// How new Multica tasks for one provider reach a runtime on this Mac (ADR 0374).
+public nonisolated struct Muster_V1_MulticaRoute: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var provider: String = String()
+
+  public var kind: Muster_V1_MulticaRoute.Kind = .auto
+
+  /// CATBOSS only: a model ID from the local gateway's catalog.
+  public var catbossModel: String = String()
+
+  /// CUSTOM only: an absolute path to a native executable.
+  public var customPath: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// AUTO is the desktop-first policy of ADR 0064. ORCA is Codex only.
+  public nonisolated enum Kind: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case auto // = 0
+    case desktop // = 1
+    case cli // = 2
+    case orca // = 3
+    case catboss // = 4
+    case custom // = 5
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .auto
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .auto
+      case 1: self = .desktop
+      case 2: self = .cli
+      case 3: self = .orca
+      case 4: self = .catboss
+      case 5: self = .custom
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .auto: return 0
+      case .desktop: return 1
+      case .cli: return 2
+      case .orca: return 3
+      case .catboss: return 4
+      case .custom: return 5
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_V1_MulticaRoute.Kind] = [
+      .auto,
+      .desktop,
+      .cli,
+      .orca,
+      .catboss,
+      .custom,
+    ]
+
+  }
+
+  public init() {}
+}
+
+/// One route a provider can take, as Rust observed it on this Mac.
+public nonisolated struct Muster_V1_MulticaRouteChoice: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var kind: Muster_V1_MulticaRoute.Kind = .auto
+
+  public var title: String = String()
+
+  public var available: Bool = false
+
+  /// The resolved executable, or why the route is unavailable.
+  public var detail: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Read-only route projection for one provider; the shell renders it as is.
+public nonisolated struct Muster_V1_MulticaRouteStatus: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var provider: String = String()
+
+  public var title: String = String()
+
+  public var route: Muster_V1_MulticaRoute {
+    get {_route ?? Muster_V1_MulticaRoute()}
+    set {_route = newValue}
+  }
+  /// Returns true if `route` has been explicitly set.
+  public var hasRoute: Bool {self._route != nil}
+  /// Clears the value of `route`. Subsequent reads from it will return its default value.
+  public mutating func clearRoute() {self._route = nil}
+
+  public var choices: [Muster_V1_MulticaRouteChoice] = []
+
+  /// What a new task would use now; tasks already started keep their own.
+  public var effective: String = String()
+
+  /// Why the stored route cannot take new tasks now; empty when it can.
+  public var message: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _route: Muster_V1_MulticaRoute? = nil
 }
 
 public nonisolated struct Muster_V1_MulticaStatus: @unchecked Sendable {
@@ -5821,6 +5964,12 @@ public nonisolated struct Muster_V1_MulticaStatus: @unchecked Sendable {
   public var version: String {
     get {_storage._version}
     set {_uniqueStorage()._version = newValue}
+  }
+
+  /// Per-provider runtime routes, Codex then Claude (ADR 0374).
+  public var routes: [Muster_V1_MulticaRouteStatus] {
+    get {_storage._routes}
+    set {_uniqueStorage()._routes = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -16577,7 +16726,7 @@ nonisolated extension Muster_V1_MulticaService: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Muster_V1_MulticaRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MulticaRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}data_dir\0\u{3}installer_url\0\u{3}server_url\0\u{3}app_url\0\u{3}keep_alive\0\u{3}container_name\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}data_dir\0\u{3}installer_url\0\u{3}server_url\0\u{3}app_url\0\u{3}keep_alive\0\u{3}container_name\0\u{1}route\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16592,12 +16741,17 @@ nonisolated extension Muster_V1_MulticaRequest: SwiftProtobuf.Message, SwiftProt
       case 5: try { try decoder.decodeSingularStringField(value: &self.appURL) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.keepAlive) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.containerName) }()
+      case 8: try { try decoder.decodeSingularMessageField(value: &self._route) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if self.action != .check {
       try visitor.visitSingularEnumField(value: self.action, fieldNumber: 1)
     }
@@ -16619,6 +16773,9 @@ nonisolated extension Muster_V1_MulticaRequest: SwiftProtobuf.Message, SwiftProt
     if !self.containerName.isEmpty {
       try visitor.visitSingularStringField(value: self.containerName, fieldNumber: 7)
     }
+    try { if let v = self._route {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -16630,18 +16787,172 @@ nonisolated extension Muster_V1_MulticaRequest: SwiftProtobuf.Message, SwiftProt
     if lhs.appURL != rhs.appURL {return false}
     if lhs.keepAlive != rhs.keepAlive {return false}
     if lhs.containerName != rhs.containerName {return false}
+    if lhs._route != rhs._route {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
 nonisolated extension Muster_V1_MulticaRequest.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CHECK\0\u{1}SAVE\0\u{1}INSTALL\0\u{1}PROGRESS\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CHECK\0\u{1}SAVE\0\u{1}INSTALL\0\u{1}PROGRESS\0\u{1}ROUTE\0")
+}
+
+nonisolated extension Muster_V1_MulticaRoute: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MulticaRoute"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}kind\0\u{3}catboss_model\0\u{3}custom_path\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.provider) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.catbossModel) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.customPath) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.provider.isEmpty {
+      try visitor.visitSingularStringField(value: self.provider, fieldNumber: 1)
+    }
+    if self.kind != .auto {
+      try visitor.visitSingularEnumField(value: self.kind, fieldNumber: 2)
+    }
+    if !self.catbossModel.isEmpty {
+      try visitor.visitSingularStringField(value: self.catbossModel, fieldNumber: 3)
+    }
+    if !self.customPath.isEmpty {
+      try visitor.visitSingularStringField(value: self.customPath, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_MulticaRoute, rhs: Muster_V1_MulticaRoute) -> Bool {
+    if lhs.provider != rhs.provider {return false}
+    if lhs.kind != rhs.kind {return false}
+    if lhs.catbossModel != rhs.catbossModel {return false}
+    if lhs.customPath != rhs.customPath {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_MulticaRoute.Kind: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0AUTO\0\u{1}DESKTOP\0\u{1}CLI\0\u{1}ORCA\0\u{1}CATBOSS\0\u{1}CUSTOM\0")
+}
+
+nonisolated extension Muster_V1_MulticaRouteChoice: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MulticaRouteChoice"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}title\0\u{1}available\0\u{1}detail\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.available) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.detail) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.kind != .auto {
+      try visitor.visitSingularEnumField(value: self.kind, fieldNumber: 1)
+    }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
+    }
+    if self.available != false {
+      try visitor.visitSingularBoolField(value: self.available, fieldNumber: 3)
+    }
+    if !self.detail.isEmpty {
+      try visitor.visitSingularStringField(value: self.detail, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_MulticaRouteChoice, rhs: Muster_V1_MulticaRouteChoice) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs.available != rhs.available {return false}
+    if lhs.detail != rhs.detail {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_MulticaRouteStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MulticaRouteStatus"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}title\0\u{1}route\0\u{1}choices\0\u{1}effective\0\u{1}message\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.provider) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._route) }()
+      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.choices) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.effective) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.message) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.provider.isEmpty {
+      try visitor.visitSingularStringField(value: self.provider, fieldNumber: 1)
+    }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
+    }
+    try { if let v = self._route {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    if !self.choices.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.choices, fieldNumber: 4)
+    }
+    if !self.effective.isEmpty {
+      try visitor.visitSingularStringField(value: self.effective, fieldNumber: 5)
+    }
+    if !self.message.isEmpty {
+      try visitor.visitSingularStringField(value: self.message, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_MulticaRouteStatus, rhs: Muster_V1_MulticaRouteStatus) -> Bool {
+    if lhs.provider != rhs.provider {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs._route != rhs._route {return false}
+    if lhs.choices != rhs.choices {return false}
+    if lhs.effective != rhs.effective {return false}
+    if lhs.message != rhs.message {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
 }
 
 nonisolated extension Muster_V1_MulticaStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MulticaStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}installed\0\u{1}running\0\u{3}data_dir\0\u{3}installer_url\0\u{3}server_url\0\u{3}app_url\0\u{3}keep_alive\0\u{3}container_name\0\u{1}message\0\u{3}login_command\0\u{1}busy\0\u{1}installation\0\u{3}migration_required\0\u{1}version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}installed\0\u{1}running\0\u{3}data_dir\0\u{3}installer_url\0\u{3}server_url\0\u{3}app_url\0\u{3}keep_alive\0\u{3}container_name\0\u{1}message\0\u{3}login_command\0\u{1}busy\0\u{1}installation\0\u{3}migration_required\0\u{1}version\0\u{1}routes\0")
 
   fileprivate class _StorageClass {
     var _supported: Bool = false
@@ -16659,6 +16970,7 @@ nonisolated extension Muster_V1_MulticaStatus: SwiftProtobuf.Message, SwiftProto
     var _installation: Muster_V1_MulticaInstallation? = nil
     var _migrationRequired: Bool = false
     var _version: String = String()
+    var _routes: [Muster_V1_MulticaRouteStatus] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -16684,6 +16996,7 @@ nonisolated extension Muster_V1_MulticaStatus: SwiftProtobuf.Message, SwiftProto
       _installation = source._installation
       _migrationRequired = source._migrationRequired
       _version = source._version
+      _routes = source._routes
     }
   }
 
@@ -16717,6 +17030,7 @@ nonisolated extension Muster_V1_MulticaStatus: SwiftProtobuf.Message, SwiftProto
         case 13: try { try decoder.decodeSingularMessageField(value: &_storage._installation) }()
         case 14: try { try decoder.decodeSingularBoolField(value: &_storage._migrationRequired) }()
         case 15: try { try decoder.decodeSingularStringField(value: &_storage._version) }()
+        case 16: try { try decoder.decodeRepeatedMessageField(value: &_storage._routes) }()
         default: break
         }
       }
@@ -16774,6 +17088,9 @@ nonisolated extension Muster_V1_MulticaStatus: SwiftProtobuf.Message, SwiftProto
       if !_storage._version.isEmpty {
         try visitor.visitSingularStringField(value: _storage._version, fieldNumber: 15)
       }
+      if !_storage._routes.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._routes, fieldNumber: 16)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -16798,6 +17115,7 @@ nonisolated extension Muster_V1_MulticaStatus: SwiftProtobuf.Message, SwiftProto
         if _storage._installation != rhs_storage._installation {return false}
         if _storage._migrationRequired != rhs_storage._migrationRequired {return false}
         if _storage._version != rhs_storage._version {return false}
+        if _storage._routes != rhs_storage._routes {return false}
         return true
       }
       if !storagesAreEqual {return false}

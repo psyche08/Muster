@@ -488,5 +488,6 @@ superseding decisions get new numbers and bidirectional links.
 | [0371](0371-tabbed-codex-conversation-composer.md) | Accepted | Recognize the primary Codex conversation in a tabbed window |
 | [0372](0372-main-release-line.md) | Released | Continue the desktop release sequence on main |
 | [0373](0373-settings-general-about-and-acknowledgements.md) | Accepted | Put the build, updates and open-source acknowledgements in General settings |
+| [0374](0374-multica-runtime-routing.md) | Accepted; source and tests verified, live Multica tasks pending | Choose a runtime route for each Multica provider |
 | [0375](0375-turn-usage-for-new-conversations.md) | Accepted | Show per-turn usage for new conversations |
 | [0376](0376-terminal-source-appearance.md) | Accepted | Draw terminals with their source application's appearance |

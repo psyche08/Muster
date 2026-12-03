@@ -1,5 +1,5 @@
 //! Owns native provider children and their durable CLI session journal.
-mod catboss;
+pub mod catboss;
 mod process;
 pub(crate) mod program;
 mod translate;
