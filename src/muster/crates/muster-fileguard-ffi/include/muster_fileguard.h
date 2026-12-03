@@ -106,9 +106,10 @@ typedef struct MfgVerdict {
     uint32_t authorized_flags; /* for es_respond_flags_result */
     uint32_t operation;        /* the objected operation's bit, 0 when none */
     bool cache;
-    /* An allowed mount is now followed as a view of protected files: bring
-     * the kernel's watch list up to muster_fileguard_targets before
-     * answering, so reads through it are delivered from the start. */
+    /* An allowed mount is now followed as a view of protected files: add
+     * muster_fileguard_view_targets to the kernel's watch list before
+     * answering, so reads through it are delivered from the start, or
+     * answer muster_fileguard_unfollow instead. */
     bool watch;
 } MfgVerdict;
 
@@ -159,14 +160,43 @@ MfgBuffer muster_fileguard_status(const MusterFileGuard *engine, MfgCaller calle
  * view the engine follows. */
 MfgBuffer muster_fileguard_targets(const MusterFileGuard *engine);
 
-/* The file system mounted at mount_point (f_mntonname of
- * ES_EVENT_TYPE_NOTIFY_UNMOUNT) is gone. True when the watch list changed. */
-bool muster_fileguard_unmounted(const MusterFileGuard *engine, MfgBytes mount_point);
+/* The watch-list entries the view followed at mount_point adds (an allowed
+ * mount whose verdict says watch): each a kind byte (MFG_TARGET_PREFIX or
+ * MFG_TARGET_ANCESTOR_LITERAL), the path, and a NUL. Never waits; safe on
+ * the Endpoint Security handler. */
+#define MFG_TARGET_PREFIX 1u
+#define MFG_TARGET_ANCESTOR_LITERAL 2u
+MfgBuffer muster_fileguard_view_targets(const MusterFileGuard *engine, MfgBytes mount_point);
+
+/* The paths of a view just followed could not all be watched in time: stop
+ * following it and answer this instead (a denial when a block rule covers
+ * what the mount shows). Same arguments as muster_fileguard_evaluate. */
+MfgVerdict muster_fileguard_unfollow(const MusterFileGuard *engine, uint32_t event, int32_t detail,
+                                     const MfgProcess *process, const MfgTarget *targets,
+                                     size_t count);
+
+/* Whether a view mounted at mount_point (f_mntonname of
+ * ES_EVENT_TYPE_NOTIFY_UNMOUNT) is followed. The event comes before the
+ * kernel decides whether the unmount may happen and changes nothing: list
+ * the mounts again soon with muster_fileguard_rescan. */
+bool muster_fileguard_follows(const MusterFileGuard *engine, MfgBytes mount_point);
 
 /* Brings the views the engine follows up to the mounts getfsstat lists: a
- * mount the extension never heard of, an unmount it missed. True when the
- * watch list changed. */
-bool muster_fileguard_rescan(const MusterFileGuard *engine);
+ * mount the extension never heard of, one no longer listed. A view followed
+ * in the last MFG_SETTLING_SECONDS is kept while unlisted. Returns
+ * MFG_RESCAN_SAME, MFG_RESCAN_DROPPED (bring the watch list up to date) or
+ * MFG_RESCAN_ADDED (bring it up to date, then clear the kernel's cache). */
+#define MFG_SETTLING_SECONDS 10
+#define MFG_RESCAN_SAME 0u
+#define MFG_RESCAN_DROPPED 1u
+#define MFG_RESCAN_ADDED 2u
+uint32_t muster_fileguard_rescan(const MusterFileGuard *engine);
+
+/* Looks for a process whose root directory is a block rule's path, inside
+ * it or above it, and puts what it finds in the status. Waits at most two
+ * seconds: never call it on the Endpoint Security handler. True when the
+ * status reports something. */
+bool muster_fileguard_check_roots(const MusterFileGuard *engine);
 
 /* Counts an answer given without asking (MFG_COUNT_*). */
 void muster_fileguard_count(const MusterFileGuard *engine, uint32_t what);

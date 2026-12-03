@@ -52,6 +52,9 @@ const BUSY_TREES: &[&str] = &[
     "/Library/Logs",
     "/Library/Preferences",
     "/Library/Application Support",
+    // root's home.
+    "/private/var/root/Library",
+    "/private/var/root/Library/Caches",
 ];
 
 /// What a rule can forbid. Every Endpoint Security event maps to one or
@@ -594,6 +597,15 @@ fn validate_protected_path(path: &str, mode: Mode) -> Result<(), RuleError> {
     if depth < 2 {
         return refuse(format!("不能保护顶层目录 {path}；请选择其中更具体的位置"));
     }
+    // A directory right below /Users is watched by the first characters of
+    // its name, which take in every home whose name starts the same way,
+    // with its busy Library: the watch of /Users/Shared (by `Sha`) takes in
+    // the home of any account whose short name starts with "sha".
+    if depth == 2 && within(path, "/Users") {
+        return refuse(format!(
+            "{path} 直接位于 /Users 下：监视它会连带监视名字开头相同的账户的整个个人目录（包括系统频繁写入的 Library）；请选择其中更具体的位置"
+        ));
+    }
     if SYSTEM_ROOTS.iter().any(|root| within(path, root))
         && !SYSTEM_EXCEPTIONS.iter().any(|root| within(path, root))
     {
@@ -850,22 +862,55 @@ mod tests {
 
     #[test]
     fn a_whole_home_directory_cannot_be_watched() {
-        // Its watch would take in the home's Library, whatever the rule.
+        // Its watch would take in the home's Library, whatever the rule;
+        // and the watch of anything right below /Users takes in every home
+        // whose name starts the same way: the one of /Users/Shared (by `Sha`) takes
+        // in the home of any account whose short name starts with "sha".
         let home = rule("r1", "/Users/example");
         let mut audited = home.clone();
         audited.mode = Mode::Audit;
         let mut exact = home.clone();
         exact.scope = Scope::Exact;
-        for rule in [home, audited, exact] {
-            let error = rule.normalize().unwrap_err();
+        for rule in [
+            home,
+            audited,
+            exact,
+            rule("r1", "/Users/Shared"),
+            rule("r1", "/users/shared"),
+            rule("r1", "/Users/demo"),
+        ] {
+            let error = rule.clone().normalize().unwrap_err();
             assert!(
-                error.message.contains("/Users/example/Library"),
-                "{}",
+                error.message.contains("直接位于 /Users 下"),
+                "{}: {}",
+                rule.path,
                 error.message
             );
         }
-        // The shared folder is no home.
-        assert!(rule("r1", "/Users/Shared").normalize().is_ok());
+        // Deeper inside the shared folder, or a home, is fine.
+        assert!(rule("r1", "/Users/Shared/Projects").normalize().is_ok());
+        assert!(rule("r1", "/Users/example/Documents").normalize().is_ok());
+        // root's home is a home too.
+        for path in [
+            "/private/var/root",
+            "/private/var/root/Library",
+            "/private/var/root/Library/Caches",
+        ] {
+            let error = rule("r1", path).normalize().unwrap_err();
+            assert!(
+                error.message.contains("/private/var/root/Library"),
+                "{path}: {}",
+                error.message
+            );
+        }
+        assert!(
+            rule(
+                "r1",
+                "/private/var/root/Library/Preferences/com.example.tool.plist"
+            )
+            .normalize()
+            .is_ok()
+        );
     }
 
     #[test]

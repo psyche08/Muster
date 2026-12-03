@@ -97,6 +97,12 @@ pub struct ExtensionStatus {
     /// extension keeps retrying and caches nothing new meanwhile.
     #[serde(default)]
     pub cache_pending: bool,
+    /// A process whose root directory is a block rule's path, inside it or
+    /// above it, found after the rules were applied, or why the extension
+    /// could not look: the mounts that process makes are not seen where
+    /// they land. Empty when nothing was found.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub roots_notice: String,
 }
 
 impl ExtensionStatus {
@@ -112,6 +118,7 @@ impl ExtensionStatus {
             editable: false,
             owner: None,
             cache_pending: false,
+            roots_notice: String::new(),
         }
     }
 

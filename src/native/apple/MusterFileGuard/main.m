@@ -11,7 +11,10 @@
 // Failure policy: fail open. An event the engine cannot judge, a message
 // that arrives too close to its deadline and every event while the client is
 // down are allowed, because a stuck AUTH answer stalls the whole system and
-// macOS kills a client that misses deadlines.
+// macOS kills a client that misses deadlines. For the same reason the
+// handler never waits on gConfig or on anything else that can block: it
+// takes only gWatchLock, and the engine's own locks, which nothing holds
+// across file I/O.
 
 #import <EndpointSecurity/EndpointSecurity.h>
 #import <Foundation/Foundation.h>
@@ -20,6 +23,7 @@
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <membership.h>
+#include <os/lock.h>
 #include <os/log.h>
 #include <stdatomic.h>
 
@@ -43,13 +47,27 @@ static _Atomic bool gNoCache;
 // change waits for them before clearing the cache (see Respond).
 static _Atomic uint32_t gResponding;
 
+// The kernel's watch list as this process set it: entries (a kind byte,
+// MFG_TARGET_*, the path and its NUL) the client selected. The handler adds
+// a followed view's paths before it answers the mount; gConfig brings the
+// list to the engine's. gWatchLock is held for set operations and, while
+// gConfig removes an entry, across that one es_unmute call (a call into the
+// kernel that waits on no file system and no queue); never across anything
+// else.
+static os_unfair_lock gWatchLock = OS_UNFAIR_LOCK_INIT;
+static NSMutableSet<NSData *> *gWatched;
+// Bumped by the handler before it adds a view's paths: a sync that read the
+// engine's list before the bump may lack them, and the handler skips a path
+// it finds already selected, so that sync must not remove anything.
+static uint64_t gWatchEpoch;
+
 // The rest belongs to gConfig, a serial queue.
 static dispatch_queue_t gConfig;
 static es_client_t *gClient;
 static NSString *gClientDetail = @"";
-static NSSet<NSArray<NSString *> *> *gWatched;
 static bool gClearScheduled;
 static int64_t gClearDelayMs;
+static bool gRescanScheduled;
 
 // MARK: - Events
 
@@ -71,8 +89,10 @@ static const es_event_type_t kEvents[] = {
     // A root inside a protected path, or above it, makes every mount point
     // the process mounts relative to it.
     ES_EVENT_TYPE_AUTH_CHROOT,
-    // Ends a view of protected files the engine follows. Like MOUNT it has
-    // no target path, so every unmount is delivered.
+    // May end a view of protected files the engine follows. Like MOUNT it
+    // has no target path, so every unmount is delivered. It is sent before
+    // the kernel decides whether the unmount may happen, so it only prompts
+    // a look at the mount list (Rescan).
     ES_EVENT_TYPE_NOTIFY_UNMOUNT,
 };
 
@@ -105,6 +125,9 @@ static inline MfgTarget MountName(const char *name, size_t size, uint32_t role) 
 }
 
 static void SyncWatchList(void);
+static void Rescan(void);
+static void ScheduleRescan(int64_t seconds);
+static bool Select(es_client_t *client, NSData *entry, bool on);
 
 // The events whose answers the kernel may cache (ESMessage.h).
 static inline bool Cacheable(es_event_type_t type) {
@@ -140,16 +163,62 @@ static void Respond(es_client_t *client, const es_message_t *message, MfgVerdict
     atomic_fetch_sub(&gResponding, 1);
 }
 
+// Selects the paths of the view now followed at point before the mount is
+// answered, so the first read through it is delivered. Runs on the handler:
+// es_* calls other than es_delete_client are thread-safe (ESClient.h), and
+// nothing here waits on gConfig. False when a path could not be selected,
+// or the deadline came within gHeadroom first.
+static bool WatchView(es_client_t *client, const es_message_t *message, MfgBytes point) {
+    os_unfair_lock_lock(&gWatchLock);
+    gWatchEpoch++;
+    os_unfair_lock_unlock(&gWatchLock);
+    MfgBuffer buffer = muster_fileguard_view_targets(gEngine, point);
+    bool ok = true;
+    size_t at = 0;
+    while (at < buffer.len) {
+        const uint8_t *start = buffer.ptr + at;
+        const uint8_t *nul = memchr(start, 0, buffer.len - at);
+        if (!nul) {
+            break;
+        }
+        size_t length = (size_t)(nul - start) + 1;
+        at += length;
+        if (mach_absolute_time() + gHeadroom >= message->deadline) {
+            ok = false;
+            break;
+        }
+        NSData *entry = [NSData dataWithBytes:start length:length];
+        os_unfair_lock_lock(&gWatchLock);
+        bool watched = [gWatched containsObject:entry];
+        os_unfair_lock_unlock(&gWatchLock);
+        if (watched) {
+            continue;
+        }
+        if (!Select(client, entry, true)) {
+            ok = false;
+            break;
+        }
+        os_unfair_lock_lock(&gWatchLock);
+        [gWatched addObject:entry];
+        os_unfair_lock_unlock(&gWatchLock);
+    }
+    muster_fileguard_buffer_free(buffer);
+    return ok;
+}
+
 // The hot path: no allocation here, and none in Rust unless it denies or
-// audits (or a name has a character with more than three combining marks).
+// audits (or a name has a character with more than three combining marks),
+// except for a mount followed as a view.
 // Every AUTH message is answered exactly once.
 static void Judge(es_client_t *client, const es_message_t *message) {
     if (message->event_type == ES_EVENT_TYPE_NOTIFY_UNMOUNT) {
         const struct statfs *fs = message->event.unmount.statfs;
         MfgBytes point = {(const uint8_t *)fs->f_mntonname, strnlen(fs->f_mntonname, sizeof(fs->f_mntonname))};
-        if (muster_fileguard_unmounted(gEngine, point)) {
+        if (muster_fileguard_follows(gEngine, point)) {
+            // The unmount may yet be refused: the view is dropped only once
+            // the system no longer lists its mount.
             dispatch_async(gConfig, ^{
-              SyncWatchList();
+              ScheduleRescan(1);
             });
         }
         return;
@@ -297,22 +366,31 @@ static void Judge(es_client_t *client, const es_message_t *message) {
         .platform_binary = p->is_platform_binary,
     };
     MfgVerdict verdict = muster_fileguard_evaluate(gEngine, event, flags, &process, targets, count);
+    if (verdict.watch) {
+        // A mount now followed as a view of protected files: the kernel must
+        // deliver reads below it before it exists.
+        if (!WatchView(client, message, targets[0].path)) {
+            os_log_error(gLog, "could not watch a view in time; deciding the mount without it");
+            verdict = muster_fileguard_unfollow(gEngine, event, flags, &process, targets, count);
+            dispatch_async(gConfig, ^{
+              SyncWatchList();
+              ScheduleRescan(1);
+            });
+        }
+        // The mount completes after the answer, if at all: once the engine
+        // no longer keeps the view unlisted, check that it is listed.
+        dispatch_time_t settled = dispatch_time(DISPATCH_TIME_NOW, (MFG_SETTLING_SECONDS + 1) * NSEC_PER_SEC);
+        dispatch_after(settled, gConfig, ^{
+          Rescan();
+        });
+    }
     if (verdict.decision == MFG_DENY) {
         os_log_info(gLog, "denied operation %{public}u by pid %d", verdict.operation, process.pid);
-    }
-    if (verdict.watch) {
-        // A mount now followed as a view of protected files: the kernel
-        // must deliver reads below it before it exists. gConfig never
-        // waits on this queue (a rule change waits only for answers already
-        // inside Respond), so this cannot deadlock.
-        dispatch_sync(gConfig, ^{
-          SyncWatchList();
-        });
     }
     Respond(client, message, verdict, generation);
 }
 
-// MARK: - Watch list (gConfig)
+// MARK: - Watch list
 
 static NSData *Take(MfgBuffer buffer) {
     NSData *data = buffer.ptr ? [NSData dataWithBytes:buffer.ptr length:buffer.len] : [NSData data];
@@ -322,18 +400,21 @@ static NSData *Take(MfgBuffer buffer) {
 
 // With target-path muting inverted, a "muted" path is one the kernel
 // delivers events for; an event is delivered when any of its paths is.
-static bool Select(NSArray<NSString *> *target, bool on) {
-    NSString *kind = target[0];
-    const char *path = target[1].UTF8String;
+static bool Select(es_client_t *client, NSData *entry, bool on) {
+    if (entry.length < 2) {
+        return false;
+    }
+    const uint8_t *bytes = entry.bytes;
+    const char *path = (const char *)bytes + 1;
     es_return_t result;
-    if ([kind isEqualToString:@"ancestor_literal"]) {
-        result = on ? es_mute_path_events(gClient, path, ES_MUTE_PATH_TYPE_TARGET_LITERAL, kAncestorEvents,
+    if (bytes[0] == MFG_TARGET_ANCESTOR_LITERAL) {
+        result = on ? es_mute_path_events(client, path, ES_MUTE_PATH_TYPE_TARGET_LITERAL, kAncestorEvents,
                                           kAncestorEventCount)
-                    : es_unmute_path_events(gClient, path, ES_MUTE_PATH_TYPE_TARGET_LITERAL, kAncestorEvents,
+                    : es_unmute_path_events(client, path, ES_MUTE_PATH_TYPE_TARGET_LITERAL, kAncestorEvents,
                                             kAncestorEventCount);
     } else {
-        result = on ? es_mute_path(gClient, path, ES_MUTE_PATH_TYPE_TARGET_PREFIX)
-                    : es_unmute_path(gClient, path, ES_MUTE_PATH_TYPE_TARGET_PREFIX);
+        result = on ? es_mute_path(client, path, ES_MUTE_PATH_TYPE_TARGET_PREFIX)
+                    : es_unmute_path(client, path, ES_MUTE_PATH_TYPE_TARGET_PREFIX);
     }
     if (result != ES_RETURN_SUCCESS) {
         muster_fileguard_count(gEngine, MFG_COUNT_ERROR);
@@ -343,33 +424,80 @@ static bool Select(NSArray<NSString *> *target, bool on) {
     return true;
 }
 
-// Brings the kernel's watch list to the engine's: new paths first, so a path
-// both lists protect is never unwatched in between; then the stale ones.
+// The engine's watch list as entries; nil when it cannot be read, so that
+// nothing is unwatched for it.
+static NSSet<NSData *> *EngineTargets(void) {
+    NSData *json = Take(muster_fileguard_targets(gEngine));
+    NSDictionary *list = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+    NSArray *targets = [list isKindOfClass:NSDictionary.class] ? list[@"targets"] : nil;
+    if (![targets isKindOfClass:NSArray.class]) {
+        muster_fileguard_count(gEngine, MFG_COUNT_ERROR);
+        return nil;
+    }
+    NSMutableSet<NSData *> *next = [NSMutableSet set];
+    for (NSDictionary *target in targets) {
+        if (![target isKindOfClass:NSDictionary.class]) {
+            continue;
+        }
+        NSString *path = target[@"path"], *kind = target[@"kind"];
+        if (![path isKindOfClass:NSString.class] || ![kind isKindOfClass:NSString.class] || !path.UTF8String) {
+            continue;
+        }
+        uint8_t byte = [kind isEqualToString:@"ancestor_literal"] ? MFG_TARGET_ANCESTOR_LITERAL : MFG_TARGET_PREFIX;
+        NSMutableData *entry = [NSMutableData dataWithBytes:&byte length:1];
+        [entry appendBytes:path.UTF8String length:strlen(path.UTF8String) + 1];
+        [next addObject:[entry copy]];
+    }
+    return next;
+}
+
+// Brings the kernel's watch list to the engine's (gConfig): new paths first,
+// so a path both lists protect is never unwatched in between; then the stale
+// ones, each only while no view was followed since the engine's list was
+// read. Otherwise it starts over; a stale path left selected only delivers
+// more.
 static void SyncWatchList(void) {
     if (!gClient) {
         return;
     }
-    NSData *json = Take(muster_fileguard_targets(gEngine));
-    NSDictionary *list = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
-    NSMutableSet<NSArray<NSString *> *> *next = [NSMutableSet set];
-    for (NSDictionary *target in list[@"targets"]) {
-        NSString *path = target[@"path"], *kind = target[@"kind"];
-        if ([path isKindOfClass:NSString.class] && [kind isKindOfClass:NSString.class]) {
-            [next addObject:@[ kind, path ]];
+    for (int attempt = 0; attempt < 8; attempt++) {
+        os_unfair_lock_lock(&gWatchLock);
+        uint64_t epoch = gWatchEpoch;
+        NSSet<NSData *> *before = [gWatched copy];
+        os_unfair_lock_unlock(&gWatchLock);
+        NSSet<NSData *> *next = EngineTargets();
+        if (!next) {
+            return;
+        }
+        for (NSData *entry in next) {
+            if (![before containsObject:entry] && Select(gClient, entry, true)) {
+                os_unfair_lock_lock(&gWatchLock);
+                [gWatched addObject:entry];
+                os_unfair_lock_unlock(&gWatchLock);
+            }
+        }
+        bool current = true;
+        for (NSData *entry in before) {
+            if ([next containsObject:entry]) {
+                continue;
+            }
+            os_unfair_lock_lock(&gWatchLock);
+            current = gWatchEpoch == epoch;
+            if (current && Select(gClient, entry, false)) {
+                [gWatched removeObject:entry];
+            }
+            os_unfair_lock_unlock(&gWatchLock);
+            if (!current) {
+                break;
+            }
+        }
+        if (current) {
+            return;
         }
     }
-    NSMutableSet<NSArray<NSString *> *> *watched = [NSMutableSet set];
-    for (NSArray<NSString *> *target in next) {
-        if ([gWatched containsObject:target] || Select(target, true)) {
-            [watched addObject:target];
-        }
-    }
-    for (NSArray<NSString *> *target in gWatched) {
-        if (![next containsObject:target] && !Select(target, false)) {
-            [watched addObject:target];
-        }
-    }
-    gWatched = watched;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), gConfig, ^{
+      SyncWatchList();
+    });
 }
 
 // Answers cached under the old rules must not outlive them. es_clear_cache
@@ -400,6 +528,56 @@ static void ClearCache(void) {
           ClearCache();
       }
     });
+}
+
+// Answers the kernel cached may no longer hold: the rules changed, or a
+// view is followed now whose paths were judged without it. Nothing decided
+// before this is cached from now on, and the cache is cleared once answers
+// already on their way (one at most: the handler is serial) have reached
+// it, since clearing first would let one be cached after the clear. The
+// handler never waits on gConfig, so the wait ends.
+static void ForgetCachedAnswers(void) {
+    atomic_store(&gNoCache, true);
+    atomic_fetch_add(&gGeneration, 1);
+    while (atomic_load(&gResponding) != 0) {
+        usleep(50);
+    }
+    ClearCache();
+}
+
+// MARK: - Views (gConfig)
+
+// Brings the followed views to the mounts the system lists: one mounted by a
+// process the extension never hears from (the default mute set), one no
+// longer listed, one whose mount never completed.
+static void Rescan(void) {
+    uint32_t changed = muster_fileguard_rescan(gEngine);
+    if (changed == MFG_RESCAN_SAME) {
+        return;
+    }
+    SyncWatchList();
+    if (changed == MFG_RESCAN_ADDED) {
+        ForgetCachedAnswers();
+    }
+}
+
+static void ScheduleRescan(int64_t seconds) {
+    if (gRescanScheduled) {
+        return;
+    }
+    gRescanScheduled = true;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * (int64_t)NSEC_PER_SEC), gConfig, ^{
+      gRescanScheduled = false;
+      Rescan();
+    });
+}
+
+// A process whose root is inside or above a protected path names what it
+// mounts where the rules cannot see it. Waits at most two seconds.
+static void CheckRoots(void) {
+    if (muster_fileguard_check_roots(gEngine)) {
+        os_log_error(gLog, "a process's root directory is inside or above a protected path");
+    }
 }
 
 // MARK: - Client (gConfig)
@@ -456,7 +634,9 @@ static void StartClient(void) {
         return;
     }
     gClient = client;
-    gWatched = [NSSet set];
+    os_unfair_lock_lock(&gWatchLock);
+    [gWatched removeAllObjects];
+    os_unfair_lock_unlock(&gWatchLock);
     // A new client starts with an empty cache (ESClient.h).
     atomic_store(&gNoCache, false);
     gClearDelayMs = 0;
@@ -470,6 +650,10 @@ static void StartClient(void) {
     }
     SetState(MFG_CLIENT_RUNNING, @"");
     os_log(gLog, "file protection running");
+    // A process may have taken its root before the extension started.
+    dispatch_async(gConfig, ^{
+      CheckRoots();
+    });
 }
 
 // MARK: - XPC
@@ -537,19 +721,14 @@ static MfgCaller CurrentCaller(void) {
       bool ok = muster_fileguard_apply(gEngine, caller, rules.bytes, rules.length, &error);
       NSData *message = Take(error);
       if (ok) {
-          // The engine already decides by the new rules: answers decided
-          // before this point are never cached, and nothing is cached until
-          // the kernel's cache of earlier answers is cleared.
-          atomic_store(&gNoCache, true);
-          atomic_fetch_add(&gGeneration, 1);
+          // The engine already decides by the new rules.
           SyncWatchList();
-          // An answer that read the cache state before the store above may
-          // still be on its way to the kernel (one at most: the handler is
-          // serial). Clearing first would let it be cached after the clear.
-          while (atomic_load(&gResponding) != 0) {
-              usleep(50);
-          }
-          ClearCache();
+          ForgetCachedAnswers();
+          // The engine looked at process roots before the new paths were
+          // watched: a chroot in between was not delivered.
+          dispatch_async(gConfig, ^{
+            CheckRoots();
+          });
       }
       reply(ok, ok ? @"" : [[NSString alloc] initWithData:message encoding:NSUTF8StringEncoding] ?: @"");
     });
@@ -586,6 +765,7 @@ int main(void) {
         mach_timebase_info(&timebase);
         gHeadroom = NSEC_PER_SEC * (uint64_t)timebase.denom / timebase.numer; // one second
         gConfig = dispatch_queue_create("dev.linsheng.muster.fileguard.config", DISPATCH_QUEUE_SERIAL);
+        gWatched = [NSMutableSet set];
         gEngine = muster_fileguard_open(kStateDir);
         if (!gEngine) {
             os_log_fault(gLog, "could not open the rules store");
@@ -604,14 +784,14 @@ int main(void) {
           StartClient();
         });
         // Views mounted by a process the extension never hears from (the
-        // default mute set), or whose unmount it missed, are found here.
+        // default mute set), or unmounted since, are found here; so is a
+        // root taken while its chroot was not delivered.
         dispatch_source_t rescan = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, gConfig);
         dispatch_source_set_timer(rescan, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC),
                                   30 * NSEC_PER_SEC, NSEC_PER_SEC);
         dispatch_source_set_event_handler(rescan, ^{
-          if (muster_fileguard_rescan(gEngine)) {
-              SyncWatchList();
-          }
+          Rescan();
+          CheckRoots();
         });
         dispatch_resume(rescan);
         dispatch_main();

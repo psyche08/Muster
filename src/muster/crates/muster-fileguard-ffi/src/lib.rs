@@ -20,14 +20,14 @@ use std::io::{self, Write as _};
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
     Caller, ClientState, Compiled, Decision, Event, EventKind, EventRecord, ExtensionStatus,
-    MAX_EVENTS, MAX_VIEWS, Operation, Owner, Process, Role, RuleSet, Stats, Target, TargetList,
-    Verdict, View,
+    MAX_EVENTS, MAX_NULLFS_VIEWS, MAX_SNAPSHOT_VIEWS, MuteKind, MuteTarget, Operation, Owner,
+    Process, Role, RuleSet, Stats, Target, TargetList, Verdict, View,
 };
 
 /// The stored rule set inside the extension's directory.
@@ -38,17 +38,27 @@ pub const OWNER_FILE: &str = "owner.json";
 /// The most files one event names (rename, link, clone, copy, exchange: 2).
 const MAX_TARGETS: usize = 4;
 /// A view followed this recently is kept even when the system does not
-/// list its mount yet: the mount completes after the extension allows it.
-const SETTLING: Duration = Duration::from_secs(10);
+/// list its mount yet: the mount completes after the extension allows it
+/// (and after any other Endpoint Security client does). The extension
+/// checks again once this has passed.
+pub const SETTLING: Duration = Duration::from_secs(10);
+/// How long `apply` and `check_roots` wait for the scan of process roots,
+/// which can hang on a process whose directory is on a dead network volume.
+const ROOT_SCAN_WAIT: Duration = Duration::from_secs(2);
 
 /// What the engine asks the system, replaced in tests.
 pub struct System {
     /// The startup disk's Data volume device, read once at start.
     pub startup: Vec<Vec<u8>>,
-    /// The mounts now (`getfsstat`); None when the system will not say.
-    pub mounts: fn() -> Option<Vec<Mount>>,
-    /// Every process whose root directory is not `/`.
-    pub roots: fn() -> Vec<ProcessRoot>,
+    /// The mounts now (`getfsstat`, which never waits for a file system);
+    /// None when the system will not say.
+    pub mounts: Box<dyn Fn() -> Option<Vec<Mount>> + Send + Sync>,
+    /// Every process whose root directory is not `/`. May block: it runs
+    /// on a thread of its own.
+    pub roots: Arc<dyn Fn() -> Vec<ProcessRoot> + Send + Sync>,
+    /// How long a view just followed is kept before its mount is listed
+    /// (`SETTLING`).
+    pub settling: Duration,
 }
 
 impl System {
@@ -56,8 +66,9 @@ impl System {
     pub fn host() -> System {
         System {
             startup: startup_volumes(),
-            mounts: system_mounts,
-            roots: process_roots,
+            mounts: Box::new(system_mounts),
+            roots: Arc::new(process_roots),
+            settling: SETTLING,
         }
     }
 }
@@ -78,6 +89,18 @@ pub struct ProcessRoot {
     pub path: Vec<u8>,
 }
 
+/// What a rescan changed (`muster_fileguard_rescan`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rescan {
+    /// The followed views are the same.
+    Same = 0,
+    /// Views were dropped: the watch list shrinks.
+    Dropped = 1,
+    /// A view is followed that was not: the watch list grows, and answers
+    /// the kernel cached for paths below it before must be cleared.
+    Added = 2,
+}
+
 /// The extension's state: one per process.
 pub struct Engine {
     dir: PathBuf,
@@ -87,6 +110,11 @@ pub struct Engine {
     applying: Mutex<()>,
     /// Taken after `active` whenever both are held.
     events: Mutex<Records>,
+    /// Set while a scan of process roots runs. A scan that never returns
+    /// keeps it set, and no other scan starts.
+    scanning: Arc<AtomicBool>,
+    /// What the last look at process roots found (`ExtensionStatus`).
+    roots_notice: Mutex<String>,
     denied: AtomicU64,
     audited: AtomicU64,
     deadline_allows: AtomicU64,
@@ -147,7 +175,12 @@ impl Engine {
             }
         };
         let compiled = compile(dir, &set, &system.startup);
-        let views = merge(&[], scanned(&system, &compiled), Instant::now());
+        let (views, _) = merge(
+            &[],
+            scanned(&system, &compiled),
+            Instant::now(),
+            system.settling,
+        );
         let compiled = Arc::new(compiled.with_views(&plain(&views)));
         Engine {
             dir: dir.to_path_buf(),
@@ -165,6 +198,8 @@ impl Engine {
                 era: 0,
                 ring: VecDeque::with_capacity(MAX_EVENTS),
             }),
+            scanning: Arc::new(AtomicBool::new(false)),
+            roots_notice: Mutex::new(String::new()),
             denied: AtomicU64::new(0),
             audited: AtomicU64::new(0),
             deadline_allows: AtomicU64::new(0),
@@ -182,7 +217,18 @@ impl Engine {
             return Err(caller.refusal(owner));
         }
         let set = RuleSet::parse(bytes).map_err(|e| e.to_string())?;
-        self.check_roots(&set)?;
+        if !set.rules.is_empty() {
+            match self.scan_roots() {
+                Some(roots) => {
+                    if let Some(found) = root_under_rule(&set, &roots) {
+                        return Err(format!(
+                            "{found}；这个进程装载的宗卷无法与规则比对，请先结束它再保存"
+                        ));
+                    }
+                }
+                None => self.set_roots_notice(ROOTS_UNCHECKED.into()),
+            }
+        }
         let next_owner = caller.next_owner(owner, &set);
         let store_error =
             |e: io::Error| format!("cannot store rules in {}: {e}", self.dir.display());
@@ -200,7 +246,8 @@ impl Engine {
         let compiled = compile(&self.dir, &set, &self.system.startup);
         let found = scanned(&self.system, &compiled);
         let mut active = self.write();
-        let views = merge(&active.views, found, Instant::now());
+        let (views, overflow) = merge(&active.views, found, Instant::now(), self.system.settling);
+        self.count_errors(overflow);
         let compiled = Arc::new(compiled.with_views(&plain(&views)));
         let mut era = active.era;
         if next_owner != owner {
@@ -222,37 +269,54 @@ impl Engine {
         Ok(())
     }
 
-    /// Refuses a set with a block rule that would refuse, as a new root,
-    /// the root directory a process already has: the kernel names the
-    /// mount points that process mounts from its root, so the rule could
-    /// not tell a mount over its path. Only the set's own rules count, so
-    /// the rules can always be removed.
-    fn check_roots(&self, set: &RuleSet) -> Result<(), String> {
-        if set.rules.is_empty() {
-            return Ok(());
-        }
-        let compiled = Compiled::new(set, &[]);
-        for root in (self.system.roots)() {
-            let targets = [Target::file(&root.path, Role::Source)];
-            let verdict = compiled.evaluate(&Event {
-                kind: EventKind::Chroot,
-                detail: 0,
-                process: Process::default(),
-                targets: &targets,
-            });
-            if verdict.decision == Decision::Deny {
-                let rule = verdict
-                    .rule
-                    .map(|r| compiled.rule_id(r).to_string())
-                    .unwrap_or_default();
-                return Err(format!(
-                    "进程 {} 的根目录是 {}，在规则 {rule} 保护的位置或其上层；这个进程装载的宗卷无法与规则比对，请先结束它再保存",
-                    root.pid,
-                    lossy(&root.path)
-                ));
+    /// Looks again at every process's root directory under the rules now
+    /// in force, as `apply` did before them: a process that took a root
+    /// inside or above a block rule's path in between, while the kernel
+    /// did not deliver its chroot yet, is put in the status. True when
+    /// something is reported.
+    pub fn check_roots(&self) -> bool {
+        let set = self.read().set.clone();
+        let notice = if set.rules.is_empty() {
+            String::new()
+        } else {
+            match self.scan_roots() {
+                Some(roots) => root_under_rule(&set, &roots)
+                    .map(|found| format!("{found}；它装载的宗卷不会按规则检查，请结束它"))
+                    .unwrap_or_default(),
+                None => ROOTS_UNCHECKED.into(),
             }
+        };
+        let reported = !notice.is_empty();
+        self.set_roots_notice(notice);
+        reported
+    }
+
+    /// Every process's root directory, read on a thread of its own and
+    /// waited for at most `ROOT_SCAN_WAIT`. None when it does not finish in
+    /// time, or an earlier scan never finished.
+    fn scan_roots(&self) -> Option<Vec<ProcessRoot>> {
+        if self.scanning.swap(true, Ordering::SeqCst) {
+            return None;
         }
-        Ok(())
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let scanning = self.scanning.clone();
+        let roots = self.system.roots.clone();
+        let started = std::thread::Builder::new()
+            .name("fileguard-roots".into())
+            .spawn(move || {
+                let found = roots();
+                scanning.store(false, Ordering::SeqCst);
+                let _ = sender.send(found);
+            });
+        if started.is_err() {
+            self.scanning.store(false, Ordering::SeqCst);
+            return None;
+        }
+        receiver.recv_timeout(ROOT_SCAN_WAIT).ok()
+    }
+
+    fn set_roots_notice(&self, notice: String) {
+        *self.roots_notice.lock().unwrap_or_else(|e| e.into_inner()) = notice;
     }
 
     fn read(&self) -> std::sync::RwLockReadGuard<'_, Active> {
@@ -263,8 +327,8 @@ impl Engine {
         self.active.write().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Follows `view` from now on. False when the engine cannot: the most
-    /// views are followed already, or it cannot place the view.
+    /// Follows `view` from now on. False when the engine cannot: the slots
+    /// for its kind are taken, or it cannot place the view.
     fn follow(&self, view: View) -> bool {
         let mut active = self.write();
         let mut views = active.views.clone();
@@ -274,10 +338,10 @@ impl Engine {
         };
         match views
             .iter()
-            .position(|f| f.view.mount_point == followed.view.mount_point)
+            .position(|f| same_point(&f.view, &followed.view))
         {
             Some(same) => views[same] = followed,
-            None if views.len() >= MAX_VIEWS => return false,
+            None if !room_for(&views, &followed.view) => return false,
             None => views.push(followed),
         }
         let compiled = active.compiled.with_views(&plain(&views));
@@ -289,41 +353,83 @@ impl Engine {
         true
     }
 
-    /// Stops following the view mounted at `point`, now unmounted. True
-    /// when the watch list changed.
-    pub fn unmounted(&self, point: &[u8]) -> bool {
-        let point = trimmed(point);
-        let mut active = self.write();
-        let before = active.views.len();
-        active
-            .views
-            .retain(|f| trimmed(&f.view.mount_point) != point);
-        if active.views.len() == before {
-            return false;
+    /// Stops following the view `event` (an allowed mount) was followed
+    /// as, because its paths could not all be watched before the deadline,
+    /// and decides the mount again without it: refused when a block rule
+    /// would refuse it to a process the rule does not exempt.
+    pub fn unfollow(&self, event: &Event, pid: i32) -> Verdict {
+        if let Some(point) = event.targets.iter().find(|t| t.role == Role::Source) {
+            let mut active = self.write();
+            let before = active.views.len();
+            active
+                .views
+                .retain(|f| trimmed(&f.view.mount_point) != trimmed(point.path));
+            if active.views.len() != before {
+                active.compiled = Arc::new(active.compiled.with_views(&plain(&active.views)));
+            }
         }
-        active.compiled = Arc::new(active.compiled.with_views(&plain(&active.views)));
-        true
+        let (compiled, era) = {
+            let active = self.read();
+            (active.compiled.clone(), active.era)
+        };
+        let verdict = match compiled.view_of(event).and_then(|shown| shown.blocks) {
+            Some((rule, operation)) => refusal(event, rule, operation),
+            None => {
+                self.count_error();
+                Verdict::FAIL_OPEN
+            }
+        };
+        self.note(&compiled, era, event, pid, verdict);
+        verdict
+    }
+
+    /// Whether a view mounted at `point` is followed: its unmount may be
+    /// under way (Endpoint Security reports one before the kernel decides
+    /// whether it may happen, and a refused one stays mounted), so the
+    /// mounts are listed again soon.
+    pub fn follows(&self, point: &[u8]) -> bool {
+        let point = trimmed(point);
+        self.read()
+            .views
+            .iter()
+            .any(|f| trimmed(&f.view.mount_point) == point)
     }
 
     /// Brings the followed views up to the mounts the system lists: one a
-    /// process the extension never hears from mounted, one whose unmount
-    /// went unseen. True when the watch list changed.
-    pub fn rescan(&self) -> bool {
+    /// process the extension never hears from mounted, one that was
+    /// unmounted. A view is dropped only when no mount with its mount
+    /// point and source is listed (or a later view is mounted over it),
+    /// and, if it was followed within the settling time, not before that
+    /// has passed. Never when the system will not list the mounts.
+    pub fn rescan(&self) -> Rescan {
         let found = scanned(&self.system, &self.compiled());
         let mut active = self.write();
-        let views = merge(&active.views, found, Instant::now());
+        let (views, overflow) = merge(&active.views, found, Instant::now(), self.system.settling);
+        self.count_errors(overflow);
+        let added = views
+            .iter()
+            .any(|f| !active.views.iter().any(|c| same_mount(&c.view, &f.view)));
         if plain(&views) == plain(&active.views) {
             active.views = views;
-            return false;
+            return Rescan::Same;
         }
         active.compiled = Arc::new(active.compiled.with_views(&plain(&views)));
         active.views = views;
-        true
+        if added {
+            Rescan::Added
+        } else {
+            Rescan::Dropped
+        }
     }
 
     /// The views followed now.
     pub fn views(&self) -> Vec<View> {
         plain(&self.read().views)
+    }
+
+    /// What the view followed at `point` adds to the watch list.
+    pub fn view_targets(&self, point: &[u8]) -> Vec<MuteTarget> {
+        self.compiled().view_targets(point)
     }
 
     fn compiled(&self) -> Arc<Compiled> {
@@ -337,9 +443,10 @@ impl Engine {
 
     /// Decides one event and records a denial or an audit. A mount that
     /// shows the rules' files and is allowed is followed as a view; true
-    /// then, and the watch list must take in its paths before the kernel
-    /// has the answer. A view that cannot be followed is refused instead,
-    /// when a block rule would refuse it to a process it does not exempt.
+    /// then, and the watch list must take in its paths
+    /// ([`Engine::view_targets`]) before the kernel has the answer. A view
+    /// that cannot be followed is refused instead, when a block rule would
+    /// refuse it to a process it does not exempt.
     pub fn decide(&self, event: &Event, pid: i32) -> (Verdict, bool) {
         let (compiled, era) = {
             let active = self.read();
@@ -353,18 +460,7 @@ impl Engine {
             if shown.view.is_some_and(|view| self.follow(view)) {
                 watch = true;
             } else if let Some((rule, operation)) = shown.blocks {
-                verdict = Verdict {
-                    decision: Decision::Deny,
-                    cache: false,
-                    authorized_flags: 0,
-                    operation: Some(operation),
-                    rule: Some(rule),
-                    target: event
-                        .targets
-                        .iter()
-                        .position(|t| t.role == Role::Mounted)
-                        .unwrap_or_default(),
-                };
+                verdict = refusal(event, rule, operation);
             } else {
                 self.count_error();
             }
@@ -438,6 +534,11 @@ impl Engine {
         status.owner = active.owner.map(|owner| owner.uid);
         status.editable = caller.may_manage(active.owner);
         status.cache_pending = cache_pending;
+        status.roots_notice = self
+            .roots_notice
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         status.stats = Stats {
             denied: self.denied.load(Ordering::Relaxed),
             audited: self.audited.load(Ordering::Relaxed),
@@ -472,6 +573,57 @@ impl Engine {
     pub fn count_error(&self) {
         self.errors.fetch_add(1, Ordering::Relaxed);
     }
+
+    fn count_errors(&self, count: usize) {
+        self.errors.fetch_add(count as u64, Ordering::Relaxed);
+    }
+}
+
+/// What the status says when the process roots could not be read in time.
+const ROOTS_UNCHECKED: &str = "没能在 2 秒内读完各进程的根目录（可能有进程的目录在无响应的网络宗卷上），这次没有检查是否有进程把根目录设在受保护的位置或其上层";
+
+/// A process whose root directory is a block rule's path, inside it or
+/// above it (`/` excepted), described for the owner. Only the set's own
+/// rules count, so the rules can always be removed.
+fn root_under_rule(set: &RuleSet, roots: &[ProcessRoot]) -> Option<String> {
+    let compiled = Compiled::new(set, &[]);
+    roots.iter().find_map(|root| {
+        let targets = [Target::file(&root.path, Role::Source)];
+        let verdict = compiled.evaluate(&Event {
+            kind: EventKind::Chroot,
+            detail: 0,
+            process: Process::default(),
+            targets: &targets,
+        });
+        (verdict.decision == Decision::Deny).then(|| {
+            let rule = verdict
+                .rule
+                .map(|r| compiled.rule_id(r).to_string())
+                .unwrap_or_default();
+            format!(
+                "进程 {} 的根目录是 {}，在规则 {rule} 保护的位置或其上层",
+                root.pid,
+                lossy(&root.path)
+            )
+        })
+    })
+}
+
+/// The answer to a mount that shows rule `rule`'s files but cannot be
+/// followed: refused, as reading them (or as `operation`).
+fn refusal(event: &Event, rule: usize, operation: Operation) -> Verdict {
+    Verdict {
+        decision: Decision::Deny,
+        cache: false,
+        authorized_flags: 0,
+        operation: Some(operation),
+        rule: Some(rule),
+        target: event
+            .targets
+            .iter()
+            .position(|t| t.role == Role::Mounted)
+            .unwrap_or_default(),
+    }
 }
 
 fn compile(dir: &Path, set: &RuleSet, startup: &[Vec<u8>]) -> Compiled {
@@ -479,8 +631,8 @@ fn compile(dir: &Path, set: &RuleSet, startup: &[Vec<u8>]) -> Compiled {
     Compiled::new(set, &[reserved.as_ref()]).with_startup_volumes(startup)
 }
 
-/// The views among the mounts the system lists now, as `compiled` sees
-/// them; None when the system will not say.
+/// The views among the mounts the system lists now, in mount order, as
+/// `compiled` sees them; None when the system will not say.
 fn scanned(system: &System, compiled: &Compiled) -> Option<Vec<View>> {
     let mounts = (system.mounts)()?;
     Some(
@@ -504,34 +656,77 @@ fn scanned(system: &System, compiled: &Compiled) -> Option<Vec<View>> {
     )
 }
 
-/// The views to follow: those the system lists, and those followed in the
-/// last `SETTLING`, whose mounts may not be listed yet; all of the current
-/// ones when the system will not say. At most `MAX_VIEWS`.
-fn merge(current: &[Followed], found: Option<Vec<View>>, now: Instant) -> Vec<Followed> {
+/// The views to follow, and how many listed views found no slot. Kept
+/// first: the views followed now whose mount is still listed (the latest
+/// view mounted at its point; a mount of anything else over it leaves it
+/// mounted), then those followed within `settling`, whose mount may not
+/// be listed yet; then views listed but not followed, while their kind has
+/// slots. All of the current ones when the system will not say.
+fn merge(
+    current: &[Followed],
+    found: Option<Vec<View>>,
+    now: Instant,
+    settling: Duration,
+) -> (Vec<Followed>, usize) {
     let Some(found) = found else {
-        return current.to_vec();
+        return (current.to_vec(), 0);
     };
-    let mut views: Vec<Followed> = Vec::new();
+    // A later mount at the same point covers an earlier one.
+    let mut listed: Vec<View> = Vec::new();
     for view in found {
-        if views.iter().any(|f| f.view.mount_point == view.mount_point) {
-            continue;
-        }
-        let since = current
-            .iter()
-            .find(|f| f.view == view)
-            .map_or(now, |f| f.since);
-        views.push(Followed { view, since });
+        listed.retain(|v| !same_point(v, &view));
+        listed.push(view);
     }
+    let mut views: Vec<Followed> = current
+        .iter()
+        .filter(|f| listed.iter().any(|v| same_mount(v, &f.view)))
+        .cloned()
+        .collect();
     for followed in current {
-        let listed = views
-            .iter()
-            .any(|f| f.view.mount_point == followed.view.mount_point);
-        if !listed && now.duration_since(followed.since) < SETTLING {
+        let unlisted = !listed.iter().any(|v| same_point(v, &followed.view));
+        if unlisted && now.duration_since(followed.since) < settling {
             views.push(followed.clone());
         }
     }
-    views.truncate(MAX_VIEWS);
+    let mut overflow = 0;
+    for view in listed {
+        if views.iter().any(|f| same_point(&f.view, &view)) {
+            continue;
+        }
+        if room_for(&views, &view) {
+            views.push(Followed { view, since: now });
+        } else {
+            overflow += 1;
+        }
+    }
+    (views, overflow)
+}
+
+/// Whether another view of `view`'s kind fits.
+fn room_for(views: &[Followed], view: &View) -> bool {
+    let most = if view.snapshot {
+        MAX_SNAPSHOT_VIEWS
+    } else {
+        MAX_NULLFS_VIEWS
+    };
     views
+        .iter()
+        .filter(|f| f.view.snapshot == view.snapshot)
+        .count()
+        < most
+}
+
+fn same_point(a: &View, b: &View) -> bool {
+    trimmed(&a.mount_point) == trimmed(&b.mount_point)
+}
+
+/// The same mount: mount point, what it shows, kind, and whether it is
+/// read-only (a view remounted writable shows more rules).
+fn same_mount(a: &View, b: &View) -> bool {
+    same_point(a, b)
+        && trimmed(&a.source) == trimmed(&b.source)
+        && a.snapshot == b.snapshot
+        && a.read_only == b.read_only
 }
 
 /// A path without trailing slashes (`/` stays).
@@ -871,6 +1066,70 @@ pub unsafe extern "C" fn muster_fileguard_close(engine: *mut Engine) {
     }
 }
 
+/// Reads one event from the C ABI and hands it to `then`. None for a
+/// call it cannot read.
+///
+/// # Safety
+/// `process` must point to a valid `MfgProcess` and `targets` to `count`
+/// valid `MfgTarget`s, all borrowed for the call.
+unsafe fn with_event<R>(
+    event: u32,
+    detail: i32,
+    process: *const MfgProcess,
+    targets: *const MfgTarget,
+    count: usize,
+    then: impl FnOnce(&Event, i32) -> R,
+) -> Option<R> {
+    let kind = EventKind::from_raw(event)?;
+    if process.is_null() || targets.is_null() || count == 0 || count > MAX_TARGETS {
+        return None;
+    }
+    // SAFETY: checked non-null; valid for the call per the contract.
+    let raw = unsafe { &*process };
+    let cdhash = if raw.cdhash.is_null() {
+        None
+    } else {
+        // SAFETY: a non-null cdhash points to 20 bytes.
+        Some(unsafe { &*raw.cdhash.cast::<[u8; 20]>() })
+    };
+    // SAFETY: the byte slices live for the call.
+    let process = unsafe {
+        Process {
+            executable: raw.executable.slice(),
+            signing_id: raw.signing_id.slice(),
+            team_id: raw.team_id.slice(),
+            cdhash,
+            codesigning_flags: raw.codesigning_flags,
+            platform_binary: raw.platform_binary,
+        }
+    };
+    let mut files = [Target::file(b"", Role::Source); MAX_TARGETS];
+    // SAFETY: `count` targets, checked above.
+    let raw_targets = unsafe { std::slice::from_raw_parts(targets, count) };
+    for (file, raw) in files.iter_mut().zip(raw_targets) {
+        // SAFETY: the byte slices live for the call.
+        *file = unsafe {
+            Target {
+                path: raw.path.slice(),
+                name: raw.name.slice(),
+                role: match raw.role {
+                    1 => Role::Destination,
+                    2 => Role::Mounted,
+                    _ => Role::Source,
+                },
+                truncated: raw.truncated,
+            }
+        };
+    }
+    let event = Event {
+        kind,
+        detail,
+        process,
+        targets: &files[..count],
+    };
+    Some(then(&event, raw.pid))
+}
+
 /// Decides one event. `event` is an `MFG_EVENT_*` value; `detail` the
 /// open's `fflag`, a setattrlist's `attrlist.commonattr` (every bit set
 /// when it also names other attribute groups), or a mount's
@@ -893,54 +1152,12 @@ pub unsafe extern "C" fn muster_fileguard_evaluate(
         return Verdict::FAIL_OPEN.into();
     };
     let decided = catch_unwind(AssertUnwindSafe(|| {
-        let kind = EventKind::from_raw(event)?;
-        if process.is_null() || targets.is_null() || count == 0 || count > MAX_TARGETS {
-            return None;
+        // SAFETY: the caller's contract above.
+        unsafe {
+            with_event(event, detail, process, targets, count, |event, pid| {
+                engine.decide(event, pid)
+            })
         }
-        // SAFETY: checked non-null; valid for the call per the contract.
-        let raw = unsafe { &*process };
-        let cdhash = if raw.cdhash.is_null() {
-            None
-        } else {
-            // SAFETY: a non-null cdhash points to 20 bytes.
-            Some(unsafe { &*raw.cdhash.cast::<[u8; 20]>() })
-        };
-        // SAFETY: the byte slices live for the call.
-        let process = unsafe {
-            Process {
-                executable: raw.executable.slice(),
-                signing_id: raw.signing_id.slice(),
-                team_id: raw.team_id.slice(),
-                cdhash,
-                codesigning_flags: raw.codesigning_flags,
-                platform_binary: raw.platform_binary,
-            }
-        };
-        let mut files = [Target::file(b"", Role::Source); MAX_TARGETS];
-        // SAFETY: `count` targets, checked above.
-        let raw_targets = unsafe { std::slice::from_raw_parts(targets, count) };
-        for (file, raw) in files.iter_mut().zip(raw_targets) {
-            // SAFETY: the byte slices live for the call.
-            *file = unsafe {
-                Target {
-                    path: raw.path.slice(),
-                    name: raw.name.slice(),
-                    role: match raw.role {
-                        1 => Role::Destination,
-                        2 => Role::Mounted,
-                        _ => Role::Source,
-                    },
-                    truncated: raw.truncated,
-                }
-            };
-        }
-        let event = Event {
-            kind,
-            detail,
-            process,
-            targets: &files[..count],
-        };
-        Some(engine.decide(&event, raw.pid))
     }));
     match decided {
         Ok(Some((verdict, watch))) => MfgVerdict {
@@ -954,14 +1171,88 @@ pub unsafe extern "C" fn muster_fileguard_evaluate(
     }
 }
 
-/// A file system mounted at `mount_point` (`f_mntonname` of
-/// ES_EVENT_TYPE_NOTIFY_UNMOUNT) is gone: stop following it as a view.
-/// True when the watch list changed.
+/// What the view now followed at `mount_point` adds to the kernel's watch
+/// list, for the handler to select before it answers the mount: entries
+/// of one kind byte (1 prefix, 2 ancestor literal), the path, and a NUL.
 ///
 /// # Safety
 /// `engine` must be live; `mount_point` borrowed for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn muster_fileguard_unmounted(
+pub unsafe extern "C" fn muster_fileguard_view_targets(
+    engine: *const Engine,
+    mount_point: MfgBytes,
+) -> MfgBuffer {
+    // SAFETY: the caller's contract above.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return MfgBuffer::EMPTY;
+    };
+    // SAFETY: borrowed for the call.
+    let point = unsafe { mount_point.slice() };
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut bytes = Vec::new();
+        for target in engine.view_targets(point) {
+            bytes.push(match target.kind {
+                MuteKind::Prefix => 1,
+                MuteKind::AncestorLiteral => 2,
+            });
+            bytes.extend(target.path.bytes().filter(|b| *b != 0));
+            bytes.push(0);
+        }
+        bytes
+    }))
+    .map(MfgBuffer::new)
+    .unwrap_or_else(|_| {
+        engine.count_error();
+        MfgBuffer::EMPTY
+    })
+}
+
+/// The mount `muster_fileguard_evaluate` allowed and followed as a view
+/// could not have its paths watched in time: stop following it and answer
+/// this instead (a denial when a block rule covers what it shows). Same
+/// arguments as `muster_fileguard_evaluate`.
+///
+/// # Safety
+/// As `muster_fileguard_evaluate`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_unfollow(
+    engine: *const Engine,
+    event: u32,
+    detail: i32,
+    process: *const MfgProcess,
+    targets: *const MfgTarget,
+    count: usize,
+) -> MfgVerdict {
+    // SAFETY: the caller's contract above.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return Verdict::FAIL_OPEN.into();
+    };
+    let decided = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: the caller's contract above.
+        unsafe {
+            with_event(event, detail, process, targets, count, |event, pid| {
+                engine.unfollow(event, pid)
+            })
+        }
+    }));
+    match decided {
+        Ok(Some(verdict)) => verdict.into(),
+        _ => {
+            engine.count_error();
+            Verdict::FAIL_OPEN.into()
+        }
+    }
+}
+
+/// Whether a view mounted at `mount_point` (`f_mntonname` of
+/// ES_EVENT_TYPE_NOTIFY_UNMOUNT) is followed. The event comes before the
+/// kernel decides whether the unmount may happen, so it changes nothing:
+/// the extension lists the mounts again soon (`muster_fileguard_rescan`).
+///
+/// # Safety
+/// `engine` must be live; `mount_point` borrowed for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_follows(
     engine: *const Engine,
     mount_point: MfgBytes,
 ) -> bool {
@@ -971,24 +1262,44 @@ pub unsafe extern "C" fn muster_fileguard_unmounted(
     };
     // SAFETY: borrowed for the call.
     let point = unsafe { mount_point.slice() };
-    catch_unwind(AssertUnwindSafe(|| engine.unmounted(point))).unwrap_or_else(|_| {
+    catch_unwind(AssertUnwindSafe(|| engine.follows(point))).unwrap_or_else(|_| {
         engine.count_error();
         false
     })
 }
 
-/// Brings the followed views up to the mounts the system lists now. True
-/// when the watch list changed.
+/// Brings the followed views up to the mounts the system lists now: 0
+/// nothing changed, 1 views were dropped, 2 a view is followed that was
+/// not (bring the watch list up to date, then clear the kernel's cache).
 ///
 /// # Safety
 /// `engine` must be live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn muster_fileguard_rescan(engine: *const Engine) -> bool {
+pub unsafe extern "C" fn muster_fileguard_rescan(engine: *const Engine) -> u32 {
+    // SAFETY: the caller's contract above.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return 0;
+    };
+    catch_unwind(AssertUnwindSafe(|| engine.rescan() as u32)).unwrap_or_else(|_| {
+        engine.count_error();
+        0
+    })
+}
+
+/// Looks for a process whose root directory is a block rule's path, inside
+/// it or above it, and puts what it finds in the status. Waits at most two
+/// seconds; call it off the Endpoint Security handler. True when the status
+/// reports something.
+///
+/// # Safety
+/// `engine` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_check_roots(engine: *const Engine) -> bool {
     // SAFETY: the caller's contract above.
     let Some(engine) = (unsafe { engine.as_ref() }) else {
         return false;
     };
-    catch_unwind(AssertUnwindSafe(|| engine.rescan())).unwrap_or_else(|_| {
+    catch_unwind(AssertUnwindSafe(|| engine.check_roots())).unwrap_or_else(|_| {
         engine.count_error();
         false
     })
@@ -1118,38 +1429,52 @@ mod tests {
         FREAD, FWRITE, MOUNT_APFS, MOUNT_NULLFS, MOUNT_READ_ONLY, Mode, MuteKind, O_TRUNC, Rule,
         Scope,
     };
-    use std::cell::RefCell;
     use std::ffi::CString;
     use std::mem::{offset_of, size_of};
 
-    thread_local! {
-        static MOUNTS: RefCell<Option<Vec<Mount>>> = const { RefCell::new(None) };
-        static ROOTS: RefCell<Vec<ProcessRoot>> = const { RefCell::new(Vec::new()) };
+    /// A Mac whose startup Data volume is `/dev/disk3s5`, and whose mounts
+    /// and process roots are what the test sets.
+    #[derive(Clone, Default)]
+    struct Fake {
+        mounts: Arc<Mutex<Option<Vec<Mount>>>>,
+        roots: Arc<Mutex<Vec<ProcessRoot>>>,
+        /// While set, listing process roots waits for the test to send.
+        stuck: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
     }
 
-    /// A Mac whose startup Data volume is `/dev/disk3s5` and whose mounts
-    /// and process roots are what the test thread last set.
-    fn fake_system() -> System {
-        System {
-            startup: vec![b"/dev/disk3s5".to_vec()],
-            mounts: || MOUNTS.with(|m| m.borrow().clone()),
-            roots: || ROOTS.with(|r| r.borrow().clone()),
+    impl Fake {
+        fn system(&self, settling: Duration) -> System {
+            let mounts = self.mounts.clone();
+            let roots = self.roots.clone();
+            let stuck = self.stuck.clone();
+            System {
+                startup: vec![b"/dev/disk3s5".to_vec()],
+                mounts: Box::new(move || mounts.lock().unwrap().clone()),
+                roots: Arc::new(move || {
+                    if let Some(wait) = stuck.lock().unwrap().take() {
+                        let _ = wait.recv();
+                    }
+                    roots.lock().unwrap().clone()
+                }),
+                settling,
+            }
+        }
+
+        fn set_mounts(&self, mounts: Option<Vec<(&str, &str, i32)>>) {
+            *self.mounts.lock().unwrap() = mounts.map(|list| {
+                list.into_iter()
+                    .map(|(point, from, detail)| Mount {
+                        point: point.into(),
+                        from: from.into(),
+                        detail,
+                    })
+                    .collect()
+            });
         }
     }
 
-    fn set_mounts(mounts: Option<Vec<(&str, &str, i32)>>) {
-        let mounts = mounts.map(|list| {
-            list.into_iter()
-                .map(|(point, from, detail)| Mount {
-                    point: point.into(),
-                    from: from.into(),
-                    detail,
-                })
-                .collect()
-        });
-        MOUNTS.with(|m| *m.borrow_mut() = mounts);
-    }
-
+    /// A block rule that protects reading /Users/example/Secret, with Launch
+    /// Services and Time Machine exempt.
     fn secret_rules(mode: Mode) -> Vec<u8> {
         RuleSet::new(
             1,
@@ -1182,7 +1507,7 @@ mod tests {
         }
     }
 
-    fn file(path: &'static [u8], role: u32) -> MfgTarget {
+    fn file(path: &[u8], role: u32) -> MfgTarget {
         MfgTarget {
             path: bytes(path),
             name: bytes(b""),
@@ -1191,7 +1516,36 @@ mod tests {
         }
     }
 
-    const TRANSLOCATED: &[u8] = b"/private/var/folders/xy/example/T/AppTranslocation/0000/d";
+    fn evaluate(
+        engine: &Engine,
+        process: &MfgProcess,
+        event: EventKind,
+        detail: i32,
+        targets: &[MfgTarget],
+    ) -> MfgVerdict {
+        unsafe {
+            muster_fileguard_evaluate(
+                engine,
+                event as u32,
+                detail,
+                process,
+                targets.as_ptr(),
+                targets.len(),
+            )
+        }
+    }
+
+    /// The entries of `muster_fileguard_view_targets`.
+    fn view_targets(engine: &Engine, point: &[u8]) -> Vec<(u8, String)> {
+        let buffer = take(unsafe { muster_fileguard_view_targets(engine, bytes(point)) });
+        buffer
+            .split(|b| *b == 0)
+            .filter(|entry| !entry.is_empty())
+            .map(|entry| (entry[0], String::from_utf8(entry[1..].to_vec()).unwrap()))
+            .collect()
+    }
+
+    const TRANSLOCATED: &[u8] = b"/private/var/folders/xy/example/T/AppTranslocation/0A1B2C3D";
     const TIME_MACHINE: &str = "/Volumes/com.apple.TimeMachine.localsnapshots/Backups.backupdb/Mac/2026-12-03-120000/Macintosh HD - Data";
 
     const OWNER: MfgCaller = MfgCaller {
@@ -1271,6 +1625,18 @@ mod tests {
         assert_eq!(size_of::<MfgCaller>(), 24);
         assert_eq!(offset_of!(MfgCaller, guid), 4);
         assert_eq!(offset_of!(MfgCaller, admin), 20);
+        // The values the header repeats.
+        let header = include_str!("../include/muster_fileguard.h");
+        for line in [
+            format!("#define MFG_SETTLING_SECONDS {}", SETTLING.as_secs()),
+            format!("#define MFG_RESCAN_SAME {}u", Rescan::Same as u32),
+            format!("#define MFG_RESCAN_DROPPED {}u", Rescan::Dropped as u32),
+            format!("#define MFG_RESCAN_ADDED {}u", Rescan::Added as u32),
+            "#define MFG_TARGET_PREFIX 1u".into(),
+            "#define MFG_TARGET_ANCESTOR_LITERAL 2u".into(),
+        ] {
+            assert!(header.contains(&line), "{line}");
+        }
     }
 
     #[test]
@@ -1762,11 +2128,17 @@ mod tests {
     /// A nullfs view an exempt process mounts (`lsd` translocating an app
     /// inside a rule) is followed from the moment it is allowed: reads
     /// through it are judged as reads of the rule's files.
+    /// A nullfs view an exempt process mounts (`lsd` translocating an app
+    /// inside a rule) is followed from the moment it is allowed, its paths
+    /// are handed to the handler to watch, and reads through it are judged
+    /// as reads of the rule's files. An unmount event changes nothing until
+    /// the mount is no longer listed.
     #[test]
-    fn an_exempt_nullfs_mount_is_followed_until_it_is_unmounted() {
-        set_mounts(Some(Vec::new()));
+    fn an_exempt_nullfs_mount_is_followed_until_it_is_no_longer_listed() {
+        let fake = Fake::default();
+        fake.set_mounts(Some(Vec::new()));
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::open_with(dir.path(), fake_system());
+        let engine = Engine::open_with(dir.path(), fake.system(Duration::ZERO));
         engine
             .apply(&secret_rules(Mode::Block), OWNER.into())
             .unwrap();
@@ -1776,23 +2148,13 @@ mod tests {
             file(TRANSLOCATED, 0),
             file(b"/Users/example/Secret/Tool.app", 2),
         ];
-        let evaluate =
-            |process: &MfgProcess, event: EventKind, detail: i32, targets: &[MfgTarget]| unsafe {
-                muster_fileguard_evaluate(
-                    &engine,
-                    event as u32,
-                    detail,
-                    process,
-                    targets.as_ptr(),
-                    targets.len(),
-                )
-            };
         let detail = MOUNT_NULLFS | MOUNT_READ_ONLY;
         // Anyone else is refused, and nothing is followed.
-        let refused = evaluate(&cat, EventKind::Mount, detail, &mount);
+        let refused = evaluate(&engine, &cat, EventKind::Mount, detail, &mount);
         assert_eq!((refused.decision, refused.watch), (1, false));
         assert!(engine.views().is_empty());
-        let allowed = evaluate(&lsd, EventKind::Mount, detail, &mount);
+        assert!(view_targets(&engine, TRANSLOCATED).is_empty());
+        let allowed = evaluate(&engine, &lsd, EventKind::Mount, detail, &mount);
         assert_eq!(
             (allowed.decision, allowed.cache, allowed.watch),
             (0, false, true)
@@ -1802,151 +2164,351 @@ mod tests {
         assert_eq!(&views[0].mount_point[..], TRANSLOCATED);
         assert_eq!(&views[0].source[..], b"/Users/example/Secret/Tool.app");
         assert!(!views[0].snapshot);
+        // What the handler selects before it answers: everything below the
+        // mount point, and the mount point and the directories above it.
+        let added = view_targets(&engine, TRANSLOCATED);
+        let point = String::from_utf8(TRANSLOCATED.to_vec()).unwrap();
+        assert!(added.contains(&(1, format!("{point}/"))), "{added:?}");
+        assert!(added.contains(&(2, point.clone())), "{added:?}");
+        assert!(
+            added.contains(&(2, "/private/var/folders".into())),
+            "{added:?}"
+        );
+        // Files of the view are at d/<the app's name>.
         let binary = [file(
-            b"/private/var/folders/xy/example/T/AppTranslocation/0000/d/Contents/MacOS/Tool",
+            b"/private/var/folders/xy/example/T/AppTranslocation/0A1B2C3D/d/Tool.app/Contents/MacOS/Tool",
             0,
         )];
-        let read = evaluate(&cat, EventKind::Open, FREAD, &binary);
+        let read = evaluate(&engine, &cat, EventKind::Open, FREAD, &binary);
         assert_eq!(read.decision, 1);
         assert_eq!(read.operation, u32::from(Operation::Read.bit()));
-        assert_eq!(evaluate(&lsd, EventKind::Open, FREAD, &binary).decision, 0);
-        let targets: TargetList =
-            serde_json::from_slice(&take(unsafe { muster_fileguard_targets(&engine) })).unwrap();
-        assert!(watched(
-            &targets,
-            "/private/var/folders/xy/example/T/AppTranslocation/0000/d/Contents/MacOS/Tool"
-        ));
-        // Mounting over it is mounting over what it shows, which no
-        // exception allows.
-        let over = evaluate(&lsd, EventKind::Mount, detail, &mount);
-        assert_eq!((over.decision, over.watch), (1, false));
-        assert_eq!(over.operation, u32::from(Operation::Mount.bit()));
+        assert_eq!(
+            evaluate(&engine, &lsd, EventKind::Open, FREAD, &binary).decision,
+            0
+        );
+        // Mounting over the view covers its names, not the files.
+        let over = evaluate(
+            &engine,
+            &cat,
+            EventKind::Mount,
+            0,
+            &[file(TRANSLOCATED, 0), file(b"/dev/disk9s1", 2)],
+        );
+        assert_eq!((over.decision, over.watch), (0, false));
         assert_eq!(engine.views().len(), 1);
 
-        // Once unmounted, the path is no rule's again.
-        let point = b"/private/var/folders/xy/example/T/AppTranslocation/0000/d/";
-        assert!(unsafe { muster_fileguard_unmounted(&engine, bytes(point)) });
-        assert!(!unsafe { muster_fileguard_unmounted(&engine, bytes(point)) });
+        // The kernel reports an unmount before deciding whether it may
+        // happen: the view stays while its mount is listed.
+        let with_slash = b"/private/var/folders/xy/example/T/AppTranslocation/0A1B2C3D/";
+        assert!(unsafe { muster_fileguard_follows(&engine, bytes(with_slash)) });
+        assert!(!unsafe { muster_fileguard_follows(&engine, bytes(b"/private/tmp")) });
+        fake.set_mounts(Some(vec![(
+            point.as_str(),
+            "/Users/example/Secret/Tool.app",
+            detail,
+        )]));
+        assert_eq!(
+            unsafe { muster_fileguard_rescan(&engine) },
+            Rescan::Same as u32
+        );
+        assert_eq!(
+            evaluate(&engine, &cat, EventKind::Open, FREAD, &binary).decision,
+            1
+        );
+        // Covered by another mount, it is still mounted: kept.
+        fake.set_mounts(Some(vec![
+            (point.as_str(), "/Users/example/Secret/Tool.app", detail),
+            (point.as_str(), "/dev/disk9s1", 0),
+        ]));
+        assert_eq!(
+            unsafe { muster_fileguard_rescan(&engine) },
+            Rescan::Same as u32
+        );
+        assert_eq!(engine.views().len(), 1);
+        // Only a mount from elsewhere at that point: it is gone.
+        fake.set_mounts(Some(vec![(point.as_str(), "/dev/disk9s1", 0)]));
+        assert_eq!(
+            unsafe { muster_fileguard_rescan(&engine) },
+            Rescan::Dropped as u32
+        );
         assert!(engine.views().is_empty());
-        assert_eq!(evaluate(&cat, EventKind::Open, FREAD, &binary).decision, 0);
-        let targets = engine.targets();
+        assert_eq!(
+            evaluate(&engine, &cat, EventKind::Open, FREAD, &binary).decision,
+            0
+        );
         assert!(!watched(
-            &targets,
-            "/private/var/folders/xy/example/T/AppTranslocation/0000/d/Contents/MacOS/Tool"
+            &engine.targets(),
+            "/private/var/folders/xy/example/T/AppTranslocation/0A1B2C3D/d/Tool.app/Contents/MacOS/Tool"
         ));
-        unsafe { muster_fileguard_unmounted(std::ptr::null(), bytes(point)) };
+        assert!(!unsafe { muster_fileguard_follows(std::ptr::null(), bytes(with_slash)) });
+        assert_eq!(unsafe { muster_fileguard_rescan(std::ptr::null()) }, 0);
+
+        // A view whose paths could not be watched before the deadline is
+        // dropped, and the mount refused when a block rule covers it.
+        fake.set_mounts(Some(Vec::new()));
+        assert!(evaluate(&engine, &lsd, EventKind::Mount, detail, &mount).watch);
+        let undone = unsafe {
+            muster_fileguard_unfollow(
+                &engine,
+                EventKind::Mount as u32,
+                detail,
+                &lsd,
+                mount.as_ptr(),
+                mount.len(),
+            )
+        };
+        assert_eq!((undone.decision, undone.watch), (1, false));
+        assert_eq!(undone.operation, u32::from(Operation::Read.bit()));
+        assert!(engine.views().is_empty());
     }
 
     /// Mounts the extension never heard of are found when it starts, when
-    /// rules are applied and on every rescan; a view that cannot be
-    /// followed is refused when a block rule covers it.
+    /// rules are applied and on every rescan, and dropped once no longer
+    /// listed.
     #[test]
-    fn views_are_found_by_listing_the_mounts_and_bounded() {
+    fn views_follow_the_mount_list() {
         let snapshot = "com.apple.TimeMachine.2026-12-03-120000.local@/dev/disk3s5";
-        set_mounts(Some(vec![
+        let system_mounts = vec![
             (
                 "/",
                 "com.apple.os.update-ABCDEF@/dev/disk3s1",
                 MOUNT_READ_ONLY | MOUNT_APFS,
             ),
             ("/System/Volumes/Data", "/dev/disk3s5", MOUNT_APFS),
-            (TIME_MACHINE, snapshot, MOUNT_READ_ONLY | MOUNT_APFS),
             ("/Volumes/Archive", "/dev/disk9s1", MOUNT_APFS),
-        ]));
+        ];
+        let with_snapshot = || {
+            let mut mounts = system_mounts.clone();
+            mounts.push((TIME_MACHINE, snapshot, MOUNT_READ_ONLY | MOUNT_APFS));
+            mounts
+        };
+        let fake = Fake::default();
+        fake.set_mounts(Some(system_mounts.clone()));
         let dir = tempfile::tempdir().unwrap();
-        engine_with_rules(dir.path(), |engine| {
-            let views = engine.views();
-            assert_eq!(views.len(), 1, "{views:?}");
-            assert_eq!(&views[0].mount_point[..], TIME_MACHINE.as_bytes());
-            assert!(views[0].snapshot);
-            let key = format!("{TIME_MACHINE}/Users/example/Secret/key");
-            assert!(watched(&engine.targets(), &key));
-            let targets = [Target::file(key.as_bytes(), Role::Source)];
-            let read = engine.evaluate(
-                &Event {
-                    kind: EventKind::Open,
-                    detail: FREAD,
-                    process: Process {
-                        executable: b"/bin/cat",
-                        ..Process::default()
-                    },
-                    targets: &targets,
-                },
-                9,
-            );
-            assert_eq!(read.decision, Decision::Deny);
-
-            // Nothing changed: nothing to tell the kernel.
-            assert!(!engine.rescan());
-            // The system will not say: the views stay.
-            set_mounts(None);
-            assert!(!engine.rescan());
-            assert_eq!(engine.views().len(), 1);
-            // Unmounted unseen, long ago: dropped. Followed just now and
-            // not listed yet: kept.
-            let now = Instant::now();
-            let old = Followed {
-                view: views[0].clone(),
-                since: now,
-            };
-            assert!(merge(std::slice::from_ref(&old), Some(Vec::new()), now + SETTLING).is_empty());
-            assert_eq!(
-                merge(std::slice::from_ref(&old), Some(Vec::new()), now).len(),
-                1
-            );
-            assert_eq!(merge(&[old], None, now + SETTLING).len(), 1);
-        });
-
-        // No more than MAX_VIEWS are followed; past that, a mount a block
-        // rule covers is refused even to a process the rule exempts.
-        set_mounts(Some(Vec::new()));
-        let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::open_with(dir.path(), fake_system());
+        let engine = Engine::open_with(dir.path(), fake.system(Duration::ZERO));
         engine
             .apply(&secret_rules(Mode::Block), OWNER.into())
             .unwrap();
-        let lsd = platform(b"/usr/libexec/lsd", b"com.apple.lsd", 88);
-        let points: Vec<Vec<u8>> = (0..=MAX_VIEWS)
-            .map(|n| format!("/private/tmp/view{n}").into_bytes())
-            .collect();
-        let mount = |point: &[u8]| {
-            let targets = [
-                MfgTarget {
-                    path: bytes(point),
-                    ..file(b"", 0)
-                },
-                file(b"/Users/example/Secret", 2),
-            ];
-            unsafe {
-                muster_fileguard_evaluate(
-                    &engine,
-                    EventKind::Mount as u32,
-                    MOUNT_NULLFS | MOUNT_READ_ONLY,
-                    &lsd,
-                    targets.as_ptr(),
-                    2,
+        assert!(engine.views().is_empty());
+        let key = format!("{TIME_MACHINE}/Users/example/Secret/key");
+        let read = |engine: &Engine| {
+            let targets = [Target::file(key.as_bytes(), Role::Source)];
+            engine
+                .evaluate(
+                    &Event {
+                        kind: EventKind::Open,
+                        detail: FREAD,
+                        process: Process {
+                            executable: b"/bin/cat",
+                            ..Process::default()
+                        },
+                        targets: &targets,
+                    },
+                    9,
                 )
-            }
+                .decision
         };
-        for point in &points[..MAX_VIEWS] {
-            let verdict = mount(point);
-            assert_eq!((verdict.decision, verdict.watch), (0, true));
+        // Mounted by a process the extension never hears from.
+        fake.set_mounts(Some(with_snapshot()));
+        assert_eq!(engine.rescan(), Rescan::Added);
+        let views = engine.views();
+        assert_eq!(views.len(), 1, "{views:?}");
+        assert_eq!(&views[0].mount_point[..], TIME_MACHINE.as_bytes());
+        assert!(views[0].snapshot);
+        assert!(watched(&engine.targets(), &key));
+        assert_eq!(read(&engine), Decision::Deny);
+        assert_eq!(engine.rescan(), Rescan::Same);
+        // The system will not say: the views stay.
+        fake.set_mounts(None);
+        assert_eq!(engine.rescan(), Rescan::Same);
+        assert_eq!(engine.views().len(), 1);
+        // A restart, and a new rule set, find it again.
+        fake.set_mounts(Some(with_snapshot()));
+        let reopened = Engine::open_with(dir.path(), fake.system(Duration::ZERO));
+        assert_eq!(reopened.views().len(), 1);
+        assert_eq!(read(&reopened), Decision::Deny);
+        // Unmounted: dropped.
+        fake.set_mounts(Some(system_mounts.clone()));
+        assert_eq!(engine.rescan(), Rescan::Dropped);
+        assert!(engine.views().is_empty());
+        assert_eq!(read(&engine), Decision::Allow);
+
+        // Followed just now, and not listed yet: kept for the settling
+        // time, then dropped.
+        let settling = Engine::open_with(
+            tempfile::tempdir().unwrap().path(),
+            fake.system(Duration::from_secs(3600)),
+        );
+        settling
+            .apply(&secret_rules(Mode::Block), OWNER.into())
+            .unwrap();
+        let backupd = platform(
+            b"/System/Library/CoreServices/TimeMachine/backupd",
+            b"com.apple.backupd",
+            90,
+        );
+        let tm = [
+            file(TIME_MACHINE.as_bytes(), 0),
+            file(snapshot.as_bytes(), 2),
+        ];
+        let mounted = evaluate(
+            &settling,
+            &backupd,
+            EventKind::Mount,
+            MOUNT_READ_ONLY | MOUNT_APFS,
+            &tm,
+        );
+        assert_eq!((mounted.decision, mounted.watch), (0, true));
+        assert_eq!(settling.rescan(), Rescan::Same);
+        assert_eq!(settling.views().len(), 1);
+        let now = Instant::now();
+        let followed = Followed {
+            view: settling.views()[0].clone(),
+            since: now,
+        };
+        let later = now + Duration::from_secs(11);
+        let (kept, _) = merge(
+            std::slice::from_ref(&followed),
+            Some(Vec::new()),
+            now,
+            SETTLING,
+        );
+        assert_eq!(kept.len(), 1);
+        let (kept, _) = merge(
+            std::slice::from_ref(&followed),
+            Some(Vec::new()),
+            later,
+            SETTLING,
+        );
+        assert!(kept.is_empty());
+    }
+
+    /// A view followed now is never dropped for one that is listed but
+    /// not followed, and snapshots have slots of their own, so views
+    /// anyone can cause (translocation) cannot stop Time Machine.
+    #[test]
+    fn followed_views_keep_their_slots() {
+        let fake = Fake::default();
+        let apps: Vec<(String, String)> = (0..=MAX_NULLFS_VIEWS)
+            .map(|n| {
+                (
+                    format!("/private/var/folders/xy/example/T/AppTranslocation/{n:08X}"),
+                    format!("/Users/example/Secret/App{n}.app"),
+                )
+            })
+            .collect();
+        fn listed(apps: &[(String, String)]) -> Option<Vec<(&str, &str, i32)>> {
+            Some(
+                apps.iter()
+                    .map(|(point, from)| {
+                        (
+                            point.as_str(),
+                            from.as_str(),
+                            MOUNT_NULLFS | MOUNT_READ_ONLY,
+                        )
+                    })
+                    .collect(),
+            )
         }
-        let full = mount(&points[MAX_VIEWS]);
-        assert_eq!((full.decision, full.watch), (1, false));
-        assert_eq!(full.operation, u32::from(Operation::Read.bit()));
-        assert_eq!(engine.views().len(), MAX_VIEWS);
+        fake.set_mounts(listed(&apps));
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open_with(dir.path(), fake.system(Duration::ZERO));
+        engine
+            .apply(&secret_rules(Mode::Block), OWNER.into())
+            .unwrap();
+        // One more than fits: counted as an error.
+        assert_eq!(engine.views().len(), MAX_NULLFS_VIEWS);
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert_eq!(status.stats.errors, 1);
+        // Time Machine still gets its snapshot followed, and keeps it
+        // when it is listed after all the others.
+        let backupd = platform(
+            b"/System/Library/CoreServices/TimeMachine/backupd",
+            b"com.apple.backupd",
+            90,
+        );
+        let snapshot = "com.apple.TimeMachine.2026-12-03-120000.local@/dev/disk3s5";
+        let tm = [
+            file(TIME_MACHINE.as_bytes(), 0),
+            file(snapshot.as_bytes(), 2),
+        ];
+        let mounted = evaluate(
+            &engine,
+            &backupd,
+            EventKind::Mount,
+            MOUNT_READ_ONLY | MOUNT_APFS,
+            &tm,
+        );
+        assert_eq!((mounted.decision, mounted.watch), (0, true));
+        let mut all = listed(&apps).unwrap();
+        all.push((TIME_MACHINE, snapshot, MOUNT_READ_ONLY | MOUNT_APFS));
+        *fake.mounts.lock().unwrap() = Some(
+            all.iter()
+                .map(|(point, from, detail)| Mount {
+                    point: point.as_bytes().to_vec(),
+                    from: from.as_bytes().to_vec(),
+                    detail: *detail,
+                })
+                .collect(),
+        );
+        assert_eq!(engine.rescan(), Rescan::Same);
+        let views = engine.views();
+        assert_eq!(views.len(), MAX_NULLFS_VIEWS + 1);
+        assert!(views.iter().any(|v| v.snapshot));
+        // The first app's view is unmounted: the one left out takes its
+        // slot, and the kernel's cache must be cleared for it.
+        let rest: Vec<(String, String)> = apps[1..].to_vec();
+        let mut remaining = listed(&rest).unwrap();
+        remaining.push((TIME_MACHINE, snapshot, MOUNT_READ_ONLY | MOUNT_APFS));
+        fake.set_mounts(Some(remaining));
+        assert_eq!(engine.rescan(), Rescan::Added);
+        let views = engine.views();
+        assert!(
+            views
+                .iter()
+                .any(|v| v.mount_point[..] == *apps[MAX_NULLFS_VIEWS].0.as_bytes())
+        );
+        assert!(views.iter().any(|v| v.snapshot));
+
+        // Past the snapshot slots, a snapshot a block rule covers is
+        // refused even to Time Machine.
+        fake.set_mounts(Some(Vec::new()));
+        let dir = tempfile::tempdir().unwrap();
+        let full = Engine::open_with(dir.path(), fake.system(Duration::from_secs(3600)));
+        full.apply(&secret_rules(Mode::Block), OWNER.into())
+            .unwrap();
+        let points: Vec<String> = (0..=MAX_SNAPSHOT_VIEWS)
+            .map(|n| {
+                format!("/Volumes/com.apple.TimeMachine.localsnapshots/Backups.backupdb/Mac/{n}")
+            })
+            .collect();
+        for (n, point) in points.iter().enumerate() {
+            let targets = [file(point.as_bytes(), 0), file(snapshot.as_bytes(), 2)];
+            let verdict = evaluate(
+                &full,
+                &backupd,
+                EventKind::Mount,
+                MOUNT_READ_ONLY | MOUNT_APFS,
+                &targets,
+            );
+            if n < MAX_SNAPSHOT_VIEWS {
+                assert_eq!((verdict.decision, verdict.watch), (0, true), "{n}");
+            } else {
+                assert_eq!((verdict.decision, verdict.watch), (1, false), "{n}");
+                assert_eq!(verdict.operation, u32::from(Operation::Read.bit()));
+            }
+        }
         // An audit rule has nothing to refuse with: the mount is allowed,
         // unfollowed, and counted as an error.
         let dir = tempfile::tempdir().unwrap();
-        let audit = Engine::open_with(dir.path(), fake_system());
+        let audit = Engine::open_with(dir.path(), fake.system(Duration::from_secs(3600)));
         audit
             .apply(&secret_rules(Mode::Audit), OWNER.into())
             .unwrap();
-        for point in &points {
+        for (point, from) in &apps {
             let targets = [
-                Target::file(point, Role::Source),
-                Target::file(b"/Users/example/Secret", Role::Mounted),
+                Target::file(point.as_bytes(), Role::Source),
+                Target::file(from.as_bytes(), Role::Mounted),
             ];
             audit.decide(
                 &Event {
@@ -1960,47 +2522,26 @@ mod tests {
         }
         let status = audit.status(ClientState::Running, "", OWNER.into(), false);
         assert_eq!(status.stats.errors, 1);
-        assert_eq!(audit.views().len(), MAX_VIEWS);
-    }
-
-    /// Opens an engine over `dir` on the fake system, applies the block
-    /// rules, and hands it to `check`.
-    fn engine_with_rules(dir: &Path, check: impl FnOnce(&Engine)) {
-        let engine = Engine::open_with(dir, fake_system());
-        // No rule watches anything yet, so no mount is a view.
-        assert!(engine.views().is_empty());
-        engine
-            .apply(&secret_rules(Mode::Block), OWNER.into())
-            .unwrap();
-        check(&engine);
-        // A restart finds the same views.
-        drop(engine);
-        let reopened = Engine::open_with(dir, fake_system());
-        let listed = MOUNTS.with(|m| m.borrow().as_ref().map_or(0, Vec::len));
-        if listed > 0 {
-            assert!(!reopened.views().is_empty());
-        }
+        assert_eq!(audit.views().len(), MAX_NULLFS_VIEWS);
     }
 
     /// A process whose root is a rule's path, inside it or above it, names
     /// its mount points where the rule cannot see them.
     #[test]
     fn a_rule_over_a_process_root_is_refused() {
-        set_mounts(None);
-        ROOTS.with(|r| {
-            *r.borrow_mut() = vec![
-                ProcessRoot {
-                    pid: 77,
-                    path: b"/Users/example".to_vec(),
-                },
-                ProcessRoot {
-                    pid: 78,
-                    path: b"/private/var/empty".to_vec(),
-                },
-            ]
-        });
+        let fake = Fake::default();
+        *fake.roots.lock().unwrap() = vec![
+            ProcessRoot {
+                pid: 77,
+                path: b"/Users/example".to_vec(),
+            },
+            ProcessRoot {
+                pid: 78,
+                path: b"/private/var/empty".to_vec(),
+            },
+        ];
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::open_with(dir.path(), fake_system());
+        let engine = Engine::open_with(dir.path(), fake.system(SETTLING));
         let refused = engine
             .apply(&secret_rules(Mode::Block), OWNER.into())
             .unwrap_err();
@@ -2014,9 +2555,47 @@ mod tests {
         engine
             .apply(&RuleSet::new(2, Vec::new()).to_json(), OWNER.into())
             .unwrap();
-        ROOTS.with(|r| r.borrow_mut().clear());
+        fake.roots.lock().unwrap().clear();
         engine
             .apply(&secret_rules(Mode::Block), OWNER.into())
             .unwrap();
+        let status = |engine: &Engine| {
+            engine
+                .status(ClientState::Running, "", OWNER.into(), false)
+                .roots_notice
+        };
+        assert!(!unsafe { muster_fileguard_check_roots(&engine) });
+        assert!(status(&engine).is_empty());
+        // A root taken after the rules were applied is reported.
+        fake.roots.lock().unwrap().push(ProcessRoot {
+            pid: 79,
+            path: b"/Users/example/Secret/jail".to_vec(),
+        });
+        assert!(unsafe { muster_fileguard_check_roots(&engine) });
+        assert!(status(&engine).contains("79"), "{}", status(&engine));
+        fake.roots.lock().unwrap().clear();
+        assert!(!engine.check_roots());
+        assert!(status(&engine).is_empty());
+
+        // A scan that hangs (a directory on a dead network volume) is
+        // waited for at most two seconds, never started twice, and said.
+        let (release, wait) = std::sync::mpsc::channel();
+        *fake.stuck.lock().unwrap() = Some(wait);
+        let started = Instant::now();
+        engine
+            .apply(&secret_rules(Mode::Block), OWNER.into())
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(status(&engine).contains("2 秒"), "{}", status(&engine));
+        let again = Instant::now();
+        assert!(engine.check_roots());
+        assert!(again.elapsed() < Duration::from_millis(500));
+        release.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while engine.scanning.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!engine.check_roots());
+        assert!(status(&engine).is_empty());
     }
 }

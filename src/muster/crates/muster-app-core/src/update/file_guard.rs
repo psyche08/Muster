@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
     Allowed, ClientState, ExtensionStatus, Field, Mode, Operation, Rule, RuleError, RuleSet, Scope,
+    SigningTeam,
 };
 use muster_proto::app::file_guard_action::Action;
 use muster_proto::app::file_guard_effect::Action as EffectAction;
@@ -173,7 +174,7 @@ impl FileGuard {
             .original
             .clone()
             .unwrap_or_else(|| RuleSet::next_id(&self.draft));
-        let result = to_rule(&typed, id, resolve).and_then(|rule| {
+        let result = to_rule(&typed, id.clone(), resolve).and_then(|rule| {
             let mut next = self.draft.clone();
             match next
                 .iter_mut()
@@ -188,6 +189,13 @@ impl FileGuard {
         });
         match result {
             Ok(rules) => {
+                // The exceptions hint follows the rule only once it is
+                // saved: say it now, where the page shows it.
+                self.message = if rules.iter().any(|r| r.id == id && stops_time_machine(r)) {
+                    SAVED_SNAPSHOT_WARNING.into()
+                } else {
+                    String::new()
+                };
                 self.draft = rules;
                 self.dirty = true;
                 self.editor = None;
@@ -447,6 +455,9 @@ impl FileGuard {
                         None => "只有管理员账户可以设置文件保护规则，这里只能查看。".into(),
                     });
                 }
+                if !status.roots_notice.is_empty() {
+                    notes.push(format!("{}。", status.roots_notice));
+                }
                 if status.cache_pending {
                     notes.push("新规则已生效，但系统暂时拒绝清除旧的判定缓存，扩展正在重试；在此之前，按旧规则缓存的允许结果可能仍然有效。".into());
                 }
@@ -573,7 +584,26 @@ const ALLOWED_HINT: &str = "每行一项：team:团队ID、signing:团队ID:签�
 
 /// Why a block rule that protects reading files on the startup disk needs
 /// the backup programs exempt: it refuses mounting the disk's snapshots.
-const SNAPSHOT_HINT: &str = "这条规则阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照：除非例外里有 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper，或打开「允许 Apple 系统程序」，否则 Time Machine 和其他靠快照备份的程序会停止备份。例外让备份程序装载快照后，其他进程经快照读取这里的文件仍会被阻止。";
+const SNAPSHOT_HINT: &str = "这条规则阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照。要让 Time Machine 继续备份，请在例外里加入 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper，或打开「允许 Apple 系统程序」；其他装载快照来备份的程序，需要为装载快照的进程加例外（path:/sbin/mount_apfs 或这个程序自己的辅助程序）。例外让它们装载快照后，其他进程经快照读取这里的文件仍会被阻止。";
+
+/// What the page says when a saved rule stops Time Machine.
+const SAVED_SNAPSHOT_WARNING: &str = "已保存，但这条规则会让 Time Machine 停止备份：它阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照，而例外里没有 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper，也没有打开「允许 Apple 系统程序」。其他装载快照来备份的程序，需要为装载快照的进程加例外（path:/sbin/mount_apfs 或这个程序自己的辅助程序）。";
+
+/// Whether `rule` refuses Time Machine the snapshots of the startup disk: a
+/// block rule there that protects reading, with neither both of Time
+/// Machine's programs exempt nor Apple's programs allowed.
+fn stops_time_machine(rule: &Rule) -> bool {
+    let exempt = |program: &str| {
+        rule.allowed.iter().any(|allowed| {
+            matches!(allowed, Allowed::Signing { team: SigningTeam::Platform, id } if id == program)
+        })
+    };
+    rule.mode == Mode::Block
+        && rule.operations.contains(&Operation::Read)
+        && !muster_fileguard::within(&rule.path, "/Volumes")
+        && !rule.allow_platform_binaries
+        && !(exempt("com.apple.backupd") && exempt("com.apple.backupd-helper"))
+}
 
 /// The exceptions hint for the rule in the editor, if any.
 fn allowed_hint(rule: Option<&app::FileGuardRuleView>) -> String {
@@ -1264,6 +1294,8 @@ mod tests {
             hint.contains("其他进程经快照读取这里的文件仍会被阻止"),
             "{hint}"
         );
+        // Other backup programs need the process that mounts the snapshot.
+        assert!(hint.contains("path:/sbin/mount_apfs"), "{hint}");
         // Only a block rule that protects reading on the startup disk.
         let rule = |path: &str, audit: bool, operation: &str| app::FileGuardRuleView {
             path: path.into(),
@@ -1633,6 +1665,77 @@ mod tests {
         });
         let view = refreshed(nobody).view(0);
         assert!(view.detail.contains("管理员"), "{}", view.detail);
+    }
+
+    #[test]
+    fn a_process_root_the_rules_cannot_see_past_is_reported() {
+        let notice = "进程 77 的根目录是 /Users/example/Secret/jail，在规则 r1 保护的位置或其上层；它装载的宗卷不会按规则检查，请结束它";
+        let facts = with_status(
+            running(ClientState::Running, vec![stored_rule()]),
+            |status| status.roots_notice = notice.into(),
+        );
+        let view = refreshed(facts).view(0);
+        assert!(
+            view.detail.contains(&format!("{notice}。")),
+            "{}",
+            view.detail
+        );
+        let quiet = refreshed(running(ClientState::Running, vec![stored_rule()])).view(0);
+        assert!(!quiet.detail.contains("根目录"), "{}", quiet.detail);
+    }
+
+    /// The exceptions hint follows the rule only once it is saved, so
+    /// saving a rule that stops Time Machine says so on the page.
+    #[test]
+    fn saving_a_rule_that_stops_time_machine_warns() {
+        let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
+        let save = |guard: &mut FileGuard, change: &dyn Fn(&mut app::FileGuardRuleView)| {
+            guard.intent(&act(Action::Edit), &same);
+            let mut typed = guard.view(0).editor.expect("a new rule's editor");
+            typed.path = "/Users/example/Secret".into();
+            typed.operations = vec!["read".into()];
+            change(&mut typed);
+            guard.intent(
+                &app::FileGuardAction {
+                    action: Action::SaveRule as i32,
+                    rule: Some(typed),
+                    ..Default::default()
+                },
+                &same,
+            );
+            let view = guard.view(0);
+            assert!(view.editor.is_none(), "{}", view.editor_error);
+            guard.intent(
+                &app::FileGuardAction {
+                    action: Action::Remove as i32,
+                    rule_id: view.rules.last().unwrap().id.clone(),
+                    ..Default::default()
+                },
+                &same,
+            );
+            view.message
+        };
+        let warning = save(&mut guard, &|_| {});
+        assert!(warning.contains("Time Machine 停止备份"), "{warning}");
+        assert!(warning.contains("path:/sbin/mount_apfs"), "{warning}");
+        // Only one of Time Machine's programs is not enough.
+        let one = save(&mut guard, &|typed| {
+            typed.allowed = vec!["signing:platform:com.apple.backupd".into()];
+        });
+        assert_eq!(one, warning);
+        for quiet in [
+            save(&mut guard, &|typed| {
+                typed.allowed = vec![
+                    "signing:platform:com.apple.backupd\nsigning:platform:com.apple.backupd-helper"
+                        .into(),
+                ];
+            }),
+            save(&mut guard, &|typed| typed.allow_platform_binaries = true),
+            save(&mut guard, &|typed| typed.audit = true),
+            save(&mut guard, &|typed| typed.operations = vec!["write".into()]),
+        ] {
+            assert!(quiet.is_empty(), "{quiet}");
+        }
     }
 
     #[test]

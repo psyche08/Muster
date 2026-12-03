@@ -25,8 +25,8 @@ pub use access::{Caller, Owner};
 pub use engine::{
     CS_DEBUGGED, CS_FORCED_LV, CS_GET_TASK_ALLOW, CS_HARD, CS_INVALID_ALLOWED, CS_KILL,
     CS_REQUIRE_LV, CS_RUNTIME, CS_SIGNED, CS_VALID, Compiled, Decision, Event, EventKind, FREAD,
-    FWRITE, MAX_VIEWS, MOUNT_APFS, MOUNT_NULLFS, MOUNT_READ_ONLY, MuteKind, MuteTarget, O_TRUNC,
-    Process, Role, Shown, Target, Verdict, View,
+    FWRITE, MAX_NULLFS_VIEWS, MAX_SNAPSHOT_VIEWS, MAX_VIEWS, MOUNT_APFS, MOUNT_NULLFS,
+    MOUNT_READ_ONLY, MuteKind, MuteTarget, O_TRUNC, Process, Role, Shown, Target, Verdict, View,
 };
 pub use names::{same_name, within};
 pub use rules::{
