@@ -446,3 +446,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0329](0329-cli-child-path.md) | Accepted; source and tests verified, release pending | Give a CLI child the user's directories on its PATH |
 | [0330](0330-focused-remote-escape.md) | Accepted for implementation | Forward Escape from the focused Mac Remote viewer |
 | [0332](0332-windows-requester-locked-use-auth.md) | Accepted for implementation | Make local confirmation optional for Windows Locked Use requests |
+| [0334](0334-harmony-leveldb-link.md) | Accepted, build verified | Link the in-memory LevelDB backend in application builds |
