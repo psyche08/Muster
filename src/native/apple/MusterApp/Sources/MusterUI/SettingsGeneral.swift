@@ -196,7 +196,10 @@ private struct AcknowledgementRow: View {
 
     var body: some View {
         Button {
-            if let url = URL(string: item.url), url.scheme == "https" { openURL(url) }
+            // Package metadata links are web pages; nothing else is opened.
+            if let url = URL(string: item.url), ["https", "http"].contains(url.scheme?.lowercased()) {
+                openURL(url)
+            }
         } label: {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {

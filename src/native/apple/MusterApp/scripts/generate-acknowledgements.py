@@ -3,7 +3,8 @@
 
 Lists every third-party package that ships in Muster.app or the iOS app:
 the Rust crates reachable through normal (not build or dev) dependencies from
-the crates the Apple builds link or bundle, for the macOS and iOS targets, and
+the crates the Apple builds link or bundle, for the macOS and iOS targets
+(the Muster workspace and the bundled port-forwarding helper's own one), and
 the Swift packages pinned in Package.resolved. Writes
 Sources/MusterUI/Acknowledgements.generated.swift.
 
@@ -22,52 +23,69 @@ import subprocess
 import sys
 
 APP = pathlib.Path(__file__).resolve().parent.parent
-WORKSPACE = APP.parent.parent.parent / "muster"
+REPO = APP.parents[2]
 OUTPUT = APP / "Sources" / "MusterUI" / "Acknowledgements.generated.swift"
 
-# Crates whose artifacts the Apple builds link (muster-ffi) or bundle
-# (scripts/install-mac.sh: musterd, the muster CLI, the browser host and the
-# panel helper).
-ROOTS = ("muster-ffi", "musterd", "muster-cli", "muster-browser", "muster-platform")
+# Each Cargo workspace with the crates whose artifacts the Apple builds link
+# (muster-ffi, muster-fileguard-ffi for the macOS file-protection extension)
+# or bundle (scripts/install-mac.sh: musterd, the muster CLI, the browser
+# host, the panel helper and the l4forwarder port-forwarding helper).
+WORKSPACES = (
+    (
+        REPO / "src" / "muster",
+        ("muster-ffi", "muster-fileguard-ffi", "musterd", "muster-cli", "muster-browser", "muster-platform"),
+    ),
+    (REPO / "addons" / "l4forwarder", ("l4forwarder",)),
+)
 PLATFORMS = ("aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-apple-ios")
 
 
 def cargo_packages() -> dict[str, dict]:
     found: dict[str, dict] = {}
-    for platform in PLATFORMS:
-        meta = json.loads(
-            subprocess.run(
-                ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", platform],
-                cwd=WORKSPACE,
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout
-        )
-        packages = {p["id"]: p for p in meta["packages"]}
-        nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-        roots = [pid for pid, p in packages.items() if p["source"] is None and p["name"] in ROOTS]
-        seen: set[str] = set()
-        stack = list(roots)
-        while stack:
-            pid = stack.pop()
-            if pid in seen:
-                continue
-            seen.add(pid)
-            for dep in nodes[pid]["deps"]:
-                if any(kind["kind"] is None for kind in dep["dep_kinds"]):
-                    stack.append(dep["pkg"])
-        for pid in seen:
-            package = packages[pid]
-            if package["source"] is None:
-                continue
-            key = f'{package["name"]} {package["version"]}'
-            found[key] = {
-                "name": package["name"],
-                "version": package["version"],
-                "license": package.get("license") or ("See license file" if package.get("license_file") else "Unspecified"),
-                "url": package.get("repository") or package.get("homepage") or f'https://crates.io/crates/{package["name"]}',
-            }
+    for workspace, roots in WORKSPACES:
+        for platform in PLATFORMS:
+            found.update(workspace_packages(workspace, roots, platform))
+    return found
+
+
+def workspace_packages(workspace: pathlib.Path, root_names: tuple[str, ...], platform: str) -> dict[str, dict]:
+    found: dict[str, dict] = {}
+    meta = json.loads(
+        subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", platform],
+            cwd=workspace,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    )
+    packages = {p["id"]: p for p in meta["packages"]}
+    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+    roots = [pid for pid, p in packages.items() if p["source"] is None and p["name"] in root_names]
+    missing = set(root_names) - {packages[pid]["name"] for pid in roots}
+    if missing:
+        raise SystemExit(f"{workspace}: no workspace crate named {', '.join(sorted(missing))}")
+    seen: set[str] = set()
+    stack = list(roots)
+    while stack:
+        pid = stack.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        for dep in nodes[pid]["deps"]:
+            if any(kind["kind"] is None for kind in dep["dep_kinds"]):
+                stack.append(dep["pkg"])
+    for pid in seen:
+        package = packages[pid]
+        if package["source"] is None:
+            continue
+        key = f'{package["name"]} {package["version"]}'
+        found[key] = {
+            "name": package["name"],
+            "version": package["version"],
+            "license": package.get("license") or ("See license file" if package.get("license_file") else "Unspecified"),
+            "url": package.get("repository") or package.get("homepage") or f'https://crates.io/crates/{package["name"]}',
+        }
     return found
 
 
@@ -113,7 +131,8 @@ def main() -> int:
     swift = sorted(swift_packages(), key=lambda p: p["name"].lower())
     OUTPUT.write_text(
         "// Generated by scripts/generate-acknowledgements.py. Do not edit.\n"
-        "// Third-party open-source packages shipped in the Apple apps (ADR 0373).\n\n"
+        "// Third-party open-source packages shipped in the Apple apps (ADR 0373).\n"
+        "#if canImport(SwiftUI)\n\n"
         "extension Acknowledgements {\n"
         "    static let swiftPackages: [Acknowledgement] = [\n"
         f"{entries(swift)}\n"
@@ -122,6 +141,7 @@ def main() -> int:
         f"{entries(rust)}\n"
         "    ]\n"
         "}\n"
+        "#endif\n"
     )
     print(f"{OUTPUT}: {len(swift)} Swift packages, {len(rust)} Rust crates")
     return 0
