@@ -1332,7 +1332,8 @@ message MulticaService {
 }
 
 message MulticaRequest {
-  enum Action { CHECK = 0; SAVE = 1; INSTALL = 2; PROGRESS = 3; }
+  // ROUTE stores `route` for one provider and nothing else (ADR 0374).
+  enum Action { CHECK = 0; SAVE = 1; INSTALL = 2; PROGRESS = 3; ROUTE = 4; }
   Action action = 1;
   string data_dir = 2;
   string installer_url = 3;
@@ -1340,6 +1341,38 @@ message MulticaRequest {
   string app_url = 5;
   bool keep_alive = 6;
   string container_name = 7;
+  // Read only by ROUTE; SAVE and INSTALL keep the stored routes.
+  MulticaRoute route = 8;
+}
+// How new Multica tasks for one provider reach a runtime on this Mac (ADR 0374).
+message MulticaRoute {
+  // AUTO is the desktop-first policy of ADR 0064. ORCA is Codex only.
+  enum Kind { AUTO = 0; DESKTOP = 1; CLI = 2; ORCA = 3; CATBOSS = 4; CUSTOM = 5; }
+  string provider = 1;
+  Kind kind = 2;
+  // CATBOSS only: a model ID from the local gateway's catalog.
+  string catboss_model = 3;
+  // CUSTOM only: an absolute path to a native executable.
+  string custom_path = 4;
+}
+// One route a provider can take, as Rust observed it on this Mac.
+message MulticaRouteChoice {
+  MulticaRoute.Kind kind = 1;
+  string title = 2;
+  bool available = 3;
+  // The resolved executable, or why the route is unavailable.
+  string detail = 4;
+}
+// Read-only route projection for one provider; the shell renders it as is.
+message MulticaRouteStatus {
+  string provider = 1;
+  string title = 2;
+  MulticaRoute route = 3;
+  repeated MulticaRouteChoice choices = 4;
+  // What a new task would use now; tasks already started keep their own.
+  string effective = 5;
+  // Why the stored route cannot take new tasks now; empty when it can.
+  string message = 6;
 }
 message MulticaStatus {
   bool supported = 1;
@@ -1361,6 +1394,8 @@ message MulticaStatus {
   // Guest Multica CLI version, read-only (`multica --version`); empty when unknown.
   // Muster never upgrades Multica in place; see ADR 0077.
   string version = 15;
+  // Per-provider runtime routes, Codex then Claude (ADR 0374).
+  repeated MulticaRouteStatus routes = 16;
 }
 // Transient local-owner installation diagnostics; never an authorization receipt.
 message MulticaInstallation {

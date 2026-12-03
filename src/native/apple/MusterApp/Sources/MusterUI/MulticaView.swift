@@ -120,6 +120,59 @@ private struct MulticaInstallationDialog: View {
     }
 }
 
+/// One provider's runtime route (ADR 0374). Rust projects the choices, their
+/// availability and what new tasks use; the shell collects the selection and
+/// its model ID or path and sends it back for Rust to validate and store.
+private struct MulticaRouteRow: View {
+    let core: MusterCore
+    let status: Muster_V1_MulticaRouteStatus
+    let busy: Bool
+    @State private var draft = Muster_V1_MulticaRoute()
+
+    private var selected: Muster_V1_MulticaRouteChoice? {
+        status.choices.first { $0.kind == draft.kind }
+    }
+
+    var body: some View {
+        Group {
+            Picker(status.title, selection: $draft.kind) {
+                ForEach(status.choices, id: \.kind.rawValue) { choice in
+                    Text(choice.available ? choice.title : choice.title + "（不可用）").tag(choice.kind)
+                }
+            }
+            .accessibilityIdentifier("multica-route-\(status.provider)")
+            if let selected, !selected.detail.isEmpty {
+                Text(selected.detail)
+                    .font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            if draft.kind == .catboss {
+                TextField("CatBoss 模型 ID", text: $draft.catbossModel)
+                    .accessibilityIdentifier("multica-route-\(status.provider)-model")
+            }
+            if draft.kind == .custom {
+                TextField("可执行文件的绝对路径", text: $draft.customPath)
+                    .accessibilityIdentifier("multica-route-\(status.provider)-path")
+            }
+            LabeledContent("新任务使用", value: status.effective)
+            if !status.message.isEmpty {
+                Label(status.message, systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.orange)
+            }
+            Button("应用\(status.title)通道") {
+                var request = Muster_V1_MulticaRequest()
+                request.action = .route
+                var route = draft
+                route.provider = status.provider
+                request.route = route
+                core.multica(request)
+            }
+            .disabled(busy || (draft == status.route && status.message.isEmpty))
+        }
+        .onAppear { draft = status.route }
+        .onChange(of: status.route) { _, route in draft = route }
+    }
+}
+
 struct MulticaSettings: View {
     let core: MusterCore
     let status: Muster_V1_MulticaStatus
@@ -173,6 +226,17 @@ struct MulticaSettings: View {
         .onChange(of: status.dataDir) { _, _ in if !loaded { load() } }
         .sheet(isPresented: $showInstallation) {
             MulticaInstallationDialog(core: core, status: status, draft: $draft, showPreparation: $showPreparation)
+        }
+        if status.installed && !status.routes.isEmpty {
+            Section {
+                ForEach(status.routes, id: \.provider) { route in
+                    MulticaRouteRow(core: core, status: route, busy: status.busy)
+                }
+            } header: {
+                Text("通道适配 / Runtime routing")
+            } footer: {
+                Text("为每个 Agent 选择新任务使用的运行时。已开始的任务保留原通道；所选通道不可用时新任务会被拒绝，不会改走其他通道。")
+            }
         }
     }
 

@@ -1,46 +1,115 @@
 use super::*;
+use muster_agent::cli::runtime::catboss;
 use muster_agent::native_runtime::{self, Destination};
 use std::{collections::HashMap, net::Ipv4Addr, sync::Arc};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
-fn destination(provider: &str) -> Result<Destination, Error> {
-    #[cfg(target_os = "macos")]
-    let installed = muster_core::apps::app(provider)
-        .and_then(|a| muster_platform::macos::automation::installed(a.bundle_id));
-    #[cfg(not(target_os = "macos"))]
-    let installed = Some(false);
-    native_runtime::destination(installed, native_runtime::cli(provider)).map_err(Error::from)
+/// Where a new task for `provider` goes under its stored route (ADR 0374).
+/// `None` is a stored route this daemon cannot read: no new task.
+fn destination(
+    provider: &str,
+    route: Option<&native_runtime::Route>,
+) -> Result<Destination, Error> {
+    let Some(route) = route else {
+        return Ok(Destination::Unavailable);
+    };
+    native_runtime::route_destination(route, &routes::inventory(provider)).map_err(Error::from)
 }
-// Pin a task's destination before opening a provider process. A resumed
-// desktop task cannot become a fresh CLI task when its app disappears.
-fn pinned_destination(root: &Path, provider: &str) -> Result<Destination, Error> {
-    std::fs::create_dir_all(root).map_err(io)?;
-    let path = root.join("destination");
-    if let Ok(saved) = std::fs::read_to_string(&path) {
-        if saved == "desktop" {
-            return match destination(provider)? {
-                Destination::Desktop => Ok(Destination::Desktop),
-                _ => Err(Error::Unavailable(
-                    "This task requires its original desktop application".into(),
-                )),
-            };
+
+/// A pinned CatBoss destination. The record is JSON so that daemons before
+/// ADR 0374, which know only `desktop` and `cli:<path>`, refuse it as
+/// unreadable instead of resuming the task with personal credentials.
+#[derive(Serialize, Deserialize)]
+struct GatewayPin {
+    route: String,
+    program: PathBuf,
+    model: String,
+}
+
+/// The pin record for a destination; `None` for one that is never pinned.
+fn pin_record(destination: &Destination) -> Option<String> {
+    Some(match destination {
+        Destination::Desktop => "desktop".into(),
+        Destination::Cli(p) => format!("cli:{}", p.display()),
+        Destination::Gateway { program, model } => serde_json::to_string(&GatewayPin {
+            route: "catboss".into(),
+            program: program.clone(),
+            model: model.clone(),
+        })
+        .ok()?,
+        Destination::Unavailable => return None,
+    })
+}
+
+/// The destination a pinned task resumes on. The route stored now plays no
+/// part: a pinned task is never re-routed. A desktop pin needs its app
+/// installed, whichever route new tasks take.
+fn read_pin(saved: &str, desktop: impl FnOnce() -> Option<bool>) -> Result<Destination, Error> {
+    if saved == "desktop" {
+        return match desktop() {
+            Some(true) => Ok(Destination::Desktop),
+            Some(false) => Err(Error::Unavailable(
+                "This task requires its original desktop application".into(),
+            )),
+            None => Err(Error::Unavailable(
+                "Desktop application inventory is unavailable".into(),
+            )),
+        };
+    }
+    if let Some(p) = saved.strip_prefix("cli:") {
+        let p = PathBuf::from(p);
+        if p.is_file() {
+            return Ok(Destination::Cli(p));
         }
-        if let Some(p) = saved.strip_prefix("cli:") {
-            let p = PathBuf::from(p);
-            if p.is_file() {
-                return Ok(Destination::Cli(p));
-            }
+        return Err(Error::Unavailable(
+            "This task's original CLI is unavailable".into(),
+        ));
+    }
+    if saved.starts_with('{')
+        && let Ok(pin) = serde_json::from_str::<GatewayPin>(saved)
+        && pin.route == "catboss"
+    {
+        catboss::model_id(&pin.model)
+            .map_err(|_| Error::Invalid("Task destination is unreadable".into()))?;
+        if !pin.program.is_absolute() || !native_runtime::native_executable(&pin.program) {
             return Err(Error::Unavailable(
                 "This task's original CLI is unavailable".into(),
             ));
         }
-        return Err(Error::Invalid("Task destination is unreadable".into()));
+        return Ok(Destination::Gateway {
+            program: pin.program,
+            model: pin.model,
+        });
     }
-    let selected = destination(provider)?;
-    let record = match &selected {
-        Destination::Desktop => "desktop".into(),
-        Destination::Cli(p) => format!("cli:{}", p.display()),
-        Destination::Unavailable => return Ok(selected),
+    Err(Error::Invalid("Task destination is unreadable".into()))
+}
+
+// Pin a task's destination before opening a provider process. A resumed
+// desktop task cannot become a fresh CLI task when its app disappears, and a
+// changed route applies only to tasks that have not been pinned yet.
+// The route is read from `config` only for a task that has no pin yet; an
+// unreadable configuration then takes no task.
+fn pinned_destination(root: &Path, provider: &str, config: &Path) -> Result<Destination, Error> {
+    pin(
+        root,
+        || destination(provider, read_config(config)?.route(provider).as_ref()),
+        || routes::desktop_installed(provider),
+    )
+}
+
+fn pin(
+    root: &Path,
+    select: impl Fn() -> Result<Destination, Error>,
+    desktop: impl Fn() -> Option<bool>,
+) -> Result<Destination, Error> {
+    std::fs::create_dir_all(root).map_err(io)?;
+    let path = root.join("destination");
+    if let Ok(saved) = std::fs::read_to_string(&path) {
+        return read_pin(&saved, desktop);
+    }
+    let selected = select()?;
+    let Some(record) = pin_record(&selected) else {
+        return Ok(selected);
     };
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
@@ -56,9 +125,7 @@ fn pinned_destination(root: &Path, provider: &str) -> Result<Destination, Error>
             f.sync_all().map_err(io)?;
             Ok(selected)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            pinned_destination(root, provider)
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => pin(root, select, desktop),
         Err(e) => Err(io(e)),
     }
 }
@@ -294,8 +361,10 @@ async fn refresh_wrappers(
                     "2.0.0 (Claude Code; Muster protocol compatibility)".to_string()
                 }
             }
-            Destination::Cli(program) => String::from_utf8(run(program, &["--version"], 5).await?)
-                .map_err(|_| Error::Unavailable("CLI version is unreadable".into()))?,
+            Destination::Cli(program) | Destination::Gateway { program, .. } => {
+                String::from_utf8(run(program, &["--version"], 5).await?)
+                    .map_err(|_| Error::Unavailable("CLI version is unreadable".into()))?
+            }
             Destination::Unavailable => unreachable!(),
         };
         private_write(
@@ -335,8 +404,12 @@ pub(super) async fn ensure(
         ));
     }
     let mut bridge = manager.bridge.lock().await;
-    let rebound = listen(&mut bridge, c, socket, gateway).await?;
-    let destinations = [destination("codex")?, destination("claude")?];
+    let rebound = listen(&mut bridge, c, &manager.path, socket, gateway).await?;
+    let [codex, claude] = routes::PROVIDERS;
+    let destinations = [
+        destination(codex, c.route(codex).as_ref())?,
+        destination(claude, c.route(claude).as_ref())?,
+    ];
     let bridge = bridge.as_mut().expect("listen publishes a bridge");
     reconcile_wrappers(manager, c, incarnation, &destinations, bridge).await?;
     if rebound {
@@ -416,6 +489,7 @@ async fn reconcile_wrappers(
 async fn listen(
     bridge: &mut Option<Bridge>,
     c: &Config,
+    config: &Path,
     socket: &Path,
     gateway: &str,
 ) -> Result<bool, Error> {
@@ -445,14 +519,32 @@ async fn listen(
             Path::new(&c.data_dir).to_path_buf(),
             allowed,
             c.server_url.clone(),
+            config.to_path_buf(),
         ),
     });
     Ok(true)
 }
 
+/// The private CLI profiles of CatBoss-routed tasks, beside the daemon's
+/// Multica configuration. They stay out of the data root the container
+/// mounts, so a task cannot plant configuration its host CLI would load.
+fn gateway_profiles(config: &Path) -> Result<PathBuf, Error> {
+    let dir = config.with_file_name("multica-catboss");
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&dir).map_err(io)?;
+    Ok(dir)
+}
+
 /// Serve one listener for this process's lifetime. Each connection is one
 /// scheduler task: a connection that cannot prove a task identity is dropped
-/// before any provider process or session directory is created.
+/// before any provider process or session directory is created. Each new
+/// task reads the stored route from `config` when it is pinned.
 fn spawn_bridge(
     listener: tokio::net::TcpListener,
     token: String,
@@ -460,6 +552,7 @@ fn spawn_bridge(
     root: PathBuf,
     allowed: PathBuf,
     server_url: String,
+    config: PathBuf,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let http = crate::cloud_http::Client::connect().ok();
@@ -471,7 +564,7 @@ fn spawn_bridge(
                 accepted=listener.accept()=>{
                     let Ok((stream,_))=accepted else{break};let Ok(permit)=permits.clone().try_acquire_owned()else{continue};
                     let token=token.clone();let socket=socket.clone();let root=root.clone();let allowed=allowed.clone();
-                    let http=http.clone(); let server_url=server_url.clone();
+                    let http=http.clone(); let server_url=server_url.clone(); let config=config.clone();
                     clients.spawn(async move {
                         let _permit=permit;let (read,mut write)=stream.into_split();let mut reader=BufReader::new(read);
                         let Ok(Some(launch))=tokio::time::timeout(Duration::from_secs(5),handshake(&mut reader,&token,&allowed)).await else{return};
@@ -479,15 +572,23 @@ fn spawn_bridge(
                             log::warn!("Multica runtime connection has no task identity; not launching");
                             return;
                         };
-                        let session_root=root.join(".runtime-sessions").join(key);
+                        let session_root=root.join(".runtime-sessions").join(&key);
                         let result:Result<(),String>=async {
-                            match pinned_destination(&session_root,&launch.provider).map_err(|e|e.to_string())? {
+                            match pinned_destination(&session_root,&launch.provider,&config).map_err(|e|e.to_string())? {
                                 Destination::Unavailable=>Err("Provider is unavailable".into()),
                                 Destination::Cli(program)=>{
                                     #[cfg(unix)]
-                                    {forward_cli(&program,&launch,&root,&mut reader,&mut write).await}
+                                    {forward_cli(&program,None,&launch,&root,&mut reader,&mut write).await}
                                     #[cfg(windows)]
                                     {let _ = program; Err("Multica container CLI bridge requires Unix".into())}
+                                },
+                                Destination::Gateway{program,model}=>{
+                                    let profile=gateway_profiles(&config).map_err(|e|e.to_string())?.join(&key);
+                                    let gateway=catboss::Launch::with_profile(profile,model).map_err(|e|e.to_string())?;
+                                    #[cfg(unix)]
+                                    {forward_cli(&program,Some(&gateway),&launch,&root,&mut reader,&mut write).await}
+                                    #[cfg(windows)]
+                                    {let _ = (program, gateway); Err("Multica container CLI bridge requires Unix".into())}
                                 },
                                 Destination::Desktop=>{
                                     let cli=root.join("bin/multica");
@@ -523,18 +624,27 @@ impl Drop for CliGroup {
         }
     }
 }
+/// Relay one task to a CLI. With a CatBoss `gateway` the child gets the
+/// gateway's private profile and the route's model; personal provider
+/// credentials and Claude's own `--model` are removed (ADR 0374).
 #[cfg(unix)]
 async fn forward_cli<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin>(
     program: &Path,
+    gateway: Option<&catboss::Launch>,
     launch: &Launch,
     root: &Path,
     reader: &mut R,
     write: &mut W,
 ) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
+    let claude = launch.provider == "claude";
+    let args = match gateway {
+        Some(_) if claude => catboss::without_model(&launch.args),
+        _ => launch.args.clone(),
+    };
     let mut command = tokio::process::Command::new(program);
     command
-        .args(&launch.args)
+        .args(&args)
         .current_dir(&launch.cwd)
         .envs(&launch.env)
         .env(
@@ -550,6 +660,9 @@ async fn forward_cli<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite +
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
+    if let Some(gateway) = gateway {
+        gateway.configure_relayed(&mut command, claude);
+    }
     let mut child = command.spawn().map_err(|_| "CLI launch failed")?;
     let group = CliGroup(child.id().ok_or("CLI exited before ownership")?);
     let mut stdin = child.stdin.take().unwrap();
@@ -611,9 +724,16 @@ mod tests {
         };
         let mut input = &b"{\"id\":1}\n"[..];
         let mut output = Vec::new();
-        forward_cli(&program, &launch, root.path(), &mut input, &mut output)
-            .await
-            .unwrap();
+        forward_cli(
+            &program,
+            None,
+            &launch,
+            root.path(),
+            &mut input,
+            &mut output,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             String::from_utf8(output).unwrap(),
             format!(
@@ -622,6 +742,267 @@ mod tests {
             )
         );
     }
+    /// An executable file that passes the native-executable check without
+    /// being runnable.
+    #[cfg(unix)]
+    fn native_fixture(path: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, b"\xcf\xfa\xed\xfe").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_path_buf()
+    }
+
+    #[test]
+    fn a_pinned_task_keeps_its_destination_when_the_route_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = dir.path().join("fixture-cli");
+        std::fs::write(&cli, "#!/bin/sh\n").unwrap();
+        let other = dir.path().join("fixture-other-cli");
+        std::fs::write(&other, "#!/bin/sh\n").unwrap();
+
+        let desktop = dir.path().join("desktop-task");
+        assert_eq!(
+            pin(&desktop, || Ok(Destination::Desktop), || Some(true)).unwrap(),
+            Destination::Desktop
+        );
+        assert_eq!(
+            std::fs::read_to_string(desktop.join("destination")).unwrap(),
+            "desktop"
+        );
+        // New tasks now go to a CLI; this one stays on its desktop app ...
+        let now_cli = || Ok(Destination::Cli(other.clone()));
+        assert_eq!(
+            pin(&desktop, now_cli, || Some(true)).unwrap(),
+            Destination::Desktop
+        );
+        // ... and is refused, not moved, once that app is gone.
+        assert!(matches!(
+            pin(&desktop, now_cli, || Some(false)),
+            Err(Error::Unavailable(_))
+        ));
+        assert!(matches!(
+            pin(&desktop, now_cli, || None),
+            Err(Error::Unavailable(_))
+        ));
+
+        let task = dir.path().join("cli-task");
+        assert_eq!(
+            pin(&task, || Ok(Destination::Cli(cli.clone())), || Some(false)).unwrap(),
+            Destination::Cli(cli.clone())
+        );
+        assert_eq!(
+            std::fs::read_to_string(task.join("destination")).unwrap(),
+            format!("cli:{}", cli.display())
+        );
+        for now in [
+            Destination::Desktop,
+            Destination::Cli(other.clone()),
+            Destination::Gateway {
+                program: other.clone(),
+                model: "example/coding".into(),
+            },
+            Destination::Unavailable,
+        ] {
+            assert_eq!(
+                pin(&task, || Ok(now.clone()), || Some(true)).unwrap(),
+                Destination::Cli(cli.clone())
+            );
+        }
+        std::fs::remove_file(&cli).unwrap();
+        assert!(matches!(
+            pin(&task, || Ok(Destination::Desktop), || Some(true)),
+            Err(Error::Unavailable(_))
+        ));
+
+        // An unavailable route pins nothing; the next available one does.
+        let waiting = dir.path().join("waiting-task");
+        assert_eq!(
+            pin(&waiting, || Ok(Destination::Unavailable), || Some(true)).unwrap(),
+            Destination::Unavailable
+        );
+        assert!(!waiting.join("destination").exists());
+        assert_eq!(
+            pin(&waiting, || Ok(Destination::Desktop), || Some(true)).unwrap(),
+            Destination::Desktop
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_catboss_pin_round_trips_and_is_unreadable_to_older_daemons() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = native_fixture(&dir.path().join("fixture-codex"));
+        let gateway = Destination::Gateway {
+            program: program.clone(),
+            model: "example/coding".into(),
+        };
+        let record = pin_record(&gateway).unwrap();
+        // A daemon before ADR 0374 reads exactly these two shapes and refuses
+        // every other record as unreadable.
+        assert_ne!(record, "desktop");
+        assert!(!record.starts_with("cli:"));
+        let task = dir.path().join("task");
+        assert_eq!(
+            pin(&task, || Ok(gateway.clone()), || Some(true)).unwrap(),
+            gateway
+        );
+        assert_eq!(
+            pin(&task, || Ok(Destination::Desktop), || Some(true)).unwrap(),
+            gateway
+        );
+
+        // The records written before ADR 0374 still read.
+        assert_eq!(
+            read_pin("desktop", || Some(true)).unwrap(),
+            Destination::Desktop
+        );
+        assert_eq!(
+            read_pin(&format!("cli:{}", program.display()), || Some(true)).unwrap(),
+            Destination::Cli(program.clone())
+        );
+
+        let script = dir.path().join("fixture-script");
+        std::fs::write(&script, "#!/bin/sh\n").unwrap();
+        let record = |route: &str, program: &Path, model: &str| {
+            serde_json::json!({"route": route, "program": program, "model": model}).to_string()
+        };
+        for bad in [
+            String::new(),
+            "Desktop".into(),
+            "{}".into(),
+            record("future-route", &program, "example/coding"),
+            record("catboss", &program, "-x"),
+            record("catboss", &program, ""),
+            record("catboss", Path::new("fixture-codex"), "example/coding"),
+            record("catboss", &script, "example/coding"),
+            record("catboss", &dir.path().join("missing"), "example/coding"),
+        ] {
+            assert!(read_pin(&bad, || Some(true)).is_err(), "{bad}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_custom_route_pins_and_forwards_to_the_chosen_executable() {
+        let root = tempfile::tempdir().unwrap();
+        let cwd = root.path().canonicalize().unwrap();
+        // The stored route names a real native executable that relays its input.
+        let config = root.path().join("multica.json");
+        let mut c = Config::default();
+        c.set_route(
+            "codex",
+            &native_runtime::Route {
+                kind: native_runtime::RouteKind::Custom,
+                custom_path: "/bin/cat".into(),
+                ..Default::default()
+            },
+        );
+        std::fs::write(&config, serde_json::to_vec(&c).unwrap()).unwrap();
+        let task = root.path().join("task");
+        assert_eq!(
+            pinned_destination(&task, "codex", &config).unwrap(),
+            Destination::Cli("/bin/cat".into())
+        );
+        // The pin holds after the stored configuration becomes unreadable;
+        // a task without a pin is then refused.
+        std::fs::write(&config, "not json").unwrap();
+        assert_eq!(
+            pinned_destination(&task, "codex", &config).unwrap(),
+            Destination::Cli("/bin/cat".into())
+        );
+        assert!(pinned_destination(&root.path().join("other-task"), "codex", &config).is_err());
+        let launch = Launch {
+            provider: "codex".into(),
+            cwd,
+            args: Vec::new(),
+            env: HashMap::from([("MULTICA_TASK_ID".into(), "fixture-task".into())]),
+        };
+        let mut input = &b"{\"id\":1}\n"[..];
+        let mut output = Vec::new();
+        forward_cli(
+            Path::new("/bin/cat"),
+            None,
+            &launch,
+            root.path(),
+            &mut input,
+            &mut output,
+        )
+        .await
+        .unwrap();
+        assert_eq!(output, b"{\"id\":1}\n");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn catboss_forwarding_uses_a_private_profile_and_the_route_model() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let script = root.path().join("fixture-cli");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nprintf '%s\\n' \"${CODEX_HOME:-}\" \"${CLAUDE_CONFIG_DIR:-}\" \"${ANTHROPIC_BASE_URL:-}\" \"${ANTHROPIC_API_KEY:-}\" \"$MULTICA_TASK_ID\"\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\"; done\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let profile = root.path().join("profile");
+        let gateway =
+            catboss::Launch::with_profile(profile.clone(), "example/coding".into()).unwrap();
+        assert!(profile.is_dir());
+        let run = |provider: &str, args: &[&str]| {
+            let launch = Launch {
+                provider: provider.into(),
+                cwd: root.path().canonicalize().unwrap(),
+                args: args.iter().map(|a| a.to_string()).collect(),
+                env: HashMap::from([("MULTICA_TASK_ID".into(), "fixture-task".into())]),
+            };
+            let script = script.clone();
+            let gateway = &gateway;
+            let root = root.path().to_path_buf();
+            async move {
+                let mut output = Vec::new();
+                forward_cli(
+                    &script,
+                    Some(gateway),
+                    &launch,
+                    &root,
+                    &mut &b""[..],
+                    &mut output,
+                )
+                .await
+                .unwrap();
+                String::from_utf8(output).unwrap()
+            }
+        };
+        let profile = profile.display().to_string();
+
+        let codex = run("codex", &["app-server"]).await;
+        let lines: Vec<&str> = codex.lines().collect();
+        assert_eq!(lines[0], profile);
+        assert_eq!(lines[1], "");
+        assert_eq!(lines[4], "fixture-task");
+        assert_eq!(lines[5], "[app-server]");
+        for needle in ["[model_provider=\"catboss\"]", "[model=\"example/coding\"]"] {
+            assert!(lines.contains(&needle), "{needle} missing: {codex}");
+        }
+
+        let claude = run(
+            "claude",
+            &["--input-format", "stream-json", "--model", "fixture-other"],
+        )
+        .await;
+        let lines: Vec<&str> = claude.lines().collect();
+        assert_eq!(lines[0], "", "Codex's profile must not leak into Claude");
+        assert_eq!(lines[1], profile);
+        assert!(lines[2].starts_with("http://127.0.0.1:"), "{claude}");
+        assert_eq!(lines[3], "catboss-muster");
+        assert!(!claude.contains("fixture-other"), "{claude}");
+        assert_eq!(lines.iter().filter(|l| **l == "[--model]").count(), 1);
+        let model = lines.iter().position(|l| *l == "[--model]").unwrap();
+        assert_eq!(lines[model + 1], "[example/coding]");
+        assert!(lines.contains(&"[--bare]"));
+        assert!(lines.contains(&"[stream-json]"));
+    }
+
     #[tokio::test]
     async fn bridge_requires_token_provider_directory_and_bounded_launch() {
         let root = tempfile::tempdir().unwrap();
@@ -890,6 +1271,7 @@ mod tests {
             data.clone(),
             data.clone(),
             "https://example.invalid".into(),
+            host.join("multica.json"),
         );
         let task = [("MULTICA_TASK_ID", "task-a")];
         let in_root = task_dir.canonicalize().unwrap();
@@ -938,6 +1320,7 @@ mod tests {
             ..Default::default()
         };
         let socket = dir.path().join("musterd.sock");
+        let config = dir.path().join("multica.json");
 
         // A live bridge still bound to the subnet the container network left.
         let stale = tokio::spawn(std::future::pending::<()>());
@@ -951,7 +1334,11 @@ mod tests {
         let launcher = credentials.join(format!("multica-{}", "b".repeat(32)));
         std::fs::write(&launcher, "#!/bin/sh\n").unwrap();
 
-        assert!(listen(&mut bridge, &c, &socket, "127.0.0.1").await.unwrap());
+        assert!(
+            listen(&mut bridge, &c, &config, &socket, "127.0.0.1")
+                .await
+                .unwrap()
+        );
         assert!(
             stale_task.is_finished(),
             "the unreachable listener must end"
@@ -971,7 +1358,11 @@ mod tests {
 
         // An unchanged gateway keeps the listener, its port and its token.
         let token = std::fs::read(data.join("bridge-token")).unwrap();
-        assert!(!listen(&mut bridge, &c, &socket, "127.0.0.1").await.unwrap());
+        assert!(
+            !listen(&mut bridge, &c, &config, &socket, "127.0.0.1")
+                .await
+                .unwrap()
+        );
         assert_eq!(std::fs::read(data.join("bridge-token")).unwrap(), token);
         assert_eq!(
             std::fs::read_to_string(data.join("runtime-codex")).unwrap(),
@@ -986,7 +1377,7 @@ mod tests {
         let mut migrated = c.clone();
         migrated.data_dir = next_root.to_string_lossy().into_owned();
         assert!(
-            listen(&mut bridge, &migrated, &socket, "127.0.0.1")
+            listen(&mut bridge, &migrated, &config, &socket, "127.0.0.1")
                 .await
                 .unwrap()
         );
