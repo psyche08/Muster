@@ -563,8 +563,29 @@ impl FileGuard {
             editor,
             editor_error,
             editor_field,
-            allowed_hint: "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。例外信任程序替别的进程做的一切：开着 RunAsNode 的 Electron 应用（如 VS Code，可经 ELECTRON_RUN_AS_NODE、NODE_OPTIONS 或 --inspect 运行任意代码）、脚本解释器和可被脚本驱动的应用，任何进程都能借它们改动受保护的文件。「允许 Apple 系统程序」同样放行 sh、zsh、osascript、cp、mv、rm 等命令行工具，任何进程运行它们即可绕过规则，只在任何 Apple 程序都可以写入时打开。".into(),
+            allowed_hint: allowed_hint(self.editor.as_ref().map(|e| &e.rule)),
         }
+    }
+}
+
+/// How to write exceptions, and what they trust.
+const ALLOWED_HINT: &str = "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。例外信任程序替别的进程做的一切：开着 RunAsNode 的 Electron 应用（如 VS Code，可经 ELECTRON_RUN_AS_NODE、NODE_OPTIONS 或 --inspect 运行任意代码）、脚本解释器和可被脚本驱动的应用，任何进程都能借它们改动受保护的文件。「允许 Apple 系统程序」同样放行 sh、zsh、osascript、cp、mv、rm 等命令行工具，任何进程运行它们即可绕过规则，只在任何 Apple 程序都可以写入时打开。";
+
+/// Why a block rule that protects reading files on the startup disk needs
+/// the backup programs exempt: it refuses mounting the disk's snapshots.
+const SNAPSHOT_HINT: &str = "这条规则阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照：除非例外里有 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper，或打开「允许 Apple 系统程序」，否则 Time Machine 和其他靠快照备份的程序会停止备份。例外让备份程序装载快照后，其他进程经快照读取这里的文件仍会被阻止。";
+
+/// The exceptions hint for the rule in the editor, if any.
+fn allowed_hint(rule: Option<&app::FileGuardRuleView>) -> String {
+    let blocks_snapshots = rule.is_some_and(|rule| {
+        !rule.audit
+            && rule.operations.iter().any(|op| op == Operation::Read.key())
+            && !muster_fileguard::within(&rule.path, "/Volumes")
+    });
+    if blocks_snapshots {
+        format!("{ALLOWED_HINT}{SNAPSHOT_HINT}")
+    } else {
+        ALLOWED_HINT.into()
     }
 }
 
@@ -857,8 +878,8 @@ fn volumes_below(path: &str) -> Vec<String> {
 /// will not say, which leaves the extension's refusal of mounts as the
 /// only guard. The kernel names each one relative to the root of the
 /// process that mounted it, so a volume mounted from inside a chroot made
-/// before the extension started shows under a shorter name and may be
-/// missed here (ADR 0378).
+/// before the extension started or before the rule existed shows under a
+/// shorter name and may be missed here (ADR 0378).
 #[cfg(target_os = "macos")]
 fn mount_points() -> Vec<String> {
     // SAFETY: with a null buffer getfsstat only counts the mounts.
@@ -1212,6 +1233,58 @@ mod tests {
         assert_eq!(view.detail, "App is not in /Applications");
         assert!(view.message.contains("App is not in /Applications"));
         assert!(view.can_install);
+    }
+
+    #[test]
+    fn the_exceptions_hint_warns_when_a_rule_stops_snapshot_backups() {
+        let warns = |hint: &str| {
+            hint.contains(
+                "signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper",
+            )
+        };
+        let mut stored = stored_rule();
+        stored.operations = vec![Operation::Read];
+        let mut guard = refreshed(running(ClientState::Running, vec![stored]));
+        // No editor, or a new rule, which protects no reading.
+        assert!(!warns(&guard.view(0).allowed_hint));
+        guard.intent(&act(Action::Edit), &same);
+        assert!(!warns(&guard.view(0).allowed_hint));
+        guard.intent(
+            &app::FileGuardAction {
+                action: Action::Edit as i32,
+                rule_id: "r1".into(),
+                ..Default::default()
+            },
+            &same,
+        );
+        let hint = guard.view(0).allowed_hint;
+        assert!(hint.starts_with("每行一项"), "{hint}");
+        assert!(warns(&hint), "{hint}");
+        assert!(
+            hint.contains("其他进程经快照读取这里的文件仍会被阻止"),
+            "{hint}"
+        );
+        // Only a block rule that protects reading on the startup disk.
+        let rule = |path: &str, audit: bool, operation: &str| app::FileGuardRuleView {
+            path: path.into(),
+            audit,
+            operations: vec![operation.into()],
+            ..Default::default()
+        };
+        assert!(warns(&allowed_hint(Some(&rule(
+            "/Users/example/Secret",
+            false,
+            "read"
+        )))));
+        assert!(warns(&allowed_hint(Some(&rule("~/Secret", false, "read")))));
+        for quiet in [
+            rule("/Users/example/Secret", true, "read"),
+            rule("/Users/example/Secret", false, "write"),
+            rule("/Volumes/Archive/Reports", false, "read"),
+            rule("/volumes/archive", false, "read"),
+        ] {
+            assert!(!warns(&allowed_hint(Some(&quiet))), "{quiet:?}");
+        }
     }
 
     #[test]

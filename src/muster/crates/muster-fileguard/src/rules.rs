@@ -44,6 +44,8 @@ const SYSTEM_EXCEPTIONS: &[&str] = &["/usr/local"];
 /// inside them, not the whole tree.
 const BUSY_TREES: &[&str] = &[
     "/private/var",
+    // Every user's and daemon's temporary files and caches.
+    "/private/var/folders",
     "/private/tmp",
     "/private/etc",
     "/Library/Caches",
@@ -358,7 +360,7 @@ impl Rule {
     /// deduplicated operations and allowed processes.
     pub fn normalize(mut self) -> Result<Rule, RuleError> {
         validate_id(&self.id)?;
-        validate_protected_path(&self.path, self.scope, self.mode)?;
+        validate_protected_path(&self.path, self.mode)?;
         self.operations.sort();
         self.operations.dedup();
         if self.operations.contains(&Operation::Mount) {
@@ -585,7 +587,7 @@ fn validate_absolute(path: &str, field: Field) -> Result<(), RuleError> {
 
 /// Refuses rules that would lock the Mac or the user out rather than
 /// protect anything. A guard against mistakes, not a security boundary.
-fn validate_protected_path(path: &str, scope: Scope, mode: Mode) -> Result<(), RuleError> {
+fn validate_protected_path(path: &str, mode: Mode) -> Result<(), RuleError> {
     validate_absolute(path, Field::Path)?;
     let refuse = |why: String| Err(RuleError::new(Field::Path, why));
     let depth = path[1..].split('/').count();
@@ -602,24 +604,25 @@ fn validate_protected_path(path: &str, scope: Scope, mode: Mode) -> Result<(), R
     // that takes in a whole busy tree would put the system's own churn
     // there. A prefix that is a whole directory ends in `/` (a name that
     // starts with a combining mark, or has too many spellings): it takes
-    // in a busy tree that is that directory too.
+    // in a busy tree that is that directory too. A home's `Library` and
+    // `Library/Caches` are busy as well, so a whole home cannot be watched.
     let watched = watch_prefixes(path);
-    if let Some(tree) = BUSY_TREES.iter().find(|tree| {
+    let takes_in = |tree: &str| {
         watched.iter().any(|prefix| {
             starts_with_folded(tree, prefix)
                 || prefix
                     .strip_suffix('/')
                     .is_some_and(|dir| tree.eq_ignore_ascii_case(dir))
         })
-    }) {
+    };
+    let busy = BUSY_TREES
+        .iter()
+        .map(|tree| tree.to_string())
+        .chain(home_busy_trees(path))
+        .find(|tree| takes_in(tree));
+    if let Some(tree) = busy {
         return refuse(format!(
             "保护 {path} 需要监视系统频繁写入的 {tree} 整体，不能这样设置；请选择其中的具体项目"
-        ));
-    }
-    let home = depth == 2 && within(path, "/Users") && !within(path, "/Users/Shared");
-    if scope == Scope::Subtree && mode == Mode::Block && home {
-        return refuse(format!(
-            "不能以阻止模式保护整个个人目录 {path}；请选择其中的文件夹，或改为仅记录"
         ));
     }
     // Rules match paths. A volume other than the startup disk can be
@@ -631,6 +634,21 @@ fn validate_protected_path(path: &str, scope: Scope, mode: Mode) -> Result<(), R
         ));
     }
     Ok(())
+}
+
+/// The busy trees of the home a path is in, which apps write all the
+/// time: its `Library` and `Library/Caches`. `/Users/Shared` is no home.
+fn home_busy_trees(path: &str) -> Vec<String> {
+    let mut components = path.split('/').filter(|c| !c.is_empty());
+    match (components.next(), components.next()) {
+        (Some(users), Some(user))
+            if users.eq_ignore_ascii_case("Users") && !user.eq_ignore_ascii_case("Shared") =>
+        {
+            let home = format!("/{users}/{user}");
+            vec![format!("{home}/Library"), format!("{home}/Library/Caches")]
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// `path` starts with `prefix`, ASCII case folded.
@@ -745,12 +763,18 @@ mod tests {
             rule.normalize()
         };
         assert!(exact("/private/var/example-data").is_ok());
-        assert!(exact("/Users/example").is_ok());
         for path in [
             "/Library/Caches",
             "/private/var",
             "/Library/Cac",
             "/private/tm",
+            "/private/var/folders",
+            "/private/var/fol",
+            // A home's Library and its caches, and the home itself.
+            "/Users/example/Library",
+            "/Users/example/Lib",
+            "/Users/example/library/caches",
+            "/Users/example",
         ] {
             let error = exact(path).unwrap_err();
             assert!(
@@ -787,6 +811,10 @@ mod tests {
             "/private/tmp/\u{308}x".into(),
             "/Library/Caches/\u{301}x".into(),
             "/Library/Application Support/\u{301}x".into(),
+            "/private/var/folders/\u{301}x".into(),
+            "/Users/example/\u{301}x".into(),
+            "/Users/example/Library/\u{301}x".into(),
+            "/Users/example/Library/Caches/\u{301}x".into(),
             format!("/private/var/{many_marks}"),
         ] {
             let error = exact(&path).unwrap_err();
@@ -796,9 +824,19 @@ mod tests {
                 error.message
             );
         }
-        // Elsewhere the whole directory is watched, which is allowed.
-        assert!(exact("/Users/example/\u{301}x").is_ok());
+        // Elsewhere the whole directory is watched, which is allowed, and
+        // so is anything deeper inside a busy tree.
+        assert!(exact("/Users/example/Documents/\u{301}x").is_ok());
         assert!(exact("/private/var/example-data/\u{301}x").is_ok());
+        for path in [
+            "/private/var/folders/xy/example/T/report",
+            "/Users/example/Library/Preferences/com.example.tool.plist",
+            "/Users/example/Library/Caches/com.example.tool",
+            "/Users/example/Library/Keychains",
+            "/Users/Shared/Projects",
+        ] {
+            assert!(check(path).is_ok(), "{path}");
+        }
     }
 
     #[test]
@@ -811,15 +849,22 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_home_directory_can_only_be_audited() {
+    fn a_whole_home_directory_cannot_be_watched() {
+        // Its watch would take in the home's Library, whatever the rule.
         let home = rule("r1", "/Users/example");
-        assert!(home.clone().normalize().is_err());
         let mut audited = home.clone();
         audited.mode = Mode::Audit;
-        assert!(audited.normalize().is_ok());
-        let mut exact = home;
+        let mut exact = home.clone();
         exact.scope = Scope::Exact;
-        assert!(exact.normalize().is_ok());
+        for rule in [home, audited, exact] {
+            let error = rule.normalize().unwrap_err();
+            assert!(
+                error.message.contains("/Users/example/Library"),
+                "{}",
+                error.message
+            );
+        }
+        // The shared folder is no home.
         assert!(rule("r1", "/Users/Shared").normalize().is_ok());
     }
 

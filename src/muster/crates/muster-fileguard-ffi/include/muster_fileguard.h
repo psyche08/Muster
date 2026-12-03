@@ -55,8 +55,9 @@ enum { MFG_ALLOW = 0, MFG_DENY = 1, MFG_AUDIT = 2 };
 /* MFG_ROLE_MOUNTED: a mount's f_mntfromname, which is not always a path
  * (a device, a snapshot name@device, a server share). */
 enum { MFG_ROLE_SOURCE = 0, MFG_ROLE_DESTINATION = 1, MFG_ROLE_MOUNTED = 2 };
-/* A mount's detail: MNT_RDONLY, and a nullfs view of another directory. */
-enum { MFG_MOUNT_READ_ONLY = 1, MFG_MOUNT_NULLFS = 2 };
+/* A mount's detail: MNT_RDONLY, a nullfs view of another directory, and
+ * APFS (whose name@device is a snapshot). */
+enum { MFG_MOUNT_READ_ONLY = 1, MFG_MOUNT_NULLFS = 2, MFG_MOUNT_APFS = 4 };
 enum { MFG_COUNT_DEADLINE = 1, MFG_COUNT_ERROR = 2 };
 /* muster_fileguard_status flags. */
 enum { MFG_STATUS_CACHE_PENDING = 1 }; /* rules changed, es_clear_cache not done yet */
@@ -105,6 +106,10 @@ typedef struct MfgVerdict {
     uint32_t authorized_flags; /* for es_respond_flags_result */
     uint32_t operation;        /* the objected operation's bit, 0 when none */
     bool cache;
+    /* An allowed mount is now followed as a view of protected files: bring
+     * the kernel's watch list up to muster_fileguard_targets before
+     * answering, so reads through it are delivered from the start. */
+    bool watch;
 } MfgVerdict;
 
 _Static_assert(sizeof(MfgBytes) == 16, "MfgBytes layout");
@@ -116,6 +121,7 @@ _Static_assert(sizeof(MfgTarget) == 40, "MfgTarget layout");
 _Static_assert(offsetof(MfgTarget, truncated) == 36, "MfgTarget layout");
 _Static_assert(sizeof(MfgVerdict) == 16, "MfgVerdict layout");
 _Static_assert(offsetof(MfgVerdict, cache) == 12, "MfgVerdict layout");
+_Static_assert(offsetof(MfgVerdict, watch) == 13, "MfgVerdict layout");
 _Static_assert(sizeof(MfgCaller) == 24, "MfgCaller layout");
 _Static_assert(offsetof(MfgCaller, guid) == 4, "MfgCaller layout");
 _Static_assert(offsetof(MfgCaller, admin) == 20, "MfgCaller layout");
@@ -148,9 +154,19 @@ MfgBuffer muster_fileguard_status(const MusterFileGuard *engine, MfgCaller calle
 /* The watch list: {"revision":N,"targets":[{"path":"…","kind":"prefix"|
  * "ancestor_literal"}]}. A prefix selects every subscribed event; an
  * ancestor literal only renames, unlinks, clones, copies and chroots of
- * that path. Mounts are not selected by path: the kernel delivers every
- * one. */
+ * that path. Mounts and unmounts are not selected by path: the kernel
+ * delivers every one. The list includes the paths below and above every
+ * view the engine follows. */
 MfgBuffer muster_fileguard_targets(const MusterFileGuard *engine);
+
+/* The file system mounted at mount_point (f_mntonname of
+ * ES_EVENT_TYPE_NOTIFY_UNMOUNT) is gone. True when the watch list changed. */
+bool muster_fileguard_unmounted(const MusterFileGuard *engine, MfgBytes mount_point);
+
+/* Brings the views the engine follows up to the mounts getfsstat lists: a
+ * mount the extension never heard of, an unmount it missed. True when the
+ * watch list changed. */
+bool muster_fileguard_rescan(const MusterFileGuard *engine);
 
 /* Counts an answer given without asking (MFG_COUNT_*). */
 void muster_fileguard_count(const MusterFileGuard *engine, uint32_t what);

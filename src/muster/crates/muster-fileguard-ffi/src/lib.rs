@@ -22,11 +22,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
     Caller, ClientState, Compiled, Decision, Event, EventKind, EventRecord, ExtensionStatus,
-    MAX_EVENTS, Operation, Owner, Process, Role, RuleSet, Stats, Target, TargetList, Verdict,
+    MAX_EVENTS, MAX_VIEWS, Operation, Owner, Process, Role, RuleSet, Stats, Target, TargetList,
+    Verdict, View,
 };
 
 /// The stored rule set inside the extension's directory.
@@ -36,12 +37,51 @@ pub const RULES_FILE: &str = "rules.json";
 pub const OWNER_FILE: &str = "owner.json";
 /// The most files one event names (rename, link, clone, copy, exchange: 2).
 const MAX_TARGETS: usize = 4;
+/// A view followed this recently is kept even when the system does not
+/// list its mount yet: the mount completes after the extension allows it.
+const SETTLING: Duration = Duration::from_secs(10);
+
+/// What the engine asks the system, replaced in tests.
+pub struct System {
+    /// The startup disk's Data volume device, read once at start.
+    pub startup: Vec<Vec<u8>>,
+    /// The mounts now (`getfsstat`); None when the system will not say.
+    pub mounts: fn() -> Option<Vec<Mount>>,
+    /// Every process whose root directory is not `/`.
+    pub roots: fn() -> Vec<ProcessRoot>,
+}
+
+impl System {
+    /// This Mac.
+    pub fn host() -> System {
+        System {
+            startup: startup_volumes(),
+            mounts: system_mounts,
+            roots: process_roots,
+        }
+    }
+}
+
+/// One mounted file system, as `statfs` describes it.
+#[derive(Clone, Debug)]
+pub struct Mount {
+    pub point: Vec<u8>,
+    pub from: Vec<u8>,
+    /// `MOUNT_*` bits.
+    pub detail: i32,
+}
+
+/// A process that changed its root directory.
+#[derive(Clone, Debug)]
+pub struct ProcessRoot {
+    pub pid: i32,
+    pub path: Vec<u8>,
+}
 
 /// The extension's state: one per process.
 pub struct Engine {
     dir: PathBuf,
-    /// The startup disk's Data volume device, read once at start.
-    startup: Vec<Vec<u8>>,
+    system: System,
     active: RwLock<Active>,
     /// Applies run one at a time; evaluation never waits for their I/O.
     applying: Mutex<()>,
@@ -55,11 +95,24 @@ pub struct Engine {
 
 struct Active {
     set: RuleSet,
+    /// The rules following `views`.
     compiled: Arc<Compiled>,
     load_error: String,
     owner: Option<Owner>,
     /// Which manager's records decisions under these rules make.
     era: u64,
+    /// The mounted views of the rules' files the engine follows.
+    views: Vec<Followed>,
+}
+
+#[derive(Clone, Debug)]
+struct Followed {
+    view: View,
+    since: Instant,
+}
+
+fn plain(views: &[Followed]) -> Vec<View> {
+    views.iter().map(|followed| followed.view.clone()).collect()
 }
 
 /// Recent denials and audits, all made under one manager's rules.
@@ -74,6 +127,10 @@ impl Engine {
     /// enforced beyond the directory's own protection until a valid set is
     /// applied.
     pub fn open(dir: &Path) -> Engine {
+        Engine::open_with(dir, System::host())
+    }
+
+    pub fn open_with(dir: &Path, system: System) -> Engine {
         let mut load_error = String::new();
         if let Err(e) = ensure_dir(dir) {
             load_error = format!("cannot create {}: {e}", dir.display());
@@ -89,17 +146,19 @@ impl Engine {
                 RuleSet::default()
             }
         };
-        let startup = startup_volumes();
-        let compiled = Arc::new(compile(dir, &set, &startup));
+        let compiled = compile(dir, &set, &system.startup);
+        let views = merge(&[], scanned(&system, &compiled), Instant::now());
+        let compiled = Arc::new(compiled.with_views(&plain(&views)));
         Engine {
             dir: dir.to_path_buf(),
-            startup,
+            system,
             active: RwLock::new(Active {
                 set,
                 compiled,
                 load_error,
                 owner: read_owner(dir),
                 era: 0,
+                views,
             }),
             applying: Mutex::new(()),
             events: Mutex::new(Records {
@@ -123,6 +182,7 @@ impl Engine {
             return Err(caller.refusal(owner));
         }
         let set = RuleSet::parse(bytes).map_err(|e| e.to_string())?;
+        self.check_roots(&set)?;
         let next_owner = caller.next_owner(owner, &set);
         let store_error =
             |e: io::Error| format!("cannot store rules in {}: {e}", self.dir.display());
@@ -137,8 +197,11 @@ impl Engine {
             // The previous manager stays recorded: stricter, not weaker.
             self.count_error();
         }
-        let compiled = Arc::new(compile(&self.dir, &set, &self.startup));
-        let mut active = self.active.write().unwrap_or_else(|e| e.into_inner());
+        let compiled = compile(&self.dir, &set, &self.system.startup);
+        let found = scanned(&self.system, &compiled);
+        let mut active = self.write();
+        let views = merge(&active.views, found, Instant::now());
+        let compiled = Arc::new(compiled.with_views(&plain(&views)));
         let mut era = active.era;
         if next_owner != owner {
             // Records made under the previous manager's rules are theirs,
@@ -154,12 +217,113 @@ impl Engine {
             load_error: String::new(),
             owner: next_owner,
             era,
+            views,
         };
+        Ok(())
+    }
+
+    /// Refuses a set with a block rule that would refuse, as a new root,
+    /// the root directory a process already has: the kernel names the
+    /// mount points that process mounts from its root, so the rule could
+    /// not tell a mount over its path. Only the set's own rules count, so
+    /// the rules can always be removed.
+    fn check_roots(&self, set: &RuleSet) -> Result<(), String> {
+        if set.rules.is_empty() {
+            return Ok(());
+        }
+        let compiled = Compiled::new(set, &[]);
+        for root in (self.system.roots)() {
+            let targets = [Target::file(&root.path, Role::Source)];
+            let verdict = compiled.evaluate(&Event {
+                kind: EventKind::Chroot,
+                detail: 0,
+                process: Process::default(),
+                targets: &targets,
+            });
+            if verdict.decision == Decision::Deny {
+                let rule = verdict
+                    .rule
+                    .map(|r| compiled.rule_id(r).to_string())
+                    .unwrap_or_default();
+                return Err(format!(
+                    "进程 {} 的根目录是 {}，在规则 {rule} 保护的位置或其上层；这个进程装载的宗卷无法与规则比对，请先结束它再保存",
+                    root.pid,
+                    lossy(&root.path)
+                ));
+            }
+        }
         Ok(())
     }
 
     fn read(&self) -> std::sync::RwLockReadGuard<'_, Active> {
         self.active.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, Active> {
+        self.active.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Follows `view` from now on. False when the engine cannot: the most
+    /// views are followed already, or it cannot place the view.
+    fn follow(&self, view: View) -> bool {
+        let mut active = self.write();
+        let mut views = active.views.clone();
+        let followed = Followed {
+            view,
+            since: Instant::now(),
+        };
+        match views
+            .iter()
+            .position(|f| f.view.mount_point == followed.view.mount_point)
+        {
+            Some(same) => views[same] = followed,
+            None if views.len() >= MAX_VIEWS => return false,
+            None => views.push(followed),
+        }
+        let compiled = active.compiled.with_views(&plain(&views));
+        if compiled.views().count() != views.len() {
+            return false;
+        }
+        active.compiled = Arc::new(compiled);
+        active.views = views;
+        true
+    }
+
+    /// Stops following the view mounted at `point`, now unmounted. True
+    /// when the watch list changed.
+    pub fn unmounted(&self, point: &[u8]) -> bool {
+        let point = trimmed(point);
+        let mut active = self.write();
+        let before = active.views.len();
+        active
+            .views
+            .retain(|f| trimmed(&f.view.mount_point) != point);
+        if active.views.len() == before {
+            return false;
+        }
+        active.compiled = Arc::new(active.compiled.with_views(&plain(&active.views)));
+        true
+    }
+
+    /// Brings the followed views up to the mounts the system lists: one a
+    /// process the extension never hears from mounted, one whose unmount
+    /// went unseen. True when the watch list changed.
+    pub fn rescan(&self) -> bool {
+        let found = scanned(&self.system, &self.compiled());
+        let mut active = self.write();
+        let views = merge(&active.views, found, Instant::now());
+        if plain(&views) == plain(&active.views) {
+            active.views = views;
+            return false;
+        }
+        active.compiled = Arc::new(active.compiled.with_views(&plain(&views)));
+        active.views = views;
+        true
+    }
+
+    /// The views followed now.
+    pub fn views(&self) -> Vec<View> {
+        plain(&self.read().views)
     }
 
     fn compiled(&self) -> Arc<Compiled> {
@@ -168,13 +332,51 @@ impl Engine {
 
     /// Decides one event and records a denial or an audit.
     pub fn evaluate(&self, event: &Event, pid: i32) -> Verdict {
+        self.decide(event, pid).0
+    }
+
+    /// Decides one event and records a denial or an audit. A mount that
+    /// shows the rules' files and is allowed is followed as a view; true
+    /// then, and the watch list must take in its paths before the kernel
+    /// has the answer. A view that cannot be followed is refused instead,
+    /// when a block rule would refuse it to a process it does not exempt.
+    pub fn decide(&self, event: &Event, pid: i32) -> (Verdict, bool) {
         let (compiled, era) = {
             let active = self.read();
             (active.compiled.clone(), active.era)
         };
-        let verdict = compiled.evaluate(event);
+        let mut verdict = compiled.evaluate(event);
+        let mut watch = false;
+        if verdict.decision != Decision::Deny
+            && let Some(shown) = compiled.view_of(event)
+        {
+            if shown.view.is_some_and(|view| self.follow(view)) {
+                watch = true;
+            } else if let Some((rule, operation)) = shown.blocks {
+                verdict = Verdict {
+                    decision: Decision::Deny,
+                    cache: false,
+                    authorized_flags: 0,
+                    operation: Some(operation),
+                    rule: Some(rule),
+                    target: event
+                        .targets
+                        .iter()
+                        .position(|t| t.role == Role::Mounted)
+                        .unwrap_or_default(),
+                };
+            } else {
+                self.count_error();
+            }
+        }
+        self.note(&compiled, era, event, pid, verdict);
+        (verdict, watch)
+    }
+
+    /// Counts and records a denial or an audit.
+    fn note(&self, compiled: &Compiled, era: u64, event: &Event, pid: i32, verdict: Verdict) {
         let counter = match verdict.decision {
-            Decision::Allow => return verdict,
+            Decision::Allow => return,
             Decision::Deny => &self.denied,
             Decision::Audit => &self.audited,
         };
@@ -205,7 +407,6 @@ impl Engine {
                 .unwrap_or_default(),
         };
         self.record(era, record);
-        verdict
     }
 
     /// Keeps `record` unless the rules it was decided under belonged to a
@@ -278,6 +479,69 @@ fn compile(dir: &Path, set: &RuleSet, startup: &[Vec<u8>]) -> Compiled {
     Compiled::new(set, &[reserved.as_ref()]).with_startup_volumes(startup)
 }
 
+/// The views among the mounts the system lists now, as `compiled` sees
+/// them; None when the system will not say.
+fn scanned(system: &System, compiled: &Compiled) -> Option<Vec<View>> {
+    let mounts = (system.mounts)()?;
+    Some(
+        mounts
+            .iter()
+            .filter_map(|mount| {
+                let targets = [
+                    Target::file(&mount.point, Role::Source),
+                    Target::file(&mount.from, Role::Mounted),
+                ];
+                compiled
+                    .view_of(&Event {
+                        kind: EventKind::Mount,
+                        detail: mount.detail,
+                        process: Process::default(),
+                        targets: &targets,
+                    })?
+                    .view
+            })
+            .collect(),
+    )
+}
+
+/// The views to follow: those the system lists, and those followed in the
+/// last `SETTLING`, whose mounts may not be listed yet; all of the current
+/// ones when the system will not say. At most `MAX_VIEWS`.
+fn merge(current: &[Followed], found: Option<Vec<View>>, now: Instant) -> Vec<Followed> {
+    let Some(found) = found else {
+        return current.to_vec();
+    };
+    let mut views: Vec<Followed> = Vec::new();
+    for view in found {
+        if views.iter().any(|f| f.view.mount_point == view.mount_point) {
+            continue;
+        }
+        let since = current
+            .iter()
+            .find(|f| f.view == view)
+            .map_or(now, |f| f.since);
+        views.push(Followed { view, since });
+    }
+    for followed in current {
+        let listed = views
+            .iter()
+            .any(|f| f.view.mount_point == followed.view.mount_point);
+        if !listed && now.duration_since(followed.since) < SETTLING {
+            views.push(followed.clone());
+        }
+    }
+    views.truncate(MAX_VIEWS);
+    views
+}
+
+/// A path without trailing slashes (`/` stays).
+fn trimmed(path: &[u8]) -> &[u8] {
+    match path.iter().rposition(|b| *b != b'/') {
+        Some(at) => &path[..=at],
+        None => &path[..path.len().min(1)],
+    }
+}
+
 /// The device of the startup disk's Data volume (`/dev/diskNsM`), whose
 /// snapshots show every rule's files; none when the system will not say.
 #[cfg(target_os = "macos")]
@@ -299,6 +563,109 @@ fn startup_volumes() -> Vec<Vec<u8>> {
 
 #[cfg(not(target_os = "macos"))]
 fn startup_volumes() -> Vec<Vec<u8>> {
+    Vec::new()
+}
+
+/// A fixed-size C string field up to its NUL.
+#[cfg(target_os = "macos")]
+fn field(chars: &[libc::c_char]) -> Vec<u8> {
+    chars
+        .iter()
+        .map(|c| *c as u8)
+        .take_while(|b| *b != 0)
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn system_mounts() -> Option<Vec<Mount>> {
+    // SAFETY: with a null buffer getfsstat only counts the mounts.
+    let count = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
+    let room = usize::try_from(count).ok()? + 16;
+    let mut buffer: Vec<libc::statfs> = Vec::with_capacity(room);
+    let bytes = i32::try_from(room * std::mem::size_of::<libc::statfs>()).ok()?;
+    // SAFETY: the buffer has room for `bytes` bytes; getfsstat writes whole
+    // statfs records and returns how many.
+    let filled = unsafe { libc::getfsstat(buffer.as_mut_ptr(), bytes, libc::MNT_NOWAIT) };
+    let filled = usize::try_from(filled).ok()?.min(room);
+    // SAFETY: getfsstat initialized the first `filled` records.
+    unsafe { buffer.set_len(filled) };
+    Some(
+        buffer
+            .iter()
+            .map(|fs| {
+                let kind = field(&fs.f_fstypename);
+                let mut detail = 0;
+                if fs.f_flags & libc::MNT_RDONLY as u32 != 0 {
+                    detail |= muster_fileguard::MOUNT_READ_ONLY;
+                }
+                if kind == b"nullfs" {
+                    detail |= muster_fileguard::MOUNT_NULLFS;
+                }
+                if kind == b"apfs" {
+                    detail |= muster_fileguard::MOUNT_APFS;
+                }
+                Mount {
+                    point: field(&fs.f_mntonname),
+                    from: field(&fs.f_mntfromname),
+                    detail,
+                }
+            })
+            .collect(),
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_mounts() -> Option<Vec<Mount>> {
+    None
+}
+
+/// Every process whose root directory is not `/`, as root may see them
+/// (`proc_pidinfo` `PROC_PIDVNODEPATHINFO`); a process it cannot read is
+/// left out.
+#[cfg(target_os = "macos")]
+fn process_roots() -> Vec<ProcessRoot> {
+    // SAFETY: with a null buffer proc_listallpids only counts.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    let Ok(count) = usize::try_from(count) else {
+        return Vec::new();
+    };
+    let room = count + 64;
+    let mut pids = vec![0 as libc::pid_t; room];
+    let Ok(bytes) = i32::try_from(room * std::mem::size_of::<libc::pid_t>()) else {
+        return Vec::new();
+    };
+    // SAFETY: the buffer has room for `bytes` bytes.
+    let filled = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    let filled = usize::try_from(filled).unwrap_or_default().min(room);
+    let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as i32;
+    pids[..filled]
+        .iter()
+        .filter(|pid| **pid > 0)
+        .filter_map(|pid| {
+            let mut info = std::mem::MaybeUninit::<libc::proc_vnodepathinfo>::zeroed();
+            // SAFETY: a buffer of `size` bytes for one proc_vnodepathinfo.
+            let got = unsafe {
+                libc::proc_pidinfo(
+                    *pid,
+                    libc::PROC_PIDVNODEPATHINFO,
+                    0,
+                    info.as_mut_ptr().cast(),
+                    size,
+                )
+            };
+            if got != size {
+                return None;
+            }
+            // SAFETY: proc_pidinfo filled it in (zeroed before).
+            let info = unsafe { info.assume_init() };
+            let path = field(info.pvi_rdir.vip_path.as_flattened());
+            (!path.is_empty() && path != b"/").then_some(ProcessRoot { pid: *pid, path })
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn process_roots() -> Vec<ProcessRoot> {
     Vec::new()
 }
 
@@ -431,6 +798,9 @@ pub struct MfgVerdict {
     pub operation: u32,
     /// The kernel may cache the answer.
     pub cache: bool,
+    /// The watch list changed (a mount is now followed as a view): bring
+    /// the kernel's up to it before answering.
+    pub watch: bool,
 }
 
 /// The account asking over XPC: the peer's effective uid, its GeneratedUID
@@ -468,6 +838,7 @@ impl From<Verdict> for MfgVerdict {
             authorized_flags: verdict.authorized_flags,
             operation: verdict.operation.map(|op| u32::from(op.bit())).unwrap_or(0),
             cache: verdict.cache,
+            watch: false,
         }
     }
 }
@@ -569,15 +940,58 @@ pub unsafe extern "C" fn muster_fileguard_evaluate(
             process,
             targets: &files[..count],
         };
-        Some(engine.evaluate(&event, raw.pid))
+        Some(engine.decide(&event, raw.pid))
     }));
     match decided {
-        Ok(Some(verdict)) => verdict.into(),
+        Ok(Some((verdict, watch))) => MfgVerdict {
+            watch,
+            ..verdict.into()
+        },
         _ => {
             engine.count_error();
             Verdict::FAIL_OPEN.into()
         }
     }
+}
+
+/// A file system mounted at `mount_point` (`f_mntonname` of
+/// ES_EVENT_TYPE_NOTIFY_UNMOUNT) is gone: stop following it as a view.
+/// True when the watch list changed.
+///
+/// # Safety
+/// `engine` must be live; `mount_point` borrowed for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_unmounted(
+    engine: *const Engine,
+    mount_point: MfgBytes,
+) -> bool {
+    // SAFETY: the caller's contract above.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return false;
+    };
+    // SAFETY: borrowed for the call.
+    let point = unsafe { mount_point.slice() };
+    catch_unwind(AssertUnwindSafe(|| engine.unmounted(point))).unwrap_or_else(|_| {
+        engine.count_error();
+        false
+    })
+}
+
+/// Brings the followed views up to the mounts the system lists now. True
+/// when the watch list changed.
+///
+/// # Safety
+/// `engine` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_rescan(engine: *const Engine) -> bool {
+    // SAFETY: the caller's contract above.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return false;
+    };
+    catch_unwind(AssertUnwindSafe(|| engine.rescan())).unwrap_or_else(|_| {
+        engine.count_error();
+        false
+    })
 }
 
 /// Validates, authorizes (`caller` must manage the rules) stores and
@@ -701,10 +1115,84 @@ pub unsafe extern "C" fn muster_fileguard_buffer_free(buffer: MfgBuffer) {
 mod tests {
     use super::*;
     use muster_fileguard::{
-        FREAD, FWRITE, MOUNT_NULLFS, MOUNT_READ_ONLY, Mode, MuteKind, O_TRUNC, Rule, Scope,
+        FREAD, FWRITE, MOUNT_APFS, MOUNT_NULLFS, MOUNT_READ_ONLY, Mode, MuteKind, O_TRUNC, Rule,
+        Scope,
     };
+    use std::cell::RefCell;
     use std::ffi::CString;
     use std::mem::{offset_of, size_of};
+
+    thread_local! {
+        static MOUNTS: RefCell<Option<Vec<Mount>>> = const { RefCell::new(None) };
+        static ROOTS: RefCell<Vec<ProcessRoot>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// A Mac whose startup Data volume is `/dev/disk3s5` and whose mounts
+    /// and process roots are what the test thread last set.
+    fn fake_system() -> System {
+        System {
+            startup: vec![b"/dev/disk3s5".to_vec()],
+            mounts: || MOUNTS.with(|m| m.borrow().clone()),
+            roots: || ROOTS.with(|r| r.borrow().clone()),
+        }
+    }
+
+    fn set_mounts(mounts: Option<Vec<(&str, &str, i32)>>) {
+        let mounts = mounts.map(|list| {
+            list.into_iter()
+                .map(|(point, from, detail)| Mount {
+                    point: point.into(),
+                    from: from.into(),
+                    detail,
+                })
+                .collect()
+        });
+        MOUNTS.with(|m| *m.borrow_mut() = mounts);
+    }
+
+    fn secret_rules(mode: Mode) -> Vec<u8> {
+        RuleSet::new(
+            1,
+            vec![Rule {
+                id: "secret".into(),
+                path: "/Users/example/Secret".into(),
+                scope: Scope::Subtree,
+                operations: vec![Operation::Read],
+                mode,
+                allowed: vec![
+                    "signing:platform:com.apple.lsd".parse().unwrap(),
+                    "signing:platform:com.apple.backupd".parse().unwrap(),
+                ],
+                allow_platform_binaries: false,
+                note: String::new(),
+            }],
+        )
+        .to_json()
+    }
+
+    fn platform(executable: &'static [u8], signing_id: &'static [u8], pid: i32) -> MfgProcess {
+        MfgProcess {
+            executable: bytes(executable),
+            signing_id: bytes(signing_id),
+            team_id: bytes(b""),
+            cdhash: std::ptr::null(),
+            codesigning_flags: muster_fileguard::CS_VALID | muster_fileguard::CS_SIGNED,
+            pid,
+            platform_binary: true,
+        }
+    }
+
+    fn file(path: &'static [u8], role: u32) -> MfgTarget {
+        MfgTarget {
+            path: bytes(path),
+            name: bytes(b""),
+            role,
+            truncated: false,
+        }
+    }
+
+    const TRANSLOCATED: &[u8] = b"/private/var/folders/xy/example/T/AppTranslocation/0000/d";
+    const TIME_MACHINE: &str = "/Volumes/com.apple.TimeMachine.localsnapshots/Backups.backupdb/Mac/2026-12-03-120000/Macintosh HD - Data";
 
     const OWNER: MfgCaller = MfgCaller {
         uid: 501,
@@ -779,6 +1267,7 @@ mod tests {
         assert_eq!(offset_of!(MfgTarget, truncated), 36);
         assert_eq!(size_of::<MfgVerdict>(), 16);
         assert_eq!(offset_of!(MfgVerdict, cache), 12);
+        assert_eq!(offset_of!(MfgVerdict, watch), 13);
         assert_eq!(size_of::<MfgCaller>(), 24);
         assert_eq!(offset_of!(MfgCaller, guid), 4);
         assert_eq!(offset_of!(MfgCaller, admin), 20);
@@ -982,7 +1471,7 @@ mod tests {
             ];
             let event = Event {
                 kind: EventKind::Mount,
-                detail: MOUNT_READ_ONLY,
+                detail: MOUNT_READ_ONLY | MOUNT_APFS,
                 process: Process {
                     executable: b"/sbin/mount_apfs",
                     ..Process::default()
@@ -1268,5 +1757,266 @@ mod tests {
         assert_eq!(status.events.len(), MAX_EVENTS);
         assert_eq!(status.events[0].path, "/Users/example/Contracts/f3");
         assert_eq!(status.stats.denied, (MAX_EVENTS + 3) as u64);
+    }
+
+    /// A nullfs view an exempt process mounts (`lsd` translocating an app
+    /// inside a rule) is followed from the moment it is allowed: reads
+    /// through it are judged as reads of the rule's files.
+    #[test]
+    fn an_exempt_nullfs_mount_is_followed_until_it_is_unmounted() {
+        set_mounts(Some(Vec::new()));
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open_with(dir.path(), fake_system());
+        engine
+            .apply(&secret_rules(Mode::Block), OWNER.into())
+            .unwrap();
+        let lsd = platform(b"/usr/libexec/lsd", b"com.apple.lsd", 88);
+        let cat = platform(b"/bin/cat", b"com.apple.cat", 89);
+        let mount = [
+            file(TRANSLOCATED, 0),
+            file(b"/Users/example/Secret/Tool.app", 2),
+        ];
+        let evaluate =
+            |process: &MfgProcess, event: EventKind, detail: i32, targets: &[MfgTarget]| unsafe {
+                muster_fileguard_evaluate(
+                    &engine,
+                    event as u32,
+                    detail,
+                    process,
+                    targets.as_ptr(),
+                    targets.len(),
+                )
+            };
+        let detail = MOUNT_NULLFS | MOUNT_READ_ONLY;
+        // Anyone else is refused, and nothing is followed.
+        let refused = evaluate(&cat, EventKind::Mount, detail, &mount);
+        assert_eq!((refused.decision, refused.watch), (1, false));
+        assert!(engine.views().is_empty());
+        let allowed = evaluate(&lsd, EventKind::Mount, detail, &mount);
+        assert_eq!(
+            (allowed.decision, allowed.cache, allowed.watch),
+            (0, false, true)
+        );
+        let views = engine.views();
+        assert_eq!(views.len(), 1);
+        assert_eq!(&views[0].mount_point[..], TRANSLOCATED);
+        assert_eq!(&views[0].source[..], b"/Users/example/Secret/Tool.app");
+        assert!(!views[0].snapshot);
+        let binary = [file(
+            b"/private/var/folders/xy/example/T/AppTranslocation/0000/d/Contents/MacOS/Tool",
+            0,
+        )];
+        let read = evaluate(&cat, EventKind::Open, FREAD, &binary);
+        assert_eq!(read.decision, 1);
+        assert_eq!(read.operation, u32::from(Operation::Read.bit()));
+        assert_eq!(evaluate(&lsd, EventKind::Open, FREAD, &binary).decision, 0);
+        let targets: TargetList =
+            serde_json::from_slice(&take(unsafe { muster_fileguard_targets(&engine) })).unwrap();
+        assert!(watched(
+            &targets,
+            "/private/var/folders/xy/example/T/AppTranslocation/0000/d/Contents/MacOS/Tool"
+        ));
+        // Mounting over it is mounting over what it shows, which no
+        // exception allows.
+        let over = evaluate(&lsd, EventKind::Mount, detail, &mount);
+        assert_eq!((over.decision, over.watch), (1, false));
+        assert_eq!(over.operation, u32::from(Operation::Mount.bit()));
+        assert_eq!(engine.views().len(), 1);
+
+        // Once unmounted, the path is no rule's again.
+        let point = b"/private/var/folders/xy/example/T/AppTranslocation/0000/d/";
+        assert!(unsafe { muster_fileguard_unmounted(&engine, bytes(point)) });
+        assert!(!unsafe { muster_fileguard_unmounted(&engine, bytes(point)) });
+        assert!(engine.views().is_empty());
+        assert_eq!(evaluate(&cat, EventKind::Open, FREAD, &binary).decision, 0);
+        let targets = engine.targets();
+        assert!(!watched(
+            &targets,
+            "/private/var/folders/xy/example/T/AppTranslocation/0000/d/Contents/MacOS/Tool"
+        ));
+        unsafe { muster_fileguard_unmounted(std::ptr::null(), bytes(point)) };
+    }
+
+    /// Mounts the extension never heard of are found when it starts, when
+    /// rules are applied and on every rescan; a view that cannot be
+    /// followed is refused when a block rule covers it.
+    #[test]
+    fn views_are_found_by_listing_the_mounts_and_bounded() {
+        let snapshot = "com.apple.TimeMachine.2026-12-03-120000.local@/dev/disk3s5";
+        set_mounts(Some(vec![
+            (
+                "/",
+                "com.apple.os.update-ABCDEF@/dev/disk3s1",
+                MOUNT_READ_ONLY | MOUNT_APFS,
+            ),
+            ("/System/Volumes/Data", "/dev/disk3s5", MOUNT_APFS),
+            (TIME_MACHINE, snapshot, MOUNT_READ_ONLY | MOUNT_APFS),
+            ("/Volumes/Archive", "/dev/disk9s1", MOUNT_APFS),
+        ]));
+        let dir = tempfile::tempdir().unwrap();
+        engine_with_rules(dir.path(), |engine| {
+            let views = engine.views();
+            assert_eq!(views.len(), 1, "{views:?}");
+            assert_eq!(&views[0].mount_point[..], TIME_MACHINE.as_bytes());
+            assert!(views[0].snapshot);
+            let key = format!("{TIME_MACHINE}/Users/example/Secret/key");
+            assert!(watched(&engine.targets(), &key));
+            let targets = [Target::file(key.as_bytes(), Role::Source)];
+            let read = engine.evaluate(
+                &Event {
+                    kind: EventKind::Open,
+                    detail: FREAD,
+                    process: Process {
+                        executable: b"/bin/cat",
+                        ..Process::default()
+                    },
+                    targets: &targets,
+                },
+                9,
+            );
+            assert_eq!(read.decision, Decision::Deny);
+
+            // Nothing changed: nothing to tell the kernel.
+            assert!(!engine.rescan());
+            // The system will not say: the views stay.
+            set_mounts(None);
+            assert!(!engine.rescan());
+            assert_eq!(engine.views().len(), 1);
+            // Unmounted unseen, long ago: dropped. Followed just now and
+            // not listed yet: kept.
+            let now = Instant::now();
+            let old = Followed {
+                view: views[0].clone(),
+                since: now,
+            };
+            assert!(merge(std::slice::from_ref(&old), Some(Vec::new()), now + SETTLING).is_empty());
+            assert_eq!(
+                merge(std::slice::from_ref(&old), Some(Vec::new()), now).len(),
+                1
+            );
+            assert_eq!(merge(&[old], None, now + SETTLING).len(), 1);
+        });
+
+        // No more than MAX_VIEWS are followed; past that, a mount a block
+        // rule covers is refused even to a process the rule exempts.
+        set_mounts(Some(Vec::new()));
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open_with(dir.path(), fake_system());
+        engine
+            .apply(&secret_rules(Mode::Block), OWNER.into())
+            .unwrap();
+        let lsd = platform(b"/usr/libexec/lsd", b"com.apple.lsd", 88);
+        let points: Vec<Vec<u8>> = (0..=MAX_VIEWS)
+            .map(|n| format!("/private/tmp/view{n}").into_bytes())
+            .collect();
+        let mount = |point: &[u8]| {
+            let targets = [
+                MfgTarget {
+                    path: bytes(point),
+                    ..file(b"", 0)
+                },
+                file(b"/Users/example/Secret", 2),
+            ];
+            unsafe {
+                muster_fileguard_evaluate(
+                    &engine,
+                    EventKind::Mount as u32,
+                    MOUNT_NULLFS | MOUNT_READ_ONLY,
+                    &lsd,
+                    targets.as_ptr(),
+                    2,
+                )
+            }
+        };
+        for point in &points[..MAX_VIEWS] {
+            let verdict = mount(point);
+            assert_eq!((verdict.decision, verdict.watch), (0, true));
+        }
+        let full = mount(&points[MAX_VIEWS]);
+        assert_eq!((full.decision, full.watch), (1, false));
+        assert_eq!(full.operation, u32::from(Operation::Read.bit()));
+        assert_eq!(engine.views().len(), MAX_VIEWS);
+        // An audit rule has nothing to refuse with: the mount is allowed,
+        // unfollowed, and counted as an error.
+        let dir = tempfile::tempdir().unwrap();
+        let audit = Engine::open_with(dir.path(), fake_system());
+        audit
+            .apply(&secret_rules(Mode::Audit), OWNER.into())
+            .unwrap();
+        for point in &points {
+            let targets = [
+                Target::file(point, Role::Source),
+                Target::file(b"/Users/example/Secret", Role::Mounted),
+            ];
+            audit.decide(
+                &Event {
+                    kind: EventKind::Mount,
+                    detail: MOUNT_NULLFS | MOUNT_READ_ONLY,
+                    process: Process::default(),
+                    targets: &targets,
+                },
+                9,
+            );
+        }
+        let status = audit.status(ClientState::Running, "", OWNER.into(), false);
+        assert_eq!(status.stats.errors, 1);
+        assert_eq!(audit.views().len(), MAX_VIEWS);
+    }
+
+    /// Opens an engine over `dir` on the fake system, applies the block
+    /// rules, and hands it to `check`.
+    fn engine_with_rules(dir: &Path, check: impl FnOnce(&Engine)) {
+        let engine = Engine::open_with(dir, fake_system());
+        // No rule watches anything yet, so no mount is a view.
+        assert!(engine.views().is_empty());
+        engine
+            .apply(&secret_rules(Mode::Block), OWNER.into())
+            .unwrap();
+        check(&engine);
+        // A restart finds the same views.
+        drop(engine);
+        let reopened = Engine::open_with(dir, fake_system());
+        let listed = MOUNTS.with(|m| m.borrow().as_ref().map_or(0, Vec::len));
+        if listed > 0 {
+            assert!(!reopened.views().is_empty());
+        }
+    }
+
+    /// A process whose root is a rule's path, inside it or above it, names
+    /// its mount points where the rule cannot see them.
+    #[test]
+    fn a_rule_over_a_process_root_is_refused() {
+        set_mounts(None);
+        ROOTS.with(|r| {
+            *r.borrow_mut() = vec![
+                ProcessRoot {
+                    pid: 77,
+                    path: b"/Users/example".to_vec(),
+                },
+                ProcessRoot {
+                    pid: 78,
+                    path: b"/private/var/empty".to_vec(),
+                },
+            ]
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open_with(dir.path(), fake_system());
+        let refused = engine
+            .apply(&secret_rules(Mode::Block), OWNER.into())
+            .unwrap_err();
+        assert!(refused.contains("77"), "{refused}");
+        assert!(refused.contains("/Users/example"), "{refused}");
+        assert!(!dir.path().join(RULES_FILE).exists());
+        // An audit rule refuses nothing; rules can always be removed.
+        engine
+            .apply(&secret_rules(Mode::Audit), OWNER.into())
+            .unwrap();
+        engine
+            .apply(&RuleSet::new(2, Vec::new()).to_json(), OWNER.into())
+            .unwrap();
+        ROOTS.with(|r| r.borrow_mut().clear());
+        engine
+            .apply(&secret_rules(Mode::Block), OWNER.into())
+            .unwrap();
     }
 }

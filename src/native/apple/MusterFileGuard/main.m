@@ -53,7 +53,7 @@ static int64_t gClearDelayMs;
 
 // MARK: - Events
 
-static const MfgVerdict kAllow = {MFG_ALLOW, UINT32_MAX, 0, false};
+static const MfgVerdict kAllow = {MFG_ALLOW, UINT32_MAX, 0, false, false};
 
 static const es_event_type_t kEvents[] = {
     ES_EVENT_TYPE_AUTH_OPEN,         ES_EVENT_TYPE_AUTH_UNLINK,        ES_EVENT_TYPE_AUTH_RENAME,
@@ -68,9 +68,12 @@ static const es_event_type_t kEvents[] = {
     // the kernel delivers every mount despite the inverted muting
     // (ESClient.h).
     ES_EVENT_TYPE_AUTH_MOUNT,
-    // A root inside a protected path, or above it, makes every path the
-    // process names (and every mount point it reports) relative to it.
+    // A root inside a protected path, or above it, makes every mount point
+    // the process mounts relative to it.
     ES_EVENT_TYPE_AUTH_CHROOT,
+    // Ends a view of protected files the engine follows. Like MOUNT it has
+    // no target path, so every unmount is delivered.
+    ES_EVENT_TYPE_NOTIFY_UNMOUNT,
 };
 
 // Ancestors of a protected path: moving or removing one moves the path out
@@ -100,6 +103,8 @@ static inline MfgTarget NewName(const es_file_t *dir, es_string_token_t name) {
 static inline MfgTarget MountName(const char *name, size_t size, uint32_t role) {
     return (MfgTarget){{(const uint8_t *)name, strnlen(name, size)}, {NULL, 0}, role, false};
 }
+
+static void SyncWatchList(void);
 
 // The events whose answers the kernel may cache (ESMessage.h).
 static inline bool Cacheable(es_event_type_t type) {
@@ -139,6 +144,16 @@ static void Respond(es_client_t *client, const es_message_t *message, MfgVerdict
 // audits (or a name has a character with more than three combining marks).
 // Every AUTH message is answered exactly once.
 static void Judge(es_client_t *client, const es_message_t *message) {
+    if (message->event_type == ES_EVENT_TYPE_NOTIFY_UNMOUNT) {
+        const struct statfs *fs = message->event.unmount.statfs;
+        MfgBytes point = {(const uint8_t *)fs->f_mntonname, strnlen(fs->f_mntonname, sizeof(fs->f_mntonname))};
+        if (muster_fileguard_unmounted(gEngine, point)) {
+            dispatch_async(gConfig, ^{
+              SyncWatchList();
+            });
+        }
+        return;
+    }
     if (message->action_type != ES_ACTION_TYPE_AUTH) {
         return;
     }
@@ -253,6 +268,9 @@ static void Judge(es_client_t *client, const es_message_t *message) {
         if (fs->f_flags & MNT_RDONLY) {
             flags |= MFG_MOUNT_READ_ONLY;
         }
+        if (strncmp(fs->f_fstypename, "apfs", sizeof(fs->f_fstypename)) == 0) {
+            flags |= MFG_MOUNT_APFS;
+        }
         // The disposition is in the message from version 8 on.
         if (strncmp(fs->f_fstypename, "nullfs", sizeof(fs->f_fstypename)) == 0 ||
             (message->version >= 8 && e->mount.disposition == ES_MOUNT_DISPOSITION_NULLFS)) {
@@ -281,6 +299,15 @@ static void Judge(es_client_t *client, const es_message_t *message) {
     MfgVerdict verdict = muster_fileguard_evaluate(gEngine, event, flags, &process, targets, count);
     if (verdict.decision == MFG_DENY) {
         os_log_info(gLog, "denied operation %{public}u by pid %d", verdict.operation, process.pid);
+    }
+    if (verdict.watch) {
+        // A mount now followed as a view of protected files: the kernel
+        // must deliver reads below it before it exists. gConfig never
+        // waits on this queue (a rule change waits only for answers already
+        // inside Respond), so this cannot deadlock.
+        dispatch_sync(gConfig, ^{
+          SyncWatchList();
+        });
     }
     Respond(client, message, verdict, generation);
 }
@@ -576,6 +603,17 @@ int main(void) {
         dispatch_async(gConfig, ^{
           StartClient();
         });
+        // Views mounted by a process the extension never hears from (the
+        // default mute set), or whose unmount it missed, are found here.
+        dispatch_source_t rescan = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, gConfig);
+        dispatch_source_set_timer(rescan, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC),
+                                  30 * NSEC_PER_SEC, NSEC_PER_SEC);
+        dispatch_source_set_event_handler(rescan, ^{
+          if (muster_fileguard_rescan(gEngine)) {
+              SyncWatchList();
+          }
+        });
+        dispatch_resume(rescan);
         dispatch_main();
     }
 }

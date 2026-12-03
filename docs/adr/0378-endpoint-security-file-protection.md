@@ -36,11 +36,14 @@ every rule and decision.
    Validation refuses relative or unnormalized paths, `/`, system trees
    (`/System`, `/usr` except `/usr/local`, `/bin`, `/sbin`, `/dev`, ...),
    any rule whose kernel watch (item 3) would take in a whole busy tree
-   (`/private/var`, `/private/tmp`, `/Library/Caches`, ...), whatever its
-   scope and including a name watched by its whole directory when that
-   directory is the busy tree itself, blocking an entire home directory, and blocking anything under
-   `/Volumes` (see the threat model), so a rule cannot make the Mac
-   unbootable. At most 128 rules of 32 exceptions each.
+   (`/private/var`, `/private/tmp`, `/private/var/folders`,
+   `/Library/Caches`, ..., and the home's own `Library` and
+   `Library/Caches` for a path in a home under `/Users`), whatever its
+   scope and mode and including a name watched by its whole directory
+   when that directory is the busy tree itself (so a whole home directory,
+   whose watch takes in its `Library`, is refused too), and blocking
+   anything under `/Volumes` (see the threat model), so a rule cannot make
+   the Mac unbootable or slow every program down. At most 128 rules of 32 exceptions each.
    `evaluate` takes borrowed bytes, compares path components as a
    case-insensitive APFS volume compares names (canonical decomposition and
    full Unicode case folding, so `ſecret`, `ß`/`ss`, the Kelvin sign,
@@ -74,18 +77,38 @@ every rule and decision.
    exception applies, because the process that mounts is usually a system
    helper acting for whoever asked. Making such a directory a process's
    root directory (`chroot`) is refused the same way and recorded as
-   `chroot`, except `/` itself: the kernel then reports every path of that
-   process, the mount points it mounts on included, relative to the new
-   root, so no rule would match them. What a mount shows counts too. A
-   snapshot of the startup disk's Data volume (`f_mntfromname`
-   `name@/dev/diskNsM`, compared with the device `statfs` reports for
-   `/System/Volumes/Data` when the extension starts) counts as reading
-   every rule's files not under `/Volumes`; a nullfs mount whose source is
-   a rule's path, inside it or above it counts as reading those files when
-   it is read-only and as every operation (recorded as `mount`) when it is
-   writable. For these two the rules' exceptions apply to the process that
-   mounts, and audit rules record. Cloning out of a snapshot is not
-   counted. `mount` and `chroot` are not operations a rule can choose.
+   `chroot`, except `/` itself: the kernel then names the mount points that
+   process mounts on (`f_mntonname`) relative to the new root, so no rule
+   would match them. (Endpoint Security documents the other paths an event
+   carries, `es_file_t.path`, as absolute.) What a mount shows counts too.
+   A snapshot of the startup disk's Data volume counts as reading every
+   rule's files not under `/Volumes`. Any APFS mount (`f_fstypename`
+   `apfs`) whose `f_mntfromname` has an `@`, as APFS names a mounted
+   snapshot (`name@/dev/diskNsM`), counts as one, unless the part after
+   the last `@` spells a device the way the kernel does (`/dev/diskN…` or
+   `/dev/rdiskN…`, numbers without leading zeros) and that device is not
+   the one `statfs` reports for `/System/Volumes/Data` when the extension
+   starts; when `statfs` reports none, every such snapshot counts. A nullfs
+   mount whose source is a rule's path, inside it or above it, or a path
+   the engine cannot place (relative, or with `.` or `..`), counts as
+   reading those files when it is read-only and as every operation
+   (recorded as `mount`) when it is writable. For these two the rules'
+   exceptions apply to the process that mounts, and audit rules record.
+   Cloning out of a snapshot is not counted. `mount` and `chroot` are not
+   operations a rule can choose.
+   Such a mount, once allowed, is a view the engine follows while it
+   stays mounted (`View`: the mount point, and the directory it shows,
+   `/` for a snapshot of the Data volume, whose root holds what the
+   firmlinked paths name). A path below a followed view's mount point (as
+   reported, or with or without `/System/Volumes/Data`) is judged as that
+   path too, and as the path it shows by the same rules and exceptions, so
+   reading a protected file through Time Machine's snapshot is refused to
+   whoever the rule does not exempt. Moving, removing, cloning or making a
+   root of the mount point or a directory above it counts as doing so to a
+   directory above the paths it shows; mounting over it, or making what it
+   shows of `/` a root, counts as doing so above every rule it shows. A
+   view whose source is below another view's mount point shows what that
+   view shows there, through at most four views.
    Signature exceptions (team, signing ID, cdhash, platform) apply only to
    validly signed (`CS_VALID`, `CS_SIGNED`), non-debugged (`CS_DEBUGGED`
    clear) processes, and outside Apple's platform only to processes with
@@ -112,7 +135,28 @@ every rule and decision.
    leaves rules nobody manages), keeps a built-in block rule over that
    directory, records the last 64 deny or audit events and the counters,
    derives the kernel watch list, and fails open (allow, uncached) if
-   anything panics. `muster_fileguard_apply` and `muster_fileguard_status`
+   anything panics. It follows views (item 1): when it allows a mount
+   whose view it can place, it adds the view and its watch paths before
+   the extension answers (`MfgVerdict.watch`); it follows at most 32, and
+   a view it cannot follow is refused when a block rule would refuse the
+   mount to a process the rule does not exempt (otherwise allowed and
+   counted as an error). A view's watch paths, under every name of its
+   mount point, are each startup rule's watch prefixes for a snapshot,
+   the whole mount point for a nullfs view of a path inside a rule, and
+   the rule's prefixes below the source for a view of a directory above a
+   rule; the directories between the source and each rule, and the mount
+   point and the directories above it, are watched as literals. It finds
+   the views already mounted with `getfsstat` when it starts and on every
+   apply, drops one on ES_EVENT_TYPE_NOTIFY_UNMOUNT
+   (`muster_fileguard_unmounted`), and every 30 seconds brings the views
+   up to `getfsstat` (`muster_fileguard_rescan`), which finds views mounted
+   by a process the extension is never told about and unmounts it missed;
+   a view followed in the last 10 seconds is kept until its mount is
+   listed. `apply` also refuses a set with a block rule over the root
+   directory of a running process (read for every process with
+   `proc_pidinfo` `PROC_PIDVNODEPATHINFO`, `pvi_rdir`): a root that is a
+   rule's path, inside it or above it (`/` excepted). Only the set's own
+   rules count, so rules can always be removed. `muster_fileguard_apply` and `muster_fileguard_status`
    take the caller (`MfgCaller`: uid, GeneratedUID, admin); status says
    whether that caller may edit and omits the records otherwise. When the
    managing account changes, `apply` takes the records lock while it swaps
@@ -123,8 +167,15 @@ every rule and decision.
    `MusterFileGuard`, bundle `dev.linsheng.muster.fileguard`): the ES client.
    It mutes its own process, inverts target-path muting so the kernel
    delivers only events under watched paths, subscribes to eighteen AUTH
-   events, translates each message into the C ABI without allocating, and
-   answers with `es_respond_flags_result` (open) or `es_respond_auth_result`.
+   events and NOTIFY_UNMOUNT, translates each message into the C ABI
+   without allocating, and answers with `es_respond_flags_result` (open)
+   or `es_respond_auth_result`. When the engine starts following a view,
+   the handler brings the kernel's watch list up to the engine's on the
+   configuration queue (`dispatch_sync`) before it answers; that queue
+   never waits for the handler (a rule change waits only for answers
+   already inside `Respond`), so this cannot deadlock. A NOTIFY_UNMOUNT
+   that ends a view, and a 30-second timer on the configuration queue
+   that rescans the mounts, update the watch list the same way.
    The kernel compares watched paths byte for byte while `evaluate` folds
    case and normalization, so a rule is watched as prefixes made of its
    directory and every spelling the file system treats as equal to the
@@ -134,7 +185,8 @@ every rule and decision.
    one combining mark that folds to a letter, so `ᾄ` is also typed as `ᾳ`
    or `ἀ` followed by the remaining marks), at most 64. A name with more
    spellings is watched by its first two characters or its first one, and
-   a name that starts with a combining mark by its whole directory. Everything
+   a name that starts with a combining mark, or that has more than 64
+   spellings even of its first character, by its whole directory. Everything
    below the path, in any spelling, starts with one of them, and siblings
    sharing those characters are delivered and allowed. Three characters
    keep the busy-tree check meaningful: `/Library/LaunchDaemons` still
@@ -145,9 +197,9 @@ every rule and decision.
    chroot only. AUTH_MOUNT does not support target-path muting, so the
    kernel delivers every mount despite the inverted muting; the extension
    passes the mount point (`f_mntonname`), what is mounted
-   (`f_mntfromname`), `MNT_RDONLY` and whether it is nullfs (`f_fstypename`,
-   or the event's disposition from message version 8 on), and never caches
-   the answer. AUTH_CHROOT passes the new root and is never cached either.
+   (`f_mntfromname`), `MNT_RDONLY`, whether it is nullfs (`f_fstypename`,
+   or the event's disposition from message version 8 on) and whether it is
+   APFS (`f_fstypename`), and never caches the answer. AUTH_CHROOT passes the new root and is never cached either.
    AUTH_REMOUNT is not subscribed: a remount changes how a volume already
    mounted at a point is mounted, not what the point names. A setattrlist passes its common attributes (all bits
    when it also names other attribute groups). A message with less than one
@@ -254,10 +306,13 @@ every rule and decision.
   over a protected path, while the extension is not running (an fstab
   entry read at boot, Recovery); the extension only sees mounts made while
   it runs. That is no more than unloading it. Likewise a process that
-  changed its root directory before the extension started keeps it: the
-  kernel reports its paths relative to that root (`f_mntonname` of the
-  mounts it makes included), so rules may not match them. That is out of
-  scope; only root can change a root directory.
+  changed its root directory before the extension started, or before the
+  rule existed, keeps it: the kernel names the mount points it mounts
+  (`f_mntonname`) relative to that root, so rules may not match them
+  (file paths in events are absolute). Applying a set refuses a block rule
+  over the root of a process still running; a volume such a process
+  mounted before it exited stays mounted under its short name. That is
+  out of scope; only root can change a root directory.
 - Other ways to change what a path names are closed to ordinary root:
   `pivot_root` needs launchd (pid 1) and a private entitlement,
   `graftdmg` needs `com.apple.private.vfs.graftdmg`, and `fmount` and
@@ -304,11 +359,27 @@ every rule and decision.
   name: a snapshot of the startup disk's Data volume, or a nullfs view of
   the rule's directory or one above it. Both count as reading the files
   (a writable nullfs view as every operation), and a process the rule
-  exempts may mount them. Nullfs needs a private entitlement that, on the
-  Mac checked, only Launch Services' `lsd` holds (app translocation). The
-  extension compares only the snapshot's device; the Data volume's own
-  device mounted a second time is not treated as a view, because APFS
-  refuses to mount a mounted volume again. A disk image of the files,
+  exempts may mount them; the extension then follows the view, so other
+  processes reading the files through it are judged as if they read the
+  files. Nullfs needs a private entitlement that, on the Mac checked, only
+  Launch Services' `lsd` holds (app translocation). The extension
+  compares only the snapshot's device, failing closed on a device it
+  cannot read; the Data volume's own device mounted a second time is not
+  treated as a view, because APFS refuses to mount a mounted volume
+  again. Following a view has limits. It assumes the exempt process that
+  mounts it has not changed its root directory: the kernel would name
+  the mount point from that root, and the engine would follow a path
+  that is not where the view is. A view mounted by a process in Endpoint
+  Security's default mute set is found by the next rescan, up to 30
+  seconds later, and reads through it are not delivered before that; an
+  unmount the extension does not see is dropped at the next rescan.
+  Mount points, and the directories above them, are watched only in the
+  spelling `getfsstat` and the event report. A nullfs source is taken as
+  the kernel reports it; a source spelled through a symbolic link (such
+  as `/var` for `/private/var`) is not resolved. A snapshot taken before a
+  directory above a rule changed spelling (case or normalization) shows
+  the old spelling, which the watch list below the view does not take in.
+  The 33rd view a block rule covers is refused. A disk image of the files,
   or a copy made by a process the rule lets read them, is a copy like
   any other. A volume other than the startup disk can still be
   unmounted (ES has no AUTH_UNMOUNT) and mounted at another path, erased,
@@ -319,7 +390,8 @@ every rule and decision.
   there record only while the volume stays where it was. The editor finds
   mount points with `getfsstat`, whose names are likewise relative to the
   root of the process that mounted them, so it can miss one mounted from
-  inside a root changed before the extension started. Following a
+  inside a root changed before the extension started or before the rule
+  existed. Following a
   volume wherever it is mounted would need volume identities in the
   rules; that is future work.
 - A rule that blocks reading also refuses Time Machine's local snapshot
@@ -332,8 +404,12 @@ every rule and decision.
   `com.apple.backupd` and `com.apple.backupd-helper`, Apple platform
   binaries), which the exceptions `signing:platform:com.apple.backupd`
   and `signing:platform:com.apple.backupd-helper`, or the Apple programs
-  toggle, exempt. Such a rule likewise refuses translocating a
-  quarantined app inside it unless `lsd` is exempt.
+  toggle, exempt; the settings hint says so while such a rule is in the
+  editor. With them exempt, the extension follows each snapshot they
+  mount, so other processes reading the rule's files through it are
+  still refused (or recorded). Such a rule likewise refuses translocating
+  a quarantined app inside it unless `lsd` is exempt, and follows the
+  translocated copy when it is.
 - Processes in Endpoint Security's default mute set are never delivered
   (the extension inverts target-path muting, not process muting, and keeps
   that set to avoid deadlocks). Whether it contains a helper that mounts
@@ -394,9 +470,12 @@ every rule and decision.
   file out of it, renaming onto or exchanging data with a covered file,
   and changing only the spelling of a covered name; a rule that protects
   reading or cloning also refuses clones and copies of those directories.
-  Every rule keeps every process from mounting a volume over its path,
-  inside it or above it, and from making any of those directories (`/`
-  excepted) its root directory. Siblings whose names share the first three
+  While the extension runs, every rule keeps every process from mounting a
+  volume over its path, inside it or above it, and from making any of
+  those directories (`/` excepted) its root directory; a root taken
+  before the extension started or before the rule existed is kept, unless
+  its process is still running when a block rule is applied, which is
+  then refused. Siblings whose names share the first three
   characters of a rule's name, in any equivalent spelling, reach the
   extension too; they are allowed and, for opens, cached.
 - A rule that blocks reading refuses mounting a snapshot of the startup
@@ -404,7 +483,11 @@ every rule and decision.
   local snapshots and other backup programs that mount snapshots, and
   refuses translocating a quarantined app inside it unless `lsd` is
   exempt; a rule that protects any operation refuses a writable nullfs
-  view of its files. The threat model names the processes to exempt.
+  view of its files. The threat model names the processes to exempt, and
+  the settings hint names the backup programs while such a rule is in the
+  editor. A view an exempt process mounts is followed, which adds its
+  paths to the kernel's watch list while it stays mounted and makes the
+  extension list the mounts every 30 seconds.
 - Signature exceptions no longer match programs that disable library
   validation or allow debugging, such as many plug-in hosts and Debug
   builds; the settings hint says so, and those programs need a path
@@ -447,8 +530,14 @@ every rule and decision.
   marks are typed), rename and hard-link escapes, renames onto and
   exchanges with covered files, moving, removing and cloning directories
   above a rule, mounts over, inside and above a rule, roots inside and
-  above a rule, snapshot and nullfs mounts with their exceptions,
-  exemptions including
+  above a rule, snapshot and nullfs mounts with their exceptions, snapshot
+  names that fail closed, followed views (a Time Machine snapshot mounted
+  by `backupd`, nullfs views by `lsd` of a path inside and above a rule,
+  a view inside another view, views the engine cannot place, the bound;
+  reads through them, the Data volume's name of the mount point, renames
+  of the mount point and the directories above it, roots and mounts over
+  them, and their watch paths), busy trees including
+  `/private/var/folders` and a home's `Library`, exemptions including
   the code-signing flags measured on a Mac for plain hardened runtime,
   `disable-library-validation`, `get-task-allow` and library validation
   without hardened runtime, caching, who may manage the rules including a
@@ -457,11 +546,15 @@ every rule and decision.
   account and its record, records hidden from other accounts, a record
   decided under the previous manager's rules, a mount, a chroot and a
   nullfs view through the C ABI, a snapshot of this Mac's own startup
-  device, broken files, event ring, the C layout), and `muster-app-core`
-  `file_guard` (install states, editor validation including missing
-  folders, other volumes, symbolic links to nowhere and volumes mounted
-  inside a blocked tree, rules managed by another account, a pending
-  cache clear, an extension left by another build, apply, polling). The
+  device, an `lsd` nullfs view followed through the C ABI until it is
+  unmounted, views found at start, on apply and by rescans of a fake
+  system's mounts, the settling window, the bound of 32 views, a rule
+  over a fake process root, broken files, event ring, the C layout), and
+  `muster-app-core` `file_guard` (install states, editor validation
+  including missing folders, other volumes, symbolic links to nowhere and
+  volumes mounted inside a blocked tree, rules managed by another
+  account, a pending cache clear, an extension left by another build,
+  apply, polling, the snapshot warning in the exceptions hint). The
   name equivalences in the tests (`ß`, `ſ`, the Kelvin sign, `ﬁ`, NFD,
   Hangul jamo, dotted and dotless `i`, `ᾄδω`, `ᾨδεῖον` and `ᾠδαί` with
   the iota subscript typed in other orders) were also checked by creating
@@ -485,7 +578,16 @@ every rule and decision.
   disposition in the event, which process mounts Time Machine's local
   snapshots and translocated apps, that APFS refuses a second mount of the
   mounted Data volume, that AUTH_CHROOT is delivered for watched prefixes
-  and literals, that a
+  and literals, that NOTIFY_UNMOUNT is delivered despite inverted
+  target-path muting and names the mount point as AUTH_MOUNT did, that
+  watch paths added with `es_mute_path` from the configuration queue while
+  the handler waits take effect before the answer reaches the kernel, the
+  `f_mntonname` and `f_mntfromname` of Time Machine's snapshot mounts and
+  of translocation's nullfs mounts as `getfsstat` lists them (and whether
+  a nullfs source is reported resolved), how soon `getfsstat` lists a
+  mount after AUTH_MOUNT is allowed, the cost of the 30-second rescan,
+  that root reads every process's root directory with `proc_pidinfo`
+  (`pvi_rdir` empty for a process that never changed it), that a
   spelling-only rename arrives as a rename onto an existing file, how
   `renamex_np` with `RENAME_SWAP` is reported, that `es_respond_*` has
   handed the answer to the kernel when it returns, `es_clear_cache`

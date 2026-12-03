@@ -11,10 +11,14 @@
 //! (`watch_prefixes`) and the directories above a rule are kept from moving.
 //! Mounts and chroots are judged by where they land: no volume may be
 //! mounted over a rule's path, inside it or above it, and no process may
-//! take one of those as its root, from which the kernel would name paths
-//! (and mount points) that no rule matches. A mount that shows a rule's
+//! take one of those as its root, from which the kernel would name the
+//! mount points it mounts (`f_mntonname`) where no rule matches them;
+//! Endpoint Security documents file paths as absolute. A mount that shows a rule's
 //! files elsewhere (a snapshot of the startup disk, a nullfs view) counts
-//! as reading them.
+//! as reading them. When an exempt process mounts one anyway, the extension
+//! follows it as a [`View`] until it is unmounted: paths below its mount
+//! point are judged as the paths it shows, and the watch list takes them in
+//! ([`Compiled::view_of`], [`Compiled::with_views`]).
 
 use serde::{Deserialize, Serialize};
 
@@ -136,6 +140,42 @@ pub const MOUNT_READ_ONLY: i32 = 0x1;
 /// A nullfs mount: what it mounts is a directory, shown again at the mount
 /// point.
 pub const MOUNT_NULLFS: i32 = 0x2;
+/// An APFS mount (`f_fstypename`), whose `name@device` is a snapshot.
+pub const MOUNT_APFS: i32 = 0x4;
+
+/// The most mounted views the engine follows at once (see [`View`]).
+pub const MAX_VIEWS: usize = 32;
+/// How many views inside views a path is followed through.
+const MAX_NESTED: usize = 4;
+
+/// A mounted view of the rules' files, allowed because the process that
+/// mounted it was exempt: a snapshot of the startup disk's Data volume, or
+/// a nullfs view of a directory a rule relates to. While it stays mounted,
+/// a path below its mount point is judged as the path it shows, by the same
+/// rules and exceptions, and watched (see [`Compiled::with_views`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    /// Where it is mounted (`f_mntonname`).
+    pub mount_point: Box<[u8]>,
+    /// The directory it shows: `/` for a snapshot of the Data volume, whose
+    /// root holds what the firmlinked paths name; the mounted directory
+    /// for nullfs.
+    pub source: Box<[u8]>,
+    /// A snapshot of the startup disk: it shows only rules on that disk.
+    pub snapshot: bool,
+}
+
+/// What a mount shows of the rules' files (see [`Compiled::view_of`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    /// The view to follow, or None when its mount point or source is not
+    /// an absolute path the engine can follow.
+    pub view: Option<View>,
+    /// The first block rule that would refuse the mount to a process it
+    /// does not exempt, and the operation: what refuses it when the view
+    /// cannot be followed.
+    pub blocks: Option<(usize, Operation)>,
+}
 
 /// Which file of an event a target is: the one acted on, or where the
 /// result goes (rename, link, clone and copy destinations, a created file).
@@ -257,11 +297,12 @@ pub enum MuteKind {
     Prefix,
     /// Only renames, unlinks, clones, copies and chroots of exactly this
     /// path: a directory above a protected path (or above the Data volume's
-    /// mount point). Moving or removing it would move the protected path
-    /// out of its rule or let the directory come back in another spelling;
-    /// cloning it copies the protected path; making it a process's root
-    /// would let that process name the path otherwise. (Mounts are not
-    /// selected by path: the kernel delivers every one.)
+    /// mount point), or a followed view's mount point or a directory above
+    /// it. Moving or removing it would move the protected path out of its
+    /// rule (the view out of the watch list) or let the directory come back
+    /// in another spelling; cloning it copies the protected path; making it
+    /// a process's root would let that process name the path otherwise.
+    /// (Mounts are not selected by path: the kernel delivers every one.)
     AncestorLiteral,
 }
 
@@ -346,10 +387,112 @@ pub(crate) fn watch_prefixes(path: &str) -> Vec<String> {
 pub struct Compiled {
     rules: Vec<CompiledRule>,
     revision: u64,
+    /// What the rules alone need watched.
+    rule_targets: Vec<MuteTarget>,
+    /// With the views' paths.
     targets: Vec<MuteTarget>,
     /// The devices of the startup disk's Data volume (`/dev/diskNsM`), whose
     /// snapshots show every rule's files.
     startup_volumes: Vec<Box<[u8]>>,
+    views: Vec<CompiledView>,
+}
+
+/// A [`View`] ready for the hot path.
+#[derive(Clone, Debug)]
+struct CompiledView {
+    view: View,
+    /// The mount point as the kernel may name paths below it: as reported,
+    /// and through the Data volume's mount point (or without it).
+    points: Vec<Box<[u8]>>,
+    /// What it shows, as the rules name it: firmlinked, `/` for the Data
+    /// volume's root.
+    source: Box<[u8]>,
+    /// `source` through the views it is inside, if any.
+    shows: Box<[u8]>,
+}
+
+impl CompiledView {
+    /// None for a mount point or source that is not an absolute path, or a
+    /// mount point that is `/`.
+    fn new(view: &View) -> Option<CompiledView> {
+        let point = without_trailing_slashes(&view.mount_point);
+        let source = without_trailing_slashes(&view.source);
+        if !absolute(point) || point == b"/" || !absolute(source) {
+            return None;
+        }
+        let mut points: Vec<Box<[u8]>> = vec![point.into()];
+        match data_volume_alias(&Target::file(point, Role::Source)) {
+            Some(Alias::Path(other)) => points.push(other.path.into()),
+            Some(Alias::AboveAll) => {}
+            None if !first_component(point).eq_ignore_ascii_case(b"System") => {
+                points.push([b"/System/Volumes/Data", point].concat().into());
+            }
+            None => {}
+        }
+        let source: Box<[u8]> = match data_volume_alias(&Target::file(source, Role::Source)) {
+            Some(Alias::Path(other)) => other.path.into(),
+            Some(Alias::AboveAll)
+                if Joined::new(&Target::file(source, Role::Source))
+                    .components()
+                    .count()
+                    == DATA_VOLUME.len() =>
+            {
+                b"/".as_slice().into()
+            }
+            _ => source.into(),
+        };
+        Some(CompiledView {
+            view: view.clone(),
+            points,
+            shows: source.clone(),
+            source,
+        })
+    }
+}
+
+/// How a name an event is judged by relates to the target (see
+/// `Compiled::each_name`).
+#[derive(Clone, Copy, Debug)]
+enum Seen {
+    /// The name is the target, or the target under another name.
+    Itself,
+    /// The target is above every path on the Data volume, which holds
+    /// every rule's path.
+    AboveAll,
+    /// The target is above this name, which a view shows elsewhere: above
+    /// every rule the name relates to (on the startup disk only, for a
+    /// snapshot).
+    Above { startup_only: bool },
+}
+
+impl Seen {
+    fn relation(
+        self,
+        rule: &CompiledRule,
+        path: &Joined,
+        truncated: bool,
+        kind: EventKind,
+    ) -> Relation {
+        match self {
+            Seen::AboveAll => Relation::Ancestor,
+            Seen::Above { startup_only } => {
+                if startup_only && !rule.startup {
+                    Relation::None
+                } else if path.is_root() || rule.relation(path, false) != Relation::None {
+                    Relation::Ancestor
+                } else {
+                    Relation::None
+                }
+            }
+            Seen::Itself => match rule.relation(path, truncated) {
+                // The root directory is above every rule. Mounting over it
+                // (or showing it elsewhere) concerns them all; making it the
+                // root changes nothing.
+                Relation::None if kind == EventKind::Mount && path.is_root() => Relation::Ancestor,
+                relation => relation,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -440,14 +583,17 @@ impl Compiled {
         Compiled {
             rules,
             revision: set.revision,
+            rule_targets: targets.clone(),
             targets,
             startup_volumes: Vec::new(),
+            views: Vec::new(),
         }
     }
 
     /// Tells the rules which devices hold the startup disk's Data volume
     /// (its `statfs` `f_mntfromname`, such as `/dev/disk3s5`), so that
-    /// mounting a snapshot of it counts as reading every rule's files.
+    /// mounting a snapshot of it counts as reading every rule's files. Only
+    /// canonical device names (`/dev/diskN…`) are kept.
     pub fn with_startup_volumes<I, D>(mut self, devices: I) -> Compiled
     where
         I: IntoIterator<Item = D>,
@@ -455,10 +601,53 @@ impl Compiled {
     {
         self.startup_volumes = devices
             .into_iter()
-            .filter(|device| !device_name(device.as_ref()).is_empty())
-            .map(|device| device.as_ref().into())
+            .filter_map(|device| canonical_device(device.as_ref()).map(Box::from))
             .collect();
         self
+    }
+
+    /// These rules following `views` (at most [`MAX_VIEWS`]; one the
+    /// engine cannot follow is dropped): a path below a view's mount point
+    /// is also judged as the path it shows, and the watch list takes in
+    /// the view's mount point, the directories above it and, below it,
+    /// what each rule needs watched where the view shows it.
+    pub fn with_views(&self, views: &[View]) -> Compiled {
+        let mut compiled = Compiled {
+            rules: self.rules.clone(),
+            revision: self.revision,
+            rule_targets: self.rule_targets.clone(),
+            targets: Vec::new(),
+            startup_volumes: self.startup_volumes.clone(),
+            views: views
+                .iter()
+                .filter_map(CompiledView::new)
+                .take(MAX_VIEWS)
+                .collect(),
+        };
+        // A view of a directory another view shows shows the files there.
+        let shows: Vec<Option<Vec<u8>>> = compiled
+            .views
+            .iter()
+            .map(|view| compiled.shown_path(&Target::file(&view.source, Role::Source)))
+            .collect();
+        for (view, shows) in compiled.views.iter_mut().zip(shows) {
+            if let Some(shows) = shows {
+                view.shows = shows.into();
+            }
+        }
+        let mut targets = self.rule_targets.clone();
+        for view in &compiled.views {
+            targets.extend(view_targets(&compiled.rules, view));
+        }
+        targets.sort();
+        targets.dedup();
+        compiled.targets = targets;
+        compiled
+    }
+
+    /// The views these rules follow.
+    pub fn views(&self) -> impl Iterator<Item = &View> {
+        self.views.iter().map(|view| &view.view)
     }
 
     pub fn revision(&self) -> u64 {
@@ -467,6 +656,60 @@ impl Compiled {
 
     pub fn targets(&self) -> &[MuteTarget] {
         &self.targets
+    }
+
+    /// What an allowed mount would show of the rules' files, to follow as
+    /// a [`View`] while it stays mounted: a snapshot of the startup disk's
+    /// Data volume, or a nullfs view of a directory a rule relates to,
+    /// whenever a rule watches what it shows. None for any other mount.
+    /// Exceptions are not consulted: whoever mounted it, every other
+    /// process reads through it.
+    pub fn view_of(&self, event: &Event) -> Option<Shown> {
+        if event.kind != EventKind::Mount {
+            return None;
+        }
+        let point = event.targets.iter().find(|t| t.role == Role::Source)?;
+        let mounted = event.targets.iter().find(|t| t.role == Role::Mounted)?;
+        let snapshot = self.shows_startup(event, mounted);
+        if !snapshot && event.detail & MOUNT_NULLFS == 0 {
+            return None;
+        }
+        let mut watched_any = false;
+        let mut blocks = None;
+        self.each_name(event, mounted, &mut |name, seen| {
+            let path = Joined::new(name);
+            for (index, rule) in self.rules.iter().enumerate() {
+                let relation = seen.relation(rule, &path, name.truncated, event.kind);
+                let Some((watched, performed, named)) = rule.shown(event, relation, snapshot)
+                else {
+                    continue;
+                };
+                if watched == 0 {
+                    continue;
+                }
+                watched_any = true;
+                if rule.block && blocks.is_none() && watched & performed != 0 {
+                    blocks = Some((index, named.unwrap_or(Operation::Read)));
+                }
+            }
+        });
+        if !watched_any {
+            return None;
+        }
+        let view = View {
+            mount_point: point.path.into(),
+            source: if snapshot {
+                b"/".as_slice().into()
+            } else {
+                mounted.path.into()
+            },
+            snapshot,
+        };
+        let followed = !point.truncated && !mounted.truncated && CompiledView::new(&view).is_some();
+        Some(Shown {
+            view: followed.then_some(view),
+            blocks,
+        })
     }
 
     pub fn rule_id(&self, index: usize) -> &str {
@@ -485,6 +728,8 @@ impl Compiled {
     /// mount there or move its root there. Mounting a view of the rule's
     /// files elsewhere (a snapshot of the startup disk, a nullfs view)
     /// counts as reading them, or as everything when the view is writable.
+    /// A path below a view the engine follows is judged as the path it
+    /// shows too, and a directory above its mount point as above that.
     /// Block beats audit beats allow.
     pub fn evaluate(&self, event: &Event) -> Verdict {
         let trusted = signature_trusted(&event.process);
@@ -493,34 +738,15 @@ impl Compiled {
             ..Verdict::FAIL_OPEN
         };
         let mut process_mattered = false;
-        let places = matches!(event.kind, EventKind::Mount | EventKind::Chroot);
         for (target_index, target) in event.targets.iter().enumerate() {
             let performed = operations_for(event.kind, target, event.detail);
-            let snapshot = event.kind == EventKind::Mount
-                && target.role == Role::Mounted
-                && self.startup_snapshot(target.path);
-            // A mount point, a mounted directory or a new root may be named
-            // through the Data volume's mount point.
-            let alias = places.then(|| data_volume_alias(target)).flatten();
-            let views = std::iter::once((*target, false)).chain(alias.map(|alias| match alias {
-                Alias::Path(other) => (other, false),
-                Alias::AboveAll => (*target, true),
-            }));
-            for (target, above_all) in views {
-                let path = Joined::new(&target);
+            let snapshot = self.shows_startup(event, target);
+            self.each_name(event, target, &mut |name, seen| {
+                let path = Joined::new(name);
                 for (rule_index, rule) in self.rules.iter().enumerate() {
-                    let relation = match rule.relation(&path, target.truncated) {
-                        _ if above_all => Relation::Ancestor,
-                        // The root directory is above every rule. Mounting
-                        // over it (or showing it elsewhere) concerns them
-                        // all; making it the root changes nothing.
-                        Relation::None if event.kind == EventKind::Mount && path.is_root() => {
-                            Relation::Ancestor
-                        }
-                        relation => relation,
-                    };
+                    let relation = seen.relation(rule, &path, name.truncated, event.kind);
                     let Some((watched, performed, named)) =
-                        rule.watches(event, &target, relation, performed, snapshot)
+                        rule.watches(event, name, relation, performed, snapshot)
                     else {
                         continue;
                     };
@@ -555,7 +781,7 @@ impl Compiled {
                         verdict.target = target_index;
                     }
                 }
-            }
+            });
         }
         verdict.cache = verdict.decision == Decision::Allow && !process_mattered;
         if verdict.decision == Decision::Deny {
@@ -564,28 +790,267 @@ impl Compiled {
         verdict
     }
 
+    /// Calls `judge` with every name the rules judge a target by: the
+    /// target itself; for a mount point, a mounted directory or a new root,
+    /// its name through the Data volume's mount point; below a followed
+    /// view, the path the view shows; above a view's mount point, what the
+    /// view shows. Allocates only for a path below a view.
+    fn each_name(&self, event: &Event, target: &Target, judge: &mut dyn FnMut(&Target, Seen)) {
+        let places = matches!(event.kind, EventKind::Mount | EventKind::Chroot);
+        // A nullfs source the engine cannot place could be anything.
+        if event.kind == EventKind::Mount
+            && target.role == Role::Mounted
+            && event.detail & MOUNT_NULLFS != 0
+            && !absolute(target.path)
+        {
+            judge(target, Seen::AboveAll);
+            return;
+        }
+        judge(target, Seen::Itself);
+        if places {
+            match data_volume_alias(target) {
+                Some(Alias::Path(other)) => judge(&other, Seen::Itself),
+                Some(Alias::AboveAll) => judge(target, Seen::AboveAll),
+                None => {}
+            }
+        }
+        if self.views.is_empty() {
+            return;
+        }
+        if let Some(shown) = self.shown_path(target) {
+            let name = Target {
+                path: &shown,
+                name: b"",
+                ..*target
+            };
+            // The root a view shows is not the root: making it one, or
+            // mounting over it, concerns every rule it shows.
+            if places && Joined::new(&name).is_root() {
+                judge(&name, Seen::AboveAll);
+            } else {
+                judge(&name, Seen::Itself);
+            }
+            match data_volume_alias(&name) {
+                Some(Alias::Path(other)) => judge(&other, Seen::Itself),
+                Some(Alias::AboveAll) if places => judge(&name, Seen::AboveAll),
+                _ => {}
+            }
+        }
+        // Moving a view's mount point, or a directory above it, moves the
+        // view out of the watch list.
+        let path = Joined::new(target);
+        for view in &self.views {
+            if view.points.iter().any(|point| path.is_at_or_above(point)) {
+                judge(
+                    &Target::file(&view.shows, target.role),
+                    Seen::Above {
+                        startup_only: view.view.snapshot,
+                    },
+                );
+            }
+        }
+    }
+
+    /// The path a target below a followed view shows, through views
+    /// inside views at most `MAX_NESTED` deep.
+    fn shown_path(&self, target: &Target) -> Option<Vec<u8>> {
+        let joined = Joined::new(target);
+        let (view, at) = self.view_below(&joined)?;
+        let mut path = shown_at(&view.source, joined.bytes().skip(at).collect());
+        for _ in 1..MAX_NESTED {
+            let found = self.view_below(&Joined::new(&Target::file(&path, target.role)));
+            let Some((view, at)) = found else {
+                break;
+            };
+            let next = shown_at(&view.source, path[at..].to_vec());
+            path = next;
+        }
+        Some(path)
+    }
+
+    /// The innermost followed view a path is at or below, and the length
+    /// of the mount point it starts with.
+    fn view_below(&self, path: &Joined) -> Option<(&CompiledView, usize)> {
+        let mut found: Option<(&CompiledView, usize)> = None;
+        for view in &self.views {
+            for point in &view.points {
+                if path.is_at_or_below(point) && found.is_none_or(|(_, at)| point.len() > at) {
+                    found = Some((view, point.len()));
+                }
+            }
+        }
+        found
+    }
+
     /// What a mount makes visible is a snapshot of the startup disk's Data
-    /// volume: `name@/dev/diskNsM`, as APFS names a mounted snapshot.
-    fn startup_snapshot(&self, mounted: &[u8]) -> bool {
-        let Some(at) = mounted.iter().rposition(|b| *b == b'@') else {
+    /// volume: an APFS `name@device`, as APFS names a mounted snapshot. It
+    /// fails closed: any such name counts unless its device is spelled
+    /// canonically (`/dev/diskN…`, `/dev/rdiskN…`) and is another one, so a
+    /// mount that names the startup device another way still counts.
+    fn shows_startup(&self, event: &Event, target: &Target) -> bool {
+        if event.kind != EventKind::Mount
+            || target.role != Role::Mounted
+            || event.detail & MOUNT_APFS == 0
+        {
+            return false;
+        }
+        let Some(at) = target.path.iter().rposition(|b| *b == b'@') else {
             return false;
         };
-        let device = device_name(&mounted[at + 1..]);
-        at > 0
-            && !device.is_empty()
-            && self
-                .startup_volumes
-                .iter()
-                .any(|volume| device_name(volume) == device)
+        match canonical_device(&target.path[at + 1..]) {
+            Some(device) => {
+                self.startup_volumes.is_empty()
+                    || self.startup_volumes.iter().any(|v| v[..] == *device)
+            }
+            None => true,
+        }
     }
 }
 
-/// A device's name without `/dev/` and the raw device's `r`.
-fn device_name(path: &[u8]) -> &[u8] {
-    let name = path.strip_prefix(b"/dev/").unwrap_or(path);
-    name.strip_prefix(b"r")
-        .filter(|rest| rest.starts_with(b"disk"))
-        .unwrap_or(name)
+/// The device's name (`diskNsM`) when `path` spells it as the kernel does:
+/// `/dev/` and the raw device's `r`, `disk`, then numbers without leading
+/// zeros separated by `s`.
+fn canonical_device(path: &[u8]) -> Option<&[u8]> {
+    let name = path.strip_prefix(b"/dev/")?;
+    let name = name.strip_prefix(b"r").unwrap_or(name);
+    let numbers = name.strip_prefix(b"disk")?;
+    numbers
+        .split(|b| *b == b's')
+        .all(|n| {
+            !n.is_empty() && n.iter().all(u8::is_ascii_digit) && (n.len() == 1 || n[0] != b'0')
+        })
+        .then_some(name)
+}
+
+/// What a view shows at `rest` (empty, or starting with `/`) below its
+/// mount point.
+fn shown_at(source: &[u8], rest: Vec<u8>) -> Vec<u8> {
+    match (source, rest.is_empty()) {
+        (b"/", true) => b"/".to_vec(),
+        (b"/", false) => rest,
+        _ => [source, &rest].concat(),
+    }
+}
+
+/// An absolute path without `.` or `..` components.
+fn absolute(path: &[u8]) -> bool {
+    path.starts_with(b"/")
+        && path
+            .split(|b| *b == b'/')
+            .all(|component| component != b"." && component != b"..")
+}
+
+fn without_trailing_slashes(path: &[u8]) -> &[u8] {
+    let end = path.iter().rposition(|b| *b != b'/').map_or(0, |at| at + 1);
+    if end == 0 && !path.is_empty() {
+        &path[..1]
+    } else {
+        &path[..end]
+    }
+}
+
+fn first_component(path: &[u8]) -> &[u8] {
+    path.split(|b| *b == b'/')
+        .find(|c| !c.is_empty())
+        .unwrap_or_default()
+}
+
+/// What a followed view needs watched: below its mount point, every path
+/// at which it shows a rule's watch prefixes and the directories above the
+/// rule's path; its mount point and the directories above it as literals.
+/// Nothing when it shows no rule.
+fn view_targets(rules: &[CompiledRule], view: &CompiledView) -> Vec<MuteTarget> {
+    let source = Target::file(&view.shows, Role::Source);
+    let source_path = Joined::new(&source);
+    let depth = source_path.components().count();
+    let mut prefixes: Vec<Vec<u8>> = Vec::new();
+    let mut literals: Vec<Vec<u8>> = Vec::new();
+    let mut related = false;
+    for rule in rules {
+        if view.view.snapshot && !rule.startup {
+            continue;
+        }
+        let relation = if source_path.is_root() {
+            Relation::Ancestor
+        } else {
+            rule.relation(&source_path, false)
+        };
+        match relation {
+            Relation::None => {}
+            // Everything the view shows is the rule's.
+            Relation::Root | Relation::Below => {
+                related = true;
+                prefixes.push(Vec::new());
+            }
+            Relation::Ancestor => {
+                related = true;
+                for prefix in &rule.watch {
+                    prefixes.push(below_components(prefix, depth));
+                }
+                let components: Vec<&[u8]> = rule
+                    .path
+                    .split(|b| *b == b'/')
+                    .filter(|c| !c.is_empty())
+                    .collect();
+                for end in depth + 1..components.len() {
+                    literals.push(
+                        components[depth..end]
+                            .iter()
+                            .flat_map(|c| [b"/".as_slice(), c])
+                            .flatten()
+                            .copied()
+                            .collect(),
+                    );
+                }
+            }
+        }
+    }
+    if !related {
+        return Vec::new();
+    }
+    let target = |path: Vec<u8>, kind| MuteTarget {
+        path: String::from_utf8_lossy(&path).into_owned(),
+        kind,
+    };
+    let mut targets = Vec::new();
+    for point in &view.points {
+        for rest in &prefixes {
+            targets.push(target([point, &rest[..]].concat(), MuteKind::Prefix));
+        }
+        for rest in &literals {
+            targets.push(target(
+                [point, &rest[..]].concat(),
+                MuteKind::AncestorLiteral,
+            ));
+        }
+        for (at, _) in point
+            .iter()
+            .enumerate()
+            .filter(|(at, b)| **b == b'/' && *at > 0)
+        {
+            targets.push(target(point[..at].to_vec(), MuteKind::AncestorLiteral));
+        }
+        targets.push(target(point.to_vec(), MuteKind::AncestorLiteral));
+    }
+    targets
+}
+
+/// A watch prefix (`/a/b/c…`) without its first `depth` components, as a
+/// path below a view of the directory those components name.
+fn below_components(prefix: &[u8], depth: usize) -> Vec<u8> {
+    let parts: Vec<&[u8]> = prefix
+        .strip_prefix(b"/")
+        .unwrap_or(prefix)
+        .split(|b| *b == b'/')
+        .collect();
+    parts
+        .get(depth..)
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|part| [b"/".as_slice(), part])
+        .flatten()
+        .copied()
+        .collect()
 }
 
 impl CompiledRule {
@@ -610,9 +1075,9 @@ impl CompiledRule {
             Relation::None => None,
             // What the path names is replaced by another volume's content.
             _ if event.kind == EventKind::Mount => everything(O::Mount),
-            // The process would name the path from its new root, where no
-            // rule matches it, and could mount over it unseen there (the
-            // kernel names a mount point from the mounting process's root).
+            // The process could mount over the path unseen from its new
+            // root: the kernel names a mount point from the mounting
+            // process's root, where no rule matches it.
             _ if event.kind == EventKind::Chroot => everything(O::Chroot),
             // The new name reaches the same file where the rule does not
             // look, so it would expose everything the rule protects.
@@ -982,6 +1447,25 @@ impl<'a> Joined<'a> {
     /// Byte for byte, as the kernel's watch list compares.
     fn starts_with_exact(&self, prefix: &[u8]) -> bool {
         prefix.len() <= self.len() && self.bytes().zip(prefix).all(|(a, b)| a == *b)
+    }
+
+    /// `point` (a path without a trailing `/`) or a path below it, byte for
+    /// byte, as the kernel names paths below a mount point.
+    fn is_at_or_below(&self, point: &[u8]) -> bool {
+        self.starts_with_exact(point) && matches!(self.bytes().nth(point.len()), None | Some(b'/'))
+    }
+
+    /// `point` or a directory above it, component by component; not `/`.
+    fn is_at_or_above(&self, point: &[u8]) -> bool {
+        let mut below = point.split(|b| *b == b'/').filter(|c| !c.is_empty());
+        let mut any = false;
+        for component in self.components() {
+            if below.next() != Some(component) {
+                return false;
+            }
+            any = true;
+        }
+        any
     }
 }
 
@@ -2235,6 +2719,31 @@ mod tests {
         Target::file(from.as_bytes(), Role::Mounted)
     }
 
+    /// How the extension describes an APFS snapshot mount.
+    const SNAPSHOT: i32 = MOUNT_READ_ONLY | MOUNT_APFS;
+    const TRANSLOCATED: i32 = MOUNT_READ_ONLY | MOUNT_NULLFS;
+    const TIME_MACHINE: &str = "/Volumes/com.apple.TimeMachine.localsnapshots/Backups.backupdb/Mac/2026-12-03-120000/Macintosh HD - Data";
+
+    fn backupd() -> Process<'static> {
+        Process {
+            executable: b"/System/Library/CoreServices/TimeMachine/backupd",
+            signing_id: b"com.apple.backupd",
+            ..shell_rm()
+        }
+    }
+
+    fn lsd() -> Process<'static> {
+        Process {
+            executable: b"/usr/libexec/lsd",
+            signing_id: b"com.apple.lsd",
+            ..shell_rm()
+        }
+    }
+
+    fn open(compiled: &Compiled, process: Process, path: &'static str) -> Verdict {
+        eval(compiled, EventKind::Open, FREAD, process, &[file(path)])
+    }
+
     #[test]
     fn mounting_a_snapshot_of_the_startup_disk_reads_every_rule_on_it() {
         let mut secret = rule(
@@ -2263,7 +2772,7 @@ mod tests {
             eval(
                 &rules,
                 EventKind::Mount,
-                MOUNT_READ_ONLY,
+                SNAPSHOT,
                 process,
                 &[file("/private/tmp/snap"), mounted(from)],
             )
@@ -2288,12 +2797,37 @@ mod tests {
         // Other volumes' snapshots, and devices, show none of it.
         for from in [
             "example@/dev/disk9s1",
+            "example@/dev/rdisk10s2s1",
             "/dev/disk3s5",
-            "@/dev/disk3s5",
             "/dev/disk4s1",
         ] {
             assert_eq!(mount(tool(), from).decision, Decision::Allow, "{from}");
         }
+        // A snapshot whose device is not spelled as the kernel spells
+        // devices could be the startup disk's: it counts.
+        for from in [
+            "@/dev/disk3s5",
+            "example@/dev//disk3s5",
+            "example@/dev/./disk3s5",
+            "example@/dev/disk03s5",
+            "example@/private/tmp/d",
+            "example@disk3s5",
+            "example@/dev/disk3s",
+        ] {
+            assert_eq!(mount(tool(), from).decision, Decision::Deny, "{from}");
+        }
+        // Only APFS names a snapshot so; a share's user@server is none.
+        assert_eq!(
+            eval(
+                &rules,
+                EventKind::Mount,
+                MOUNT_READ_ONLY,
+                tool(),
+                &[file("/private/tmp/snap"), mounted("//example@server/share")],
+            )
+            .decision,
+            Decision::Allow
+        );
         // Rules that leave reading alone do not stop Time Machine, even
         // though they protect cloning.
         let changes_only = compile(vec![rule(
@@ -2306,29 +2840,32 @@ mod tests {
         let verdict = eval(
             &changes_only,
             EventKind::Mount,
-            MOUNT_READ_ONLY,
+            SNAPSHOT,
             tool(),
             &[file("/private/tmp/snap"), mounted(snapshot)],
         );
         assert_eq!(verdict.decision, Decision::Allow);
-        // Without knowing the startup disk, nothing is a snapshot of it.
+        // Without knowing the startup disk, every snapshot could be of it.
         let unknown = compile(vec![rule(
             "secret",
             "/Users/example/Secret",
             Scope::Subtree,
             &[Operation::Read],
         )]);
-        assert_eq!(
-            eval(
-                &unknown,
-                EventKind::Mount,
-                MOUNT_READ_ONLY,
-                tool(),
-                &[file("/private/tmp/snap"), mounted(snapshot)]
-            )
-            .decision,
-            Decision::Allow
-        );
+        for from in [snapshot, "example@/dev/disk9s1"] {
+            assert_eq!(
+                eval(
+                    &unknown,
+                    EventKind::Mount,
+                    SNAPSHOT,
+                    tool(),
+                    &[file("/private/tmp/snap"), mounted(from)]
+                )
+                .decision,
+                Decision::Deny,
+                "{from}"
+            );
+        }
     }
 
     #[test]
@@ -2387,5 +2924,308 @@ mod tests {
             mount(MOUNT_READ_ONLY, "/Users/example/Secret").decision,
             Decision::Allow
         );
+    }
+
+    #[test]
+    fn an_exempt_snapshot_mount_is_followed_and_reads_through_it_are_judged() {
+        let mut secret = rule(
+            "secret",
+            "/Users/example/Secret",
+            Scope::Subtree,
+            &[Operation::Read],
+        );
+        secret.allowed = vec!["signing:platform:com.apple.backupd".parse().unwrap()];
+        let notes = rule(
+            "notes",
+            "/Users/example/Notes",
+            Scope::Subtree,
+            &[Operation::Write],
+        );
+        let mut elsewhere = rule(
+            "elsewhere",
+            "/Volumes/Archive/Reports",
+            Scope::Subtree,
+            &[Operation::Read],
+        );
+        elsewhere.mode = Mode::Audit;
+        let rules = compile(vec![secret, notes, elsewhere])
+            .with_startup_volumes([b"/dev/disk3s5".as_slice()]);
+        let from = "com.apple.TimeMachine.2026-12-03-120000.local@/dev/disk3s5";
+        let targets = [file(TIME_MACHINE), mounted(from)];
+        let event = Event {
+            kind: EventKind::Mount,
+            detail: SNAPSHOT,
+            process: backupd(),
+            targets: &targets,
+        };
+        assert_eq!(rules.evaluate(&event).decision, Decision::Allow);
+        let shown = rules.view_of(&event).unwrap();
+        let view = shown.view.clone().unwrap();
+        assert_eq!(
+            view,
+            View {
+                mount_point: TIME_MACHINE.as_bytes().into(),
+                source: b"/".as_slice().into(),
+                snapshot: true,
+            }
+        );
+        // Refused to anyone the rule does not exempt.
+        assert_eq!(rules.rule_id(shown.blocks.unwrap().0), "secret");
+        assert_eq!(shown.blocks.unwrap().1, Operation::Read);
+
+        let key = "/Volumes/com.apple.TimeMachine.localsnapshots/Backups.backupdb/Mac/2026-12-03-120000/Macintosh HD - Data/Users/example/Secret/key";
+        // Not followed, the snapshot shows the file under a name no rule has.
+        assert_eq!(open(&rules, tool(), key).decision, Decision::Allow);
+        let following = rules.with_views(std::slice::from_ref(&view));
+        assert_eq!(following.views().collect::<Vec<_>>(), [&view]);
+        let read = open(&following, tool(), key);
+        assert_eq!(read.decision, Decision::Deny);
+        assert_eq!(read.operation, Some(Operation::Read));
+        assert_eq!(following.rule_id(read.rule.unwrap()), "secret");
+        // Through the Data volume's name for the same mount point too.
+        let data_key = "/System/Volumes/Data/Volumes/com.apple.TimeMachine.localsnapshots/Backups.backupdb/Mac/2026-12-03-120000/Macintosh HD - Data/Users/example/Secret/key";
+        assert_eq!(open(&following, tool(), data_key).decision, Decision::Deny);
+        // The rule's exceptions still apply; other files are not its.
+        assert_eq!(open(&following, backupd(), key).decision, Decision::Allow);
+        let other = open(
+            &following,
+            tool(),
+            "/Volumes/com.apple.TimeMachine.localsnapshots/Backups.backupdb/Mac/2026-12-03-120000/Macintosh HD - Data/Users/example/Other",
+        );
+        assert_eq!(other.decision, Decision::Allow);
+        assert!(other.cache);
+        // Moving the mount point, or a directory above it, would move the
+        // view out of the watch list; making it a root, or mounting over
+        // what it shows, is refused as for the files themselves.
+        let rename = |path: &'static str| {
+            eval(
+                &following,
+                EventKind::Rename,
+                0,
+                tool(),
+                &[file(path), Target::new_name(b"/Volumes", b"moved")],
+            )
+        };
+        for path in [
+            "/Volumes/com.apple.TimeMachine.localsnapshots",
+            "/Volumes/com.apple.TimeMachine.localsnapshots/Backups.backupdb/Mac",
+            TIME_MACHINE,
+        ] {
+            assert_eq!(rename(path).decision, Decision::Deny, "{path}");
+        }
+        assert_eq!(rename("/Volumes/Other").decision, Decision::Allow);
+        let chroot = eval(
+            &following,
+            EventKind::Chroot,
+            0,
+            tool(),
+            &[file(TIME_MACHINE)],
+        );
+        assert_eq!(chroot.decision, Decision::Deny);
+        assert_eq!(
+            eval(&following, EventKind::Chroot, 0, tool(), &[file("/")]).decision,
+            Decision::Allow
+        );
+        let over = eval(
+            &following,
+            EventKind::Mount,
+            0,
+            tool(),
+            &[
+                file(
+                    "/Volumes/com.apple.TimeMachine.localsnapshots/Backups.backupdb/Mac/2026-12-03-120000/Macintosh HD - Data/Users/example",
+                ),
+                mounted("/dev/disk9s1"),
+            ],
+        );
+        assert_eq!(over.decision, Decision::Deny);
+        assert_eq!(over.operation, Some(Operation::Mount));
+
+        // The watch list takes in what the view shows of each rule on the
+        // startup disk, under both names of the mount point, and the
+        // directories above it.
+        let watched = |path: &str, kind: MuteKind| {
+            following
+                .targets()
+                .iter()
+                .any(|t| t.path == path && t.kind == kind)
+        };
+        for point in [
+            TIME_MACHINE.to_string(),
+            format!("/System/Volumes/Data{TIME_MACHINE}"),
+        ] {
+            assert!(watched(
+                &format!("{point}/Users/example/Sec"),
+                MuteKind::Prefix
+            ));
+            assert!(watched(
+                &format!("{point}/Users/example/Not"),
+                MuteKind::Prefix
+            ));
+            assert!(watched(
+                &format!("{point}/Users/example"),
+                MuteKind::AncestorLiteral
+            ));
+            assert!(watched(&point, MuteKind::AncestorLiteral));
+        }
+        assert!(watched("/Volumes", MuteKind::AncestorLiteral));
+        assert!(watched(
+            "/Volumes/com.apple.TimeMachine.localsnapshots",
+            MuteKind::AncestorLiteral
+        ));
+        assert!(
+            !following
+                .targets()
+                .iter()
+                .any(|t| t.path.contains("Data/Volumes/Archive")),
+            "a snapshot of the startup disk shows no other volume"
+        );
+        // Without the view the list is the rules' own.
+        assert_eq!(following.with_views(&[]).targets(), rules.targets());
+    }
+
+    #[test]
+    fn an_exempt_nullfs_view_is_followed_and_judged_by_what_it_shows() {
+        let mut secret = rule(
+            "secret",
+            "/Users/example/Secret",
+            Scope::Subtree,
+            &[Operation::Read],
+        );
+        secret.allowed = vec!["signing:platform:com.apple.lsd".parse().unwrap()];
+        let rules = compile(vec![secret]);
+        let point = "/private/var/folders/xy/example/T/AppTranslocation/0000/d";
+        let mount = |process: Process<'static>, from: &'static str| {
+            let targets = [file(point), mounted(from)];
+            let event = Event {
+                kind: EventKind::Mount,
+                detail: TRANSLOCATED,
+                process,
+                targets: &targets,
+            };
+            (rules.evaluate(&event), rules.view_of(&event))
+        };
+        // Translocating an app inside the rule: lsd is exempt, others not.
+        let (verdict, shown) = mount(lsd(), "/Users/example/Secret/Tool.app");
+        assert_eq!(verdict.decision, Decision::Allow);
+        let shown = shown.unwrap();
+        assert!(shown.blocks.is_some());
+        let inside = shown.view.unwrap();
+        assert_eq!(&inside.source[..], b"/Users/example/Secret/Tool.app");
+        assert!(!inside.snapshot);
+        let refused = mount(tool(), "/Users/example/Secret/Tool.app").0;
+        assert_eq!(refused.decision, Decision::Deny);
+        assert_eq!(refused.operation, Some(Operation::Read));
+        // A view of a directory above the rule, and one that shows nothing
+        // a rule watches.
+        let above = mount(lsd(), "/Users/example").1.unwrap().view.unwrap();
+        assert!(mount(lsd(), "/Users/example/Work").1.is_none());
+        // A source the engine cannot place counts as above every rule, and
+        // is not followed.
+        let (verdict, shown) = mount(tool(), "Secret");
+        assert_eq!(verdict.decision, Decision::Deny);
+        assert_eq!(shown.unwrap().view, None);
+        assert_eq!(
+            mount(tool(), "/Users/example/../example/Secret").0.decision,
+            Decision::Deny
+        );
+
+        let following = rules.with_views(std::slice::from_ref(&inside));
+        let binary =
+            "/private/var/folders/xy/example/T/AppTranslocation/0000/d/Contents/MacOS/Tool";
+        assert_eq!(open(&following, tool(), binary).decision, Decision::Deny);
+        assert_eq!(open(&following, lsd(), binary).decision, Decision::Allow);
+        assert!(
+            following
+                .targets()
+                .iter()
+                .any(|t| t.path == point && t.kind == MuteKind::Prefix)
+        );
+        // Above the rule: what the view shows of the rule's path.
+        let above_point = "/private/tmp/view";
+        let following = rules.with_views(&[View {
+            mount_point: above_point.as_bytes().into(),
+            ..above
+        }]);
+        assert_eq!(
+            open(&following, tool(), "/private/tmp/view/Secret/key").decision,
+            Decision::Deny
+        );
+        assert_eq!(
+            open(&following, tool(), "/private/tmp/view/Work/key").decision,
+            Decision::Allow
+        );
+        assert!(
+            following
+                .targets()
+                .iter()
+                .any(|t| t.path == "/private/tmp/view/Sec" && t.kind == MuteKind::Prefix)
+        );
+        // A view that shows another view's paths is followed through both.
+        let snapshot = View {
+            mount_point: b"/Volumes/snapshot".as_slice().into(),
+            source: b"/".as_slice().into(),
+            snapshot: true,
+        };
+        let nested = View {
+            mount_point: b"/private/tmp/nested".as_slice().into(),
+            source: b"/Volumes/snapshot/Users/example".as_slice().into(),
+            snapshot: false,
+        };
+        let following = rules.with_views(&[snapshot, nested]);
+        assert_eq!(
+            open(&following, tool(), "/private/tmp/nested/Secret/key").decision,
+            Decision::Deny
+        );
+        assert!(
+            following
+                .targets()
+                .iter()
+                .any(|t| t.path == "/private/tmp/nested/Sec" && t.kind == MuteKind::Prefix)
+        );
+        let moved = eval(
+            &following,
+            EventKind::Rename,
+            0,
+            tool(),
+            &[
+                file("/private/tmp/nested"),
+                Target::new_name(b"/private/tmp", b"moved"),
+            ],
+        );
+        assert_eq!(moved.decision, Decision::Deny);
+    }
+
+    #[test]
+    fn views_the_engine_cannot_place_are_not_followed() {
+        let rules = compile(vec![rule(
+            "secret",
+            "/Users/example/Secret",
+            Scope::Subtree,
+            &[Operation::Read],
+        )]);
+        let view = |point: &str, source: &str| View {
+            mount_point: point.as_bytes().into(),
+            source: source.as_bytes().into(),
+            snapshot: false,
+        };
+        let following = rules.with_views(&[
+            view("/", "/Users/example"),
+            view("relative", "/Users/example"),
+            view("/private/tmp/v", "Secret"),
+            view("/private/tmp/w/", "/System/Volumes/Data/Users/example/"),
+        ]);
+        let followed: Vec<&View> = following.views().collect();
+        assert_eq!(followed.len(), 1);
+        assert_eq!(&followed[0].mount_point[..], b"/private/tmp/w/");
+        // The Data volume's name of the source is the firmlinked one.
+        assert_eq!(
+            open(&following, tool(), "/private/tmp/w/Secret/key").decision,
+            Decision::Deny
+        );
+        let many: Vec<View> = (0..MAX_VIEWS + 4)
+            .map(|n| view(&format!("/private/tmp/v{n}"), "/Users/example"))
+            .collect();
+        assert_eq!(rules.with_views(&many).views().count(), MAX_VIEWS);
     }
 }
