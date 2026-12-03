@@ -6,7 +6,7 @@ Run this harness when changing session identity, workspace lookup, routing, deli
 
 1. Choose a paired viewer and target. Record their device IDs, installed versions and daemon commits. Confirm the intended host is reachable through the viewer's installed Muster CLI. For phone-only steps record the phone's build and the operator's visible result.
 2. Get permission for real application writes. Use only newly created test conversations in a unique test directory. Label two native conversations A and B, capture their distinct IDs and provider, and verify their directory and marker before writing. Use separate conversations for Codex Desktop, Claude Desktop, their chat modes, Orca and CLI.
-3. Keep a private results file outside the checkout. For every row record case, time, viewer, host, build, provider, session ID, operation ID, expected marker, actual host effect and viewer result. Mark PASS, FAIL, BLOCKED (include the observed prerequisite), or NOT RUN. Record the first failed step, then continue independent cases.
+3. Keep a private results file outside the checkout. For every row record case, time, viewer, host, build, provider, session ID, operation ID, expected marker, actual host effect and viewer result. Mark PASS, FAIL, BLOCKED (include the observed prerequisite), PARTIAL (name the missing effect), or NOT RUN. Record the first failed step, then continue independent cases.
 4. Never infer delivery from a sent request. On timeout, read the original operation status and history. Never repeat an uncertain write under a new ID. Keep transcripts, real identities and device logs outside public fixtures. Do not change scopes, allowlists, locked-use settings or account configuration. Close only this run's temporary windows and terminals.
 
 ## CLI workspace regression
@@ -31,6 +31,8 @@ python3 tests/harness/ax_sessions.py "$TARGET" codex "$FIXTURE_JSON" "$CODEX_AX_
 python3 tests/harness/ax_sessions.py "$TARGET" claude "$FIXTURE_JSON" "$CLAUDE_AX_EVIDENCE"
 ```
 
+Codex and Claude may require a project the native app already lists. In that case append `--registered-project "$PROJECT_ON_HOST"` to the corresponding command. This creates two new text-only conversations in that project; it does not open an existing conversation or request file access. If no suitable registered project exists, record BLOCKED and have the operator select a dedicated project through the app.
+
 The runner creates A and B through the desktop creation RPC, checks their native identities and first turns, then sends to A and checks that B never received its marker. Observe the native window before and after the return send to verify focus restoration. No automated transcript check can establish window focus.
 
 Run each applicable row in both native Code apps through the Mac viewer. Repeat sending, history and a supported interaction from the physical phone. Select the native desktop provider in Muster. Record the host's native transcript, UI or target-side AX evidence independently of the viewer. A CLI reply cannot satisfy an AX row.
@@ -49,6 +51,50 @@ Run each applicable row in both native Code apps through the Mac viewer. Repeat 
 | AX-10 Locked Use | With operator consent, the operator puts ChatGPT in front and locks the test target. From the iPhone send once to a dedicated Codex Desktop session. | Match the original operation, native preparation ready, the exact target reply, cover and relock. Record user-presence timeout/denial independently. |
 
 For window variants, scan comparison and the full consented write matrix, follow the individual rows in [ADR 0343](../../docs/adr/0343-snapshot-first-accessibility-engine.md#pending-device-checks). Record a blocked action when the installed app has no usable native window. Inspect bindings read-only before proceeding; never redirect a failed action into a personal conversation.
+
+### Executing AX actions from the paired Mac
+
+If native creation fails, keep that result. Have the operator create and label dedicated conversations in the native apps. Run the controls separately against an exact ID and marker that appear together in provider history. The following commands take the observed marker verbatim, including any punctuation or backticks in the provider transcript.
+
+```sh
+python3 tests/harness/ax_control.py "$TARGET" codex "$SESSION" "$QA_INITIAL_PROMPT" idle "$IDLE_EVIDENCE"
+python3 tests/harness/ax_control.py "$TARGET" codex "$SESSION" "$QA_INITIAL_PROMPT" queue "$QUEUE_EVIDENCE"
+python3 tests/harness/ax_control.py "$TARGET" codex "$SESSION" "$QA_INITIAL_PROMPT" stop "$STOP_EVIDENCE"
+python3 tests/harness/ax_control.py "$TARGET" claude "$CLAUDE_SESSION" "$CLAUDE_MARKER" questions "$CARD_EVIDENCE"
+```
+
+The questions case leaves the confirmed card pending for the operator. Record the mobile selection, host receipt and provider response before marking the case passed. A direct RPC response and an actual phone action are separate runs.
+
+Use the installed helper in the viewer. Keep a separate `agent-watch` open for the verified session throughout the case. Write its output to a private file. Capture the pending event before answering; a stale or absent card blocks that case. Close the watcher after collecting the receipt.
+
+```sh
+CLI=/Applications/Muster.app/Contents/Helpers/muster
+"$CLI" --target "$TARGET" agent-watch "$SESSION" > "$WATCH_LOG"
+```
+
+In a second shell in `tests/harness`, use the Python RPC helper below. Set environment variables to the host, verified dedicated native session ID and **exact initial user prompt** from this run. Keep one operation UUID per logical action. This guard applies to operator-created fixtures as well. If two sessions match, select neither until the ambiguity is resolved.
+
+```python
+import os, uuid
+from agent_workspace import rpc
+
+target, sid = os.environ["TARGET"], os.environ["SESSION"]
+def call(method, **args):
+    return rpc(target, method, {"session": sid, **args})
+
+history = call("agent_messages", tail=100)["messages"]
+assert any(m["role"] == "user" and m["text"].strip() == os.environ["QA_INITIAL_PROMPT"]
+           for m in history)
+turn = dict(op_id=str(uuid.uuid4()), text="Reply with only " + os.environ["QA_REPLY_TOKEN"])
+result = call("agent_send", **turn)
+receipt = call("agent_send_status", **turn)
+```
+
+For AX-04/05, start a text-only multi-paragraph response. Wait for `state=running` on the watcher. For a queued message send a second unique marker with its own UUID and collect the queue and ordered provider history. For Stop use `call("agent_interrupt", op_id=str(uuid.uuid4()))` once while that test's turn is running. Record the interrupted outcome and a subsequent short reply.
+
+A provider queue can drain between two viewer events. If the second reply is visible but its queue card is missing, on the host match the exact second send UUID to both `native preparation ready` and `confirmed by ComposerQueue` in `~/Library/Logs/Muster/musterd.log`. For Stop, match the original interrupt UUID to the applied ledger entry. In the dedicated native Codex transcript find the exact test prompt, take its active `turn_id`, and require a subsequent `turn_aborted` with that ID and reason `interrupted`. Record the follow-up turn independently. Preserve an unsent draft if a local-input guard fires.
+
+For AX-06/07, keep the actual interaction ID from this session's watcher. For questions build `answers` from the observed question IDs and the IDs of the selected harmless options, then issue `call("agent_respond", op_id=str(uuid.uuid4()), interaction=card["id"], answers=answers)`. For a test approval use the returned option string in `option`. Do not invent IDs, approve unrelated requests or reuse an unresolved card. Inspect both native app and watcher for the effect. An operation that ran the page actions without observing provider receipt is PARTIAL; record the missing result.
 
 ## Cross-device physical checks
 

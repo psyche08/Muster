@@ -23,3 +23,5 @@ Workspace reads work before the first provider turn and after journal discovery.
 ## Verification
 
 Exercise the same file listing, bounded preview, Git log and commit diff over RPC for a transcript and an independently created native session. On installed peers, use one new CLI session ID for the provider response, history and all workspace checks. Verify AX operations separately through native desktop sessions.
+
+The RPC regression passed on macOS. Before installation, a fresh native Codex session returned its exact assistant reply, but listing, file preview and Git all returned NotFound under its original ID. After installation of signed commit `327c3c11`, the same paired viewer read that same reply, the original file bytes, the expected commit and its diff through the unchanged ID. A second session created after the update passed creation, exact-once user history, assistant reply, delivery status, file listing, exact file bytes, Git history and diff using only its new ID. The target started the replacement daemon and GUI, and a paired viewer confirmed its commit over Muster.

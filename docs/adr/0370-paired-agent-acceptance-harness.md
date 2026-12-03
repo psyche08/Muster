@@ -23,3 +23,7 @@ The harness is usable with installed clients and disposable test data. Hardware-
 ## Verification
 
 Run the CLI workflow on a new session and record physical and AX outcomes separately. Check harness syntax, documentation links and public content.
+
+On installed macOS peers, native Codex and Claude conversations each received one unique idle send and returned the exact assistant reply. The other conversation contained no copy. Two new Claude Desktop conversations on a second target passed independent creation and a return send to the first. On a physical iPhone the operator answered both pages of a Claude question. The provider recorded both distinct answers and replied with the selected values.
+
+A native Codex running send received a ComposerQueue confirmation for its exact operation UUID and produced the expected reply. The provider recorded a subsequent test turn as interrupted under its own turn ID. A follow-up send was refused when local input changed and its draft was preserved. The viewer did not expose the short-lived queue card or the interrupted outcome in these runs. Background Codex creation in an already registered project on two hosts reached the new page but failed before submission. CLI and native AX results are tracked separately.

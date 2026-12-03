@@ -25,18 +25,22 @@ def await_turn(host, sid, prompt, token):
     raise RuntimeError("Native provider transcript did not confirm exact user and assistant turns")
 
 
-def run(host, provider, fixture, evidence):
+def run(host, provider, fixture, evidence, project):
     spec = json.loads(fixture.read_text())
     directory = spec["directory"]
     if Path(directory).name != spec["marker"] or not spec["marker"].startswith("muster-agent-qa-"):
         raise ValueError("Expected dedicated QA fixture")
+    if project:
+        if not Path(project).is_absolute():
+            raise ValueError("Expected an absolute registered project path on the host")
+        directory = project
     with evidence.open("x") as output:
         def event(**kwargs):
             print(json.dumps(kwargs), file=output, flush=True)
             print(json.dumps(kwargs), flush=True)
 
         identity = rpc(host, "device_info", {})
-        event(target=identity["device_id"], commit=identity["commit"], provider=provider)
+        event(target=identity["device_id"], commit=identity["commit"], provider=provider, directory=directory)
         ids = []
         for label in ["A", "B"]:
             token = f"QA-{label}-{uuid.uuid4().hex[:10]}"
@@ -78,5 +82,6 @@ if __name__ == "__main__":
     p.add_argument("provider", choices=["codex", "claude"])
     p.add_argument("fixture", type=Path)
     p.add_argument("evidence", type=Path)
+    p.add_argument("--registered-project", help="Existing native app project for new text-only QA conversations")
     a = p.parse_args()
-    run(a.target, a.provider, a.fixture, a.evidence)
+    run(a.target, a.provider, a.fixture, a.evidence, a.registered_project)
