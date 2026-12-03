@@ -23,7 +23,7 @@ import subprocess
 import sys
 
 APP = pathlib.Path(__file__).resolve().parent.parent
-REPO = APP.parents[2]
+REPO = APP.parents[3]
 OUTPUT = APP / "Sources" / "MusterUI" / "Acknowledgements.generated.swift"
 
 # Each Cargo workspace with the crates whose artifacts the Apple builds link

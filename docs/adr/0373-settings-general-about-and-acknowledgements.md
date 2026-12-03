@@ -29,10 +29,13 @@ the app.
 - **Generated list.** `src/native/apple/MusterApp/scripts/generate-acknowledgements.py`
   writes `Sources/MusterUI/Acknowledgements.generated.swift`: the Rust crates
   reachable through normal dependencies from the crates the Apple builds link
-  or bundle (`muster-ffi`, `musterd`, `muster-cli`, `muster-browser`,
-  `muster-platform`) for the macOS and iOS targets, from `cargo metadata
-  --locked`, plus the Swift packages pinned in `Package.resolved`. Re-run it
-  after a dependency change.
+  or bundle (`muster-ffi`, `muster-fileguard-ffi`, `musterd`, `muster-cli`,
+  `muster-browser`, `muster-platform`, and `l4forwarder` from its own
+  workspace in `addons/l4forwarder`) for the macOS and iOS targets, from
+  `cargo metadata --locked`, plus the Swift packages pinned in
+  `Package.resolved`. A root crate missing from its workspace stops the
+  generator. Re-run it after a dependency change. A row opens its http(s)
+  repository link and nothing else.
 - **Look.** Categories show a coloured icon tile, like System Settings; macOS
   uses a sidebar list with selection, iOS a grouped list headed by the app card.
 
@@ -56,6 +59,6 @@ are excluded on purpose. Windows, Android and HarmonyOS settings are unchanged.
 ## Verification
 
 - Source: `swift build --product MusterDev` against a debug `libmuster_ffi.a`
-  succeeds; the generator produced 4 Swift packages and 374 Rust crates.
+  succeeds; the generator produced 4 Swift packages and 379 Rust crates.
 - Not verified: the installed macOS and iOS apps, screenshots on device, and
   VoiceOver reading of the new rows.
