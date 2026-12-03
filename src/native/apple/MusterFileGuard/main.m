@@ -39,6 +39,9 @@ static _Atomic uint32_t gClientState = MFG_CLIENT_STARTING;
 static _Atomic uint64_t gGeneration;
 // Set from a rule change until es_clear_cache succeeds: nothing is cached.
 static _Atomic bool gNoCache;
+// Answers between reading the two above and reaching the kernel. A rule
+// change waits for them before clearing the cache (see Respond).
+static _Atomic uint32_t gResponding;
 
 // The rest belongs to gConfig, a serial queue.
 static dispatch_queue_t gConfig;
@@ -59,6 +62,10 @@ static const es_event_type_t kEvents[] = {
     ES_EVENT_TYPE_AUTH_SETEXTATTR,   ES_EVENT_TYPE_AUTH_DELETEEXTATTR, ES_EVENT_TYPE_AUTH_SETACL,
     ES_EVENT_TYPE_AUTH_SETMODE,      ES_EVENT_TYPE_AUTH_SETOWNER,      ES_EVENT_TYPE_AUTH_SETFLAGS,
     ES_EVENT_TYPE_AUTH_SETATTRLIST,
+    // Mounting over a protected path, or a directory above it, replaces
+    // what the path names. MOUNT has no target path to mute by, so the
+    // kernel delivers every mount despite the inverted muting (ESClient.h).
+    ES_EVENT_TYPE_AUTH_MOUNT,
 };
 
 // Ancestors of a protected path: moving or removing one moves the path out
@@ -96,9 +103,16 @@ static inline bool Cacheable(es_event_type_t type) {
     }
 }
 
+// Counted in gResponding before the cache state is read and until the
+// kernel has the answer. All accesses are sequentially consistent, so for a
+// rule change (which sets gNoCache, then reads gResponding) either this
+// answer reads gNoCache as set and is not cached, or the change sees it in
+// flight and waits for it before clearing the cache: an answer decided
+// under the old rules never lands in the cache after the clear.
 static void Respond(es_client_t *client, const es_message_t *message, MfgVerdict verdict,
                     uint64_t generation) {
     bool deny = verdict.decision == MFG_DENY;
+    atomic_fetch_add(&gResponding, 1);
     bool cache = verdict.cache && Cacheable(message->event_type) && !atomic_load(&gNoCache) &&
                  atomic_load(&gGeneration) == generation;
     if (message->event_type == ES_EVENT_TYPE_AUTH_OPEN) {
@@ -107,10 +121,12 @@ static void Respond(es_client_t *client, const es_message_t *message, MfgVerdict
         es_respond_auth_result(client, message, deny ? ES_AUTH_RESULT_DENY : ES_AUTH_RESULT_ALLOW,
                                cache);
     }
+    atomic_fetch_sub(&gResponding, 1);
 }
 
 // The hot path: no allocation here, and none in Rust unless it denies or
-// audits. Every AUTH message is answered exactly once.
+// audits (or a name has a character with more than three combining marks).
+// Every AUTH message is answered exactly once.
 static void Judge(es_client_t *client, const es_message_t *message) {
     if (message->action_type != ES_ACTION_TYPE_AUTH) {
         return;
@@ -215,6 +231,17 @@ static void Judge(es_client_t *client, const es_message_t *message) {
                     ? -1
                     : (int32_t)list->commonattr;
         targets[0] = File(e->setattrlist.target, MFG_ROLE_SOURCE);
+        break;
+    }
+    case ES_EVENT_TYPE_AUTH_MOUNT: {
+        event = MFG_EVENT_MOUNT;
+        const struct statfs *fs = e->mount.statfs;
+        targets[0] = (MfgTarget){
+            {(const uint8_t *)fs->f_mntonname, strnlen(fs->f_mntonname, sizeof(fs->f_mntonname))},
+            {NULL, 0},
+            MFG_ROLE_SOURCE,
+            false,
+        };
         break;
     }
     default:
@@ -408,18 +435,24 @@ static void StartClient(void) {
 
 // The account behind the current XPC message. The rules bind every account
 // on the Mac, so Rust decides from the account, not only from the app's
-// signature, who may change them or read their records.
+// signature, who may change them or read their records. The GeneratedUID
+// tells a new account apart from a deleted one whose user id it reuses.
 static MfgCaller CurrentCaller(void) {
+    MfgCaller caller = {UINT32_MAX, {0}, false}; // nobody
     NSXPCConnection *connection = NSXPCConnection.currentConnection;
     if (!connection) {
-        return (MfgCaller){UINT32_MAX, false}; // nobody
+        return caller;
     }
     uid_t uid = connection.effectiveUserIdentifier;
+    caller.uid = (uint32_t)uid;
     uuid_t user, admins;
     int member = 0;
-    bool admin = mbr_uid_to_uuid(uid, user) == 0 && mbr_gid_to_uuid(kAdminGroup, admins) == 0 &&
-                 mbr_check_membership(user, admins, &member) == 0 && member != 0;
-    return (MfgCaller){(uint32_t)uid, admin};
+    if (mbr_uid_to_uuid(uid, user) == 0) {
+        memcpy(caller.guid, user, sizeof(caller.guid));
+        caller.admin = mbr_gid_to_uuid(kAdminGroup, admins) == 0 &&
+                       mbr_check_membership(user, admins, &member) == 0 && member != 0;
+    }
+    return caller;
 }
 
 @interface Service : NSObject <NSXPCListenerDelegate, MusterFileGuardXPC>
@@ -463,6 +496,12 @@ static MfgCaller CurrentCaller(void) {
           atomic_store(&gNoCache, true);
           atomic_fetch_add(&gGeneration, 1);
           SyncWatchList();
+          // An answer that read the cache state before the store above may
+          // still be on its way to the kernel (one at most: the handler is
+          // serial). Clearing first would let it be cached after the clear.
+          while (atomic_load(&gResponding) != 0) {
+              usleep(50);
+          }
           ClearCache();
       }
       reply(ok, ok ? @"" : [[NSString alloc] initWithData:message encoding:NSUTF8StringEncoding] ?: @"");

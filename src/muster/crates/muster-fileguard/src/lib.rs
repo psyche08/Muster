@@ -16,15 +16,18 @@
 
 mod access;
 mod engine;
+mod fold;
+mod names;
 mod rules;
 mod status;
 
-pub use access::Caller;
+pub use access::{Caller, Owner};
 pub use engine::{
-    CS_DEBUGGED, CS_FORCED_LV, CS_HARD, CS_KILL, CS_REQUIRE_LV, CS_RUNTIME, CS_SIGNED, CS_VALID,
-    Compiled, Decision, Event, EventKind, FREAD, FWRITE, MuteKind, MuteTarget, O_TRUNC, Process,
-    Role, Target, Verdict,
+    CS_DEBUGGED, CS_FORCED_LV, CS_GET_TASK_ALLOW, CS_HARD, CS_INVALID_ALLOWED, CS_KILL,
+    CS_REQUIRE_LV, CS_RUNTIME, CS_SIGNED, CS_VALID, Compiled, Decision, Event, EventKind, FREAD,
+    FWRITE, MuteKind, MuteTarget, O_TRUNC, Process, Role, Target, Verdict,
 };
+pub use names::{same_name, within};
 pub use rules::{
     Allowed, FORMAT, FORMAT_VERSION, Field, MAX_ALLOWED, MAX_NOTE, MAX_PATH, MAX_RULES, Mode,
     Operation, Rule, RuleError, RuleSet, Scope, SigningTeam,

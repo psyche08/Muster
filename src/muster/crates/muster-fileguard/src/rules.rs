@@ -11,6 +11,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::watch_prefixes;
+use crate::names::within;
 
 /// The stored format's name and the one version this code reads.
 pub const FORMAT: &str = "muster.fileguard.rules";
@@ -64,12 +65,14 @@ pub enum Operation {
     Truncate,
     /// A new name inside a protected tree (or the protected path itself).
     Create,
-    /// Unlinking; also being replaced by a rename.
+    /// Unlinking.
     Delete,
     /// Renaming or moving within the rule, and to the path. Moving a
-    /// covered file out of the rule, or moving or removing a directory
-    /// above the path, is refused by any rule, as every operation it
-    /// protects.
+    /// covered file out of the rule, renaming anything onto a covered file
+    /// (which replaces it, or swaps it out, and is how the kernel reports a
+    /// rename that only changes a covered name's spelling), and moving or
+    /// removing a directory above the path are refused by any rule, as
+    /// every operation it protects.
     Rename,
     /// A hard link inside the rule, or to the path. A hard link that gives
     /// a covered file a name outside the rule is refused by any rule, as
@@ -78,7 +81,8 @@ pub enum Operation {
     /// `clonefile` and `copyfile`, from or to the path, or of a directory
     /// above it.
     Clone,
-    /// `exchangedata`.
+    /// `exchangedata`, which moves a covered file's content to the other
+    /// file: refused by any rule, as every operation it protects.
     Exchange,
     /// Setting or removing extended attributes.
     Extattr,
@@ -87,6 +91,10 @@ pub enum Operation {
     Owner,
     /// `chflags`, such as clearing an immutable flag.
     Flags,
+    /// Not part of any rule ([`Operation::ALL`] leaves it out): what a
+    /// record names when a volume was to be mounted over a protected path,
+    /// inside it or above it, which every rule refuses.
+    Mount,
 }
 
 impl Operation {
@@ -127,6 +135,7 @@ impl Operation {
             Operation::Mode => "mode",
             Operation::Owner => "owner",
             Operation::Flags => "flags",
+            Operation::Mount => "mount",
         }
     }
 
@@ -311,10 +320,9 @@ impl RuleSet {
                     format!("规则编号 {} 重复", rule.id),
                 ));
             }
-            if let Some(other) = rules
-                .iter()
-                .find(|r| r.scope == rule.scope && r.path.eq_ignore_ascii_case(&rule.path))
-            {
+            if let Some(other) = rules.iter().find(|r| {
+                r.scope == rule.scope && within(&r.path, &rule.path) && within(&rule.path, &r.path)
+            }) {
                 return Err(RuleError::new(
                     Field::Path,
                     format!("{} 已有一条同样范围的规则（{}）", rule.path, other.id),
@@ -345,6 +353,12 @@ impl Rule {
         validate_protected_path(&self.path, self.scope, self.mode)?;
         self.operations.sort();
         self.operations.dedup();
+        if self.operations.contains(&Operation::Mount) {
+            return Err(RuleError::new(
+                Field::Operations,
+                "挂载不是可选的操作：每条规则都会拒绝把宗卷挂载到它保护的位置",
+            ));
+        }
         if self.operations.is_empty() {
             return Err(RuleError::new(
                 Field::Operations,
@@ -523,7 +537,7 @@ fn parse_cdhash(text: &str) -> Result<[u8; 20], RuleError> {
 }
 
 /// Absolute and normalized, the way the kernel reports a path: a rule must
-/// match what the extension is told byte for byte (ASCII case aside).
+/// match what the extension is told name for name.
 fn validate_absolute(path: &str, field: Field) -> Result<(), RuleError> {
     let bad = |why: &str| Err(RuleError::new(field, format!("{path:?}：{why}")));
     if path.is_empty() {
@@ -555,15 +569,6 @@ fn validate_absolute(path: &str, field: Field) -> Result<(), RuleError> {
     Ok(())
 }
 
-/// The path is `root` or lies below it (ASCII case-insensitive, by
-/// component).
-pub(crate) fn within(path: &str, root: &str) -> bool {
-    let (path, root) = (path.as_bytes(), root.as_bytes());
-    path.len() >= root.len()
-        && path[..root.len()].eq_ignore_ascii_case(root)
-        && (path.len() == root.len() || path[root.len()] == b'/')
-}
-
 /// Refuses rules that would lock the Mac or the user out rather than
 /// protect anything. A guard against mistakes, not a security boundary.
 fn validate_protected_path(path: &str, scope: Scope, mode: Mode) -> Result<(), RuleError> {
@@ -592,7 +597,7 @@ fn validate_protected_path(path: &str, scope: Scope, mode: Mode) -> Result<(), R
             "保护 {path} 需要监视系统频繁写入的 {tree} 整体，不能这样设置；请选择其中的具体项目"
         ));
     }
-    let home = depth == 2 && within(path, "/Users") && !path.eq_ignore_ascii_case("/Users/Shared");
+    let home = depth == 2 && within(path, "/Users") && !within(path, "/Users/Shared");
     if scope == Scope::Subtree && mode == Mode::Block && home {
         return refuse(format!(
             "不能以阻止模式保护整个个人目录 {path}；请选择其中的文件夹，或改为仅记录"
@@ -703,6 +708,7 @@ mod tests {
             "/System/Library/Fonts",
             "/usr/bin/true",
             "/USR/lib",
+            "/ſystem/Library/Fonts",
             "/private/var/db/x",
             "/private/var",
             "/Library/Caches",
@@ -736,6 +742,10 @@ mod tests {
         }
         assert!(check("/Library/Lo").is_err());
         assert!(check("/Library/PrivilegedHelperTools").is_ok());
+        // Spelled over three characters, a launch folder does not take in
+        // /Library/Logs.
+        assert!(check("/Library/LaunchDaemons").is_ok());
+        assert!(check("/Library/ﬁle").is_ok());
     }
 
     #[test]
@@ -823,6 +833,15 @@ mod tests {
                 .field,
             Field::Path
         );
+        // The same entry in another spelling is the same path.
+        b.path = "/Users/example/Noteſ".into();
+        assert_eq!(
+            RuleSet::new(0, vec![a.clone(), b.clone()])
+                .normalize()
+                .unwrap_err()
+                .field,
+            Field::Path
+        );
         b.scope = Scope::Exact;
         assert!(RuleSet::new(0, vec![a.clone(), b]).normalize().is_ok());
 
@@ -840,6 +859,10 @@ mod tests {
         let mut none = a.clone();
         none.operations.clear();
         assert_eq!(none.normalize().unwrap_err().field, Field::Operations);
+        // Every rule refuses mounts; it is not something to choose.
+        let mut mount = a.clone();
+        mount.operations.push(Operation::Mount);
+        assert_eq!(mount.normalize().unwrap_err().field, Field::Operations);
 
         for id in ["", "builtin-x", "has space", &"x".repeat(MAX_ID + 1)] {
             let mut bad = a.clone();
@@ -880,6 +903,14 @@ mod tests {
         }
         assert_eq!(Operation::Read.bit(), 1);
         assert_eq!(Operation::Flags.bit(), 1 << 13);
+        // Records name mounts; rules cannot choose them.
+        assert_eq!(Operation::Mount.bit(), 1 << 14);
+        assert_eq!(
+            serde_json::to_string(&Operation::Mount).unwrap(),
+            "\"mount\""
+        );
+        assert_eq!(Operation::from_key("mount"), None);
+        assert_eq!(Operation::from_bits(u16::MAX).count(), Operation::ALL.len());
         let bits = Operation::Write.bit() | Operation::Owner.bit();
         assert_eq!(
             Operation::from_bits(bits).collect::<Vec<_>>(),
