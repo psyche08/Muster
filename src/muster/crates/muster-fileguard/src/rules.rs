@@ -1,0 +1,835 @@
+//! The rule model, its validation and its stored format.
+//!
+//! A [`RuleSet`] is what the settings page edits, what the app sends to the
+//! extension and what the extension keeps on disk. Both sides parse it with
+//! [`RuleSet::parse`], so a set the extension stores has passed the same
+//! checks twice. Messages are written for the settings page.
+
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+
+/// The stored format's name and the one version this code reads.
+pub const FORMAT: &str = "muster.fileguard.rules";
+pub const FORMAT_VERSION: u32 = 1;
+pub const MAX_RULES: usize = 128;
+/// Allowed processes per rule.
+pub const MAX_ALLOWED: usize = 32;
+/// Darwin's PATH_MAX. A longer path is reported truncated by the kernel.
+pub const MAX_PATH: usize = 1024;
+pub const MAX_NOTE: usize = 200;
+const MAX_ID: usize = 64;
+const MAX_SIGNING_ID: usize = 255;
+
+/// macOS's own trees. A rule there would fight system updates and SIP;
+/// `/usr/local` is the administrator's.
+const SYSTEM_ROOTS: &[&str] = &[
+    "/System",
+    "/bin",
+    "/sbin",
+    "/usr",
+    "/dev",
+    "/cores",
+    "/Library/Apple",
+    "/private/var/db",
+    "/private/var/vm",
+    "/private/var/run",
+];
+const SYSTEM_EXCEPTIONS: &[&str] = &["/usr/local"];
+/// Directories the system writes all the time. A rule may name something
+/// inside them, not the whole tree.
+const BUSY_TREES: &[&str] = &[
+    "/private/var",
+    "/private/tmp",
+    "/private/etc",
+    "/Library/Caches",
+    "/Library/Logs",
+    "/Library/Preferences",
+    "/Library/Application Support",
+];
+
+/// What a rule can forbid. Every Endpoint Security event maps to one or
+/// more of these (`engine::operations_for`); a rule objects to an event when
+/// it covers any of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Operation {
+    /// Opening for reading; also the source of a clone or copy.
+    Read,
+    /// Opening for writing; also truncation and exchanging contents.
+    Write,
+    Truncate,
+    /// A new name inside a protected tree (or the protected path itself).
+    Create,
+    /// Unlinking; also being replaced by a rename.
+    Delete,
+    /// Renaming or moving, from or to the path, or moving a directory
+    /// that contains it.
+    Rename,
+    /// A hard link to or inside the path.
+    Link,
+    /// `clonefile` and `copyfile`, from or to the path.
+    Clone,
+    /// `exchangedata`.
+    Exchange,
+    /// Setting or removing extended attributes.
+    Extattr,
+    Acl,
+    Mode,
+    Owner,
+    /// `chflags`, such as clearing an immutable flag.
+    Flags,
+}
+
+impl Operation {
+    pub const ALL: [Operation; 14] = [
+        Operation::Read,
+        Operation::Write,
+        Operation::Truncate,
+        Operation::Create,
+        Operation::Delete,
+        Operation::Rename,
+        Operation::Link,
+        Operation::Clone,
+        Operation::Exchange,
+        Operation::Extattr,
+        Operation::Acl,
+        Operation::Mode,
+        Operation::Owner,
+        Operation::Flags,
+    ];
+
+    pub const fn bit(self) -> u16 {
+        1 << self as u16
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Operation::Read => "read",
+            Operation::Write => "write",
+            Operation::Truncate => "truncate",
+            Operation::Create => "create",
+            Operation::Delete => "delete",
+            Operation::Rename => "rename",
+            Operation::Link => "link",
+            Operation::Clone => "clone",
+            Operation::Exchange => "exchange",
+            Operation::Extattr => "extattr",
+            Operation::Acl => "acl",
+            Operation::Mode => "mode",
+            Operation::Owner => "owner",
+            Operation::Flags => "flags",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Operation> {
+        Operation::ALL.into_iter().find(|op| op.key() == key)
+    }
+
+    /// A new rule protects against every change and leaves reading alone.
+    pub fn default_on(self) -> bool {
+        self != Operation::Read
+    }
+
+    /// The operations in `bits`, in catalog order.
+    pub fn from_bits(bits: u16) -> impl Iterator<Item = Operation> {
+        Operation::ALL
+            .into_iter()
+            .filter(move |op| bits & op.bit() != 0)
+    }
+}
+
+/// Block denies the event; audit lets it happen and records it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    #[default]
+    Block,
+    Audit,
+}
+
+/// A rule covers its path alone, or the path and everything below it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    #[default]
+    Subtree,
+    Exact,
+}
+
+/// Who signed an allowed signing identifier. A bare signing identifier is
+/// not an identity (anyone can sign anything with any identifier), so it is
+/// always qualified by a team or by Apple's platform signature.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum SigningTeam {
+    Platform,
+    Team(String),
+}
+
+/// A process a rule lets through. Written as `team:ABCDE12345`,
+/// `signing:ABCDE12345:com.example.tool`, `signing:platform:com.apple.cp`,
+/// `path:/usr/local/bin/tool` or `cdhash:<40 hex digits>`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Allowed {
+    Team(String),
+    Signing {
+        team: SigningTeam,
+        id: String,
+    },
+    /// The executable's real path. It identifies a location, not code:
+    /// only as strong as whoever may write there.
+    Path(String),
+    CdHash([u8; 20]),
+}
+
+/// The part of a rule a problem is about, so the editor can say where.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Set,
+    Id,
+    Path,
+    Operations,
+    Allowed,
+    Note,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct RuleError {
+    pub field: Field,
+    pub message: String,
+}
+
+impl RuleError {
+    fn new(field: Field, message: impl Into<String>) -> RuleError {
+        RuleError {
+            field,
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    pub id: String,
+    pub path: String,
+    #[serde(default)]
+    pub scope: Scope,
+    pub operations: Vec<Operation>,
+    #[serde(default)]
+    pub mode: Mode,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed: Vec<Allowed>,
+    /// Any valid Apple platform binary (Finder, `cp`, `rm`, Spotlight, …).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_platform_binaries: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleSet {
+    pub format: String,
+    pub version: u32,
+    /// Raised by the app on every apply; shown, never trusted for ordering.
+    #[serde(default)]
+    pub revision: u64,
+    #[serde(default)]
+    pub rules: Vec<Rule>,
+}
+
+impl Default for RuleSet {
+    fn default() -> RuleSet {
+        RuleSet::new(0, Vec::new())
+    }
+}
+
+impl RuleSet {
+    pub fn new(revision: u64, rules: Vec<Rule>) -> RuleSet {
+        RuleSet {
+            format: FORMAT.into(),
+            version: FORMAT_VERSION,
+            revision,
+            rules,
+        }
+    }
+
+    /// Reads a stored or received set and checks it completely.
+    pub fn parse(bytes: &[u8]) -> Result<RuleSet, RuleError> {
+        let set: RuleSet = serde_json::from_slice(bytes)
+            .map_err(|e| RuleError::new(Field::Set, format!("无法读取规则：{e}")))?;
+        set.normalize()
+    }
+
+    /// The canonical stored form.
+    pub fn to_json(&self) -> Vec<u8> {
+        let mut bytes = serde_json::to_vec_pretty(self).unwrap_or_default();
+        bytes.push(b'\n');
+        bytes
+    }
+
+    /// Checks the whole set and returns it in canonical form.
+    pub fn normalize(self) -> Result<RuleSet, RuleError> {
+        if self.format != FORMAT {
+            return Err(RuleError::new(
+                Field::Set,
+                format!("规则格式 {:?} 不是 {FORMAT}", self.format),
+            ));
+        }
+        if self.version != FORMAT_VERSION {
+            return Err(RuleError::new(
+                Field::Set,
+                format!(
+                    "规则版本 {} 不受支持（这个 Muster 读取版本 {FORMAT_VERSION}）",
+                    self.version
+                ),
+            ));
+        }
+        if self.rules.len() > MAX_RULES {
+            return Err(RuleError::new(
+                Field::Set,
+                format!("最多 {MAX_RULES} 条规则"),
+            ));
+        }
+        let mut rules: Vec<Rule> = Vec::with_capacity(self.rules.len());
+        for rule in self.rules {
+            let rule = rule.normalize()?;
+            if rules.iter().any(|r| r.id == rule.id) {
+                return Err(RuleError::new(
+                    Field::Id,
+                    format!("规则编号 {} 重复", rule.id),
+                ));
+            }
+            if let Some(other) = rules
+                .iter()
+                .find(|r| r.scope == rule.scope && r.path.eq_ignore_ascii_case(&rule.path))
+            {
+                return Err(RuleError::new(
+                    Field::Path,
+                    format!("{} 已有一条同样范围的规则（{}）", rule.path, other.id),
+                ));
+            }
+            rules.push(rule);
+        }
+        Ok(RuleSet {
+            rules,
+            ..RuleSet::new(self.revision, Vec::new())
+        })
+    }
+
+    /// The first `rN` identifier no rule uses.
+    pub fn next_id(rules: &[Rule]) -> String {
+        (1..)
+            .map(|n| format!("r{n}"))
+            .find(|id| rules.iter().all(|r| &r.id != id))
+            .unwrap_or_default()
+    }
+}
+
+impl Rule {
+    /// Checks this rule on its own and returns it in canonical form: sorted,
+    /// deduplicated operations and allowed processes.
+    pub fn normalize(mut self) -> Result<Rule, RuleError> {
+        validate_id(&self.id)?;
+        validate_protected_path(&self.path, self.scope, self.mode)?;
+        self.operations.sort();
+        self.operations.dedup();
+        if self.operations.is_empty() {
+            return Err(RuleError::new(
+                Field::Operations,
+                "至少选择一种要保护的操作",
+            ));
+        }
+        if self.allowed.len() > MAX_ALLOWED {
+            return Err(RuleError::new(
+                Field::Allowed,
+                format!("每条规则最多 {MAX_ALLOWED} 个允许的进程"),
+            ));
+        }
+        for allowed in &self.allowed {
+            allowed.validate()?;
+        }
+        self.allowed.sort();
+        self.allowed.dedup();
+        if self.note.chars().count() > MAX_NOTE || self.note.chars().any(char::is_control) {
+            return Err(RuleError::new(
+                Field::Note,
+                format!("备注最多 {MAX_NOTE} 个字符，且不能包含控制字符"),
+            ));
+        }
+        Ok(self)
+    }
+
+    pub fn operation_bits(&self) -> u16 {
+        self.operations.iter().fold(0, |bits, op| bits | op.bit())
+    }
+}
+
+impl Allowed {
+    fn validate(&self) -> Result<(), RuleError> {
+        match self {
+            Allowed::Team(team) => validate_team(team).map(|_| ()),
+            Allowed::Signing { team, id } => {
+                if let SigningTeam::Team(team) = team {
+                    validate_team(team)?;
+                }
+                validate_signing_id(id)
+            }
+            Allowed::Path(path) => validate_absolute(path, Field::Allowed),
+            Allowed::CdHash(_) => Ok(()),
+        }
+    }
+}
+
+impl fmt::Display for Allowed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Allowed::Team(team) => write!(f, "team:{team}"),
+            Allowed::Signing {
+                team: SigningTeam::Platform,
+                id,
+            } => write!(f, "signing:platform:{id}"),
+            Allowed::Signing {
+                team: SigningTeam::Team(team),
+                id,
+            } => write!(f, "signing:{team}:{id}"),
+            Allowed::Path(path) => write!(f, "path:{path}"),
+            Allowed::CdHash(hash) => {
+                f.write_str("cdhash:")?;
+                hash.iter().try_for_each(|b| write!(f, "{b:02x}"))
+            }
+        }
+    }
+}
+
+impl FromStr for Allowed {
+    type Err = RuleError;
+
+    fn from_str(text: &str) -> Result<Allowed, RuleError> {
+        let text = text.trim();
+        let bad = || {
+            RuleError::new(
+                Field::Allowed,
+                format!(
+                    "无法识别 {text:?}：请写 team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识、path:/可执行文件 或 cdhash:40位十六进制"
+                ),
+            )
+        };
+        let (kind, rest) = text.split_once(':').ok_or_else(bad)?;
+        let allowed = match kind.to_ascii_lowercase().as_str() {
+            "team" => Allowed::Team(validate_team(rest)?),
+            "signing" => {
+                let (team, id) = rest.split_once(':').ok_or_else(bad)?;
+                let team = if team.eq_ignore_ascii_case("platform") {
+                    SigningTeam::Platform
+                } else {
+                    SigningTeam::Team(validate_team(team)?)
+                };
+                Allowed::Signing {
+                    team,
+                    id: id.to_string(),
+                }
+            }
+            "path" => Allowed::Path(rest.to_string()),
+            "cdhash" => Allowed::CdHash(parse_cdhash(rest)?),
+            _ => return Err(bad()),
+        };
+        allowed.validate()?;
+        Ok(allowed)
+    }
+}
+
+impl TryFrom<String> for Allowed {
+    type Error = RuleError;
+
+    fn try_from(text: String) -> Result<Allowed, RuleError> {
+        text.parse()
+    }
+}
+
+impl From<Allowed> for String {
+    fn from(allowed: Allowed) -> String {
+        allowed.to_string()
+    }
+}
+
+fn validate_id(id: &str) -> Result<(), RuleError> {
+    let ok = !id.is_empty()
+        && id.len() <= MAX_ID
+        && !id.starts_with("builtin")
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if ok {
+        Ok(())
+    } else {
+        Err(RuleError::new(Field::Id, format!("规则编号 {id:?} 无效")))
+    }
+}
+
+/// Team identifiers are ten uppercase letters and digits; lowercase input
+/// is accepted and stored uppercase.
+fn validate_team(team: &str) -> Result<String, RuleError> {
+    if team.len() == 10 && team.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        Ok(team.to_ascii_uppercase())
+    } else {
+        Err(RuleError::new(
+            Field::Allowed,
+            format!("团队 ID {team:?} 应为 10 位字母或数字"),
+        ))
+    }
+}
+
+fn validate_signing_id(id: &str) -> Result<(), RuleError> {
+    if !id.is_empty()
+        && id.len() <= MAX_SIGNING_ID
+        && !id.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        Ok(())
+    } else {
+        Err(RuleError::new(
+            Field::Allowed,
+            format!("签名标识 {id:?} 无效"),
+        ))
+    }
+}
+
+fn parse_cdhash(text: &str) -> Result<[u8; 20], RuleError> {
+    let bad = || {
+        RuleError::new(
+            Field::Allowed,
+            format!("cdhash {text:?} 应为 40 位十六进制"),
+        )
+    };
+    if text.len() != 40 || !text.is_ascii() {
+        return Err(bad());
+    }
+    let mut hash = [0u8; 20];
+    for (i, byte) in hash.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).map_err(|_| bad())?;
+    }
+    Ok(hash)
+}
+
+/// Absolute and normalized, the way the kernel reports a path: a rule must
+/// match what the extension is told byte for byte (ASCII case aside).
+fn validate_absolute(path: &str, field: Field) -> Result<(), RuleError> {
+    let bad = |why: &str| Err(RuleError::new(field, format!("{path:?}：{why}")));
+    if path.is_empty() {
+        return Err(RuleError::new(field, "请填写路径"));
+    }
+    if !path.starts_with('/') {
+        return bad("必须是以 / 开头的绝对路径");
+    }
+    if path.len() > MAX_PATH {
+        return bad("路径过长");
+    }
+    if path.chars().any(char::is_control) {
+        return bad("不能包含控制字符");
+    }
+    if path == "/" {
+        return bad("不能是根目录");
+    }
+    if path.ends_with('/') {
+        return bad("不能以 / 结尾");
+    }
+    for component in path[1..].split('/') {
+        if component.is_empty() {
+            return bad("不能包含连续的 /");
+        }
+        if component == "." || component == ".." {
+            return bad("不能包含 . 或 ..");
+        }
+    }
+    Ok(())
+}
+
+/// The path is `root` or lies below it (ASCII case-insensitive, by
+/// component).
+pub(crate) fn within(path: &str, root: &str) -> bool {
+    let (path, root) = (path.as_bytes(), root.as_bytes());
+    path.len() >= root.len()
+        && path[..root.len()].eq_ignore_ascii_case(root)
+        && (path.len() == root.len() || path[root.len()] == b'/')
+}
+
+/// Refuses rules that would lock the Mac or the user out rather than
+/// protect anything. A guard against mistakes, not a security boundary.
+fn validate_protected_path(path: &str, scope: Scope, mode: Mode) -> Result<(), RuleError> {
+    validate_absolute(path, Field::Path)?;
+    let refuse = |why: String| Err(RuleError::new(Field::Path, why));
+    let depth = path[1..].split('/').count();
+    if depth < 2 {
+        return refuse(format!("不能保护顶层目录 {path}；请选择其中更具体的位置"));
+    }
+    if SYSTEM_ROOTS.iter().any(|root| within(path, root))
+        && !SYSTEM_EXCEPTIONS.iter().any(|root| within(path, root))
+    {
+        return refuse(format!("{path} 属于 macOS 系统，不能保护"));
+    }
+    if scope == Scope::Subtree
+        && BUSY_TREES
+            .iter()
+            .any(|tree| path.eq_ignore_ascii_case(tree))
+    {
+        return refuse(format!(
+            "{path} 由系统频繁写入，不能整体保护；请选择其中的具体项目"
+        ));
+    }
+    let home = depth == 2 && within(path, "/Users") && !path.eq_ignore_ascii_case("/Users/Shared");
+    if scope == Scope::Subtree && mode == Mode::Block && home {
+        return refuse(format!(
+            "不能以阻止模式保护整个个人目录 {path}；请选择其中的文件夹，或改为仅记录"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn rule(id: &str, path: &str) -> Rule {
+        Rule {
+            id: id.into(),
+            path: path.into(),
+            scope: Scope::Subtree,
+            operations: vec![Operation::Write, Operation::Delete],
+            mode: Mode::Block,
+            allowed: Vec::new(),
+            allow_platform_binaries: false,
+            note: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_stored_format_round_trips_in_canonical_form() {
+        let mut first = rule("r1", "/Users/example/Documents/Contracts");
+        first.operations = vec![Operation::Rename, Operation::Write, Operation::Rename];
+        first.allowed = vec![
+            "team:abcde12345".parse().unwrap(),
+            "signing:platform:com.apple.mds".parse().unwrap(),
+            "team:ABCDE12345".parse().unwrap(),
+        ];
+        let set = RuleSet::new(7, vec![first]).normalize().unwrap();
+        let rule = &set.rules[0];
+        assert_eq!(rule.operations, [Operation::Write, Operation::Rename]);
+        assert_eq!(
+            rule.allowed
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            ["team:ABCDE12345", "signing:platform:com.apple.mds"]
+        );
+        let bytes = set.to_json();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(text.contains("\"format\": \"muster.fileguard.rules\""));
+        assert!(text.contains("\"scope\": \"subtree\""));
+        // Defaults stay out of the stored form.
+        assert!(!text.contains("allow_platform_binaries"));
+        assert_eq!(RuleSet::parse(&bytes).unwrap(), set);
+    }
+
+    #[test]
+    fn unknown_versions_formats_and_fields_are_refused() {
+        let mut set = RuleSet::new(1, vec![rule("r1", "/Users/example/Notes")]);
+        set.version = 2;
+        assert!(
+            set.clone()
+                .normalize()
+                .unwrap_err()
+                .message
+                .contains("版本 2")
+        );
+        set.version = FORMAT_VERSION;
+        set.format = "other".into();
+        assert!(set.normalize().is_err());
+        let extra = br#"{"format":"muster.fileguard.rules","version":1,"rules":[],"x":1}"#;
+        assert_eq!(RuleSet::parse(extra).unwrap_err().field, Field::Set);
+        let op = br#"{"format":"muster.fileguard.rules","version":1,"rules":[{"id":"r1","path":"/Users/example/Notes","operations":["format"]}]}"#;
+        assert!(RuleSet::parse(op).is_err());
+    }
+
+    #[test]
+    fn paths_must_be_absolute_normalized_and_not_the_system() {
+        let check = |path: &str| {
+            rule("r1", path)
+                .normalize()
+                .map(|_| ())
+                .map_err(|e| (e.field, e.message))
+        };
+        assert!(check("/Users/example/Documents").is_ok());
+        assert!(check("/usr/local/etc/tool.conf").is_ok());
+        assert!(check("/Volumes/Archive/Projects").is_ok());
+        for path in [
+            "",
+            "relative/path",
+            "/",
+            "/Users",
+            "/Users/example/",
+            "/Users//example",
+            "/Users/example/./x",
+            "/Users/example/../other",
+            "/Users/example/\nx",
+            "/System/Library/Fonts",
+            "/usr/bin/true",
+            "/USR/lib",
+            "/private/var/db/x",
+            "/private/var",
+            "/Library/Caches",
+        ] {
+            let error = check(path).unwrap_err();
+            assert_eq!(error.0, Field::Path, "{path:?}");
+        }
+        assert!(check(&format!("/Users/example/{}", "x".repeat(MAX_PATH))).is_err());
+        // Inside a busy tree is fine, the tree itself is not.
+        assert!(check("/private/var/example-data").is_ok());
+        let mut exact = rule("r1", "/Library/Caches");
+        exact.scope = Scope::Exact;
+        assert!(exact.normalize().is_ok());
+    }
+
+    #[test]
+    fn a_whole_home_directory_can_only_be_audited() {
+        let home = rule("r1", "/Users/example");
+        assert!(home.clone().normalize().is_err());
+        let mut audited = home.clone();
+        audited.mode = Mode::Audit;
+        assert!(audited.normalize().is_ok());
+        let mut exact = home;
+        exact.scope = Scope::Exact;
+        assert!(exact.normalize().is_ok());
+        assert!(rule("r1", "/Users/Shared").normalize().is_ok());
+    }
+
+    #[test]
+    fn allowed_processes_parse_strictly() {
+        for (text, canonical) in [
+            ("team:ABCDE12345", "team:ABCDE12345"),
+            (" team:abcde12345 ", "team:ABCDE12345"),
+            (
+                "signing:ABCDE12345:com.example.tool",
+                "signing:ABCDE12345:com.example.tool",
+            ),
+            (
+                "signing:Platform:com.apple.cp",
+                "signing:platform:com.apple.cp",
+            ),
+            ("path:/usr/local/bin/tool", "path:/usr/local/bin/tool"),
+            (
+                "cdhash:00112233445566778899AABBCCDDEEFF00112233",
+                "cdhash:00112233445566778899aabbccddeeff00112233",
+            ),
+        ] {
+            let allowed: Allowed = text.parse().unwrap();
+            assert_eq!(allowed.to_string(), canonical);
+            assert_eq!(canonical.parse::<Allowed>().unwrap(), allowed);
+        }
+        for text in [
+            "",
+            "com.example.tool",
+            "signing:com.example.tool",
+            "signing::com.example.tool",
+            "signing:ABCDE12345:",
+            "signing:ABCDE12345:has space",
+            "team:ABC",
+            "team:ABCDE1234!",
+            "path:relative/tool",
+            "path:/",
+            "cdhash:0011",
+            "cdhash:zz112233445566778899aabbccddeeff00112233",
+            "pid:42",
+        ] {
+            let error = text.parse::<Allowed>().unwrap_err();
+            assert_eq!(error.field, Field::Allowed, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn sets_refuse_duplicates_and_size_limits() {
+        let a = rule("r1", "/Users/example/Notes");
+        let mut b = rule("r1", "/Users/example/Other");
+        assert_eq!(
+            RuleSet::new(0, vec![a.clone(), b.clone()])
+                .normalize()
+                .unwrap_err()
+                .field,
+            Field::Id
+        );
+        b.id = "r2".into();
+        b.path = "/users/EXAMPLE/notes".into();
+        assert_eq!(
+            RuleSet::new(0, vec![a.clone(), b.clone()])
+                .normalize()
+                .unwrap_err()
+                .field,
+            Field::Path
+        );
+        b.scope = Scope::Exact;
+        assert!(RuleSet::new(0, vec![a.clone(), b]).normalize().is_ok());
+
+        let many = (0..=MAX_RULES)
+            .map(|i| rule(&format!("r{i}"), &format!("/Users/example/n{i}")))
+            .collect();
+        assert!(RuleSet::new(0, many).normalize().is_err());
+
+        let mut crowded = a.clone();
+        crowded.allowed = (0..=MAX_ALLOWED)
+            .map(|i| Allowed::Path(format!("/usr/local/bin/t{i}")))
+            .collect();
+        assert_eq!(crowded.normalize().unwrap_err().field, Field::Allowed);
+
+        let mut none = a.clone();
+        none.operations.clear();
+        assert_eq!(none.normalize().unwrap_err().field, Field::Operations);
+
+        for id in ["", "builtin-x", "has space", &"x".repeat(MAX_ID + 1)] {
+            let mut bad = a.clone();
+            bad.id = id.into();
+            assert_eq!(bad.normalize().unwrap_err().field, Field::Id, "{id:?}");
+        }
+        let mut noted = a;
+        noted.note = "x".repeat(MAX_NOTE + 1);
+        assert_eq!(noted.normalize().unwrap_err().field, Field::Note);
+    }
+
+    #[test]
+    fn new_identifiers_fill_the_first_gap() {
+        let rules = vec![
+            rule("r1", "/Users/example/a"),
+            rule("r3", "/Users/example/b"),
+        ];
+        assert_eq!(RuleSet::next_id(&rules), "r2");
+        assert_eq!(RuleSet::next_id(&[]), "r1");
+    }
+
+    #[test]
+    fn operation_keys_and_bits_are_stable() {
+        let keys: Vec<_> = Operation::ALL.iter().map(|op| op.key()).collect();
+        assert_eq!(
+            keys,
+            [
+                "read", "write", "truncate", "create", "delete", "rename", "link", "clone",
+                "exchange", "extattr", "acl", "mode", "owner", "flags"
+            ]
+        );
+        for op in Operation::ALL {
+            assert_eq!(Operation::from_key(op.key()), Some(op));
+            assert_eq!(
+                serde_json::to_string(&op).unwrap(),
+                format!("\"{}\"", op.key())
+            );
+        }
+        assert_eq!(Operation::Read.bit(), 1);
+        assert_eq!(Operation::Flags.bit(), 1 << 13);
+        let bits = Operation::Write.bit() | Operation::Owner.bit();
+        assert_eq!(
+            Operation::from_bits(bits).collect::<Vec<_>>(),
+            [Operation::Write, Operation::Owner]
+        );
+    }
+}

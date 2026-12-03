@@ -352,6 +352,14 @@ public final class MusterModel: ObservableObject {
             #else
             core.answer(effect: id, ok: false, error: "Requires macOS")
             #endif
+        case .fileGuard(let request):
+            #if os(macOS)
+            FileGuardAdapter.shared.perform(request) { ok, error, facts in
+                core.answer(effect: id, ok: ok, error: error, data: (try? facts.serializedData()) ?? Data())
+            }
+            #else
+            core.answer(effect: id, ok: false, error: "Requires macOS")
+            #endif
         case .openURL(let open):
             if let url = URL(string: open.url) {
                 #if os(iOS)

@@ -111,6 +111,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         multica_workspace: Some(crate::update::multica::view(state)),
         multica_page: Some(state.multica_page.clone()),
         vision: Some(state.vision.clone()),
+        file_guard: crate::update::file_guard::view(state),
         selected_device_has_services: service_devices
             .iter()
             .any(|m| m.device_id == state.target()),

@@ -32,6 +32,12 @@ settings:
     # the same directory as src/muster (ADR 0140).
     MUSTER_CARGO_TARGET_DIR: "$(CARGO_TARGET_DIR:default=$(SRCROOT)/../../../muster/target)"
     L4FORWARDER_CARGO_TARGET_DIR: "$(CARGO_TARGET_DIR:default=$(SRCROOT)/../../../../addons/l4forwarder/target)"
+    # File protection (ADR 0378): the MusterFileGuard system extension needs
+    # Apple's Endpoint Security entitlement and provisioning profiles that
+    # carry it. Off by default, so every other build signs as before. With
+    # MUSTER_FILEGUARD=YES (scheme MusterMacFileGuard) Muster.app embeds the
+    # extension and is signed with the system-extension install entitlement.
+    MUSTER_FILEGUARD: "NO"
 targets:
   MusterMac:
     type: application
@@ -51,6 +57,14 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
         PROVISIONING_PROFILE_SPECIFIER: "$(MUSTER_MAC_PROFILE)"
+        # Two checked-in files, chosen by MUSTER_FILEGUARD (ADR 0378):
+        # MusterFileGuardHost.entitlements is Muster.entitlements plus
+        # com.apple.developer.system-extension.install; keep them in step.
+        # XcodeGen's `entitlements:` key would pin CODE_SIGN_ENTITLEMENTS to
+        # one file, so this target does not use it.
+        CODE_SIGN_ENTITLEMENTS: "$(MUSTER_MAC_ENTITLEMENTS_$(MUSTER_FILEGUARD))"
+        MUSTER_MAC_ENTITLEMENTS_NO: Apps/macOS/Muster.entitlements
+        MUSTER_MAC_ENTITLEMENTS_YES: Apps/macOS/MusterFileGuardHost.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     info:
@@ -66,16 +80,6 @@ targets:
         NSFaceIDUsageDescription: Muster signs presence proofs for sensitive actions with Touch ID.
         NSAppleEventsUsageDescription: Muster uses automation to connect to iTerm2 and show your terminal sessions.
         NSLocalNetworkUsageDescription: Muster reaches your other devices directly on the local network.
-    entitlements:
-      path: Apps/macOS/Muster.entitlements
-      properties:
-        com.apple.application-identifier: "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"
-        com.apple.developer.team-identifier: "$(DEVELOPMENT_TEAM)"
-        keychain-access-groups: ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"]
-        com.apple.security.automation.apple-events: true
-        com.apple.security.app-sandbox: false
-        com.apple.security.network.client: true
-        com.apple.security.network.server: true
     postBuildScripts:
       # The daemon and its LaunchAgent plist live in the bundle (SMAppService):
       # build it with `cargo build --release -p musterd --features sep` first.
@@ -172,6 +176,20 @@ targets:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchDaemons/dev.linsheng.muster.helper.plist
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/PlugIns/MusterLockedUse.bundle/Contents/MacOS/MusterLockedUse
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/LockedUse/install.py
+      - name: Embed the file protection extension
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          # ADR 0378. A build without MUSTER_FILEGUARD=YES drops a copy an
+          # earlier build left, so the app never offers an extension it is
+          # not entitled to install. The extension target signed it already.
+          DEST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/SystemExtensions"
+          rm -rf "$DEST/dev.linsheng.muster.fileguard.systemextension"
+          [ "${MUSTER_FILEGUARD:-NO}" = YES ] || exit 0
+          EXT="$BUILT_PRODUCTS_DIR/dev.linsheng.muster.fileguard.systemextension"
+          [ -d "$EXT" ] || { echo "error: $EXT missing; build the scheme MusterMacFileGuard"; exit 1; }
+          install -d "$DEST"
+          ditto "$EXT" "$DEST/dev.linsheng.muster.fileguard.systemextension"
       - name: Embed source-built desktop engines
         basedOnDependencyAnalysis: false
         script: |
@@ -181,6 +199,46 @@ targets:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/muster-stream-host
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/muster-moonlight
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/ThirdParty/Host-Sources.tar.gz
+  # The Endpoint Security client behind Settings › 文件保护 (ADR 0378). It
+  # links muster-fileguard-ffi, built by scripts/build-ffi.sh. Only the scheme
+  # MusterMacFileGuard builds it; MusterMac does not depend on it.
+  MusterFileGuard:
+    type: system-extension
+    platform: macOS
+    sources: [../MusterFileGuard]
+    dependencies:
+      - sdk: libEndpointSecurity.tbd
+      - sdk: libbsm.tbd
+    settings:
+      base:
+        # OSSystemExtensionRequest finds it as <identifier>.systemextension.
+        PRODUCT_NAME: dev.linsheng.muster.fileguard
+        PRODUCT_BUNDLE_IDENTIFIER: dev.linsheng.muster.fileguard
+        # The Rust archive is built for aarch64-apple-darwin only.
+        ARCHS: arm64
+        CLANG_ENABLE_OBJC_ARC: YES
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/../../../muster/crates/muster-fileguard-ffi/include"
+        OTHER_LDFLAGS: "$(MUSTER_CARGO_TARGET_DIR)/aarch64-apple-darwin/release/libmuster_fileguard_ffi.a"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        PROVISIONING_PROFILE_SPECIFIER: "$(MUSTER_FILEGUARD_PROFILE)"
+        SKIP_INSTALL: YES
+    info:
+      path: ../MusterFileGuard/Info.plist
+      properties:
+        CFBundlePackageType: SYSX
+        CFBundleDisplayName: Muster File Protection
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSMinimumSystemVersion: "14.0"
+        NSEndpointSecurityMachServiceName: "$(TeamIdentifierPrefix)dev.linsheng.muster.fileguard.xpc"
+        NSSystemExtensionUsageDescription: Muster stops other programs from changing or deleting the files and folders you protect.
+    entitlements:
+      path: ../MusterFileGuard/MusterFileGuard.entitlements
+      properties:
+        com.apple.application-identifier: "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"
+        com.apple.developer.team-identifier: "$(DEVELOPMENT_TEAM)"
+        com.apple.developer.endpoint-security.client: true
   MusteriOS:
     type: application
     platform: iOS
@@ -240,6 +298,19 @@ targets:
         OTHER_LDFLAGS: "$(MUSTER_CARGO_TARGET_DIR)/aarch64-apple-ios-sim/debug/libmuster_ffi.a"
 
 schemes:
+  # Muster.app with file protection: build with MUSTER_FILEGUARD=YES and
+  # MUSTER_FILEGUARD_PROFILE / MUSTER_MAC_PROFILE naming profiles that carry
+  # the Endpoint Security and system-extension entitlements (ADR 0378).
+  MusterMacFileGuard:
+    build:
+      parallelizeBuild: false
+      targets:
+        MusterFileGuard: all
+        MusterMac: all
+    run:
+      config: Debug
+    archive:
+      config: Release
   MusterMobileTests:
     build:
       targets:

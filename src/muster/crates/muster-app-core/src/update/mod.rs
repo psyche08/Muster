@@ -35,6 +35,7 @@ pub(crate) mod code_runs;
 mod desktop_chats;
 mod desktop_session;
 pub(crate) mod device_blackout;
+pub(crate) mod file_guard;
 mod files;
 pub(crate) mod manual_locked_use;
 pub(crate) mod multica;
@@ -165,6 +166,8 @@ pub enum Msg {
     },
     Multica(Result<v1::MulticaStatus, Error>),
     Vision(Result<v1::VisionStatus, Error>),
+    /// Time to ask the file protection extension again (ADR 0378).
+    FileGuardPoll,
     MulticaProgress(v1::MulticaInstallation),
     MulticaPage {
         generation: u64,
@@ -464,6 +467,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         }
         It::Multica(request) => multica::request(state, ctx, request),
         It::Vision(request) => vision::request(state, ctx, request),
+        It::FileGuard(action) => file_guard::intent(state, ctx, action),
         It::Refresh(_) => intent_refresh(state, ctx),
         It::Navigate(n) => intent_navigate(state, ctx, n),
         It::UploadDiagnostics(u) => network::intent_upload_diagnostics(state, ctx, u),
@@ -838,6 +842,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::MulticaPage { generation, result } => multica::apply_page(state, generation, result),
         Msg::Multica(result) => multica::apply_result(state, result),
         Msg::Vision(result) => vision::apply_result(state, result),
+        Msg::FileGuardPoll => file_guard::poll(state, ctx),
         Msg::MulticaProgress(progress) => {
             if state.multica.busy {
                 state.multica.installation = Some(progress);

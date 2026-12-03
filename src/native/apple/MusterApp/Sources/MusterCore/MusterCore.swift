@@ -295,6 +295,15 @@ public final class MusterCore: MusterShell {
 
     public func multica(_ request: Muster_V1_MulticaRequest) { send(.multica(request)) }
     public func vision(_ request: Muster_V1_VisionRequest) { send(.vision(request)) }
+    /// macOS file protection (ADR 0378): Shared Rust validates `rule`.
+    public func fileGuard(_ action: Muster_App_FileGuardAction.Action, ruleID: String = "",
+                          rule: Muster_App_FileGuardRuleView? = nil) {
+        send(.fileGuard(.with {
+            $0.action = action
+            $0.ruleID = ruleID
+            if let rule { $0.rule = rule }
+        }))
+    }
 
     public func desktopUpdate(_ action: Muster_App_DesktopUpdateAction.Action) { send(.desktopUpdateAction(.with { $0.action = action })) }
     public func desktopSetup(_ action: Muster_App_DesktopSetupAction.Action) { send(.desktopSetupAction(.with { $0.action = action })) }

@@ -200,6 +200,7 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
                 log::warn!("OS network activation: {}", result.error);
             }
         }
+        EffectKind::FileGuard(step) => super::file_guard::effect_result(state, ctx, step, result),
         EffectKind::Other => {}
     }
 }

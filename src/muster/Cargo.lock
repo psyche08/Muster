@@ -2267,6 +2267,7 @@ dependencies = [
  "log",
  "muster-agent",
  "muster-core",
+ "muster-fileguard",
  "muster-local",
  "muster-net",
  "muster-proto",
@@ -2348,6 +2349,24 @@ dependencies = [
  "muster-proto",
  "muster-terminal",
  "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "muster-fileguard"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "muster-fileguard-ffi"
+version = "0.1.0"
+dependencies = [
+ "muster-fileguard",
  "serde_json",
  "tempfile",
 ]

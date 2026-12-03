@@ -572,6 +572,7 @@ struct SettingsView: View {
         case network = "Network"
         case device = "This device"
         case integrations = "Integrations"
+        case fileProtection = "文件保护"
 
         var icon: String {
             switch self {
@@ -581,6 +582,7 @@ struct SettingsView: View {
             case .network: "network"
             case .device: "info.circle"
             case .integrations: "square.grid.2x2"
+            case .fileProtection: "lock.doc.fill"
             }
         }
     }
@@ -588,7 +590,7 @@ struct SettingsView: View {
     private var categoryList: some View {
         List {
             ForEach(Category.allCases, id: \.self) { group in
-                if group != .sharing || vm.localDeviceHasServices {
+                if (group != .sharing || vm.localDeviceHasServices) && (group != .fileProtection || FileProtectionSettings.shows(vm)) {
                     if group != .integrations || ((vm.vision.supported || vm.multica.supported) && !vm.embedded) {
                         Button { category = group } label: {
                             HStack {
@@ -612,6 +614,7 @@ struct SettingsView: View {
             case .network: networkSettings
             case .device: deviceSettings
             case .integrations: integrationsSettings
+            case .fileProtection: FileProtectionSettings(core: core, view: vm.fileGuard)
             }
         }
         .groupedForm()

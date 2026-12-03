@@ -368,6 +368,8 @@ pub enum EffectKind {
     #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
     PrepareUpdate,
     ActivateNetwork,
+    /// macOS file protection (ADR 0378).
+    FileGuard(crate::update::file_guard::Step),
 }
 
 /// A desktop-chat request that met a busy Mac, retried on the next one.
@@ -455,6 +457,7 @@ pub struct State {
     pub multica_mutation_applied: bool,
     pub multica_mutation_uncertain: bool,
     pub vision: v1::VisionStatus,
+    pub file_guard: crate::update::file_guard::FileGuard,
     /// Latest catalog failure per device, kept across sibling updates and retries.
     pub agents_errors: BTreeMap<String, String>,
     pub chat: Option<Chat>,
@@ -601,6 +604,7 @@ impl State {
             multica_mutation_applied: false,
             multica_mutation_uncertain: false,
             vision: v1::VisionStatus::default(),
+            file_guard: Default::default(),
             agents_errors: BTreeMap::new(),
             chat: None,
             desktop_chats: app::DesktopChatsView::default(),
