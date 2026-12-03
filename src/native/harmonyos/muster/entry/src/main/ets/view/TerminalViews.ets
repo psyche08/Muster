@@ -7,6 +7,7 @@ import { WorkspaceLayout } from '../display/WorkspaceLayout';
 import { MusterCore, ViewModel, TerminalKeys, StyleRun, palette256 } from '../core/MusterCore';
 import { muster as pb } from '../proto/muster';
 import { DeviceTabs, ErrorLine } from './Workspace';
+import { TerminalRowLayout, unitRuns } from './TerminalRowLayout';
 
 const TERMINAL_INPUT = 'muster-terminal-input';
 
@@ -14,6 +15,13 @@ class KeyButton {
   label: string;
   key: string;
   constructor(label: string, key: string) { this.label = label; this.key = key; }
+}
+
+/** A style run's colours as CSS; a null background is the grid's own. */
+class TerminalColors {
+  fg: string;
+  bg: string | null;
+  constructor(fg: string, bg: string | null) { this.fg = fg; this.bg = bg; }
 }
 
 const keyBar: KeyButton[] = [
@@ -215,40 +223,60 @@ export struct TerminalView {
     ctx.font = `${this.drawSize}vp monospace`;
     ctx.textBaseline = 'top';
     const cols = Math.max(terminal.cols ?? 1, 1);
+    // The cursor stays inside the grid, whatever position the core sent.
+    const rows = terminal.rows ?? 0;
+    const cursorY = rows > 0 ? Math.min(terminal.cursorY ?? 0, rows - 1) : (terminal.cursorY ?? 0);
+    let cursorRow: TerminalRowLayout | null = null;
     for (const line of terminal.lines ?? []) {
       const top = (line.index ?? 0) * this.cellHeight;
-      const text = line.text ?? '';
+      // The core places every character (ADR 0376): text, style runs and the
+      // cursor count characters, `cell_widths` gives their cells.
+      const layout = new TerminalRowLayout(line.text ?? '', line.cellWidths);
+      if ((line.index ?? 0) === cursorY) cursorRow = layout;
       const runs = StyleRun.decode(line.styles ?? new Uint8Array(0));
-      if (runs.length === 0) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(text, 0, top);
-        continue;
-      }
-      let col = 0;
-      for (const run of runs) {
-        if (col >= text.length) break;
-        const end = Math.min(text.length, col + run.length, cols);
-        let fg = StyleRun.css(run.fg, this.palette) ?? '#ffffff';
-        let bg = StyleRun.css(run.bg, this.palette);
-        if (run.inverse) { const swap = fg; fg = bg ?? '#000000'; bg = swap; }
-        const x = col * this.cellWidth;
-        if (bg !== null) {
-          ctx.fillStyle = bg;
-          ctx.fillRect(x, top, (end - col) * this.cellWidth, this.cellHeight);
+      const units = unitRuns(runs.map((run: StyleRun): number => run.length), layout.count + cols);
+      const style = (unit: number): number => unit < units.length ? units[unit] : -1;
+      for (const piece of layout.pieces(cols, style)) {
+        const index = style(piece.first);
+        const run: StyleRun | null = index >= 0 ? runs[index] : null;
+        const colors = this.colors(run);
+        const x = piece.column * this.cellWidth;
+        const width = piece.cells * this.cellWidth;
+        if (colors.bg !== null) {
+          ctx.fillStyle = colors.bg;
+          ctx.fillRect(x, top, width, this.cellHeight);
         }
-        ctx.globalAlpha = run.dim ? 0.6 : 1;
-        ctx.fillStyle = fg;
-        ctx.font = `${run.bold ? 'bold ' : ''}${run.italic ? 'italic ' : ''}${this.drawSize}vp monospace`;
-        ctx.fillText(text.substring(col, end), x, top);
-        if (run.underline) ctx.fillRect(x, top + this.cellHeight - 2, (end - col) * this.cellWidth, 1);
+        ctx.globalAlpha = run?.dim ? 0.6 : 1;
+        ctx.fillStyle = colors.fg;
+        ctx.font = `${run?.bold ? 'bold ' : ''}${run?.italic ? 'italic ' : ''}${this.drawSize}vp monospace`;
+        ctx.fillText(layout.text.substring(piece.from, piece.to), x, top);
+        if (run?.underline) ctx.fillRect(x, top + this.cellHeight - 2, width, 1);
         ctx.globalAlpha = 1;
-        col = end;
+      }
+      // Backgrounds of styled cells past the text (e.g. a coloured bar).
+      for (let unit = layout.count; unit < units.length; unit++) {
+        const column = layout.column(unit);
+        if (column >= cols) break;
+        const bg = this.colors(runs[units[unit]]).bg;
+        if (bg === null) continue;
+        ctx.fillStyle = bg;
+        ctx.fillRect(column * this.cellWidth, top, this.cellWidth, this.cellHeight);
       }
     }
     if (!terminal.ended) {
+      // On a row the frame left out, every column before the cursor is blank.
+      const cursor = (cursorRow ?? new TerminalRowLayout('', null)).cursor(terminal.cursorX ?? 0, cols);
       ctx.fillStyle = 'rgba(255,255,255,0.6)';
-      ctx.fillRect((terminal.cursorX ?? 0) * this.cellWidth, (terminal.cursorY ?? 0) * this.cellHeight, this.cellWidth, this.cellHeight);
+      ctx.fillRect(cursor.column * this.cellWidth, cursorY * this.cellHeight, cursor.cells * this.cellWidth, this.cellHeight);
     }
+  }
+
+  /** A style run's colours (bg null: the grid's own), inverse applied. */
+  private colors(run: StyleRun | null): TerminalColors {
+    let fg = (run !== null ? StyleRun.css(run.fg, this.palette) : null) ?? '#ffffff';
+    let bg = run !== null ? StyleRun.css(run.bg, this.palette) : null;
+    if (run?.inverse) { const swap = fg; fg = bg ?? '#000000'; bg = swap; }
+    return new TerminalColors(fg, bg);
   }
 
   build() {

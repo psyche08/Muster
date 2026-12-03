@@ -118,11 +118,10 @@ internal partial class TerminalGrid : ScrollableControl
         return Color.FromArgb(Channel(n / 36), Channel(n / 6 % 6), Channel(n % 6));
     }
 
-    void DrawGlyph(Graphics graphics, Rune rune, Font font, Rectangle rect, Color color)
+    void DrawGlyph(Graphics graphics, string text, Font font, Rectangle rect, Color color)
     {
-        string text = rune.ToString();
-        // System font fallback can choose a full-width glyph for a single projected cell.
-        if (!rune.IsAscii)
+        // System font fallback can choose a glyph wider than the cells the core gave it.
+        if (!Ascii.IsValid(text))
         {
             int width = TextRenderer.MeasureText(graphics, text, font, Size.Empty, DrawFlags).Width;
             if (width > rect.Width)
@@ -134,64 +133,92 @@ internal partial class TerminalGrid : ScrollableControl
         TextRenderer.DrawText(graphics, text, font, rect, color, DrawFlags | TextFormatFlags.VerticalCenter);
     }
 
+    /// <summary>A style run's colours and font, as its cells are drawn.</summary>
+    readonly record struct CellStyle(Color Fg, Color Bg, Font Font);
+
+    CellStyle Style(ReadOnlySpan<byte> run)
+    {
+        Color fg = DecodeColor(BinaryPrimitives.ReadUInt32BigEndian(run[2..]), ForeColor);
+        Color bg = DecodeColor(BinaryPrimitives.ReadUInt32BigEndian(run[6..]), BackColor);
+        int flags = run[10];
+        if ((flags & 8) != 0) (fg, bg) = (bg, fg);
+        if ((flags & 16) != 0) fg = Color.FromArgb((fg.R + bg.R) / 2, (fg.G + bg.G) / 2, (fg.B + bg.B) / 2);
+        FontStyle style = (FontStyle)(flags & 7);
+        if ((flags & 32) != 0) style |= FontStyle.Strikeout;
+        return new(fg, bg, GridFont(pointSize, style));
+    }
+
+    /// <summary>
+    /// One character (with the marks drawn on it) or one blank, over its cells
+    /// from <paramref name="column"/>: each cell's background, then the glyph
+    /// across all of them, so a wide character sits on its two cells.
+    /// </summary>
+    void DrawCells(PaintEventArgs e, int y, int row, int column, int cells, string text, CellStyle style)
+    {
+        var rect = new Rectangle(AutoScrollPosition.X + column * cell.Width, y, cells * cell.Width, cell.Height);
+        if (rect.Left >= e.ClipRectangle.Right || rect.Right <= e.ClipRectangle.Left) return;
+        bool selected = false;
+        for (int i = 0; i < cells; i++)
+        {
+            bool cellSelected = Selected(column + i, row);
+            selected |= cellSelected;
+            Color background = cellSelected ? SystemColors.Highlight : style.Bg;
+            if (background.ToArgb() != BackColor.ToArgb())
+            {
+                using var brush = new SolidBrush(background);
+                e.Graphics.FillRectangle(brush, new Rectangle(rect.X + i * cell.Width, y, cell.Width, cell.Height));
+            }
+        }
+        if (text != " " || style.Font.Underline || style.Font.Strikeout)
+            DrawGlyph(e.Graphics, text, style.Font, rect, selected ? SystemColors.HighlightText : style.Fg);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
         if (view == null || cell.IsEmpty) return;
         Point origin = AutoScrollPosition;
         int cols = (int)Math.Min(view.Cols, 65535);
+        var plain = new CellStyle(ForeColor, BackColor, GridFont(pointSize, FontStyle.Regular));
         foreach (var line in view.Lines)
         {
             if (line.Index >= view.Rows || line.Index > 65535) continue;
             int y = origin.Y + (int)line.Index * cell.Height;
             if (y + cell.Height <= e.ClipRectangle.Top || y >= e.ClipRectangle.Bottom) continue;
-            var text = line.Text.EnumerateRunes().GetEnumerator();
+            // The core places every character (ADR 0376): text, style runs and
+            // the cursor count characters, cell_widths gives their cells.
+            var layout = new TerminalRowLayout(line.Text, line.CellWidths.Span);
             var styles = line.Styles.Span;
-            int remaining = 0;
-            Color fg = ForeColor, bg = BackColor;
-            Font font = GridFont(pointSize, FontStyle.Regular);
-            for (int col = 0; col < cols; col++)
+            var runs = new CellStyle[styles.Length / 11];
+            var lengths = new int[runs.Length];
+            for (int i = 0; i < runs.Length; i++)
             {
-                if (remaining == 0)
-                {
-                    int flags = 0;
-                    fg = ForeColor; bg = BackColor;
-                    while (styles.Length >= 11 && remaining == 0)
-                    {
-                        remaining = BinaryPrimitives.ReadUInt16BigEndian(styles);
-                        fg = DecodeColor(BinaryPrimitives.ReadUInt32BigEndian(styles[2..]), ForeColor);
-                        bg = DecodeColor(BinaryPrimitives.ReadUInt32BigEndian(styles[6..]), BackColor);
-                        flags = styles[10];
-                        styles = styles[11..];
-                    }
-                    if (remaining == 0) remaining = cols - col;
-                    if ((flags & 8) != 0) (fg, bg) = (bg, fg);
-                    if ((flags & 16) != 0) fg = Color.FromArgb((fg.R + bg.R) / 2, (fg.G + bg.G) / 2, (fg.B + bg.B) / 2);
-                    FontStyle style = (FontStyle)(flags & 7);
-                    if ((flags & 32) != 0) style |= FontStyle.Strikeout;
-                    font = GridFont(pointSize, style);
-                }
-                remaining--;
-                bool hasText = text.MoveNext();
-                var rect = new Rectangle(origin.X + col * cell.Width, y, cell.Width, cell.Height);
-                if (rect.Left >= e.ClipRectangle.Right) break;
-                if (rect.Right <= e.ClipRectangle.Left) continue;
-                bool selected = Selected(col, (int)line.Index);
-                Color background = selected ? SystemColors.Highlight : bg;
-                if (background.ToArgb() != BackColor.ToArgb())
-                {
-                    using var brush = new SolidBrush(background);
-                    e.Graphics.FillRectangle(brush, rect);
-                }
-                if (hasText && (text.Current.Value != ' ' || font.Underline || font.Strikeout))
-                    DrawGlyph(e.Graphics, text.Current, font, rect, selected ? SystemColors.HighlightText : fg);
+                var run = styles.Slice(i * 11, 11);
+                lengths[i] = BinaryPrimitives.ReadUInt16BigEndian(run);
+                runs[i] = Style(run);
             }
+            var units = TerminalRowLayout.UnitRuns(lengths, layout.Count + cols);
+            CellStyle StyleOf(int unit) => unit < units.Length ? runs[units[unit]] : plain;
+            int row = (int)line.Index;
+            for (int index = 0; index < layout.Count;)
+            {
+                int column = layout.Column(index), end = layout.ClusterEnd(index);
+                if (column >= cols) break;
+                DrawCells(e, y, row, column, layout.Width(index), layout.Slice(index, end), StyleOf(index));
+                index = end;
+            }
+            // Blank cells past the text, styled or not, to the grid's edge.
+            for (int unit = layout.Count; layout.Column(unit) < cols; unit++)
+                DrawCells(e, y, row, layout.Column(unit), 1, " ", StyleOf(unit));
         }
-        if (!view.Ended && view.CursorX < view.Cols && view.CursorY < view.Rows &&
-            view.CursorX <= 65535 && view.CursorY <= 65535)
+        if (!view.Ended && cols > 0 && view.CursorY < view.Rows && view.CursorY <= 65535)
         {
-            var rect = new Rectangle(origin.X + (int)view.CursorX * cell.Width, origin.Y + (int)view.CursorY * cell.Height,
-                                     cell.Width - 1, cell.Height - 1);
+            // Never past the grid, whatever position the core sent.
+            var line = view.Lines.FirstOrDefault(l => l.Index == view.CursorY);
+            var layout = line == null ? TerminalRowLayout.Empty : new TerminalRowLayout(line.Text, line.CellWidths.Span);
+            var (column, cells) = layout.Cursor(view.CursorX, cols);
+            var rect = new Rectangle(origin.X + column * cell.Width, origin.Y + (int)view.CursorY * cell.Height,
+                                     cells * cell.Width - 1, cell.Height - 1);
             e.Graphics.DrawRectangle(Pens.Silver, rect);
         }
     }
@@ -229,9 +256,10 @@ internal partial class TerminalGrid : ScrollableControl
         var lines = new string[b.Y - a.Y + 1];
         foreach (var line in view.Lines.Where(l => l.Index >= a.Y && l.Index <= b.Y))
         {
+            // By cell: a wide character counts when either half is selected.
             int first = line.Index == a.Y ? a.X : 0;
-            int count = line.Index == b.Y ? b.X - first + 1 : (int)Math.Min(view.Cols, 65535) - first;
-            lines[(int)line.Index - a.Y] = string.Concat(line.Text.EnumerateRunes().Skip(first).Take(count)).TrimEnd(' ');
+            int end = line.Index == b.Y ? b.X + 1 : (int)Math.Min(view.Cols, 65535);
+            lines[(int)line.Index - a.Y] = new TerminalRowLayout(line.Text, line.CellWidths.Span).TextInColumns(first, end).TrimEnd(' ');
         }
         return string.Join(Environment.NewLine, lines);
     }
