@@ -239,11 +239,13 @@ fn all(lines: &[String]) -> Vec<TerminalLine> {
             index: i as u32,
             text: text.clone(),
             styles: Vec::new(),
+            cell_widths: crate::text_cells(text),
         })
         .collect()
 }
 
-/// Ghostty gives no cursor: it is put after the last row's text.
+/// Ghostty gives no cursor: it is put after the last row's text. Its plain
+/// text gives no cell widths either: `cols` counts them by character.
 fn frame(
     id: &str,
     rev: u64,
@@ -255,7 +257,11 @@ fn frame(
         session: id.to_owned(),
         rev,
         full,
-        cols: rows.iter().map(|l| l.chars().count()).max().unwrap_or(0) as u32,
+        cols: rows
+            .iter()
+            .map(|l| crate::row_cells(l, &crate::text_cells(l)))
+            .max()
+            .unwrap_or(0),
         rows: rows.len() as u32,
         lines,
         cursor_x: rows.last().map_or(0, |l| l.chars().count()) as u32,

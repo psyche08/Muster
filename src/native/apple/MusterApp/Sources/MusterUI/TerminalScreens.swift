@@ -313,7 +313,8 @@ struct TerminalAppearance: Equatable {
     var foreground = Color.white
     var cursor = Color.white.opacity(0.6)
     var cursorText: Color?
-    var selection = Color.accentColor.opacity(0.35)
+    /// Drawn translucent over the selected cells.
+    var selection = Color.accentColor
     var bold: Color?
     var boldIsBright = false
     var palette = TerminalPalette.basic
@@ -421,23 +422,6 @@ struct TerminalAppearance: Equatable {
     }
 }
 
-/// East Asian wide and fullwidth characters and emoji take two cells; the
-/// same ranges as muster-terminal's `is_wide`, so text and styles line up.
-enum TerminalWidth {
-    static func cells(_ character: Character) -> Int {
-        guard let scalar = character.unicodeScalars.first?.value else { return 1 }
-        switch scalar {
-        case 0x1100...0x115F, 0x2E80...0x303E, 0x3041...0x33FF, 0x3400...0x4DBF,
-             0x4E00...0x9FFF, 0xA000...0xA4CF, 0xAC00...0xD7A3, 0xF900...0xFAFF,
-             0xFE30...0xFE4F, 0xFF00...0xFF60, 0xFFE0...0xFFE6,
-             0x1F300...0x1F64F, 0x1F900...0x1F9FF, 0x20000...0x3FFFD:
-            return 2
-        default:
-            return 1
-        }
-    }
-}
-
 /// The grid. A resizable terminal (our SSH or PTY session) fills the view
 /// and reports its size to the core; somebody's iTerm2 window is drawn at
 /// the size it has, shrunk to fit the width and scrolled beyond that.
@@ -533,46 +517,54 @@ struct TerminalGridView: View {
         let cols = Int(max(terminal.cols, 1))
         let showCursor = !terminal.ended && !terminal.cursorHidden
         var cursorGlyph: Glyph?
+        var cursorColumn = Int(terminal.cursorX)
         for line in terminal.lines {
             let y = CGFloat(line.index) * cell.height
-            let styles = TerminalStyleRun.perCell(line.styles, columns: cols)
-            let style = { (column: Int) in column < styles.count ? styles[column] : nil }
-            // Each character at its own column: a wide one takes two, so runs
-            // of narrow characters are drawn together and wide ones alone.
-            var column = 0
-            var run = ""
-            var runStart = 0
-            for character in line.text {
-                let width = TerminalWidth.cells(character)
-                if showCursor, line.index == terminal.cursorY, column == Int(terminal.cursorX) {
-                    cursorGlyph = (String(character), width, style(column))
-                }
-                if width == 1, run.isEmpty || style(column) == style(runStart) {
-                    if run.isEmpty { runStart = column }
-                    run.append(character)
-                } else {
-                    if !run.isEmpty {
-                        drawRun(run, at: runStart, cells: run.count, y: y, style: style(runStart), cell: cell, font: font, appearance: appearance, in: &context)
-                        run = ""
-                    }
-                    if width == 1 {
-                        runStart = column
-                        run.append(character)
-                    } else {
-                        drawRun(String(character), at: column, cells: width, y: y, style: style(column), cell: cell, font: font, appearance: appearance, in: &context)
-                    }
-                }
-                column += width
+            // The core places every character (ADR 0376): text, style runs
+            // and the cursor count characters, `cell_widths` gives their cells.
+            let layout = TerminalRowLayout(line)
+            let count = layout.scalars.count
+            let units = TerminalStyleRun.perCell(line.styles, columns: count + cols)
+            let style = { (index: Int) in index < units.count ? units[index] : nil }
+            if showCursor, line.index == terminal.cursorY {
+                let index = Int(terminal.cursorX)
+                cursorColumn = layout.column(ofCharacter: index)
+                let text = index < count ? Self.cluster(layout, at: index) : " "
+                cursorGlyph = (text, layout.width(ofCharacter: index), style(index))
+            }
+            // Runs of one-cell characters with one style are drawn together,
+            // a wide character alone; a mark is drawn with its character.
+            var run = String.UnicodeScalarView()
+            var runStart = 0, runCells = 0, runStyle = 0
+            func flush(in context: inout GraphicsContext) {
+                guard !run.isEmpty else { return }
+                drawRun(String(run), at: runStart, cells: runCells, y: y, style: style(runStyle), cell: cell, font: font, appearance: appearance, in: &context)
+                run = String.UnicodeScalarView()
+                runCells = 0
+            }
+            var index = 0
+            while index < count {
+                let column = layout.columns[index]
                 if column >= cols { break }
+                var end = index + 1
+                while end < count, layout.widths[end] == 0 { end += 1 }
+                let width = max(layout.widths[index], 1)
+                let joins = width == 1 && !run.isEmpty && runStart + runCells == column && style(index) == style(runStyle)
+                if !joins { flush(in: &context) }
+                if run.isEmpty { runStart = column; runStyle = index }
+                run.append(contentsOf: layout.scalars[index..<end])
+                runCells += width
+                if width > 1 { flush(in: &context) }
+                index = end
             }
-            if !run.isEmpty {
-                drawRun(run, at: runStart, cells: run.count, y: y, style: style(runStart), cell: cell, font: font, appearance: appearance, in: &context)
-            }
+            flush(in: &context)
             // Backgrounds of styled cells past the text (e.g. a coloured bar).
-            if column < styles.count {
-                for blank in column..<styles.count {
-                    if let bg = appearance.colors(styles[blank]).1 {
-                        context.fill(Path(CGRect(x: CGFloat(blank) * cell.width, y: y, width: cell.width, height: cell.height)), with: .color(bg))
+            if units.count > count {
+                for blank in count..<units.count {
+                    let column = layout.column(ofCharacter: blank)
+                    if column >= cols { break }
+                    if let bg = appearance.colors(units[blank]).1 {
+                        context.fill(Path(CGRect(x: CGFloat(column) * cell.width, y: y, width: cell.width, height: cell.height)), with: .color(bg))
                     }
                 }
             }
@@ -584,12 +576,21 @@ struct TerminalGridView: View {
                     x: CGFloat(columns.lowerBound) * cell.width, y: CGFloat(row) * cell.height,
                     width: CGFloat(columns.count) * cell.width, height: cell.height
                 )
-                context.fill(Path(rect), with: .color(appearance.selection.opacity(0.6)))
+                context.fill(Path(rect), with: .color(appearance.selection.opacity(0.4)))
             }
         }
         if showCursor {
-            drawCursor(glyph: cursorGlyph, cell: cell, font: font, appearance: appearance, in: &context)
+            drawCursor(glyph: cursorGlyph, column: cursorColumn, cell: cell, font: font, appearance: appearance, in: &context)
         }
+    }
+
+    /// Character `index` with the marks drawn on it.
+    private static func cluster(_ layout: TerminalRowLayout, at index: Int) -> String {
+        var end = index + 1
+        while end < layout.scalars.count, layout.widths[end] == 0 { end += 1 }
+        var view = String.UnicodeScalarView()
+        view.append(contentsOf: layout.scalars[index..<end])
+        return String(view)
     }
 
     // swiftlint:disable:next function_parameter_count
@@ -612,12 +613,13 @@ struct TerminalGridView: View {
         context.draw(context.resolve(t), at: CGPoint(x: rect.minX, y: rect.midY), anchor: .leading)
     }
 
+    // swiftlint:disable:next function_parameter_count
     private func drawCursor(
-        glyph: Glyph?, cell: CGSize, font: Font,
+        glyph: Glyph?, column: Int, cell: CGSize, font: Font,
         appearance: TerminalAppearance, in context: inout GraphicsContext
     ) {
         let width = CGFloat(glyph?.width ?? 1) * cell.width
-        let origin = CGPoint(x: CGFloat(terminal.cursorX) * cell.width, y: CGFloat(terminal.cursorY) * cell.height)
+        let origin = CGPoint(x: CGFloat(column) * cell.width, y: CGFloat(terminal.cursorY) * cell.height)
         switch appearance.cursorShape {
         case .bar:
             let bar = CGRect(x: origin.x, y: origin.y, width: max(1.5, cell.width * 0.12), height: cell.height)

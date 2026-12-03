@@ -1,7 +1,7 @@
 import Foundation
 
 /// A cell of the terminal grid: its row (`TerminalLine.index`) and column
-/// (a Character index into the row's text, the way the grid is drawn).
+/// (a cell, as `TerminalRowLayout` places the row's characters).
 public struct TerminalCell: Equatable, Comparable, Sendable {
     public var row: Int
     public var col: Int
@@ -44,16 +44,13 @@ public struct TerminalSelection: Equatable, Sendable {
     /// The selected text: a row the core did not send is empty, each row
     /// loses its trailing spaces, rows are joined by newlines.
     public func text(in lines: [Muster_V1_TerminalLine], columns: Int) -> String {
-        var rows: [Int: [Character]] = [:]
-        for line in lines { rows[Int(line.index)] = Array(line.text) }
+        var rows: [Int: TerminalRowLayout] = [:]
+        for line in lines { rows[Int(line.index)] = TerminalRowLayout(line) }
         return (start.row...end.row).map { row -> String in
-            let characters = rows[row] ?? []
-            guard let range = self.columns(inRow: row, columns: max(columns, characters.count)) else {
-                return ""
-            }
-            let lower = min(range.lowerBound, characters.count)
-            let upper = min(range.upperBound, characters.count)
-            var text = String(characters[lower..<upper])
+            guard let layout = rows[row],
+                  let range = self.columns(inRow: row, columns: max(columns, layout.cells))
+            else { return "" }
+            var text = layout.text(inColumns: range)
             while text.last == " " { text.removeLast() }
             return text
         }

@@ -130,13 +130,25 @@ fn trimmed_palette(palette: [u32; 16]) -> Vec<u32> {
 /// `#rrggbb`, `rrggbb` or `#rgb`.
 fn hex_color(value: &str) -> u32 {
     let hex = value.trim().trim_start_matches('#');
+    // Byte slicing below needs one byte per character.
+    if !hex.is_ascii() {
+        return 0;
+    }
     let channel = |s: &str| u8::from_str_radix(s, 16).ok();
     match hex.len() {
-        6 => match (channel(&hex[0..2]), channel(&hex[2..4]), channel(&hex[4..6])) {
+        6 => match (
+            channel(&hex[0..2]),
+            channel(&hex[2..4]),
+            channel(&hex[4..6]),
+        ) {
             (Some(r), Some(g), Some(b)) => rgb(r, g, b),
             _ => 0,
         },
-        3 => match (channel(&hex[0..1]), channel(&hex[1..2]), channel(&hex[2..3])) {
+        3 => match (
+            channel(&hex[0..1]),
+            channel(&hex[1..2]),
+            channel(&hex[2..3]),
+        ) {
             (Some(r), Some(g), Some(b)) => rgb(r * 17, g * 17, b * 17),
             _ => 0,
         },
@@ -246,13 +258,19 @@ pub fn from_ghostty(home: &Path) -> TerminalTheme {
             .then(|| std::fs::read_to_string(path).ok())
             .flatten()
     };
-    let configs: Vec<String> = ghostty_config_paths(home).iter().filter_map(|p| read(p)).collect();
+    let configs: Vec<String> = ghostty_config_paths(home)
+        .iter()
+        .filter_map(|p| read(p))
+        .collect();
     from_ghostty_text(&configs, |name| {
         ghostty_theme_paths(home, name).iter().find_map(|p| read(p))
     })
 }
 
-fn from_ghostty_text(configs: &[String], theme_file: impl Fn(&str) -> Option<String>) -> TerminalTheme {
+fn from_ghostty_text(
+    configs: &[String],
+    theme_file: impl Fn(&str) -> Option<String>,
+) -> TerminalTheme {
     // Find the named theme first: configuration keys override it.
     let mut scratch = TerminalTheme::default();
     let mut scratch_palette = [0u32; 16];
@@ -287,19 +305,31 @@ mod tests {
                 "Background Color",
                 r#"{"Red Component":0.0,"Green Component":0.168,"Blue Component":0.212,"Color Space":"sRGB"}"#,
             ),
-            ("Foreground Color", r#"{"Red Component":1,"Green Component":1,"Blue Component":1}"#),
-            ("Ansi 1 Color", r#"{"Red Component":1,"Green Component":0,"Blue Component":0}"#),
+            (
+                "Foreground Color",
+                r#"{"Red Component":1,"Green Component":1,"Blue Component":1}"#,
+            ),
+            (
+                "Ansi 1 Color",
+                r#"{"Red Component":1,"Green Component":0,"Blue Component":0}"#,
+            ),
             ("Normal Font", r#""MesloLGS-NF-Regular 13""#),
             ("Cursor Type", "1"),
             ("Use Bright Bold", "true"),
             ("Use Bold Color", "false"),
-            ("Bold Color", r#"{"Red Component":1,"Green Component":1,"Blue Component":0}"#),
+            (
+                "Bold Color",
+                r#"{"Red Component":1,"Green Component":1,"Blue Component":0}"#,
+            ),
             ("Ansi 9 Color", "not json"),
         ]);
         assert_eq!(theme.background, 0x0100_2b36);
         assert_eq!(theme.foreground, 0x01ff_ffff);
         assert_eq!(theme.palette, vec![0, 0x01ff_0000]);
-        assert_eq!((theme.font_family.as_str(), theme.font_size), ("MesloLGS-NF-Regular", 13.0));
+        assert_eq!(
+            (theme.font_family.as_str(), theme.font_size),
+            ("MesloLGS-NF-Regular", 13.0)
+        );
         assert_eq!(theme.cursor_shape, "bar");
         assert!(theme.bold_is_bright);
         assert_eq!(theme.bold, 0, "a disabled bold colour is not sent");
@@ -311,10 +341,19 @@ mod tests {
         let theme = from_ghostty_text(&[config], |name| {
             (name == "Night").then(|| "background = #000000\nforeground = #eeeeee\npalette = 1=#ff0000\nfont-family = Ignored\n".into())
         });
-        assert_eq!(theme.background, 0x0110_1010, "configuration overrides the theme");
-        assert_eq!(theme.foreground, 0x01ee_eeee, "the theme fills what the configuration leaves");
+        assert_eq!(
+            theme.background, 0x0110_1010,
+            "configuration overrides the theme"
+        );
+        assert_eq!(
+            theme.foreground, 0x01ee_eeee,
+            "the theme fills what the configuration leaves"
+        );
         assert_eq!(theme.palette, vec![0, 0x01ff_0000, 0x0100_ff00]);
-        assert_eq!((theme.font_family.as_str(), theme.font_size), ("JetBrains Mono", 15.0));
+        assert_eq!(
+            (theme.font_family.as_str(), theme.font_size),
+            ("JetBrains Mono", 15.0)
+        );
         assert_eq!(theme.cursor_shape, "underline");
     }
 

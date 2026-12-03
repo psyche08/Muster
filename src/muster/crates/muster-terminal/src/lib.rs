@@ -229,6 +229,7 @@ impl TerminalService {
                 index: i as u32,
                 text: row.text,
                 styles: row.styles,
+                cell_widths: row.cells,
             })
             .collect())
     }
@@ -249,17 +250,58 @@ pub fn line_delta(previous: &[String], current: &[String]) -> Option<LineDelta> 
             .map(|text| StyledRow {
                 text: text.clone(),
                 styles: Vec::new(),
+                cells: text_cells(text),
             })
             .collect()
     };
     styled_line_delta(&rows(previous), &rows(current))
 }
 
-/// One screen row with its style runs (the `TerminalLine` encoding).
+/// One screen row with its style runs and cell widths (the `TerminalLine`
+/// encoding, ADR 0376).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StyledRow {
     pub text: String,
     pub styles: Vec<u8>,
+    /// The cells each character of `text` takes; empty when every one takes one.
+    pub cells: Vec<u8>,
+}
+
+/// The `TerminalLine.cell_widths` of `text`: empty when every character takes
+/// one cell.
+pub fn text_cells(text: &str) -> Vec<u8> {
+    let widths: Vec<u8> = text.chars().map(grid::char_cells).collect();
+    if widths.iter().all(|w| *w == 1) {
+        Vec::new()
+    } else {
+        widths
+    }
+}
+
+/// The cells a line takes: its text's characters by `widths` (empty: one each).
+pub fn row_cells(text: &str, widths: &[u8]) -> u32 {
+    if widths.is_empty() {
+        text.chars().count() as u32
+    } else {
+        widths.iter().map(|w| *w as u32).sum()
+    }
+}
+
+/// The character index (as `TerminalFrame.cursor_x` counts) of cell `x` in a
+/// line of `count` characters with `widths`. A cell past the text is a blank
+/// character of its own; a cell inside a wide character is that character.
+pub fn char_index(count: usize, widths: &[u8], x: u32) -> u32 {
+    if widths.is_empty() {
+        return x;
+    }
+    let mut cells = 0u32;
+    for (i, w) in widths.iter().enumerate() {
+        if cells + *w as u32 > x {
+            return i as u32;
+        }
+        cells += *w as u32;
+    }
+    count.max(widths.len()) as u32 + (x - cells)
 }
 
 /// `line_delta` for styled rows: a row whose colours alone changed is sent.
@@ -268,6 +310,7 @@ pub fn styled_line_delta(previous: &[StyledRow], current: &[StyledRow]) -> Optio
         index: i as u32,
         text: row.text.clone(),
         styles: row.styles.clone(),
+        cell_widths: row.cells.clone(),
     };
     if current.len() < previous.len() {
         return Some(LineDelta {
@@ -669,6 +712,24 @@ mod tests {
 
     fn rows(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn cell_widths_map_cells_to_characters() {
+        assert!(text_cells("plain").is_empty());
+        assert_eq!(text_cells("中a\u{301}"), vec![2, 1, 0]);
+        assert_eq!(row_cells("中a", &text_cells("中a")), 3);
+        assert_eq!(row_cells("abc", &[]), 3);
+        let widths = [2, 1, 2];
+        let x: Vec<u32> = (0..7).map(|cell| char_index(3, &widths, cell)).collect();
+        assert_eq!(
+            x,
+            [0, 0, 1, 2, 2, 3, 4],
+            "inside a wide character, then past the text"
+        );
+        assert_eq!(char_index(3, &[], 5), 5);
+        let d = line_delta(&rows(&["a"]), &rows(&["中"])).unwrap();
+        assert_eq!(d.lines[0].cell_widths, vec![2]);
     }
 
     #[test]

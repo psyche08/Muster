@@ -88,7 +88,10 @@ impl Fixture {
             );
         }
         let r = self.next().await;
-        assert!(matches!(r.submessage, Some(Req::GetProfilePropertyRequest(_))));
+        assert!(matches!(
+            r.submessage,
+            Some(Req::GetProfilePropertyRequest(_))
+        ));
         self.reply(
             r,
             Resp::GetProfilePropertyResponse(GetProfilePropertyResponse {
@@ -381,15 +384,43 @@ fn styled_rows_align_text_and_styles_to_cells() {
         ],
         ..Default::default()
     });
-    assert_eq!(row.text, "ab 中", "a blank for the empty cell, none for the wide half");
-    let runs: Vec<_> = row.styles.chunks_exact(11).map(|c| {
-        (u16::from_be_bytes([c[0], c[1]]), u32::from_be_bytes([c[2], c[3], c[4], c[5]]), c[10])
-    }).collect();
+    assert_eq!(
+        row.text, "ab 中",
+        "a blank for the empty cell, none for the wide half"
+    );
+    assert_eq!(
+        row.cells,
+        vec![1, 1, 1, 2],
+        "the wide character says it takes two cells"
+    );
+    let runs: Vec<_> = row
+        .styles
+        .chunks_exact(11)
+        .map(|c| {
+            (
+                u16::from_be_bytes([c[0], c[1]]),
+                u32::from_be_bytes([c[2], c[3], c[4], c[5]]),
+                c[10],
+            )
+        })
+        .collect();
     assert_eq!(
         runs,
-        vec![(2, 0x0200_0001, crate::grid::FLAG_BOLD), (1, 0, 0), (2, 0x01ff_8000, 0)]
+        vec![
+            (2, 0x0200_0001, crate::grid::FLAG_BOLD),
+            (1, 0, 0),
+            (1, 0x01ff_8000, 0)
+        ],
+        "one style unit per character, as the text counts"
     );
-    assert!(styled_row(LineContents { text: Some("plain".into()), ..Default::default() }).styles.is_empty());
+    assert!(
+        styled_row(LineContents {
+            text: Some("plain".into()),
+            ..Default::default()
+        })
+        .styles
+        .is_empty()
+    );
 }
 
 #[tokio::test(start_paused = true)]

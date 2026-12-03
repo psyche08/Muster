@@ -3591,6 +3591,9 @@ public nonisolated struct Muster_V1_TerminalAttachRequest: Sendable {
   public init() {}
 }
 
+/// `text`, the style runs and a frame's `cursor_x` count characters (Unicode
+/// scalars), one per character of `text`; units past the text are blank cells
+/// (ADR 0376). The right half of a wide character is not a character.
 public nonisolated struct Muster_V1_TerminalLine: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3600,8 +3603,13 @@ public nonisolated struct Muster_V1_TerminalLine: Sendable {
 
   public var text: String = String()
 
-  /// per-cell style runs, encoding owned by muster-terminal
+  /// style runs per character, encoding owned by muster-terminal
   public var styles: Data = Data()
+
+  /// How many cells each character of `text` takes, one byte each: 0 (it
+  /// combines with the one before), 1 or 2. Empty: every character takes one.
+  /// Display only; `TerminalFrame.cols` counts cells.
+  public var cellWidths: Data = Data()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -12805,7 +12813,7 @@ nonisolated extension Muster_V1_TerminalAttachRequest: SwiftProtobuf.Message, Sw
 
 nonisolated extension Muster_V1_TerminalLine: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TerminalLine"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}index\0\u{1}text\0\u{1}styles\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}index\0\u{1}text\0\u{1}styles\0\u{3}cell_widths\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -12816,6 +12824,7 @@ nonisolated extension Muster_V1_TerminalLine: SwiftProtobuf.Message, SwiftProtob
       case 1: try { try decoder.decodeSingularUInt32Field(value: &self.index) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
       case 3: try { try decoder.decodeSingularBytesField(value: &self.styles) }()
+      case 4: try { try decoder.decodeSingularBytesField(value: &self.cellWidths) }()
       default: break
       }
     }
@@ -12831,6 +12840,9 @@ nonisolated extension Muster_V1_TerminalLine: SwiftProtobuf.Message, SwiftProtob
     if !self.styles.isEmpty {
       try visitor.visitSingularBytesField(value: self.styles, fieldNumber: 3)
     }
+    if !self.cellWidths.isEmpty {
+      try visitor.visitSingularBytesField(value: self.cellWidths, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -12838,6 +12850,7 @@ nonisolated extension Muster_V1_TerminalLine: SwiftProtobuf.Message, SwiftProtob
     if lhs.index != rhs.index {return false}
     if lhs.text != rhs.text {return false}
     if lhs.styles != rhs.styles {return false}
+    if lhs.cellWidths != rhs.cellWidths {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

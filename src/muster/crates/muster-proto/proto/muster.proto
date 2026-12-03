@@ -758,10 +758,17 @@ message TerminalAttachRequest {
   uint64 since_rev = 2;  // 0 = full snapshot
 }
 
+// `text`, the style runs and a frame's `cursor_x` count characters (Unicode
+// scalars), one per character of `text`; units past the text are blank cells
+// (ADR 0376). The right half of a wide character is not a character.
 message TerminalLine {
   uint32 index = 1;
   string text = 2;
-  bytes styles = 3;  // per-cell style runs, encoding owned by muster-terminal
+  bytes styles = 3;  // style runs per character, encoding owned by muster-terminal
+  // How many cells each character of `text` takes, one byte each: 0 (it
+  // combines with the one before), 1 or 2. Empty: every character takes one.
+  // Display only; `TerminalFrame.cols` counts cells.
+  bytes cell_widths = 4;
 }
 
 // A full snapshot (all rows) or the rows that changed since the last frame.

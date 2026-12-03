@@ -570,19 +570,7 @@ impl PtyService {
     pub async fn history(&self, id: &str, lines: u32) -> Result<Vec<TerminalLine>, Error> {
         let session = self.get(id)?;
         let grid = session.grid.lock().unwrap();
-        let mut text = grid.scrollback(lines.max(1) as usize);
-        text.extend((0..grid.rows()).map(|r| grid.row_text(r)));
-        let skip = text.len().saturating_sub(lines.max(1) as usize);
-        Ok(text
-            .into_iter()
-            .skip(skip)
-            .enumerate()
-            .map(|(i, text)| TerminalLine {
-                index: i as u32,
-                text,
-                styles: Vec::new(),
-            })
-            .collect())
+        Ok(grid.history(lines.max(1) as usize))
     }
 }
 

@@ -22,6 +22,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 #[cfg(unix)]
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 
+use crate::grid::is_wide;
 use crate::proto::client_originated_message::Submessage as Req;
 use crate::proto::server_originated_message::Submessage as Resp;
 use crate::proto::{
@@ -30,8 +31,9 @@ use crate::proto::{
     ServerOriginatedMessage, SessionSummary, SplitTreeNode,
     split_tree_node::split_tree_link::Child,
 };
-use crate::{Capture, CapturedLine, Error, StyledRow, TerminalFrame, TerminalLine, TerminalSession};
-use crate::grid::is_wide;
+use crate::{
+    Capture, CapturedLine, Error, StyledRow, TerminalFrame, TerminalLine, TerminalSession,
+};
 use muster_proto::v1::TerminalTheme;
 
 pub const SUBPROTOCOL: &str = "api.iterm2.com";
@@ -358,9 +360,13 @@ impl Iterm2 {
                 reply.status()
             )));
         }
-        let cursor = screen_cursor(&reply);
-        let lines = reply.contents.into_iter().map(styled_row).collect();
-        Ok((lines, cursor))
+        let (x, y) = screen_cursor(&reply);
+        let lines: Vec<StyledRow> = reply.contents.into_iter().map(styled_row).collect();
+        // iTerm2 counts the cursor in cells; the wire counts characters.
+        let x = lines.get(y as usize).map_or(x, |row| {
+            crate::char_index(row.text.chars().count(), &row.cells, x)
+        });
+        Ok((lines, (x, y)))
     }
 
     /// The session profile's colours, font and cursor (ADR 0376). Display
@@ -378,7 +384,9 @@ impl Iterm2 {
             ))
             .await?;
         let Resp::GetProfilePropertyResponse(reply) = reply else {
-            return Err(Error::Protocol("unexpected GetProfileProperty reply".into()));
+            return Err(Error::Protocol(
+                "unexpected GetProfileProperty reply".into(),
+            ));
         };
         if reply.status() != crate::proto::get_profile_property_response::Status::Ok {
             return Err(Error::NotFound(format!(
@@ -386,12 +394,14 @@ impl Iterm2 {
                 reply.status()
             )));
         }
-        Ok(crate::theme::from_iterm2(reply.properties.iter().map(|p| {
-            (
-                p.key.as_deref().unwrap_or_default(),
-                p.json_value.as_deref().unwrap_or_default(),
-            )
-        })))
+        Ok(crate::theme::from_iterm2(reply.properties.iter().map(
+            |p| {
+                (
+                    p.key.as_deref().unwrap_or_default(),
+                    p.json_value.as_deref().unwrap_or_default(),
+                )
+            },
+        )))
     }
 
     /// The session's grid in cells, which the text alone cannot tell
@@ -675,7 +685,7 @@ impl Iterm2 {
         let width = |lines: &[StyledRow]| {
             lines
                 .iter()
-                .map(|l| l.text.chars().map(|c| if is_wide(c) { 2 } else { 1 }).sum::<u32>())
+                .map(|l| crate::row_cells(&l.text, &l.cells))
                 .max()
                 .unwrap_or(0)
                 .max(grid.map_or(0, |g| g.0))
@@ -693,6 +703,7 @@ impl Iterm2 {
                     index: i as u32,
                     text: row.text.clone(),
                     styles: row.styles.clone(),
+                    cell_widths: row.cells.clone(),
                 })
                 .collect(),
             cursor_x: cursor.0,
@@ -828,57 +839,83 @@ fn cell_style(style: &crate::proto::CellStyle) -> crate::grid::Style {
     Style { fg, bg, flags }
 }
 
-/// One iTerm2 line as a row: text with one character per cell (a blank for
-/// an uninitialized cell, nothing for the right half of a wide character)
-/// and the per-cell style runs of the shared encoding.
+/// One iTerm2 line as a row (ADR 0376): its characters, one style unit and
+/// one cell width each, then the styles of the blank cells past the text.
+/// A cell holding several code points gives the first its cell and the rest
+/// none; the empty cell after a wide character is that character's right half
+/// and any other empty cell is a blank.
 fn styled_row(line: crate::proto::LineContents) -> crate::StyledRow {
-    use crate::grid::{Cell, Style, encode_styles};
+    use crate::grid::{Cell, Style, char_cells, encode_styles};
     let text = line.text.unwrap_or_default();
-    let styles: Vec<Style> = line
+    let cell_styles: Vec<Style> = line
         .style
         .iter()
         .flat_map(|s| std::iter::repeat_n(cell_style(s), s.repeats.unwrap_or(1).max(1) as usize))
         .collect();
-    let row_text = if line.code_points_per_cell.is_empty() {
-        text
-    } else {
-        let mut points = text.chars();
-        let mut out = String::with_capacity(text_len_hint(&line.code_points_per_cell));
-        let mut previous_wide = false;
+    let style_at = |cell: usize| cell_styles.get(cell).copied().unwrap_or_default();
+    let mut chars: Vec<Cell> = Vec::with_capacity(text.len());
+    let mut widths: Vec<u8> = Vec::with_capacity(text.len());
+    let mut points = text.chars();
+    let mut cell = 0usize;
+    if !line.code_points_per_cell.is_empty() {
+        // The character whose cell came last, if it is wide.
+        let mut wide_before: Option<usize> = None;
         for run in &line.code_points_per_cell {
             for _ in 0..run.repeats.unwrap_or(1).max(1) {
                 let n = run.num_code_points.unwrap_or(1).max(0) as usize;
                 if n == 0 {
-                    // The right half of a wide character occupies a cell but
-                    // no text; any other empty cell is drawn as a blank.
-                    if !previous_wide {
-                        out.push(' ');
+                    match wide_before.take() {
+                        Some(base) => widths[base] = 2,
+                        None => {
+                            chars.push(Cell {
+                                ch: ' ',
+                                style: style_at(cell),
+                            });
+                            widths.push(1);
+                        }
                     }
-                    previous_wide = false;
+                    cell += 1;
                     continue;
                 }
+                let base = chars.len();
                 let mut wide = false;
-                for _ in 0..n {
-                    if let Some(c) = points.next() {
-                        wide |= is_wide(c);
-                        out.push(c);
-                    }
+                for k in 0..n {
+                    let Some(ch) = points.next() else { break };
+                    // An emoji presentation selector makes its base wide.
+                    wide |= is_wide(ch) || ch == '\u{FE0F}';
+                    chars.push(Cell {
+                        ch,
+                        style: style_at(cell),
+                    });
+                    widths.push(u8::from(k == 0));
                 }
-                previous_wide = wide;
+                wide_before = (wide && chars.len() > base).then_some(base);
+                cell += 1;
             }
         }
-        out.extend(points);
-        out
-    };
-    let cells: Vec<Cell> = styles.into_iter().map(|style| Cell { ch: ' ', style }).collect();
+    }
+    for ch in points {
+        chars.push(Cell {
+            ch,
+            style: style_at(cell),
+        });
+        widths.push(char_cells(ch));
+        cell += char_cells(ch) as usize;
+    }
+    let row_text: String = chars.iter().map(|c| c.ch).collect();
+    if widths.iter().all(|w| *w == 1) {
+        widths.clear();
+    }
+    let blanks = cell_styles.iter().skip(cell).map(|style| Cell {
+        ch: ' ',
+        style: *style,
+    });
+    let units: Vec<Cell> = chars.into_iter().chain(blanks).collect();
     crate::StyledRow {
         text: row_text,
-        styles: encode_styles(&cells),
+        styles: encode_styles(&units),
+        cells: widths,
     }
-}
-
-fn text_len_hint(runs: &[crate::proto::CodePointsPerCell]) -> usize {
-    runs.iter().map(|r| r.repeats.unwrap_or(1).max(1) as usize).sum()
 }
 
 /// The cursor as (column, row on screen), from the absolute buffer coordinates.
@@ -1182,5 +1219,54 @@ mod disconnect_tests {
                 .unwrap()
                 .unwrap();
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod row_tests {
+    use super::*;
+    use crate::grid::decode_styles;
+    use crate::proto::{CellStyle, CodePointsPerCell, LineContents, cell_style::FgColor};
+
+    fn cells(num_code_points: i32, repeats: i32) -> CodePointsPerCell {
+        CodePointsPerCell {
+            num_code_points: Some(num_code_points),
+            repeats: Some(repeats),
+        }
+    }
+
+    fn style(fg: Option<u32>, repeats: u32) -> CellStyle {
+        CellStyle {
+            fg_color: fg.map(FgColor::FgStandard),
+            repeats: Some(repeats),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_line_becomes_one_unit_per_character_with_its_cell_widths() {
+        let row = styled_row(LineContents {
+            text: Some("中an\u{303}".into()),
+            code_points_per_cell: vec![
+                cells(1, 1),
+                cells(0, 1),
+                cells(1, 1),
+                cells(2, 1),
+                cells(0, 1),
+            ],
+            style: vec![style(Some(1), 2), style(None, 3), style(Some(4), 1)],
+            ..Default::default()
+        });
+        assert_eq!(
+            row.text, "中an\u{303} ",
+            "an empty cell after a narrow one is a blank"
+        );
+        assert_eq!(row.cells, vec![2, 1, 1, 0, 1]);
+        let runs: Vec<(u16, u32)> = decode_styles(&row.styles)
+            .iter()
+            .map(|r| (r.len, r.style.fg))
+            .collect();
+        assert_eq!(runs, [(1, 0x0200_0001), (4, 0), (1, 0x0200_0004)]);
+        assert_eq!(crate::row_cells(&row.text, &row.cells), 5);
     }
 }
