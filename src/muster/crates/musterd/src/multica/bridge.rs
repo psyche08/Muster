@@ -5,15 +5,17 @@ use std::{collections::HashMap, net::Ipv4Addr, sync::Arc};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 /// Where a new task for `provider` goes under its stored route (ADR 0374).
-/// `None` is a stored route this daemon cannot read: no new task.
+/// `None` is a stored route this daemon cannot read: no new task. A program
+/// inside `roots`, which the container can write, is never selected.
 fn destination(
     provider: &str,
     route: Option<&native_runtime::Route>,
+    roots: &[PathBuf],
 ) -> Result<Destination, Error> {
     let Some(route) = route else {
         return Ok(Destination::Unavailable);
     };
-    native_runtime::route_destination(route, &routes::inventory(provider)).map_err(Error::from)
+    routes::resolve(route, &routes::inventory(provider), roots)
 }
 
 /// A pinned CatBoss destination. The record is JSON so that daemons before
@@ -43,8 +45,14 @@ fn pin_record(destination: &Destination) -> Option<String> {
 
 /// The destination a pinned task resumes on. The route stored now plays no
 /// part: a pinned task is never re-routed. A desktop pin needs its app
-/// installed, whichever route new tasks take.
-fn read_pin(saved: &str, desktop: impl FnOnce() -> Option<bool>) -> Result<Destination, Error> {
+/// installed, whichever route new tasks take. A program pin needs a native
+/// executable outside `roots`, the directories the container can write.
+fn read_pin(
+    saved: &str,
+    roots: &[PathBuf],
+    desktop: impl FnOnce() -> Option<bool>,
+) -> Result<Destination, Error> {
+    let unavailable = || Error::Unavailable("This task's original CLI is unavailable".into());
     if saved == "desktop" {
         return match desktop() {
             Some(true) => Ok(Destination::Desktop),
@@ -58,12 +66,10 @@ fn read_pin(saved: &str, desktop: impl FnOnce() -> Option<bool>) -> Result<Desti
     }
     if let Some(p) = saved.strip_prefix("cli:") {
         let p = PathBuf::from(p);
-        if p.is_file() {
-            return Ok(Destination::Cli(p));
+        if !routes::pinnable(&p, roots) {
+            return Err(unavailable());
         }
-        return Err(Error::Unavailable(
-            "This task's original CLI is unavailable".into(),
-        ));
+        return Ok(Destination::Cli(p));
     }
     if saved.starts_with('{')
         && let Ok(pin) = serde_json::from_str::<GatewayPin>(saved)
@@ -71,10 +77,8 @@ fn read_pin(saved: &str, desktop: impl FnOnce() -> Option<bool>) -> Result<Desti
     {
         catboss::model_id(&pin.model)
             .map_err(|_| Error::Invalid("Task destination is unreadable".into()))?;
-        if !pin.program.is_absolute() || !native_runtime::native_executable(&pin.program) {
-            return Err(Error::Unavailable(
-                "This task's original CLI is unavailable".into(),
-            ));
+        if !routes::pinnable(&pin.program, roots) {
+            return Err(unavailable());
         }
         return Ok(Destination::Gateway {
             program: pin.program,
@@ -84,50 +88,155 @@ fn read_pin(saved: &str, desktop: impl FnOnce() -> Option<bool>) -> Result<Desti
     Err(Error::Invalid("Task destination is unreadable".into()))
 }
 
+/// A record written where daemons before the host-only pin store kept it,
+/// inside the data root the container mounts: the container may have written
+/// it. A desktop record is taken as is. A program record must also pass the
+/// pinned-program rule and name a program this host would run for the
+/// provider now (`known`); any other one refuses the task. A planted
+/// `cli:/bin/sh` would otherwise run a script the task wrote.
+fn legacy_pin(
+    saved: &str,
+    roots: &[PathBuf],
+    known: impl FnOnce() -> Vec<PathBuf>,
+    desktop: impl FnOnce() -> Option<bool>,
+) -> Result<Destination, Error> {
+    let destination = read_pin(saved, roots, desktop)?;
+    let program = match &destination {
+        Destination::Cli(program) | Destination::Gateway { program, .. } => program,
+        Destination::Desktop | Destination::Unavailable => return Ok(destination),
+    };
+    let same = |known: &Path| {
+        known == program
+            || matches!((known.canonicalize(), program.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    };
+    if known().iter().any(|known| same(known)) {
+        Ok(destination)
+    } else {
+        Err(Error::Unavailable(
+            "This task's earlier runtime record cannot be verified; start the task again".into(),
+        ))
+    }
+}
+
+/// Where one task's pin is kept: the host-only store beside the daemon's
+/// Multica configuration, and the record daemons before it wrote inside the
+/// data root the container mounts.
+struct PinPaths {
+    private: PathBuf,
+    legacy: PathBuf,
+}
+
+impl PinPaths {
+    fn new(config: &Path, session_root: &Path, key: &str) -> Result<Self, Error> {
+        Ok(Self {
+            private: private_dir(config, "multica-pins")?.join(key),
+            legacy: session_root.join("destination"),
+        })
+    }
+}
+
 // Pin a task's destination before opening a provider process. A resumed
 // desktop task cannot become a fresh CLI task when its app disappears, and a
 // changed route applies only to tasks that have not been pinned yet.
 // The route is read from `config` only for a task that has no pin yet; an
 // unreadable configuration then takes no task.
-fn pinned_destination(root: &Path, provider: &str, config: &Path) -> Result<Destination, Error> {
-    pin(
-        root,
-        || destination(provider, read_config(config)?.route(provider).as_ref()),
-        || routes::desktop_installed(provider),
-    )
+fn pinned_destination(
+    paths: &PinPaths,
+    provider: &str,
+    config: &Path,
+    roots: &[PathBuf],
+) -> Result<Destination, Error> {
+    let select = &|| {
+        destination(
+            provider,
+            read_config(config)?.route(provider).as_ref(),
+            roots,
+        )
+    };
+    // A pin from before the host-only store names the CLI this host resolves
+    // for the provider (all those daemons pinned) or what the route selects.
+    let known = || {
+        let mut known: Vec<PathBuf> = routes::inventory(provider).cli.into_iter().collect();
+        if let Ok(Destination::Cli(program) | Destination::Gateway { program, .. }) = select() {
+            known.push(program);
+        }
+        known
+    };
+    pin(paths, roots, select, known, || {
+        routes::desktop_installed(provider)
+    })
 }
 
+/// Read one task's pin, migrate a verified legacy one, or pin what `select`
+/// chooses. Once the host-only record exists, the legacy location is never
+/// read again.
 fn pin(
-    root: &Path,
+    paths: &PinPaths,
+    roots: &[PathBuf],
     select: impl Fn() -> Result<Destination, Error>,
+    known: impl Fn() -> Vec<PathBuf>,
     desktop: impl Fn() -> Option<bool>,
 ) -> Result<Destination, Error> {
-    std::fs::create_dir_all(root).map_err(io)?;
-    let path = root.join("destination");
-    if let Ok(saved) = std::fs::read_to_string(&path) {
-        return read_pin(&saved, desktop);
+    if let Some(saved) = read_record(&paths.private)? {
+        return read_pin(&saved, roots, &desktop);
     }
-    let selected = select()?;
+    let selected = match read_record(&paths.legacy)? {
+        Some(saved) => legacy_pin(&saved, roots, &known, &desktop)?,
+        None => select()?,
+    };
     let Some(record) = pin_record(&selected) else {
         return Ok(selected);
     };
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
+    // `create_new` also refuses a link planted at the path.
     options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    match options.open(&path) {
+    match options.open(&paths.private) {
         Ok(mut f) => {
             f.write_all(record.as_bytes()).map_err(io)?;
             f.sync_all().map_err(io)?;
             Ok(selected)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => pin(root, select, desktop),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            pin(paths, roots, select, known, desktop)
+        }
         Err(e) => Err(io(e)),
     }
+}
+
+/// One bounded pin record; `None` when there is none. A link, a directory, a
+/// FIFO or an oversized file is refused, never followed or waited on.
+fn read_record(path: &Path) -> Result<Option<String>, Error> {
+    use std::io::Read;
+    let unreadable = || Error::Invalid("Task destination is unreadable".into());
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(unreadable()),
+    };
+    if !file.metadata().map_err(|_| unreadable())?.is_file() {
+        return Err(unreadable());
+    }
+    let mut saved = String::new();
+    file.take(16 * 1024 + 1)
+        .read_to_string(&mut saved)
+        .map_err(|_| unreadable())?;
+    if saved.len() > 16 * 1024 {
+        return Err(unreadable());
+    }
+    Ok(Some(saved))
 }
 async fn line<R: tokio::io::AsyncBufRead + Unpin>(r: &mut R) -> Option<String> {
     let mut s = String::new();
@@ -406,9 +515,10 @@ pub(super) async fn ensure(
     let mut bridge = manager.bridge.lock().await;
     let rebound = listen(&mut bridge, c, &manager.path, socket, gateway).await?;
     let [codex, claude] = routes::PROVIDERS;
+    let roots = routes::mounted_roots(c);
     let destinations = [
-        destination(codex, c.route(codex).as_ref())?,
-        destination(claude, c.route(claude).as_ref())?,
+        destination(codex, c.route(codex).as_ref(), &roots)?,
+        destination(claude, c.route(claude).as_ref(), &roots)?,
     ];
     let bridge = bridge.as_mut().expect("listen publishes a bridge");
     reconcile_wrappers(manager, c, incarnation, &destinations, bridge).await?;
@@ -520,16 +630,16 @@ async fn listen(
             allowed,
             c.server_url.clone(),
             config.to_path_buf(),
+            routes::mounted_roots(c).into(),
         ),
     });
     Ok(true)
 }
 
-/// The private CLI profiles of CatBoss-routed tasks, beside the daemon's
-/// Multica configuration. They stay out of the data root the container
-/// mounts, so a task cannot plant configuration its host CLI would load.
-fn gateway_profiles(config: &Path) -> Result<PathBuf, Error> {
-    let dir = config.with_file_name("multica-catboss");
+/// A host-only directory beside the daemon's Multica configuration, out of
+/// the data root the container mounts: mode 0700, never a link.
+fn private_dir(config: &Path, name: &str) -> Result<PathBuf, Error> {
+    let dir = config.with_file_name(name);
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -538,13 +648,35 @@ fn gateway_profiles(config: &Path) -> Result<PathBuf, Error> {
         builder.mode(0o700);
     }
     builder.create(&dir).map_err(io)?;
+    let metadata = std::fs::symlink_metadata(&dir).map_err(io)?;
+    if !metadata.is_dir() {
+        return Err(Error::Unavailable(format!(
+            "Multica host state {name} is not a private directory"
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(io)?;
+        }
+    }
     Ok(dir)
+}
+
+/// The private CLI profiles of CatBoss-routed tasks, beside the daemon's
+/// Multica configuration. They stay out of the data root the container
+/// mounts, so a task cannot plant configuration its host CLI would load.
+fn gateway_profiles(config: &Path) -> Result<PathBuf, Error> {
+    private_dir(config, "multica-catboss")
 }
 
 /// Serve one listener for this process's lifetime. Each connection is one
 /// scheduler task: a connection that cannot prove a task identity is dropped
 /// before any provider process or session directory is created. Each new
-/// task reads the stored route from `config` when it is pinned.
+/// task reads the stored route from `config` when it is pinned, and keeps its
+/// pin beside `config`, out of the mounted `roots`.
+#[allow(clippy::too_many_arguments)]
 fn spawn_bridge(
     listener: tokio::net::TcpListener,
     token: String,
@@ -553,6 +685,7 @@ fn spawn_bridge(
     allowed: PathBuf,
     server_url: String,
     config: PathBuf,
+    roots: Arc<[PathBuf]>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let http = crate::cloud_http::Client::connect().ok();
@@ -564,7 +697,7 @@ fn spawn_bridge(
                 accepted=listener.accept()=>{
                     let Ok((stream,_))=accepted else{break};let Ok(permit)=permits.clone().try_acquire_owned()else{continue};
                     let token=token.clone();let socket=socket.clone();let root=root.clone();let allowed=allowed.clone();
-                    let http=http.clone(); let server_url=server_url.clone(); let config=config.clone();
+                    let http=http.clone(); let server_url=server_url.clone(); let config=config.clone(); let roots=roots.clone();
                     clients.spawn(async move {
                         let _permit=permit;let (read,mut write)=stream.into_split();let mut reader=BufReader::new(read);
                         let Ok(Some(launch))=tokio::time::timeout(Duration::from_secs(5),handshake(&mut reader,&token,&allowed)).await else{return};
@@ -574,7 +707,8 @@ fn spawn_bridge(
                         };
                         let session_root=root.join(".runtime-sessions").join(&key);
                         let result:Result<(),String>=async {
-                            match pinned_destination(&session_root,&launch.provider,&config).map_err(|e|e.to_string())? {
+                            let pins=PinPaths::new(&config,&session_root,&key).map_err(|e|e.to_string())?;
+                            match pinned_destination(&pins,&launch.provider,&config,&roots).map_err(|e|e.to_string())? {
                                 Destination::Unavailable=>Err("Provider is unavailable".into()),
                                 Destination::Cli(program)=>{
                                     #[cfg(unix)]
@@ -752,46 +886,83 @@ mod tests {
         path.to_path_buf()
     }
 
+    /// One task's pin paths in a fixture: the host-only store beside
+    /// `state/multica.json`, the legacy record inside the `data` root.
+    #[cfg(unix)]
+    fn pin_paths(state: &Path, data: &Path, key: &str) -> PinPaths {
+        let session_root = data.join(".runtime-sessions").join(key);
+        PinPaths::new(&state.join("multica.json"), &session_root, key).unwrap()
+    }
+
+    /// Plant a legacy record the way a container could.
+    #[cfg(unix)]
+    fn plant(paths: &PinPaths, record: &str) {
+        std::fs::create_dir_all(paths.legacy.parent().unwrap()).unwrap();
+        std::fs::write(&paths.legacy, record).unwrap();
+    }
+
+    #[cfg(unix)]
     #[test]
     fn a_pinned_task_keeps_its_destination_when_the_route_changes() {
+        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let cli = dir.path().join("fixture-cli");
-        std::fs::write(&cli, "#!/bin/sh\n").unwrap();
-        let other = dir.path().join("fixture-other-cli");
-        std::fs::write(&other, "#!/bin/sh\n").unwrap();
+        let (state, data) = (dir.path().join("state"), dir.path().join("data"));
+        let roots = [data.clone()];
+        let cli = native_fixture(&dir.path().join("fixture-cli"));
+        let other = native_fixture(&dir.path().join("fixture-other-cli"));
 
-        let desktop = dir.path().join("desktop-task");
+        let desktop = pin_paths(&state, &data, "desktop-task");
         assert_eq!(
-            pin(&desktop, || Ok(Destination::Desktop), || Some(true)).unwrap(),
+            pin(
+                &desktop,
+                &roots,
+                || Ok(Destination::Desktop),
+                Vec::new,
+                || Some(true)
+            )
+            .unwrap(),
             Destination::Desktop
         );
+        // The pin is kept on the host only, in a private directory.
         assert_eq!(
-            std::fs::read_to_string(desktop.join("destination")).unwrap(),
+            std::fs::read_to_string(&desktop.private).unwrap(),
             "desktop"
         );
+        assert_eq!(desktop.private.parent(), Some(&*state.join("multica-pins")));
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(desktop.private.parent().unwrap()), 0o700);
+        assert_eq!(mode(&desktop.private), 0o600);
+        assert!(!data.exists(), "the mounted data root holds no pin");
         // New tasks now go to a CLI; this one stays on its desktop app ...
         let now_cli = || Ok(Destination::Cli(other.clone()));
         assert_eq!(
-            pin(&desktop, now_cli, || Some(true)).unwrap(),
+            pin(&desktop, &roots, now_cli, Vec::new, || Some(true)).unwrap(),
             Destination::Desktop
         );
         // ... and is refused, not moved, once that app is gone.
         assert!(matches!(
-            pin(&desktop, now_cli, || Some(false)),
+            pin(&desktop, &roots, now_cli, Vec::new, || Some(false)),
             Err(Error::Unavailable(_))
         ));
         assert!(matches!(
-            pin(&desktop, now_cli, || None),
+            pin(&desktop, &roots, now_cli, Vec::new, || None),
             Err(Error::Unavailable(_))
         ));
 
-        let task = dir.path().join("cli-task");
+        let task = pin_paths(&state, &data, "cli-task");
         assert_eq!(
-            pin(&task, || Ok(Destination::Cli(cli.clone())), || Some(false)).unwrap(),
+            pin(
+                &task,
+                &roots,
+                || Ok(Destination::Cli(cli.clone())),
+                Vec::new,
+                || Some(false)
+            )
+            .unwrap(),
             Destination::Cli(cli.clone())
         );
         assert_eq!(
-            std::fs::read_to_string(task.join("destination")).unwrap(),
+            std::fs::read_to_string(&task.private).unwrap(),
             format!("cli:{}", cli.display())
         );
         for now in [
@@ -804,25 +975,45 @@ mod tests {
             Destination::Unavailable,
         ] {
             assert_eq!(
-                pin(&task, || Ok(now.clone()), || Some(true)).unwrap(),
+                pin(&task, &roots, || Ok(now.clone()), Vec::new, || Some(true)).unwrap(),
                 Destination::Cli(cli.clone())
             );
         }
         std::fs::remove_file(&cli).unwrap();
         assert!(matches!(
-            pin(&task, || Ok(Destination::Desktop), || Some(true)),
+            pin(
+                &task,
+                &roots,
+                || Ok(Destination::Desktop),
+                Vec::new,
+                || Some(true)
+            ),
             Err(Error::Unavailable(_))
         ));
 
         // An unavailable route pins nothing; the next available one does.
-        let waiting = dir.path().join("waiting-task");
+        let waiting = pin_paths(&state, &data, "waiting-task");
         assert_eq!(
-            pin(&waiting, || Ok(Destination::Unavailable), || Some(true)).unwrap(),
+            pin(
+                &waiting,
+                &roots,
+                || Ok(Destination::Unavailable),
+                Vec::new,
+                || Some(true)
+            )
+            .unwrap(),
             Destination::Unavailable
         );
-        assert!(!waiting.join("destination").exists());
+        assert!(!waiting.private.exists());
         assert_eq!(
-            pin(&waiting, || Ok(Destination::Desktop), || Some(true)).unwrap(),
+            pin(
+                &waiting,
+                &roots,
+                || Ok(Destination::Desktop),
+                Vec::new,
+                || Some(true)
+            )
+            .unwrap(),
             Destination::Desktop
         );
     }
@@ -831,6 +1022,8 @@ mod tests {
     #[test]
     fn a_catboss_pin_round_trips_and_is_unreadable_to_older_daemons() {
         let dir = tempfile::tempdir().unwrap();
+        let (state, data) = (dir.path().join("state"), dir.path().join("data"));
+        let roots = [data.clone()];
         let program = native_fixture(&dir.path().join("fixture-codex"));
         let gateway = Destination::Gateway {
             program: program.clone(),
@@ -841,28 +1034,46 @@ mod tests {
         // every other record as unreadable.
         assert_ne!(record, "desktop");
         assert!(!record.starts_with("cli:"));
-        let task = dir.path().join("task");
+        let task = pin_paths(&state, &data, "task");
         assert_eq!(
-            pin(&task, || Ok(gateway.clone()), || Some(true)).unwrap(),
+            pin(
+                &task,
+                &roots,
+                || Ok(gateway.clone()),
+                Vec::new,
+                || Some(true)
+            )
+            .unwrap(),
             gateway
         );
         assert_eq!(
-            pin(&task, || Ok(Destination::Desktop), || Some(true)).unwrap(),
+            pin(
+                &task,
+                &roots,
+                || Ok(Destination::Desktop),
+                Vec::new,
+                || Some(true)
+            )
+            .unwrap(),
             gateway
         );
 
         // The records written before ADR 0374 still read.
         assert_eq!(
-            read_pin("desktop", || Some(true)).unwrap(),
+            read_pin("desktop", &roots, || Some(true)).unwrap(),
             Destination::Desktop
         );
         assert_eq!(
-            read_pin(&format!("cli:{}", program.display()), || Some(true)).unwrap(),
+            read_pin(&format!("cli:{}", program.display()), &roots, || Some(true)).unwrap(),
             Destination::Cli(program.clone())
         );
 
+        // Every program record needs an absolute native executable outside
+        // the roots the container can write.
         let script = dir.path().join("fixture-script");
         std::fs::write(&script, "#!/bin/sh\n").unwrap();
+        std::fs::create_dir_all(data.join("bin")).unwrap();
+        let mounted = native_fixture(&data.join("bin/codex"));
         let record = |route: &str, program: &Path, model: &str| {
             serde_json::json!({"route": route, "program": program, "model": model}).to_string()
         };
@@ -875,10 +1086,138 @@ mod tests {
             record("catboss", &program, ""),
             record("catboss", Path::new("fixture-codex"), "example/coding"),
             record("catboss", &script, "example/coding"),
+            record("catboss", &mounted, "example/coding"),
             record("catboss", &dir.path().join("missing"), "example/coding"),
+            "cli:fixture-codex".into(),
+            format!("cli:{}", script.display()),
+            format!("cli:{}", mounted.display()),
         ] {
-            assert!(read_pin(&bad, || Some(true)).is_err(), "{bad}");
+            assert!(read_pin(&bad, &roots, || Some(true)).is_err(), "{bad}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn legacy_pins_are_verified_once_and_then_kept_on_the_host() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let (state, data) = (dir.path().join("state"), dir.path().join("data"));
+        let roots = [data.clone(), data.join("workspaces")];
+        let cli = native_fixture(&dir.path().join("fixture-cli"));
+        let script = dir.path().join("fixture-script");
+        std::fs::write(&script, "#!/bin/sh\n").unwrap();
+        std::fs::create_dir_all(data.join("workspaces/w")).unwrap();
+        let mounted = native_fixture(&data.join("workspaces/w/codex"));
+        let known = || vec![cli.clone()];
+        let new_task = || Ok(Destination::Desktop);
+        let catboss = |program: &Path| {
+            serde_json::json!({"route": "catboss", "program": program, "model": "example/coding"})
+                .to_string()
+        };
+
+        // Planted records are refused and never copied to the host: a native
+        // program the provider would not run (a shell would run the task's
+        // own `app-server` script), a script, a program in a mounted root,
+        // a relative path, and records that are not files.
+        let planted = [
+            "cli:/bin/sh".to_string(),
+            catboss(Path::new("/bin/sh")),
+            format!("cli:{}", script.display()),
+            format!("cli:{}", mounted.display()),
+            "cli:fixture-cli".into(),
+            "unreadable".into(),
+            "x".repeat(32 * 1024),
+        ];
+        for (n, record) in planted.iter().enumerate() {
+            let paths = pin_paths(&state, &data, &format!("planted-{n}"));
+            plant(&paths, record);
+            assert!(
+                pin(&paths, &roots, new_task, known, || Some(true)).is_err(),
+                "{record}"
+            );
+            assert!(!paths.private.exists(), "{record}");
+        }
+        let target = pin_paths(&state, &data, "link-target");
+        plant(&target, "desktop");
+        let linked = pin_paths(&state, &data, "planted-link");
+        std::fs::create_dir_all(linked.legacy.parent().unwrap()).unwrap();
+        symlink(&target.legacy, &linked.legacy).unwrap();
+        assert!(pin(&linked, &roots, new_task, known, || Some(true)).is_err());
+        assert!(!linked.private.exists());
+        let fifo = pin_paths(&state, &data, "planted-fifo");
+        std::fs::create_dir_all(fifo.legacy.parent().unwrap()).unwrap();
+        let path = std::ffi::CString::new(fifo.legacy.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+        assert!(pin(&fifo, &roots, new_task, known, || Some(true)).is_err());
+
+        // A valid legacy pin migrates once, whatever new tasks take now ...
+        let migrated = pin_paths(&state, &data, "legacy-cli");
+        plant(&migrated, &format!("cli:{}", cli.display()));
+        assert_eq!(
+            pin(&migrated, &roots, new_task, known, || Some(true)).unwrap(),
+            Destination::Cli(cli.clone())
+        );
+        assert_eq!(
+            std::fs::read_to_string(&migrated.private).unwrap(),
+            format!("cli:{}", cli.display())
+        );
+        // ... and the mounted copy is never read again.
+        for record in ["desktop", "cli:/bin/sh", "unreadable"] {
+            plant(&migrated, record);
+            assert_eq!(
+                pin(&migrated, &roots, new_task, known, || Some(true)).unwrap(),
+                Destination::Cli(cli.clone())
+            );
+        }
+        let gateway = pin_paths(&state, &data, "legacy-catboss");
+        plant(&gateway, &catboss(&cli));
+        assert_eq!(
+            pin(&gateway, &roots, new_task, known, || Some(true)).unwrap(),
+            Destination::Gateway {
+                program: cli.clone(),
+                model: "example/coding".into()
+            }
+        );
+        let desktop = pin_paths(&state, &data, "legacy-desktop");
+        plant(&desktop, "desktop");
+        assert_eq!(
+            pin(
+                &desktop,
+                &roots,
+                || Ok(Destination::Cli(cli.clone())),
+                known,
+                || Some(true)
+            )
+            .unwrap(),
+            Destination::Desktop
+        );
+        assert_eq!(
+            std::fs::read_to_string(&desktop.private).unwrap(),
+            "desktop"
+        );
+
+        // A record planted after a task was pinned cannot override it.
+        let pinned = pin_paths(&state, &data, "pinned");
+        assert_eq!(
+            pin(
+                &pinned,
+                &roots,
+                || Ok(Destination::Cli(cli.clone())),
+                known,
+                || Some(true)
+            )
+            .unwrap(),
+            Destination::Cli(cli.clone())
+        );
+        plant(&pinned, "desktop");
+        assert_eq!(
+            pin(&pinned, &roots, new_task, known, || Some(true)).unwrap(),
+            Destination::Cli(cli.clone())
+        );
+        // Nor can a link in the host-only store.
+        let swapped = pin_paths(&state, &data, "swapped");
+        symlink(&desktop.private, &swapped.private).unwrap();
+        assert!(pin(&swapped, &roots, new_task, known, || Some(true)).is_err());
     }
 
     #[cfg(unix)]
@@ -886,6 +1225,8 @@ mod tests {
     async fn a_custom_route_pins_and_forwards_to_the_chosen_executable() {
         let root = tempfile::tempdir().unwrap();
         let cwd = root.path().canonicalize().unwrap();
+        let data = root.path().join("data");
+        let roots = [data.clone()];
         // The stored route names a real native executable that relays its input.
         let config = root.path().join("multica.json");
         let mut c = Config::default();
@@ -898,19 +1239,48 @@ mod tests {
             },
         );
         std::fs::write(&config, serde_json::to_vec(&c).unwrap()).unwrap();
-        let task = root.path().join("task");
+        let task = pin_paths(root.path(), &data, "task");
         assert_eq!(
-            pinned_destination(&task, "codex", &config).unwrap(),
+            pinned_destination(&task, "codex", &config, &roots).unwrap(),
             Destination::Cli("/bin/cat".into())
         );
+        // A legacy pin naming the program the route selects migrates; one
+        // naming any other program is refused.
+        let legacy = pin_paths(root.path(), &data, "legacy-task");
+        plant(&legacy, "cli:/bin/cat");
+        assert_eq!(
+            pinned_destination(&legacy, "codex", &config, &roots).unwrap(),
+            Destination::Cli("/bin/cat".into())
+        );
+        let planted = pin_paths(root.path(), &data, "planted-task");
+        plant(&planted, "cli:/bin/sh");
+        assert!(pinned_destination(&planted, "codex", &config, &roots).is_err());
         // The pin holds after the stored configuration becomes unreadable;
         // a task without a pin is then refused.
         std::fs::write(&config, "not json").unwrap();
         assert_eq!(
-            pinned_destination(&task, "codex", &config).unwrap(),
+            pinned_destination(&task, "codex", &config, &roots).unwrap(),
             Destination::Cli("/bin/cat".into())
         );
-        assert!(pinned_destination(&root.path().join("other-task"), "codex", &config).is_err());
+        let other = pin_paths(root.path(), &data, "other-task");
+        assert!(pinned_destination(&other, "codex", &config, &roots).is_err());
+        // A custom program inside a mounted root is never selected.
+        std::fs::create_dir_all(data.join("bin")).unwrap();
+        let mounted = native_fixture(&data.join("bin/codex"));
+        c.set_route(
+            "codex",
+            &native_runtime::Route {
+                kind: native_runtime::RouteKind::Custom,
+                custom_path: mounted,
+                ..Default::default()
+            },
+        );
+        std::fs::write(&config, serde_json::to_vec(&c).unwrap()).unwrap();
+        assert_eq!(
+            pinned_destination(&other, "codex", &config, &roots).unwrap(),
+            Destination::Unavailable
+        );
+        assert!(!other.private.exists());
         let launch = Launch {
             provider: "codex".into(),
             cwd,
@@ -1272,6 +1642,7 @@ mod tests {
             data.clone(),
             "https://example.invalid".into(),
             host.join("multica.json"),
+            vec![data.clone()].into(),
         );
         let task = [("MULTICA_TASK_ID", "task-a")];
         let in_root = task_dir.canonicalize().unwrap();
