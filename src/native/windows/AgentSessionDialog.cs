@@ -9,6 +9,7 @@ internal sealed class AgentSessionDialog : Form
     readonly TextBox directory = new() { Name = "Directory", Dock = DockStyle.Fill };
     readonly TextBox prompt = new() { Name = "Prompt", Dock = DockStyle.Fill, Multiline = true,
                                       AcceptsReturn = true, ScrollBars = ScrollBars.Vertical };
+    readonly TextBox catbossModel = new() { Name = "CatBossModel", Dock = DockStyle.Fill };
     readonly bool desktop;
 
     static ComboBox Picker(string name) => new()
@@ -24,7 +25,7 @@ internal sealed class AgentSessionDialog : Form
         ShowInTaskbar = false;
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(480, desktop ? 410 : 270);
+        ClientSize = new Size(480, desktop ? 410 : 325);
         MinimumSize = new Size(340, 230);
         var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         var fields = new TableLayoutPanel { Dock = DockStyle.Top, Padding = new Padding(14),
@@ -46,6 +47,7 @@ internal sealed class AgentSessionDialog : Form
         Field(desktop ? "Mac" : "Device", device);
         Field(desktop ? "App" : "CLI agent", provider);
         Field("Absolute directory on the selected device", directory);
+        if (!desktop) Field("CatBoss model ID (optional)", catbossModel);
         if (desktop)
         {
             prompt.MinimumSize = new Size(0, 80);
@@ -53,7 +55,7 @@ internal sealed class AgentSessionDialog : Form
         }
         Add(new Label { Text = desktop
             ? "Create and send opens a Code session on the selected Mac and sends the first message."
-            : "The directory must exist and the CLI agent must be installed and signed in on the selected device.",
+            : "Leave the model empty to use the CLI’s usual account. A CatBoss session uses the gateway on the selected device.",
             AutoSize = true, MaximumSize = new Size(430, 0) });
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true,
@@ -108,6 +110,6 @@ internal sealed class AgentSessionDialog : Form
         string app = (string)provider.SelectedItem!;
         return desktop
             ? new Intent { NativeCreate = new() { DeviceId = target, Provider = app, Directory = directory.Text, Prompt = prompt.Text } }
-            : new Intent { OrcaCreate = new() { DeviceId = target, Agent = app, Directory = directory.Text } };
+            : new Intent { OrcaCreate = new() { DeviceId = target, Agent = app, Directory = directory.Text, CatbossModel = catbossModel.Text } };
     }
 }

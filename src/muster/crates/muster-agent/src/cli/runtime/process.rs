@@ -24,6 +24,7 @@ impl Process {
         session: String,
         path: Option<&std::ffi::OsStr>,
         env: &[(String, String)],
+        gateway: Option<&catboss::Launch>,
     ) -> Result<Arc<Self>, Error> {
         let mut cmd = tokio::process::Command::new(program);
         cmd.args(args)
@@ -48,6 +49,9 @@ impl Process {
         // logged here or anywhere else in this layer.
         for (name, value) in env {
             cmd.env(name, value);
+        }
+        if let Some(gateway) = gateway {
+            gateway.configure(&mut cmd, claude);
         }
         #[cfg(unix)]
         cmd.process_group(0);

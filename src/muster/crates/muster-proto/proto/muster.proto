@@ -205,6 +205,8 @@ message OrcaCreateRequest {
   // own permission rules and settings apply. Written under Claude's own
   // config lock, leaving every other entry as it was.
   bool trust = 7;
+  // Optional model ID for the host-local gateway; requires CLI_CATBOSS support.
+  string catboss_model = 8;
 }
 
 message Response {

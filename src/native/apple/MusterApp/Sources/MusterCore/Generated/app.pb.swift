@@ -1394,6 +1394,8 @@ public nonisolated struct Muster_App_OrcaCreate: Sendable {
 
   public var agent: String = String()
 
+  public var catbossModel: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6493,7 +6495,7 @@ nonisolated extension Muster_App_SelectDevice: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Muster_App_OrcaCreate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".OrcaCreate"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}directory\0\u{1}agent\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}directory\0\u{1}agent\0\u{3}catboss_model\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6504,6 +6506,7 @@ nonisolated extension Muster_App_OrcaCreate: SwiftProtobuf.Message, SwiftProtobu
       case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.directory) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.agent) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.catbossModel) }()
       default: break
       }
     }
@@ -6519,6 +6522,9 @@ nonisolated extension Muster_App_OrcaCreate: SwiftProtobuf.Message, SwiftProtobu
     if !self.agent.isEmpty {
       try visitor.visitSingularStringField(value: self.agent, fieldNumber: 3)
     }
+    if !self.catbossModel.isEmpty {
+      try visitor.visitSingularStringField(value: self.catbossModel, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6526,6 +6532,7 @@ nonisolated extension Muster_App_OrcaCreate: SwiftProtobuf.Message, SwiftProtobu
     if lhs.deviceID != rhs.deviceID {return false}
     if lhs.directory != rhs.directory {return false}
     if lhs.agent != rhs.agent {return false}
+    if lhs.catbossModel != rhs.catbossModel {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -12,8 +12,8 @@ and an existing absolute directory on that device. The session works in that
 directory; creation from the app does not create a Git branch/worktree or run
 setup scripts.
 Open it and send a message using Muster's normal composer. The CLI is started
-lazily on the first message. Native Codex/Claude CLIs must already be installed
-and signed in on that device. On macOS, the native CLI bundled with the installed ChatGPT desktop app is
+lazily on the first message. Native Codex/Claude CLIs must already be installed on that device. Sessions using
+the usual account require its normal sign-in. On macOS, the native CLI bundled with the installed ChatGPT desktop app is
 preferred over standalone Codex installations, which can lag behind the models
 configured by the desktop app. If that native executable is unavailable, lookup
 falls back to absolute PATH entries and the usual native installation directories.
@@ -42,6 +42,24 @@ worktree, folder trust and Claude's auto mode
   and settings apply as they would after accepting the trust dialog.
 - `permission_mode` is `default` or, for Claude, `auto`. Modes that skip
   prompts are refused.
+
+## Coding with a CatBoss model
+
+In **New CLI session**, choose the host and CLI, then enter a **CatBoss model ID**.
+Use the exact ID of a tool-capable model from the gateway on that host
+(`GET /v1/models`). Leave the field empty for the usual CLI account.
+The CLI, workspace and gateway all run on the selected host, including when the
+session was opened from a phone. The default endpoint is `127.0.0.1:3425`.
+Set `MUSTER_CATBOSS_PORT` in the host daemon's environment for a custom port.
+
+Codex uses the Responses API. Claude uses Messages and requires a CLI with
+`--bare` support. Its built-in coding tools and permission prompts are
+available. Bare mode skips personal hooks, plugin sync and automatic
+`CLAUDE.md` discovery. Muster keeps the selected model and CLI profile with
+the session across restarts. The gateway receives the application identifier
+`catboss-muster`. To use a specific upstream account, select its provider/model
+ID and check the gateway's routing policy. An unavailable gateway causes the
+request to fail. See [ADR 0336](adr/0336-catboss-cli-sessions.md).
 
 ## Ownership and transport
 
@@ -75,9 +93,8 @@ worktree, folder trust and Claude's auto mode
 ## Current limits and verification
 
 Text prompts, structured questions, approvals, interruption, revisioned history,
-and resumption are supported. Attachments, model selection and file browsing are
-not offered by this adapter. Provider-specific session configuration stays in the
-native CLI's configuration. History is bounded to 10000 items and individual
+and resumption are supported. Attachments and file browsing are unavailable in this adapter. Ordinary sessions
+use the model in the native CLI's configuration. History is bounded to 10000 items and individual
 provider frames to 8 MiB. Source tests exercise both CLI protocols using a
 subprocess fixture, including ambiguous delivery, persistence and expired prompts.
 
