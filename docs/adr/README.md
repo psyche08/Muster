@@ -447,3 +447,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0330](0330-focused-remote-escape.md) | Accepted for implementation | Forward Escape from the focused Mac Remote viewer |
 | [0332](0332-windows-requester-locked-use-auth.md) | Accepted for implementation | Make local confirmation optional for Windows Locked Use requests |
 | [0334](0334-harmony-leveldb-link.md) | Accepted, build verified | Link the in-memory LevelDB backend in application builds |
+| [0335](0335-harmony-device-version-47.md) | Accepted for packaging | Package HarmonyOS device build 47 |

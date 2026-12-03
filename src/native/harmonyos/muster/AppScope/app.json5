@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "dev.linsheng.muster",
     "vendor": "Muster",
-    "versionCode": 1,
-    "versionName": "0.1.0",
+    "versionCode": 47,
+    "versionName": "1.0.47",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }
