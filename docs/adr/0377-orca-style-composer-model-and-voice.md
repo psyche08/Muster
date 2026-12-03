@@ -54,13 +54,17 @@ fixed model.
 
 ### When options load
 
-Options load automatically when a chat opens, if reading them needs no window:
+Options load automatically when a chat opens only for a CLI session whose
+provider profile offers `ModelOptions`. The host daemon serves those whether
+or not its Mac is locked.
 
-- a CLI session whose provider profile offers `ModelOptions`;
-- a plugin-route app.
+Every app session loads only when the user opens the model menu:
 
-A desktop app driven through Accessibility shows its own picker to be read and
-may need Locked Use. It loads only when the user opens the model menu.
+- A desktop app driven through Accessibility shows its own picker to be read.
+- Even an app with its own local interface (a plugin route such as Orca IDE)
+  is a Locked Use operation when a remote device asks a locked Mac. An
+  unasked read would unlock that Mac under its cover just because a chat was
+  opened.
 
 ### CLI model and effort
 
@@ -75,11 +79,20 @@ The chosen model and effort are journaled in the CLI session (`model` and
 Codex:
 
 - Reads the catalog with `model/list`: at most 8 pages, hidden models
-  excluded.
+  excluded. This needs only an initialized app-server.
+- Never starts a thread to read options. Codex saves a thread only with its
+  first turn, and resuming one that never had a turn fails with "no rollout
+  found for thread id", so the thread is started or resumed by the first send.
 - Sends the choice as `model` and `effort` on every `turn/start`. Codex applies
   them "for this turn and subsequent turns".
-- Without a choice, the current model is the one the `thread/start` or
-  `thread/resume` reply reports.
+- Without a choice, the current model and effort are the ones the
+  `thread/start` or `thread/resume` reply reports. Before the first send they
+  come from `config/read` for the session's directory, which is what a thread
+  would start with.
+- If a resume is refused while the journal holds no message or turn for the
+  session, the next send starts a new thread. Nothing is lost, and this also
+  repairs a session left with an unsaved thread. Once the session has a
+  conversation, a refused resume is still an error.
 
 Claude Code:
 
@@ -90,8 +103,27 @@ Claude Code:
   `applied.effort`).
 - Starts a restarted child with `--model` and `--effort`.
 
-Every name is checked against the catalog before anything is written. An
-effort the new model does not offer is dropped.
+Every name is checked against the catalog before anything is written.
+
+The current model is the journaled choice, else the row the CLI reports
+running. A report is matched by value, else by the id a row resolves to,
+the default row first. The CLI's default row stands in only when the CLI
+reports nothing, never for a model it reports running. A running model the
+catalog does not list (a hidden Codex model, or a Claude model set outside
+Muster by its full id) is listed as it is, so the composer never names another
+model.
+
+Both CLIs keep an effort across a model change, so it cannot simply be
+dropped. An effort the new model offers is kept. Otherwise it is replaced by
+the model's own default (Codex), or else by the nearest level the model offers
+below it, or else by its lowest. The replacement is journaled and sent:
+
+- on Codex's next `turn/start`;
+- to Claude at once, with `apply_flag_settings`, and as `--effort` after a
+  restart.
+
+The journal, the CLI and the composer then name the same effort. A model that
+offers no effort leaves the effort empty.
 
 A CatBoss session returns its fixed model as the only option, selected, and
 refuses any choice.
@@ -125,13 +157,27 @@ The rules also:
 - redact the key from service errors and bound their length;
 - clean the transcript and cap it at 20000 characters.
 
-musterd sends the request without following redirects, using the platform
-trust store and a 90 s budget, and keeps at most 1 MiB of the reply. It never
-formats a transport error, because one could contain a header.
+musterd sends the request without following redirects and with a 90 s budget,
+and keeps at most 1 MiB of the reply. It checks certificates with the
+device's own trust store on a Mac and on an iPhone or iPad
+(`rustls-platform-verifier`). A speech server behind a CA the owner trusts on
+the device therefore works from either. This wider trust is scoped to voice
+input; other clients keep theirs. musterd never formats a transport error,
+because one could contain a header.
 
 The transcript reaches only the chat and recording (`transcript_id`) it
 answers. Swift appends it to the draft. If Send was pressed while recording,
 Swift sends once the words are in. Errors show under the composer.
+
+The core keeps a chat's voice slot when the same conversation is shown again,
+so a transcript in flight still lands. It empties the slot when another
+conversation opens. When Swift sees its awaited slot emptied, it drops the
+recording's pending Send and says the recording was discarded, so a later
+transcript can never send on its behalf.
+
+When the composer goes away it cancels the recorder. A cancel also stops a
+start still waiting on the microphone permission prompt: allowing it
+afterwards records nothing.
 
 ### Voice settings
 
@@ -187,7 +233,10 @@ The new messages are `VoiceInputRequest`, `VoiceInputPreset`,
 
 - Opening a CLI chat starts its CLI child, if it is not running, to read the
   catalog. This is the same handshake as the first send and makes no model
-  request.
+  request. For Codex it starts no thread, so a session that is opened and
+  never sent to journals no thread id.
+- Opening an app chat reads nothing. Its model menu names the transcript's
+  last model until the user opens the menu.
 - An older daemon does not advertise `agent.cli.options.v1`. Its CLI sessions
   keep the configured model and show the transcript's last model read-only.
 - Audio and key privacy:
@@ -209,6 +258,12 @@ Source and tests:
 - `muster-agent` unit tests cover:
   - Codex and Claude catalog translation, selection, effort names and the
     fixed CatBoss view;
+  - the running model winning over the CLI's default row, and a running model
+    missing from the catalog being listed;
+  - an effort kept, or replaced by the new model's default, the nearest lower
+    level or the lowest;
+  - an unsaved Codex thread replaced by a new one only while the session has
+    no conversation;
   - the route capability sets;
   - transcription request construction: the OpenAI and DeepSeek multipart
     bodies, the bearer header, the boundary and size refusals, the endpoint
@@ -217,14 +272,22 @@ Source and tests:
 - The `native_cli` integration test drives both CLIs through a subprocess
   fixture. It covers the catalog, choosing a model and effort, journaling
   across a restart, Codex `turn/start` parameters, Claude argv after a restart,
-  the Claude control requests, and a CatBoss session refusing a choice.
+  the Claude control requests, and a CatBoss session refusing a choice. It
+  also checks that reading Codex options starts no thread (only
+  `config/read`), and that a model change replaces an effort the new model
+  lacks in the journal, in the CLI and in the options read back, for both
+  CLIs.
 - `muster-app-core` tests cover:
   - the ChatView projection: the current model from the options and the
     transcript fallback, a fixed model not being editable, the CLI choice gated
     on the host service, the legacy group and voice availability;
-  - quiet auto-load eligibility;
-  - transcript routing by chat and recording.
+  - quiet auto-load eligibility for CLI sessions only, with a plugin-route app
+    session excluded;
+  - transcript routing by chat and recording, and a reopened chat keeping its
+    recording in flight.
 - A musterd test keeps both voice requests `LocalOnly`.
+- `VoiceInputTests` (Swift) cover a cancel during the permission prompt and
+  reading the voice slot only for the awaited recording.
 
 Results after `cargo clean -p` of the changed crates:
 
@@ -233,11 +296,14 @@ Results after `cargo clean -p` of the changed crates:
   overflow the default 2 MiB test stack on the unmodified base commit too, and
   pass with `RUST_MIN_STACK=8388608`.
 - `cargo clippy` of the changed crates reported nothing in changed files.
-- `cargo check --target aarch64-apple-ios -p musterd` passed.
+- `cargo check --target aarch64-apple-ios -p musterd` passed. The iOS
+  `rustls-platform-verifier` dependency was already in `Cargo.lock` for
+  macOS and added no package.
 
 Builds:
 
-- `MusterDev` built for macOS.
+- `MusterDev` built for macOS, and `swift test --filter VoiceInputTests`
+  passed.
 - The `MusterUI` target compiled for the iOS simulator.
 - The Swift protos were regenerated.
 
@@ -246,6 +312,10 @@ Protocol probes of the installed CLIs, with temporary homes and no inference:
 - A live Codex app-server answered `model/list`. The `model` and `effort`
   fields of `turn/start` come from the schema the same binary generated
   (`codex app-server generate-json-schema`), not from a live turn.
+- Codex 0.146.0 and 0.173.0-alpha.4.1 answered `config/read` with the
+  configured `model` and `model_reasoning_effort` before any thread existed.
+  Both refused to resume a thread that had been started but never given a
+  turn ("no rollout found for thread id"), including from a new app-server.
 - A live Claude Code answered `initialize` with its model list and accepted
   `set_model`, `apply_flag_settings` and `get_settings`.
 
@@ -256,5 +326,6 @@ Not verified:
 - microphone permission and recording in an installed, signed app;
 - the iOS keychain path at runtime;
 - a model change taking effect in a real inference turn;
-- quiet auto-load against a running plugin-route app;
+- the platform trust store answering for a speech server on a phone at
+  runtime;
 - signing, installation and paired-device acceptance.

@@ -199,13 +199,21 @@ struct ChatComposer: View {
         }
         .onChange(of: chat.voice) { _, answer in
             // Only this composer's own recording, once, when its answer is in.
-            guard !voiceID.isEmpty, answer.transcriptID == voiceID, !answer.transcribing else { return }
-            voiceID = ""
-            let thenSend = sendAfterVoice
-            sendAfterVoice = false
-            guard !answer.text.isEmpty else { return }
-            let draft = appendTranscript(answer.text)
-            if thenSend { send(releasing: "", text: draft) }
+            switch VoiceSlot.read(answer, waitingFor: voiceID) {
+            case .wait:
+                return
+            case .discarded:
+                // Nothing is sent on behalf of words that will not come.
+                voiceID = ""; sendAfterVoice = false
+                error = "The recording was discarded; try again."
+            case .arrived(let words):
+                voiceID = ""
+                let thenSend = sendAfterVoice
+                sendAfterVoice = false
+                guard !words.isEmpty else { return }
+                let draft = appendTranscript(words)
+                if thenSend { send(releasing: "", text: draft) }
+            }
         }
         .onChange(of: chat.draft) { _, draft in
             // Older snapshots cannot overwrite newer keystrokes. Rust can
@@ -392,6 +400,8 @@ struct ChatComposer: View {
 
     private func startRecording() {
         error = nil
+        // Only Send pressed during this clip may send it.
+        voiceID = ""; sendAfterVoice = false
         let recorder = voice
         Task { @MainActor in
             do {

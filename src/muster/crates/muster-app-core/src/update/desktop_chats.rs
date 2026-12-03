@@ -457,10 +457,12 @@ pub(super) fn chat_options(state: &mut State, ctx: &Ctx, set: Option<(String, St
 }
 
 /// Reads the open session's model and effort once, unasked, where reading
-/// drives no window (ADR 0377): a Codex or Claude Code CLI child, or an
-/// app's own local interface (Orca). A desktop app's pickers are read
-/// through Accessibility, which shows them on the Mac and may need Locked
-/// Use, so those wait until the person opens the composer's model menu.
+/// can never need Locked Use (ADR 0377): a Codex or Claude Code CLI child,
+/// which the host daemon serves whether or not it is locked. Every app
+/// session waits until the person opens the composer's model menu: a
+/// desktop app's pickers are read through Accessibility, and even an app
+/// with its own local interface (Orca IDE) is a Locked Use operation when a
+/// remote device asks a locked Mac.
 pub(super) fn auto_options(state: &mut State, ctx: &Ctx) {
     let Some(chat) = &state.chat else { return };
     if chat.options_auto
@@ -480,19 +482,13 @@ pub(super) fn auto_options(state: &mut State, ctx: &Ctx) {
 
 /// Whether reading `session`'s options needs no window and no Locked Use.
 pub(crate) fn reads_options_quietly(session: &v1::AgentSession) -> bool {
-    use muster_agent::route::{Capability, Route, capabilities};
+    use muster_agent::route::{Capability, capabilities};
     use muster_agent::session_ref::Domain;
-    if session.read_only || session.provider.is_empty() {
-        return false;
-    }
-    let offers = |domain| {
-        capabilities(&session.provider, domain).is_some_and(|c| c.offers(Capability::ModelOptions))
-    };
-    match Domain::of(&session.id) {
-        Domain::Cli => session.mode == "cli" && offers(Domain::Cli),
-        Domain::App => Route::of_app(&session.provider) == Route::Plugin && offers(Domain::App),
-        _ => false,
-    }
+    !session.read_only
+        && session.mode == "cli"
+        && Domain::of(&session.id) == Domain::Cli
+        && capabilities(&session.provider, Domain::Cli)
+            .is_some_and(|c| c.offers(Capability::ModelOptions))
 }
 
 pub(super) fn intent_chat_set_options(state: &mut State, ctx: &Ctx, o: app::ChatSetOptions) {
@@ -705,11 +701,17 @@ mod quiet_options_tests {
         }
     }
 
-    /// ADR 0377: only a CLI session (and a plugin-route app) reads its
-    /// models when the chat opens; a desktop app driven through its window
-    /// waits for the user to open the model menu.
+    /// ADR 0377: only a CLI session reads its models when the chat opens.
+    /// An app session, even one with its own local interface, waits for the
+    /// user to open the model menu: on a locked Mac that read is a Locked
+    /// Use operation.
     #[test]
-    fn only_windowless_sessions_read_their_models_when_opened() {
+    fn only_cli_sessions_read_their_models_when_opened() {
+        assert!(!reads_options_quietly(&session(
+            "0193f2aa-0000-7000-8000-000000000001",
+            "orca-ide",
+            "desktop"
+        )));
         assert!(reads_options_quietly(&session(
             "codex-cli:00:01",
             "codex-cli",
