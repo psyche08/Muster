@@ -6,6 +6,8 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 ANCHOR = "83af86ad489cdd4915827cfa1ba285f0f75bcb6d"  # First-parent integration of 1.2.0 (139).
+MAIN_BASE = "fa0922ca08b5a0785102b9ff32c9b4e0e81db88e"  # Last main tip before integration.
+MAIN_BASE_DISTANCE = 24  # Continue the refactor release sequence (ADR 0372).
 APPLE = Path("src/native/apple/MusterApp")
 
 
@@ -25,9 +27,15 @@ def main():
         return subprocess.check_output(["git", *arguments], cwd=ROOT, text=True).strip()
     anchor = git("rev-parse", "--verify", ANCHOR + "^{commit}")
     history = git("rev-list", "--first-parent", "HEAD").splitlines()
-    if anchor not in history:
-        parser.error("the 1.2.0 integration anchor is missing from the first-parent history")
-    version, build = numbers(history.index(anchor) + int(args.stamp_next))
+    if anchor in history:
+        distance = history.index(anchor)
+    elif MAIN_BASE in history and subprocess.run(
+        ["git", "merge-base", "--is-ancestor", anchor, "HEAD"], cwd=ROOT
+    ).returncode == 0:
+        distance = MAIN_BASE_DISTANCE + history.index(MAIN_BASE)
+    else:
+        parser.error("no integrated desktop release anchor in this history")
+    version, build = numbers(distance + int(args.stamp_next))
     if args.stamp_next or args.check:
         fields = {
             Path("src/native/windows/Muster.csproj"): [(r"(<Version>)[\d.]+(</Version>)", version, 1)],
