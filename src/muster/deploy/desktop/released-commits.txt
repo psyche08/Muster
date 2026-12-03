@@ -84,3 +84,4 @@
 1.1.45 048336c26d22f26fb3df9a9caf8cb0a6548312e0 Refreshed turn pricing catalog and speed tiers. Notarized portable, signed update, GitHub release, iOS OTA and internal TestFlight verified (ADR 0211).
 1.1.48 45e088cc9789663af668303438f9edc05ac7e38d Unified native release from the merged desktop branches. Notarized Apple Silicon portable, signed full update and paired registered-device iOS build 138 (ADR 0327).
 1.2.0 1bc5fdc9792136cdef88da58d226fc3a73cd0db0 Local-source Apple release; notarized Apple Silicon portable, signed full update, and registered-device iOS OTA build 139 (ADR 0344).
+1.3.5 296943d4589bfc5d095f2f69036ffa5af09629a1 Notarized Apple silicon portable, signed full update and registered-device iOS OTA build 140 (ADR 0368).

@@ -476,3 +476,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0365](0365-live-macos-transcript-items.md) | Accepted | Update live macOS transcript items in place |
 | [0366](0366-session-list-activity-and-client.md) | Accepted | Show a single catalog activity and client origin |
 | [0367](0367-overlapping-remote-pointer-gestures.md) | Accepted | Keep Apple Remote video running across overlapping pointer gestures |
+| [0368](0368-apple-release-1-3-5.md) | Accepted | Publish the paired Apple 1.3.5 release |
