@@ -59,6 +59,6 @@ are excluded on purpose. Windows, Android and HarmonyOS settings are unchanged.
 ## Verification
 
 - Source: `swift build --product MusterDev` against a debug `libmuster_ffi.a`
-  succeeds; the generator produced 4 Swift packages and 379 Rust crates.
+  succeeds; the generator produced 4 Swift packages and 380 Rust crates.
 - Not verified: the installed macOS and iOS apps, screenshots on device, and
   VoiceOver reading of the new rows.

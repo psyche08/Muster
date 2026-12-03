@@ -25,19 +25,28 @@ drifted out of its cells. The result did not look like the terminal on the Mac.
   never an authorization or session input.
 - **Wide characters keep the wire's meaning.** `TerminalLine.text`, its
   style runs and `TerminalFrame.cursor_x` count characters (Unicode scalars),
-  as Windows, Android, HarmonyOS and older Apple builds already read them: the
-  right half of a wide character is not a character, and units past the text
-  are blank cells. A new `TerminalLine.cell_widths` (one byte per character of
-  `text`: 0 for a mark drawn with the character before it, 1 or 2; empty when
-  every character takes one cell) tells a renderer where each character goes.
-  `TerminalFrame.cols` counts cells. Rust computes every width; renderers do
-  not keep their own tables.
+  as Windows and released Apple builds already read them (one character per
+  column): the right half of a wide character is not a character, a cursor
+  on it is on that character, and units past the text are blank cells. A new
+  `TerminalLine.cell_widths` (one byte per character of `text`: 0 for a mark
+  drawn with the character before it, 1 or 2; empty when every character
+  takes one cell) tells a renderer where each character goes.
+  `TerminalFrame.cols` counts cells (for sources a client cannot resize, the
+  larger of the widest row's cells and characters, so a client drawing one
+  character per column loses nothing). Rust computes every width from the
+  `unicode-width` crate's Unicode tables (East Asian Width, emoji
+  presentation, zero-width marks); renderers keep no tables of their own.
 - **iTerm2.** The adapter reads screen contents with styles and turns
   `CellStyle` runs into the existing 11-byte style runs, one unit per
   character, from `code_points_per_cell`: a blank for an uninitialized cell,
   width 2 for a character whose next cell is empty (its right half), width 0
   for further code points in a cell, then the styles of the blank cells past
-  the text. The cursor iTerm2 reports in cells becomes a character position.
+  the text. Wide means wide in the shared table or followed by an emoji
+  presentation selector: an uninitialized cell after a narrow character
+  (common between TUI borders) is never taken for a right half, at the cost
+  that a character iTerm2 draws wide but the table calls narrow keeps a blank
+  after it (the layout still matches iTerm2's cells). The cursor iTerm2
+  reports in cells becomes a character position.
   Change detection compares text, styles and widths, so a colour-only change
   is sent. At attach it reads the session
   profile (`GetProfileProperty`: colours, "Normal Font", cursor type, bright
@@ -48,28 +57,31 @@ drifted out of its cells. The result did not look like the terminal on the Mac.
   `~/Library/Application Support/com.mitchellh.ghostty/config`, over a named
   `theme` file (the `dark:` variant of a light/dark pair), over Ghostty's
   defaults. Cell styles remain unavailable through Accessibility; widths come
-  from the shared table and `cols` counts cells.
-- **VT grid (PTY, managed tmux, SSH).** A wide character (East Asian Wide
-  and Fullwidth, emoji presentation; Unicode 15) occupies two cells (a
-  text-less spacer on the right) and never splits across rows. Printing over,
-  erasing (EL, ECH), deleting (DCH) or inserting (ICH) at either half blanks
-  the whole character, and one pushed into the last column by ICH is blanked.
-  Combining marks, joiners and variation selectors take no cell, as in the
-  program's own layout; the grid holds one character per cell, so they are
-  not drawn. Frames, snapshots and history send each row through the same
-  conversion (styled history included). Cursor visibility (DECTCEM) is
-  published.
+  from the shared table.
+- **VT grid (PTY, managed tmux, SSH).** A wide character occupies two cells
+  (a text-less spacer on the right) and never splits across rows; without
+  autowrap, one that cannot fit in the last column prints a blank. Printing
+  over, erasing (EL, ECH), deleting (DCH) or inserting (ICH) at either half
+  blanks the whole character; one pushed into the last column by ICH, or cut
+  by a narrower resize, is blanked. Combining marks, joiners and variation
+  selectors take no cell, as in the program's own layout: up to two stay on
+  the character just printed (the whole of a wide one, also while a wrap is
+  pending) and are sent after it with width 0; a third, or one with nothing
+  before it, is dropped, and overwriting the character drops its marks.
+  Frames, snapshots and history send each row through the same conversion
+  (styled history included). Cursor visibility (DECTCEM) is published.
 - **Apple renderer.** `TerminalAppearance` applies the theme with today's
   values as fallback; it uses the theme font when it is installed on the
   device (often not on iOS) and measures cells from it; places characters by
   the core's `cell_widths` (`TerminalRowLayout`: wide ones over two cells,
   marks on their character, styles and cursor by character); selects and
   copies by cell, taking a wide character when either half is selected; draws
-  a bar, underline or block cursor in the theme colour only when visible,
-  keeping the character under a block readable; and maps bold ANSI 0–7 to
-  bright when the profile says so. A core from before this ADR sends no
-  widths: CJK ranges inside the core's own wide table are drawn wide, so a
-  newer core's empty widths never disagree with them.
+  a bar, underline or block cursor in the theme colour only when visible and
+  never past the grid, keeping the character under a block readable; and maps
+  bold ANSI 0–7 to bright when the profile says so. A selection that starts
+  on the right half of a wide character keeps the marks drawn on it. A row
+  with no widths takes one cell per character, exactly as released clients
+  draw frames from a core before this ADR.
 
 ## Alternatives
 
@@ -88,9 +100,15 @@ absent from the viewing device fall back to the system monospaced font, so
 cell width can differ from the Mac. Ghostty still has no per-cell colours.
 Windows, Android and HarmonyOS keep drawing one character per column and
 ignore `cell_widths` until their renderers adopt it; their text, styles and
-cursor stay aligned, as before. Decomposed accents in a VT session (PTY, tmux,
-SSH) are shown without the accent. A non-ASCII colour value in a Ghostty
-configuration is ignored instead of crashing the parser.
+cursor stay aligned with each other. Android and HarmonyOS index style runs by
+UTF-16 unit, as before this ADR, so a row with characters outside the Basic
+Multilingual Plane (most emoji) is coloured off by one per such character
+there until those shells count Unicode scalars. On such clients a full VT row
+whose marks push its character count past `cols` loses its last characters.
+A new Apple build attached to an older core draws as released builds do,
+including their known misalignment of wide characters. The shared width
+table adds the `unicode-width` crate to muster-terminal. A non-ASCII colour
+value in a Ghostty configuration is ignored instead of crashing the parser.
 
 ## Verification
 
@@ -98,10 +116,12 @@ configuration is ignored instead of crashing the parser.
   Ghostty, styled rows with one unit per character and their cell widths,
   marks and empty cells, profile/grid requests at attach, refused appearance
   requests, wide characters on the wire with character cursor positions,
-  edits that cut a wide character, styled history, width helpers) and the
+  a cursor on a right half, marks (decomposed Hangul, Thai, a third mark, a
+  pending wrap), edits and resizes that cut a wide character, a wide
+  character without autowrap, styled history, width helpers) and the
   app-core frame test that keeps a theme across deltas; `swift test --filter
-  TerminalSelectionTests` (row layout, legacy widths, selecting wide
-  characters and marks); `swift build --product MusterDev`; Swift bindings
+  TerminalSelectionTests` (row layout, rows without widths, selecting wide
+  characters and the marks on them); `swift build --product MusterDev`; Swift bindings
   regenerated with the pinned SwiftProtobuf 1.38.1 generator. HarmonyOS
   bindings were not regenerated (the field is unknown there and ignored).
 - Not verified: a live iTerm2 3.x session's profile values and style runs,

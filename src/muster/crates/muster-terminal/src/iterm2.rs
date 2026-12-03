@@ -685,7 +685,9 @@ impl Iterm2 {
         let width = |lines: &[StyledRow]| {
             lines
                 .iter()
-                .map(|l| crate::row_cells(&l.text, &l.cells))
+                // Cells for current clients; characters for clients that
+                // draw one character per column (ADR 0376).
+                .map(|l| crate::row_cells(&l.text, &l.cells).max(l.text.chars().count() as u32))
                 .max()
                 .unwrap_or(0)
                 .max(grid.map_or(0, |g| g.0))
@@ -843,7 +845,11 @@ fn cell_style(style: &crate::proto::CellStyle) -> crate::grid::Style {
 /// one cell width each, then the styles of the blank cells past the text.
 /// A cell holding several code points gives the first its cell and the rest
 /// none; the empty cell after a wide character is that character's right half
-/// and any other empty cell is a blank.
+/// and any other empty cell is a blank. Wide means wide in the shared table or
+/// followed by an emoji presentation selector: a character iTerm2 draws wide
+/// that the table calls narrow keeps a blank after it, so the layout still
+/// matches iTerm2's cells, while an uninitialized cell after any narrow
+/// character (common between TUI borders) is never taken for a right half.
 fn styled_row(line: crate::proto::LineContents) -> crate::StyledRow {
     use crate::grid::{Cell, Style, char_cells, encode_styles};
     let text = line.text.unwrap_or_default();
@@ -867,10 +873,7 @@ fn styled_row(line: crate::proto::LineContents) -> crate::StyledRow {
                     match wide_before.take() {
                         Some(base) => widths[base] = 2,
                         None => {
-                            chars.push(Cell {
-                                ch: ' ',
-                                style: style_at(cell),
-                            });
+                            chars.push(Cell::new(' ', style_at(cell)));
                             widths.push(1);
                         }
                     }
@@ -883,10 +886,7 @@ fn styled_row(line: crate::proto::LineContents) -> crate::StyledRow {
                     let Some(ch) = points.next() else { break };
                     // An emoji presentation selector makes its base wide.
                     wide |= is_wide(ch) || ch == '\u{FE0F}';
-                    chars.push(Cell {
-                        ch,
-                        style: style_at(cell),
-                    });
+                    chars.push(Cell::new(ch, style_at(cell)));
                     widths.push(u8::from(k == 0));
                 }
                 wide_before = (wide && chars.len() > base).then_some(base);
@@ -895,10 +895,7 @@ fn styled_row(line: crate::proto::LineContents) -> crate::StyledRow {
         }
     }
     for ch in points {
-        chars.push(Cell {
-            ch,
-            style: style_at(cell),
-        });
+        chars.push(Cell::new(ch, style_at(cell)));
         widths.push(char_cells(ch));
         cell += char_cells(ch) as usize;
     }
@@ -906,10 +903,10 @@ fn styled_row(line: crate::proto::LineContents) -> crate::StyledRow {
     if widths.iter().all(|w| *w == 1) {
         widths.clear();
     }
-    let blanks = cell_styles.iter().skip(cell).map(|style| Cell {
-        ch: ' ',
-        style: *style,
-    });
+    let blanks = cell_styles
+        .iter()
+        .skip(cell)
+        .map(|style| Cell::new(' ', *style));
     let units: Vec<Cell> = chars.into_iter().chain(blanks).collect();
     crate::StyledRow {
         text: row_text,

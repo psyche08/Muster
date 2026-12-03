@@ -618,7 +618,10 @@ struct TerminalGridView: View {
         glyph: Glyph?, column: Int, cell: CGSize, font: Font,
         appearance: TerminalAppearance, in context: inout GraphicsContext
     ) {
-        let width = CGFloat(glyph?.width ?? 1) * cell.width
+        let cells = glyph?.width ?? 1
+        // Never past the grid, whatever position the core sent.
+        let column = min(max(column, 0), max(Int(terminal.cols) - cells, 0))
+        let width = CGFloat(cells) * cell.width
         let origin = CGPoint(x: CGFloat(column) * cell.width, y: CGFloat(terminal.cursorY) * cell.height)
         switch appearance.cursorShape {
         case .bar:

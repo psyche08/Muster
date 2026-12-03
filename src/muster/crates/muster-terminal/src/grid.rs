@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 
 use muster_proto::v1::{TerminalFrame, TerminalLine};
+use unicode_width::UnicodeWidthChar;
 use vte::{Params, Perform};
 
 /// Colour: 0 = default, 0x01RRGGBB = rgb, 0x02000000 | index = palette.
@@ -28,14 +29,26 @@ pub struct Style {
 pub struct Cell {
     pub ch: char,
     pub style: Style,
+    /// Combining marks drawn on `ch` (`'\0'` when unused): they take no cell.
+    pub marks: [char; 2],
+}
+
+/// No combining marks.
+pub const NO_MARKS: [char; 2] = ['\0'; 2];
+
+impl Cell {
+    pub fn new(ch: char, style: Style) -> Self {
+        Self {
+            ch,
+            style,
+            marks: NO_MARKS,
+        }
+    }
 }
 
 impl Default for Cell {
     fn default() -> Self {
-        Self {
-            ch: ' ',
-            style: Style::default(),
-        }
+        Self::new(' ', Style::default())
     }
 }
 
@@ -88,59 +101,23 @@ pub(crate) fn decode_styles(bytes: &[u8]) -> Vec<StyleRun> {
         .collect()
 }
 
-/// East Asian Wide and Fullwidth characters and emoji shown as emoji by
-/// default (Emoji_Presentation) take two cells, as terminals following
-/// Unicode 15's EastAsianWidth.txt draw them.
-pub fn is_wide(c: char) -> bool {
-    matches!(c as u32,
-        0x1100..=0x115F | 0x231A..=0x231B | 0x2329..=0x232A | 0x23E9..=0x23EC
-        | 0x23F0 | 0x23F3 | 0x25FD..=0x25FE | 0x2614..=0x2615 | 0x2648..=0x2653
-        | 0x267F | 0x2693 | 0x26A1 | 0x26AA..=0x26AB | 0x26BD..=0x26BE
-        | 0x26C4..=0x26C5 | 0x26CE | 0x26D4 | 0x26EA | 0x26F2..=0x26F3 | 0x26F5
-        | 0x26FA | 0x26FD | 0x2705 | 0x270A..=0x270B | 0x2728 | 0x274C | 0x274E
-        | 0x2753..=0x2755 | 0x2757 | 0x2795..=0x2797 | 0x27B0 | 0x27BF
-        | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55
-        | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF | 0x4E00..=0xA4CF
-        | 0xA960..=0xA97F | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE10..=0xFE19
-        | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6
-        | 0x16FE0..=0x16FE4 | 0x16FF0..=0x16FF1 | 0x17000..=0x18CFF
-        | 0x18D00..=0x18D08 | 0x1AFF0..=0x1AFFE | 0x1B000..=0x1B2FF
-        | 0x1F004 | 0x1F0CF | 0x1F18E | 0x1F191..=0x1F19A | 0x1F200..=0x1F202
-        | 0x1F210..=0x1F23B | 0x1F240..=0x1F248 | 0x1F250..=0x1F251
-        | 0x1F260..=0x1F265 | 0x1F300..=0x1F320 | 0x1F32D..=0x1F335
-        | 0x1F337..=0x1F37C | 0x1F37E..=0x1F393 | 0x1F3A0..=0x1F3CA
-        | 0x1F3CF..=0x1F3D3 | 0x1F3E0..=0x1F3F0 | 0x1F3F4 | 0x1F3F8..=0x1F43E
-        | 0x1F440 | 0x1F442..=0x1F4FC | 0x1F4FF..=0x1F53D | 0x1F54B..=0x1F54E
-        | 0x1F550..=0x1F567 | 0x1F57A | 0x1F595..=0x1F596 | 0x1F5A4
-        | 0x1F5FB..=0x1F64F | 0x1F680..=0x1F6C5 | 0x1F6CC | 0x1F6D0..=0x1F6D2
-        | 0x1F6D5..=0x1F6D7 | 0x1F6DC..=0x1F6DF | 0x1F6EB..=0x1F6EC
-        | 0x1F6F4..=0x1F6FC | 0x1F7E0..=0x1F7EB | 0x1F7F0 | 0x1F90C..=0x1F93A
-        | 0x1F93C..=0x1F945 | 0x1F947..=0x1F9FF | 0x1FA70..=0x1FA7C
-        | 0x1FA80..=0x1FA89 | 0x1FA8F..=0x1FAC6 | 0x1FACE..=0x1FADC
-        | 0x1FADF..=0x1FAE9 | 0x1FAF0..=0x1FAF8 | 0x20000..=0x2FFFD
-        | 0x30000..=0x3FFFD)
-}
-
-/// Combining marks, joiners and variation selectors: drawn with the
-/// character before them, in no cell of their own.
-pub fn is_zero_width(c: char) -> bool {
-    matches!(c as u32,
-        0x0300..=0x036F | 0x0483..=0x0489 | 0x0591..=0x05BD | 0x0610..=0x061A
-        | 0x064B..=0x065F | 0x0E31 | 0x0E34..=0x0E3A | 0x0E47..=0x0E4E
-        | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x200B..=0x200F | 0x20D0..=0x20FF
-        | 0x302A..=0x302D | 0x3099..=0x309A | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F
-        | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F | 0xE0100..=0xE01EF)
-}
-
-/// The cells a character of text takes: 0, 1 or 2.
+/// The cells a character of text takes (Unicode's East Asian Width and
+/// emoji presentation, as `unicode-width` gives them): 0 for a combining mark,
+/// joiner or variation selector drawn with the character before it, 2 for a
+/// wide or fullwidth character or an emoji, else 1. A control character,
+/// which never reaches a grid, counts as 1.
 pub fn char_cells(c: char) -> u8 {
-    if is_zero_width(c) {
-        0
-    } else if is_wide(c) {
-        2
-    } else {
-        1
-    }
+    c.width().map_or(1, |w| w.min(2) as u8)
+}
+
+/// Whether `c` takes two cells.
+pub fn is_wide(c: char) -> bool {
+    char_cells(c) == 2
+}
+
+/// Whether `c` takes no cell of its own.
+pub fn is_zero_width(c: char) -> bool {
+    char_cells(c) == 0
 }
 
 /// The cell to the right of a wide character: it holds no text.
@@ -153,48 +130,56 @@ fn is_right_half(row: &[Cell], i: usize) -> bool {
 }
 
 /// A row as the wire carries it (ADR 0376): one character, one style unit and
-/// one width per character, never for the right half of a wide character.
+/// one width per character, never for the right half of a wide character; a
+/// cell's combining marks follow its character with width 0 and its style.
 /// `text` loses its trailing blanks; the style runs cover the whole row.
 fn wire_line(index: u32, row: &[Cell]) -> TerminalLine {
-    let mut cells = Vec::with_capacity(row.len());
+    let mut units = Vec::with_capacity(row.len());
     let mut widths = Vec::with_capacity(row.len());
     for i in 0..row.len() {
         if is_right_half(row, i) {
             continue;
         }
-        let ch = if row[i].ch == WIDE_SPACER {
-            ' '
-        } else {
-            row[i].ch
-        };
-        cells.push(Cell { ch, ..row[i] });
-        widths.push(
-            if row.get(i + 1).is_some_and(|_| is_right_half(row, i + 1)) {
-                2
-            } else {
-                1
-            },
-        );
+        let cell = row[i];
+        let ch = if cell.ch == WIDE_SPACER { ' ' } else { cell.ch };
+        units.push(Cell::new(ch, cell.style));
+        let wide = i + 1 < row.len() && is_right_half(row, i + 1);
+        widths.push(if wide { 2 } else { 1 });
+        for mark in cell.marks.into_iter().filter(|m| *m != '\0') {
+            units.push(Cell::new(mark, cell.style));
+            widths.push(0);
+        }
     }
-    let length = cells.iter().rposition(|c| c.ch != ' ').map_or(0, |i| i + 1);
+    let length = units
+        .iter()
+        .zip(&widths)
+        .rposition(|(unit, width)| unit.ch != ' ' || *width != 1)
+        .map_or(0, |i| i + 1);
     widths.truncate(length);
     if widths.iter().all(|w| *w == 1) {
         widths.clear();
     }
     TerminalLine {
         index,
-        text: cells[..length].iter().map(|c| c.ch).collect(),
-        styles: encode_styles(&cells),
+        text: units[..length].iter().map(|c| c.ch).collect(),
+        styles: encode_styles(&units),
         cell_widths: widths,
     }
 }
 
-/// The character position (as `TerminalFrame.cursor_x` counts) of column `x`.
+/// The character position (as `TerminalFrame.cursor_x` counts) of column `x`:
+/// the right half of a wide character is that character.
 fn char_position(row: &[Cell], x: usize) -> u32 {
-    (0..x.min(row.len()))
+    let x = if x < row.len() && is_right_half(row, x) {
+        x - 1
+    } else {
+        x
+    };
+    let before: usize = (0..x.min(row.len()))
         .filter(|i| !is_right_half(row, *i))
-        .count() as u32
-        + x.saturating_sub(row.len()) as u32
+        .map(|i| 1 + row[i].marks.iter().filter(|m| **m != '\0').count())
+        .sum();
+    (before + x.saturating_sub(row.len())) as u32
 }
 
 /// Blank any wide character that an edit of `row[start..end]` would cut in
@@ -202,8 +187,8 @@ fn char_position(row: &[Cell], x: usize) -> u32 {
 fn split_wide_edges(row: &mut [Cell], start: usize, end: usize) {
     for edge in [start, end] {
         if edge < row.len() && is_right_half(row, edge) {
-            row[edge - 1].ch = ' ';
-            row[edge].ch = ' ';
+            row[edge - 1] = Cell::new(' ', row[edge - 1].style);
+            row[edge] = Cell::new(' ', row[edge].style);
         }
     }
 }
@@ -400,6 +385,8 @@ impl Grid {
         }
         for screen in std::iter::once(&mut self.main).chain(self.alt.iter_mut()) {
             for row in &mut screen.rows {
+                // A narrower grid never keeps half of a wide character.
+                split_wide_edges(row, cols as usize, cols as usize);
                 row.resize(cols as usize, Cell::default());
             }
             while screen.rows.len() < rows as usize {
@@ -506,20 +493,26 @@ impl Grid {
 
     fn put(&mut self, ch: char) {
         // A combining mark, joiner or variation selector takes no cell in the
-        // program's layout either; giving it one would shift the rest of the
-        // row. The grid holds one character per cell, so it is not drawn.
+        // program's layout either: it goes with the character just printed.
         if is_zero_width(ch) {
+            self.attach_mark(ch);
             return;
         }
         if self.pending_wrap && self.autowrap {
             self.screen_mut().cursor.0 = 0;
             self.linefeed();
         }
-        let wide = is_wide(ch) && self.cols > 1;
-        if wide && self.screen().cursor.0 + 1 >= self.cols && self.autowrap {
-            // A wide character does not split across rows.
-            self.screen_mut().cursor.0 = 0;
-            self.linefeed();
+        let mut ch = ch;
+        let mut wide = is_wide(ch) && self.cols > 1;
+        if wide && self.screen().cursor.0 + 1 >= self.cols {
+            if self.autowrap {
+                // A wide character does not split across rows.
+                self.screen_mut().cursor.0 = 0;
+                self.linefeed();
+            } else {
+                // Without autowrap it cannot fit in the last column.
+                (ch, wide) = (' ', false);
+            }
         }
         let pen = self.pen;
         let cols = self.cols;
@@ -531,14 +524,11 @@ impl Grid {
             let end = (x + 1 + usize::from(wide)).min(row.len());
             split_wide_edges(row, x, end);
             if let Some(cell) = row.get_mut(x) {
-                *cell = Cell { ch, style: pen };
+                *cell = Cell::new(ch, pen);
             }
             if wide {
                 if let Some(cell) = row.get_mut(x + 1) {
-                    *cell = Cell {
-                        ch: WIDE_SPACER,
-                        style: pen,
-                    };
+                    *cell = Cell::new(WIDE_SPACER, pen);
                 }
             }
         }
@@ -551,6 +541,34 @@ impl Grid {
             self.pending_wrap = true;
         }
         self.mark(y);
+    }
+
+    /// Draw `mark` on the character just printed: the cell under the cursor
+    /// while a wrap is pending, else the one before it (the whole of a wide
+    /// character). A third mark on one character, or one with nothing
+    /// before it, is dropped.
+    fn attach_mark(&mut self, mark: char) {
+        let (x, y) = self.screen().cursor;
+        let x = x as usize;
+        let at = if self.pending_wrap {
+            Some(x)
+        } else {
+            x.checked_sub(1)
+        };
+        let Some(mut at) = at else { return };
+        let Some(row) = self.screen_mut().rows.get_mut(y as usize) else {
+            return;
+        };
+        if at < row.len() && is_right_half(row, at) {
+            at -= 1;
+        }
+        let Some(cell) = row.get_mut(at).filter(|c| c.ch != WIDE_SPACER) else {
+            return;
+        };
+        if let Some(slot) = cell.marks.iter_mut().find(|m| **m == '\0') {
+            *slot = mark;
+            self.mark(y);
+        }
     }
 
     fn move_to(&mut self, x: i32, y: i32) {
@@ -576,13 +594,13 @@ impl Grid {
             1 => 0..(x as usize + 1).min(cols),
             _ => 0..cols,
         };
-        let blank = Cell {
-            ch: ' ',
-            style: Style {
+        let blank = Cell::new(
+            ' ',
+            Style {
                 bg: self.pen.bg,
                 ..Style::default()
             },
-        };
+        );
         if let Some(row) = self.screen_mut().rows.get_mut(y as usize) {
             split_wide_edges(row, range.start, range.end);
             for cell in &mut row[range] {
@@ -623,13 +641,13 @@ impl Grid {
         let bg = self.pen.bg;
         if let Some(row) = self.screen_mut().rows.get_mut(r as usize) {
             for cell in row.iter_mut() {
-                *cell = Cell {
-                    ch: ' ',
-                    style: Style {
+                *cell = Cell::new(
+                    ' ',
+                    Style {
                         bg,
                         ..Style::default()
                     },
-                };
+                );
             }
         }
         self.mark(r);
@@ -838,7 +856,7 @@ impl Perform for Grid {
                         .last()
                         .is_some_and(|c| c.ch != WIDE_SPACER && is_wide(c.ch))
                     {
-                        row[cols - 1].ch = ' ';
+                        row[cols - 1] = Cell::new(' ', row[cols - 1].style);
                     }
                 }
                 self.mark(y);
@@ -1010,16 +1028,85 @@ mod tests {
         assert_eq!(frame.cols, 8, "cols counts cells");
 
         g.feed("e\u{301}\u{FE0F}x".as_bytes());
-        assert_eq!(g.row_text(0), "中aex", "combining marks take no cell");
+        assert_eq!(g.row_text(0), "中ae\u{301}\u{FE0F}x", "marks take no cell");
         assert_eq!(g.cursor(), (5, 0));
         let frame = g.frame("s").unwrap();
-        assert_eq!(frame.cursor_x, 4);
+        assert_eq!(frame.lines[0].cell_widths, vec![2, 1, 1, 0, 0, 1]);
+        assert_eq!(
+            frame.cursor_x, 6,
+            "the marks are characters before the cursor"
+        );
+        assert_eq!(
+            decode_styles(&frame.lines[0].styles)
+                .iter()
+                .map(|r| r.len as usize)
+                .sum::<usize>(),
+            9
+        );
 
         let narrow = Grid::new(4, 1).snapshot("s");
         assert!(
             narrow.lines[0].cell_widths.is_empty(),
             "a row of narrow cells sends no widths"
         );
+    }
+
+    #[test]
+    fn a_cursor_on_the_right_half_is_on_the_wide_character() {
+        let mut g = Grid::new(4, 1);
+        g.feed("ab中".as_bytes());
+        assert_eq!(g.cursor(), (3, 0), "a wrap is pending on the right half");
+        assert_eq!(g.frame("s").unwrap().cursor_x, 2);
+        let mut g = Grid::new(8, 1);
+        g.feed("中a\x1b[1;2H".as_bytes());
+        assert_eq!(g.frame("s").unwrap().cursor_x, 0);
+    }
+
+    #[test]
+    fn marks_stay_on_their_character() {
+        // Decomposed Hangul: a wide initial with two marks, then a narrow letter.
+        let mut g = Grid::new(8, 1);
+        g.feed("\u{1112}\u{1161}\u{11AB}x".as_bytes());
+        assert_eq!(g.cursor(), (3, 0));
+        let line = &g.frame("s").unwrap().lines[0];
+        assert_eq!(line.text, "\u{1112}\u{1161}\u{11AB}x");
+        assert_eq!(line.cell_widths, vec![2, 0, 0, 1]);
+        // Thai: a consonant with a vowel and a tone mark above it.
+        let mut g = Grid::new(8, 1);
+        g.feed("\u{0E01}\u{0E35}\u{0E48}!".as_bytes());
+        assert_eq!(g.row_text(0), "\u{0E01}\u{0E35}\u{0E48}!");
+        assert_eq!(g.cursor(), (2, 0));
+        // A third mark, or one with nothing before it, is dropped.
+        let mut g = Grid::new(8, 1);
+        g.feed("\u{301}e\u{301}\u{302}\u{303}".as_bytes());
+        assert_eq!(g.row_text(0), "e\u{301}\u{302}");
+        // A mark printed while a wrap is pending goes on the last character.
+        let mut g = Grid::new(2, 2);
+        g.feed("a\u{3042}\u{3099}".as_bytes());
+        assert_eq!(g.row_text(0), "a");
+        assert_eq!(g.row_text(1), "\u{3042}\u{3099}");
+        let mut g = Grid::new(2, 1);
+        g.feed("ab\u{301}".as_bytes());
+        assert_eq!(g.row_text(0), "ab\u{301}");
+        // Overwriting the character drops its marks.
+        g.feed(b"\x1b[1;2Hc");
+        assert_eq!(g.row_text(0), "ac");
+    }
+
+    #[test]
+    fn a_wide_character_never_keeps_half_a_cell() {
+        let mut g = Grid::new(4, 1);
+        g.feed("ab中".as_bytes());
+        g.resize(3, 1);
+        let line = &g.snapshot("s").lines[0];
+        assert_eq!(
+            (line.text.as_str(), line.cell_widths.is_empty()),
+            ("ab", true)
+        );
+        let mut g = Grid::new(4, 1);
+        g.feed("\x1b[?7labc中".as_bytes());
+        assert_eq!(g.row_text(0), "abc", "without autowrap it does not fit");
+        assert!(g.snapshot("s").lines[0].cell_widths.is_empty());
     }
 
     #[test]

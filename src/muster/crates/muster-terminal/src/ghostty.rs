@@ -245,7 +245,9 @@ fn all(lines: &[String]) -> Vec<TerminalLine> {
 }
 
 /// Ghostty gives no cursor: it is put after the last row's text. Its plain
-/// text gives no cell widths either: `cols` counts them by character.
+/// text gives no cell widths either: they come from the shared table, and
+/// `cols` covers both the cells and the characters of the widest row, for
+/// clients that draw one character per column (ADR 0376).
 fn frame(
     id: &str,
     rev: u64,
@@ -259,7 +261,7 @@ fn frame(
         full,
         cols: rows
             .iter()
-            .map(|l| crate::row_cells(l, &crate::text_cells(l)))
+            .map(|l| crate::row_cells(l, &crate::text_cells(l)).max(l.chars().count() as u32))
             .max()
             .unwrap_or(0),
         rows: rows.len() as u32,

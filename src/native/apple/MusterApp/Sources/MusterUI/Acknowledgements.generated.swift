@@ -353,6 +353,7 @@ extension Acknowledgements {
         .init(name: "unicode-ident", version: "1.0.26", license: "(MIT OR Apache-2.0) AND Unicode-3.0", url: "https://github.com/dtolnay/unicode-ident"),
         .init(name: "unicode-ident", version: "1.0.27", license: "(MIT OR Apache-2.0) AND Unicode-3.0", url: "https://github.com/dtolnay/unicode-ident"),
         .init(name: "unicode-normalization", version: "0.1.25", license: "MIT OR Apache-2.0", url: "https://github.com/unicode-rs/unicode-normalization"),
+        .init(name: "unicode-width", version: "0.2.2", license: "MIT OR Apache-2.0", url: "https://github.com/unicode-rs/unicode-width"),
         .init(name: "universal-hash", version: "0.6.1", license: "MIT OR Apache-2.0", url: "https://github.com/RustCrypto/traits"),
         .init(name: "untrusted", version: "0.9.0", license: "ISC", url: "https://github.com/briansmith/untrusted"),
         .init(name: "ureq", version: "3.4.2", license: "MIT OR Apache-2.0", url: "https://github.com/algesten/ureq"),

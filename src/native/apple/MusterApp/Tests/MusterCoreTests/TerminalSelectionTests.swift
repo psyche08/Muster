@@ -62,8 +62,15 @@ final class TerminalSelectionTests: XCTestCase {
         XCTAssertEqual(layout.column(ofCharacter: 3), 3)
         XCTAssertEqual(layout.column(ofCharacter: 6), 6, "past the text each character is one blank cell")
         XCTAssertEqual(layout.width(ofCharacter: 0), 2)
-        // A core from before ADR 0376 sends no widths; its CJK text is wide.
-        XCTAssertEqual(TerminalRowLayout(text: "中a", cellWidths: []).columns, [0, 2])
+        // No widths (a core from before ADR 0376): one cell per character.
+        XCTAssertEqual(TerminalRowLayout(text: "中a", cellWidths: []).columns, [0, 1])
         XCTAssertEqual(TerminalRowLayout(text: "a✓", cellWidths: []).cells, 2)
+    }
+
+    func testSelectingTheRightHalfKeepsTheMarksOfTheCharacter() {
+        let emoji = line(0, "\u{2764}\u{FE0F}x", widths: [2, 0, 1])
+        var selection = TerminalSelection(at: TerminalCell(row: 0, col: 1))
+        selection.head = TerminalCell(row: 0, col: 2)
+        XCTAssertEqual(selection.text(in: [emoji], columns: 80), "\u{2764}\u{FE0F}x")
     }
 }

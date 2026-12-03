@@ -4,7 +4,9 @@ import Foundation
 /// row's text, its style runs and the cursor in characters (Unicode
 /// scalars), and says in `cell_widths` how many cells each one takes: two
 /// for a wide character, none for a mark drawn with the character before it.
-/// Units past the text are blank cells of one column each.
+/// Units past the text are blank cells of one column each. A row with no
+/// widths (every row from a core before ADR 0376) takes one cell per
+/// character, as released clients draw it.
 public struct TerminalRowLayout: Sendable {
     /// The row's characters, as the core counts them.
     public let scalars: [Unicode.Scalar]
@@ -22,8 +24,7 @@ public struct TerminalRowLayout: Sendable {
     public init(text: String, cellWidths: [UInt8]) {
         let scalars = Array(text.unicodeScalars)
         let widths = scalars.indices.map { index in
-            if cellWidths.isEmpty { return Self.legacyWidth(scalars[index]) }
-            return index < cellWidths.count ? min(Int(cellWidths[index]), 2) : 1
+            index < cellWidths.count ? min(Int(cellWidths[index]), 2) : 1
         }
         var columns: [Int] = []
         columns.reserveCapacity(scalars.count)
@@ -48,32 +49,19 @@ public struct TerminalRowLayout: Sendable {
         index < widths.count ? max(widths[index], 1) : 1
     }
 
-    /// The characters a selection of `range` columns covers, with any mark
+    /// The characters a selection of `range` columns covers, with the marks
     /// on them; a wide character counts when either of its cells is selected.
     public func text(inColumns range: Range<Int>) -> String {
         var view = String.UnicodeScalarView()
+        var baseCells = 1
         for index in scalars.indices {
+            // A mark covers the cells of the character it is drawn on.
+            if widths[index] > 0 || index == 0 { baseCells = max(widths[index], 1) }
             let start = columns[index]
-            if start < range.upperBound, start + max(widths[index], 1) > range.lowerBound {
+            if start < range.upperBound, start + baseCells > range.lowerBound {
                 view.append(scalars[index])
             }
         }
         return String(view)
-    }
-
-    /// A core from before ADR 0376 sends no widths but omits the right half of
-    /// a wide character from the text. These CJK ranges are within the
-    /// core's own wide table, so a newer core that sends no widths (every
-    /// character takes one cell) never has a character this calls wide.
-    static func legacyWidth(_ scalar: Unicode.Scalar) -> Int {
-        switch scalar.value {
-        case 0x1100...0x115F, 0x2E80...0x303E, 0x3041...0x33FF, 0x3400...0x4DBF,
-             0x4E00...0x9FFF, 0xA000...0xA4CF, 0xAC00...0xD7A3, 0xF900...0xFAFF,
-             0xFE30...0xFE4F, 0xFF00...0xFF60, 0xFFE0...0xFFE6, 0x20000...0x2FFFD,
-             0x30000...0x3FFFD:
-            return 2
-        default:
-            return 1
-        }
     }
 }
