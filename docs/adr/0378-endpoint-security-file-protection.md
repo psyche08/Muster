@@ -47,9 +47,11 @@ every rule and decision.
    directory and `Sha`, takes in every account whose short name starts
    the same way, with that account's `Library`; `/Users/Shared/Projects`
    is allowed), any path under `/private/var/folders` (every account's
-   temporary files and caches: before `dirhelper` cleans an account's
-   temporary directory it makes that directory, or one above it, its root,
-   which a rule below would refuse, so the cleaning would fail),
+   temporary files and caches, which the system writes and cleans all the
+   time; before `dirhelper` cleans an account's temporary directory it
+   makes that directory, or one above it, its root, which a block rule
+   below would refuse, so the cleaning would fail, and an audit rule would
+   record every time),
    and blocking anything under `/Volumes` (see the threat model), so a
    rule cannot make the Mac unbootable or slow every program down. Homes
    elsewhere, such as network homes, are not known as homes, so their
@@ -163,8 +165,12 @@ every rule and decision.
    nullfs mount's source (`f_mntfromname`) as a mount event under those
    operations alone, read-only as reading and writable as every
    operation. The message names the mount and says what usually made it:
-   an app macOS runs translocated from quarantine, which the owner quits
-   or takes out of quarantine first. Snapshots already mounted are not
+   an app macOS runs translocated from quarantine, which the owner quits,
+   helpers included, before applying again (taking the app out of
+   quarantine only keeps it from being translocated the next time it is
+   opened; logging out or restarting removes a mount that stays). A
+   nullfs mount whose directory was moved after it was made is judged by
+   its old name (see the threat model). Snapshots already mounted are not
    looked at (they show the files as they were before the rule), nor is
    anything when the extension starts (see the threat model).
    When the new set has a block rule at a path or scope that no block rule
@@ -446,9 +452,12 @@ every rule and decision.
   (`$TMPDIR/AppTranslocation`, inside `/private/var/folders`), so while
   that mount exists every process of the user, and root, reads the
   bundle's protected files there without Full Disk Access. A process that
-  is not exempt can bring this about itself: it sets `com.apple.quarantine`
-  on an app inside the rule (extended attributes are not among the
-  operations a rule that protects reading adds) and opens it. Another
+  is not exempt can bring this about itself: it opens an app inside the
+  rule that is already quarantined, or sets `com.apple.quarantine` on one
+  and opens it. Blocking extended attributes (not among the operations a
+  rule that protects reading adds) only stops quarantining apps inside the
+  rule; an app whose bundle contains the rule is above it, where setting
+  an attribute is not judged. Another
   exempt backup program's own helper exposes its snapshots the same way,
   and an exempt general-purpose mounter such as `/sbin/mount_apfs` far
   more: any root process that runs it mounts a snapshot of the startup
@@ -477,7 +486,13 @@ every rule and decision.
   then mounts that string, a process that swaps a component of the path
   for a symbolic link in between has a protected directory translocated
   under a name no rule matches, even with `lsd` not exempt. Whether `lsd`
-  checks what it mounted is not verified.
+  checks what it mounted is not verified. Likewise, a nullfs mount keeps
+  showing its directory wherever that directory is moved, while
+  `f_mntfromname` keeps the old name: a translocation made before a rule
+  existed, whose directory a process then moves to the rule's path (or
+  fills and renames there), is not seen when the rule is applied and
+  shows the protected files until it is unmounted. This is the hard link
+  made before a rule, by another route.
 - A block rule that protects reading also protects creating, renaming
   and hard-linking. Without them a process could rename or link a
   protected file into a directory a nullfs mount already shows elsewhere
@@ -607,8 +622,8 @@ every rule and decision.
   never waits for it; the settings page reports a root found later.
   Applying a block rule that newly protects what a nullfs mount already
   shows elsewhere (usually a translocated app) is refused until that
-  mount is gone; the message says to quit the app or take it out of
-  quarantine first.
+  mount is gone; the message says to quit the app, helpers included
+  (logging out or restarting removes a mount that stays).
   Siblings whose names share the first three
   characters of a rule's name, in any equivalent spelling, reach the
   extension too; they are allowed and, for opens, cached.

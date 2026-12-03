@@ -587,7 +587,7 @@ impl FileGuard {
 }
 
 /// How to write exceptions, and what they trust.
-const ALLOWED_HINT: &str = "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。例外信任程序替别的进程做的一切：开着 RunAsNode 的 Electron 应用（如 VS Code，可经 ELECTRON_RUN_AS_NODE、NODE_OPTIONS 或 --inspect 运行任意代码）、脚本解释器和可被脚本驱动的应用，任何进程都能借它们改动受保护的文件。「允许 Apple 系统程序」同样放行 cat、cp、mv、rm、sh、zsh、osascript 等命令行工具：任何进程运行它们就能读取或改动受保护的文件，只在任何 Apple 程序都可以做这条规则阻止的操作时打开。";
+const ALLOWED_HINT: &str = "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。例外信任程序替别的进程做的一切：开着 RunAsNode 的 Electron 应用（如 VS Code，可经 ELECTRON_RUN_AS_NODE、NODE_OPTIONS 或 --inspect 运行任意代码）、脚本解释器和可被脚本驱动的应用，任何进程都能借它们读取或改动受保护的文件。「允许 Apple 系统程序」同样放行 cat、cp、mv、rm、sh、zsh、osascript 等命令行工具：任何进程运行它们就能读取或改动受保护的文件，只在任何 Apple 程序都可以做这条规则阻止的操作时打开。";
 
 /// What a block rule that protects reading also blocks, and why
 /// (`muster_fileguard::READ_GUARDS`). A nullfs mount is read-only, so
@@ -600,7 +600,7 @@ const READ_GUARDS_HINT: &str = "阻止读取的规则同时阻止三项操作：
 /// the backup programs exempt (it refuses mounting the disk's snapshots),
 /// what not to do instead, and what exempting a mounter exposes: what it
 /// mounts is not followed.
-const SNAPSHOT_HINT: &str = "这条规则阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照。要让 Time Machine 继续备份，请在例外里加入 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper；不要为此打开「允许 Apple 系统程序」，那样任何进程运行 cat、cp 等命令行工具就能读取这里的文件。其他装载快照来备份的程序，需要为它自己装载快照的辅助程序加例外；不要例外 /sbin/mount_apfs 这样的通用装载工具，否则任何 root 进程都能随时把快照装载到任意位置，再从那里读取这里的文件。注意：例外的程序装载的快照或 nullfs 宗卷，在卸载之前会把这里的文件显示在没有规则监视的路径下。Time Machine 不只在备份时装载本地快照，浏览备份时也会装载；它把快照装载在需要“完全磁盘访问权限”才能进入的位置，装载期间有这项权限的进程可以经快照读取这里的文件。例外 Launch Services（signing:platform:com.apple.lsd）暴露得更多：应用包里含有这里文件的应用被隔离启动（App Translocation）时，装载点在这个用户自己的临时目录下，装载期间这个用户的任何进程不需要完全磁盘访问权限就能经它读取这些文件；而除非规则也阻止修改扩展属性，任何进程都能给这里的应用加上 com.apple.quarantine 属性，再打开它来触发隔离启动。";
+const SNAPSHOT_HINT: &str = "这条规则阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照。要让 Time Machine 继续备份，请在例外里加入 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper；不要为此打开「允许 Apple 系统程序」，那样任何进程运行 cat、cp 等命令行工具就能读取这里的文件。其他装载快照来备份的程序，需要为它自己装载快照的辅助程序加例外；不要例外 /sbin/mount_apfs 这样的通用装载工具，否则任何 root 进程都能随时把快照装载到任意位置，再从那里读取这里的文件。注意：例外的程序装载的快照或 nullfs 宗卷，在卸载之前会把这里的文件显示在没有规则监视的路径下。Time Machine 不只在备份时装载本地快照，浏览备份时也会装载；它把快照装载在需要“完全磁盘访问权限”才能进入的位置，装载期间有这项权限的进程可以经快照读取这里的文件。例外 Launch Services（signing:platform:com.apple.lsd）暴露得更多：应用包里含有这里文件的应用被隔离启动（App Translocation）时，装载点在启动这个应用的用户自己的临时目录下，装载期间这个用户的任何进程以及 root 不需要完全磁盘访问权限就能经它读取这些文件；任何进程都能打开这里已被隔离的应用，或给应用加上 com.apple.quarantine 属性再打开它，来触发隔离启动。阻止修改扩展属性只能阻止给这里面的应用加隔离属性；应用包含这里的文件时，给应用包本身加属性不受规则约束。";
 
 /// What the page says when a saved rule stops Time Machine.
 const SAVED_SNAPSHOT_WARNING: &str = "这条规则会让 Time Machine 停止备份：它阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照，而例外里没有 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper。要继续备份，请加上这两项例外，不要为此打开「允许 Apple 系统程序」；其他装载快照来备份的程序，需要为它自己装载快照的辅助程序加例外，不要例外 /sbin/mount_apfs 这样的通用装载工具。加上例外后，Time Machine 装载本地快照期间（备份或浏览备份时），有“完全磁盘访问权限”的进程可以经快照读取这里的文件。";

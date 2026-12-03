@@ -731,7 +731,7 @@ fn validate_protected_path(path: &str, mode: Mode) -> Result<(), RuleError> {
     // below would refuse, so the cleaning would fail.
     if within(path, TEMPORARY_TREE) {
         return refuse(format!(
-            "{path} 在 {TEMPORARY_TREE} 下：这里是各账户的临时文件和缓存，系统随时写入和清理，规则会让清理失败；请选择别处"
+            "{path} 在 {TEMPORARY_TREE} 下：这里是各账户的临时文件和缓存，系统随时写入和清理：阻止规则会让清理失败，记录规则会在每次清理时产生记录；请选择别处"
         ));
     }
     // Rules match paths. A volume other than the startup disk can be

@@ -556,11 +556,11 @@ fn mount_showing(rules: &[Rule], mounts: &[Mount]) -> Option<String> {
                 let (point, from) = (lossy(&mount.point), lossy(&mount.from));
                 if verdict.operation == Some(Operation::Read) {
                     format!(
-                        "{point} 装载着 {from}，在规则 {rule} 看不到的位置显示了它要阻止读取的文件。这通常是 macOS 隔离启动的应用（带隔离属性的应用会先装载到临时目录再打开）：请先退出这个应用，或把它移出隔离（去掉它的 com.apple.quarantine 属性）后再打开。这个装载解除之前不能保存这条规则"
+                        "{point} 装载着 {from}，在规则 {rule} 看不到的位置显示了它要阻止读取的文件。这通常是 macOS 隔离启动的应用（带隔离属性的应用会先装载到临时目录再打开）：请先退出这个应用及它启动的辅助程序，再应用规则；如果装载仍在，注销或重启 Mac 会解除它。去掉应用的 com.apple.quarantine 属性只能让它下次打开时不再被隔离启动。这个装载解除之前不能应用这条规则"
                     )
                 } else {
                     format!(
-                        "{point} 以可写方式装载着 {from}，在规则 {rule} 看不到的位置显示了它要保护的文件；请先卸载它再保存这条规则"
+                        "{point} 以可写方式装载着 {from}，在规则 {rule} 看不到的位置显示了它要保护的文件；请先卸载它再应用这条规则"
                     )
                 }
             })
