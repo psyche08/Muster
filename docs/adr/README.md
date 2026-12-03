@@ -491,3 +491,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0374](0374-multica-runtime-routing.md) | Accepted; source and tests verified, live Multica tasks pending | Choose a runtime route for each Multica provider |
 | [0375](0375-turn-usage-for-new-conversations.md) | Accepted | Show per-turn usage for new conversations |
 | [0376](0376-terminal-source-appearance.md) | Accepted | Draw terminals with their source application's appearance |
+| [0378](0378-endpoint-security-file-protection.md) | Proposed | Protect chosen files with an Endpoint Security system extension |

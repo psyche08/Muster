@@ -1,0 +1,1178 @@
+//! macOS file protection settings (ADR 0378).
+//!
+//! Shared Rust owns the whole page: what the extension's install state
+//! means, the rule draft and its validation (muster-fileguard), when to ask
+//! the OS again, and every label. The shell performs four effects (status,
+//! activate, deactivate, apply) and reports facts; it never decides whether
+//! a rule is valid or what an install state means.
+
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use muster_fileguard::{
+    Allowed, ClientState, ExtensionStatus, Field, Mode, Operation, Rule, RuleError, RuleSet, Scope,
+};
+use muster_proto::app::file_guard_action::Action;
+use muster_proto::app::file_guard_effect::Action as EffectAction;
+use muster_proto::app::file_guard_facts::Outcome;
+use muster_proto::app::file_guard_view::State as Phase;
+
+use super::*;
+
+/// How often, and how many times, the page asks again while the user is
+/// expected to act in System Settings.
+const POLL_INTERVAL: Duration = Duration::from_secs(5);
+const POLLS: u32 = 60;
+const MAX_SHOWN_EVENTS: usize = 20;
+
+/// The effect in flight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Status,
+    Activate,
+    Deactivate,
+    Apply,
+}
+
+impl Step {
+    fn action(self) -> EffectAction {
+        match self {
+            Step::Status => EffectAction::Status,
+            Step::Activate => EffectAction::Activate,
+            Step::Deactivate => EffectAction::Deactivate,
+            Step::Apply => EffectAction::Apply,
+        }
+    }
+}
+
+/// What the page asks the shell for next.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Request {
+    Effect(Step, Vec<u8>),
+    OpenUrl(String),
+}
+
+#[derive(Debug)]
+struct Editor {
+    /// The rule being changed; None for a new one.
+    original: Option<String>,
+    rule: app::FileGuardRuleView,
+    error: Option<RuleError>,
+}
+
+#[derive(Debug, Default)]
+pub struct FileGuard {
+    busy: Option<Step>,
+    facts: Option<app::FileGuardFacts>,
+    status: Option<ExtensionStatus>,
+    status_error: String,
+    /// The last activation or deactivation's outcome and error.
+    outcome: Option<(Step, Outcome, String)>,
+    draft: Vec<Rule>,
+    base_revision: u64,
+    loaded: bool,
+    dirty: bool,
+    editor: Option<Editor>,
+    message: String,
+    polls_left: u32,
+    pub(crate) poll_pending: bool,
+}
+
+impl FileGuard {
+    /// `resolve` turns a typed path into the real path the kernel reports
+    /// (home expansion, symlinks, on-disk case).
+    pub fn intent(
+        &mut self,
+        action: &app::FileGuardAction,
+        resolve: &dyn Fn(&str) -> String,
+    ) -> Option<Request> {
+        let kind = Action::try_from(action.action).ok()?;
+        match kind {
+            Action::Refresh => {
+                self.polls_left = POLLS;
+                self.request(Step::Status, Vec::new())
+            }
+            Action::Install if self.can_install() => {
+                self.message.clear();
+                self.polls_left = POLLS;
+                self.request(Step::Activate, Vec::new())
+            }
+            Action::Uninstall if self.can_uninstall() => {
+                self.message.clear();
+                self.polls_left = POLLS;
+                self.request(Step::Deactivate, Vec::new())
+            }
+            Action::Install | Action::Uninstall => None,
+            Action::Edit if self.can_edit() => {
+                let original = self.draft.iter().find(|r| r.id == action.rule_id);
+                self.editor = Some(Editor {
+                    original: original.map(|r| r.id.clone()),
+                    rule: original.map(rule_view).unwrap_or_else(new_rule_view),
+                    error: None,
+                });
+                None
+            }
+            Action::SaveRule => {
+                self.save(action.rule.clone().unwrap_or_default(), resolve);
+                None
+            }
+            Action::CancelEdit => {
+                self.editor = None;
+                None
+            }
+            Action::Remove if self.can_edit() => {
+                let before = self.draft.len();
+                self.draft.retain(|r| r.id != action.rule_id);
+                self.dirty |= self.draft.len() != before;
+                None
+            }
+            Action::Edit | Action::Remove => None,
+            Action::Apply if self.can_apply() => {
+                let set = RuleSet::new(self.base_revision + 1, self.draft.clone());
+                match set.normalize() {
+                    Ok(set) => {
+                        self.message.clear();
+                        self.request(Step::Apply, set.to_json())
+                    }
+                    Err(error) => {
+                        self.message = error.message;
+                        None
+                    }
+                }
+            }
+            Action::Apply => None,
+            Action::Discard => {
+                if let Some(status) = &self.status {
+                    self.draft = status.rules.rules.clone();
+                    self.base_revision = status.rules.revision;
+                }
+                self.dirty = false;
+                self.editor = None;
+                self.message.clear();
+                None
+            }
+            Action::OpenSettings => self.settings_url().map(Request::OpenUrl),
+        }
+    }
+
+    fn request(&mut self, step: Step, rules: Vec<u8>) -> Option<Request> {
+        if self.busy.is_some() {
+            return None;
+        }
+        self.busy = Some(step);
+        Some(Request::Effect(step, rules))
+    }
+
+    fn save(&mut self, typed: app::FileGuardRuleView, resolve: &dyn Fn(&str) -> String) {
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        editor.rule = typed.clone();
+        let id = editor
+            .original
+            .clone()
+            .unwrap_or_else(|| RuleSet::next_id(&self.draft));
+        let result = to_rule(&typed, id, resolve).and_then(|rule| {
+            let mut next = self.draft.clone();
+            match next
+                .iter_mut()
+                .find(|r| Some(&r.id) == editor.original.as_ref())
+            {
+                Some(slot) => *slot = rule,
+                None => next.push(rule),
+            }
+            RuleSet::new(self.base_revision, next)
+                .normalize()
+                .map(|set| set.rules)
+        });
+        match result {
+            Ok(rules) => {
+                self.draft = rules;
+                self.dirty = true;
+                self.editor = None;
+            }
+            Err(error) => editor.error = Some(error),
+        }
+    }
+
+    pub fn effect_result(&mut self, step: Step, result: &app::EffectResult) -> Option<Request> {
+        if self.busy == Some(step) {
+            self.busy = None;
+        }
+        let facts = app::FileGuardFacts::decode(result.data.as_slice()).unwrap_or_default();
+        let error = if result.error.is_empty() {
+            facts.error.clone()
+        } else {
+            result.error.clone()
+        };
+        match step {
+            Step::Status => {
+                self.observe(facts);
+                if !result.ok && !error.is_empty() {
+                    self.message = error;
+                }
+                None
+            }
+            Step::Activate | Step::Deactivate => {
+                let outcome = if result.ok {
+                    facts.outcome()
+                } else {
+                    Outcome::Failed
+                };
+                self.message = match (step, outcome) {
+                    (_, Outcome::Failed) => format!("系统拒绝了请求：{error}"),
+                    (Step::Activate, Outcome::NeedsApproval) => {
+                        "请在系统设置中允许 Muster 的文件保护扩展。".into()
+                    }
+                    (_, Outcome::AfterReboot) => "重启这台 Mac 后完成。".into(),
+                    (Step::Activate, _) => "扩展已安装。".into(),
+                    _ => "扩展已卸载。".into(),
+                };
+                self.outcome = Some((step, outcome, error));
+                self.request(Step::Status, Vec::new())
+            }
+            Step::Apply => {
+                if result.ok && facts.applied {
+                    self.dirty = false;
+                    self.message = "规则已应用。".into();
+                } else {
+                    self.message = format!(
+                        "扩展没有接受规则：{}",
+                        if error.is_empty() {
+                            "没有回答"
+                        } else {
+                            &error
+                        }
+                    );
+                }
+                self.request(Step::Status, Vec::new())
+            }
+        }
+    }
+
+    fn observe(&mut self, facts: app::FileGuardFacts) {
+        self.status = None;
+        self.status_error.clear();
+        if facts.reachable {
+            match ExtensionStatus::parse(&facts.status) {
+                Ok(status) => {
+                    if !self.dirty {
+                        self.draft = status.rules.rules.clone();
+                        self.base_revision = status.rules.revision;
+                    }
+                    self.loaded = true;
+                    self.status = Some(status);
+                }
+                Err(error) => self.status_error = error,
+            }
+        }
+        // An installation the system finished supersedes the last request.
+        if facts.installed.iter().any(|i| i.enabled) || facts.reachable {
+            if matches!(self.outcome, Some((Step::Activate, _, _))) {
+                self.outcome = None;
+            }
+        } else if matches!(self.outcome, Some((Step::Deactivate, _, _))) {
+            self.outcome = None;
+        }
+        self.facts = Some(facts);
+    }
+
+    /// Ask again while the user is expected to act in System Settings.
+    pub fn wants_poll(&self) -> bool {
+        self.polls_left > 0
+            && self.busy.is_none()
+            && matches!(
+                self.phase().0,
+                Phase::AwaitingApproval
+                    | Phase::NeedsFullDiskAccess
+                    | Phase::Uninstalling
+                    | Phase::Error
+            )
+    }
+
+    pub fn poll(&mut self) -> Option<Request> {
+        if !self.wants_poll() {
+            return None;
+        }
+        self.polls_left -= 1;
+        self.request(Step::Status, Vec::new())
+    }
+
+    fn embedded(&self) -> bool {
+        self.facts.as_ref().is_some_and(|f| f.embedded)
+    }
+
+    fn enabled_version(&self) -> Option<&str> {
+        self.facts.as_ref().and_then(|f| {
+            f.installed
+                .iter()
+                .find(|i| i.enabled && !i.uninstalling)
+                .map(|i| i.version.as_str())
+        })
+    }
+
+    fn installed_any(&self) -> bool {
+        self.facts.as_ref().is_some_and(|f| {
+            f.reachable || f.installed.iter().any(|i| i.enabled || i.awaiting_approval)
+        })
+    }
+
+    fn can_install(&self) -> bool {
+        let Some(facts) = self.facts.as_ref().filter(|f| f.embedded) else {
+            return false;
+        };
+        self.busy.is_none()
+            && self
+                .enabled_version()
+                .is_none_or(|version| version != facts.bundle_version)
+    }
+
+    fn can_uninstall(&self) -> bool {
+        self.busy.is_none() && self.embedded() && self.installed_any()
+    }
+
+    fn can_edit(&self) -> bool {
+        self.busy.is_none() && self.loaded && self.phase().0 == Phase::Active
+    }
+
+    fn can_apply(&self) -> bool {
+        self.can_edit() && self.dirty && self.editor.is_none()
+    }
+
+    fn settings_url(&self) -> Option<String> {
+        let os_major = self.facts.as_ref().map(|f| f.os_major).unwrap_or(0);
+        match self.phase().0 {
+            Phase::AwaitingApproval if os_major >= 15 => {
+                Some("x-apple.systempreferences:com.apple.LoginItems-Settings.extension".into())
+            }
+            Phase::AwaitingApproval => {
+                Some("x-apple.systempreferences:com.apple.preference.security?General".into())
+            }
+            Phase::NeedsFullDiskAccess => Some(
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles".into(),
+            ),
+            _ => None,
+        }
+    }
+
+    /// The state, its one-line status and what to do next.
+    fn phase(&self) -> (Phase, String, String) {
+        let Some(facts) = &self.facts else {
+            return (Phase::Checking, "正在检查…".into(), String::new());
+        };
+        if !facts.embedded {
+            return (
+                Phase::Unavailable,
+                "这个 Muster 版本不含文件保护扩展".into(),
+                "文件保护需要带 Endpoint Security 授权签名的构建（MUSTER_FILEGUARD=YES，见 ADR 0378）。".into(),
+            );
+        }
+        if let Some((_, Outcome::AfterReboot, _)) = &self.outcome {
+            return (
+                Phase::RebootRequired,
+                "需要重启".into(),
+                "重启这台 Mac 后，扩展的安装或卸载才会完成。".into(),
+            );
+        }
+        let enabled = self.enabled_version().is_some();
+        if !enabled && !facts.reachable {
+            if facts.installed.iter().any(|i| i.awaiting_approval) {
+                return (
+                    Phase::AwaitingApproval,
+                    "等待你在系统设置中允许".into(),
+                    if facts.os_major >= 15 {
+                        "打开 系统设置 › 通用 › 登录项与扩展 › 端点安全扩展，允许 Muster。".into()
+                    } else {
+                        "打开 系统设置 › 隐私与安全性，在“已阻止系统软件”处允许 Muster。".into()
+                    },
+                );
+            }
+            if facts.installed.iter().any(|i| i.uninstalling) {
+                return (
+                    Phase::Uninstalling,
+                    "正在卸载".into(),
+                    "系统可能要求重启后才能完成卸载。".into(),
+                );
+            }
+            if let Some((Step::Activate, Outcome::Failed, error)) = &self.outcome {
+                return (Phase::Error, "安装失败".into(), error.clone());
+            }
+            let detail = if facts.properties_known || facts.error.is_empty() {
+                "安装后，系统会请你在系统设置中允许扩展，并为它打开“完全磁盘访问权限”。".into()
+            } else {
+                facts.error.clone()
+            };
+            return (Phase::NotInstalled, "未安装".into(), detail);
+        }
+        if !facts.reachable {
+            return (
+                Phase::Error,
+                "扩展已启用，但没有回应".into(),
+                "它可能仍在启动；如果一直如此，请卸载后重新安装。".into(),
+            );
+        }
+        let Some(status) = &self.status else {
+            return (
+                Phase::Error,
+                "无法读取扩展状态".into(),
+                self.status_error.clone(),
+            );
+        };
+        let rules = status.rules.rules.len();
+        match status.client {
+            ClientState::Running => {
+                let detail = if !status.load_error.is_empty() {
+                    format!("已保存的规则无法读取，目前不保护任何文件：{}", status.load_error)
+                } else if self
+                    .enabled_version()
+                    .is_some_and(|v| v != facts.bundle_version)
+                {
+                    "已启用的扩展与这个 Muster 版本不同，请点“更新扩展”。".into()
+                } else {
+                    String::new()
+                };
+                (
+                    Phase::Active,
+                    if rules == 0 {
+                        "已启用，尚无规则".into()
+                    } else {
+                        format!("已启用，{rules} 条规则")
+                    },
+                    detail,
+                )
+            }
+            ClientState::NotPermitted => (
+                Phase::NeedsFullDiskAccess,
+                "需要“完全磁盘访问权限”".into(),
+                "在 系统设置 › 隐私与安全性 › 完全磁盘访问权限 中打开 Muster 文件保护（dev.linsheng.muster.fileguard）。".into(),
+            ),
+            ClientState::NotEntitled => (
+                Phase::Error,
+                "扩展缺少 Endpoint Security 授权".into(),
+                "这个构建的签名不含 com.apple.developer.endpoint-security.client，见 ADR 0378。".into(),
+            ),
+            ClientState::NotPrivileged => (
+                Phase::Error,
+                "扩展没有以 root 运行".into(),
+                status.client_detail.clone(),
+            ),
+            ClientState::Starting => (Phase::Error, "扩展正在启动".into(), String::new()),
+            ClientState::Failed => (
+                Phase::Error,
+                "扩展无法连接 Endpoint Security".into(),
+                status.client_detail.clone(),
+            ),
+        }
+    }
+
+    pub fn view(&self, now_ms: u64) -> app::FileGuardView {
+        let (phase, status, detail) = self.phase();
+        let installed_version = self.enabled_version();
+        let settings_label = match phase {
+            Phase::AwaitingApproval => "打开系统设置",
+            Phase::NeedsFullDiskAccess => "打开完全磁盘访问设置",
+            _ => "",
+        };
+        let (editor, editor_error, editor_field) = match &self.editor {
+            None => (None, String::new(), String::new()),
+            Some(editor) => (
+                Some(editor.rule.clone()),
+                editor
+                    .error
+                    .as_ref()
+                    .map(|e| e.message.clone())
+                    .unwrap_or_default(),
+                editor
+                    .error
+                    .as_ref()
+                    .map(|e| field_key(e.field).to_string())
+                    .unwrap_or_default(),
+            ),
+        };
+        app::FileGuardView {
+            visible: true,
+            state: phase as i32,
+            status,
+            detail,
+            busy: self.busy.is_some(),
+            can_install: self.can_install(),
+            install_label: if installed_version.is_some() {
+                "更新扩展".into()
+            } else {
+                "安装扩展".into()
+            },
+            can_uninstall: self.can_uninstall(),
+            settings_label: settings_label.into(),
+            rules: self.draft.iter().map(rule_view).collect(),
+            dirty: self.dirty,
+            can_apply: self.can_apply(),
+            can_edit: self.can_edit(),
+            message: self.message.clone(),
+            events: self
+                .status
+                .iter()
+                .flat_map(|s| s.events.iter().rev())
+                .take(MAX_SHOWN_EVENTS)
+                .map(|e| app::FileGuardEventView {
+                    time: ago(now_ms, e.unix_ms),
+                    path: e.path.clone(),
+                    operation: label(e.operation).into(),
+                    process: if e.signing_id.is_empty() {
+                        e.process.clone()
+                    } else {
+                        format!("{} ({})", e.process, e.signing_id)
+                    },
+                    denied: e.decision == muster_fileguard::Decision::Deny,
+                    rule: e.rule.clone(),
+                })
+                .collect(),
+            operations: Operation::ALL
+                .into_iter()
+                .map(|op| app::FileGuardOperationView {
+                    key: op.key().into(),
+                    label: label(op).into(),
+                    default_on: op.default_on(),
+                })
+                .collect(),
+            editor,
+            editor_error,
+            editor_field,
+            allowed_hint: "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制".into(),
+        }
+    }
+}
+
+fn field_key(field: Field) -> &'static str {
+    match field {
+        Field::Set | Field::Id => "",
+        Field::Path => "path",
+        Field::Operations => "operations",
+        Field::Allowed => "allowed",
+        Field::Note => "note",
+    }
+}
+
+fn label(op: Operation) -> &'static str {
+    match op {
+        Operation::Read => "读取",
+        Operation::Write => "写入",
+        Operation::Truncate => "截断",
+        Operation::Create => "新建",
+        Operation::Delete => "删除",
+        Operation::Rename => "重命名或移动",
+        Operation::Link => "硬链接",
+        Operation::Clone => "克隆或复制",
+        Operation::Exchange => "交换内容",
+        Operation::Extattr => "扩展属性",
+        Operation::Acl => "访问控制列表",
+        Operation::Mode => "权限",
+        Operation::Owner => "所有者",
+        Operation::Flags => "文件标志",
+    }
+}
+
+fn rule_view(rule: &Rule) -> app::FileGuardRuleView {
+    let scope = match rule.scope {
+        Scope::Subtree => "整个目录",
+        Scope::Exact => "仅此路径",
+    };
+    let mode = match rule.mode {
+        Mode::Block => "阻止",
+        Mode::Audit => "仅记录",
+    };
+    let operations = if rule.operations.len() == Operation::ALL.len() - 1
+        && !rule.operations.contains(&Operation::Read)
+    {
+        "所有修改".to_string()
+    } else {
+        rule.operations
+            .iter()
+            .map(|op| label(*op))
+            .collect::<Vec<_>>()
+            .join("、")
+    };
+    let exceptions = rule.allowed.len() + usize::from(rule.allow_platform_binaries);
+    let mut summary = format!("{scope} · {mode} · {operations}");
+    if exceptions > 0 {
+        summary.push_str(&format!(" · {exceptions} 项例外"));
+    }
+    app::FileGuardRuleView {
+        id: rule.id.clone(),
+        path: rule.path.clone(),
+        subtree: rule.scope == Scope::Subtree,
+        operations: rule.operations.iter().map(|op| op.key().into()).collect(),
+        audit: rule.mode == Mode::Audit,
+        allowed: rule.allowed.iter().map(ToString::to_string).collect(),
+        allow_platform_binaries: rule.allow_platform_binaries,
+        summary,
+        note: rule.note.clone(),
+    }
+}
+
+fn new_rule_view() -> app::FileGuardRuleView {
+    app::FileGuardRuleView {
+        subtree: true,
+        operations: Operation::ALL
+            .into_iter()
+            .filter(|op| op.default_on())
+            .map(|op| op.key().into())
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// The editor's fields as a rule; validity is decided by muster-fileguard.
+fn to_rule(
+    typed: &app::FileGuardRuleView,
+    id: String,
+    resolve: &dyn Fn(&str) -> String,
+) -> Result<Rule, RuleError> {
+    let mut operations = Vec::new();
+    for key in &typed.operations {
+        operations.push(Operation::from_key(key).ok_or_else(|| RuleError {
+            field: Field::Operations,
+            message: format!("未知操作 {key}"),
+        })?);
+    }
+    let mut allowed = Vec::new();
+    for line in typed.allowed.iter().flat_map(|l| l.lines()) {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let entry: Allowed = match line.split_once(':') {
+            Some((kind, path)) if kind.eq_ignore_ascii_case("path") => {
+                format!("path:{}", resolve(path)).parse()?
+            }
+            _ => line.parse()?,
+        };
+        allowed.push(entry);
+    }
+    Rule {
+        id,
+        path: resolve(&typed.path),
+        scope: if typed.subtree {
+            Scope::Subtree
+        } else {
+            Scope::Exact
+        },
+        operations,
+        mode: if typed.audit {
+            Mode::Audit
+        } else {
+            Mode::Block
+        },
+        allowed,
+        allow_platform_binaries: typed.allow_platform_binaries,
+        note: typed.note.trim().to_string(),
+    }
+    .normalize()
+}
+
+/// The real path the kernel will report for a typed one: `~` expanded, the
+/// longest existing part through realpath (symlinks such as /tmp, and the
+/// on-disk case), the rest as typed. Anything else is left for validation
+/// to report.
+pub fn resolve_path(text: &str) -> String {
+    let text = text.trim();
+    let expanded = match text.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => match std::env::var("HOME") {
+            Ok(home) => format!("{home}{rest}"),
+            Err(_) => text.to_string(),
+        },
+        _ => text.to_string(),
+    };
+    if !expanded.starts_with('/') {
+        return expanded;
+    }
+    let mut existing = Path::new(&expanded);
+    let mut rest = Vec::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            let mut out = real;
+            for name in rest.iter().rev() {
+                out.push(name);
+            }
+            return out.to_string_lossy().into_owned();
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                existing = parent;
+            }
+            _ => return expanded,
+        }
+    }
+}
+
+fn ago(now_ms: u64, then_ms: u64) -> String {
+    let seconds = now_ms.saturating_sub(then_ms) / 1000;
+    match seconds {
+        0..60 => "刚刚".into(),
+        60..3600 => format!("{} 分钟前", seconds / 60),
+        3600..86_400 => format!("{} 小时前", seconds / 3600),
+        _ => format!("{} 天前", seconds / 86_400),
+    }
+}
+
+// --------------------------------------------------------- reducer glue
+
+fn available(state: &State) -> bool {
+    cfg!(target_os = "macos") && !state.embedded
+}
+
+pub(super) fn intent(state: &mut State, ctx: &Ctx, action: app::FileGuardAction) {
+    if !available(state) {
+        return;
+    }
+    let request = state.file_guard.intent(&action, &resolve_path);
+    perform(state, ctx, request);
+}
+
+pub(super) fn effect_result(state: &mut State, ctx: &Ctx, step: Step, result: app::EffectResult) {
+    let request = state.file_guard.effect_result(step, &result);
+    perform(state, ctx, request);
+}
+
+pub(super) fn poll(state: &mut State, ctx: &Ctx) {
+    state.file_guard.poll_pending = false;
+    let request = state.file_guard.poll();
+    perform(state, ctx, request);
+}
+
+fn perform(state: &mut State, ctx: &Ctx, request: Option<Request>) {
+    match request {
+        Some(Request::Effect(step, rules)) => {
+            effect(
+                state,
+                ctx,
+                EffectKind::FileGuard(step),
+                app::effect::Ef::FileGuard(app::FileGuardEffect {
+                    action: step.action() as i32,
+                    rules,
+                }),
+            );
+        }
+        Some(Request::OpenUrl(url)) => {
+            effect(
+                state,
+                ctx,
+                EffectKind::Other,
+                app::effect::Ef::OpenUrl(app::OpenUrl { url }),
+            );
+        }
+        None => {}
+    }
+    if state.file_guard.wants_poll() && !state.file_guard.poll_pending {
+        state.file_guard.poll_pending = true;
+        spawn(ctx, async {
+            tokio::time::sleep(POLL_INTERVAL).await;
+            Msg::FileGuardPoll
+        });
+    }
+}
+
+pub(crate) fn view(state: &State) -> Option<app::FileGuardView> {
+    if !available(state) {
+        return None;
+    }
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default();
+    Some(state.file_guard.view(now_ms))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use app::file_guard_facts::Installed;
+
+    fn act(action: Action) -> app::FileGuardAction {
+        app::FileGuardAction {
+            action: action as i32,
+            ..Default::default()
+        }
+    }
+
+    fn same(path: &str) -> String {
+        path.trim().to_string()
+    }
+
+    fn answer(ok: bool, facts: app::FileGuardFacts) -> app::EffectResult {
+        app::EffectResult {
+            ok,
+            data: facts.encode_to_vec(),
+            ..Default::default()
+        }
+    }
+
+    fn installed(enabled: bool, awaiting: bool) -> Installed {
+        Installed {
+            version: "170".into(),
+            enabled,
+            awaiting_approval: awaiting,
+            uninstalling: false,
+        }
+    }
+
+    fn running(client: ClientState, rules: Vec<Rule>) -> app::FileGuardFacts {
+        app::FileGuardFacts {
+            embedded: true,
+            bundle_version: "170".into(),
+            properties_known: true,
+            installed: vec![installed(true, false)],
+            reachable: true,
+            status: ExtensionStatus::new(client, RuleSet::new(4, rules)).to_json(),
+            os_major: 15,
+            ..Default::default()
+        }
+    }
+
+    fn stored_rule() -> Rule {
+        Rule {
+            id: "r1".into(),
+            path: "/Users/example/Contracts".into(),
+            scope: Scope::Subtree,
+            operations: vec![Operation::Write, Operation::Delete],
+            mode: Mode::Block,
+            allowed: vec!["team:ABCDE12345".parse().unwrap()],
+            allow_platform_binaries: false,
+            note: String::new(),
+        }
+    }
+
+    /// Refresh, then the shell's status answer.
+    fn refreshed(facts: app::FileGuardFacts) -> FileGuard {
+        let mut guard = FileGuard::default();
+        assert_eq!(
+            guard.intent(&act(Action::Refresh), &same),
+            Some(Request::Effect(Step::Status, Vec::new()))
+        );
+        assert!(guard.view(0).busy);
+        assert_eq!(
+            guard.effect_result(Step::Status, &answer(true, facts)),
+            None
+        );
+        guard
+    }
+
+    #[test]
+    fn a_build_without_the_extension_says_so_and_offers_nothing() {
+        let guard = refreshed(app::FileGuardFacts::default());
+        let view = guard.view(0);
+        assert_eq!(view.state, Phase::Unavailable as i32);
+        assert!(!view.can_install && !view.can_uninstall && !view.can_edit);
+        assert!(!guard.wants_poll());
+    }
+
+    #[test]
+    fn installing_waits_for_approval_then_full_disk_access_then_runs() {
+        let mut guard = refreshed(app::FileGuardFacts {
+            embedded: true,
+            bundle_version: "170".into(),
+            properties_known: true,
+            ..Default::default()
+        });
+        let view = guard.view(0);
+        assert_eq!(view.state, Phase::NotInstalled as i32);
+        assert!(view.can_install && !view.can_uninstall);
+        assert_eq!(view.install_label, "安装扩展");
+
+        assert_eq!(
+            guard.intent(&act(Action::Install), &same),
+            Some(Request::Effect(Step::Activate, Vec::new()))
+        );
+        // A second press while the request runs does nothing.
+        assert_eq!(guard.intent(&act(Action::Install), &same), None);
+        let needs_approval = app::FileGuardFacts {
+            outcome: Outcome::NeedsApproval as i32,
+            ..Default::default()
+        };
+        assert_eq!(
+            guard.effect_result(Step::Activate, &answer(true, needs_approval)),
+            Some(Request::Effect(Step::Status, Vec::new()))
+        );
+        guard.effect_result(
+            Step::Status,
+            &answer(
+                true,
+                app::FileGuardFacts {
+                    embedded: true,
+                    bundle_version: "170".into(),
+                    properties_known: true,
+                    installed: vec![installed(false, true)],
+                    os_major: 15,
+                    ..Default::default()
+                },
+            ),
+        );
+        let view = guard.view(0);
+        assert_eq!(view.state, Phase::AwaitingApproval as i32);
+        assert_eq!(view.settings_label, "打开系统设置");
+        assert!(view.can_uninstall);
+        assert!(guard.wants_poll());
+        assert_eq!(
+            guard.intent(&act(Action::OpenSettings), &same),
+            Some(Request::OpenUrl(
+                "x-apple.systempreferences:com.apple.LoginItems-Settings.extension".into()
+            ))
+        );
+
+        assert_eq!(
+            guard.poll(),
+            Some(Request::Effect(Step::Status, Vec::new()))
+        );
+        guard.effect_result(
+            Step::Status,
+            &answer(true, running(ClientState::NotPermitted, Vec::new())),
+        );
+        let view = guard.view(0);
+        assert_eq!(view.state, Phase::NeedsFullDiskAccess as i32);
+        assert!(!view.can_edit);
+        assert_eq!(
+            guard.intent(&act(Action::OpenSettings), &same),
+            Some(Request::OpenUrl(
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles".into()
+            ))
+        );
+
+        guard.poll();
+        guard.effect_result(
+            Step::Status,
+            &answer(true, running(ClientState::Running, vec![stored_rule()])),
+        );
+        let view = guard.view(0);
+        assert_eq!(view.state, Phase::Active as i32);
+        assert_eq!(view.status, "已启用，1 条规则");
+        assert!(view.can_edit && !view.can_install && view.can_uninstall);
+        assert!(!guard.wants_poll());
+        assert_eq!(view.rules.len(), 1);
+        assert_eq!(view.rules[0].allowed, ["team:ABCDE12345"]);
+        assert_eq!(
+            view.rules[0].summary,
+            "整个目录 · 阻止 · 写入、删除 · 1 项例外"
+        );
+    }
+
+    #[test]
+    fn an_older_enabled_extension_can_be_updated() {
+        let mut facts = running(ClientState::Running, Vec::new());
+        facts.installed[0].version = "160".into();
+        let guard = refreshed(facts);
+        let view = guard.view(0);
+        assert_eq!(view.state, Phase::Active as i32);
+        assert!(view.can_install);
+        assert_eq!(view.install_label, "更新扩展");
+        assert!(view.detail.contains("更新扩展"));
+    }
+
+    #[test]
+    fn a_refused_activation_is_reported_with_the_system_error() {
+        let mut guard = refreshed(app::FileGuardFacts {
+            embedded: true,
+            bundle_version: "170".into(),
+            properties_known: true,
+            ..Default::default()
+        });
+        guard.intent(&act(Action::Install), &same);
+        let refused = app::EffectResult {
+            ok: false,
+            error: "App is not in /Applications".into(),
+            data: app::FileGuardFacts {
+                outcome: Outcome::Failed as i32,
+                error_code: 3,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+            ..Default::default()
+        };
+        guard.effect_result(Step::Activate, &refused);
+        guard.effect_result(
+            Step::Status,
+            &answer(
+                true,
+                app::FileGuardFacts {
+                    embedded: true,
+                    bundle_version: "170".into(),
+                    properties_known: true,
+                    ..Default::default()
+                },
+            ),
+        );
+        let view = guard.view(0);
+        assert_eq!(view.state, Phase::Error as i32);
+        assert_eq!(view.detail, "App is not in /Applications");
+        assert!(view.message.contains("App is not in /Applications"));
+        assert!(view.can_install);
+    }
+
+    #[test]
+    fn rules_are_edited_validated_by_rust_and_applied_as_one_set() {
+        let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
+        assert_eq!(guard.intent(&act(Action::Edit), &same), None);
+        let editor = guard.view(0).editor.expect("a new rule's editor");
+        assert!(editor.subtree);
+        assert!(!editor.operations.contains(&"read".to_string()));
+        assert_eq!(editor.operations.len(), Operation::ALL.len() - 1);
+
+        // Invalid: the root, and an allowed process Rust cannot parse.
+        let mut typed = app::FileGuardRuleView {
+            path: "/".into(),
+            operations: vec!["write".into()],
+            allowed: vec!["com.example.tool".into()],
+            ..editor
+        };
+        let save = |rule: &app::FileGuardRuleView| app::FileGuardAction {
+            action: Action::SaveRule as i32,
+            rule: Some(rule.clone()),
+            ..Default::default()
+        };
+        guard.intent(&save(&typed), &same);
+        let view = guard.view(0);
+        assert_eq!(view.editor_field, "allowed");
+        assert!(view.editor.is_some());
+        assert!(!view.can_apply);
+        typed.allowed = vec!["team:abcde12345\n\nsigning:platform:com.apple.mds".into()];
+        guard.intent(&save(&typed), &same);
+        assert_eq!(guard.view(0).editor_field, "path");
+        // A duplicate of the stored rule's path and scope.
+        typed.path = "/Users/example/Contracts".into();
+        typed.subtree = true;
+        guard.intent(&save(&typed), &same);
+        assert_eq!(guard.view(0).editor_field, "path");
+        typed.path = "  ~/Notes  ".into();
+        let home = |p: &str| p.trim().replace('~', "/Users/example");
+        guard.intent(&save(&typed), &home);
+        let view = guard.view(0);
+        assert!(view.editor.is_none());
+        assert!(view.dirty && view.can_apply);
+        assert_eq!(view.rules[1].id, "r2");
+        assert_eq!(view.rules[1].path, "/Users/example/Notes");
+        assert_eq!(
+            view.rules[1].allowed,
+            ["team:ABCDE12345", "signing:platform:com.apple.mds"]
+        );
+
+        // Edit the stored rule into audit mode, then remove nothing unknown.
+        guard.intent(
+            &app::FileGuardAction {
+                action: Action::Edit as i32,
+                rule_id: "r1".into(),
+                ..Default::default()
+            },
+            &same,
+        );
+        let mut first = guard.view(0).editor.unwrap();
+        assert_eq!(first.id, "r1");
+        first.audit = true;
+        guard.intent(&save(&first), &same);
+        assert!(guard.view(0).rules[0].audit);
+
+        let Some(Request::Effect(Step::Apply, bytes)) = guard.intent(&act(Action::Apply), &same)
+        else {
+            panic!("apply")
+        };
+        let sent = RuleSet::parse(&bytes).unwrap();
+        assert_eq!(sent.revision, 5);
+        assert_eq!(sent.rules.len(), 2);
+        assert_eq!(sent.rules[0].mode, Mode::Audit);
+        assert!(!guard.view(0).can_edit);
+
+        let applied = app::FileGuardFacts {
+            applied: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            guard.effect_result(Step::Apply, &answer(true, applied)),
+            Some(Request::Effect(Step::Status, Vec::new()))
+        );
+        assert!(!guard.view(0).dirty);
+        assert_eq!(guard.view(0).message, "规则已应用。");
+    }
+
+    #[test]
+    fn a_rejected_apply_keeps_the_draft() {
+        let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
+        guard.intent(
+            &app::FileGuardAction {
+                action: Action::Remove as i32,
+                rule_id: "r1".into(),
+                ..Default::default()
+            },
+            &same,
+        );
+        assert!(guard.view(0).rules.is_empty() && guard.view(0).dirty);
+        guard.intent(&act(Action::Apply), &same);
+        let refused = app::EffectResult {
+            ok: false,
+            error: "cannot store rules".into(),
+            ..Default::default()
+        };
+        guard.effect_result(Step::Apply, &refused);
+        // The status that follows does not overwrite unsent edits.
+        guard.effect_result(
+            Step::Status,
+            &answer(true, running(ClientState::Running, vec![stored_rule()])),
+        );
+        let view = guard.view(0);
+        assert!(view.dirty && view.rules.is_empty());
+        assert!(view.message.contains("cannot store rules"));
+        guard.intent(&act(Action::Discard), &same);
+        let view = guard.view(0);
+        assert!(!view.dirty);
+        assert_eq!(view.rules.len(), 1);
+    }
+
+    #[test]
+    fn recent_records_are_shown_newest_first() {
+        let mut facts = running(ClientState::Running, vec![stored_rule()]);
+        let mut status = ExtensionStatus::parse(&facts.status).unwrap();
+        for (i, decision) in [
+            muster_fileguard::Decision::Audit,
+            muster_fileguard::Decision::Deny,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            status.events.push(muster_fileguard::EventRecord {
+                unix_ms: 1_000_000 + i as u64 * 120_000,
+                decision,
+                operation: Operation::Delete,
+                path: format!("/Users/example/Contracts/{i}"),
+                process: "/bin/rm".into(),
+                signing_id: "com.apple.rm".into(),
+                team_id: String::new(),
+                pid: 7,
+                rule: "r1".into(),
+            });
+        }
+        facts.status = status.to_json();
+        let view = refreshed(facts).view(1_000_000 + 180_000);
+        assert_eq!(view.events.len(), 2);
+        assert!(view.events[0].denied);
+        assert_eq!(view.events[0].time, "1 分钟前");
+        assert_eq!(view.events[0].process, "/bin/rm (com.apple.rm)");
+        assert_eq!(view.events[0].operation, "删除");
+        assert_eq!(view.events[1].time, "3 分钟前");
+    }
+
+    #[test]
+    fn typed_paths_resolve_to_real_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir(real.join("Docs")).unwrap();
+        let link = real.join("link");
+        std::os::unix::fs::symlink(real.join("Docs"), &link).unwrap();
+        let typed = format!("{}/link/new/file.txt", real.display());
+        assert_eq!(
+            resolve_path(&typed),
+            format!("{}/Docs/new/file.txt", real.display())
+        );
+        assert_eq!(
+            resolve_path(&format!("{}//Docs/", real.display())),
+            format!("{}/Docs", real.display())
+        );
+        assert_eq!(resolve_path("relative/x"), "relative/x");
+    }
+}

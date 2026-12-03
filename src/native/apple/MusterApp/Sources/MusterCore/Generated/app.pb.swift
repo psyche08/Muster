@@ -807,6 +807,15 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .agentLoadWork(newValue)}
   }
 
+  /// macOS file protection (ADR 0378)
+  public var fileGuard: Muster_App_FileGuardAction {
+    get {
+      if case .fileGuard(let v)? = _storage._it {return v}
+      return Muster_App_FileGuardAction()
+    }
+    set {_uniqueStorage()._it = .fileGuard(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_It: Equatable, Sendable {
@@ -895,6 +904,8 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     case sessionViewApplied(Muster_App_SessionViewApplied)
     case nativeCreate(Muster_App_NativeCreate)
     case agentLoadWork(Muster_App_AgentLoadWork)
+    /// macOS file protection (ADR 0378)
+    case fileGuard(Muster_App_FileGuardAction)
 
   }
 
@@ -2129,6 +2140,372 @@ public nonisolated struct Muster_App_SetPushToken: Sendable {
   public init() {}
 }
 
+public nonisolated struct Muster_App_FileGuardAction: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var action: Muster_App_FileGuardAction.Action = .refresh
+
+  public var ruleID: String = String()
+
+  public var rule: Muster_App_FileGuardRuleView {
+    get {_rule ?? Muster_App_FileGuardRuleView()}
+    set {_rule = newValue}
+  }
+  /// Returns true if `rule` has been explicitly set.
+  public var hasRule: Bool {self._rule != nil}
+  /// Clears the value of `rule`. Subsequent reads from it will return its default value.
+  public mutating func clearRule() {self._rule = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case refresh // = 0
+
+    /// activate (or update) the system extension
+    case install // = 1
+    case uninstall // = 2
+
+    /// open the editor on rule_id; empty: a new rule
+    case edit // = 3
+
+    /// the editor's fields in `rule`, as typed
+    case saveRule // = 4
+    case cancelEdit // = 5
+
+    /// rule_id
+    case remove // = 6
+
+    /// send the draft to the extension
+    case apply // = 7
+
+    /// drop draft changes
+    case discard // = 8
+
+    /// the System Settings pane FileGuardView names
+    case openSettings // = 9
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .refresh
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .refresh
+      case 1: self = .install
+      case 2: self = .uninstall
+      case 3: self = .edit
+      case 4: self = .saveRule
+      case 5: self = .cancelEdit
+      case 6: self = .remove
+      case 7: self = .apply
+      case 8: self = .discard
+      case 9: self = .openSettings
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .refresh: return 0
+      case .install: return 1
+      case .uninstall: return 2
+      case .edit: return 3
+      case .saveRule: return 4
+      case .cancelEdit: return 5
+      case .remove: return 6
+      case .apply: return 7
+      case .discard: return 8
+      case .openSettings: return 9
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_App_FileGuardAction.Action] = [
+      .refresh,
+      .install,
+      .uninstall,
+      .edit,
+      .saveRule,
+      .cancelEdit,
+      .remove,
+      .apply,
+      .discard,
+      .openSettings,
+    ]
+
+  }
+
+  public init() {}
+
+  fileprivate var _rule: Muster_App_FileGuardRuleView? = nil
+}
+
+public nonisolated struct Muster_App_FileGuardRuleView: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var path: String = String()
+
+  /// the path and everything below it
+  public var subtree: Bool = false
+
+  /// FileGuardOperationView.key
+  public var operations: [String] = []
+
+  /// record only, never deny
+  public var audit: Bool = false
+
+  /// team:<ID>, signing:<ID|platform>:<signing id>, path:<executable>,
+  /// cdhash:<40 hex>; Shared Rust parses them.
+  public var allowed: [String] = []
+
+  public var allowPlatformBinaries: Bool = false
+
+  /// projected; ignored in SAVE_RULE
+  public var summary: String = String()
+
+  public var note: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_App_FileGuardOperationView: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var key: String = String()
+
+  public var label: String = String()
+
+  public var defaultOn: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_App_FileGuardEventView: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var time: String = String()
+
+  public var path: String = String()
+
+  public var operation: String = String()
+
+  public var process: String = String()
+
+  /// false: an audit-only record
+  public var denied: Bool = false
+
+  public var rule: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_App_FileGuardView: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var visible: Bool {
+    get {_storage._visible}
+    set {_uniqueStorage()._visible = newValue}
+  }
+
+  public var state: Muster_App_FileGuardView.State {
+    get {_storage._state}
+    set {_uniqueStorage()._state = newValue}
+  }
+
+  /// one line
+  public var status: String {
+    get {_storage._status}
+    set {_uniqueStorage()._status = newValue}
+  }
+
+  /// what to do next
+  public var detail: String {
+    get {_storage._detail}
+    set {_uniqueStorage()._detail = newValue}
+  }
+
+  public var busy: Bool {
+    get {_storage._busy}
+    set {_uniqueStorage()._busy = newValue}
+  }
+
+  public var canInstall: Bool {
+    get {_storage._canInstall}
+    set {_uniqueStorage()._canInstall = newValue}
+  }
+
+  public var installLabel: String {
+    get {_storage._installLabel}
+    set {_uniqueStorage()._installLabel = newValue}
+  }
+
+  public var canUninstall: Bool {
+    get {_storage._canUninstall}
+    set {_uniqueStorage()._canUninstall = newValue}
+  }
+
+  /// non-empty: offer OPEN_SETTINGS
+  public var settingsLabel: String {
+    get {_storage._settingsLabel}
+    set {_uniqueStorage()._settingsLabel = newValue}
+  }
+
+  public var rules: [Muster_App_FileGuardRuleView] {
+    get {_storage._rules}
+    set {_uniqueStorage()._rules = newValue}
+  }
+
+  public var dirty: Bool {
+    get {_storage._dirty}
+    set {_uniqueStorage()._dirty = newValue}
+  }
+
+  public var canApply: Bool {
+    get {_storage._canApply}
+    set {_uniqueStorage()._canApply = newValue}
+  }
+
+  public var canEdit: Bool {
+    get {_storage._canEdit}
+    set {_uniqueStorage()._canEdit = newValue}
+  }
+
+  public var message: String {
+    get {_storage._message}
+    set {_uniqueStorage()._message = newValue}
+  }
+
+  /// newest first
+  public var events: [Muster_App_FileGuardEventView] {
+    get {_storage._events}
+    set {_uniqueStorage()._events = newValue}
+  }
+
+  public var operations: [Muster_App_FileGuardOperationView] {
+    get {_storage._operations}
+    set {_uniqueStorage()._operations = newValue}
+  }
+
+  /// present while a rule is being edited
+  public var editor: Muster_App_FileGuardRuleView {
+    get {_storage._editor ?? Muster_App_FileGuardRuleView()}
+    set {_uniqueStorage()._editor = newValue}
+  }
+  /// Returns true if `editor` has been explicitly set.
+  public var hasEditor: Bool {_storage._editor != nil}
+  /// Clears the value of `editor`. Subsequent reads from it will return its default value.
+  public mutating func clearEditor() {_uniqueStorage()._editor = nil}
+
+  public var editorError: String {
+    get {_storage._editorError}
+    set {_uniqueStorage()._editorError = newValue}
+  }
+
+  /// path | operations | allowed | note
+  public var editorField: String {
+    get {_storage._editorField}
+    set {_uniqueStorage()._editorField = newValue}
+  }
+
+  public var allowedHint: String {
+    get {_storage._allowedHint}
+    set {_uniqueStorage()._allowedHint = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum State: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case checking // = 0
+
+    /// this build carries no extension
+    case unavailable // = 1
+    case notInstalled // = 2
+
+    /// allow it in System Settings
+    case awaitingApproval // = 3
+    case needsFullDiskAccess // = 4
+    case active // = 5
+    case rebootRequired // = 6
+    case uninstalling // = 7
+    case error // = 8
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .checking
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .checking
+      case 1: self = .unavailable
+      case 2: self = .notInstalled
+      case 3: self = .awaitingApproval
+      case 4: self = .needsFullDiskAccess
+      case 5: self = .active
+      case 6: self = .rebootRequired
+      case 7: self = .uninstalling
+      case 8: self = .error
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .checking: return 0
+      case .unavailable: return 1
+      case .notInstalled: return 2
+      case .awaitingApproval: return 3
+      case .needsFullDiskAccess: return 4
+      case .active: return 5
+      case .rebootRequired: return 6
+      case .uninstalling: return 7
+      case .error: return 8
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_App_FileGuardView.State] = [
+      .checking,
+      .unavailable,
+      .notInstalled,
+      .awaitingApproval,
+      .needsFullDiskAccess,
+      .active,
+      .rebootRequired,
+      .uninstalling,
+      .error,
+    ]
+
+  }
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
 /// The shell performs one and answers with EffectResult under the same id.
 public nonisolated struct Muster_App_Effect: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -2233,6 +2610,15 @@ public nonisolated struct Muster_App_Effect: Sendable {
     set {ef = .sendDiagnostic(newValue)}
   }
 
+  /// macOS only; answered with FileGuardFacts
+  public var fileGuard: Muster_App_FileGuardEffect {
+    get {
+      if case .fileGuard(let v)? = ef {return v}
+      return Muster_App_FileGuardEffect()
+    }
+    set {ef = .fileGuard(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Ef: Equatable, Sendable {
@@ -2248,7 +2634,179 @@ public nonisolated struct Muster_App_Effect: Sendable {
     case finishDesktopUpdate(Muster_App_FinishDesktopUpdate)
     case activateNetwork(Muster_App_ActivateNetwork)
     case sendDiagnostic(Muster_App_SendDiagnostic)
+    /// macOS only; answered with FileGuardFacts
+    case fileGuard(Muster_App_FileGuardEffect)
 
+  }
+
+  public init() {}
+}
+
+/// What the file protection adapter does with the OS. Every answer carries
+/// FileGuardFacts in EffectResult.data.
+public nonisolated struct Muster_App_FileGuardEffect: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var action: Muster_App_FileGuardEffect.Action = .status
+
+  /// APPLY: the canonical rule set Shared Rust validated
+  public var rules: Data = Data()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+
+    /// properties request + the extension's own status
+    case status // = 0
+
+    /// OSSystemExtensionRequest activation
+    case activate // = 1
+    case deactivate // = 2
+
+    /// hand `rules` to the extension's XPC service
+    case apply // = 3
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .status
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .status
+      case 1: self = .activate
+      case 2: self = .deactivate
+      case 3: self = .apply
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .status: return 0
+      case .activate: return 1
+      case .deactivate: return 2
+      case .apply: return 3
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_App_FileGuardEffect.Action] = [
+      .status,
+      .activate,
+      .deactivate,
+      .apply,
+    ]
+
+  }
+
+  public init() {}
+}
+
+/// Facts the adapter observed; Shared Rust decides what they mean.
+public nonisolated struct Muster_App_FileGuardFacts: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// this Muster.app carries the extension
+  public var embedded: Bool = false
+
+  /// the embedded extension's CFBundleVersion
+  public var bundleVersion: String = String()
+
+  /// the properties request answered
+  public var propertiesKnown: Bool = false
+
+  public var installed: [Muster_App_FileGuardFacts.Installed] = []
+
+  /// ACTIVATE / DEACTIVATE
+  public var outcome: Muster_App_FileGuardFacts.Outcome = .none
+
+  /// OSSystemExtensionError code
+  public var errorCode: Int64 = 0
+
+  public var error: String = String()
+
+  /// the extension's XPC service answered
+  public var reachable: Bool = false
+
+  /// the extension's status, from Shared Rust inside it
+  public var status: Data = Data()
+
+  /// APPLY: stored and active in the extension
+  public var applied: Bool = false
+
+  public var osMajor: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum Outcome: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case none // = 0
+    case completed // = 1
+    case afterReboot // = 2
+    case needsApproval // = 3
+    case failed // = 4
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .none
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .none
+      case 1: self = .completed
+      case 2: self = .afterReboot
+      case 3: self = .needsApproval
+      case 4: self = .failed
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .none: return 0
+      case .completed: return 1
+      case .afterReboot: return 2
+      case .needsApproval: return 3
+      case .failed: return 4
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_App_FileGuardFacts.Outcome] = [
+      .none,
+      .completed,
+      .afterReboot,
+      .needsApproval,
+      .failed,
+    ]
+
+  }
+
+  public nonisolated struct Installed: Sendable {
+    // SwiftProtobuf.Message conformance is added in an extension below. See the
+    // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+    // methods supported on all messages.
+
+    public var version: String = String()
+
+    public var enabled: Bool = false
+
+    public var awaitingApproval: Bool = false
+
+    public var uninstalling: Bool = false
+
+    public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+    public init() {}
   }
 
   public init() {}
@@ -2898,6 +3456,16 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   public var hasSessionLoad: Bool {_storage._sessionLoad != nil}
   /// Clears the value of `sessionLoad`. Subsequent reads from it will return its default value.
   public mutating func clearSessionLoad() {_uniqueStorage()._sessionLoad = nil}
+
+  /// macOS desktop only (ADR 0378)
+  public var fileGuard: Muster_App_FileGuardView {
+    get {_storage._fileGuard ?? Muster_App_FileGuardView()}
+    set {_uniqueStorage()._fileGuard = newValue}
+  }
+  /// Returns true if `fileGuard` has been explicitly set.
+  public var hasFileGuard: Bool {_storage._fileGuard != nil}
+  /// Clears the value of `fileGuard`. Subsequent reads from it will return its default value.
+  public mutating func clearFileGuard() {_uniqueStorage()._fileGuard = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -4368,7 +4936,7 @@ nonisolated extension Muster_App_Screen: SwiftProtobuf._ProtoNameProviding {
 
 nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Intent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}refresh\0\u{1}navigate\0\u{1}dismiss\0\u{4}\u{6}create_network\0\u{3}show_invite\0\u{3}join_network\0\u{3}decide_join\0\u{3}remove_device\0\u{3}set_scopes\0\u{3}set_policy\0\u{3}select_device\0\u{4}\u{2}set_relay\0\u{3}request_accessibility\0\u{3}set_cover\0\u{3}cancel_locked_use\0\u{3}desktop_setup_action\0\u{3}desktop_update_action\0\u{4}\u{5}chat_set_options\0\u{3}open_agents\0\u{3}open_agent\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_load_earlier\0\u{3}open_desktop_chats\0\u{3}desktop_chat_open\0\u{3}chat_options_load\0\u{3}open_terminals\0\u{3}open_terminal\0\u{3}terminal_key\0\u{3}terminal_text\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}open_ssh\0\u{3}close_terminal\0\u{3}terminal_paste\0\u{3}session_terminal_action\0\u{3}open_files\0\u{3}open_file\0\u{3}open_git\0\u{3}open_change\0\u{3}open_file_link\0\u{4}\u{6}set_push_token\0\u{4}\u{14}open_browser\0\u{3}browser_setup\0\u{3}browser_run\0\u{4}\u{2}composer_action\0\u{3}upload_diagnostics\0\u{3}set_device_locked_use\0\u{3}orca_create\0\u{3}composer_complete\0\u{1}multica\0\u{3}multica_browse\0\u{3}resolve_agent_send\0\u{3}agent_catalog_action\0\u{1}vision\0\u{3}agent_organize\0\u{4}\u{2}multica_select\0\u{3}multica_service\0\u{4}#code_action\0\u{3}request_screen_recording\0\u{3}request_terminal_authorization\0\u{3}session_view_applied\0\u{3}native_create\0\u{3}agent_load_work\0\u{3}multica_mutation_acknowledge\0\u{3}multica_mutation\0\u{3}set_blackout\0\u{3}set_require_locked_use_auth\0\u{3}rename_device\0\u{4}\u{9}side_chat_action\0\u{4}\u{2}desktop_session\0\u{3}end_desktop_session\0\u{3}set_network_access_mode\0\u{3}open_remote\0\u{3}edit_application_access\0\u{4}\u{17}set_desktop_stream_settings\0\u{3}set_member_presence\0\u{b}agent_create\0\u{b}init\0\u{b}presence_granted\0\u{b}chat_draft\0\u{c}#\u{1}\u{c}\u{1}\u{1}\u{c}\u{12}\u{1}\u{c}S\u{1}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}refresh\0\u{1}navigate\0\u{1}dismiss\0\u{4}\u{6}create_network\0\u{3}show_invite\0\u{3}join_network\0\u{3}decide_join\0\u{3}remove_device\0\u{3}set_scopes\0\u{3}set_policy\0\u{3}select_device\0\u{4}\u{2}set_relay\0\u{3}request_accessibility\0\u{3}set_cover\0\u{3}cancel_locked_use\0\u{3}desktop_setup_action\0\u{3}desktop_update_action\0\u{4}\u{5}chat_set_options\0\u{3}open_agents\0\u{3}open_agent\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_load_earlier\0\u{3}open_desktop_chats\0\u{3}desktop_chat_open\0\u{3}chat_options_load\0\u{3}open_terminals\0\u{3}open_terminal\0\u{3}terminal_key\0\u{3}terminal_text\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}open_ssh\0\u{3}close_terminal\0\u{3}terminal_paste\0\u{3}session_terminal_action\0\u{3}open_files\0\u{3}open_file\0\u{3}open_git\0\u{3}open_change\0\u{3}open_file_link\0\u{4}\u{6}set_push_token\0\u{4}\u{14}open_browser\0\u{3}browser_setup\0\u{3}browser_run\0\u{4}\u{2}composer_action\0\u{3}upload_diagnostics\0\u{3}set_device_locked_use\0\u{3}orca_create\0\u{3}composer_complete\0\u{1}multica\0\u{3}multica_browse\0\u{3}resolve_agent_send\0\u{3}agent_catalog_action\0\u{1}vision\0\u{3}agent_organize\0\u{4}\u{2}multica_select\0\u{3}multica_service\0\u{4}#code_action\0\u{3}request_screen_recording\0\u{3}request_terminal_authorization\0\u{3}session_view_applied\0\u{3}native_create\0\u{3}agent_load_work\0\u{3}multica_mutation_acknowledge\0\u{3}multica_mutation\0\u{3}set_blackout\0\u{3}set_require_locked_use_auth\0\u{3}rename_device\0\u{4}\u{9}side_chat_action\0\u{4}\u{2}desktop_session\0\u{3}end_desktop_session\0\u{3}set_network_access_mode\0\u{3}open_remote\0\u{3}edit_application_access\0\u{4}\u{17}set_desktop_stream_settings\0\u{3}set_member_presence\0\u{4}K\u{2}file_guard\0\u{b}agent_create\0\u{b}init\0\u{b}presence_granted\0\u{b}chat_draft\0\u{c}#\u{1}\u{c}\u{1}\u{1}\u{c}\u{12}\u{1}\u{c}S\u{1}\u{1}")
 
   fileprivate class _StorageClass {
     var _it: Muster_App_Intent.OneOf_It?
@@ -5400,6 +5968,19 @@ nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._M
             _storage._it = .setMemberPresence(v)
           }
         }()
+        case 320: try {
+          var v: Muster_App_FileGuardAction?
+          var hadOneofValue = false
+          if let current = _storage._it {
+            hadOneofValue = true
+            if case .fileGuard(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._it = .fileGuard(v)
+          }
+        }()
         default: break
         }
       }
@@ -5724,6 +6305,10 @@ nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._M
       case .setMemberPresence?: try {
         guard case .setMemberPresence(let v)? = _storage._it else { preconditionFailure() }
         try visitor.visitSingularMessageField(value: v, fieldNumber: 181)
+      }()
+      case .fileGuard?: try {
+        guard case .fileGuard(let v)? = _storage._it else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 320)
       }()
       case nil: break
       }
@@ -8199,9 +8784,429 @@ nonisolated extension Muster_App_SetPushToken: SwiftProtobuf.Message, SwiftProto
   }
 }
 
+nonisolated extension Muster_App_FileGuardAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FileGuardAction"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}rule_id\0\u{1}rule\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.action) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.ruleID) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._rule) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.action != .refresh {
+      try visitor.visitSingularEnumField(value: self.action, fieldNumber: 1)
+    }
+    if !self.ruleID.isEmpty {
+      try visitor.visitSingularStringField(value: self.ruleID, fieldNumber: 2)
+    }
+    try { if let v = self._rule {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_FileGuardAction, rhs: Muster_App_FileGuardAction) -> Bool {
+    if lhs.action != rhs.action {return false}
+    if lhs.ruleID != rhs.ruleID {return false}
+    if lhs._rule != rhs._rule {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_FileGuardAction.Action: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0REFRESH\0\u{1}INSTALL\0\u{1}UNINSTALL\0\u{1}EDIT\0\u{1}SAVE_RULE\0\u{1}CANCEL_EDIT\0\u{1}REMOVE\0\u{1}APPLY\0\u{1}DISCARD\0\u{1}OPEN_SETTINGS\0")
+}
+
+nonisolated extension Muster_App_FileGuardRuleView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FileGuardRuleView"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}path\0\u{1}subtree\0\u{1}operations\0\u{1}audit\0\u{1}allowed\0\u{3}allow_platform_binaries\0\u{1}summary\0\u{1}note\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.path) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.subtree) }()
+      case 4: try { try decoder.decodeRepeatedStringField(value: &self.operations) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.audit) }()
+      case 6: try { try decoder.decodeRepeatedStringField(value: &self.allowed) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.allowPlatformBinaries) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.summary) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.note) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.path.isEmpty {
+      try visitor.visitSingularStringField(value: self.path, fieldNumber: 2)
+    }
+    if self.subtree != false {
+      try visitor.visitSingularBoolField(value: self.subtree, fieldNumber: 3)
+    }
+    if !self.operations.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.operations, fieldNumber: 4)
+    }
+    if self.audit != false {
+      try visitor.visitSingularBoolField(value: self.audit, fieldNumber: 5)
+    }
+    if !self.allowed.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.allowed, fieldNumber: 6)
+    }
+    if self.allowPlatformBinaries != false {
+      try visitor.visitSingularBoolField(value: self.allowPlatformBinaries, fieldNumber: 7)
+    }
+    if !self.summary.isEmpty {
+      try visitor.visitSingularStringField(value: self.summary, fieldNumber: 8)
+    }
+    if !self.note.isEmpty {
+      try visitor.visitSingularStringField(value: self.note, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_FileGuardRuleView, rhs: Muster_App_FileGuardRuleView) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.path != rhs.path {return false}
+    if lhs.subtree != rhs.subtree {return false}
+    if lhs.operations != rhs.operations {return false}
+    if lhs.audit != rhs.audit {return false}
+    if lhs.allowed != rhs.allowed {return false}
+    if lhs.allowPlatformBinaries != rhs.allowPlatformBinaries {return false}
+    if lhs.summary != rhs.summary {return false}
+    if lhs.note != rhs.note {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_FileGuardOperationView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FileGuardOperationView"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}label\0\u{3}default_on\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.key) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.defaultOn) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.key.isEmpty {
+      try visitor.visitSingularStringField(value: self.key, fieldNumber: 1)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 2)
+    }
+    if self.defaultOn != false {
+      try visitor.visitSingularBoolField(value: self.defaultOn, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_FileGuardOperationView, rhs: Muster_App_FileGuardOperationView) -> Bool {
+    if lhs.key != rhs.key {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.defaultOn != rhs.defaultOn {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_FileGuardEventView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FileGuardEventView"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}time\0\u{1}path\0\u{1}operation\0\u{1}process\0\u{1}denied\0\u{1}rule\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.time) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.path) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.operation) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.process) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.denied) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.rule) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.time.isEmpty {
+      try visitor.visitSingularStringField(value: self.time, fieldNumber: 1)
+    }
+    if !self.path.isEmpty {
+      try visitor.visitSingularStringField(value: self.path, fieldNumber: 2)
+    }
+    if !self.operation.isEmpty {
+      try visitor.visitSingularStringField(value: self.operation, fieldNumber: 3)
+    }
+    if !self.process.isEmpty {
+      try visitor.visitSingularStringField(value: self.process, fieldNumber: 4)
+    }
+    if self.denied != false {
+      try visitor.visitSingularBoolField(value: self.denied, fieldNumber: 5)
+    }
+    if !self.rule.isEmpty {
+      try visitor.visitSingularStringField(value: self.rule, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_FileGuardEventView, rhs: Muster_App_FileGuardEventView) -> Bool {
+    if lhs.time != rhs.time {return false}
+    if lhs.path != rhs.path {return false}
+    if lhs.operation != rhs.operation {return false}
+    if lhs.process != rhs.process {return false}
+    if lhs.denied != rhs.denied {return false}
+    if lhs.rule != rhs.rule {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FileGuardView"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}visible\0\u{1}state\0\u{1}status\0\u{1}detail\0\u{1}busy\0\u{3}can_install\0\u{3}install_label\0\u{3}can_uninstall\0\u{3}settings_label\0\u{1}rules\0\u{1}dirty\0\u{3}can_apply\0\u{3}can_edit\0\u{1}message\0\u{1}events\0\u{1}operations\0\u{1}editor\0\u{3}editor_error\0\u{3}editor_field\0\u{3}allowed_hint\0")
+
+  fileprivate class _StorageClass {
+    var _visible: Bool = false
+    var _state: Muster_App_FileGuardView.State = .checking
+    var _status: String = String()
+    var _detail: String = String()
+    var _busy: Bool = false
+    var _canInstall: Bool = false
+    var _installLabel: String = String()
+    var _canUninstall: Bool = false
+    var _settingsLabel: String = String()
+    var _rules: [Muster_App_FileGuardRuleView] = []
+    var _dirty: Bool = false
+    var _canApply: Bool = false
+    var _canEdit: Bool = false
+    var _message: String = String()
+    var _events: [Muster_App_FileGuardEventView] = []
+    var _operations: [Muster_App_FileGuardOperationView] = []
+    var _editor: Muster_App_FileGuardRuleView? = nil
+    var _editorError: String = String()
+    var _editorField: String = String()
+    var _allowedHint: String = String()
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _visible = source._visible
+      _state = source._state
+      _status = source._status
+      _detail = source._detail
+      _busy = source._busy
+      _canInstall = source._canInstall
+      _installLabel = source._installLabel
+      _canUninstall = source._canUninstall
+      _settingsLabel = source._settingsLabel
+      _rules = source._rules
+      _dirty = source._dirty
+      _canApply = source._canApply
+      _canEdit = source._canEdit
+      _message = source._message
+      _events = source._events
+      _operations = source._operations
+      _editor = source._editor
+      _editorError = source._editorError
+      _editorField = source._editorField
+      _allowedHint = source._allowedHint
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularBoolField(value: &_storage._visible) }()
+        case 2: try { try decoder.decodeSingularEnumField(value: &_storage._state) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._status) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._detail) }()
+        case 5: try { try decoder.decodeSingularBoolField(value: &_storage._busy) }()
+        case 6: try { try decoder.decodeSingularBoolField(value: &_storage._canInstall) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._installLabel) }()
+        case 8: try { try decoder.decodeSingularBoolField(value: &_storage._canUninstall) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._settingsLabel) }()
+        case 10: try { try decoder.decodeRepeatedMessageField(value: &_storage._rules) }()
+        case 11: try { try decoder.decodeSingularBoolField(value: &_storage._dirty) }()
+        case 12: try { try decoder.decodeSingularBoolField(value: &_storage._canApply) }()
+        case 13: try { try decoder.decodeSingularBoolField(value: &_storage._canEdit) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._message) }()
+        case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._events) }()
+        case 16: try { try decoder.decodeRepeatedMessageField(value: &_storage._operations) }()
+        case 17: try { try decoder.decodeSingularMessageField(value: &_storage._editor) }()
+        case 18: try { try decoder.decodeSingularStringField(value: &_storage._editorError) }()
+        case 19: try { try decoder.decodeSingularStringField(value: &_storage._editorField) }()
+        case 20: try { try decoder.decodeSingularStringField(value: &_storage._allowedHint) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._visible != false {
+        try visitor.visitSingularBoolField(value: _storage._visible, fieldNumber: 1)
+      }
+      if _storage._state != .checking {
+        try visitor.visitSingularEnumField(value: _storage._state, fieldNumber: 2)
+      }
+      if !_storage._status.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._status, fieldNumber: 3)
+      }
+      if !_storage._detail.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._detail, fieldNumber: 4)
+      }
+      if _storage._busy != false {
+        try visitor.visitSingularBoolField(value: _storage._busy, fieldNumber: 5)
+      }
+      if _storage._canInstall != false {
+        try visitor.visitSingularBoolField(value: _storage._canInstall, fieldNumber: 6)
+      }
+      if !_storage._installLabel.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._installLabel, fieldNumber: 7)
+      }
+      if _storage._canUninstall != false {
+        try visitor.visitSingularBoolField(value: _storage._canUninstall, fieldNumber: 8)
+      }
+      if !_storage._settingsLabel.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._settingsLabel, fieldNumber: 9)
+      }
+      if !_storage._rules.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._rules, fieldNumber: 10)
+      }
+      if _storage._dirty != false {
+        try visitor.visitSingularBoolField(value: _storage._dirty, fieldNumber: 11)
+      }
+      if _storage._canApply != false {
+        try visitor.visitSingularBoolField(value: _storage._canApply, fieldNumber: 12)
+      }
+      if _storage._canEdit != false {
+        try visitor.visitSingularBoolField(value: _storage._canEdit, fieldNumber: 13)
+      }
+      if !_storage._message.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._message, fieldNumber: 14)
+      }
+      if !_storage._events.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._events, fieldNumber: 15)
+      }
+      if !_storage._operations.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._operations, fieldNumber: 16)
+      }
+      try { if let v = _storage._editor {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
+      } }()
+      if !_storage._editorError.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._editorError, fieldNumber: 18)
+      }
+      if !_storage._editorField.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._editorField, fieldNumber: 19)
+      }
+      if !_storage._allowedHint.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._allowedHint, fieldNumber: 20)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_FileGuardView, rhs: Muster_App_FileGuardView) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._visible != rhs_storage._visible {return false}
+        if _storage._state != rhs_storage._state {return false}
+        if _storage._status != rhs_storage._status {return false}
+        if _storage._detail != rhs_storage._detail {return false}
+        if _storage._busy != rhs_storage._busy {return false}
+        if _storage._canInstall != rhs_storage._canInstall {return false}
+        if _storage._installLabel != rhs_storage._installLabel {return false}
+        if _storage._canUninstall != rhs_storage._canUninstall {return false}
+        if _storage._settingsLabel != rhs_storage._settingsLabel {return false}
+        if _storage._rules != rhs_storage._rules {return false}
+        if _storage._dirty != rhs_storage._dirty {return false}
+        if _storage._canApply != rhs_storage._canApply {return false}
+        if _storage._canEdit != rhs_storage._canEdit {return false}
+        if _storage._message != rhs_storage._message {return false}
+        if _storage._events != rhs_storage._events {return false}
+        if _storage._operations != rhs_storage._operations {return false}
+        if _storage._editor != rhs_storage._editor {return false}
+        if _storage._editorError != rhs_storage._editorError {return false}
+        if _storage._editorField != rhs_storage._editorField {return false}
+        if _storage._allowedHint != rhs_storage._allowedHint {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_FileGuardView.State: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CHECKING\0\u{1}UNAVAILABLE\0\u{1}NOT_INSTALLED\0\u{1}AWAITING_APPROVAL\0\u{1}NEEDS_FULL_DISK_ACCESS\0\u{1}ACTIVE\0\u{1}REBOOT_REQUIRED\0\u{1}UNINSTALLING\0\u{1}ERROR\0")
+}
+
 nonisolated extension Muster_App_Effect: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Effect"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}scan_qr\0\u{1}authenticate\0\u{1}notify\0\u{4}\u{4}open_url\0\u{1}cover\0\u{3}local_auth\0\u{3}authorize_desktop_helper\0\u{3}restart_desktop\0\u{3}prepare_desktop_update\0\u{3}finish_desktop_update\0\u{3}activate_network\0\u{3}send_diagnostic\0\u{b}log\0\u{b}keep_awake\0\u{b}haptic\0\u{c}\u{4}\u{1}\u{c}\u{5}\u{1}\u{c}\u{6}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}scan_qr\0\u{1}authenticate\0\u{1}notify\0\u{4}\u{4}open_url\0\u{1}cover\0\u{3}local_auth\0\u{3}authorize_desktop_helper\0\u{3}restart_desktop\0\u{3}prepare_desktop_update\0\u{3}finish_desktop_update\0\u{3}activate_network\0\u{3}send_diagnostic\0\u{4}q\u{4}file_guard\0\u{b}log\0\u{b}keep_awake\0\u{b}haptic\0\u{c}\u{4}\u{1}\u{c}\u{5}\u{1}\u{c}\u{6}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8365,6 +9370,19 @@ nonisolated extension Muster_App_Effect: SwiftProtobuf.Message, SwiftProtobuf._M
           self.ef = .sendDiagnostic(v)
         }
       }()
+      case 320: try {
+        var v: Muster_App_FileGuardEffect?
+        var hadOneofValue = false
+        if let current = self.ef {
+          hadOneofValue = true
+          if case .fileGuard(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.ef = .fileGuard(v)
+        }
+      }()
       default: break
       }
     }
@@ -8424,6 +9442,10 @@ nonisolated extension Muster_App_Effect: SwiftProtobuf.Message, SwiftProtobuf._M
       guard case .sendDiagnostic(let v)? = self.ef else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
     }()
+    case .fileGuard?: try {
+      guard case .fileGuard(let v)? = self.ef else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 320)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -8431,6 +9453,174 @@ nonisolated extension Muster_App_Effect: SwiftProtobuf.Message, SwiftProtobuf._M
 
   public static func ==(lhs: Muster_App_Effect, rhs: Muster_App_Effect) -> Bool {
     if lhs.ef != rhs.ef {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_FileGuardEffect: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FileGuardEffect"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{1}rules\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.action) }()
+      case 2: try { try decoder.decodeSingularBytesField(value: &self.rules) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.action != .status {
+      try visitor.visitSingularEnumField(value: self.action, fieldNumber: 1)
+    }
+    if !self.rules.isEmpty {
+      try visitor.visitSingularBytesField(value: self.rules, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_FileGuardEffect, rhs: Muster_App_FileGuardEffect) -> Bool {
+    if lhs.action != rhs.action {return false}
+    if lhs.rules != rhs.rules {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_FileGuardEffect.Action: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STATUS\0\u{1}ACTIVATE\0\u{1}DEACTIVATE\0\u{1}APPLY\0")
+}
+
+nonisolated extension Muster_App_FileGuardFacts: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FileGuardFacts"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}embedded\0\u{3}bundle_version\0\u{3}properties_known\0\u{1}installed\0\u{1}outcome\0\u{3}error_code\0\u{1}error\0\u{1}reachable\0\u{1}status\0\u{1}applied\0\u{3}os_major\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.embedded) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.bundleVersion) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.propertiesKnown) }()
+      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.installed) }()
+      case 5: try { try decoder.decodeSingularEnumField(value: &self.outcome) }()
+      case 6: try { try decoder.decodeSingularInt64Field(value: &self.errorCode) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.reachable) }()
+      case 9: try { try decoder.decodeSingularBytesField(value: &self.status) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.applied) }()
+      case 11: try { try decoder.decodeSingularInt32Field(value: &self.osMajor) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.embedded != false {
+      try visitor.visitSingularBoolField(value: self.embedded, fieldNumber: 1)
+    }
+    if !self.bundleVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.bundleVersion, fieldNumber: 2)
+    }
+    if self.propertiesKnown != false {
+      try visitor.visitSingularBoolField(value: self.propertiesKnown, fieldNumber: 3)
+    }
+    if !self.installed.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.installed, fieldNumber: 4)
+    }
+    if self.outcome != .none {
+      try visitor.visitSingularEnumField(value: self.outcome, fieldNumber: 5)
+    }
+    if self.errorCode != 0 {
+      try visitor.visitSingularInt64Field(value: self.errorCode, fieldNumber: 6)
+    }
+    if !self.error.isEmpty {
+      try visitor.visitSingularStringField(value: self.error, fieldNumber: 7)
+    }
+    if self.reachable != false {
+      try visitor.visitSingularBoolField(value: self.reachable, fieldNumber: 8)
+    }
+    if !self.status.isEmpty {
+      try visitor.visitSingularBytesField(value: self.status, fieldNumber: 9)
+    }
+    if self.applied != false {
+      try visitor.visitSingularBoolField(value: self.applied, fieldNumber: 10)
+    }
+    if self.osMajor != 0 {
+      try visitor.visitSingularInt32Field(value: self.osMajor, fieldNumber: 11)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_FileGuardFacts, rhs: Muster_App_FileGuardFacts) -> Bool {
+    if lhs.embedded != rhs.embedded {return false}
+    if lhs.bundleVersion != rhs.bundleVersion {return false}
+    if lhs.propertiesKnown != rhs.propertiesKnown {return false}
+    if lhs.installed != rhs.installed {return false}
+    if lhs.outcome != rhs.outcome {return false}
+    if lhs.errorCode != rhs.errorCode {return false}
+    if lhs.error != rhs.error {return false}
+    if lhs.reachable != rhs.reachable {return false}
+    if lhs.status != rhs.status {return false}
+    if lhs.applied != rhs.applied {return false}
+    if lhs.osMajor != rhs.osMajor {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_FileGuardFacts.Outcome: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NONE\0\u{1}COMPLETED\0\u{1}AFTER_REBOOT\0\u{1}NEEDS_APPROVAL\0\u{1}FAILED\0")
+}
+
+nonisolated extension Muster_App_FileGuardFacts.Installed: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = Muster_App_FileGuardFacts.protoMessageName + ".Installed"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}version\0\u{1}enabled\0\u{3}awaiting_approval\0\u{1}uninstalling\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.version) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.awaitingApproval) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.uninstalling) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.version.isEmpty {
+      try visitor.visitSingularStringField(value: self.version, fieldNumber: 1)
+    }
+    if self.enabled != false {
+      try visitor.visitSingularBoolField(value: self.enabled, fieldNumber: 2)
+    }
+    if self.awaitingApproval != false {
+      try visitor.visitSingularBoolField(value: self.awaitingApproval, fieldNumber: 3)
+    }
+    if self.uninstalling != false {
+      try visitor.visitSingularBoolField(value: self.uninstalling, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_FileGuardFacts.Installed, rhs: Muster_App_FileGuardFacts.Installed) -> Bool {
+    if lhs.version != rhs.version {return false}
+    if lhs.enabled != rhs.enabled {return false}
+    if lhs.awaitingApproval != rhs.awaitingApproval {return false}
+    if lhs.uninstalling != rhs.uninstalling {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9106,7 +10296,7 @@ nonisolated extension Muster_App_MulticaWorkspaceView: SwiftProtobuf.Message, Sw
 
 nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ViewModel"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}screen\0\u{1}toasts\0\u{1}busy\0\u{1}self\0\u{1}network\0\u{1}pending\0\u{3}selected_device\0\u{1}invite\0\u{1}join\0\u{1}agents\0\u{1}chat\0\u{1}terminals\0\u{1}terminal\0\u{2}\u{2}policy\0\u{1}embedded\0\u{1}files\0\u{1}file\0\u{1}git\0\u{3}service_devices\0\u{3}selected_device_has_services\0\u{3}local_device_has_services\0\u{1}browser\0\u{3}can_go_back\0\u{3}desktop_setup\0\u{3}desktop_update\0\u{3}desktop_chats\0\u{1}workspace\0\u{3}can_invite\0\u{3}device_access\0\u{3}join_access\0\u{3}device_actions\0\u{3}device_locked_use\0\u{3}navigation_path\0\u{1}multica\0\u{3}multica_page\0\u{1}vision\0\u{3}session_load\0\u{3}multica_workspace\0\u{3}require_locked_use_auth\0\u{3}device_blackout\0\u{3}remote_workspace\0\u{3}application_access\0\u{b}presence\0\u{c}\u{e}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}screen\0\u{1}toasts\0\u{1}busy\0\u{1}self\0\u{1}network\0\u{1}pending\0\u{3}selected_device\0\u{1}invite\0\u{1}join\0\u{1}agents\0\u{1}chat\0\u{1}terminals\0\u{1}terminal\0\u{2}\u{2}policy\0\u{1}embedded\0\u{1}files\0\u{1}file\0\u{1}git\0\u{3}service_devices\0\u{3}selected_device_has_services\0\u{3}local_device_has_services\0\u{1}browser\0\u{3}can_go_back\0\u{3}desktop_setup\0\u{3}desktop_update\0\u{3}desktop_chats\0\u{1}workspace\0\u{3}can_invite\0\u{3}device_access\0\u{3}join_access\0\u{3}device_actions\0\u{3}device_locked_use\0\u{3}navigation_path\0\u{1}multica\0\u{3}multica_page\0\u{1}vision\0\u{3}session_load\0\u{3}multica_workspace\0\u{3}require_locked_use_auth\0\u{3}device_blackout\0\u{3}remote_workspace\0\u{3}application_access\0\u{4}U\u{4}file_guard\0\u{b}presence\0\u{c}\u{e}\u{1}")
 
   fileprivate class _StorageClass {
     var _screen: Muster_App_Screen = .onboarding
@@ -9151,6 +10341,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
     var _requireLockedUseAuth: Bool = false
     var _deviceBlackout: [Muster_App_DeviceBlackoutView] = []
     var _sessionLoad: Muster_App_SessionLoadMarker? = nil
+    var _fileGuard: Muster_App_FileGuardView? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9203,6 +10394,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
       _requireLockedUseAuth = source._requireLockedUseAuth
       _deviceBlackout = source._deviceBlackout
       _sessionLoad = source._sessionLoad
+      _fileGuard = source._fileGuard
     }
   }
 
@@ -9263,6 +10455,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
         case 41: try { try decoder.decodeRepeatedMessageField(value: &_storage._deviceBlackout) }()
         case 42: try { try decoder.decodeSingularMessageField(value: &_storage._remoteWorkspace) }()
         case 43: try { try decoder.decodeSingularMessageField(value: &_storage._applicationAccess) }()
+        case 320: try { try decoder.decodeSingularMessageField(value: &_storage._fileGuard) }()
         default: break
         }
       }
@@ -9401,6 +10594,9 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
       try { if let v = _storage._applicationAccess {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 43)
       } }()
+      try { if let v = _storage._fileGuard {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 320)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9452,6 +10648,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._requireLockedUseAuth != rhs_storage._requireLockedUseAuth {return false}
         if _storage._deviceBlackout != rhs_storage._deviceBlackout {return false}
         if _storage._sessionLoad != rhs_storage._sessionLoad {return false}
+        if _storage._fileGuard != rhs_storage._fileGuard {return false}
         return true
       }
       if !storagesAreEqual {return false}

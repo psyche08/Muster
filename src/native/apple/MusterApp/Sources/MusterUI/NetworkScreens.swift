@@ -572,6 +572,7 @@ struct SettingsView: View {
         case network = "Network"
         case device = "This device"
         case integrations = "Integrations"
+        case fileProtection = "文件保护"
 
         var icon: String {
             switch self {
@@ -581,6 +582,7 @@ struct SettingsView: View {
             case .network: "network"
             case .device: "desktopcomputer"
             case .integrations: "square.grid.2x2.fill"
+            case .fileProtection: "lock.doc.fill"
             }
         }
 
@@ -592,6 +594,7 @@ struct SettingsView: View {
             case .network: .indigo
             case .device: .orange
             case .integrations: .purple
+            case .fileProtection: .red
             }
         }
     }
@@ -600,6 +603,7 @@ struct SettingsView: View {
         Category.allCases.filter { group in
             (group != .sharing || vm.localDeviceHasServices)
                 && (group != .integrations || ((vm.vision.supported || vm.multica.supported) && !vm.embedded))
+                && (group != .fileProtection || FileProtectionSettings.shows(vm))
         }
     }
 
@@ -654,6 +658,7 @@ struct SettingsView: View {
             case .network: networkSettings
             case .device: deviceSettings
             case .integrations: integrationsSettings
+            case .fileProtection: FileProtectionSettings(core: core, view: vm.fileGuard)
             }
         }
         .groupedForm()

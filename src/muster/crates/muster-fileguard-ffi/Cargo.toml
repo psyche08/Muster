@@ -1,0 +1,22 @@
+[package]
+name = "muster-fileguard-ffi"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The C ABI the macOS Endpoint Security extension links (ADR 0378): the active rule set, its root-owned storage, decisions and recent records"
+
+[lib]
+name = "muster_fileguard_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+muster-fileguard = { path = "../muster-fileguard" }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -74,6 +74,18 @@ The App-managed service is `dev.linsheng.muster.helper`, registered with `SMAppS
 
 It then passes the utun fd to `musterd` through XPC and **never reads or writes packets itself**. Caller verification reuses the existing implementation (audit token + SecRequirement for the fixed team ID and `musterd` identifier). `musterd` calls it directly through the libxpc C API (as the existing backend already calls tls-broker), eliminating `muster-net-bridge`.
 
+**File protection (optional, macOS)**: builds made with
+`MUSTER_FILEGUARD=YES` embed the Endpoint Security system extension
+`dev.linsheng.muster.fileguard` in `Contents/Library/SystemExtensions`. Once
+the owner approves it and grants it Full Disk Access it runs as root, answers
+AUTH file events under the protected paths with verdicts from Shared Rust
+(`muster-fileguard-ffi`), stores its rules in a root-owned directory, and
+serves only the team's `Muster.app` over XPC. The app's Swift adapter only
+submits `OSSystemExtensionRequest`s and relays status and rules;
+`muster-app-core` owns the settings state machine and validates every rule.
+It fails open on deadlines and errors. See
+[ADR 0378](../adr/0378-endpoint-security-file-protection.md).
+
 **SEP signing**: CryptoKit SEP blobs are accessible only from Swift, so use an approximately 200-line Swift static library (`@_cdecl` exports `create` / `sign` / `public_key`) linked into `musterd` for in-process signing. Same-UID attackers are explicitly outside the threat model, so broker isolation is unnecessary.
 
 ## 3.7 Rust ↔ Native Boundary: Message-Based ABI + ViewModel
