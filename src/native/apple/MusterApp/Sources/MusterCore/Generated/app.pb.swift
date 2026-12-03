@@ -3821,50 +3821,112 @@ public nonisolated struct Muster_App_TerminalAuthorizationView: Sendable {
 }
 
 /// A rendered grid: the shell draws rows and the cursor, nothing else.
-public nonisolated struct Muster_App_TerminalView: Sendable {
+public nonisolated struct Muster_App_TerminalView: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var deviceID: String = String()
+  public var deviceID: String {
+    get {_storage._deviceID}
+    set {_uniqueStorage()._deviceID = newValue}
+  }
 
-  public var session: String = String()
+  public var session: String {
+    get {_storage._session}
+    set {_uniqueStorage()._session = newValue}
+  }
 
   /// iterm2 | pty | ssh
-  public var source: String = String()
+  public var source: String {
+    get {_storage._source}
+    set {_uniqueStorage()._source = newValue}
+  }
 
-  public var cols: UInt32 = 0
+  public var cols: UInt32 {
+    get {_storage._cols}
+    set {_uniqueStorage()._cols = newValue}
+  }
 
-  public var rows: UInt32 = 0
+  public var rows: UInt32 {
+    get {_storage._rows}
+    set {_uniqueStorage()._rows = newValue}
+  }
 
-  public var lines: [Muster_V1_TerminalLine] = []
+  public var lines: [Muster_V1_TerminalLine] {
+    get {_storage._lines}
+    set {_uniqueStorage()._lines = newValue}
+  }
 
-  public var cursorX: UInt32 = 0
+  public var cursorX: UInt32 {
+    get {_storage._cursorX}
+    set {_uniqueStorage()._cursorX = newValue}
+  }
 
-  public var cursorY: UInt32 = 0
+  public var cursorY: UInt32 {
+    get {_storage._cursorY}
+    set {_uniqueStorage()._cursorY = newValue}
+  }
 
-  public var ended: Bool = false
+  public var ended: Bool {
+    get {_storage._ended}
+    set {_uniqueStorage()._ended = newValue}
+  }
 
-  public var status: String = String()
+  public var status: String {
+    get {_storage._status}
+    set {_uniqueStorage()._status = newValue}
+  }
 
   /// true: this grid is ours (an SSH or PTY session), the shell reports its
   /// size with TerminalResize; false: someone's live window (iTerm2), the
   /// shell fits cols × rows as given and never resizes it.
-  public var resizable: Bool = false
+  public var resizable: Bool {
+    get {_storage._resizable}
+    set {_uniqueStorage()._resizable = newValue}
+  }
 
   /// The shell offers Paste (edit menu, key bar, the platform shortcut).
-  public var canPaste: Bool = false
+  public var canPaste: Bool {
+    get {_storage._canPaste}
+    set {_uniqueStorage()._canPaste = newValue}
+  }
 
   /// Display/copy only. Rust supplies exact managed-session bindings.
-  public var desktopAttachCommand: String = String()
+  public var desktopAttachCommand: String {
+    get {_storage._desktopAttachCommand}
+    set {_uniqueStorage()._desktopAttachCommand = newValue}
+  }
 
-  public var iterm2AttachCommand: String = String()
+  public var iterm2AttachCommand: String {
+    get {_storage._iterm2AttachCommand}
+    set {_uniqueStorage()._iterm2AttachCommand = newValue}
+  }
 
-  public var nativeSources: [Muster_V1_TerminalSource] = []
+  public var nativeSources: [Muster_V1_TerminalSource] {
+    get {_storage._nativeSources}
+    set {_uniqueStorage()._nativeSources = newValue}
+  }
+
+  /// The source application's appearance (ADR 0376); absent = client default.
+  public var theme: Muster_V1_TerminalTheme {
+    get {_storage._theme ?? Muster_V1_TerminalTheme()}
+    set {_uniqueStorage()._theme = newValue}
+  }
+  /// Returns true if `theme` has been explicitly set.
+  public var hasTheme: Bool {_storage._theme != nil}
+  /// Clears the value of `theme`. Subsequent reads from it will return its default value.
+  public mutating func clearTheme() {_uniqueStorage()._theme = nil}
+
+  public var cursorHidden: Bool {
+    get {_storage._cursorHidden}
+    set {_uniqueStorage()._cursorHidden = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Muster_App_FilesView: Sendable {
@@ -11006,99 +11068,181 @@ nonisolated extension Muster_App_TerminalAuthorizationView: SwiftProtobuf.Messag
 
 nonisolated extension Muster_App_TerminalView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TerminalView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}session\0\u{1}source\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{1}status\0\u{1}resizable\0\u{3}can_paste\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}session\0\u{1}source\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{1}status\0\u{1}resizable\0\u{3}can_paste\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0\u{1}theme\0\u{3}cursor_hidden\0")
+
+  fileprivate class _StorageClass {
+    var _deviceID: String = String()
+    var _session: String = String()
+    var _source: String = String()
+    var _cols: UInt32 = 0
+    var _rows: UInt32 = 0
+    var _lines: [Muster_V1_TerminalLine] = []
+    var _cursorX: UInt32 = 0
+    var _cursorY: UInt32 = 0
+    var _ended: Bool = false
+    var _status: String = String()
+    var _resizable: Bool = false
+    var _canPaste: Bool = false
+    var _desktopAttachCommand: String = String()
+    var _iterm2AttachCommand: String = String()
+    var _nativeSources: [Muster_V1_TerminalSource] = []
+    var _theme: Muster_V1_TerminalTheme? = nil
+    var _cursorHidden: Bool = false
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _deviceID = source._deviceID
+      _session = source._session
+      _source = source._source
+      _cols = source._cols
+      _rows = source._rows
+      _lines = source._lines
+      _cursorX = source._cursorX
+      _cursorY = source._cursorY
+      _ended = source._ended
+      _status = source._status
+      _resizable = source._resizable
+      _canPaste = source._canPaste
+      _desktopAttachCommand = source._desktopAttachCommand
+      _iterm2AttachCommand = source._iterm2AttachCommand
+      _nativeSources = source._nativeSources
+      _theme = source._theme
+      _cursorHidden = source._cursorHidden
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.session) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.source) }()
-      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.cols) }()
-      case 5: try { try decoder.decodeSingularUInt32Field(value: &self.rows) }()
-      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.lines) }()
-      case 7: try { try decoder.decodeSingularUInt32Field(value: &self.cursorX) }()
-      case 8: try { try decoder.decodeSingularUInt32Field(value: &self.cursorY) }()
-      case 9: try { try decoder.decodeSingularBoolField(value: &self.ended) }()
-      case 10: try { try decoder.decodeSingularStringField(value: &self.status) }()
-      case 11: try { try decoder.decodeSingularBoolField(value: &self.resizable) }()
-      case 12: try { try decoder.decodeSingularBoolField(value: &self.canPaste) }()
-      case 13: try { try decoder.decodeSingularStringField(value: &self.desktopAttachCommand) }()
-      case 14: try { try decoder.decodeSingularStringField(value: &self.iterm2AttachCommand) }()
-      case 15: try { try decoder.decodeRepeatedMessageField(value: &self.nativeSources) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._deviceID) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._session) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._source) }()
+        case 4: try { try decoder.decodeSingularUInt32Field(value: &_storage._cols) }()
+        case 5: try { try decoder.decodeSingularUInt32Field(value: &_storage._rows) }()
+        case 6: try { try decoder.decodeRepeatedMessageField(value: &_storage._lines) }()
+        case 7: try { try decoder.decodeSingularUInt32Field(value: &_storage._cursorX) }()
+        case 8: try { try decoder.decodeSingularUInt32Field(value: &_storage._cursorY) }()
+        case 9: try { try decoder.decodeSingularBoolField(value: &_storage._ended) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._status) }()
+        case 11: try { try decoder.decodeSingularBoolField(value: &_storage._resizable) }()
+        case 12: try { try decoder.decodeSingularBoolField(value: &_storage._canPaste) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._desktopAttachCommand) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._iterm2AttachCommand) }()
+        case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._nativeSources) }()
+        case 16: try { try decoder.decodeSingularMessageField(value: &_storage._theme) }()
+        case 17: try { try decoder.decodeSingularBoolField(value: &_storage._cursorHidden) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.deviceID.isEmpty {
-      try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
-    }
-    if !self.session.isEmpty {
-      try visitor.visitSingularStringField(value: self.session, fieldNumber: 2)
-    }
-    if !self.source.isEmpty {
-      try visitor.visitSingularStringField(value: self.source, fieldNumber: 3)
-    }
-    if self.cols != 0 {
-      try visitor.visitSingularUInt32Field(value: self.cols, fieldNumber: 4)
-    }
-    if self.rows != 0 {
-      try visitor.visitSingularUInt32Field(value: self.rows, fieldNumber: 5)
-    }
-    if !self.lines.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.lines, fieldNumber: 6)
-    }
-    if self.cursorX != 0 {
-      try visitor.visitSingularUInt32Field(value: self.cursorX, fieldNumber: 7)
-    }
-    if self.cursorY != 0 {
-      try visitor.visitSingularUInt32Field(value: self.cursorY, fieldNumber: 8)
-    }
-    if self.ended != false {
-      try visitor.visitSingularBoolField(value: self.ended, fieldNumber: 9)
-    }
-    if !self.status.isEmpty {
-      try visitor.visitSingularStringField(value: self.status, fieldNumber: 10)
-    }
-    if self.resizable != false {
-      try visitor.visitSingularBoolField(value: self.resizable, fieldNumber: 11)
-    }
-    if self.canPaste != false {
-      try visitor.visitSingularBoolField(value: self.canPaste, fieldNumber: 12)
-    }
-    if !self.desktopAttachCommand.isEmpty {
-      try visitor.visitSingularStringField(value: self.desktopAttachCommand, fieldNumber: 13)
-    }
-    if !self.iterm2AttachCommand.isEmpty {
-      try visitor.visitSingularStringField(value: self.iterm2AttachCommand, fieldNumber: 14)
-    }
-    if !self.nativeSources.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.nativeSources, fieldNumber: 15)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._deviceID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._deviceID, fieldNumber: 1)
+      }
+      if !_storage._session.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._session, fieldNumber: 2)
+      }
+      if !_storage._source.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._source, fieldNumber: 3)
+      }
+      if _storage._cols != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._cols, fieldNumber: 4)
+      }
+      if _storage._rows != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._rows, fieldNumber: 5)
+      }
+      if !_storage._lines.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._lines, fieldNumber: 6)
+      }
+      if _storage._cursorX != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._cursorX, fieldNumber: 7)
+      }
+      if _storage._cursorY != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._cursorY, fieldNumber: 8)
+      }
+      if _storage._ended != false {
+        try visitor.visitSingularBoolField(value: _storage._ended, fieldNumber: 9)
+      }
+      if !_storage._status.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._status, fieldNumber: 10)
+      }
+      if _storage._resizable != false {
+        try visitor.visitSingularBoolField(value: _storage._resizable, fieldNumber: 11)
+      }
+      if _storage._canPaste != false {
+        try visitor.visitSingularBoolField(value: _storage._canPaste, fieldNumber: 12)
+      }
+      if !_storage._desktopAttachCommand.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._desktopAttachCommand, fieldNumber: 13)
+      }
+      if !_storage._iterm2AttachCommand.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._iterm2AttachCommand, fieldNumber: 14)
+      }
+      if !_storage._nativeSources.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._nativeSources, fieldNumber: 15)
+      }
+      try { if let v = _storage._theme {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
+      } }()
+      if _storage._cursorHidden != false {
+        try visitor.visitSingularBoolField(value: _storage._cursorHidden, fieldNumber: 17)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_TerminalView, rhs: Muster_App_TerminalView) -> Bool {
-    if lhs.deviceID != rhs.deviceID {return false}
-    if lhs.session != rhs.session {return false}
-    if lhs.source != rhs.source {return false}
-    if lhs.cols != rhs.cols {return false}
-    if lhs.rows != rhs.rows {return false}
-    if lhs.lines != rhs.lines {return false}
-    if lhs.cursorX != rhs.cursorX {return false}
-    if lhs.cursorY != rhs.cursorY {return false}
-    if lhs.ended != rhs.ended {return false}
-    if lhs.status != rhs.status {return false}
-    if lhs.resizable != rhs.resizable {return false}
-    if lhs.canPaste != rhs.canPaste {return false}
-    if lhs.desktopAttachCommand != rhs.desktopAttachCommand {return false}
-    if lhs.iterm2AttachCommand != rhs.iterm2AttachCommand {return false}
-    if lhs.nativeSources != rhs.nativeSources {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._deviceID != rhs_storage._deviceID {return false}
+        if _storage._session != rhs_storage._session {return false}
+        if _storage._source != rhs_storage._source {return false}
+        if _storage._cols != rhs_storage._cols {return false}
+        if _storage._rows != rhs_storage._rows {return false}
+        if _storage._lines != rhs_storage._lines {return false}
+        if _storage._cursorX != rhs_storage._cursorX {return false}
+        if _storage._cursorY != rhs_storage._cursorY {return false}
+        if _storage._ended != rhs_storage._ended {return false}
+        if _storage._status != rhs_storage._status {return false}
+        if _storage._resizable != rhs_storage._resizable {return false}
+        if _storage._canPaste != rhs_storage._canPaste {return false}
+        if _storage._desktopAttachCommand != rhs_storage._desktopAttachCommand {return false}
+        if _storage._iterm2AttachCommand != rhs_storage._iterm2AttachCommand {return false}
+        if _storage._nativeSources != rhs_storage._nativeSources {return false}
+        if _storage._theme != rhs_storage._theme {return false}
+        if _storage._cursorHidden != rhs_storage._cursorHidden {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

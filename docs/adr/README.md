@@ -487,3 +487,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0370](0370-paired-agent-acceptance-harness.md) | Accepted | Keep paired Agent acceptance cases with the test harness |
 | [0371](0371-tabbed-codex-conversation-composer.md) | Accepted | Recognize the primary Codex conversation in a tabbed window |
 | [0372](0372-main-release-line.md) | Released | Continue the desktop release sequence on main |
+| [0373](0373-settings-general-about-and-acknowledgements.md) | Accepted | Put the build, updates and open-source acknowledgements in General settings |
+| [0376](0376-terminal-source-appearance.md) | Accepted | Draw terminals with their source application's appearance |

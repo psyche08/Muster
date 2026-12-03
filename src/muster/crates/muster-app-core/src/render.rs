@@ -447,6 +447,8 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             desktop_attach_command: terminal.desktop_attach_command.clone(),
             iterm2_attach_command: terminal.iterm2_attach_command.clone(),
             native_sources: terminal.native_sources.clone(),
+            theme: terminal.theme.clone(),
+            cursor_hidden: terminal.cursor_hidden,
         });
     }
     vm
@@ -870,6 +872,8 @@ mod tests {
             desktop_attach_command: String::new(),
             iterm2_attach_command: String::new(),
             native_sources: Vec::new(),
+            theme: None,
+            cursor_hidden: false,
         });
         state.screen = app::Screen::Agents;
         assert!(project(&state, false).terminal.is_none());

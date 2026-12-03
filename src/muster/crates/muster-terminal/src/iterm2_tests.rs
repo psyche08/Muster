@@ -87,10 +87,35 @@ impl Fixture {
                 Resp::NotificationResponse(NotificationResponse::default()),
             );
         }
+        let r = self.next().await;
+        assert!(matches!(r.submessage, Some(Req::GetProfilePropertyRequest(_))));
+        self.reply(
+            r,
+            Resp::GetProfilePropertyResponse(GetProfilePropertyResponse {
+                properties: vec![ProfileProperty {
+                    key: Some("Background Color".into()),
+                    json_value: Some(
+                        r#"{"Red Component":0,"Green Component":0,"Blue Component":1}"#.into(),
+                    ),
+                }],
+                ..Default::default()
+            }),
+        );
+        let r = self.next().await;
+        assert!(matches!(r.submessage, Some(Req::GetPropertyRequest(_))));
+        self.reply(
+            r,
+            Resp::GetPropertyResponse(GetPropertyResponse {
+                json_value: Some(r#"{"width":80,"height":2}"#.into()),
+                ..Default::default()
+            }),
+        );
         self.buffer(&["first", "second"], 0).await;
         let frame = rx.recv().await.unwrap();
         assert!(frame.full);
         assert_eq!(frame.rev, 41);
+        assert_eq!(frame.cols, 80, "the grid width, not the longest text");
+        assert_eq!(frame.theme.unwrap().background, 0x0100_00ff);
         (rx, task)
     }
 }
@@ -318,8 +343,53 @@ async fn input_resize_and_history_use_exact_target_and_surface_protocol_failures
         panic!()
     };
     assert_eq!(history.line_range.as_ref().unwrap().trailing_lines, Some(7));
+    assert_eq!(history.include_styles, Some(true));
     f.reply(r, buffer(&["history"], 0));
-    assert_eq!(task.await.unwrap().unwrap().0, ["history"]);
+    let rows = task.await.unwrap().unwrap().0;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].text, "history");
+}
+
+#[test]
+fn styled_rows_align_text_and_styles_to_cells() {
+    let style = |fg: Option<cell_style::FgColor>, bold: bool, repeats: u32| CellStyle {
+        fg_color: fg,
+        bold: Some(bold),
+        repeats: Some(repeats),
+        ..Default::default()
+    };
+    let cells = |n: i32, repeats: i32| CodePointsPerCell {
+        num_code_points: Some(n),
+        repeats: Some(repeats),
+    };
+    // "ab", an uninitialized cell, then a wide character over two cells.
+    let row = styled_row(LineContents {
+        text: Some("ab中".into()),
+        code_points_per_cell: vec![cells(1, 2), cells(0, 1), cells(1, 1), cells(0, 1)],
+        style: vec![
+            style(Some(cell_style::FgColor::FgStandard(1)), true, 2),
+            style(None, false, 1),
+            style(
+                Some(cell_style::FgColor::FgRgb(RgbColor {
+                    red: Some(255),
+                    green: Some(128),
+                    blue: Some(0),
+                })),
+                false,
+                2,
+            ),
+        ],
+        ..Default::default()
+    });
+    assert_eq!(row.text, "ab 中", "a blank for the empty cell, none for the wide half");
+    let runs: Vec<_> = row.styles.chunks_exact(11).map(|c| {
+        (u16::from_be_bytes([c[0], c[1]]), u32::from_be_bytes([c[2], c[3], c[4], c[5]]), c[10])
+    }).collect();
+    assert_eq!(
+        runs,
+        vec![(2, 0x0200_0001, crate::grid::FLAG_BOLD), (1, 0, 0), (2, 0x01ff_8000, 0)]
+    );
+    assert!(styled_row(LineContents { text: Some("plain".into()), ..Default::default() }).styles.is_empty());
 }
 
 #[tokio::test(start_paused = true)]

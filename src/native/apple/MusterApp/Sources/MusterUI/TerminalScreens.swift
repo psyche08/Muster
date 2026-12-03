@@ -301,16 +301,86 @@ enum TerminalMetrics {
     static let fontSize: CGFloat = 13
     /// The smallest font a fitted grid shrinks to before it scrolls.
     static let minimumFontSize: CGFloat = 8
+}
 
-    static func font(_ size: CGFloat) -> Font { .system(size: size, design: .monospaced) }
+/// How the grid is drawn: the source application's theme when the core sent
+/// one (an iTerm2 profile, a Ghostty configuration; ADR 0376), else Muster's
+/// defaults. Display only.
+struct TerminalAppearance: Equatable {
+    enum CursorShape { case block, bar, underline }
+
+    var background = Color.black
+    var foreground = Color.white
+    var cursor = Color.white.opacity(0.6)
+    var cursorText: Color?
+    var selection = Color.accentColor.opacity(0.35)
+    var bold: Color?
+    var boldIsBright = false
+    var palette = TerminalPalette.basic
+    var cursorShape = CursorShape.block
+    /// A font installed on this device, else nil for the system monospaced font.
+    var fontName: String?
+    var fontSize = TerminalMetrics.fontSize
+
+    init() {}
+
+    init(theme: Muster_V1_TerminalTheme?) {
+        guard let theme else { return }
+        if let c = Self.rgb(theme.background) { background = c }
+        if let c = Self.rgb(theme.foreground) { foreground = c }
+        if let c = Self.rgb(theme.cursor) { cursor = c }
+        cursorText = Self.rgb(theme.cursorText)
+        if let c = Self.rgb(theme.selection) { selection = c }
+        bold = Self.rgb(theme.bold)
+        boldIsBright = theme.boldIsBright
+        for (index, raw) in theme.palette.prefix(16).enumerated() {
+            if let c = Self.rgb(raw) { palette[index] = c }
+        }
+        switch theme.cursorShape {
+        case "bar": cursorShape = .bar
+        case "underline": cursorShape = .underline
+        default: cursorShape = .block
+        }
+        if theme.fontSize > 0 { fontSize = CGFloat(min(max(theme.fontSize, 6), 48)) }
+        fontName = Self.installedFont(theme.fontFamily)
+    }
+
+    private static func rgb(_ raw: UInt32) -> Color? {
+        guard case .rgb(let r, let g, let b) = TerminalStyleRun.Color(raw: raw) else { return nil }
+        return Color(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
+    }
+
+    /// The PostScript name of `name` (a PostScript, full or family name) if
+    /// that font is installed here. iOS rarely has the Mac's terminal font.
+    private static func installedFont(_ name: String) -> String? {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
+        #if os(macOS)
+        if let font = NSFont(name: name, size: 12) { return font.fontName }
+        let descriptor = NSFontDescriptor(fontAttributes: [.family: name])
+        return NSFont(descriptor: descriptor, size: 12).flatMap { $0.familyName == name ? $0.fontName : nil }
+        #elseif os(iOS)
+        if let font = UIFont(name: name, size: 12) { return font.fontName }
+        let descriptor = UIFontDescriptor(fontAttributes: [.family: name])
+        let font = UIFont(descriptor: descriptor, size: 12)
+        return font.familyName == name ? font.fontName : nil
+        #else
+        return nil
+        #endif
+    }
+
+    func font(_ size: CGFloat) -> Font {
+        if let fontName { return .custom(fontName, fixedSize: size) }
+        return .system(size: size, design: .monospaced)
+    }
 
     /// Width and height of one cell in points at `size`.
-    static func cell(_ size: CGFloat) -> CGSize {
+    func cell(_ size: CGFloat) -> CGSize {
         #if os(iOS) || os(macOS)
         #if os(iOS)
-        let native = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        let native = fontName.flatMap { UIFont(name: $0, size: size) } ?? UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
         #else
-        let native = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        let native = fontName.flatMap { NSFont(name: $0, size: size) } ?? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
         #endif
         let measured = ("M" as NSString).size(withAttributes: [.font: native])
         return CGSize(width: ceil(measured.width * 2) / 2, height: ceil(measured.height))
@@ -319,14 +389,52 @@ enum TerminalMetrics {
         #endif
     }
 
-    static let cell: CGSize = cell(fontSize)
-
     /// The font that fits `cols` into `width`, between the minimum and the
-    /// default size.
-    static func fittingFontSize(cols: Int, width: CGFloat) -> CGFloat {
+    /// theme's (or default) size.
+    func fittingFontSize(cols: Int, width: CGFloat) -> CGFloat {
         let ratio = cell(fontSize).width / fontSize
         let ideal = width / (CGFloat(max(cols, 1)) * ratio)
-        return min(fontSize, max(minimumFontSize, floor(ideal * 2) / 2))
+        return min(fontSize, max(TerminalMetrics.minimumFontSize, floor(ideal * 2) / 2))
+    }
+
+    func color(_ c: TerminalStyleRun.Color) -> Color? {
+        if case .palette(let index) = c, index < 16 { return palette[Int(index)] }
+        return TerminalPalette.color(c)
+    }
+
+    /// Foreground and (non-default) background of a cell.
+    func colors(_ style: TerminalStyleRun?) -> (Color, Color?) {
+        guard let style else { return (foreground, nil) }
+        var foregroundColor = style.foreground
+        if style.flags.contains(.bold), boldIsBright, case .palette(let index) = foregroundColor, index < 8 {
+            foregroundColor = .palette(index + 8)
+        }
+        var fg = color(foregroundColor) ?? (style.flags.contains(.bold) ? bold ?? foreground : foreground)
+        var bg = color(style.background)
+        if style.flags.contains(.inverse) {
+            let swapped = fg
+            fg = bg ?? background
+            bg = swapped
+        }
+        if style.flags.contains(.dim) { fg = fg.opacity(0.6) }
+        return (fg, bg)
+    }
+}
+
+/// East Asian wide and fullwidth characters and emoji take two cells; the
+/// same ranges as muster-terminal's `is_wide`, so text and styles line up.
+enum TerminalWidth {
+    static func cells(_ character: Character) -> Int {
+        guard let scalar = character.unicodeScalars.first?.value else { return 1 }
+        switch scalar {
+        case 0x1100...0x115F, 0x2E80...0x303E, 0x3041...0x33FF, 0x3400...0x4DBF,
+             0x4E00...0x9FFF, 0xA000...0xA4CF, 0xAC00...0xD7A3, 0xF900...0xFAFF,
+             0xFE30...0xFE4F, 0xFF00...0xFF60, 0xFFE0...0xFFE6,
+             0x1F300...0x1F64F, 0x1F900...0x1F9FF, 0x20000...0x3FFFD:
+            return 2
+        default:
+            return 1
+        }
     }
 }
 
@@ -342,18 +450,25 @@ struct TerminalGridView: View {
     /// drag on macOS); display state only.
     @State private var selection: TerminalSelection?
 
+    private typealias Glyph = (text: String, width: Int, style: TerminalStyleRun?)
+
+    private var appearance: TerminalAppearance {
+        TerminalAppearance(theme: terminal.hasTheme ? terminal.theme : nil)
+    }
+
     var body: some View {
+        let appearance = appearance
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 if terminal.resizable {
-                    canvas(fontSize: TerminalMetrics.fontSize)
-                        .onAppear { report(geo.size) }
-                        .onChange(of: geo.size) { _, size in report(size) }
+                    canvas(fontSize: appearance.fontSize, appearance: appearance)
+                        .onAppear { report(geo.size, appearance: appearance) }
+                        .onChange(of: geo.size) { _, size in report(size, appearance: appearance) }
                 } else {
-                    let fontSize = TerminalMetrics.fittingFontSize(cols: Int(terminal.cols), width: geo.size.width)
-                    let cell = TerminalMetrics.cell(fontSize)
+                    let fontSize = appearance.fittingFontSize(cols: Int(terminal.cols), width: geo.size.width)
+                    let cell = appearance.cell(fontSize)
                     ScrollView([.horizontal, .vertical], showsIndicators: true) {
-                        canvas(fontSize: fontSize)
+                        canvas(fontSize: fontSize, appearance: appearance)
                             .frame(
                                 width: CGFloat(max(terminal.cols, 1)) * cell.width,
                                 height: CGFloat(max(terminal.rows, 1)) * cell.height
@@ -361,17 +476,17 @@ struct TerminalGridView: View {
                     }
                 }
             }
-            .background(Color.black)
+            .background(appearance.background)
         }
         .padding(4)
-        .background(Color.black)
+        .background(appearance.background)
         .onChange(of: terminal.session) { _, _ in selection = nil }
     }
 
     /// The grid, under the view that takes keys, touches and the clipboard.
-    private func canvas(fontSize: CGFloat) -> some View {
+    private func canvas(fontSize: CGFloat, appearance: TerminalAppearance) -> some View {
         Canvas(rendersAsynchronously: false) { context, _ in
-            draw(in: &context, fontSize: fontSize)
+            draw(in: &context, fontSize: fontSize, appearance: appearance)
         }
         .allowsHitTesting(false)
         .overlay {
@@ -379,15 +494,14 @@ struct TerminalGridView: View {
                 core: core,
                 canPaste: terminal.canPaste,
                 selectedText: { selection.map { $0.text(in: terminal.lines, columns: Int(terminal.cols)) } },
-                onSelect: { phase, point in select(phase, at: point, fontSize: fontSize) },
+                onSelect: { phase, point in select(phase, at: point, cell: appearance.cell(fontSize)) },
                 onClear: { selection = nil },
                 compactKeyboard: layout.flex
             )
         }
     }
 
-    private func select(_ phase: TerminalSelectPhase, at point: CGPoint, fontSize: CGFloat) {
-        let size = TerminalMetrics.cell(fontSize)
+    private func select(_ phase: TerminalSelectPhase, at point: CGPoint, cell size: CGSize) {
         let rows = Int(max(terminal.rows, 1)), cols = Int(max(terminal.cols, 1))
         let cell = TerminalCell(
             row: min(max(Int(point.y / size.height), 0), rows - 1),
@@ -403,8 +517,8 @@ struct TerminalGridView: View {
         }
     }
 
-    private func report(_ size: CGSize) {
-        let cell = TerminalMetrics.cell
+    private func report(_ size: CGSize, appearance: TerminalAppearance) {
+        let cell = appearance.cell(appearance.fontSize)
         let cols = UInt32(max(20, Int(size.width / cell.width)))
         let rows = UInt32(max(5, Int(size.height / cell.height)))
         if (cols, rows) != reported {
@@ -413,34 +527,54 @@ struct TerminalGridView: View {
         }
     }
 
-    private func draw(in context: inout GraphicsContext, fontSize: CGFloat) {
-        let cell = TerminalMetrics.cell(fontSize)
-        let font = TerminalMetrics.font(fontSize)
+    private func draw(in context: inout GraphicsContext, fontSize: CGFloat, appearance: TerminalAppearance) {
+        let cell = appearance.cell(fontSize)
+        let font = appearance.font(fontSize)
         let cols = Int(max(terminal.cols, 1))
+        let showCursor = !terminal.ended && !terminal.cursorHidden
+        var cursorGlyph: Glyph?
         for line in terminal.lines {
             let y = CGFloat(line.index) * cell.height
-            let characters = Array(line.text)
             let styles = TerminalStyleRun.perCell(line.styles, columns: cols)
+            let style = { (column: Int) in column < styles.count ? styles[column] : nil }
+            // Each character at its own column: a wide one takes two, so runs
+            // of narrow characters are drawn together and wide ones alone.
             var column = 0
-            while column < characters.count {
-                let style = column < styles.count ? styles[column] : nil
-                var end = column + 1
-                while end < characters.count, (end < styles.count ? styles[end] : nil) == style { end += 1 }
-                let text = String(characters[column..<end])
-                let x = CGFloat(column) * cell.width
-                let rect = CGRect(x: x, y: y, width: CGFloat(end - column) * cell.width, height: cell.height)
-                let (fg, bg) = colors(style)
-                if let bg { context.fill(Path(rect), with: .color(bg)) }
-                var t = Text(text).font(font).foregroundColor(fg)
-                if let style {
-                    if style.flags.contains(.bold) { t = t.bold() }
-                    if style.flags.contains(.italic) { t = t.italic() }
-                    if style.flags.contains(.underline) { t = t.underline() }
-                    if style.flags.contains(.strike) { t = t.strikethrough() }
+            var run = ""
+            var runStart = 0
+            for character in line.text {
+                let width = TerminalWidth.cells(character)
+                if showCursor, line.index == terminal.cursorY, column == Int(terminal.cursorX) {
+                    cursorGlyph = (String(character), width, style(column))
                 }
-                // One run is one line: never wrap inside the rect.
-                context.draw(context.resolve(t), at: CGPoint(x: rect.minX, y: rect.midY), anchor: .leading)
-                column = end
+                if width == 1, run.isEmpty || style(column) == style(runStart) {
+                    if run.isEmpty { runStart = column }
+                    run.append(character)
+                } else {
+                    if !run.isEmpty {
+                        drawRun(run, at: runStart, cells: run.count, y: y, style: style(runStart), cell: cell, font: font, appearance: appearance, in: &context)
+                        run = ""
+                    }
+                    if width == 1 {
+                        runStart = column
+                        run.append(character)
+                    } else {
+                        drawRun(String(character), at: column, cells: width, y: y, style: style(column), cell: cell, font: font, appearance: appearance, in: &context)
+                    }
+                }
+                column += width
+                if column >= cols { break }
+            }
+            if !run.isEmpty {
+                drawRun(run, at: runStart, cells: run.count, y: y, style: style(runStart), cell: cell, font: font, appearance: appearance, in: &context)
+            }
+            // Backgrounds of styled cells past the text (e.g. a coloured bar).
+            if column < styles.count {
+                for blank in column..<styles.count {
+                    if let bg = appearance.colors(styles[blank]).1 {
+                        context.fill(Path(CGRect(x: CGFloat(blank) * cell.width, y: y, width: cell.width, height: cell.height)), with: .color(bg))
+                    }
+                }
             }
         }
         if let selection {
@@ -450,34 +584,63 @@ struct TerminalGridView: View {
                     x: CGFloat(columns.lowerBound) * cell.width, y: CGFloat(row) * cell.height,
                     width: CGFloat(columns.count) * cell.width, height: cell.height
                 )
-                context.fill(Path(rect), with: .color(Color.accentColor.opacity(0.35)))
+                context.fill(Path(rect), with: .color(appearance.selection.opacity(0.6)))
             }
         }
-        if !terminal.ended {
-            let cursor = CGRect(
-                x: CGFloat(terminal.cursorX) * cell.width, y: CGFloat(terminal.cursorY) * cell.height,
-                width: cell.width, height: cell.height
-            )
-            context.fill(Path(cursor), with: .color(Color.white.opacity(0.6)))
+        if showCursor {
+            drawCursor(glyph: cursorGlyph, cell: cell, font: font, appearance: appearance, in: &context)
         }
     }
 
-    private func colors(_ style: TerminalStyleRun?) -> (Color, Color?) {
-        guard let style else { return (Color.white, nil) }
-        var fg = TerminalPalette.color(style.foreground) ?? Color.white
-        var bg = TerminalPalette.color(style.background)
-        if style.flags.contains(.inverse) {
-            let swapped = fg
-            fg = bg ?? Color.black
-            bg = swapped
+    // swiftlint:disable:next function_parameter_count
+    private func drawRun(
+        _ text: String, at column: Int, cells: Int, y: CGFloat, style: TerminalStyleRun?,
+        cell: CGSize, font: Font, appearance: TerminalAppearance, in context: inout GraphicsContext
+    ) {
+        let rect = CGRect(x: CGFloat(column) * cell.width, y: y, width: CGFloat(cells) * cell.width, height: cell.height)
+        let (fg, bg) = appearance.colors(style)
+        if let bg { context.fill(Path(rect), with: .color(bg)) }
+        guard text.contains(where: { $0 != " " }) else { return }
+        var t = Text(text).font(font).foregroundColor(fg)
+        if let style {
+            if style.flags.contains(.bold) { t = t.bold() }
+            if style.flags.contains(.italic) { t = t.italic() }
+            if style.flags.contains(.underline) { t = t.underline() }
+            if style.flags.contains(.strike) { t = t.strikethrough() }
         }
-        if style.flags.contains(.dim) { fg = fg.opacity(0.6) }
-        return (fg, bg)
+        // One run is one line: never wrap inside the rect.
+        context.draw(context.resolve(t), at: CGPoint(x: rect.minX, y: rect.midY), anchor: .leading)
+    }
+
+    private func drawCursor(
+        glyph: Glyph?, cell: CGSize, font: Font,
+        appearance: TerminalAppearance, in context: inout GraphicsContext
+    ) {
+        let width = CGFloat(glyph?.width ?? 1) * cell.width
+        let origin = CGPoint(x: CGFloat(terminal.cursorX) * cell.width, y: CGFloat(terminal.cursorY) * cell.height)
+        switch appearance.cursorShape {
+        case .bar:
+            let bar = CGRect(x: origin.x, y: origin.y, width: max(1.5, cell.width * 0.12), height: cell.height)
+            context.fill(Path(bar), with: .color(appearance.cursor))
+        case .underline:
+            let thickness = max(1.5, cell.height * 0.1)
+            let line = CGRect(x: origin.x, y: origin.y + cell.height - thickness, width: width, height: thickness)
+            context.fill(Path(line), with: .color(appearance.cursor))
+        case .block:
+            let rect = CGRect(origin: origin, size: CGSize(width: width, height: cell.height))
+            context.fill(Path(rect), with: .color(appearance.cursor))
+            // The character under a block cursor stays readable.
+            if let glyph, glyph.text != " " {
+                var t = Text(glyph.text).font(font).foregroundColor(appearance.cursorText ?? appearance.background)
+                if glyph.style?.flags.contains(.bold) == true { t = t.bold() }
+                context.draw(context.resolve(t), at: CGPoint(x: rect.minX, y: rect.midY), anchor: .leading)
+            }
+        }
     }
 }
 
 enum TerminalPalette {
-    private static let basic: [Color] = [
+    static let basic: [Color] = [
         Color(red: 0, green: 0, blue: 0), Color(red: 0.8, green: 0.2, blue: 0.2), Color(red: 0.2, green: 0.7, blue: 0.2), Color(red: 0.8, green: 0.7, blue: 0.2),
         Color(red: 0.3, green: 0.4, blue: 0.9), Color(red: 0.7, green: 0.3, blue: 0.7), Color(red: 0.2, green: 0.7, blue: 0.7), Color(red: 0.85, green: 0.85, blue: 0.85),
         Color(red: 0.4, green: 0.4, blue: 0.4), Color(red: 1, green: 0.4, blue: 0.4), Color(red: 0.4, green: 0.9, blue: 0.4), Color(red: 1, green: 0.9, blue: 0.4),

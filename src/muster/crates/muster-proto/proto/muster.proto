@@ -779,6 +779,30 @@ message TerminalFrame {
   string desktop_attach_command = 10;
   string iterm2_attach_command = 11;
   repeated TerminalSource native_sources = 12;
+  // How the terminal looks on its own device, on full snapshots when the
+  // source can tell (an iTerm2 profile, a Ghostty configuration). Absent:
+  // the client keeps the theme it has, or its default (ADR 0376).
+  TerminalTheme theme = 13;
+  // The program hid the cursor (DECTCEM). Display only.
+  bool cursor_hidden = 14;
+}
+
+// A terminal's appearance as its own application draws it. Display only:
+// never an authorization or session input. Colours use the TerminalLine style
+// encoding (0x01RRGGBB; 0 = the client's default).
+message TerminalTheme {
+  uint32 foreground = 1;
+  uint32 background = 2;
+  uint32 cursor = 3;
+  uint32 cursor_text = 4;
+  uint32 selection = 5;
+  repeated uint32 palette = 6;  // ANSI colours 0-15; fewer = client defaults for the rest
+  string font_family = 7;       // PostScript or family name; empty = the system monospaced font
+  float font_size = 8;          // points; 0 = the client's default
+  string cursor_shape = 9;      // "block" | "bar" | "underline"; empty = block
+  bool cursor_blink = 10;
+  bool bold_is_bright = 11;     // bold text in ANSI 0-7 uses the bright colour
+  uint32 bold = 12;             // the profile's own bold colour, 0 = none
 }
 
 message TerminalInputRequest {

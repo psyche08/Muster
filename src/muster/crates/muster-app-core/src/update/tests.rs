@@ -947,6 +947,8 @@ async fn pasted_text_reaches_ssh_bracketed_when_asked_and_oversized_pastes_do_no
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     });
     let paste = |text: &str| app::TerminalPaste { text: text.into() };
     let written =
@@ -1198,6 +1200,8 @@ fn remote_terminal() -> Terminal {
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     }
 }
 
@@ -1965,6 +1969,8 @@ async fn session_terminal_rejects_late_results_and_detaches_without_closing_shel
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     });
     state.session_terminal.active = true;
     let vm = crate::render::view_model(&state);
@@ -2439,6 +2445,10 @@ fn native_frames_preserve_host_choices_across_cursor_deltas_and_clear_shrunken_r
             source: "ghostty".into(),
             label: "Ghostty".into(),
         }],
+        theme: Some(v1::TerminalTheme {
+            background: 0x0128_2c34,
+            ..Default::default()
+        }),
         ..Default::default()
     };
     terminals::msg_terminal_frame(&mut state, "other-device".into(), "s".into(), full.clone());
@@ -2459,11 +2469,14 @@ fn native_frames_preserve_host_choices_across_cursor_deltas_and_clear_shrunken_r
             rev: 2,
             cursor_x: 4,
             cursor_y: 1,
+            cursor_hidden: true,
             ..Default::default()
         },
     );
     let terminal = state.terminal.as_ref().unwrap();
     assert_eq!(terminal.cursor, (4, 1));
+    assert!(terminal.cursor_hidden);
+    assert_eq!(terminal.theme.as_ref().unwrap().background, 0x0128_2c34);
     assert_eq!(terminal.lines.len(), 2);
     assert_eq!(terminal.native_sources[0].source, "ghostty");
     terminals::msg_terminal_frame(
@@ -2484,6 +2497,10 @@ fn native_frames_preserve_host_choices_across_cursor_deltas_and_clear_shrunken_r
         },
     );
     assert_eq!(state.terminal.as_ref().unwrap().lines.len(), 1);
+    assert!(
+        state.terminal.as_ref().unwrap().theme.is_some(),
+        "a full frame without a theme keeps the one the source sent"
+    );
     terminals::msg_terminal_frame(
         &mut state,
         "mac".into(),

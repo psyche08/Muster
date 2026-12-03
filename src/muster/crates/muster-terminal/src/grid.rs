@@ -88,6 +88,18 @@ fn decode_styles(bytes: &[u8]) -> Vec<StyleRun> {
         .collect()
 }
 
+/// East Asian wide and fullwidth characters and emoji take two cells.
+pub fn is_wide(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6
+        | 0x1F300..=0x1F64F | 0x1F900..=0x1F9FF | 0x20000..=0x3FFFD)
+}
+
+/// The cell to the right of a wide character: it holds no text.
+const WIDE_SPACER: char = '\0';
+
 #[derive(Clone)]
 struct Screen {
     rows: Vec<Vec<Cell>>,
@@ -122,6 +134,7 @@ pub struct Grid {
     all_dirty: bool,
     rev: u64,
     published_cursor: (u16, u16),
+    published_cursor_visible: bool,
     scrollback: VecDeque<Vec<Cell>>,
     scrollback_limit: usize,
     autowrap: bool,
@@ -150,6 +163,7 @@ impl Grid {
             all_dirty: true,
             rev: 0,
             published_cursor: (0, 0),
+            published_cursor_visible: true,
             scrollback: VecDeque::new(),
             scrollback_limit: 2000,
             autowrap: true,
@@ -195,7 +209,7 @@ impl Grid {
     /// The text of one row, trailing blanks trimmed.
     pub fn row_text(&self, row: u16) -> String {
         let cells = &self.screen().rows[row as usize];
-        let mut text: String = cells.iter().map(|c| c.ch).collect();
+        let mut text: String = cells.iter().map(|c| c.ch).filter(|c| *c != WIDE_SPACER).collect();
         while text.ends_with(' ') {
             text.pop();
         }
@@ -208,7 +222,10 @@ impl Grid {
         let changed: Vec<u16> = (0..self.rows)
             .filter(|r| full || self.dirty[*r as usize])
             .collect();
-        if changed.is_empty() && self.published_cursor == self.screen().cursor {
+        if changed.is_empty()
+            && self.published_cursor == self.screen().cursor
+            && self.published_cursor_visible == self.cursor_visible
+        {
             return None;
         }
         self.rev += 1;
@@ -224,6 +241,7 @@ impl Grid {
         self.all_dirty = false;
         let (cx, cy) = self.screen().cursor;
         self.published_cursor = (cx, cy);
+        self.published_cursor_visible = self.cursor_visible;
         Some(TerminalFrame {
             session: session.to_string(),
             rev: self.rev,
@@ -234,6 +252,7 @@ impl Grid {
             cursor_x: cx as u32,
             cursor_y: cy as u32,
             ended: false,
+            cursor_hidden: !self.cursor_visible,
             ..Default::default()
         })
     }
@@ -260,6 +279,7 @@ impl Grid {
                     styles: encode_styles(&self.screen().rows[r as usize]),
                 })
                 .collect(),
+            cursor_hidden: !self.cursor_visible,
             ..Default::default()
         }
     }
@@ -315,7 +335,7 @@ impl Grid {
             .rev()
             .take(last)
             .map(|cells| {
-                let mut t: String = cells.iter().map(|c| c.ch).collect();
+                let mut t: String = cells.iter().map(|c| c.ch).filter(|c| *c != WIDE_SPACER).collect();
                 while t.ends_with(' ') {
                     t.pop();
                 }
@@ -394,21 +414,41 @@ impl Grid {
             self.screen_mut().cursor.0 = 0;
             self.linefeed();
         }
+        let wide = is_wide(ch) && self.cols > 1;
+        if wide && self.screen().cursor.0 + 1 >= self.cols && self.autowrap {
+            // A wide character does not split across rows.
+            self.screen_mut().cursor.0 = 0;
+            self.linefeed();
+        }
         let pen = self.pen;
         let cols = self.cols;
         let (x, y) = self.screen().cursor;
         let screen = self.screen_mut();
-        if let Some(cell) = screen
-            .rows
-            .get_mut(y as usize)
-            .and_then(|r| r.get_mut(x as usize))
-        {
-            *cell = Cell { ch, style: pen };
+        if let Some(row) = screen.rows.get_mut(y as usize) {
+            let x = x as usize;
+            // Overwriting half of a wide character blanks its other half.
+            if row.get(x).is_some_and(|c| c.ch == WIDE_SPACER) && x > 0 {
+                row[x - 1].ch = ' ';
+            }
+            let right = x + usize::from(wide);
+            if row.get(right + 1).is_some_and(|c| c.ch == WIDE_SPACER) {
+                row[right + 1].ch = ' ';
+            }
+            if let Some(cell) = row.get_mut(x) {
+                *cell = Cell { ch, style: pen };
+            }
+            if wide {
+                if let Some(cell) = row.get_mut(x + 1) {
+                    *cell = Cell { ch: WIDE_SPACER, style: pen };
+                }
+            }
         }
-        if x + 1 < cols {
-            screen.cursor.0 = x + 1;
+        let advance = if wide { 2 } else { 1 };
+        if x + advance < cols {
+            screen.cursor.0 = x + advance;
             self.pending_wrap = false;
         } else {
+            screen.cursor.0 = cols - 1;
             self.pending_wrap = true;
         }
         self.mark(y);
@@ -799,6 +839,27 @@ mod tests {
 
     fn text(grid: &Grid) -> Vec<String> {
         (0..grid.rows()).map(|r| grid.row_text(r)).collect()
+    }
+
+    #[test]
+    fn wide_characters_take_two_cells_and_hide_the_cursor_when_asked() {
+        let mut g = Grid::new(6, 2);
+        g.feed("中a".as_bytes());
+        assert_eq!(g.cursor(), (3, 0), "the wide character advances two columns");
+        assert_eq!(g.row_text(0), "中a");
+        g.feed(b"\x1b[1;2Hb");
+        assert_eq!(g.row_text(0), " ba", "overwriting half of it blanks the other half");
+        g.feed("\x1b[2;6H字".as_bytes());
+        assert_eq!(
+            (g.row_text(1).as_str(), g.cursor()),
+            ("字", (2, 1)),
+            "a wide character in the last column wraps whole to a new row"
+        );
+        g.feed(b"\x1b[?25l");
+        let frame = g.frame("s").unwrap();
+        assert!(frame.cursor_hidden);
+        g.feed(b"\x1b[?25h");
+        assert!(!g.frame("s").unwrap().cursor_hidden, "showing the cursor alone is a frame");
     }
 
     #[test]

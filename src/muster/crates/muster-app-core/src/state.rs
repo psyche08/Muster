@@ -344,6 +344,10 @@ pub struct Terminal {
     pub desktop_attach_command: String,
     pub iterm2_attach_command: String,
     pub native_sources: Vec<v1::TerminalSource>,
+    /// The source application's appearance, from the latest full frame
+    /// that carried one (ADR 0376). Display only.
+    pub theme: Option<v1::TerminalTheme>,
+    pub cursor_hidden: bool,
 }
 
 /// An intent that waits for local authentication.

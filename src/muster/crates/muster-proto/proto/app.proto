@@ -914,6 +914,9 @@ message TerminalView {
   string desktop_attach_command = 13;
   string iterm2_attach_command = 14;
   repeated muster.v1.TerminalSource native_sources = 15;
+  // The source application's appearance (ADR 0376); absent = client default.
+  muster.v1.TerminalTheme theme = 16;
+  bool cursor_hidden = 17;
 }
 
 message FilesView {

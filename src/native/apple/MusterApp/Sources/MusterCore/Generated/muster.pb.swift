@@ -3609,35 +3609,134 @@ public nonisolated struct Muster_V1_TerminalLine: Sendable {
 }
 
 /// A full snapshot (all rows) or the rows that changed since the last frame.
-public nonisolated struct Muster_V1_TerminalFrame: Sendable {
+public nonisolated struct Muster_V1_TerminalFrame: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var session: String = String()
+  public var session: String {
+    get {_storage._session}
+    set {_uniqueStorage()._session = newValue}
+  }
 
-  public var rev: UInt64 = 0
+  public var rev: UInt64 {
+    get {_storage._rev}
+    set {_uniqueStorage()._rev = newValue}
+  }
 
-  public var full: Bool = false
+  public var full: Bool {
+    get {_storage._full}
+    set {_uniqueStorage()._full = newValue}
+  }
 
-  public var cols: UInt32 = 0
+  public var cols: UInt32 {
+    get {_storage._cols}
+    set {_uniqueStorage()._cols = newValue}
+  }
 
-  public var rows: UInt32 = 0
+  public var rows: UInt32 {
+    get {_storage._rows}
+    set {_uniqueStorage()._rows = newValue}
+  }
 
-  public var lines: [Muster_V1_TerminalLine] = []
+  public var lines: [Muster_V1_TerminalLine] {
+    get {_storage._lines}
+    set {_uniqueStorage()._lines = newValue}
+  }
 
-  public var cursorX: UInt32 = 0
+  public var cursorX: UInt32 {
+    get {_storage._cursorX}
+    set {_uniqueStorage()._cursorX = newValue}
+  }
 
-  public var cursorY: UInt32 = 0
+  public var cursorY: UInt32 {
+    get {_storage._cursorY}
+    set {_uniqueStorage()._cursorY = newValue}
+  }
 
-  public var ended: Bool = false
+  public var ended: Bool {
+    get {_storage._ended}
+    set {_uniqueStorage()._ended = newValue}
+  }
 
   /// Managed-session metadata on full snapshots; execute only on the host.
-  public var desktopAttachCommand: String = String()
+  public var desktopAttachCommand: String {
+    get {_storage._desktopAttachCommand}
+    set {_uniqueStorage()._desktopAttachCommand = newValue}
+  }
 
-  public var iterm2AttachCommand: String = String()
+  public var iterm2AttachCommand: String {
+    get {_storage._iterm2AttachCommand}
+    set {_uniqueStorage()._iterm2AttachCommand = newValue}
+  }
 
-  public var nativeSources: [Muster_V1_TerminalSource] = []
+  public var nativeSources: [Muster_V1_TerminalSource] {
+    get {_storage._nativeSources}
+    set {_uniqueStorage()._nativeSources = newValue}
+  }
+
+  /// How the terminal looks on its own device, on full snapshots when the
+  /// source can tell (an iTerm2 profile, a Ghostty configuration). Absent:
+  /// the client keeps the theme it has, or its default (ADR 0376).
+  public var theme: Muster_V1_TerminalTheme {
+    get {_storage._theme ?? Muster_V1_TerminalTheme()}
+    set {_uniqueStorage()._theme = newValue}
+  }
+  /// Returns true if `theme` has been explicitly set.
+  public var hasTheme: Bool {_storage._theme != nil}
+  /// Clears the value of `theme`. Subsequent reads from it will return its default value.
+  public mutating func clearTheme() {_uniqueStorage()._theme = nil}
+
+  /// The program hid the cursor (DECTCEM). Display only.
+  public var cursorHidden: Bool {
+    get {_storage._cursorHidden}
+    set {_uniqueStorage()._cursorHidden = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// A terminal's appearance as its own application draws it. Display only:
+/// never an authorization or session input. Colours use the TerminalLine style
+/// encoding (0x01RRGGBB; 0 = the client's default).
+public nonisolated struct Muster_V1_TerminalTheme: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var foreground: UInt32 = 0
+
+  public var background: UInt32 = 0
+
+  public var cursor: UInt32 = 0
+
+  public var cursorText: UInt32 = 0
+
+  public var selection: UInt32 = 0
+
+  /// ANSI colours 0-15; fewer = client defaults for the rest
+  public var palette: [UInt32] = []
+
+  /// PostScript or family name; empty = the system monospaced font
+  public var fontFamily: String = String()
+
+  /// points; 0 = the client's default
+  public var fontSize: Float = 0
+
+  /// "block" | "bar" | "underline"; empty = block
+  public var cursorShape: String = String()
+
+  public var cursorBlink: Bool = false
+
+  /// bold text in ANSI 0-7 uses the bright colour
+  public var boldIsBright: Bool = false
+
+  /// the profile's own bold colour, 0 = none
+  public var bold: UInt32 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -12597,7 +12696,168 @@ nonisolated extension Muster_V1_TerminalLine: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TerminalFrame"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}rev\0\u{1}full\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}rev\0\u{1}full\0\u{1}cols\0\u{1}rows\0\u{1}lines\0\u{3}cursor_x\0\u{3}cursor_y\0\u{1}ended\0\u{3}desktop_attach_command\0\u{3}iterm2_attach_command\0\u{3}native_sources\0\u{1}theme\0\u{3}cursor_hidden\0")
+
+  fileprivate class _StorageClass {
+    var _session: String = String()
+    var _rev: UInt64 = 0
+    var _full: Bool = false
+    var _cols: UInt32 = 0
+    var _rows: UInt32 = 0
+    var _lines: [Muster_V1_TerminalLine] = []
+    var _cursorX: UInt32 = 0
+    var _cursorY: UInt32 = 0
+    var _ended: Bool = false
+    var _desktopAttachCommand: String = String()
+    var _iterm2AttachCommand: String = String()
+    var _nativeSources: [Muster_V1_TerminalSource] = []
+    var _theme: Muster_V1_TerminalTheme? = nil
+    var _cursorHidden: Bool = false
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _session = source._session
+      _rev = source._rev
+      _full = source._full
+      _cols = source._cols
+      _rows = source._rows
+      _lines = source._lines
+      _cursorX = source._cursorX
+      _cursorY = source._cursorY
+      _ended = source._ended
+      _desktopAttachCommand = source._desktopAttachCommand
+      _iterm2AttachCommand = source._iterm2AttachCommand
+      _nativeSources = source._nativeSources
+      _theme = source._theme
+      _cursorHidden = source._cursorHidden
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._session) }()
+        case 2: try { try decoder.decodeSingularUInt64Field(value: &_storage._rev) }()
+        case 3: try { try decoder.decodeSingularBoolField(value: &_storage._full) }()
+        case 4: try { try decoder.decodeSingularUInt32Field(value: &_storage._cols) }()
+        case 5: try { try decoder.decodeSingularUInt32Field(value: &_storage._rows) }()
+        case 6: try { try decoder.decodeRepeatedMessageField(value: &_storage._lines) }()
+        case 7: try { try decoder.decodeSingularUInt32Field(value: &_storage._cursorX) }()
+        case 8: try { try decoder.decodeSingularUInt32Field(value: &_storage._cursorY) }()
+        case 9: try { try decoder.decodeSingularBoolField(value: &_storage._ended) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._desktopAttachCommand) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._iterm2AttachCommand) }()
+        case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._nativeSources) }()
+        case 13: try { try decoder.decodeSingularMessageField(value: &_storage._theme) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._cursorHidden) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._session.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._session, fieldNumber: 1)
+      }
+      if _storage._rev != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._rev, fieldNumber: 2)
+      }
+      if _storage._full != false {
+        try visitor.visitSingularBoolField(value: _storage._full, fieldNumber: 3)
+      }
+      if _storage._cols != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._cols, fieldNumber: 4)
+      }
+      if _storage._rows != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._rows, fieldNumber: 5)
+      }
+      if !_storage._lines.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._lines, fieldNumber: 6)
+      }
+      if _storage._cursorX != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._cursorX, fieldNumber: 7)
+      }
+      if _storage._cursorY != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._cursorY, fieldNumber: 8)
+      }
+      if _storage._ended != false {
+        try visitor.visitSingularBoolField(value: _storage._ended, fieldNumber: 9)
+      }
+      if !_storage._desktopAttachCommand.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._desktopAttachCommand, fieldNumber: 10)
+      }
+      if !_storage._iterm2AttachCommand.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._iterm2AttachCommand, fieldNumber: 11)
+      }
+      if !_storage._nativeSources.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._nativeSources, fieldNumber: 12)
+      }
+      try { if let v = _storage._theme {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      } }()
+      if _storage._cursorHidden != false {
+        try visitor.visitSingularBoolField(value: _storage._cursorHidden, fieldNumber: 14)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_TerminalFrame, rhs: Muster_V1_TerminalFrame) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._session != rhs_storage._session {return false}
+        if _storage._rev != rhs_storage._rev {return false}
+        if _storage._full != rhs_storage._full {return false}
+        if _storage._cols != rhs_storage._cols {return false}
+        if _storage._rows != rhs_storage._rows {return false}
+        if _storage._lines != rhs_storage._lines {return false}
+        if _storage._cursorX != rhs_storage._cursorX {return false}
+        if _storage._cursorY != rhs_storage._cursorY {return false}
+        if _storage._ended != rhs_storage._ended {return false}
+        if _storage._desktopAttachCommand != rhs_storage._desktopAttachCommand {return false}
+        if _storage._iterm2AttachCommand != rhs_storage._iterm2AttachCommand {return false}
+        if _storage._nativeSources != rhs_storage._nativeSources {return false}
+        if _storage._theme != rhs_storage._theme {return false}
+        if _storage._cursorHidden != rhs_storage._cursorHidden {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_TerminalTheme: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TerminalTheme"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}foreground\0\u{1}background\0\u{1}cursor\0\u{3}cursor_text\0\u{1}selection\0\u{1}palette\0\u{3}font_family\0\u{3}font_size\0\u{3}cursor_shape\0\u{3}cursor_blink\0\u{3}bold_is_bright\0\u{1}bold\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -12605,76 +12865,76 @@ nonisolated extension Muster_V1_TerminalFrame: SwiftProtobuf.Message, SwiftProto
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.session) }()
-      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.rev) }()
-      case 3: try { try decoder.decodeSingularBoolField(value: &self.full) }()
-      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.cols) }()
-      case 5: try { try decoder.decodeSingularUInt32Field(value: &self.rows) }()
-      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.lines) }()
-      case 7: try { try decoder.decodeSingularUInt32Field(value: &self.cursorX) }()
-      case 8: try { try decoder.decodeSingularUInt32Field(value: &self.cursorY) }()
-      case 9: try { try decoder.decodeSingularBoolField(value: &self.ended) }()
-      case 10: try { try decoder.decodeSingularStringField(value: &self.desktopAttachCommand) }()
-      case 11: try { try decoder.decodeSingularStringField(value: &self.iterm2AttachCommand) }()
-      case 12: try { try decoder.decodeRepeatedMessageField(value: &self.nativeSources) }()
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.foreground) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.background) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.cursor) }()
+      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.cursorText) }()
+      case 5: try { try decoder.decodeSingularUInt32Field(value: &self.selection) }()
+      case 6: try { try decoder.decodeRepeatedUInt32Field(value: &self.palette) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.fontFamily) }()
+      case 8: try { try decoder.decodeSingularFloatField(value: &self.fontSize) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.cursorShape) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.cursorBlink) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self.boldIsBright) }()
+      case 12: try { try decoder.decodeSingularUInt32Field(value: &self.bold) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.session.isEmpty {
-      try visitor.visitSingularStringField(value: self.session, fieldNumber: 1)
+    if self.foreground != 0 {
+      try visitor.visitSingularUInt32Field(value: self.foreground, fieldNumber: 1)
     }
-    if self.rev != 0 {
-      try visitor.visitSingularUInt64Field(value: self.rev, fieldNumber: 2)
+    if self.background != 0 {
+      try visitor.visitSingularUInt32Field(value: self.background, fieldNumber: 2)
     }
-    if self.full != false {
-      try visitor.visitSingularBoolField(value: self.full, fieldNumber: 3)
+    if self.cursor != 0 {
+      try visitor.visitSingularUInt32Field(value: self.cursor, fieldNumber: 3)
     }
-    if self.cols != 0 {
-      try visitor.visitSingularUInt32Field(value: self.cols, fieldNumber: 4)
+    if self.cursorText != 0 {
+      try visitor.visitSingularUInt32Field(value: self.cursorText, fieldNumber: 4)
     }
-    if self.rows != 0 {
-      try visitor.visitSingularUInt32Field(value: self.rows, fieldNumber: 5)
+    if self.selection != 0 {
+      try visitor.visitSingularUInt32Field(value: self.selection, fieldNumber: 5)
     }
-    if !self.lines.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.lines, fieldNumber: 6)
+    if !self.palette.isEmpty {
+      try visitor.visitPackedUInt32Field(value: self.palette, fieldNumber: 6)
     }
-    if self.cursorX != 0 {
-      try visitor.visitSingularUInt32Field(value: self.cursorX, fieldNumber: 7)
+    if !self.fontFamily.isEmpty {
+      try visitor.visitSingularStringField(value: self.fontFamily, fieldNumber: 7)
     }
-    if self.cursorY != 0 {
-      try visitor.visitSingularUInt32Field(value: self.cursorY, fieldNumber: 8)
+    if self.fontSize.bitPattern != 0 {
+      try visitor.visitSingularFloatField(value: self.fontSize, fieldNumber: 8)
     }
-    if self.ended != false {
-      try visitor.visitSingularBoolField(value: self.ended, fieldNumber: 9)
+    if !self.cursorShape.isEmpty {
+      try visitor.visitSingularStringField(value: self.cursorShape, fieldNumber: 9)
     }
-    if !self.desktopAttachCommand.isEmpty {
-      try visitor.visitSingularStringField(value: self.desktopAttachCommand, fieldNumber: 10)
+    if self.cursorBlink != false {
+      try visitor.visitSingularBoolField(value: self.cursorBlink, fieldNumber: 10)
     }
-    if !self.iterm2AttachCommand.isEmpty {
-      try visitor.visitSingularStringField(value: self.iterm2AttachCommand, fieldNumber: 11)
+    if self.boldIsBright != false {
+      try visitor.visitSingularBoolField(value: self.boldIsBright, fieldNumber: 11)
     }
-    if !self.nativeSources.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.nativeSources, fieldNumber: 12)
+    if self.bold != 0 {
+      try visitor.visitSingularUInt32Field(value: self.bold, fieldNumber: 12)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: Muster_V1_TerminalFrame, rhs: Muster_V1_TerminalFrame) -> Bool {
-    if lhs.session != rhs.session {return false}
-    if lhs.rev != rhs.rev {return false}
-    if lhs.full != rhs.full {return false}
-    if lhs.cols != rhs.cols {return false}
-    if lhs.rows != rhs.rows {return false}
-    if lhs.lines != rhs.lines {return false}
-    if lhs.cursorX != rhs.cursorX {return false}
-    if lhs.cursorY != rhs.cursorY {return false}
-    if lhs.ended != rhs.ended {return false}
-    if lhs.desktopAttachCommand != rhs.desktopAttachCommand {return false}
-    if lhs.iterm2AttachCommand != rhs.iterm2AttachCommand {return false}
-    if lhs.nativeSources != rhs.nativeSources {return false}
+  public static func ==(lhs: Muster_V1_TerminalTheme, rhs: Muster_V1_TerminalTheme) -> Bool {
+    if lhs.foreground != rhs.foreground {return false}
+    if lhs.background != rhs.background {return false}
+    if lhs.cursor != rhs.cursor {return false}
+    if lhs.cursorText != rhs.cursorText {return false}
+    if lhs.selection != rhs.selection {return false}
+    if lhs.palette != rhs.palette {return false}
+    if lhs.fontFamily != rhs.fontFamily {return false}
+    if lhs.fontSize != rhs.fontSize {return false}
+    if lhs.cursorShape != rhs.cursorShape {return false}
+    if lhs.cursorBlink != rhs.cursorBlink {return false}
+    if lhs.boldIsBright != rhs.boldIsBright {return false}
+    if lhs.bold != rhs.bold {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -137,7 +137,12 @@ impl GhosttyService {
             };
             let lines = screen_lines(&text, MAX_ROWS);
             let frame = match &previous {
-                None => Some(frame(id, rev + 1, true, &lines, all(&lines))),
+                None => Some(TerminalFrame {
+                    // Ghostty draws with its configuration's colours and font.
+                    theme: std::env::var_os("HOME")
+                        .map(|home| crate::theme::from_ghostty(std::path::Path::new(&home))),
+                    ..frame(id, rev + 1, true, &lines, all(&lines))
+                }),
                 Some(before) => line_delta(before, &lines)
                     .map(|delta| frame(id, rev + 1, delta.full, &lines, delta.lines)),
             };

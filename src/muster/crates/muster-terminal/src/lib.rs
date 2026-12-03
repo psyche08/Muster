@@ -15,6 +15,7 @@ pub mod pty;
 #[cfg(any(unix, windows))]
 pub mod runs;
 pub mod ssh;
+pub mod theme;
 #[cfg(any(unix, windows))]
 pub mod tmux;
 
@@ -224,10 +225,10 @@ impl TerminalService {
         Ok(lines
             .into_iter()
             .enumerate()
-            .map(|(i, text)| TerminalLine {
+            .map(|(i, row)| TerminalLine {
                 index: i as u32,
-                text,
-                styles: Vec::new(),
+                text: row.text,
+                styles: row.styles,
             })
             .collect())
     }
@@ -242,10 +243,31 @@ pub struct LineDelta {
 }
 
 pub fn line_delta(previous: &[String], current: &[String]) -> Option<LineDelta> {
-    let line = |(i, text): (usize, &String)| TerminalLine {
+    let rows = |lines: &[String]| -> Vec<StyledRow> {
+        lines
+            .iter()
+            .map(|text| StyledRow {
+                text: text.clone(),
+                styles: Vec::new(),
+            })
+            .collect()
+    };
+    styled_line_delta(&rows(previous), &rows(current))
+}
+
+/// One screen row with its style runs (the `TerminalLine` encoding).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StyledRow {
+    pub text: String,
+    pub styles: Vec<u8>,
+}
+
+/// `line_delta` for styled rows: a row whose colours alone changed is sent.
+pub fn styled_line_delta(previous: &[StyledRow], current: &[StyledRow]) -> Option<LineDelta> {
+    let line = |(i, row): (usize, &StyledRow)| TerminalLine {
         index: i as u32,
-        text: text.clone(),
-        styles: Vec::new(),
+        text: row.text.clone(),
+        styles: row.styles.clone(),
     };
     if current.len() < previous.len() {
         return Some(LineDelta {
@@ -256,7 +278,7 @@ pub fn line_delta(previous: &[String], current: &[String]) -> Option<LineDelta> 
     let changed: Vec<TerminalLine> = current
         .iter()
         .enumerate()
-        .filter(|(i, text)| previous.get(*i) != Some(text))
+        .filter(|(i, row)| previous.get(*i) != Some(row))
         .map(line)
         .collect();
     if changed.is_empty() {
