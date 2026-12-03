@@ -240,7 +240,7 @@ fn client() -> Result<&'static reqwest::Client, String> {
                 .connect_timeout(CONNECT_TIMEOUT)
                 .timeout(rules::BUDGET)
                 .redirect(reqwest::redirect::Policy::none());
-            crate::cloud_http::with_platform_trust(builder)
+            crate::cloud_http::with_device_trust(builder)
                 .and_then(|b| Ok(b.build()?))
                 .map_err(|_| "the HTTPS client could not be set up".to_owned())
         })

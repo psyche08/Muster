@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import AVFoundation
 import Foundation
+import MusterCore
 import SwiftUI
 
 /// The composer's microphone (ADR 0377): an OS-only effect. It records one
@@ -22,16 +23,27 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private var file: URL?
     /// Called once per clip with its bytes, or nil when it was discarded.
     private var finished: ((Data?) -> Void)?
+    /// Bumped by every cancel, so a start still waiting on the permission
+    /// prompt when its composer went away never records.
+    private var generation = 0
+    /// The microphone permission, asked of the OS (a test answers itself).
+    private let permission: () async -> Bool
+
+    init(permission: @escaping () async -> Bool = VoiceRecorder.systemPermission) {
+        self.permission = permission
+        super.init()
+    }
 
     /// Starts a clip after the microphone permission. Throws a message the
     /// composer shows.
     @MainActor
     func start(finished: @escaping (Data?) -> Void) async throws {
         guard !recording else { return }
-        guard await Self.permitted() else {
+        let ticket = generation
+        guard await permission() else {
             throw VoiceError("Muster may not use the microphone. Allow it in Settings › Privacy & Security › Microphone.")
         }
-        guard !recording else { return }
+        guard !recording, ticket == generation else { return }
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.record, mode: .spokenAudio)
@@ -70,11 +82,13 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     @MainActor
     func stop() { recorder?.stop() }
 
-    /// Ends the clip and throws it away (the chat closed or changed).
+    /// Ends the clip and throws it away (the chat closed or changed). Also
+    /// stops a start that is still waiting for the permission prompt.
     @MainActor
     func cancel() {
-        guard let current = recorder else { return }
+        generation &+= 1
         finished = nil
+        guard let current = recorder else { return }
         current.stop()
         complete(ObjectIdentifier(current), keep: false)
     }
@@ -108,7 +122,7 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         #endif
     }
 
-    private static func permitted() async -> Bool {
+    static func systemPermission() async -> Bool {
         #if os(iOS)
         switch AVAudioApplication.shared.recordPermission {
         case .granted: return true
@@ -122,6 +136,23 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         default: return false
         }
         #endif
+    }
+}
+
+/// What the composer makes of the chat's voice slot while it waits for the
+/// words of recording `id` (ADR 0377).
+enum VoiceSlot: Equatable {
+    /// Not this recording's answer yet.
+    case wait
+    /// Rust emptied the slot (another conversation): no words will come.
+    case discarded
+    /// The answer is in: the words, or none when the slot holds an error.
+    case arrived(String)
+
+    static func read(_ answer: Muster_App_ComposerVoiceView, waitingFor id: String) -> VoiceSlot {
+        guard !id.isEmpty, !answer.transcribing else { return .wait }
+        if answer.transcriptID.isEmpty { return .discarded }
+        return answer.transcriptID == id ? .arrived(answer.text) : .wait
     }
 }
 

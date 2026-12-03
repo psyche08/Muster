@@ -100,7 +100,8 @@ pub(super) fn apply_transcript(
     result: Result<String, Error>,
 ) {
     let Some(chat) = &mut state.chat else { return };
-    if chat.device != device || chat.session.id != session || chat.voice.transcript_id != id {
+    let mode = chat.session.mode.clone();
+    if !same_conversation(chat, &device, &session, &mode) || chat.voice.transcript_id != id {
         return;
     }
     chat.voice.transcribing = false;
@@ -112,6 +113,28 @@ pub(super) fn apply_transcript(
         }
         Err(error) => chat.voice.error = error.to_string(),
     }
+}
+
+/// The voice slot a chat opened again keeps: its own conversation's, so a
+/// transcript in flight still reaches the composer that waits for it.
+pub(super) fn carried(
+    state: &State,
+    device: &str,
+    session: &str,
+    mode: &str,
+) -> app::ComposerVoiceView {
+    state
+        .chat
+        .as_ref()
+        .filter(|chat| same_conversation(chat, device, session, mode))
+        .map(|chat| chat.voice.clone())
+        .unwrap_or_default()
+}
+
+/// The same session on the same host; a desktop Chat is one conversation
+/// on whichever Mac shows it.
+fn same_conversation(chat: &crate::state::Chat, device: &str, session: &str, mode: &str) -> bool {
+    chat.session.id == session && (chat.device == device || mode == "chat")
 }
 
 #[cfg(test)]
@@ -186,6 +209,43 @@ mod tests {
                 .error
                 .contains("refused")
         );
+    }
+
+    /// Reopening the same chat keeps a recording in flight, so its words
+    /// still arrive; another chat starts with an empty slot.
+    #[test]
+    fn a_reopened_chat_keeps_its_recording_in_flight() {
+        let mut state = State::new(false, Some("host".into()));
+        chat(&mut state);
+        state.chat.as_mut().unwrap().voice = app::ComposerVoiceView {
+            transcribing: true,
+            transcript_id: "r1".into(),
+            ..Default::default()
+        };
+        assert_eq!(carried(&state, "dev", "s1", "agent").transcript_id, "r1");
+        assert!(
+            carried(&state, "dev", "s2", "agent")
+                .transcript_id
+                .is_empty()
+        );
+        assert!(
+            carried(&state, "other", "s1", "agent")
+                .transcript_id
+                .is_empty()
+        );
+        // A desktop Chat moved to another Mac is the same conversation.
+        assert_eq!(carried(&state, "other", "s1", "chat").transcript_id, "r1");
+        let moved = state.chat.as_mut().unwrap();
+        moved.session.mode = "chat".into();
+        moved.device = "other".into();
+        apply_transcript(
+            &mut state,
+            "dev".into(),
+            "s1".into(),
+            "r1".into(),
+            Ok("hi".into()),
+        );
+        assert_eq!(state.chat.as_ref().unwrap().voice.text, "hi");
     }
 
     #[test]

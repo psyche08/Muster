@@ -437,6 +437,9 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
     // A new namespace avoids synchronously decoding legacy whole-session entries.
     let key = history_key(state, &device, &session_id);
     super::terminals::detach_session_terminal(state);
+    // A recording being transcribed belongs to the conversation, not to
+    // this view of it: reopening the same chat keeps it (ADR 0377).
+    let voice = super::voice::carried(state, &device, &session_id, &session.mode);
     state.chat = Some(Chat {
         load_trace: None,
         content_revision: crate::state::next_content_revision(),
@@ -471,7 +474,7 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
         options_busy: false,
         options_error: String::new(),
         options_auto: false,
-        voice: Default::default(),
+        voice,
         completing: false,
         completion: None,
         completion_error: String::new(),

@@ -79,7 +79,7 @@ pub fn checked_base_url(base: &str) -> Result<url::Url, String> {
     match url.scheme() {
         "https" => {}
         "http" if loopback => {}
-        _ => return Err("the API base URL must use HTTPS (HTTP only to this Mac)".into()),
+        _ => return Err("the API base URL must use HTTPS (HTTP only to this device)".into()),
     }
     if !url.username().is_empty() || url.password().is_some() {
         return Err("the API base URL must not carry credentials".into());

@@ -23,6 +23,7 @@ CODEX_MODELS = [
 claude_model = flag('--model', 'model-a-1')
 claude_effort = flag('--effort', None)
 log = Path('provider-requests.jsonl')
+saved = Path('codex-thread-saved')
 def emit(value):
     print(json.dumps(value), flush=True)
 def note(value):
@@ -90,10 +91,17 @@ for line in sys.stdin:
         elif method in ('thread/start','thread/resume'):
             assert f['params']['approvalPolicy'] == 'on-request'
             assert f['params']['sandbox'] == 'workspace-write'
+            # Like Codex, a thread is saved only with its first turn.
+            if method == 'thread/resume' and not saved.exists():
+                emit({'id':f['id'],'error':{'code':-32600,'message':'no rollout found for thread id thread-1'}})
+                continue
             emit({'id':f['id'],'result':{'thread':{'id':'thread-1'},'model':'model-a','reasoningEffort':'low'}})
         elif method == 'model/list':
             emit({'id':f['id'],'result':{'data':CODEX_MODELS,'nextCursor':None}})
+        elif method == 'config/read':
+            emit({'id':f['id'],'result':{'config':{'model':'model-a','model_reasoning_effort':'low'},'origins':{}}})
         elif method == 'turn/start':
+            saved.touch()
             question = 'question' in str(f)
             if 'lost receipt' in str(f):
                 sys.exit(0)

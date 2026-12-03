@@ -171,27 +171,79 @@ pub(super) fn effort_name(value: &str) -> String {
     }
 }
 
-/// The model the session runs: its journaled choice, else the model the CLI
-/// reports by its own value (Codex's thread model), else the CLI's default
-/// row (Claude's `default` alias), else the row the reported id resolves to.
+/// The model the session runs: its journaled choice, else the row the CLI
+/// reports running, by value, else by the id a row resolves to (the default
+/// row first). The CLI's default row stands in only when the CLI reports
+/// nothing, never for a model it reports running.
 pub(super) fn selected<'a>(models: &'a [Model], chosen: &str, reported: &str) -> Option<&'a Model> {
     let by = |value: &str| {
         (!value.is_empty())
             .then(|| models.iter().find(|m| m.value == value))
             .flatten()
     };
-    by(chosen)
-        .or_else(|| by(reported))
-        .or_else(|| models.iter().find(|m| m.default))
-        .or_else(|| {
-            (!reported.is_empty())
-                .then(|| {
-                    models
-                        .iter()
-                        .find(|m| m.value == reported || m.resolved == reported)
-                })
-                .flatten()
+    if let Some(model) = by(chosen).or_else(|| by(reported)) {
+        return Some(model);
+    }
+    if reported.is_empty() {
+        return models.iter().find(|m| m.default);
+    }
+    models
+        .iter()
+        .find(|m| m.default && m.resolved == reported)
+        .or_else(|| models.iter().find(|m| m.resolved == reported))
+}
+
+/// A model the CLI reports running that its catalog does not list (a
+/// hidden Codex model, a Claude model set outside Muster by its full id) is
+/// listed as it is, so the composer never names another model.
+pub(super) fn include_running(models: &mut Vec<Model>, chosen: &str, reported: &str) {
+    if selected(models, chosen, reported).is_none()
+        && valid_value(reported)
+        && models.len() < MAX_MODELS
+    {
+        models.push(Model {
+            value: reported.into(),
+            name: reported.into(),
+            detail: "Running now; not in the CLI's list".into(),
+            default: false,
+            resolved: reported.into(),
+            efforts: Vec::new(),
+            default_effort: String::new(),
+        });
+    }
+}
+
+/// Effort levels from least to most, as both CLIs name them.
+const LEVELS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/// The effort to run after switching to `model` from `current`: kept when
+/// the model offers it; else the model's own default; else the nearest
+/// level it offers below the current one, or its lowest. Empty when there
+/// was none or the model offers none.
+pub(super) fn carried_effort(model: &Model, current: &str) -> String {
+    if current.is_empty() || model.efforts.iter().any(|e| e == current) {
+        return current.into();
+    }
+    if model.efforts.contains(&model.default_effort) {
+        return model.default_effort.clone();
+    }
+    let rank = |effort: &str| LEVELS.iter().position(|level| *level == effort);
+    let offered = || {
+        model
+            .efforts
+            .iter()
+            .filter_map(move |e| rank(e).map(|r| (r, e)))
+    };
+    rank(current)
+        .and_then(|limit| {
+            offered()
+                .filter(|(r, _)| *r < limit)
+                .max_by_key(|(r, _)| *r)
         })
+        .or_else(|| offered().min_by_key(|(r, _)| *r))
+        .map(|(_, e)| e.clone())
+        .or_else(|| model.efforts.first().cloned())
+        .unwrap_or_default()
 }
 
 /// The choices as a client lists them. `effort` is the session's effort
@@ -309,16 +361,65 @@ mod tests {
         assert_eq!(models.len(), 2);
         assert!(models[0].default);
         assert_eq!(models[1].resolved, "model-s-1");
-        // The journaled alias wins; with none, the CLI's default row.
+        // The journaled alias wins; with none, the model the CLI reports
+        // running, even when the account default is another one.
         assert_eq!(
             selected(&models, "sonnet", "model-x-1").unwrap().value,
             "sonnet"
         );
-        assert_eq!(selected(&models, "", "model-s-1").unwrap().value, "default");
+        assert_eq!(selected(&models, "", "model-s-1").unwrap().value, "sonnet");
+        assert_eq!(selected(&models, "", "model-x-1").unwrap().value, "default");
+        // The default row stands in only when the CLI reports nothing.
+        assert_eq!(selected(&models, "", "").unwrap().value, "default");
+        assert!(selected(&models, "", "model-z-9").is_none());
+    }
+
+    /// ADR 0377: a model the CLI runs outside its list is named as it is.
+    #[test]
+    fn a_running_model_missing_from_the_catalog_is_listed() {
+        let mut models = codex();
+        include_running(&mut models, "", "model-h");
+        let running = selected(&models, "", "model-h").unwrap();
         assert_eq!(
-            selected(&models[1..], "", "model-s-1").unwrap().value,
-            "sonnet"
+            (running.value.as_str(), running.name.as_str()),
+            ("model-h", "model-h")
         );
+        assert!(running.efforts.is_empty() && !running.default);
+        // A listed model, an unsafe value or no report adds nothing.
+        let mut listed = codex();
+        include_running(&mut listed, "", "model-b");
+        include_running(&mut listed, "", "--evil");
+        include_running(&mut listed, "", "");
+        assert_eq!(listed.len(), 2);
+    }
+
+    /// ADR 0377: a model change keeps an effort the new model offers and
+    /// otherwise replaces it, so the CLI never keeps one that is not shown.
+    #[test]
+    fn a_model_change_carries_or_replaces_the_effort() {
+        let models = codex();
+        // Kept where offered; nothing to carry stays nothing.
+        assert_eq!(carried_effort(&models[0], "xhigh"), "xhigh");
+        assert_eq!(carried_effort(&models[1], ""), "");
+        // Codex names a default for the new model.
+        assert_eq!(carried_effort(&models[1], "xhigh"), "medium");
+        // Claude names none: the nearest level below, else the lowest.
+        let claude = |efforts: &[&str]| Model {
+            value: "m".into(),
+            name: "M".into(),
+            detail: String::new(),
+            default: false,
+            resolved: "m".into(),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            default_effort: String::new(),
+        };
+        assert_eq!(
+            carried_effort(&claude(&["low", "medium", "high"]), "max"),
+            "high"
+        );
+        assert_eq!(carried_effort(&claude(&["high", "max"]), "low"), "high");
+        assert_eq!(carried_effort(&claude(&["fast"]), "max"), "fast");
+        assert_eq!(carried_effort(&claude(&[]), "max"), "");
     }
 
     #[test]
