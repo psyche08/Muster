@@ -18,6 +18,7 @@ pub(super) fn project(
     for item in items {
         let key = string(item, "itemId")?;
         let body = &item["body"];
+        let mut summary = None;
         let mut row = AgentMessage {
             id: key.clone(),
             ts_unix: item["observedAt"].as_u64().unwrap_or(0) / 1000,
@@ -223,15 +224,42 @@ pub(super) fn project(
                     row.text.push('\n');
                     row.text.push_str(&detail);
                 }
+                summary = turn_summary(&key, &body["usage"], row.ts_unix);
             }
+            // Per-request usage is folded into its turn boundary (ADR 0375).
+            Some("usage") => continue,
             _ => row.text = "[Unsupported CLI journal item]".into(),
         }
         if let Some(agent) = item["agentId"].as_str() {
             row.text = format!("[Subagent {agent}]\n{}", row.text);
         }
         messages.push(row);
+        messages.extend(summary);
     }
     Ok((messages, pending))
+}
+/// The usage footer of a finished CLI turn, priced like transcript turns.
+fn turn_summary(key: &str, usage: &Value, ts_unix: u64) -> Option<AgentMessage> {
+    let count = |field: &str| usage[field].as_u64();
+    let counts = [
+        count("input")?,
+        count("output")?,
+        count("cacheRead").unwrap_or(0),
+        count("cacheWrite").unwrap_or(0),
+    ];
+    Some(AgentMessage {
+        id: format!("{key}:usage"),
+        ts_unix,
+        role: "system".into(),
+        kind: "turn_summary".into(),
+        usage: Some(crate::usage::cli_turn(
+            usage["model"].as_str().unwrap_or_default(),
+            usage["tier"].as_str().unwrap_or_default(),
+            counts,
+            count("requests").unwrap_or(1),
+        )),
+        ..Default::default()
+    })
 }
 fn bounded(value: &Value) -> String {
     let mut text = value["head"].as_str().unwrap_or_default().to_string();
@@ -262,6 +290,38 @@ mod tests {
         let (messages, _) = project("s", &[item]).unwrap();
         assert_eq!(messages[0].kind, "turn_status");
         assert_eq!(messages[0].text, "Turn: failed\nPlease upgrade Codex.");
+    }
+    #[test]
+    fn a_finished_turn_carries_its_usage_footer() {
+        let items = vec![
+            json!({"itemId":"usage:t1","body":{"kind":"usage","input":1000,"output":50,"cacheRead":800,"cacheWrite":0,"requests":2}}),
+            json!({"itemId":"turn:t1","observedAt":5000,"body":{"kind":"turn","state":"completed","usage":{"model":"gpt-5.5","input":1000,"output":50,"cacheRead":800,"cacheWrite":0,"requests":2}}}),
+        ];
+        let (messages, _) = project("s", &items).unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].kind, "turn_status");
+        let summary = &messages[1];
+        assert_eq!(
+            (summary.id.as_str(), summary.kind.as_str()),
+            ("turn:t1:usage", "turn_summary")
+        );
+        assert_eq!(summary.ts_unix, 5);
+        let usage = summary.usage.as_ref().unwrap();
+        assert_eq!(
+            (
+                usage.input_tokens,
+                usage.output_tokens,
+                usage.cache_read_tokens,
+                usage.request_count
+            ),
+            (1000, 50, 800, 2)
+        );
+        assert!(usage.tokens_known && usage.cache_hit_known);
+        assert_eq!(usage.cache_hit_percent, 80.0);
+        assert!(!usage.first_request_cache_hit_known);
+        // A turn without usage keeps the single boundary row.
+        let plain = json!({"itemId":"turn:t2","body":{"kind":"turn","state":"completed"}});
+        assert_eq!(project("s", &[plain]).unwrap().0.len(), 1);
     }
     #[test]
     fn diff_preserves_patch_without_a_synthetic_file_prelude() {

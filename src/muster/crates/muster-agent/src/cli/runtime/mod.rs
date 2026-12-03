@@ -50,6 +50,12 @@ struct Session {
     worktree: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     catboss_model: String,
+    /// The model and service tier the provider reported for this session,
+    /// used only to price turn usage (ADR 0375). Display only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    usage_model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    usage_tier: String,
 }
 /// What a create may ask for beyond its directory and agent; see
 /// `OrcaCreateRequest` fields 5-7. The default is a session in the named
@@ -226,6 +232,21 @@ impl NativeRuntime {
     fn items(&self, session: &str) -> Result<Vec<Value>, Error> {
         Self::read_items(&self.store.lock().unwrap(), session)
     }
+    /// One journal item's body, without reading the whole session.
+    fn item_body(&self, session: &str, id: &str) -> Result<Option<Value>, Error> {
+        let store = self.store.lock().unwrap();
+        let body: Option<String> = store
+            .db
+            .query_row(
+                "SELECT body FROM items WHERE session=? AND id=?",
+                params![session, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        body.map(|b| serde_json::from_str(&b).map_err(|_| unavailable("CLI journal is corrupt")))
+            .transpose()
+    }
     fn read_items(store: &Store, session: &str) -> Result<Vec<Value>, Error> {
         let mut q = store.db.prepare("SELECT id,seq,revision,observed,body FROM items WHERE session=? ORDER BY seq LIMIT 10001").map_err(db_error)?;
         let rows = q
@@ -341,6 +362,8 @@ impl NativeRuntime {
             permission_mode: mode,
             worktree: options.worktree.clone(),
             catboss_model: options.catboss_model.clone(),
+            usage_model: String::new(),
+            usage_tier: String::new(),
         };
         let tx = store.db.transaction().map_err(db_error)?;
         tx.execute(
@@ -495,7 +518,15 @@ impl NativeRuntime {
                 if !s.provider_id.is_empty() && thread != s.provider_id {
                     return Err(Error::Conflict("Codex resumed a different thread".into()));
                 }
-                self.update(id, |s| s.provider_id = thread)?;
+                let (model, tier) = (
+                    reply["model"].as_str().unwrap_or_default().to_owned(),
+                    reply["serviceTier"].as_str().unwrap_or_default().to_owned(),
+                );
+                self.update(id, |s| {
+                    s.provider_id = thread;
+                    s.usage_model = model;
+                    s.usage_tier = tier;
+                })?;
             } else {
                 process
                     .request("initialize", json!({"subtype":"initialize","hooks":{}}))

@@ -473,6 +473,91 @@ pub(crate) fn project(
         tool_status: String::new(),
     })
 }
+/// Turn usage of a paginated thread (ADR 0375). Its SQLite projection has no
+/// token records, but the app-server still writes the thread's rollout; read
+/// it incrementally with the transcript tracker and place each summary after
+/// the last item of its turn.
+#[derive(Default)]
+struct RolloutUsage {
+    path: Option<PathBuf>,
+    offset: u64,
+    tracker: crate::usage::Tracker,
+    summaries: Vec<(String, Message)>,
+}
+impl RolloutUsage {
+    fn refresh(&mut self, d: &Discovered) {
+        use std::io::{BufRead, Read, Seek};
+        if self.path.is_none() {
+            self.path = receipt_rollout(d);
+        }
+        let Some(path) = self.path.clone() else {
+            return;
+        };
+        let Ok(mut file) = std::fs::File::open(&path) else {
+            return;
+        };
+        let len = file.metadata().map_or(0, |m| m.len());
+        if len < self.offset {
+            // Rewritten: start over rather than attribute stale counts.
+            *self = Self {
+                path: Some(path),
+                ..Default::default()
+            };
+        }
+        if file.seek(std::io::SeekFrom::Start(self.offset)).is_err() {
+            return;
+        }
+        let mut reader = std::io::BufReader::new(file.take(len - self.offset));
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match reader.read_until(b'\n', &mut line) {
+                Ok(0) | Err(_) => break,
+                // A line still being written is read again next time.
+                Ok(_) if line.last() != Some(&b'\n') => break,
+                Ok(n) => {
+                    let offset = self.offset;
+                    self.offset += n as u64;
+                    let Ok(record) = serde_json::from_slice::<Value>(&line) else {
+                        continue;
+                    };
+                    if let Some(summary) = self.tracker.codex(offset, &record) {
+                        self.summaries
+                            .push((self.tracker.turn().to_owned(), summary));
+                    }
+                }
+            }
+        }
+    }
+
+    fn place(&self, messages: &mut Vec<Message>) {
+        if self.summaries.is_empty() {
+            return;
+        }
+        // Item ids are `sqlite:<turn>:<item>`; find each turn's last item once.
+        let mut last = HashMap::new();
+        for (index, message) in messages.iter().enumerate() {
+            if let Some((turn, _)) = message
+                .id
+                .strip_prefix("sqlite:")
+                .and_then(|rest| rest.split_once(':'))
+            {
+                last.insert(turn, index);
+            }
+        }
+        let mut at: Vec<_> = self
+            .summaries
+            .iter()
+            .filter_map(|(turn, summary)| Some((*last.get(turn.as_str())?, summary)))
+            .collect();
+        // Insert from the end so earlier positions stay valid.
+        at.sort_by_key(|(index, _)| std::cmp::Reverse(*index));
+        for (index, summary) in at {
+            messages.insert(index + 1, summary.clone());
+        }
+    }
+}
+
 pub(crate) struct History {
     d: Discovered,
     previous: Vec<Message>,
@@ -480,6 +565,7 @@ pub(crate) struct History {
     last_full: Option<Instant>,
     unchanged: std::cell::Cell<Option<(SystemTime, u64)>>,
     notice: String,
+    usage: RolloutUsage,
 }
 impl History {
     pub fn new(d: Discovered) -> Self {
@@ -490,6 +576,7 @@ impl History {
             last_full: None,
             unchanged: Default::default(),
             notice: String::new(),
+            usage: RolloutUsage::default(),
         }
     }
 }
@@ -546,7 +633,9 @@ impl Viewer for History {
         let mut db = open(&self.d.path).map_err(std::io::Error::other)?;
         let tx = db.transaction().map_err(std::io::Error::other)?;
         let cursor = projection_cursor(&tx, &self.d.id);
-        let (messages, partial) = read(&tx, &self.d).map_err(std::io::Error::other)?;
+        let (mut messages, partial) = read(&tx, &self.d).map_err(std::io::Error::other)?;
+        self.usage.refresh(&self.d);
+        self.usage.place(&mut messages);
         self.unchanged.set(None);
         self.cursor = cursor;
         self.last_full = Some(std::time::Instant::now());
@@ -874,5 +963,88 @@ mod store_tests {
         let deleted = viewer.poll().unwrap();
         assert!(deleted.reset);
         assert!(deleted.messages.is_empty());
+    }
+
+    #[test]
+    fn paginated_turns_take_usage_from_their_rollout() {
+        let dir = tempfile::tempdir().unwrap();
+        let rollout = dir.path().join("rollout.jsonl");
+        let state = Connection::open(dir.path().join("state_5.sqlite")).unwrap();
+        state.execute_batch("CREATE TABLE threads(id TEXT,title TEXT,cwd TEXT,updated_at INTEGER,source TEXT,thread_source TEXT,originator TEXT,history_mode TEXT,attached_thread_parent_id TEXT,archived INTEGER,rollout_path TEXT);").unwrap();
+        state.execute("INSERT INTO threads VALUES(?1,'Usage','/workspace/example',10,'vscode','user','Codex Desktop','paginated',NULL,0,?2)",
+            (ID, rollout.to_str().unwrap())).unwrap();
+        let db = Connection::open(dir.path().join("thread_history_1.sqlite")).unwrap();
+        db.execute_batch("CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_json TEXT,created_at_ms INTEGER,rollout_ordinal INTEGER,item_type TEXT);").unwrap();
+        let user = r#"{"type":"userMessage","content":[{"type":"text","text":"Run the tests"}]}"#;
+        let answer = r#"{"type":"agentMessage","text":"Done","phase":"final_answer"}"#;
+        for (ordinal, (turn, item, raw, kind)) in [
+            ("t1", "u", user, "userMessage"),
+            ("t1", "a", answer, "agentMessage"),
+            ("t2", "u", user, "userMessage"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            db.execute(
+                "INSERT INTO thread_items VALUES(?1,?2,?3,?4,1000,?5,?6)",
+                (ID, turn, item, raw, ordinal as i64, kind),
+            )
+            .unwrap();
+        }
+        let record = |payload: serde_json::Value| {
+            serde_json::json!({"type":"event_msg","payload":payload}).to_string()
+        };
+        let turn = |id: &str, input: u64| {
+            [
+                record(serde_json::json!({"type":"task_started","turn_id":id})),
+                serde_json::json!({"type":"turn_context","payload":{"model":"gpt-6-astra"}})
+                    .to_string(),
+                record(
+                    serde_json::json!({"type":"token_count","info":{"last_token_usage":
+                    {"input_tokens":input,"cached_input_tokens":80,"output_tokens":10}}}),
+                ),
+                record(serde_json::json!({"type":"task_complete"})),
+            ]
+            .join("\n")
+        };
+        let header = serde_json::json!({"type":"session_meta","payload":{"id":ID}});
+        // The second turn's completion is still being written.
+        let (done, pending) = turn("t2", 200)
+            .rsplit_once('\n')
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+            .unwrap();
+        std::fs::write(
+            &rollout,
+            format!("{header}\n{}\n{done}\n{pending}", turn("t1", 100)),
+        )
+        .unwrap();
+        let mut found = Vec::new();
+        merge(dir.path(), &mut found);
+        let mut viewer = History::new(found[0].clone());
+        let first = viewer.poll().unwrap().messages;
+        let shape: Vec<_> = first.iter().map(|m| (m.id.as_str(), m.kind)).collect();
+        assert_eq!(shape.len(), 4);
+        assert_eq!(shape[2].1, MessageKind::TurnSummary);
+        assert_eq!(first[1].id, "sqlite:t1:a");
+        let usage = first[2].usage.as_ref().unwrap();
+        assert_eq!(
+            (
+                usage.input_tokens,
+                usage.cache_read_tokens,
+                usage.output_tokens
+            ),
+            (100, 80, 10)
+        );
+        assert_eq!(first[3].id, "sqlite:t2:u");
+        // Finishing the line completes the second turn as an append.
+        std::fs::write(
+            &rollout,
+            format!("{header}\n{}\n{done}\n{pending}\n", turn("t1", 100)),
+        )
+        .unwrap();
+        let next = viewer.poll().unwrap();
+        assert!(!next.reset);
+        assert_eq!(next.messages.len(), 1);
+        assert_eq!(next.messages[0].usage.as_ref().unwrap().input_tokens, 200);
     }
 }

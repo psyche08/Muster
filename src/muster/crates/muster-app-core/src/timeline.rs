@@ -121,6 +121,19 @@ fn window_range(
             continue;
         }
         flush(&mut activity, activity_first.take(), completed, &mut out);
+        if message.kind == "turn_summary" {
+            // The usage footer of a CLI turn has no text (ADR 0375).
+            if (start..end).contains(&index) {
+                out.push(ChatBlock {
+                    id: message.id.clone(),
+                    kind: "summary".into(),
+                    message: Some(message.clone()),
+                    completed: true,
+                    ..Default::default()
+                });
+            }
+            continue;
+        }
         if !(start..end).contains(&index) || message.text.trim().is_empty() {
             continue;
         }
@@ -702,6 +715,30 @@ mod tests {
         assert_eq!(view[1].kind, "message");
         assert_eq!(view[2].kind, "notice");
         assert_eq!(view[4].activity_rows[0].status, "running");
+    }
+    #[test]
+    fn cli_turn_usage_is_a_summary_block_after_its_boundary() {
+        let mut summary = m("end:usage", "system", "turn_summary");
+        summary.text.clear();
+        let messages = [
+            m("u", "user", "text"),
+            m("answer", "assistant", "text"),
+            m("end", "system", "turn_status"),
+            summary,
+        ];
+        let view = for_session(&messages, false, true);
+        assert_eq!(
+            view.iter().map(|b| b.kind.as_str()).collect::<Vec<_>>(),
+            ["message", "message", "notice", "summary"]
+        );
+        assert_eq!(view[3].id, "end:usage");
+        assert!(view[3].completed);
+        // Outside the requested window the footer is not emitted.
+        assert!(
+            window_range(&messages, 0, 3, false, true, &Work::new())
+                .iter()
+                .all(|b| b.kind != "summary")
+        );
     }
     #[test]
     fn cli_diff_and_failed_result_are_typed_without_hiding_the_answer() {

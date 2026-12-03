@@ -111,7 +111,32 @@ fn estimate(
     };
     Some(cost * multiplier / 1_000_000.0)
 }
+/// One CLI turn's usage from the provider's own per-turn totals (ADR 0375),
+/// priced with the same snapshot and cache semantics as transcript turns.
+/// `counts` is `[input including cache, output, cache read, cache write]`.
+pub(crate) fn cli_turn(model: &str, tier: &str, counts: [u64; 4], requests: u64) -> TurnUsage {
+    let tracker = Tracker {
+        tier: tier.into(),
+        ..Default::default()
+    };
+    let mut usage = tracker.sample(model, counts, 0, None);
+    usage.request_count = requests;
+    usage.first_request_cache_hit_known = requests == 1 && usage.cache_hit_known;
+    usage.first_request_cache_hit_percent = if usage.first_request_cache_hit_known {
+        usage.cache_hit_percent
+    } else {
+        0.0
+    };
+    usage
+}
+
 impl Tracker {
+    /// The turn the latest Codex `task_started` opened; a summary returned
+    /// by `codex` belongs to it.
+    pub(crate) fn turn(&self) -> &str {
+        &self.turn_id
+    }
+
     fn start(&mut self) {
         self.changes.reset();
         self.requests.clear();

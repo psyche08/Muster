@@ -79,8 +79,15 @@ fn codex(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error> {
         "turn/completed" => {
             rt.update(&s.id, |s| { s.state = match p["turn"]["status"].as_str() { Some("completed")=>"completed", Some("interrupted")=>"interrupted", _=>"unverifiable" }.into(); s.turn.clear(); })?;
             rt.cancel_prompts(&s.id)?;
-            rt.item(&s.id,&format!("turn:{}",p["turn"]["id"].as_str().unwrap_or("unknown")),json!({"kind":"turn","state":p["turn"]["status"],"error":p["turn"]["error"]}))
+            let turn = p["turn"]["id"].as_str().unwrap_or("unknown");
+            let mut body = json!({"kind":"turn","state":p["turn"]["status"],"error":p["turn"]["error"]});
+            // The turn's usage travels with its boundary (ADR 0375).
+            if let Some(usage) = rt.item_body(&s.id, &format!("usage:{turn}"))? {
+                body["usage"] = usage;
+            }
+            rt.item(&s.id,&format!("turn:{turn}"),body)
         }
+        "thread/tokenUsage/updated" => codex_usage(rt, s, p),
         "serverRequest/resolved" => {
             let key = format!("prompt:{}:{}",s.generation,hex::encode(p["requestId"].to_string()));
             if let Some(item)=rt.items(&s.id)?.iter().find(|i|i["itemId"]==key) { let mut body=item["body"].clone(); if body["resolution"]["state"]=="pending" { body["resolution"]["state"]=json!("cancelled");rt.item(&s.id,&key,body)?; } } Ok(())
@@ -122,6 +129,67 @@ fn codex(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error> {
         "error"=>rt.item(&s.id,&format!("error:{}",random()),json!({"kind":"status","text":diagnostic::error_text(&p["error"]).unwrap_or_else(||"CLI agent reported an error; inspect its sign-in, limits and configuration.".into())})),
         _=>Ok(())
     }
+}
+/// Sum Codex's per-request `last` usage into the turn's usage item. A repeated
+/// notification (the same cumulative total) is not counted twice.
+fn codex_usage(rt: &NativeRuntime, s: &Session, p: &Value) -> Result<(), Error> {
+    let turn = p["turnId"].as_str().unwrap_or(&s.turn);
+    if turn.is_empty() {
+        return Ok(());
+    }
+    let key = format!("usage:{turn}");
+    let total = &p["tokenUsage"]["total"]["totalTokens"];
+    let last = &p["tokenUsage"]["last"];
+    if !total.is_u64() || !last.is_object() {
+        return Ok(());
+    }
+    let mut body = rt.item_body(&s.id, &key)?.unwrap_or_else(
+        || json!({"kind":"usage","provider":"codex","input":0,"output":0,"cacheRead":0,"cacheWrite":0,"requests":0}),
+    );
+    if body["total"] == *total {
+        return Ok(());
+    }
+    let add = |body: &mut Value, field: &str, value: &Value| {
+        body[field] = json!(body[field].as_u64().unwrap_or(0) + value.as_u64().unwrap_or(0));
+    };
+    add(&mut body, "input", &last["inputTokens"]);
+    add(&mut body, "output", &last["outputTokens"]);
+    add(&mut body, "cacheRead", &last["cachedInputTokens"]);
+    add(&mut body, "cacheWrite", &last["cacheWriteInputTokens"]);
+    add(&mut body, "requests", &json!(1));
+    body["total"] = total.clone();
+    body["model"] = json!(s.usage_model);
+    body["tier"] = json!(s.usage_tier);
+    rt.item(&s.id, &key, body)
+}
+/// Claude's `result` usage for one turn. Its `input_tokens` excludes cache
+/// reads and writes; the shared accounting counts them as input.
+fn claude_usage(s: &Session, f: &Value) -> Option<Value> {
+    let usage = f["usage"].as_object()?;
+    let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let (read, write) = (
+        count("cache_read_input_tokens"),
+        count("cache_creation_input_tokens"),
+    );
+    let model = f["modelUsage"]
+        .as_object()
+        .filter(|models| models.len() == 1)
+        .and_then(|models| models.keys().next().cloned())
+        .unwrap_or_else(|| s.usage_model.clone());
+    Some(json!({
+        "provider": "claude",
+        "model": model,
+        "tier": usage
+            .get("speed")
+            .or_else(|| usage.get("service_tier"))
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        "input": count("input_tokens") + read + write,
+        "output": count("output_tokens"),
+        "cacheRead": read,
+        "cacheWrite": write,
+        "requests": f["num_turns"].as_u64().unwrap_or(1).max(1),
+    }))
 }
 fn claude(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error> {
     match f["type"].as_str() {
@@ -199,7 +267,13 @@ fn claude(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error> {
             if !s.provider_id.is_empty() && id != s.provider_id {
                 return Err(Error::Conflict("Claude resumed a different session".into()));
             }
-            rt.update(&s.id, |s| s.provider_id = id)
+            let model = f["model"].as_str().unwrap_or_default().to_owned();
+            rt.update(&s.id, |s| {
+                s.provider_id = id;
+                if !model.is_empty() {
+                    s.usage_model = model;
+                }
+            })
         }
         Some("assistant" | "user") => {
             let key = f["message"]["id"]
@@ -259,10 +333,15 @@ fn claude(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error> {
                 s.turn.clear();
             })?;
             rt.cancel_prompts(&s.id)?;
+            let mut body =
+                json!({"kind":"turn","state":if f["is_error"]==true{"failed"}else{"completed"}});
+            if let Some(usage) = claude_usage(s, f) {
+                body["usage"] = usage;
+            }
             rt.item(
                 &s.id,
                 &format!("turn:{}", f["uuid"].as_str().unwrap_or(&random())),
-                json!({"kind":"turn","state":if f["is_error"]==true{"failed"}else{"completed"}}),
+                body,
             )
         }
         Some("control_request") => {
@@ -387,4 +466,120 @@ pub(super) fn response(
     } else {
         json!({"type":"control_response","response":{"subtype":"success","request_id":body["request"],"response":response}})
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn session(
+        agent: &str,
+    ) -> (
+        tempfile::TempDir,
+        tempfile::TempDir,
+        Arc<NativeRuntime>,
+        String,
+    ) {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let programs = HashMap::from([(agent.to_string(), std::env::current_exe().unwrap())]);
+        let rt = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+        let id = rt
+            .create(
+                cwd.path().to_str().unwrap(),
+                agent,
+                "usage",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        (journal, cwd, rt, id)
+    }
+    fn send(rt: &NativeRuntime, id: &str, frame: Value) {
+        event(rt, &rt.session(id).unwrap(), &frame).unwrap();
+    }
+    fn footer(rt: &NativeRuntime, id: &str) -> muster_proto::v1::TurnUsage {
+        let (messages, _) = render::project(id, &rt.items(id).unwrap()).unwrap();
+        let summaries: Vec<_> = messages
+            .iter()
+            .filter(|m| m.kind == "turn_summary")
+            .collect();
+        assert_eq!(summaries.len(), 1);
+        summaries[0].usage.clone().unwrap()
+    }
+    #[test]
+    fn codex_turn_usage_counts_each_request_once() {
+        let (_journal, _cwd, rt, id) = session("codex");
+        rt.update(&id, |s| {
+            s.provider_id = "thread-1".into();
+            s.usage_model = "gpt-5.5".into();
+        })
+        .unwrap();
+        let usage = |total: u64, input: u64, cached: u64, output: u64| {
+            json!({"method":"thread/tokenUsage/updated","params":{"threadId":"thread-1","turnId":"t1",
+                "tokenUsage":{"total":{"totalTokens":total},
+                "last":{"inputTokens":input,"cachedInputTokens":cached,"outputTokens":output,"totalTokens":input + output}}}})
+        };
+        // A repeated notification carries the same cumulative total.
+        for frame in [
+            usage(110, 100, 60, 10),
+            usage(110, 100, 60, 10),
+            usage(250, 130, 100, 10),
+        ] {
+            send(&rt, &id, frame);
+        }
+        // Another thread's usage (a subagent) is not this turn's.
+        send(
+            &rt,
+            &id,
+            json!({"method":"thread/tokenUsage/updated","params":{"threadId":"child","turnId":"t1",
+                "tokenUsage":{"total":{"totalTokens":999},"last":{"inputTokens":900,"outputTokens":99}}}}),
+        );
+        send(
+            &rt,
+            &id,
+            json!({"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"t1","status":"completed"}}}),
+        );
+        let usage = footer(&rt, &id);
+        assert_eq!(
+            (
+                usage.model.as_str(),
+                usage.input_tokens,
+                usage.cache_read_tokens,
+                usage.output_tokens,
+                usage.request_count
+            ),
+            ("gpt-5.5", 230, 160, 20, 2)
+        );
+        assert!(usage.tokens_known && !usage.first_request_cache_hit_known);
+    }
+    #[test]
+    fn claude_result_usage_counts_cache_as_input() {
+        let (_journal, _cwd, rt, id) = session("claude");
+        send(
+            &rt,
+            &id,
+            json!({"type":"system","subtype":"init","session_id":"claude-1","model":"claude-sonnet-4-6"}),
+        );
+        send(
+            &rt,
+            &id,
+            json!({"type":"result","subtype":"success","is_error":false,"uuid":"r1","num_turns":1,
+                "usage":{"input_tokens":20,"output_tokens":10,"cache_read_input_tokens":70,
+                "cache_creation_input_tokens":10,"service_tier":"standard"}}),
+        );
+        let usage = footer(&rt, &id);
+        assert_eq!(
+            (
+                usage.model.as_str(),
+                usage.input_tokens,
+                usage.cache_read_tokens,
+                usage.cache_write_tokens,
+                usage.output_tokens
+            ),
+            ("claude-sonnet-4-6", 100, 70, 10, 10)
+        );
+        assert!(usage.cost_known && usage.cost_source == "estimated");
+        assert!(usage.first_request_cache_hit_known);
+        assert_eq!(usage.cache_hit_percent, 70.0);
+    }
 }
