@@ -563,7 +563,7 @@ impl FileGuard {
             editor,
             editor_error,
             editor_field,
-            allowed_hint: "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时（或库验证）的程序；其他程序只能按路径例外。".into(),
+            allowed_hint: "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。".into(),
         }
     }
 }
@@ -594,6 +594,7 @@ fn label(op: Operation) -> &'static str {
         Operation::Mode => "权限",
         Operation::Owner => "所有者",
         Operation::Flags => "文件标志",
+        Operation::Mount => "挂载宗卷",
     }
 }
 
@@ -701,6 +702,12 @@ fn to_rule(
             message,
         })
     };
+    if resolved.dangling {
+        return refuse(format!(
+            "{} 是一个指向不存在位置（或无法跟随）的符号链接：内核报告的是它指向的路径，请直接填写那个路径",
+            rule.path
+        ));
+    }
     if !resolved.parent_exists {
         return refuse(format!(
             "{} 所在的文件夹还不存在：请先创建它，只有最后一级可以尚不存在",
@@ -713,6 +720,15 @@ fn to_rule(
             rule.path
         ));
     }
+    if rule.mode == Mode::Block
+        && rule.scope == Scope::Subtree
+        && let Some(mount) = resolved.volumes_inside.first()
+    {
+        return refuse(format!(
+            "{mount} 挂载着另一个宗卷：把它卸载后装载到别处就能绕过 {} 的阻止规则；请先推出它，或改为仅记录",
+            rule.path
+        ));
+    }
     Ok(rule)
 }
 
@@ -722,12 +738,21 @@ fn to_rule(
 pub struct Resolved {
     pub path: String,
     /// The directory holding the path exists, so at most its own name is
-    /// still missing. The extension's watch list covers every ASCII case of
-    /// that name, not of a directory above it that does not exist yet.
+    /// still missing. The extension's watch list covers every spelling of
+    /// that name the file system treats as the same, not of a directory
+    /// above it that does not exist yet.
     pub parent_exists: bool,
     /// The path is on the startup disk (the system or its Data volume),
     /// which cannot be unmounted and mounted somewhere else.
     pub startup_volume: bool,
+    /// The path, or a folder above it, is a symbolic link that leads nowhere
+    /// (or cannot be followed). Its name exists, so it is not a name still
+    /// to be created; once its target appears, the kernel reports the
+    /// target's path, which a rule on the link's path would not cover.
+    pub dangling: bool,
+    /// Mount points of other volumes below the path. Such a volume can be
+    /// unmounted and mounted somewhere else, out of a block rule's reach.
+    pub volumes_inside: Vec<String>,
 }
 
 /// The real path the kernel will report for a typed one: `~` expanded, the
@@ -747,12 +772,15 @@ pub fn resolve_path(text: &str) -> Resolved {
         path,
         parent_exists: true,
         startup_volume: true,
+        dangling: false,
+        volumes_inside: Vec::new(),
     };
     if !expanded.starts_with('/') {
         return as_typed(expanded);
     }
     let mut existing = Path::new(&expanded);
     let mut rest = Vec::new();
+    let mut dangling = false;
     loop {
         if let Ok(real) = std::fs::canonicalize(existing) {
             let startup_volume = on_startup_volume(&real);
@@ -760,12 +788,24 @@ pub fn resolve_path(text: &str) -> Resolved {
             for name in rest.iter().rev() {
                 out.push(name);
             }
+            let path = out.to_string_lossy().into_owned();
+            // Nothing can be mounted below a name that does not exist yet.
+            let volumes_inside = if rest.is_empty() {
+                volumes_below(&path)
+            } else {
+                Vec::new()
+            };
             return Resolved {
-                path: out.to_string_lossy().into_owned(),
+                path,
                 parent_exists: rest.len() <= 1,
                 startup_volume,
+                dangling,
+                volumes_inside,
             };
         }
+        // The name is there but realpath cannot follow it: a symbolic link
+        // to nowhere, or a loop.
+        dangling |= std::fs::symlink_metadata(existing).is_ok();
         match (existing.parent(), existing.file_name()) {
             (Some(parent), Some(name)) => {
                 rest.push(name.to_os_string());
@@ -792,6 +832,60 @@ fn on_startup_volume(real: &Path) -> bool {
 #[cfg(not(unix))]
 fn on_startup_volume(_: &Path) -> bool {
     true
+}
+
+/// The mount points strictly below the existing real `path`. A mount point
+/// on the Data volume may be reported under /System/Volumes/Data; it is
+/// also compared under its firmlinked name (/Users/example/…).
+fn volumes_below(path: &str) -> Vec<String> {
+    mount_points()
+        .into_iter()
+        .filter(|mount| {
+            let firmlinked = mount
+                .strip_prefix("/System/Volumes/Data")
+                .filter(|rest| rest.starts_with('/'));
+            [Some(mount.as_str()), firmlinked]
+                .into_iter()
+                .flatten()
+                .any(|m| muster_fileguard::within(m, path) && !muster_fileguard::within(path, m))
+        })
+        .collect()
+}
+
+/// Every mounted volume's mount point (getfsstat). Empty if the kernel
+/// will not say, which leaves the extension's refusal of mounts as the
+/// only guard.
+#[cfg(target_os = "macos")]
+fn mount_points() -> Vec<String> {
+    // SAFETY: with a null buffer getfsstat only counts the mounts.
+    let count = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
+    let Ok(count) = usize::try_from(count) else {
+        return Vec::new();
+    };
+    // Room for a few volumes mounted between the two calls.
+    let mut buf: Vec<libc::statfs> = Vec::with_capacity(count + 8);
+    let bytes = libc::c_int::try_from(buf.capacity() * std::mem::size_of::<libc::statfs>())
+        .unwrap_or(libc::c_int::MAX);
+    // SAFETY: the buffer has room for `bytes` bytes; getfsstat writes whole
+    // entries into it and returns how many.
+    let filled = unsafe { libc::getfsstat(buf.as_mut_ptr(), bytes, libc::MNT_NOWAIT) };
+    let Ok(filled) = usize::try_from(filled) else {
+        return Vec::new();
+    };
+    // SAFETY: the kernel initialized the first `filled` entries.
+    unsafe { buf.set_len(filled.min(buf.capacity())) };
+    buf.iter()
+        .filter_map(|fs| {
+            let name: Vec<u8> = fs.f_mntonname.iter().map(|c| *c as u8).collect();
+            let name = std::ffi::CStr::from_bytes_until_nul(&name).ok()?;
+            Some(name.to_string_lossy().into_owned())
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn mount_points() -> Vec<String> {
+    Vec::new()
 }
 
 fn ago(now_ms: u64, then_ms: u64) -> String {
@@ -890,6 +984,8 @@ mod tests {
             path: path.trim().to_string(),
             parent_exists: true,
             startup_volume: true,
+            dangling: false,
+            volumes_inside: Vec::new(),
         }
     }
 
@@ -1286,6 +1382,110 @@ mod tests {
         assert_eq!(resolve_path("relative/x").path, "relative/x");
         // The root directory is on the startup volume by definition.
         assert!(resolve_path("/").startup_volume);
+        assert!(!deep.dangling && !new.dangling && !existing.dangling);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_symbolic_link_to_nowhere_is_not_a_name_still_to_be_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = std::fs::canonicalize(dir.path()).unwrap();
+        let link = real.join("later");
+        std::os::unix::fs::symlink(real.join("not-yet"), &link).unwrap();
+        let typed = resolve_path(&link.to_string_lossy());
+        assert!(typed.dangling);
+        assert!(typed.parent_exists);
+        assert!(resolve_path(&format!("{}/inside", link.display())).dangling);
+        let looped = real.join("loop");
+        std::os::unix::fs::symlink(&looped, &looped).unwrap();
+        assert!(resolve_path(&looped.to_string_lossy()).dangling);
+        // A plain missing name is still fine.
+        assert!(!resolve_path(&real.join("missing").to_string_lossy()).dangling);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn volumes_mounted_below_a_path_are_found() {
+        assert!(mount_points().iter().any(|m| m == "/"));
+        let root = resolve_path("/");
+        assert!(root.volumes_inside.iter().any(|m| m == "/dev"), "{root:?}");
+        assert!(!root.volumes_inside.iter().any(|m| m == "/"));
+        let volumes = resolve_path("/System/Volumes");
+        assert!(
+            volumes
+                .volumes_inside
+                .iter()
+                .any(|m| m == "/System/Volumes/Data"),
+            "{volumes:?}"
+        );
+        // A path that does not exist yet has nothing mounted below it.
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            resolve_path(&dir.path().join("new").to_string_lossy())
+                .volumes_inside
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_link_to_nowhere_or_a_volume_inside_a_blocked_folder_is_refused() {
+        let mut guard = refreshed(running(ClientState::Running, Vec::new()));
+        guard.intent(&act(Action::Edit), &same);
+        let mut typed = app::FileGuardRuleView {
+            path: "/Users/example/Vault".into(),
+            ..guard.view(0).editor.unwrap()
+        };
+        let save = |rule: &app::FileGuardRuleView| app::FileGuardAction {
+            action: Action::SaveRule as i32,
+            rule: Some(rule.clone()),
+            ..Default::default()
+        };
+        let dangling = |p: &str| Resolved {
+            dangling: true,
+            ..same(p)
+        };
+        guard.intent(&save(&typed), &dangling);
+        let view = guard.view(0);
+        assert_eq!(view.editor_field, "path");
+        assert!(
+            view.editor_error.contains("符号链接"),
+            "{}",
+            view.editor_error
+        );
+
+        let mounted = |p: &str| Resolved {
+            volumes_inside: vec!["/Users/example/Vault/Disk".into()],
+            ..same(p)
+        };
+        guard.intent(&save(&typed), &mounted);
+        let view = guard.view(0);
+        assert_eq!(view.editor_field, "path");
+        assert!(
+            view.editor_error.contains("/Users/example/Vault/Disk"),
+            "{}",
+            view.editor_error
+        );
+        // Only this path, or recording only, does not depend on that volume.
+        typed.subtree = false;
+        guard.intent(&save(&typed), &mounted);
+        assert!(guard.view(0).editor.is_none());
+        guard.intent(&act(Action::Edit), &same);
+        let typed = app::FileGuardRuleView {
+            path: "/Users/example/Other".into(),
+            audit: true,
+            ..guard.view(0).editor.unwrap()
+        };
+        guard.intent(&save(&typed), &mounted);
+        assert!(guard.view(0).editor.is_none());
+        assert_eq!(guard.view(0).rules.len(), 2);
+    }
+
+    #[test]
+    fn mounting_has_a_label_but_is_not_offered_as_an_operation() {
+        let guard = refreshed(running(ClientState::Running, Vec::new()));
+        let view = guard.view(0);
+        assert!(view.operations.iter().all(|op| op.key != "mount"));
+        assert_eq!(label(Operation::Mount), "挂载宗卷");
     }
 
     #[test]

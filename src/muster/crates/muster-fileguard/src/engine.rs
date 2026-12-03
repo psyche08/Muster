@@ -1,16 +1,18 @@
 //! The compiled rule set and the decision the extension asks for every
 //! Endpoint Security authorization event it receives.
 //!
-//! [`Compiled::evaluate`] runs inside the kernel's deadline: it allocates
-//! nothing, takes no lock and does no I/O. Matching is by path component and
-//! ASCII case-insensitive, because the default macOS volume is; names that
-//! differ only in non-ASCII case or Unicode normalization are not folded.
-//! The kernel's own selection of events is byte for byte, so the watch list
-//! spells every rule's name in each ASCII case (`watch_prefixes`) and the
-//! directories above a rule are kept from moving.
+//! [`Compiled::evaluate`] runs inside the kernel's deadline: it takes no
+//! lock, does no I/O and allocates nothing (unless a name has a character
+//! followed by more than three combining marks). Matching is by path
+//! component, with names compared as APFS compares them on the default
+//! case-insensitive volume (`names`): canonically decomposed and fully case
+//! folded. The kernel's own selection of events is byte for byte, so the
+//! watch list spells the start of every rule's name in every equivalent way
+//! (`watch_prefixes`) and the directories above a rule are kept from moving.
 
 use serde::{Deserialize, Serialize};
 
+use crate::names::{self, Name};
 use crate::rules::{Allowed, Mode, Operation, RuleSet, Scope, SigningTeam};
 
 /// Darwin's open file flags as the kernel reports them (`fflag`).
@@ -21,13 +23,15 @@ pub const FWRITE: i32 = 0x2;
 pub const O_TRUNC: i32 = 0x400;
 /// A process's code-signing flags (`<kern/cs_blobs.h>`). A signing
 /// identity counts only while the signature is valid, the process is
-/// signed and no debugger may have changed its code. Outside Apple's
-/// platform it also needs the kernel to enforce the signature on every page
-/// (`CS_HARD` or `CS_KILL`) and library validation, so that no other
-/// team's code runs under it (hardened runtime, or library validation
-/// required or forced).
+/// signed and no debugger has changed its code. Outside Apple's platform it
+/// also needs the hardened runtime with library validation in force, so no
+/// other team's library runs under it, and neither `get-task-allow` nor an
+/// invalid-page allowance, so no other process may drive it through its
+/// task port (see `signature_trusted`).
 pub const CS_VALID: u32 = 0x0000_0001;
+pub const CS_GET_TASK_ALLOW: u32 = 0x0000_0004;
 pub const CS_FORCED_LV: u32 = 0x0000_0010;
+pub const CS_INVALID_ALLOWED: u32 = 0x0000_0020;
 pub const CS_HARD: u32 = 0x0000_0100;
 pub const CS_KILL: u32 = 0x0000_0200;
 pub const CS_REQUIRE_LV: u32 = 0x0000_2000;
@@ -54,9 +58,11 @@ const ATTR_CMN_GRPUUID: u32 = 0x0100_0000;
 const ATTR_CMN_ADDEDTIME: u32 = 0x1000_0000;
 const ATTR_CMN_DATA_PROTECT_FLAGS: u32 = 0x4000_0000;
 
-/// How many leading characters of a rule's name the watch list spells in
-/// every ASCII case: at most 2³ prefixes per rule.
+/// How many leading base characters of a rule's name the watch list spells
+/// in every equivalent way, and the most spellings one rule may take; a
+/// name that needs more is spelled over fewer characters.
 const SPELLED: usize = 3;
+const MAX_SPELLINGS: usize = 64;
 
 /// What an open can do to a file. A rule watching any of them sees every
 /// open of its files, because the kernel caches an open's answer for the
@@ -84,10 +90,12 @@ pub enum EventKind {
     SetOwner = 14,
     SetFlags = 15,
     SetAttrlist = 16,
+    /// Mounting a file system; the target is its mount point.
+    Mount = 17,
 }
 
 impl EventKind {
-    pub const ALL: [EventKind; 16] = [
+    pub const ALL: [EventKind; 17] = [
         EventKind::Open,
         EventKind::Unlink,
         EventKind::Rename,
@@ -104,6 +112,7 @@ impl EventKind {
         EventKind::SetOwner,
         EventKind::SetFlags,
         EventKind::SetAttrlist,
+        EventKind::Mount,
     ];
 
     pub fn from_raw(raw: u32) -> Option<EventKind> {
@@ -228,7 +237,8 @@ pub enum MuteKind {
     /// Only renames, unlinks, clones and copies of exactly this path: a
     /// directory above a protected path. Moving or removing it would move
     /// the protected path out of its rule or let the directory come back in
-    /// another case; cloning it copies the protected path.
+    /// another spelling; cloning it copies the protected path. (Mounts are
+    /// not selected by path: the kernel delivers every one.)
     AncestorLiteral,
 }
 
@@ -236,6 +246,8 @@ pub enum MuteKind {
 struct CompiledRule {
     id: String,
     path: Box<[u8]>,
+    /// The path's components, compared as APFS compares names.
+    components: Box<[Name]>,
     /// What the kernel reports for this rule (`watch_prefixes`).
     watch: Box<[Box<[u8]>]>,
     subtree: bool,
@@ -258,6 +270,11 @@ impl CompiledRule {
         CompiledRule {
             id,
             path: path.as_bytes().into(),
+            components: path
+                .split('/')
+                .filter(|c| !c.is_empty())
+                .map(Name::new)
+                .collect(),
             watch: watch_prefixes(path)
                 .into_iter()
                 .map(|prefix| prefix.into_bytes().into_boxed_slice())
@@ -271,34 +288,31 @@ impl CompiledRule {
     }
 }
 
-/// The kernel watch prefixes of a rule path: its directory plus every ASCII
-/// case spelling of the first characters of its name. Endpoint Security
-/// selects paths byte for byte while [`Compiled::evaluate`] folds ASCII
-/// case, so the exact bytes would miss the path made or renamed in another
-/// case, and the whole directory would put every sibling on the extension's
-/// synchronous path. The path and everything below it, in any case, start
-/// with one of these; the directories above it stay put because
-/// `evaluate` refuses to move or remove them.
+/// The kernel watch prefixes of a rule path: its directory plus every way
+/// the first base characters of its name can be spelled by a name APFS
+/// treats as the same (`names::spellings`). Endpoint Security selects
+/// paths byte for byte while [`Compiled::evaluate`] compares names as APFS
+/// does, so the exact bytes would miss the path made or renamed in another
+/// spelling, and the whole directory would put every sibling on the
+/// extension's synchronous path. The path and everything below it, in any
+/// spelling, start with one of these; the directories above it stay put
+/// because `evaluate` refuses to move or remove them. A name that begins
+/// with a combining mark is watched through its whole directory.
 pub(crate) fn watch_prefixes(path: &str) -> Vec<String> {
     let (dir, name) = match path.rfind('/') {
         Some(at) => (&path[..at], &path[at + 1..]),
         None => ("", path),
     };
-    let mut prefixes = vec![format!("{dir}/")];
-    for c in name.chars().take(SPELLED) {
-        let spellings = if c.is_ascii_alphabetic() {
-            vec![c.to_ascii_lowercase(), c.to_ascii_uppercase()]
-        } else {
-            vec![c]
-        };
-        prefixes = prefixes
-            .iter()
-            .flat_map(|prefix| spellings.iter().map(move |s| format!("{prefix}{s}")))
-            .collect();
+    match (1..=SPELLED)
+        .rev()
+        .find_map(|starters| names::spellings(name, starters, MAX_SPELLINGS))
+    {
+        Some(spellings) => spellings
+            .into_iter()
+            .map(|start| format!("{dir}/{start}"))
+            .collect(),
+        None => vec![format!("{dir}/")],
     }
-    prefixes.sort();
-    prefixes.dedup();
-    prefixes
 }
 
 /// A validated rule set ready for the hot path.
@@ -309,14 +323,26 @@ pub struct Compiled {
     targets: Vec<MuteTarget>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Relation {
     None,
-    /// The target is the rule's path or, for a subtree rule, below it.
-    Covered,
+    /// The target is the rule's path.
+    Root,
+    /// The target is below the path of a subtree rule.
+    Below,
     /// The target is a directory above the rule's path.
     Ancestor,
 }
+
+impl Relation {
+    fn covered(self) -> bool {
+        matches!(self, Relation::Root | Relation::Below)
+    }
+}
+
+/// Where the Data volume's firmlinked paths (`/Users`, `/Library`, ...)
+/// also appear; the kernel may name a mount point either way.
+const DATA_VOLUME: &[u8] = b"/System/Volumes/Data/";
 
 impl Compiled {
     /// `set` must come from [`RuleSet::parse`] or [`RuleSet::normalize`].
@@ -395,9 +421,11 @@ impl Compiled {
     /// of the event. A rule objects when it covers the target, covers one of
     /// the operations the event performs on that target, and the process is
     /// not one it allows. A rename or hard link that gives a covered file a
-    /// name outside the rule, and moving, removing or cloning a directory
-    /// above the rule's path, count as the operations they would let
-    /// escape (see `CompiledRule::watches`). Block beats audit beats
+    /// name outside the rule; a rename onto a covered file or an exchange
+    /// with one; moving, removing or cloning a directory above the rule's
+    /// path; and mounting over the path, inside it or above it, count as
+    /// the operations they would let escape (see `CompiledRule::watches`).
+    /// No exception lets a process mount there. Block beats audit beats
     /// allow.
     pub fn evaluate(&self, event: &Event) -> Verdict {
         let trusted = signature_trusted(&event.process);
@@ -407,32 +435,40 @@ impl Compiled {
         };
         let mut process_mattered = false;
         for (target_index, target) in event.targets.iter().enumerate() {
-            let path = Joined::new(target);
             let performed = operations_for(event.kind, target, event.detail);
-            for (rule_index, rule) in self.rules.iter().enumerate() {
-                let Some((watched, performed, named)) =
-                    rule.watches(event, target, &path, performed)
-                else {
-                    continue;
-                };
-                if watched == 0 {
-                    continue;
-                }
-                process_mattered = true;
-                let objected = watched & performed;
-                if objected == 0 || rule.allows(&event.process, trusted) {
-                    continue;
-                }
-                let decision = if rule.block {
-                    Decision::Deny
-                } else {
-                    Decision::Audit
-                };
-                if rank(decision) > rank(verdict.decision) {
-                    verdict.decision = decision;
-                    verdict.operation = Some(named.unwrap_or_else(|| reported(objected)));
-                    verdict.rule = Some(rule_index);
-                    verdict.target = target_index;
+            // A mount point may be named through the Data volume.
+            let firmlinked = (event.kind == EventKind::Mount)
+                .then(|| data_volume_path(target))
+                .flatten();
+            for target in std::iter::once(*target).chain(firmlinked) {
+                let path = Joined::new(&target);
+                for (rule_index, rule) in self.rules.iter().enumerate() {
+                    let Some((watched, performed, named)) =
+                        rule.watches(event, &target, &path, performed)
+                    else {
+                        continue;
+                    };
+                    if watched == 0 {
+                        continue;
+                    }
+                    process_mattered = true;
+                    let objected = watched & performed;
+                    let excepted =
+                        event.kind != EventKind::Mount && rule.allows(&event.process, trusted);
+                    if objected == 0 || excepted {
+                        continue;
+                    }
+                    let decision = if rule.block {
+                        Decision::Deny
+                    } else {
+                        Decision::Audit
+                    };
+                    if rank(decision) > rank(verdict.decision) {
+                        verdict.decision = decision;
+                        verdict.operation = Some(named.unwrap_or_else(|| reported(objected)));
+                        verdict.rule = Some(rule_index);
+                        verdict.target = target_index;
+                    }
                 }
             }
         }
@@ -457,29 +493,54 @@ impl CompiledRule {
         performed: u16,
     ) -> Option<(u16, u16, Option<Operation>)> {
         use Operation as O;
-        match self.relation(path, target.truncated) {
+        let relation = match self.relation(path, target.truncated) {
+            // The root directory is above every rule; only a mount acts on it.
+            Relation::None if event.kind == EventKind::Mount && path.is_root() => {
+                Relation::Ancestor
+            }
+            relation => relation,
+        };
+        let everything = |named| Some((self.ops, self.ops, Some(named)));
+        match relation {
             Relation::None => None,
+            // What the path names is replaced by another volume's content.
+            _ if event.kind == EventKind::Mount => everything(O::Mount),
             // The new name reaches the same file where the rule does not
             // look, so it would expose everything the rule protects.
-            Relation::Covered if self.escapes(event, target) => {
-                let named = if event.kind == EventKind::Link {
+            _ if relation.covered() && self.escapes(event, target) => {
+                everything(if event.kind == EventKind::Link {
                     O::Link
                 } else {
                     O::Rename
-                };
-                Some((self.ops, self.ops, Some(named)))
+                })
+            }
+            // Exchanging data moves a covered file's content to the other
+            // file. A rename onto an existing covered file replaces it, and
+            // may swap it out (`renamex_np` with RENAME_SWAP has no flag of
+            // its own in the event); a rename that only changes the
+            // spelling of a covered name reaches the kernel as a rename
+            // onto itself, so the new name is not known either.
+            _ if relation.covered() && event.kind == EventKind::ExchangeData => {
+                everything(O::Exchange)
+            }
+            _ if relation.covered()
+                && event.kind == EventKind::Rename
+                && target.role == Role::Destination
+                && target.name.is_empty() =>
+            {
+                everything(O::Rename)
             }
             // An open is cached for the file, so any open this rule watches
             // makes the process matter, not only the one asked for now.
-            Relation::Covered if event.kind == EventKind::Open => {
+            Relation::Root | Relation::Below if event.kind == EventKind::Open => {
                 Some((self.ops & OPENS, performed, None))
             }
-            Relation::Covered => Some((self.ops & performed, performed, None)),
+            Relation::Root | Relation::Below => Some((self.ops & performed, performed, None)),
             Relation::Ancestor => match event.kind {
                 // Moving a directory above the path moves the path out of
                 // the rule; removing it (only possible while the path does
-                // not exist) lets it come back in another case, which the
-                // kernel would no longer report.
+                // not exist) lets it come back in another spelling, which
+                // the kernel would no longer report.
                 EventKind::Rename => Some((self.ops, self.ops, Some(O::Rename))),
                 EventKind::Unlink => Some((self.ops, self.ops, Some(O::Delete))),
                 // clonefile(2) copies a whole directory in one event.
@@ -503,38 +564,44 @@ impl CompiledRule {
             return true;
         };
         let to_path = Joined::new(to);
-        self.relation(&to_path, to.truncated) != Relation::Covered
+        !self.relation(&to_path, to.truncated).covered()
             || !self
                 .watch
                 .iter()
                 .any(|prefix| to_path.starts_with_exact(prefix))
     }
 
+    /// Component by component, as APFS compares names.
     fn relation(&self, path: &Joined, truncated: bool) -> Relation {
-        let root = &self.path[..];
-        if path.starts_with(root) {
-            if path.len() == root.len() {
-                // A cut path that ends exactly here continues somewhere
-                // below or beside: a subtree rule takes it.
-                return match (truncated, self.subtree) {
-                    (false, _) | (true, true) => Relation::Covered,
-                    (true, false) => Relation::None,
+        let mut rule = self.components.iter();
+        let mut matched = 0;
+        for component in path.components() {
+            let Some(name) = rule.next() else {
+                return if self.subtree {
+                    Relation::Below
+                } else {
+                    Relation::None
                 };
+            };
+            if !name.matches(component) {
+                return Relation::None;
             }
-            if self.subtree && path.byte(root.len()) == b'/' {
-                return Relation::Covered;
-            }
-            return Relation::None;
+            matched += 1;
         }
-        if !truncated
-            && path.len() > 1
-            && path.len() < root.len()
-            && root[path.len()] == b'/'
-            && path.is_prefix_of(root)
-        {
-            return Relation::Ancestor;
+        if matched == self.components.len() {
+            // A cut path that ends here continues somewhere below or
+            // beside: a subtree rule takes it.
+            return if truncated && !self.subtree {
+                Relation::None
+            } else {
+                Relation::Root
+            };
         }
-        Relation::None
+        if truncated || matched == 0 {
+            Relation::None
+        } else {
+            Relation::Ancestor
+        }
     }
 
     fn allows(&self, process: &Process, trusted: bool) -> bool {
@@ -565,17 +632,41 @@ impl CompiledRule {
 }
 
 /// Whether the process's signing identity (team, signing identifier,
-/// cdhash, platform) may be believed. A process that is not hardened can be
-/// made to load another team's library (`DYLD_INSERT_LIBRARIES`, no library
-/// validation) and keep its own identity; only a path exception can name
-/// it.
+/// cdhash, platform) may be believed. Code of another team runs under a
+/// process's identity when it loads that team's library, which library
+/// validation prevents (`com.apple.security.cs.disable-library-validation`
+/// keeps the hardened runtime but clears `CS_FORCED_LV`), or when another
+/// process drives it through its task port, which the hardened runtime
+/// without `get-task-allow` prevents. Such a process matches only a path
+/// exception. Apple's platform binaries are trusted while valid and not
+/// debugged.
 fn signature_trusted(process: &Process) -> bool {
     let flags = process.codesigning_flags;
     let valid =
         flags & (CS_VALID | CS_SIGNED) == (CS_VALID | CS_SIGNED) && flags & CS_DEBUGGED == 0;
-    let enforced = flags & (CS_HARD | CS_KILL) != 0
-        && flags & (CS_RUNTIME | CS_REQUIRE_LV | CS_FORCED_LV) != 0;
-    valid && (process.platform_binary || enforced)
+    let sealed = flags & CS_RUNTIME != 0
+        && flags & (CS_REQUIRE_LV | CS_FORCED_LV) != 0
+        && flags & (CS_GET_TASK_ALLOW | CS_INVALID_ALLOWED) == 0;
+    valid && (process.platform_binary || sealed)
+}
+
+/// The path of a target named through the Data volume, as the rest of the
+/// system names it: `/System/Volumes/Data/Users/example` is
+/// `/Users/example`, and the Data volume's own mount point is `/`, above
+/// every path on it.
+fn data_volume_path<'a>(target: &Target<'a>) -> Option<Target<'a>> {
+    let volume = &DATA_VOLUME[..DATA_VOLUME.len() - 1];
+    let path = target.path;
+    let rest = path
+        .get(..volume.len())
+        .filter(|head| head.eq_ignore_ascii_case(volume))
+        .map(|_| &path[volume.len()..])?;
+    let path = match rest {
+        b"" | b"/" => &b"/"[..],
+        [b'/', ..] => rest,
+        _ => return None,
+    };
+    Some(Target { path, ..*target })
 }
 
 fn rank(decision: Decision) -> u8 {
@@ -634,6 +725,8 @@ fn operations_for(kind: EventKind, target: &Target, detail: i32) -> u16 {
         EventKind::SetOwner => O::Owner.bit(),
         EventKind::SetFlags => O::Flags.bit(),
         EventKind::SetAttrlist => attribute_operations(detail as u32),
+        // Judged by where it lands, not by an operation (see `watches`).
+        EventKind::Mount => 0,
     }
 }
 
@@ -707,17 +800,6 @@ impl<'a> Joined<'a> {
         self.head.len() + self.separator.len() + self.tail.len()
     }
 
-    fn byte(&self, index: usize) -> u8 {
-        if index < self.head.len() {
-            return self.head[index];
-        }
-        let index = index - self.head.len();
-        if index < self.separator.len() {
-            return self.separator[index];
-        }
-        self.tail[index - self.separator.len()]
-    }
-
     fn bytes(&self) -> impl Iterator<Item = u8> + '_ {
         self.head
             .iter()
@@ -726,25 +808,22 @@ impl<'a> Joined<'a> {
             .copied()
     }
 
-    fn starts_with(&self, prefix: &[u8]) -> bool {
-        prefix.len() <= self.len()
-            && self
-                .bytes()
-                .zip(prefix)
-                .all(|(a, b)| a.eq_ignore_ascii_case(b))
+    /// The names along the path.
+    fn components(&self) -> impl Iterator<Item = &'a [u8]> {
+        self.head
+            .split(|b| *b == b'/')
+            .chain(std::iter::once(self.tail))
+            .filter(|c| !c.is_empty())
+    }
+
+    /// `/`, however many slashes.
+    fn is_root(&self) -> bool {
+        self.bytes().next() == Some(b'/') && self.components().next().is_none()
     }
 
     /// Byte for byte, as the kernel's watch list compares.
     fn starts_with_exact(&self, prefix: &[u8]) -> bool {
         prefix.len() <= self.len() && self.bytes().zip(prefix).all(|(a, b)| a == *b)
-    }
-
-    fn is_prefix_of(&self, whole: &[u8]) -> bool {
-        self.len() <= whole.len()
-            && self
-                .bytes()
-                .zip(whole)
-                .all(|(a, b)| a.eq_ignore_ascii_case(b))
     }
 }
 
@@ -754,8 +833,9 @@ mod tests {
     use crate::rules::Rule;
 
     const TEAM: &[u8] = b"ABCDE12345";
-    /// A hardened, validly signed process.
-    const SIGNED: u32 = CS_VALID | CS_SIGNED | CS_HARD | CS_KILL | CS_RUNTIME;
+    /// A hardened, validly signed, library-validated process, as a
+    /// Developer ID app with the hardened runtime runs (0x22010311).
+    const SIGNED: u32 = CS_VALID | CS_SIGNED | CS_HARD | CS_KILL | CS_RUNTIME | CS_FORCED_LV;
 
     fn rule(id: &str, path: &str, scope: Scope, ops: &[Operation]) -> Rule {
         Rule {
@@ -985,7 +1065,13 @@ mod tests {
                 .iter()
                 .fold(0, |bits, t| bits | operations_for(*kind, t, 0));
             let others: Vec<O> = O::ALL.into_iter().filter(|o| done & o.bit() == 0).collect();
-            if !others.is_empty() {
+            // These move a covered file's content out: see the next test.
+            let moves_out = *kind == E::ExchangeData
+                || (*kind == E::Rename
+                    && targets
+                        .iter()
+                        .any(|t| t.role == Role::Destination && t.name.is_empty()));
+            if !others.is_empty() && !moves_out {
                 let unrelated = compile(vec![rule("r1", protected, Scope::Subtree, &others)]);
                 assert_eq!(
                     eval(&unrelated, *kind, 0, tool(), targets).decision,
@@ -994,6 +1080,217 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn exchanges_and_renames_onto_a_covered_file_count_as_everything_it_protects() {
+        let secret = compile(vec![rule(
+            "r1",
+            "/Users/example/Secret",
+            Scope::Subtree,
+            &[Operation::Read],
+        )]);
+        let key = Target::file(b"/Users/example/Secret/key", Role::Destination);
+        let decoy = file("/Users/example/decoy");
+        // exchangedata(2) moves the content to the other file.
+        let swapped = eval(
+            &secret,
+            EventKind::ExchangeData,
+            0,
+            tool(),
+            &[
+                decoy,
+                Target {
+                    role: Role::Source,
+                    ..key
+                },
+            ],
+        );
+        assert_eq!(swapped.decision, Decision::Deny);
+        assert_eq!(swapped.operation, Some(Operation::Exchange));
+        // A rename onto a covered file replaces it or, with RENAME_SWAP,
+        // moves it out.
+        let onto = eval(&secret, EventKind::Rename, 0, tool(), &[decoy, key]);
+        assert_eq!(onto.decision, Decision::Deny);
+        assert_eq!(onto.operation, Some(Operation::Rename));
+        // A rename inside the tree to a new name stays allowed.
+        assert_eq!(
+            eval(
+                &secret,
+                EventKind::Rename,
+                0,
+                tool(),
+                &[
+                    Target {
+                        role: Role::Source,
+                        ..key
+                    },
+                    Target::new_name(b"/Users/example/Secret", b"key2")
+                ]
+            )
+            .decision,
+            Decision::Allow
+        );
+
+        // A rename that only changes the spelling of the rule's own name
+        // reaches the kernel as a rename onto itself: the new name is not
+        // known, so it may be one no rule matches.
+        let keys = compile(vec![rule(
+            "r1",
+            "/Users/example/Projects/keys",
+            Scope::Subtree,
+            &[Operation::Write],
+        )]);
+        let path: &[u8] = b"/Users/example/Projects/keys";
+        let respelled = eval(
+            &keys,
+            EventKind::Rename,
+            0,
+            tool(),
+            &[
+                Target::file(path, Role::Source),
+                Target::file(path, Role::Destination),
+            ],
+        );
+        assert_eq!(respelled.decision, Decision::Deny);
+        // Reported with its new name, an equivalent spelling stays covered
+        // and watched (the Kelvin sign is a K).
+        let kelvin = eval(
+            &keys,
+            EventKind::Rename,
+            0,
+            tool(),
+            &[
+                Target::file(path, Role::Source),
+                Target::new_name(b"/Users/example/Projects", "\u{212A}eys".as_bytes()),
+            ],
+        );
+        assert_eq!(kelvin.decision, Decision::Allow);
+        let write = |path: &'static str| {
+            eval(&keys, EventKind::Open, FWRITE, tool(), &[file(path)]).decision
+        };
+        assert_eq!(
+            write("/Users/example/Projects/\u{212A}eys/a"),
+            Decision::Deny
+        );
+        assert_eq!(write("/Users/example/Projects/KEYS/a"), Decision::Deny);
+    }
+
+    #[test]
+    fn names_match_as_apfs_compares_them() {
+        let agents = compile(vec![rule(
+            "r1",
+            "/Users/example/Library/LaunchAgents",
+            Scope::Subtree,
+            &[Operation::Create, Operation::Write],
+        )]);
+        for (dir, name) in [
+            (&b"/Users/example/Library"[..], "LaunchAgentſ"),
+            (b"/Users/example/Library", "launchagents"),
+            (b"/Users/example/Library", "LAUNCHAGENTS"),
+        ] {
+            let made = eval(
+                &agents,
+                EventKind::Create,
+                0,
+                tool(),
+                &[Target::new_name(dir, name.as_bytes())],
+            );
+            assert_eq!(made.decision, Decision::Deny, "{name}");
+        }
+        let inside = eval(
+            &agents,
+            EventKind::Create,
+            0,
+            tool(),
+            &[Target::new_name(
+                "/Users/example/Library/LaunchAgentſ".as_bytes(),
+                b"evil.plist",
+            )],
+        );
+        assert_eq!(inside.decision, Decision::Deny);
+
+        let contracts = compile(vec![rule(
+            "r1",
+            "/Users/example/Verträge",
+            Scope::Subtree,
+            &[Operation::Read],
+        )]);
+        let nfd = "/Users/example/Vertra\u{308}ge/key";
+        assert_eq!(
+            eval(&contracts, EventKind::Open, FREAD, tool(), &[file(nfd)]).decision,
+            Decision::Deny
+        );
+        assert_eq!(
+            eval(
+                &contracts,
+                EventKind::Open,
+                FREAD,
+                tool(),
+                &[file("/Users/example/Vertrage/key")]
+            )
+            .decision,
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn mounting_over_a_protected_path_or_above_it_is_refused() {
+        let mut allowed = rule(
+            "r1",
+            "/Users/example/.config/tool",
+            Scope::Subtree,
+            &[Operation::Write],
+        );
+        // No exception lets a process mount there: the program that mounts
+        // is a system helper acting for whoever asked.
+        allowed.allow_platform_binaries = true;
+        allowed.allowed = vec!["team:ABCDE12345".parse().unwrap()];
+        let mut audit = rule(
+            "r2",
+            "/Users/example/Notes",
+            Scope::Subtree,
+            &[Operation::Delete],
+        );
+        audit.mode = Mode::Audit;
+        let rules = compile(vec![allowed, audit]);
+        let mount =
+            |point: &'static str| eval(&rules, EventKind::Mount, 0, shell_rm(), &[file(point)]);
+        for point in [
+            "/Users/example/.config/tool",
+            "/Users/example/.config/tool/sub",
+            "/Users/example/.config",
+            "/Users/example",
+            "/System/Volumes/Data/Users/example/.config",
+            "/Users/example/.CONFIG/Tool",
+        ] {
+            let verdict = mount(point);
+            assert_eq!(verdict.decision, Decision::Deny, "{point}");
+            assert_eq!(verdict.operation, Some(Operation::Mount));
+            assert!(!verdict.cache);
+        }
+        assert_eq!(
+            eval(
+                &rules,
+                EventKind::Mount,
+                0,
+                tool(),
+                &[file("/Users/example/.config")]
+            )
+            .decision,
+            Decision::Deny
+        );
+        // An audit rule records it.
+        assert_eq!(mount("/Users/example/Notes/x").decision, Decision::Audit);
+        // Over the Data volume itself, or the root, is above every rule.
+        for point in ["/", "/System/Volumes/Data", "/System/Volumes/Data/"] {
+            assert_eq!(mount(point).decision, Decision::Deny, "{point}");
+        }
+        // Elsewhere, mounts go on.
+        assert_eq!(mount("/Volumes/Archive").decision, Decision::Allow);
+        assert_eq!(mount("/Users/example/Work").decision, Decision::Allow);
+        assert_eq!(mount("/System/Volumes/Database").decision, Decision::Allow);
+        assert_eq!(mount("/System/Volumes/VM").decision, Decision::Allow);
     }
 
     #[test]
@@ -1364,20 +1661,34 @@ mod tests {
         let rules = compile(vec![protected]);
         let target = [file("/Users/example/Ledger/a")];
         let unlink = |process| eval(&rules, EventKind::Unlink, 0, process, &target).decision;
-        let mut hardened = tool();
-        hardened.cdhash = Some(&hash);
-        assert_eq!(unlink(hardened), Decision::Allow);
+        let with = |flags: u32| {
+            let mut process = tool();
+            process.cdhash = Some(&hash);
+            process.codesigning_flags = flags;
+            unlink(process)
+        };
+        // Flags measured on this Mac (csops): hardened Developer ID apps,
+        // with library validation forced or required.
+        assert_eq!(with(0x2201_0311), Decision::Allow);
+        assert_eq!(with(0x2201_7B01), Decision::Allow);
         // Valid and signed, but anyone may inject a library into it.
-        let mut plain = hardened;
-        plain.codesigning_flags = CS_VALID | CS_SIGNED;
-        assert_eq!(unlink(plain), Decision::Deny);
-        let mut no_validation = hardened;
-        no_validation.codesigning_flags = CS_VALID | CS_SIGNED | CS_HARD | CS_KILL;
-        assert_eq!(unlink(no_validation), Decision::Deny);
-        let mut validated = hardened;
-        validated.codesigning_flags = CS_VALID | CS_SIGNED | CS_KILL | CS_REQUIRE_LV;
-        assert_eq!(unlink(validated), Decision::Allow);
-        // Apple's platform binaries are library-validated by the system.
+        assert_eq!(with(CS_VALID | CS_SIGNED), Decision::Deny);
+        assert_eq!(
+            with(CS_VALID | CS_SIGNED | CS_HARD | CS_KILL),
+            Decision::Deny
+        );
+        // Hardened runtime with disable-library-validation keeps
+        // CS_RUNTIME, CS_HARD and CS_KILL but loads any team's library.
+        assert_eq!(with(0x2201_1301), Decision::Deny);
+        assert_eq!(with(0x2201_0301), Decision::Deny);
+        // Library validation without the hardened runtime can be debugged.
+        assert_eq!(with(0x2200_2201), Decision::Deny);
+        // get-task-allow (a Debug build) lets another process drive it.
+        assert_eq!(with(0x2201_1315), Decision::Deny);
+        assert_eq!(with(SIGNED | CS_GET_TASK_ALLOW), Decision::Deny);
+        assert_eq!(with(SIGNED | CS_INVALID_ALLOWED), Decision::Deny);
+        assert_eq!(with(SIGNED | CS_DEBUGGED), Decision::Deny);
+        // Apple's platform binaries are validated by the system.
         let mut rm = shell_rm();
         rm.codesigning_flags = CS_VALID | CS_SIGNED | CS_KILL;
         let mut platform = compile(vec![rule(
@@ -1480,6 +1791,17 @@ mod tests {
         let verdict = eval(&rules, EventKind::Unlink, 0, shell_rm(), &target);
         assert_eq!(verdict.decision, Decision::Deny);
         assert!(rules.rule_id(verdict.rule.unwrap()).starts_with("builtin:"));
+        // Nor can another volume be mounted over it to swap the rules.
+        for point in [
+            "/Library/Application Support/Muster/FileGuard",
+            "/Library/Application Support",
+        ] {
+            assert_eq!(
+                eval(&rules, EventKind::Mount, 0, shell_rm(), &[file(point)]).decision,
+                Decision::Deny,
+                "{point}"
+            );
+        }
         assert_eq!(
             eval(&rules, EventKind::Open, FREAD, shell_rm(), &target).decision,
             Decision::Allow
@@ -1576,13 +1898,14 @@ mod tests {
             .filter(|t| t.kind == MuteKind::Prefix)
             .map(|t| t.path.as_str())
             .collect();
-        // Every ASCII spelling of each name's first three characters.
+        // Every spelling of each name's first three characters.
         assert_eq!(prefixes.len(), 16);
         assert!(prefixes.contains(&"/Users/example/Dee"));
         assert!(prefixes.contains(&"/Users/example/dEE"));
         assert!(prefixes.contains(&"/Users/example/Notes/tod"));
-        // The kernel compares bytes; evaluate() folds case. Whatever
-        // evaluate() would cover, in any case, is delivered.
+        // The kernel compares bytes; evaluate() compares names as APFS
+        // does. Whatever evaluate() would cover, in any spelling, is
+        // delivered.
         let delivered = |path: &str| prefixes.iter().any(|p| path.starts_with(p));
         for path in [
             "/Users/example/Deep",
@@ -1600,24 +1923,46 @@ mod tests {
     }
 
     #[test]
-    fn watch_prefixes_spell_only_ascii_letters() {
-        assert_eq!(
-            watch_prefixes("/Users/example/.ssh"),
-            [
-                "/Users/example/.SS",
-                "/Users/example/.Ss",
-                "/Users/example/.sS",
-                "/Users/example/.ss"
-            ]
-        );
+    fn watch_prefixes_spell_every_equivalent_name() {
+        let ssh = watch_prefixes("/Users/example/.ssh");
+        for spelling in [".ss", ".SS", ".sS", ".ß", ".ẞ", ".sſ", ".ſs", ".ſſ"] {
+            assert!(
+                ssh.contains(&format!("/Users/example/{spelling}")),
+                "{spelling} in {ssh:?}"
+            );
+        }
+        let delivered = |prefixes: &[String], path: &str| {
+            prefixes
+                .iter()
+                .any(|prefix| path.starts_with(prefix.as_str()))
+        };
+        for path in [
+            "/Users/example/.ßh/id",
+            "/Users/example/.ẞH",
+            "/Users/example/.sſh",
+        ] {
+            assert!(delivered(&ssh, path), "{path}");
+        }
+        assert!(!delivered(&ssh, "/Users/example/.zshrc"));
+        let zshenv = watch_prefixes("/Users/example/.zshenv");
+        assert!(delivered(&zshenv, "/Users/example/.zſhenv"));
         assert_eq!(
             watch_prefixes("/Users/example/x"),
             ["/Users/example/X", "/Users/example/x"]
         );
-        // Characters beyond ASCII stay whole and as written.
+        let archive = watch_prefixes("/Users/example/Ö-1 Archiv");
+        for path in [
+            "/Users/example/Ö-1 Archiv",
+            "/Users/example/ö-1 archiv",
+            "/Users/example/O\u{308}-1 Archiv",
+        ] {
+            assert!(delivered(&archive, path), "{path}");
+        }
+        assert!(!delivered(&archive, "/Users/example/O-1 Archiv"));
+        // A name that begins with a combining mark: the whole directory.
         assert_eq!(
-            watch_prefixes("/Users/example/Ö-1 Archiv"),
-            ["/Users/example/Ö-1"]
+            watch_prefixes("/Users/example/\u{301}x"),
+            ["/Users/example/"]
         );
     }
 
@@ -1627,6 +1972,6 @@ mod tests {
             assert_eq!(EventKind::from_raw(kind as u32), Some(kind));
         }
         assert_eq!(EventKind::from_raw(0), None);
-        assert_eq!(EventKind::from_raw(17), None);
+        assert_eq!(EventKind::from_raw(18), None);
     }
 }

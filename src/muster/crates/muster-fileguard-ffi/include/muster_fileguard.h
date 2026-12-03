@@ -34,6 +34,7 @@ enum {
     MFG_EVENT_SETOWNER = 14,
     MFG_EVENT_SETFLAGS = 15,
     MFG_EVENT_SETATTRLIST = 16,
+    MFG_EVENT_MOUNT = 17, /* one target: the mount point (statfs f_mntonname) */
 };
 
 /* The Endpoint Security client's state, for muster_fileguard_status. */
@@ -82,10 +83,12 @@ typedef struct MfgTarget {
     bool truncated;
 } MfgTarget;
 
-/* The account asking over XPC: the peer's effective uid, and whether it is
- * a member of the admin group. Rust decides what it may do. */
+/* The account asking over XPC: the peer's effective uid, its GeneratedUID
+ * (mbr_uid_to_uuid; all zero when unknown) and whether it is a member of the
+ * admin group. Rust decides what it may do. */
 typedef struct MfgCaller {
     uint32_t uid;
+    uint8_t guid[16];
     bool admin;
 } MfgCaller;
 
@@ -105,8 +108,9 @@ _Static_assert(sizeof(MfgTarget) == 40, "MfgTarget layout");
 _Static_assert(offsetof(MfgTarget, truncated) == 36, "MfgTarget layout");
 _Static_assert(sizeof(MfgVerdict) == 16, "MfgVerdict layout");
 _Static_assert(offsetof(MfgVerdict, cache) == 12, "MfgVerdict layout");
-_Static_assert(sizeof(MfgCaller) == 8, "MfgCaller layout");
-_Static_assert(offsetof(MfgCaller, admin) == 4, "MfgCaller layout");
+_Static_assert(sizeof(MfgCaller) == 24, "MfgCaller layout");
+_Static_assert(offsetof(MfgCaller, guid) == 4, "MfgCaller layout");
+_Static_assert(offsetof(MfgCaller, admin) == 20, "MfgCaller layout");
 
 /* Opens the stored rule set in state_dir (created 0700 when missing).
  * NULL only for a NULL or non-UTF-8 path. */
@@ -135,7 +139,8 @@ MfgBuffer muster_fileguard_status(const MusterFileGuard *engine, MfgCaller calle
 
 /* The watch list: {"revision":N,"targets":[{"path":"…","kind":"prefix"|
  * "ancestor_literal"}]}. A prefix selects every subscribed event; an
- * ancestor literal only renames, unlinks, clones and copies of that path. */
+ * ancestor literal only renames, unlinks, clones and copies of that path.
+ * Mounts are not selected by path: the kernel delivers every one. */
 MfgBuffer muster_fileguard_targets(const MusterFileGuard *engine);
 
 /* Counts an answer given without asking (MFG_COUNT_*). */

@@ -40,11 +40,19 @@ every rule and decision.
    scope, blocking an entire home directory, and blocking anything under
    `/Volumes` (see the threat model), so a rule cannot make the Mac
    unbootable. At most 128 rules of 32 exceptions each.
-   `evaluate` takes borrowed bytes, compares path components ASCII
-   case-insensitively and applies the strictest objection (deny before
-   audit before allow). An open counts as a write and a truncation when
-   `fflag` carries `O_TRUNC`, which the kernel honors without FWRITE and
-   without an AUTH_TRUNCATE. A setattrlist counts as the operations its
+   `evaluate` takes borrowed bytes, compares path components as a
+   case-insensitive APFS volume compares names (canonical decomposition and
+   full Unicode case folding, so `ſecret`, `ß`/`ss`, the Kelvin sign,
+   ligatures such as `ﬁ`, and NFC and NFD spellings name the same file) and
+   applies the strictest objection (deny before audit before allow). The
+   folding table is generated from Python's `str.casefold`
+   (`scripts/gen-fold.py`, Unicode 17.0) and decomposition comes from
+   `unicode-normalization`, already in the lock file; a compile-time
+   assertion keeps the two at the same Unicode version. All-ASCII
+   components compare without allocating. Validation uses the same
+   equivalence for its system-tree, home and duplicate checks. An open
+   counts as a write and a truncation when `fflag` carries `O_TRUNC`, which
+   the kernel honors without FWRITE and without an AUTH_TRUNCATE. A setattrlist counts as the operations its
    common attributes change (ACL and Finder information included, because
    the kernel raises no AUTH_SETACL or AUTH_SETEXTATTR for them); times
    count as nothing, and an empty list or unknown bits as everything. A
@@ -52,60 +60,101 @@ every rule and decision.
    not cover, or that the kernel would not report for it, counts as every
    operation the rule protects, as does moving or removing a directory
    above the rule's path; cloning or copying such a directory counts as
-   reading and cloning the path. Signature exceptions (team, signing ID,
-   cdhash, platform) apply only to validly signed, non-debugged processes,
-   and outside Apple's platform only to processes the kernel holds to their
-   signature (`CS_HARD` or `CS_KILL`) with library validation (hardened
-   runtime, `CS_REQUIRE_LV` or `CS_FORCED_LV`); anything else can be
-   excepted only by path. Caching is allowed only when no rule watched the
-   event; a rule watching any of read, write or truncate sees every open of
-   its files.
+   reading and cloning the path. So do exchanging data with a covered file
+   and renaming onto an existing covered file: either can move the covered
+   content out (`renamex_np` with `RENAME_SWAP` has no flag of its own in
+   the event), and a rename that changes only the spelling of a covered
+   name (case or normalization) reaches the kernel as a rename of the file
+   onto itself, reported with the old path, so its new name is unknown.
+   Mounting a volume over a rule's path, inside it, or over any directory
+   above it (`/` and the Data volume's mount point included, and Data
+   volume paths also under their firmlinked names) counts as every
+   operation and is recorded as the operation `mount`; no exception applies,
+   because the process that mounts is usually a system helper acting for
+   whoever asked. `mount` is not an operation a rule can choose.
+   Signature exceptions (team, signing ID, cdhash, platform) apply only to
+   validly signed (`CS_VALID`, `CS_SIGNED`), non-debugged (`CS_DEBUGGED`
+   clear) processes, and outside Apple's platform only to processes with
+   hardened runtime (`CS_RUNTIME`) whose library validation is in force
+   (`CS_REQUIRE_LV` or `CS_FORCED_LV`) and that cannot be debugged
+   (`CS_GET_TASK_ALLOW` and `CS_INVALID_ALLOWED` clear); anything else can
+   be excepted only by path. Caching is allowed only when no rule watched
+   the event; a rule watching any of read, write or truncate sees every
+   open of its files.
    Who may change the rules is decided here too (`Caller`): root, or the
    account that manages the rules, which is the first administrator to
-   apply a non-empty set; applying an empty set gives them up. Only such an
-   account receives the event records.
+   apply a non-empty set, named by its user id and GeneratedUID, and only
+   while it is still an administrator; applying an empty set gives them up.
+   A record without a GeneratedUID names the account by user id alone.
+   Only such an account receives the event records.
 2. `muster-fileguard-ffi`: a static library with a small C ABI
    (`include/muster_fileguard.h`, layout pinned by a Rust test). It stores the
    rule set atomically (temporary file 0600, fsync, rename, directory fsync)
    in the extension's root-owned directory
    `/Library/Application Support/dev.linsheng.muster.fileguard` (0700) with
-   the managing account's uid next to it (`owner.json`, written before the
-   rules when an account takes them over and after them when it gives them
-   up, so a failure in between never leaves rules nobody manages), keeps a
-   built-in block rule over that directory, records the last 64 deny or
-   audit events and the counters, derives the kernel watch list, and fails
-   open (allow, uncached) if anything panics. `muster_fileguard_apply` and
-   `muster_fileguard_status` take the caller (`MfgCaller`: uid, admin);
-   status says whether that caller may edit and omits the records otherwise.
+   the managing account's user id and GeneratedUID next to it
+   (`owner.json`, written before the rules when an account takes them over
+   and after them when it gives them up, so a failure in between never
+   leaves rules nobody manages), keeps a built-in block rule over that
+   directory, records the last 64 deny or audit events and the counters,
+   derives the kernel watch list, and fails open (allow, uncached) if
+   anything panics. `muster_fileguard_apply` and `muster_fileguard_status`
+   take the caller (`MfgCaller`: uid, GeneratedUID, admin); status says
+   whether that caller may edit and omits the records otherwise. When the
+   managing account changes, `apply` takes the records lock while it swaps
+   the rules, clears the records and starts a new era; a decision made under
+   the old rules carries the old era and is dropped instead of recorded, so
+   the next manager never sees the previous one's records.
 3. `src/native/apple/MusterFileGuard` (Objective-C, the XcodeGen target
    `MusterFileGuard`, bundle `dev.linsheng.muster.fileguard`): the ES client.
    It mutes its own process, inverts target-path muting so the kernel
-   delivers only events under watched paths, subscribes to sixteen AUTH
+   delivers only events under watched paths, subscribes to seventeen AUTH
    events, translates each message into the C ABI without allocating, and
    answers with `es_respond_flags_result` (open) or `es_respond_auth_result`.
    The kernel compares watched paths byte for byte while `evaluate` folds
-   ASCII case, so a rule is watched as prefixes made of its directory and
-   every ASCII case spelling of its name's first three characters (at most
-   eight); everything below the path, in any case, starts with one of them,
-   and siblings sharing those characters are delivered and allowed. The
-   directories above a rule are watched as literals for rename, unlink,
-   clone and copyfile only. A setattrlist passes its common attributes
-   (all bits when it also names other attribute groups). A message with
-   less than one second left before its deadline is allowed and counted.
+   case and normalization, so a rule is watched as prefixes made of its
+   directory and every spelling the file system treats as equal to the
+   first three characters of its name (each a base character with its
+   combining marks; precomposed and decomposed letters, ligatures,
+   `ß`/`ss`, `ſ`, the Kelvin sign), at most 64. A name with more spellings
+   is watched by its first two characters or its first one, and a name
+   that starts with a combining mark by its whole directory. Everything
+   below the path, in any spelling, starts with one of them, and siblings
+   sharing those characters are delivered and allowed. Three characters
+   keep the busy-tree check meaningful: `/Library/LaunchDaemons` still
+   watches only `/Library/Lau…`, while one character would take in
+   `/Library/Logs`. The directories above a rule are watched as literals
+   for rename, unlink, clone and copyfile only. AUTH_MOUNT does not support
+   target-path muting, so the kernel delivers every mount despite the
+   inverted muting; the extension passes the mount point (`f_mntonname`)
+   and never caches the answer. AUTH_REMOUNT is not subscribed: a remount
+   changes how a volume already mounted at a point is mounted, not what
+   the point names. A setattrlist passes its common attributes (all bits
+   when it also names other attribute groups). A message with less than one
+   second left before its deadline is allowed and counted.
    When rules change it selects new watch paths before releasing old ones,
    stops caching answers, and clears the ES cache; `es_clear_cache` is rate
    limited, so a refused clear is retried with backoff (250 ms doubling to
    5 s) until it succeeds, and the status reports it as pending meanwhile.
-   A generation counter keeps an answer decided under the old rules from
-   being cached after the change. `es_new_client` clears the cache itself,
+   An answer decided under the old rules is never cached after the change:
+   `Respond` raises an in-flight counter before it reads the no-cache flag
+   and the rules generation, and lowers it after `es_respond_*` returns;
+   a rule change sets the flag and bumps the generation, then waits for the
+   counter to reach zero before `es_clear_cache`. With sequentially
+   consistent atomics either the change sees the answer in flight and waits
+   for it, or the answer sees the flag and is not cached. This assumes an
+   answer has reached the kernel when `es_respond_*` returns;
+   `es_sync_client` cannot be called from the handler and is newer than the
+   macOS 14 deployment target. `es_new_client` clears the cache itself,
    so a new client does not. `es_new_client` failing with NOT_PERMITTED
    (Full Disk Access missing) is reported and retried every five seconds.
    Its XPC service (`NSEndpointSecurityMachServiceName`,
    `$(TeamIdentifierPrefix)dev.linsheng.muster.fileguard.xpc`) accepts only
    `dev.linsheng.muster` signed by the extension's own team
    (`setCodeSigningRequirement`); an unsigned extension accepts nobody. For
-   each message it passes Rust the peer's effective uid and whether that
-   account is in the `admin` group (`mbr_check_membership`).
+   each message it passes Rust the peer's effective uid, that account's
+   GeneratedUID (`mbr_uid_to_uuid`) and whether it is in the `admin` group
+   (`mbr_check_membership`).
 4. Protocol: `Intent.file_guard`, `Effect.file_guard` and
    `ViewModel.file_guard`, all field 320, with the messages
    `FileGuardAction`, `FileGuardEffect`, `FileGuardFacts`, `FileGuardView`,
@@ -117,9 +166,13 @@ every rule and decision.
    against the whole set with `muster-fileguard`, resolves `~` and existing
    path prefixes to their real paths, and sends only a canonical, validated
    rule set to APPLY. It refuses a rule whose directory does not exist yet
-   (only the last component may be missing, so the on-disk case of every
-   directory above is known) and a block rule whose path is not on the
-   startup disk (the volume of `/` or `/System/Volumes/Data`). Editing
+   (only the last component may be missing, so the on-disk spelling of
+   every directory above is known), a path that is a symbolic link leading
+   nowhere or one it cannot follow (its name exists, so it is not a name
+   still to be created, and once its target appears the kernel reports the
+   target's path), a block rule whose path is not on the startup disk (the
+   volume of `/` or `/System/Volumes/Data`), and a subtree block rule whose
+   tree contains another volume's mount point (`getfsstat`). Editing
    follows the extension's answer for the asking account; the page says
    who manages the rules, and when a cache clear is pending. A build
    without the extension still shows an extension another build installed,
@@ -162,9 +215,12 @@ every rule and decision.
 - In scope: another local account. The rules bind every account, and any
   account can start Muster.app, whose signature the extension checks. The
   extension therefore also authorizes the account: only root or the
-  account that manages the rules (the first administrator to apply them)
-  may change them, and only that account sees the event records, which
-  name its files and programs. Other accounts see the rules and counters.
+  account that manages the rules (the first administrator to apply them,
+  while it is still an administrator) may change them, and only that
+  account sees the event records, which name its files and programs. Other
+  accounts see the rules and counters. The account is named by its
+  GeneratedUID as well as its user id, because macOS gives a deleted
+  account's user id to the next account created.
 - Out of scope, as elsewhere in Muster: an attacker who controls Muster.app's
   identity or the managing account's session can change the rules through
   the app (Settings, or driving the app with Accessibility once granted).
@@ -174,33 +230,59 @@ every rule and decision.
 - Root can unload the extension through System Settings with an
   administrator's approval, boot into Recovery, or turn SIP off. ES cannot
   stop that; the rules file itself is protected while the extension runs.
+- Root can also mount another volume over the extension's directory, or
+  over a protected path, while the extension is not running (an fstab
+  entry read at boot, Recovery); the extension only sees mounts made while
+  it runs. That is no more than unloading it.
 - Signature exceptions trust the identity the kernel reports. A process
-  without hardened runtime or library validation can be made to load
-  another team's library (`DYLD_INSERT_LIBRARIES`) and keep its own team
-  ID, signing ID and cdhash, so such processes never match those
-  exceptions; a path exception still names them and is correspondingly
-  weaker.
+  can be made to run another team's code under its own team ID, signing ID
+  and cdhash when library validation is not in force (no hardened runtime,
+  or `com.apple.security.cs.disable-library-validation`, which keeps
+  `CS_RUNTIME` but drops `CS_FORCED_LV`; with
+  `allow-dyld-environment-variables`, `DYLD_INSERT_LIBRARIES` loads any
+  library), or when it can be debugged (`get-task-allow`, as Xcode's Debug
+  builds have, lets root or a debugger drive it through its task port
+  without ever setting `CS_DEBUGGED`). Such processes never match those
+  exceptions, which typically leaves out plug-in hosts and Electron apps;
+  a path exception still names them and is correspondingly weaker. ES
+  does not report entitlements, so a process that keeps library
+  validation but allows DYLD environment variables is trusted: it can only
+  load libraries of its own team or Apple.
 - Hard links created before a rule existed reach the same file from an
   unwatched path; creating a new hard link from a protected file to a name
   outside its rule is denied by any rule that covers it.
-- Rules match paths, not volumes. A volume other than the startup disk can
-  be unmounted (ES has no AUTH_UNMOUNT) and mounted at another path, erased,
+- Rules match paths, not volumes. Mounting a volume over a rule's path,
+  inside it or over a directory above it would make the path name other
+  content; every rule refuses that (an audit rule records it) while the
+  extension runs. A volume other than the startup disk can still be
+  unmounted (ES has no AUTH_UNMOUNT) and mounted at another path, erased,
   or have its raw device or disk image written, and its files are then
-  under paths no rule names. Block rules under `/Volumes` or on any other
-  volume than the startup disk are refused; audit rules there record only
-  while the volume stays where it was. Denying such mounts would need a
-  second ES client without path muting (AUTH_MOUNT, AUTH_REMOUNT) and
-  volume identities in the rules; that is future work.
+  under paths no rule names. Block rules under `/Volumes`, on any other
+  volume than the startup disk, or over a tree that contains another
+  volume's mount point when the rule is saved are refused; audit rules
+  there record only while the volume stays where it was. Following a
+  volume wherever it is mounted would need volume identities in the
+  rules; that is future work.
+- Processes in Endpoint Security's default mute set are never delivered
+  (the extension inverts target-path muting, not process muting, and keeps
+  that set to avoid deadlocks). Whether it contains a helper that mounts
+  volumes, or writes where rules apply, is not verified.
 - Paths are matched on what the kernel reports. A path the kernel truncated
   is treated as inside a subtree rule only when its prefix already is, and
-  never as an exact match. `evaluate` is ASCII case-insensitive; other
-  Unicode case variants are compared byte for byte. The kernel's watch list
-  is byte for byte: it covers every ASCII case of a rule's own name, while
-  the directories above a rule must exist when the rule is saved (the
-  editor checks), and a block rule then keeps them from being renamed or
-  removed. A directory above a rule that is removed while the extension is
-  not running, or above an audit rule, which only records the removal, and
-  made again in another case is not watched until the rule is saved again.
+  never as an exact match. Names are compared as a case-insensitive APFS
+  volume compares them, with these limits: on a case-sensitive volume
+  (only possible outside the startup disk, so only audit rules) names that
+  differ in case or normalization are still treated as one, which records
+  more than needed; characters newer than Unicode 17 are not folded (APFS
+  on a newer macOS might); and a name with more than three combining marks
+  on one character allocates while it is compared. The kernel's watch list
+  is byte for byte: it covers every equivalent spelling of a rule's own
+  name, while the directories above a rule must exist when the rule is
+  saved (the editor checks), and a block rule then keeps them from being
+  renamed or removed. A directory above a rule that is removed while the
+  extension is not running, or above an audit rule, which only records
+  the removal, and made again in another spelling is not watched until the
+  rule is saved again.
 - Kernel cache: after a rule change, answers the kernel cached under the
   old rules stay valid until `es_clear_cache` succeeds; the extension
   retries until it does, caches nothing new meanwhile, and the settings
@@ -233,11 +315,22 @@ every rule and decision.
   rules, decisions, caching and the settings state machine; the extension
   and the Swift adapter stay thin.
 - Any rule keeps non-exempt processes from renaming the directories above
-  its path, removing them while empty, and moving or hard-linking a covered
-  file out of it; a rule that protects reading or cloning also refuses
-  clones and copies of those directories. Siblings whose names share the
-  first three characters of a rule's name reach the extension too; they
-  are allowed and, for opens, cached.
+  its path, removing them while empty, moving or hard-linking a covered
+  file out of it, renaming onto or exchanging data with a covered file,
+  and changing only the spelling of a covered name; a rule that protects
+  reading or cloning also refuses clones and copies of those directories.
+  Every rule keeps every process from mounting a volume over its path,
+  inside it or above it. Siblings whose names share the first three
+  characters of a rule's name, in any equivalent spelling, reach the
+  extension too; they are allowed and, for opens, cached.
+- Signature exceptions no longer match programs that disable library
+  validation or allow debugging, such as many plug-in hosts, Electron apps
+  and Debug builds; the settings hint says so, and those programs need a
+  path exception.
+- `muster-fileguard` depends on `unicode-normalization` (already in the
+  workspace lock) and carries a generated case-folding table; both must
+  move to a new Unicode version together, which a compile-time assertion
+  enforces.
 - Builds without `MUSTER_FILEGUARD=YES` are unchanged in behavior and
   signature; the settings category appears and explains that the build
   carries no extension.
@@ -260,17 +353,28 @@ every rule and decision.
 ## Verification
 
 - Source and unit tests: `muster-fileguard` (rule validation including
-  watch prefixes over busy trees and block rules under `/Volumes`,
-  operation mapping including `O_TRUNC` opens and setattrlist attributes,
-  matching, rename and hard-link escapes, moving, removing and cloning
-  directories above a rule, exemptions including the hardened-runtime
-  requirement, caching, the case-spelled watch list, who may manage the
-  rules, status format), `muster-fileguard-ffi` (store round trip, atomic
-  apply, the managing account and its record, records hidden from other
-  accounts, broken files, event ring, the C layout), and `muster-app-core`
+  watch prefixes over busy trees, block rules under `/Volumes` and system
+  trees spelled in other cases, operation mapping including `O_TRUNC`
+  opens and setattrlist attributes, matching, name equivalence (folding
+  table, canonical caseless match, every equivalent spelling starting
+  with a watch prefix), rename and hard-link escapes, renames onto and
+  exchanges with covered files, moving, removing and cloning directories
+  above a rule, mounts over, inside and above a rule, exemptions including
+  the code-signing flags measured on a Mac for plain hardened runtime,
+  `disable-library-validation`, `get-task-allow` and library validation
+  without hardened runtime, caching, who may manage the rules including a
+  demoted owner and a reused user id, status format),
+  `muster-fileguard-ffi` (store round trip, atomic apply, the managing
+  account and its record, records hidden from other accounts, a record
+  decided under the previous manager's rules, a mount through the C ABI,
+  broken files, event ring, the C layout), and `muster-app-core`
   `file_guard` (install states, editor validation including missing
-  folders and other volumes, rules managed by another account, a pending
-  cache clear, an extension left by another build, apply, polling).
+  folders, other volumes, symbolic links to nowhere and volumes mounted
+  inside a blocked tree, rules managed by another account, a pending
+  cache clear, an extension left by another build, apply, polling). The
+  name equivalences in the tests (`ß`, `ſ`, the Kelvin sign, `ﬁ`, NFD,
+  Hangul jamo, dotted and dotless `i`) were also checked by creating files
+  on this Mac's APFS startup disk.
 - Builds: `cargo clippy` for the touched crates, `swift build --product
   MusterDev`, the MusterUI package for the iOS Simulator, an unsigned
   `xcodebuild -target MusterFileGuard` (`CODE_SIGNING_ALLOWED=NO`), the
@@ -280,8 +384,13 @@ every rule and decision.
 - Not verified: signing with the ES entitlement and profiles, notarization,
   activation and approval, Full Disk Access, the live ES client's verdicts
   and deadlines, XPC between the signed app and extension (including the
-  peer's uid and admin membership), the target-path mute semantics for
-  multi-path events and for literal ancestors on a real kernel,
-  `es_clear_cache` throttling and its retry, and the full MusterMac and
-  MusterMacFileGuard builds. These need the entitlement grant and a test
-  Mac; record the evidence here when they run.
+  peer's uid, GeneratedUID and admin membership), the target-path mute
+  semantics for multi-path events and for literal ancestors on a real
+  kernel, that AUTH_MOUNT is delivered despite inverted target-path muting
+  and reports the mount point in `f_mntonname` as described, that a
+  spelling-only rename arrives as a rename onto an existing file, how
+  `renamex_np` with `RENAME_SWAP` is reported, that `es_respond_*` has
+  handed the answer to the kernel when it returns, `es_clear_cache`
+  throttling and its retry, and the full MusterMac and MusterMacFileGuard
+  builds. These need the entitlement grant and a test Mac; record the
+  evidence here when they run.

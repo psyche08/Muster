@@ -26,12 +26,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
     Caller, ClientState, Compiled, Decision, Event, EventKind, EventRecord, ExtensionStatus,
-    MAX_EVENTS, Operation, Process, Role, RuleSet, Stats, Target, TargetList, Verdict,
+    MAX_EVENTS, Operation, Owner, Process, Role, RuleSet, Stats, Target, TargetList, Verdict,
 };
 
 /// The stored rule set inside the extension's directory.
 pub const RULES_FILE: &str = "rules.json";
-/// The account that manages the rules (`{"uid":N}`), next to them.
+/// The account that manages the rules (`muster_fileguard::Owner`), next to
+/// them.
 pub const OWNER_FILE: &str = "owner.json";
 /// The most files one event names (rename, link, clone, copy, exchange: 2).
 const MAX_TARGETS: usize = 4;
@@ -42,7 +43,8 @@ pub struct Engine {
     active: RwLock<Active>,
     /// Applies run one at a time; evaluation never waits for their I/O.
     applying: Mutex<()>,
-    events: Mutex<VecDeque<EventRecord>>,
+    /// Taken after `active` whenever both are held.
+    events: Mutex<Records>,
     denied: AtomicU64,
     audited: AtomicU64,
     deadline_allows: AtomicU64,
@@ -53,7 +55,15 @@ struct Active {
     set: RuleSet,
     compiled: Arc<Compiled>,
     load_error: String,
-    owner: Option<u32>,
+    owner: Option<Owner>,
+    /// Which manager's records decisions under these rules make.
+    era: u64,
+}
+
+/// Recent denials and audits, all made under one manager's rules.
+struct Records {
+    era: u64,
+    ring: VecDeque<EventRecord>,
 }
 
 impl Engine {
@@ -85,9 +95,13 @@ impl Engine {
                 compiled,
                 load_error,
                 owner: read_owner(dir),
+                era: 0,
             }),
             applying: Mutex::new(()),
-            events: Mutex::new(VecDeque::with_capacity(MAX_EVENTS)),
+            events: Mutex::new(Records {
+                era: 0,
+                ring: VecDeque::with_capacity(MAX_EVENTS),
+            }),
             denied: AtomicU64::new(0),
             audited: AtomicU64::new(0),
             deadline_allows: AtomicU64::new(0),
@@ -121,20 +135,22 @@ impl Engine {
         }
         let compiled = Arc::new(compile(&self.dir, &set));
         let mut active = self.active.write().unwrap_or_else(|e| e.into_inner());
+        let mut era = active.era;
+        if next_owner != owner {
+            // Records made under the previous manager's rules are theirs,
+            // including one a decision under those rules adds later.
+            let mut records = self.events.lock().unwrap_or_else(|e| e.into_inner());
+            records.era += 1;
+            records.ring.clear();
+            era = records.era;
+        }
         *active = Active {
             set,
             compiled,
             load_error: String::new(),
             owner: next_owner,
+            era,
         };
-        drop(active);
-        if next_owner != owner {
-            // Records made under the previous manager's rules are theirs.
-            self.events
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clear();
-        }
         Ok(())
     }
 
@@ -148,7 +164,10 @@ impl Engine {
 
     /// Decides one event and records a denial or an audit.
     pub fn evaluate(&self, event: &Event, pid: i32) -> Verdict {
-        let compiled = self.compiled();
+        let (compiled, era) = {
+            let active = self.read();
+            (active.compiled.clone(), active.era)
+        };
         let verdict = compiled.evaluate(event);
         let counter = match verdict.decision {
             Decision::Allow => return verdict,
@@ -181,12 +200,21 @@ impl Engine {
                 .map(|r| compiled.rule_id(r).to_string())
                 .unwrap_or_default(),
         };
-        let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
-        if events.len() == MAX_EVENTS {
-            events.pop_front();
-        }
-        events.push_back(record);
+        self.record(era, record);
         verdict
+    }
+
+    /// Keeps `record` unless the rules it was decided under belonged to a
+    /// previous manager.
+    fn record(&self, era: u64, record: EventRecord) {
+        let mut records = self.events.lock().unwrap_or_else(|e| e.into_inner());
+        if records.era != era {
+            return;
+        }
+        if records.ring.len() == MAX_EVENTS {
+            records.ring.pop_front();
+        }
+        records.ring.push_back(record);
     }
 
     /// The status as `caller` may see it: the rules and counters for
@@ -202,7 +230,7 @@ impl Engine {
         let mut status = ExtensionStatus::new(client, active.set.clone());
         status.client_detail = detail.to_string();
         status.load_error = active.load_error.clone();
-        status.owner = active.owner;
+        status.owner = active.owner.map(|owner| owner.uid);
         status.editable = caller.may_manage(active.owner);
         status.cache_pending = cache_pending;
         status.stats = Stats {
@@ -216,6 +244,7 @@ impl Engine {
                 .events
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
+                .ring
                 .iter()
                 .cloned()
                 .collect();
@@ -258,15 +287,13 @@ fn ensure_dir(dir: &Path) -> io::Result<()> {
 /// nobody manages the rules yet: the directory is root's and no other
 /// process may write it, so damage is a disk fault, and locking every
 /// account out of rules nobody can then remove would be worse.
-fn read_owner(dir: &Path) -> Option<u32> {
-    let bytes = fs::read(dir.join(OWNER_FILE)).ok()?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    value.get("uid")?.as_u64()?.try_into().ok()
+fn read_owner(dir: &Path) -> Option<Owner> {
+    Owner::parse(&fs::read(dir.join(OWNER_FILE)).ok()?)
 }
 
-fn write_owner(dir: &Path, owner: Option<u32>) -> io::Result<()> {
+fn write_owner(dir: &Path, owner: Option<Owner>) -> io::Result<()> {
     match owner {
-        Some(uid) => persist(dir, OWNER_FILE, format!("{{\"uid\":{uid}}}\n").as_bytes()),
+        Some(owner) => persist(dir, OWNER_FILE, &owner.to_json()),
         None => match fs::remove_file(dir.join(OWNER_FILE)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => fs::File::open(dir)?.sync_all(),
@@ -378,12 +405,13 @@ pub struct MfgVerdict {
     pub cache: bool,
 }
 
-/// The account asking over XPC: the peer's effective uid, and whether it
-/// is a member of the `admin` group.
+/// The account asking over XPC: the peer's effective uid, its GeneratedUID
+/// (all zero when unknown) and whether it is a member of the `admin` group.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct MfgCaller {
     pub uid: u32,
+    pub guid: [u8; 16],
     pub admin: bool,
 }
 
@@ -391,6 +419,7 @@ impl From<MfgCaller> for Caller {
     fn from(caller: MfgCaller) -> Caller {
         Caller {
             uid: caller.uid,
+            guid: (caller.guid != [0; 16]).then_some(caller.guid),
             admin: caller.admin,
         }
     }
@@ -649,14 +678,17 @@ mod tests {
 
     const OWNER: MfgCaller = MfgCaller {
         uid: 501,
+        guid: [1; 16],
         admin: true,
     };
     const OTHER_ADMIN: MfgCaller = MfgCaller {
         uid: 502,
+        guid: [2; 16],
         admin: true,
     };
     const STANDARD: MfgCaller = MfgCaller {
         uid: 503,
+        guid: [3; 16],
         admin: false,
     };
 
@@ -717,8 +749,9 @@ mod tests {
         assert_eq!(offset_of!(MfgTarget, truncated), 36);
         assert_eq!(size_of::<MfgVerdict>(), 16);
         assert_eq!(offset_of!(MfgVerdict, cache), 12);
-        assert_eq!(size_of::<MfgCaller>(), 8);
-        assert_eq!(offset_of!(MfgCaller, admin), 4);
+        assert_eq!(size_of::<MfgCaller>(), 24);
+        assert_eq!(offset_of!(MfgCaller, guid), 4);
+        assert_eq!(offset_of!(MfgCaller, admin), 20);
     }
 
     #[test]
@@ -780,6 +813,17 @@ mod tests {
             )
         };
         assert_eq!(emptied.decision, 1);
+        // Mounting over a directory above the rule, named through the Data
+        // volume, is refused whoever asks.
+        let mount_point = MfgTarget {
+            path: bytes(b"/System/Volumes/Data/Users/example"),
+            ..target
+        };
+        let mounted = unsafe {
+            muster_fileguard_evaluate(engine, EventKind::Mount as u32, 0, &rm, &mount_point, 1)
+        };
+        assert_eq!(mounted.decision, 1);
+        assert_eq!(mounted.operation, u32::from(Operation::Mount.bit()));
 
         let detail = CString::new("ok").unwrap();
         let status = take(unsafe {
@@ -792,8 +836,9 @@ mod tests {
         assert!(status.editable);
         assert!(status.cache_pending);
         assert_eq!(status.owner, Some(501));
-        assert_eq!(status.stats.denied, 3);
-        assert_eq!(status.events.len(), 3);
+        assert_eq!(status.stats.denied, 4);
+        assert_eq!(status.events.len(), 4);
+        assert_eq!(status.events[3].operation, Operation::Mount);
         assert_eq!(status.events[0].path, "/Users/example/Contracts/a.pdf");
         assert_eq!(status.events[0].rule, "r1");
         assert_eq!(status.events[0].pid, 4242);
@@ -831,7 +876,13 @@ mod tests {
         assert!(refused.contains("管理员"), "{refused}");
         assert!(!dir.path().join(RULES_FILE).exists());
         engine.apply(&rules(1), OWNER.into()).unwrap();
-        assert_eq!(read_owner(dir.path()), Some(501));
+        assert_eq!(
+            read_owner(dir.path()),
+            Some(Owner {
+                uid: 501,
+                guid: Some([1; 16])
+            })
+        );
 
         let process = Process {
             executable: b"/bin/rm",
@@ -864,6 +915,7 @@ mod tests {
         }
         let root = MfgCaller {
             uid: 0,
+            guid: [0; 16],
             admin: false,
         };
         assert_eq!(
@@ -893,6 +945,55 @@ mod tests {
         assert!(status.editable);
         assert!(status.events.is_empty());
         assert!(engine.apply(&rules(4), OWNER.into()).is_err());
+
+        // The managing account must still be an administrator, and the same
+        // account: a demoted one, or a new one given its user id, is not.
+        let demoted = MfgCaller {
+            admin: false,
+            ..OTHER_ADMIN
+        };
+        let reused = MfgCaller {
+            guid: [9; 16],
+            ..OTHER_ADMIN
+        };
+        for caller in [demoted, reused] {
+            assert!(engine.apply(&rules(5), caller.into()).is_err());
+            let status = engine.status(ClientState::Running, "", caller.into(), false);
+            assert!(!status.editable);
+        }
+        engine.apply(&rules(5), OTHER_ADMIN.into()).unwrap();
+    }
+
+    #[test]
+    fn a_record_decided_under_the_previous_managers_rules_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path());
+        engine.apply(&rules(1), OWNER.into()).unwrap();
+        // A decision snapshots the rules and records afterwards; the rules
+        // change hands in between.
+        let era = engine.read().era;
+        engine
+            .apply(&RuleSet::new(2, Vec::new()).to_json(), OWNER.into())
+            .unwrap();
+        let record = EventRecord {
+            unix_ms: 1,
+            decision: Decision::Deny,
+            operation: Operation::Delete,
+            path: "/Users/example/Contracts/a".into(),
+            process: "/bin/rm".into(),
+            signing_id: String::new(),
+            team_id: String::new(),
+            pid: 9,
+            rule: "r1".into(),
+        };
+        engine.record(era, record.clone());
+        engine.apply(&rules(3), OTHER_ADMIN.into()).unwrap();
+        let status = engine.status(ClientState::Running, "", OTHER_ADMIN.into(), false);
+        assert!(status.events.is_empty());
+        // Records under the current manager's rules are kept.
+        engine.record(engine.read().era, record);
+        let status = engine.status(ClientState::Running, "", OTHER_ADMIN.into(), false);
+        assert_eq!(status.events.len(), 1);
     }
 
     #[test]

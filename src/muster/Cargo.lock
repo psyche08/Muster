@@ -2264,6 +2264,7 @@ version = "0.1.0"
 dependencies = [
  "env_logger",
  "hex",
+ "libc",
  "log",
  "muster-agent",
  "muster-core",
@@ -2360,6 +2361,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "unicode-normalization",
 ]
 
 [[package]]
