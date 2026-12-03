@@ -1,6 +1,6 @@
 // The catalog, capabilities and action keys are projected by the shared core.
 import { MusterCore, ViewModel, uint64 } from '../core/MusterCore';
-import { DeviceTabs, ErrorLine, capitalized } from './Workspace';
+import { DeviceTabs, ErrorLine } from './Workspace';
 import { AgentCreate } from './AgentCreate';
 import { muster as pb } from '../proto/muster';
 
@@ -182,7 +182,7 @@ struct CatalogSessionRow {
     Row() {
       if (this.row.session) {
         Column() {
-          SessionRow({ session: this.row.session, source: this.row.sourceLabel ?? '', launch: this.row.launchLabel ?? '' })
+          SessionRow({ session: this.row.session, row: this.row })
         }.layoutWeight(1).onClick((): void => this.core.openAgent(this.row.session?.id ?? '', this.row.session?.deviceId ?? ''))
       }
       if (this.row.expandable) {
@@ -206,20 +206,18 @@ struct CatalogSessionRow {
 @ComponentV2
 export struct SessionRow {
   @Param @Require session: pb.v1.IAgentSession;
-  /** How it was started (Desktop, CLI, …), as Rust labels it. */
-  @Param launch: string = '';
-  @Param source: string = '';
+  @Param @Require row: pb.app.IAgentCatalogRow;
 
   build() {
     Column({ space: 4 }) {
       Text(this.session.title || this.session.id || '').fontSize(17).fontWeight(FontWeight.Medium)
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       Row({ space: 6 }) {
-        Text([this.source || this.session.deviceName || capitalized(this.session.provider ?? ''), this.launch]
+        Text([this.row.launchLabel ?? '', this.row.sourceLabel ?? '']
           .filter((s: string): boolean => !!s).join(' · '))
           .fontSize(13).fontColor($r('sys.color.font_secondary')).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-        StateBadge({ state: this.session.state ?? '', processAlive: this.session.processState === 'running' })
+        ActivityBadge({ activity: this.row.activity ?? '', hint: this.row.activityHint ?? '' })
       }
       Row({ space: 8 }) {
         Text(this.session.cwd ?? '').fontSize(12).fontColor($r('sys.color.font_secondary')).maxLines(1)
@@ -233,21 +231,27 @@ export struct SessionRow {
   }
 }
 
+const activityLabels = new Map<string, string>([
+  ['active', 'Active'],
+  ['waiting_approval', 'Needs you'],
+  ['completed', 'Last turn completed'],
+  ['interrupted', 'Last turn interrupted'],
+  ['failed', 'Last turn failed'],
+  ['idle', 'Idle'],
+  ['ended', 'Ended'],
+  ['unconfirmed', 'Unconfirmed']
+]);
+
 @ComponentV2
-export struct StateBadge {
-  @Param @Require state: string;
-  @Param processAlive: boolean = false;
+struct ActivityBadge {
+  @Param @Require activity: string;
+  @Param @Require hint: string;
 
   build() {
-    if (this.state === 'running') {
-      Text('Working').fontSize(12).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary'))
-    } else if (this.state === 'waiting_approval') {
-      Text('Needs approval').fontSize(12).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
-    } else if (this.state === 'idle' || this.state === 'ended') {
-      Text(capitalized(this.state)).fontSize(12).fontColor($r('sys.color.font_secondary'))
-    } else {
-      Text(this.processAlive ? 'Unknown · process alive' : 'Unknown').fontSize(12).fontColor($r('sys.color.font_secondary'))
-    }
+    Text(activityLabels.get(this.activity) ?? 'Unknown').fontSize(12)
+      .fontColor(this.activity === 'active' ? $r('sys.color.font_emphasize') :
+        (this.activity === 'waiting_approval' || this.activity === 'failed' ? $r('app.color.accent') : $r('sys.color.font_secondary')))
+      .accessibilityDescription(this.hint)
   }
 }
 

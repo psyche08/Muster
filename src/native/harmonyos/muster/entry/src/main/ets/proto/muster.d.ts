@@ -1902,6 +1902,9 @@ export namespace muster {
 
             /** DesktopKeyboard key */
             key?: (muster.v1.DesktopKeyboard.Key|null);
+
+            /** DesktopKeyboard stroke */
+            stroke?: (muster.v1.DesktopKeyboard.IStroke|null);
         }
 
         /** Represents a DesktopKeyboard. */
@@ -1922,8 +1925,11 @@ export namespace muster {
             /** DesktopKeyboard key. */
             public key?: (muster.v1.DesktopKeyboard.Key|null);
 
+            /** DesktopKeyboard stroke. */
+            public stroke?: (muster.v1.DesktopKeyboard.IStroke|null);
+
             /** DesktopKeyboard input. */
-            public input?: ("text"|"key");
+            public input?: ("text"|"key"|"stroke");
 
             /**
              * Creates a new DesktopKeyboard instance using the specified properties.
@@ -1966,6 +1972,70 @@ export namespace muster {
                 BACKSPACE = 1,
                 RETURN = 2,
                 ESCAPE = 3
+            }
+
+            /** Properties of a Stroke. */
+            interface IStroke {
+
+                /** Stroke code */
+                code?: (number|null);
+
+                /** Stroke down */
+                down?: (boolean|null);
+
+                /** Stroke modifiers */
+                modifiers?: (number|null);
+            }
+
+            /** Represents a Stroke. */
+            class Stroke implements IStroke {
+
+                /**
+                 * Constructs a new Stroke.
+                 * @param [properties] Properties to set
+                 */
+                constructor(properties?: muster.v1.DesktopKeyboard.IStroke);
+
+                /** Stroke code. */
+                public code: number;
+
+                /** Stroke down. */
+                public down: boolean;
+
+                /** Stroke modifiers. */
+                public modifiers: number;
+
+                /**
+                 * Creates a new Stroke instance using the specified properties.
+                 * @param [properties] Properties to set
+                 * @returns Stroke instance
+                 */
+                public static create(properties?: muster.v1.DesktopKeyboard.IStroke): muster.v1.DesktopKeyboard.Stroke;
+
+                /**
+                 * Encodes the specified Stroke message. Does not implicitly {@link muster.v1.DesktopKeyboard.Stroke.verify|verify} messages.
+                 * @param message Stroke message or plain object to encode
+                 * @param [writer] Writer to encode to
+                 * @returns Writer
+                 */
+                public static encode(message: muster.v1.DesktopKeyboard.IStroke, writer?: $protobuf.Writer): $protobuf.Writer;
+
+                /**
+                 * Decodes a Stroke message from the specified reader or buffer.
+                 * @param reader Reader or buffer to decode from
+                 * @param [length] Message length if known beforehand
+                 * @returns Stroke
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DesktopKeyboard.Stroke;
+
+                /**
+                 * Gets the default type url for Stroke
+                 * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns The default type url
+                 */
+                public static getTypeUrl(typeUrlPrefix?: string): string;
             }
         }
 
@@ -6566,6 +6636,12 @@ export namespace muster {
 
             /** AgentSession musterArchivable */
             musterArchivable?: (boolean|null);
+
+            /** AgentSession lastTurnOutcome */
+            lastTurnOutcome?: (string|null);
+
+            /** AgentSession lastTurnUnix */
+            lastTurnUnix?: (number|Long|null);
         }
 
         /** Represents an AgentSession. */
@@ -6660,6 +6736,12 @@ export namespace muster {
 
             /** AgentSession musterArchivable. */
             public musterArchivable: boolean;
+
+            /** AgentSession lastTurnOutcome. */
+            public lastTurnOutcome: string;
+
+            /** AgentSession lastTurnUnix. */
+            public lastTurnUnix: (number|Long);
 
             /**
              * Creates a new AgentSession instance using the specified properties.
@@ -13610,6 +13692,9 @@ export namespace muster {
             /** Intent setPolicy */
             setPolicy?: (muster.app.ISetPolicy|null);
 
+            /** Intent editApplicationAccess */
+            editApplicationAccess?: (muster.app.IEditApplicationAccess|null);
+
             /** Intent selectDevice */
             selectDevice?: (muster.app.ISelectDevice|null);
 
@@ -13851,6 +13936,9 @@ export namespace muster {
             /** Intent setPolicy. */
             public setPolicy?: (muster.app.ISetPolicy|null);
 
+            /** Intent editApplicationAccess. */
+            public editApplicationAccess?: (muster.app.IEditApplicationAccess|null);
+
             /** Intent selectDevice. */
             public selectDevice?: (muster.app.ISelectDevice|null);
 
@@ -14044,7 +14132,7 @@ export namespace muster {
             public agentLoadWork?: (muster.app.IAgentLoadWork|null);
 
             /** Intent it. */
-            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork");
+            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork");
 
             /**
              * Creates a new Intent instance using the specified properties.
@@ -15480,6 +15568,134 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of an EditApplicationAccess. */
+        interface IEditApplicationAccess {
+
+            /** EditApplicationAccess bundleId */
+            bundleId?: (string|null);
+
+            /** EditApplicationAccess enabled */
+            enabled?: (boolean|null);
+        }
+
+        /** Represents an EditApplicationAccess. */
+        class EditApplicationAccess implements IEditApplicationAccess {
+
+            /**
+             * Constructs a new EditApplicationAccess.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IEditApplicationAccess);
+
+            /** EditApplicationAccess bundleId. */
+            public bundleId: string;
+
+            /** EditApplicationAccess enabled. */
+            public enabled: boolean;
+
+            /**
+             * Creates a new EditApplicationAccess instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns EditApplicationAccess instance
+             */
+            public static create(properties?: muster.app.IEditApplicationAccess): muster.app.EditApplicationAccess;
+
+            /**
+             * Encodes the specified EditApplicationAccess message. Does not implicitly {@link muster.app.EditApplicationAccess.verify|verify} messages.
+             * @param message EditApplicationAccess message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IEditApplicationAccess, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an EditApplicationAccess message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns EditApplicationAccess
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.EditApplicationAccess;
+
+            /**
+             * Gets the default type url for EditApplicationAccess
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of an ApplicationAccessView. */
+        interface IApplicationAccessView {
+
+            /** ApplicationAccessView bundles */
+            bundles?: (string[]|null);
+
+            /** ApplicationAccessView orcaBundleId */
+            orcaBundleId?: (string|null);
+
+            /** ApplicationAccessView orcaEnabled */
+            orcaEnabled?: (boolean|null);
+
+            /** ApplicationAccessView changed */
+            changed?: (boolean|null);
+        }
+
+        /** Represents an ApplicationAccessView. */
+        class ApplicationAccessView implements IApplicationAccessView {
+
+            /**
+             * Constructs a new ApplicationAccessView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IApplicationAccessView);
+
+            /** ApplicationAccessView bundles. */
+            public bundles: string[];
+
+            /** ApplicationAccessView orcaBundleId. */
+            public orcaBundleId: string;
+
+            /** ApplicationAccessView orcaEnabled. */
+            public orcaEnabled: boolean;
+
+            /** ApplicationAccessView changed. */
+            public changed: boolean;
+
+            /**
+             * Creates a new ApplicationAccessView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ApplicationAccessView instance
+             */
+            public static create(properties?: muster.app.IApplicationAccessView): muster.app.ApplicationAccessView;
+
+            /**
+             * Encodes the specified ApplicationAccessView message. Does not implicitly {@link muster.app.ApplicationAccessView.verify|verify} messages.
+             * @param message ApplicationAccessView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IApplicationAccessView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an ApplicationAccessView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ApplicationAccessView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ApplicationAccessView;
+
+            /**
+             * Gets the default type url for ApplicationAccessView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of a SetPolicy. */
         interface ISetPolicy {
 
@@ -15973,6 +16189,12 @@ export namespace muster {
             /** AgentCatalogRow launchLabel */
             launchLabel?: (string|null);
 
+            /** AgentCatalogRow activity */
+            activity?: (string|null);
+
+            /** AgentCatalogRow activityHint */
+            activityHint?: (string|null);
+
             /** AgentCatalogRow canArchive */
             canArchive?: (boolean|null);
         }
@@ -16021,6 +16243,12 @@ export namespace muster {
 
             /** AgentCatalogRow launchLabel. */
             public launchLabel: string;
+
+            /** AgentCatalogRow activity. */
+            public activity: string;
+
+            /** AgentCatalogRow activityHint. */
+            public activityHint: string;
 
             /** AgentCatalogRow canArchive. */
             public canArchive: boolean;
@@ -19265,6 +19493,9 @@ export namespace muster {
             /** ViewModel policy */
             policy?: (muster.v1.IPolicy|null);
 
+            /** ViewModel applicationAccess */
+            applicationAccess?: (muster.app.IApplicationAccessView|null);
+
             /** ViewModel embedded */
             embedded?: (boolean|null);
 
@@ -19397,6 +19628,9 @@ export namespace muster {
 
             /** ViewModel policy. */
             public policy?: (muster.v1.IPolicy|null);
+
+            /** ViewModel applicationAccess. */
+            public applicationAccess?: (muster.app.IApplicationAccessView|null);
 
             /** ViewModel embedded. */
             public embedded: boolean;
