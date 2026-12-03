@@ -563,7 +563,7 @@ impl FileGuard {
             editor,
             editor_error,
             editor_field,
-            allowed_hint: "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。".into(),
+            allowed_hint: "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。例外信任程序替别的进程做的一切：开着 RunAsNode 的 Electron 应用（如 VS Code，可经 ELECTRON_RUN_AS_NODE、NODE_OPTIONS 或 --inspect 运行任意代码）、脚本解释器和可被脚本驱动的应用，任何进程都能借它们改动受保护的文件。「允许 Apple 系统程序」同样放行 sh、zsh、osascript、cp、mv、rm 等命令行工具，任何进程运行它们即可绕过规则，只在任何 Apple 程序都可以写入时打开。".into(),
         }
     }
 }

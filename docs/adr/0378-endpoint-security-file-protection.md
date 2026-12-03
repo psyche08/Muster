@@ -243,11 +243,27 @@ every rule and decision.
   library), or when it can be debugged (`get-task-allow`, as Xcode's Debug
   builds have, lets root or a debugger drive it through its task port
   without ever setting `CS_DEBUGGED`). Such processes never match those
-  exceptions, which typically leaves out plug-in hosts and Electron apps;
+  exceptions, which typically leaves out plug-in hosts and Debug builds;
   a path exception still names them and is correspondingly weaker. ES
   does not report entitlements, so a process that keeps library
   validation but allows DYLD environment variables is trusted: it can only
   load libraries of its own team or Apple.
+- Any exception (signature or path) trusts everything the program does
+  when another process asks it to. An Electron app that keeps library
+  validation, as VS Code does, is trusted, yet with its `RunAsNode` fuse
+  on (the default) any process can run JavaScript in it through
+  `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` or `--inspect`; interpreters,
+  script hosts and apps driven by Apple events are the same. ES reports
+  neither Electron fuses nor, at a file event, the environment a process
+  was started with, so the engine cannot tell such a run from the app's
+  own work. The settings hint warns about this.
+- The Apple programs toggle, and a `signing:platform:` or cdhash
+  exception naming one, trust the command-line programs macOS ships too:
+  shells, `osascript`, `perl`, `cp`, `mv`, `rm`, `find -exec`, `xargs`,
+  `env`. Decisions look at the process doing the operation, not the one
+  responsible for it, so any process gets through by running one of them
+  (`/bin/cp` into a protected directory). The toggle suits rules where any
+  Apple program may write; the settings hint says so.
 - Hard links created before a rule existed reach the same file from an
   unwatched path; creating a new hard link from a protected file to a name
   outside its rule is denied by any rule that covers it.
@@ -324,9 +340,12 @@ every rule and decision.
   characters of a rule's name, in any equivalent spelling, reach the
   extension too; they are allowed and, for opens, cached.
 - Signature exceptions no longer match programs that disable library
-  validation or allow debugging, such as many plug-in hosts, Electron apps
-  and Debug builds; the settings hint says so, and those programs need a
-  path exception.
+  validation or allow debugging, such as many plug-in hosts and Debug
+  builds; the settings hint says so, and those programs need a path
+  exception. The hint also warns that an exception trusts whatever the
+  program runs for others (Electron apps with `RunAsNode`, interpreters,
+  scriptable apps), and that the Apple programs toggle lets shells and
+  file utilities through.
 - `muster-fileguard` depends on `unicode-normalization` (already in the
   workspace lock) and carries a generated case-folding table; both must
   move to a new Unicode version together, which a compile-time assertion
