@@ -6,7 +6,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 ANCHOR = "83af86ad489cdd4915827cfa1ba285f0f75bcb6d"  # First-parent integration of 1.2.0 (139).
-MAIN_BASE = "fa0922ca08b5a0785102b9ff32c9b4e0e81db88e"  # Last main tip before integration.
+MAIN_BASE = "fa0922ca08b5a0785102b9ff32c9b4e0e81db88e"  # Main baseline when the integration PR was prepared.
 MAIN_BASE_DISTANCE = 24  # Continue the refactor release sequence (ADR 0372).
 APPLE = Path("src/native/apple/MusterApp")
 

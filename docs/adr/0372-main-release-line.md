@@ -10,7 +10,7 @@ The refactor branch contains the first-parent anchor for the existing desktop re
 
 ## Decision
 
-Continue the sequence on main from its last pre-integration tip at distance 24. Its first integration merge has distance 25, giving product version 1.4.5 and Apple desktop build 164. Keep the previous calculation on branches descended along the original first-parent chain. Build both Apple packages from the verified main merge commit. Advance the registered-device OTA from build 140 to 141. Publish the notarized Mac ZIP and SHA256SUMS on GitHub and update the signed desktop feed and registered-device OTA on the download site.
+Continue the sequence on main from the main baseline before PR 373 at distance 24. The intervening HarmonyOS merge and the integration merge advance that to distance 26, giving product version 1.4.6 and Apple desktop build 165. Keep the previous calculation on branches descended along the original first-parent chain. Build both Apple packages from the verified main merge commit. Advance the registered-device OTA from build 140 to 141. Publish the notarized Mac ZIP and SHA256SUMS on GitHub and update the signed desktop feed and registered-device OTA on the download site.
 
 Preserve provider-bound custom CLI titles during integration. In their absence, retain the selected CatBoss model in the generated title. The Apple creation form retains the model selector and the shared caption style.
 
