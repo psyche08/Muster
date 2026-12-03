@@ -14,13 +14,16 @@
 //! No I/O, no runtime: the extension's storage and the app's path
 //! canonicalization live with their callers.
 
+mod access;
 mod engine;
 mod rules;
 mod status;
 
+pub use access::Caller;
 pub use engine::{
-    CS_DEBUGGED, CS_SIGNED, CS_VALID, Compiled, Decision, Event, EventKind, FREAD, FWRITE,
-    MuteKind, MuteTarget, Process, Role, Target, Verdict,
+    CS_DEBUGGED, CS_FORCED_LV, CS_HARD, CS_KILL, CS_REQUIRE_LV, CS_RUNTIME, CS_SIGNED, CS_VALID,
+    Compiled, Decision, Event, EventKind, FREAD, FWRITE, MuteKind, MuteTarget, O_TRUNC, Process,
+    Role, Target, Verdict,
 };
 pub use rules::{
     Allowed, FORMAT, FORMAT_VERSION, Field, MAX_ALLOWED, MAX_NOTE, MAX_PATH, MAX_RULES, Mode,

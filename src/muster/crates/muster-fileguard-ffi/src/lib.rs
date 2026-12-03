@@ -4,11 +4,11 @@
 //! The extension is a separate root process launched by the system, not an
 //! app shell, so it does not use muster-ffi's message ABI. It links this
 //! static library and keeps only what the operating system alone can do:
-//! the Endpoint Security client, its XPC listener and the caller check.
-//! Everything else is here: reading and atomically replacing the stored
-//! rule set in the extension's root-owned directory, compiling it, the
-//! decision for every event, the watch list, recent deny/audit records and
-//! the status the app shows.
+//! the Endpoint Security client, its XPC listener, the caller's signature
+//! and account. Everything else is here: reading and atomically replacing
+//! the stored rule set in the extension's root-owned directory, who may
+//! change it, compiling it, the decision for every event, the watch list,
+//! recent deny/audit records and the status the app shows.
 //!
 //! Every exported function catches panics; a decision that cannot be made
 //! is [`Verdict::FAIL_OPEN`].
@@ -25,12 +25,14 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
-    ClientState, Compiled, Decision, Event, EventKind, EventRecord, ExtensionStatus, MAX_EVENTS,
-    Operation, Process, Role, RuleSet, Stats, Target, TargetList, Verdict,
+    Caller, ClientState, Compiled, Decision, Event, EventKind, EventRecord, ExtensionStatus,
+    MAX_EVENTS, Operation, Process, Role, RuleSet, Stats, Target, TargetList, Verdict,
 };
 
 /// The stored rule set inside the extension's directory.
 pub const RULES_FILE: &str = "rules.json";
+/// The account that manages the rules (`{"uid":N}`), next to them.
+pub const OWNER_FILE: &str = "owner.json";
 /// The most files one event names (rename, link, clone, copy, exchange: 2).
 const MAX_TARGETS: usize = 4;
 
@@ -38,6 +40,8 @@ const MAX_TARGETS: usize = 4;
 pub struct Engine {
     dir: PathBuf,
     active: RwLock<Active>,
+    /// Applies run one at a time; evaluation never waits for their I/O.
+    applying: Mutex<()>,
     events: Mutex<VecDeque<EventRecord>>,
     denied: AtomicU64,
     audited: AtomicU64,
@@ -49,6 +53,7 @@ struct Active {
     set: RuleSet,
     compiled: Arc<Compiled>,
     load_error: String,
+    owner: Option<u32>,
 }
 
 impl Engine {
@@ -79,7 +84,9 @@ impl Engine {
                 set,
                 compiled,
                 load_error,
+                owner: read_owner(dir),
             }),
+            applying: Mutex::new(()),
             events: Mutex::new(VecDeque::with_capacity(MAX_EVENTS)),
             denied: AtomicU64::new(0),
             audited: AtomicU64::new(0),
@@ -88,28 +95,55 @@ impl Engine {
         }
     }
 
-    /// Validates `bytes` as a rule set, stores it atomically, then makes it
-    /// active. A set that fails either step changes nothing.
-    pub fn apply(&self, bytes: &[u8]) -> Result<(), String> {
+    /// Validates `bytes` as a rule set, checks that `caller` may replace
+    /// the rules, stores the set (and who now manages it) atomically, then
+    /// makes it active. A set refused at any step changes nothing.
+    pub fn apply(&self, bytes: &[u8], caller: Caller) -> Result<(), String> {
+        let _one = self.applying.lock().unwrap_or_else(|e| e.into_inner());
+        let owner = self.read().owner;
+        if !caller.may_manage(owner) {
+            return Err(caller.refusal(owner));
+        }
         let set = RuleSet::parse(bytes).map_err(|e| e.to_string())?;
-        persist(&self.dir, &set.to_json())
-            .map_err(|e| format!("cannot store rules in {}: {e}", self.dir.display()))?;
+        let next_owner = caller.next_owner(owner, &set);
+        let store_error =
+            |e: io::Error| format!("cannot store rules in {}: {e}", self.dir.display());
+        // Taking the rules over is stored before them and giving them up
+        // after them, so a failure in between never leaves stored rules
+        // that nobody manages.
+        if next_owner.is_some() && next_owner != owner {
+            write_owner(&self.dir, next_owner).map_err(store_error)?;
+        }
+        persist(&self.dir, RULES_FILE, &set.to_json()).map_err(store_error)?;
+        if next_owner.is_none() && owner.is_some() && write_owner(&self.dir, None).is_err() {
+            // The previous manager stays recorded: stricter, not weaker.
+            self.count_error();
+        }
         let compiled = Arc::new(compile(&self.dir, &set));
         let mut active = self.active.write().unwrap_or_else(|e| e.into_inner());
         *active = Active {
             set,
             compiled,
             load_error: String::new(),
+            owner: next_owner,
         };
+        drop(active);
+        if next_owner != owner {
+            // Records made under the previous manager's rules are theirs.
+            self.events
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+        }
         Ok(())
     }
 
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, Active> {
+        self.active.read().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn compiled(&self) -> Arc<Compiled> {
-        self.active
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .compiled
-            .clone()
+        self.read().compiled.clone()
     }
 
     /// Decides one event and records a denial or an audit.
@@ -155,24 +189,37 @@ impl Engine {
         verdict
     }
 
-    pub fn status(&self, client: ClientState, detail: &str) -> ExtensionStatus {
-        let active = self.active.read().unwrap_or_else(|e| e.into_inner());
+    /// The status as `caller` may see it: the rules and counters for
+    /// anyone, the records only for an account that may manage the rules.
+    pub fn status(
+        &self,
+        client: ClientState,
+        detail: &str,
+        caller: Caller,
+        cache_pending: bool,
+    ) -> ExtensionStatus {
+        let active = self.read();
         let mut status = ExtensionStatus::new(client, active.set.clone());
         status.client_detail = detail.to_string();
         status.load_error = active.load_error.clone();
+        status.owner = active.owner;
+        status.editable = caller.may_manage(active.owner);
+        status.cache_pending = cache_pending;
         status.stats = Stats {
             denied: self.denied.load(Ordering::Relaxed),
             audited: self.audited.load(Ordering::Relaxed),
             deadline_allows: self.deadline_allows.load(Ordering::Relaxed),
             errors: self.errors.load(Ordering::Relaxed),
         };
-        status.events = self
-            .events
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .cloned()
-            .collect();
+        if status.editable {
+            status.events = self
+                .events
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .cloned()
+                .collect();
+        }
         status
     }
 
@@ -207,11 +254,31 @@ fn ensure_dir(dir: &Path) -> io::Result<()> {
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
 }
 
-/// Write to a temporary file, flush it, rename it over the stored set and
-/// flush the directory: a crash leaves the old set or the new one.
-fn persist(dir: &Path, bytes: &[u8]) -> io::Result<()> {
+/// The recorded managing account. A missing or unreadable record means
+/// nobody manages the rules yet: the directory is root's and no other
+/// process may write it, so damage is a disk fault, and locking every
+/// account out of rules nobody can then remove would be worse.
+fn read_owner(dir: &Path) -> Option<u32> {
+    let bytes = fs::read(dir.join(OWNER_FILE)).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    value.get("uid")?.as_u64()?.try_into().ok()
+}
+
+fn write_owner(dir: &Path, owner: Option<u32>) -> io::Result<()> {
+    match owner {
+        Some(uid) => persist(dir, OWNER_FILE, format!("{{\"uid\":{uid}}}\n").as_bytes()),
+        None => match fs::remove_file(dir.join(OWNER_FILE)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => fs::File::open(dir)?.sync_all(),
+        },
+    }
+}
+
+/// Write to a temporary file, flush it, rename it over the stored file and
+/// flush the directory: a crash leaves the old content or the new one.
+fn persist(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     ensure_dir(dir)?;
-    let temporary = dir.join(format!(".{RULES_FILE}.tmp"));
+    let temporary = dir.join(format!(".{name}.tmp"));
     let mut file = OpenOptions::new()
         .write(true)
         .create(true)
@@ -221,7 +288,7 @@ fn persist(dir: &Path, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
-    fs::rename(&temporary, dir.join(RULES_FILE))?;
+    fs::rename(&temporary, dir.join(name))?;
     fs::File::open(dir)?.sync_all()
 }
 
@@ -311,6 +378,28 @@ pub struct MfgVerdict {
     pub cache: bool,
 }
 
+/// The account asking over XPC: the peer's effective uid, and whether it
+/// is a member of the `admin` group.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct MfgCaller {
+    pub uid: u32,
+    pub admin: bool,
+}
+
+impl From<MfgCaller> for Caller {
+    fn from(caller: MfgCaller) -> Caller {
+        Caller {
+            uid: caller.uid,
+            admin: caller.admin,
+        }
+    }
+}
+
+/// `muster_fileguard_status` flag: the kernel's cache of earlier answers
+/// has not been cleared since the rules changed.
+pub const MFG_STATUS_CACHE_PENDING: u32 = 1;
+
 impl From<Verdict> for MfgVerdict {
     fn from(verdict: Verdict) -> MfgVerdict {
         MfgVerdict {
@@ -354,8 +443,10 @@ pub unsafe extern "C" fn muster_fileguard_close(engine: *mut Engine) {
     }
 }
 
-/// Decides one event. `event` is an `MFG_EVENT_*` value; `open_flags` the
-/// open's `fflag`. Fails open on anything it cannot read.
+/// Decides one event. `event` is an `MFG_EVENT_*` value; `detail` the
+/// open's `fflag`, or a setattrlist's `attrlist.commonattr` (every bit set
+/// when it also names other attribute groups). Fails open on anything it
+/// cannot read.
 ///
 /// # Safety
 /// `engine` must be live; `process` must point to a valid `MfgProcess` and
@@ -364,7 +455,7 @@ pub unsafe extern "C" fn muster_fileguard_close(engine: *mut Engine) {
 pub unsafe extern "C" fn muster_fileguard_evaluate(
     engine: *const Engine,
     event: u32,
-    open_flags: i32,
+    detail: i32,
     process: *const MfgProcess,
     targets: *const MfgTarget,
     count: usize,
@@ -417,7 +508,7 @@ pub unsafe extern "C" fn muster_fileguard_evaluate(
         }
         let event = Event {
             kind,
-            open_flags,
+            detail,
             process,
             targets: &files[..count],
         };
@@ -432,8 +523,9 @@ pub unsafe extern "C" fn muster_fileguard_evaluate(
     }
 }
 
-/// Validates, stores and activates a rule set. On failure returns false and,
-/// when `error` is non-null, a UTF-8 message there.
+/// Validates, authorizes (`caller` must manage the rules) stores and
+/// activates a rule set. On failure returns false, changes nothing and,
+/// when `error` is non-null, puts a UTF-8 message there.
 ///
 /// # Safety
 /// `engine` must be live; `bytes` must point to `len` bytes; `error` must be
@@ -441,6 +533,7 @@ pub unsafe extern "C" fn muster_fileguard_evaluate(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn muster_fileguard_apply(
     engine: *const Engine,
+    caller: MfgCaller,
     bytes: *const u8,
     len: usize,
     error: *mut MfgBuffer,
@@ -449,7 +542,7 @@ pub unsafe extern "C" fn muster_fileguard_apply(
     let input = unsafe { MfgBytes { ptr: bytes, len }.slice() };
     let result = match unsafe { engine.as_ref() } {
         None => Err("no engine".to_string()),
-        Some(engine) => catch_unwind(AssertUnwindSafe(|| engine.apply(input)))
+        Some(engine) => catch_unwind(AssertUnwindSafe(|| engine.apply(input, caller.into())))
             .unwrap_or_else(|_| Err("internal error".to_string())),
     };
     match result {
@@ -464,16 +557,19 @@ pub unsafe extern "C" fn muster_fileguard_apply(
     }
 }
 
-/// The status (JSON, `muster_fileguard::ExtensionStatus`). `client_state`
-/// is an `MFG_CLIENT_*` value; `detail` a C string or null.
+/// The status (JSON, `muster_fileguard::ExtensionStatus`) as `caller` may
+/// see it. `client_state` is an `MFG_CLIENT_*` value; `detail` a C string
+/// or null; `flags` `MFG_STATUS_*` bits.
 ///
 /// # Safety
 /// `engine` must be live; `detail` null or a valid C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn muster_fileguard_status(
     engine: *const Engine,
+    caller: MfgCaller,
     client_state: u32,
     detail: *const c_char,
+    flags: u32,
 ) -> MfgBuffer {
     // SAFETY: the caller's contract above.
     let Some(engine) = (unsafe { engine.as_ref() }) else {
@@ -489,7 +585,12 @@ pub unsafe extern "C" fn muster_fileguard_status(
     };
     catch_unwind(AssertUnwindSafe(|| {
         engine
-            .status(ClientState::from_raw(client_state), &detail)
+            .status(
+                ClientState::from_raw(client_state),
+                &detail,
+                caller.into(),
+                flags & MFG_STATUS_CACHE_PENDING != 0,
+            )
             .to_json()
     }))
     .map(MfgBuffer::new)
@@ -542,9 +643,22 @@ pub unsafe extern "C" fn muster_fileguard_buffer_free(buffer: MfgBuffer) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use muster_fileguard::{FREAD, FWRITE, Mode, Rule, Scope};
+    use muster_fileguard::{FREAD, FWRITE, Mode, MuteKind, O_TRUNC, Rule, Scope};
     use std::ffi::CString;
     use std::mem::{offset_of, size_of};
+
+    const OWNER: MfgCaller = MfgCaller {
+        uid: 501,
+        admin: true,
+    };
+    const OTHER_ADMIN: MfgCaller = MfgCaller {
+        uid: 502,
+        admin: true,
+    };
+    const STANDARD: MfgCaller = MfgCaller {
+        uid: 503,
+        admin: false,
+    };
 
     fn bytes(text: &[u8]) -> MfgBytes {
         MfgBytes {
@@ -580,6 +694,14 @@ mod tests {
         .to_json()
     }
 
+    /// The kernel reports `path` for this watch list.
+    fn watched(targets: &TargetList, path: &str) -> bool {
+        targets
+            .targets
+            .iter()
+            .any(|t| t.kind == MuteKind::Prefix && path.starts_with(&t.path))
+    }
+
     /// The header's `_Static_assert`s pin the same numbers.
     #[test]
     fn the_c_layout_matches_the_header() {
@@ -595,6 +717,8 @@ mod tests {
         assert_eq!(offset_of!(MfgTarget, truncated), 36);
         assert_eq!(size_of::<MfgVerdict>(), 16);
         assert_eq!(offset_of!(MfgVerdict, cache), 12);
+        assert_eq!(size_of::<MfgCaller>(), 8);
+        assert_eq!(offset_of!(MfgCaller, admin), 4);
     }
 
     #[test]
@@ -609,7 +733,9 @@ mod tests {
 
         let set = rules(5);
         let mut error = MfgBuffer::EMPTY;
-        assert!(unsafe { muster_fileguard_apply(engine, set.as_ptr(), set.len(), &mut error) });
+        assert!(unsafe {
+            muster_fileguard_apply(engine, OWNER, set.as_ptr(), set.len(), &mut error)
+        });
         assert!(error.ptr.is_null());
         let stored = fs::metadata(state.join(RULES_FILE)).unwrap();
         assert_eq!(stored.permissions().mode() & 0o777, 0o600);
@@ -643,15 +769,31 @@ mod tests {
             muster_fileguard_evaluate(engine, EventKind::Open as u32, FWRITE, &rm, &target, 1)
         };
         assert_eq!((write.decision, write.authorized_flags), (1, 0));
+        let emptied = unsafe {
+            muster_fileguard_evaluate(
+                engine,
+                EventKind::Open as u32,
+                FREAD | O_TRUNC,
+                &rm,
+                &target,
+                1,
+            )
+        };
+        assert_eq!(emptied.decision, 1);
 
         let detail = CString::new("ok").unwrap();
-        let status = take(unsafe { muster_fileguard_status(engine, 1, detail.as_ptr()) });
+        let status = take(unsafe {
+            muster_fileguard_status(engine, OWNER, 1, detail.as_ptr(), MFG_STATUS_CACHE_PENDING)
+        });
         let status = ExtensionStatus::parse(&status).unwrap();
         assert_eq!(status.client, ClientState::Running);
         assert_eq!(status.client_detail, "ok");
         assert_eq!(status.rules.revision, 5);
-        assert_eq!(status.stats.denied, 2);
-        assert_eq!(status.events.len(), 2);
+        assert!(status.editable);
+        assert!(status.cache_pending);
+        assert_eq!(status.owner, Some(501));
+        assert_eq!(status.stats.denied, 3);
+        assert_eq!(status.events.len(), 3);
         assert_eq!(status.events[0].path, "/Users/example/Contracts/a.pdf");
         assert_eq!(status.events[0].rule, "r1");
         assert_eq!(status.events[0].pid, 4242);
@@ -659,39 +801,134 @@ mod tests {
         let targets: TargetList =
             serde_json::from_slice(&take(unsafe { muster_fileguard_targets(engine) })).unwrap();
         assert_eq!(targets.revision, 5);
-        assert!(
-            targets
-                .targets
-                .iter()
-                .any(|t| t.path == "/Users/example/Contracts")
-        );
+        assert!(watched(&targets, "/Users/example/Contracts/a.pdf"));
+        assert!(watched(&targets, "/Users/example/contracts"));
         // The extension's own directory is always watched.
-        assert!(
-            targets
-                .targets
-                .iter()
-                .any(|t| t.path == state.to_str().unwrap())
-        );
+        assert!(watched(&targets, state.join(RULES_FILE).to_str().unwrap()));
         unsafe { muster_fileguard_close(engine) };
 
         let reopened = Engine::open(&state);
-        let status = reopened.status(ClientState::Starting, "");
+        let status = reopened.status(ClientState::Starting, "", OWNER.into(), false);
         assert_eq!(status.rules, RuleSet::parse(&set).unwrap());
         assert!(status.load_error.is_empty());
         assert!(status.events.is_empty());
+        assert!(!status.cache_pending);
+        // Who manages the rules survives the restart too.
+        assert_eq!(status.owner, Some(501));
+        assert!(
+            !reopened
+                .status(ClientState::Running, "", OTHER_ADMIN.into(), false)
+                .editable
+        );
+    }
+
+    #[test]
+    fn only_the_managing_account_changes_the_rules_or_sees_the_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path());
+        // Nobody manages the rules yet: only an administrator may start.
+        let refused = engine.apply(&rules(1), STANDARD.into()).unwrap_err();
+        assert!(refused.contains("管理员"), "{refused}");
+        assert!(!dir.path().join(RULES_FILE).exists());
+        engine.apply(&rules(1), OWNER.into()).unwrap();
+        assert_eq!(read_owner(dir.path()), Some(501));
+
+        let process = Process {
+            executable: b"/bin/rm",
+            ..Process::default()
+        };
+        let targets = [Target::file(b"/Users/example/Contracts/a", Role::Source)];
+        engine.evaluate(
+            &Event {
+                kind: EventKind::Unlink,
+                detail: 0,
+                process,
+                targets: &targets,
+            },
+            9,
+        );
+
+        for other in [OTHER_ADMIN, STANDARD] {
+            let mut error = MfgBuffer::EMPTY;
+            let empty = RuleSet::new(2, Vec::new()).to_json();
+            assert!(!unsafe {
+                muster_fileguard_apply(&engine, other, empty.as_ptr(), empty.len(), &mut error)
+            });
+            let message = String::from_utf8(take(error)).unwrap();
+            assert!(message.contains("501"), "{message}");
+            let status = engine.status(ClientState::Running, "", other.into(), false);
+            assert!(!status.editable);
+            assert_eq!(status.rules.rules.len(), 1);
+            assert_eq!(status.stats.denied, 1);
+            assert!(status.events.is_empty(), "records are the owner's");
+        }
+        let root = MfgCaller {
+            uid: 0,
+            admin: false,
+        };
+        assert_eq!(
+            engine
+                .status(ClientState::Running, "", root.into(), false)
+                .events
+                .len(),
+            1
+        );
+        assert_eq!(
+            engine
+                .status(ClientState::Running, "", OWNER.into(), false)
+                .events
+                .len(),
+            1
+        );
+
+        // An empty set gives the rules up; the next administrator takes over
+        // without seeing the previous records.
+        engine
+            .apply(&RuleSet::new(2, Vec::new()).to_json(), OWNER.into())
+            .unwrap();
+        assert_eq!(read_owner(dir.path()), None);
+        engine.apply(&rules(3), OTHER_ADMIN.into()).unwrap();
+        let status = engine.status(ClientState::Running, "", OTHER_ADMIN.into(), false);
+        assert_eq!(status.owner, Some(502));
+        assert!(status.editable);
+        assert!(status.events.is_empty());
+        assert!(engine.apply(&rules(4), OWNER.into()).is_err());
+    }
+
+    #[test]
+    fn a_damaged_owner_record_lets_an_administrator_take_over() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(OWNER_FILE), b"{not json").unwrap();
+        let engine = Engine::open(dir.path());
+        let status = engine.status(ClientState::Running, "", OTHER_ADMIN.into(), false);
+        assert_eq!(status.owner, None);
+        assert!(status.editable);
+        assert!(
+            !engine
+                .status(ClientState::Running, "", STANDARD.into(), false)
+                .editable
+        );
     }
 
     #[test]
     fn an_invalid_set_changes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::open(dir.path());
-        engine.apply(&rules(1)).unwrap();
+        engine.apply(&rules(1), OWNER.into()).unwrap();
         let bad = br#"{"format":"muster.fileguard.rules","version":1,"rules":[{"id":"r1","path":"/","operations":["write"]}]}"#;
         let mut error = MfgBuffer::EMPTY;
-        assert!(!unsafe { muster_fileguard_apply(&engine, bad.as_ptr(), bad.len(), &mut error) });
+        assert!(!unsafe {
+            muster_fileguard_apply(&engine, OWNER, bad.as_ptr(), bad.len(), &mut error)
+        });
         let message = String::from_utf8(take(error)).unwrap();
         assert!(message.contains("根目录"), "{message}");
-        assert_eq!(engine.status(ClientState::Running, "").rules.revision, 1);
+        assert_eq!(
+            engine
+                .status(ClientState::Running, "", OWNER.into(), false)
+                .rules
+                .revision,
+            1
+        );
         assert_eq!(
             RuleSet::parse(&fs::read(dir.path().join(RULES_FILE)).unwrap())
                 .unwrap()
@@ -705,7 +942,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(RULES_FILE), b"{not json").unwrap();
         let engine = Engine::open(dir.path());
-        let status = engine.status(ClientState::Running, "");
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
         assert!(
             status.load_error.contains("unreadable"),
             "{}",
@@ -713,12 +950,10 @@ mod tests {
         );
         assert!(status.rules.rules.is_empty());
         let targets = engine.targets();
-        assert!(
-            targets
-                .targets
-                .iter()
-                .any(|t| t.path == dir.path().to_str().unwrap())
-        );
+        assert!(watched(
+            &targets,
+            dir.path().join(RULES_FILE).to_str().unwrap()
+        ));
     }
 
     #[test]
@@ -764,7 +999,9 @@ mod tests {
             );
             muster_fileguard_count(&engine, 1);
         }
-        let stats = engine.status(ClientState::Running, "").stats;
+        let stats = engine
+            .status(ClientState::Running, "", STANDARD.into(), false)
+            .stats;
         assert_eq!(stats.errors, 4);
         assert_eq!(stats.deadline_allows, 1);
         assert!(unsafe { muster_fileguard_open(std::ptr::null()) }.is_null());
@@ -774,7 +1011,7 @@ mod tests {
     fn records_keep_only_the_newest() {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::open(dir.path());
-        engine.apply(&rules(1)).unwrap();
+        engine.apply(&rules(1), OWNER.into()).unwrap();
         let process = Process {
             executable: b"/bin/rm",
             codesigning_flags: 0,
@@ -786,14 +1023,14 @@ mod tests {
             engine.evaluate(
                 &Event {
                     kind: EventKind::Unlink,
-                    open_flags: 0,
+                    detail: 0,
                     process,
                     targets: &targets,
                 },
                 7,
             );
         }
-        let status = engine.status(ClientState::Running, "");
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
         assert_eq!(status.events.len(), MAX_EVENTS);
         assert_eq!(status.events[0].path, "/Users/example/Contracts/f3");
         assert_eq!(status.stats.denied, (MAX_EVENTS + 3) as u64);

@@ -29,17 +29,20 @@ final class FileGuardAdapter {
 
     func perform(_ effect: Muster_App_FileGuardEffect, reply: @escaping Reply) {
         let facts = Self.bundleFacts()
-        guard facts.embedded else {
-            reply(effect.action == .status, "This Muster build carries no file protection extension", facts)
-            return
-        }
         switch effect.action {
-        case .status:
+        case .status where facts.embedded:
             status(facts, reply: reply)
-        case .activate:
+        case .status:
+            // An extension another build installed keeps running, and
+            // enforcing its rules, after this build replaced the app: ask it
+            // anyway. Only System Extensions requests need the bundle.
+            query(facts, reply: reply)
+        case .activate where facts.embedded:
             submit(.activationRequest(forExtensionWithIdentifier: Self.identifier, queue: .main), facts, reply: reply)
-        case .deactivate:
+        case .deactivate where facts.embedded:
             submit(.deactivationRequest(forExtensionWithIdentifier: Self.identifier, queue: .main), facts, reply: reply)
+        case .activate, .deactivate:
+            reply(false, "This Muster build carries no file protection extension", facts)
         case .apply:
             apply(effect.rules, facts, reply: reply)
         case .UNRECOGNIZED(let value):
@@ -212,9 +215,13 @@ final class FileGuardAdapter {
     }
 
     private static func machServiceName() -> String? {
-        guard let name = extensionInfo()?["NSEndpointSecurityMachServiceName"] as? String,
-              !name.isEmpty else { return nil }
-        return name
+        if let name = extensionInfo()?["NSEndpointSecurityMachServiceName"] as? String, !name.isEmpty {
+            return name
+        }
+        // Not embedded: the name the extension's Info.plist derives from the
+        // team, $(TeamIdentifierPrefix)dev.linsheng.muster.fileguard.xpc.
+        guard let team = ownTeam() else { return nil }
+        return "\(team).\(identifier).xpc"
     }
 
     /// The extension must carry its identifier and this app's own team.

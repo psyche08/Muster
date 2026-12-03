@@ -80,11 +80,12 @@ pub struct FileGuard {
 
 impl FileGuard {
     /// `resolve` turns a typed path into the real path the kernel reports
-    /// (home expansion, symlinks, on-disk case).
+    /// (home expansion, symlinks, on-disk case) and what the disk says
+    /// about it ([`resolve_path`]).
     pub fn intent(
         &mut self,
         action: &app::FileGuardAction,
-        resolve: &dyn Fn(&str) -> String,
+        resolve: &dyn Fn(&str) -> Resolved,
     ) -> Option<Request> {
         let kind = Action::try_from(action.action).ok()?;
         match kind {
@@ -163,7 +164,7 @@ impl FileGuard {
         Some(Request::Effect(step, rules))
     }
 
-    fn save(&mut self, typed: app::FileGuardRuleView, resolve: &dyn Fn(&str) -> String) {
+    fn save(&mut self, typed: app::FileGuardRuleView, resolve: &dyn Fn(&str) -> Resolved) {
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
@@ -331,8 +332,13 @@ impl FileGuard {
         self.busy.is_none() && self.embedded() && self.installed_any()
     }
 
+    /// The extension decides who may change its rules; it says so in its
+    /// status for the account asking.
     fn can_edit(&self) -> bool {
-        self.busy.is_none() && self.loaded && self.phase().0 == Phase::Active
+        self.busy.is_none()
+            && self.loaded
+            && self.phase().0 == Phase::Active
+            && self.status.as_ref().is_some_and(|s| s.editable)
     }
 
     fn can_apply(&self) -> bool {
@@ -360,7 +366,9 @@ impl FileGuard {
         let Some(facts) = &self.facts else {
             return (Phase::Checking, "正在检查…".into(), String::new());
         };
-        if !facts.embedded {
+        // An extension installed by another build keeps enforcing its rules
+        // after this one replaced the app; it is shown as it is.
+        if !facts.embedded && !facts.reachable {
             return (
                 Phase::Unavailable,
                 "这个 Muster 版本不含文件保护扩展".into(),
@@ -421,16 +429,34 @@ impl FileGuard {
         let rules = status.rules.rules.len();
         match status.client {
             ClientState::Running => {
-                let detail = if !status.load_error.is_empty() {
-                    format!("已保存的规则无法读取，目前不保护任何文件：{}", status.load_error)
-                } else if self
+                let mut notes = Vec::new();
+                if !status.load_error.is_empty() {
+                    notes.push(format!(
+                        "已保存的规则无法读取，目前不保护任何文件：{}",
+                        status.load_error
+                    ));
+                }
+                if !facts.embedded {
+                    notes.push("这个 Muster 版本不含文件保护扩展；正在运行的扩展由另一个构建安装，仍按这些规则执行。可以在这里修改或清空规则；要卸载扩展，请安装带文件保护的 Muster，或在 系统设置 › 通用 › 登录项与扩展 中关闭它。".into());
+                }
+                if !status.editable {
+                    notes.push(match status.owner {
+                        Some(uid) => format!(
+                            "这些规则由本机另一个账户（uid {uid}）管理，这里只能查看。"
+                        ),
+                        None => "只有管理员账户可以设置文件保护规则，这里只能查看。".into(),
+                    });
+                }
+                if status.cache_pending {
+                    notes.push("新规则已生效，但系统暂时拒绝清除旧的判定缓存，扩展正在重试；在此之前，按旧规则缓存的允许结果可能仍然有效。".into());
+                }
+                if self
                     .enabled_version()
                     .is_some_and(|v| v != facts.bundle_version)
                 {
-                    "已启用的扩展与这个 Muster 版本不同，请点“更新扩展”。".into()
-                } else {
-                    String::new()
-                };
+                    notes.push("已启用的扩展与这个 Muster 版本不同，请点“更新扩展”。".into());
+                }
+                let detail = notes.join("");
                 (
                     Phase::Active,
                     if rules == 0 {
@@ -537,7 +563,7 @@ impl FileGuard {
             editor,
             editor_error,
             editor_field,
-            allowed_hint: "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制".into(),
+            allowed_hint: "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时（或库验证）的程序；其他程序只能按路径例外。".into(),
         }
     }
 }
@@ -621,11 +647,12 @@ fn new_rule_view() -> app::FileGuardRuleView {
     }
 }
 
-/// The editor's fields as a rule; validity is decided by muster-fileguard.
+/// The editor's fields as a rule; validity is decided by muster-fileguard,
+/// and what only this Mac's disk can tell here.
 fn to_rule(
     typed: &app::FileGuardRuleView,
     id: String,
-    resolve: &dyn Fn(&str) -> String,
+    resolve: &dyn Fn(&str) -> Resolved,
 ) -> Result<Rule, RuleError> {
     let mut operations = Vec::new();
     for key in &typed.operations {
@@ -642,15 +669,16 @@ fn to_rule(
         }
         let entry: Allowed = match line.split_once(':') {
             Some((kind, path)) if kind.eq_ignore_ascii_case("path") => {
-                format!("path:{}", resolve(path)).parse()?
+                format!("path:{}", resolve(path).path).parse()?
             }
             _ => line.parse()?,
         };
         allowed.push(entry);
     }
-    Rule {
+    let resolved = resolve(&typed.path);
+    let rule = Rule {
         id,
-        path: resolve(&typed.path),
+        path: resolved.path,
         scope: if typed.subtree {
             Scope::Subtree
         } else {
@@ -666,14 +694,47 @@ fn to_rule(
         allow_platform_binaries: typed.allow_platform_binaries,
         note: typed.note.trim().to_string(),
     }
-    .normalize()
+    .normalize()?;
+    let refuse = |message: String| {
+        Err(RuleError {
+            field: Field::Path,
+            message,
+        })
+    };
+    if !resolved.parent_exists {
+        return refuse(format!(
+            "{} 所在的文件夹还不存在：请先创建它，只有最后一级可以尚不存在",
+            rule.path
+        ));
+    }
+    if rule.mode == Mode::Block && !resolved.startup_volume {
+        return refuse(format!(
+            "{} 不在启动磁盘上：把宗卷卸载后装载到别处就能绕过阻止规则；请改为仅记录",
+            rule.path
+        ));
+    }
+    Ok(rule)
+}
+
+/// A typed path as the kernel will report it, and what the disk says
+/// about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub path: String,
+    /// The directory holding the path exists, so at most its own name is
+    /// still missing. The extension's watch list covers every ASCII case of
+    /// that name, not of a directory above it that does not exist yet.
+    pub parent_exists: bool,
+    /// The path is on the startup disk (the system or its Data volume),
+    /// which cannot be unmounted and mounted somewhere else.
+    pub startup_volume: bool,
 }
 
 /// The real path the kernel will report for a typed one: `~` expanded, the
 /// longest existing part through realpath (symlinks such as /tmp, and the
 /// on-disk case), the rest as typed. Anything else is left for validation
 /// to report.
-pub fn resolve_path(text: &str) -> String {
+pub fn resolve_path(text: &str) -> Resolved {
     let text = text.trim();
     let expanded = match text.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => match std::env::var("HOME") {
@@ -682,27 +743,55 @@ pub fn resolve_path(text: &str) -> String {
         },
         _ => text.to_string(),
     };
+    let as_typed = |path: String| Resolved {
+        path,
+        parent_exists: true,
+        startup_volume: true,
+    };
     if !expanded.starts_with('/') {
-        return expanded;
+        return as_typed(expanded);
     }
     let mut existing = Path::new(&expanded);
     let mut rest = Vec::new();
     loop {
         if let Ok(real) = std::fs::canonicalize(existing) {
+            let startup_volume = on_startup_volume(&real);
             let mut out = real;
             for name in rest.iter().rev() {
                 out.push(name);
             }
-            return out.to_string_lossy().into_owned();
+            return Resolved {
+                path: out.to_string_lossy().into_owned(),
+                parent_exists: rest.len() <= 1,
+                startup_volume,
+            };
         }
         match (existing.parent(), existing.file_name()) {
             (Some(parent), Some(name)) => {
                 rest.push(name.to_os_string());
                 existing = parent;
             }
-            _ => return expanded,
+            _ => return as_typed(expanded),
         }
     }
+}
+
+/// The existing path `real` is on the volume of `/` or of macOS's Data
+/// volume (where /Users, /Applications and /Library live).
+#[cfg(unix)]
+fn on_startup_volume(real: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let Ok(device) = std::fs::metadata(real).map(|m| m.dev()) else {
+        return true;
+    };
+    ["/", "/System/Volumes/Data"]
+        .iter()
+        .any(|root| std::fs::metadata(root).is_ok_and(|m| m.dev() == device))
+}
+
+#[cfg(not(unix))]
+fn on_startup_volume(_: &Path) -> bool {
+    true
 }
 
 fn ago(now_ms: u64, then_ms: u64) -> String {
@@ -795,8 +884,13 @@ mod tests {
         }
     }
 
-    fn same(path: &str) -> String {
-        path.trim().to_string()
+    /// A path as typed, in an existing folder on the startup disk.
+    fn same(path: &str) -> Resolved {
+        Resolved {
+            path: path.trim().to_string(),
+            parent_exists: true,
+            startup_volume: true,
+        }
     }
 
     fn answer(ok: bool, facts: app::FileGuardFacts) -> app::EffectResult {
@@ -816,17 +910,30 @@ mod tests {
         }
     }
 
+    /// The extension answering the account that manages its rules.
     fn running(client: ClientState, rules: Vec<Rule>) -> app::FileGuardFacts {
+        let mut status = ExtensionStatus::new(client, RuleSet::new(4, rules));
+        status.editable = true;
         app::FileGuardFacts {
             embedded: true,
             bundle_version: "170".into(),
             properties_known: true,
             installed: vec![installed(true, false)],
             reachable: true,
-            status: ExtensionStatus::new(client, RuleSet::new(4, rules)).to_json(),
+            status: status.to_json(),
             os_major: 15,
             ..Default::default()
         }
+    }
+
+    fn with_status(
+        mut facts: app::FileGuardFacts,
+        change: impl FnOnce(&mut ExtensionStatus),
+    ) -> app::FileGuardFacts {
+        let mut status = ExtensionStatus::parse(&facts.status).unwrap();
+        change(&mut status);
+        facts.status = status.to_json();
+        facts
     }
 
     fn stored_rule() -> Rule {
@@ -1042,7 +1149,7 @@ mod tests {
         guard.intent(&save(&typed), &same);
         assert_eq!(guard.view(0).editor_field, "path");
         typed.path = "  ~/Notes  ".into();
-        let home = |p: &str| p.trim().replace('~', "/Users/example");
+        let home = |p: &str| same(&p.replace('~', "/Users/example"));
         guard.intent(&save(&typed), &home);
         let view = guard.view(0);
         assert!(view.editor.is_none());
@@ -1158,6 +1265,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn typed_paths_resolve_to_real_paths() {
         let dir = tempfile::tempdir().unwrap();
         let real = std::fs::canonicalize(dir.path()).unwrap();
@@ -1165,14 +1273,124 @@ mod tests {
         let link = real.join("link");
         std::os::unix::fs::symlink(real.join("Docs"), &link).unwrap();
         let typed = format!("{}/link/new/file.txt", real.display());
-        assert_eq!(
-            resolve_path(&typed),
-            format!("{}/Docs/new/file.txt", real.display())
+        let deep = resolve_path(&typed);
+        assert_eq!(deep.path, format!("{}/Docs/new/file.txt", real.display()));
+        // Only the last component may be missing.
+        assert!(!deep.parent_exists);
+        let new = resolve_path(&format!("{}/link/new", real.display()));
+        assert_eq!(new.path, format!("{}/Docs/new", real.display()));
+        assert!(new.parent_exists);
+        let existing = resolve_path(&format!("{}//Docs/", real.display()));
+        assert_eq!(existing.path, format!("{}/Docs", real.display()));
+        assert!(existing.parent_exists);
+        assert_eq!(resolve_path("relative/x").path, "relative/x");
+        // The root directory is on the startup volume by definition.
+        assert!(resolve_path("/").startup_volume);
+    }
+
+    #[test]
+    fn rules_need_an_existing_folder_and_block_only_on_the_startup_disk() {
+        let mut guard = refreshed(running(ClientState::Running, Vec::new()));
+        guard.intent(&act(Action::Edit), &same);
+        let mut typed = app::FileGuardRuleView {
+            path: "/Users/example/Vault/Keys".into(),
+            ..guard.view(0).editor.unwrap()
+        };
+        let save = |rule: &app::FileGuardRuleView| app::FileGuardAction {
+            action: Action::SaveRule as i32,
+            rule: Some(rule.clone()),
+            ..Default::default()
+        };
+        let missing = |p: &str| Resolved {
+            parent_exists: false,
+            ..same(p)
+        };
+        guard.intent(&save(&typed), &missing);
+        let view = guard.view(0);
+        assert_eq!(view.editor_field, "path");
+        assert!(
+            view.editor_error.contains("还不存在"),
+            "{}",
+            view.editor_error
         );
-        assert_eq!(
-            resolve_path(&format!("{}//Docs/", real.display())),
-            format!("{}/Docs", real.display())
+
+        let removable = |p: &str| Resolved {
+            startup_volume: false,
+            ..same(p)
+        };
+        guard.intent(&save(&typed), &removable);
+        assert!(guard.view(0).editor_error.contains("启动磁盘"));
+        // Recording only is still useful there.
+        typed.audit = true;
+        guard.intent(&save(&typed), &removable);
+        let view = guard.view(0);
+        assert!(view.editor.is_none());
+        assert_eq!(view.rules.len(), 1);
+    }
+
+    #[test]
+    fn another_account_sees_the_rules_but_cannot_change_them() {
+        let facts = with_status(
+            running(ClientState::Running, vec![stored_rule()]),
+            |status| {
+                status.editable = false;
+                status.owner = Some(502);
+            },
         );
-        assert_eq!(resolve_path("relative/x"), "relative/x");
+        let mut guard = refreshed(facts);
+        let view = guard.view(0);
+        assert_eq!(view.state, Phase::Active as i32);
+        assert_eq!(view.rules.len(), 1);
+        assert!(!view.can_edit && !view.can_apply);
+        assert!(view.detail.contains("uid 502"), "{}", view.detail);
+        assert_eq!(guard.intent(&act(Action::Edit), &same), None);
+        assert!(guard.view(0).editor.is_none());
+
+        let nobody = with_status(running(ClientState::Running, Vec::new()), |status| {
+            status.editable = false;
+        });
+        let view = refreshed(nobody).view(0);
+        assert!(view.detail.contains("管理员"), "{}", view.detail);
+    }
+
+    #[test]
+    fn a_pending_cache_clear_is_reported() {
+        let facts = with_status(
+            running(ClientState::Running, vec![stored_rule()]),
+            |status| status.cache_pending = true,
+        );
+        let view = refreshed(facts).view(0);
+        assert!(view.detail.contains("缓存"), "{}", view.detail);
+        assert!(view.can_edit);
+    }
+
+    #[test]
+    fn an_extension_left_by_another_build_is_shown_and_editable() {
+        let mut facts = running(ClientState::Running, vec![stored_rule()]);
+        facts.embedded = false;
+        facts.bundle_version.clear();
+        facts.properties_known = false;
+        facts.installed.clear();
+        let mut guard = refreshed(facts);
+        let view = guard.view(0);
+        assert_eq!(view.state, Phase::Active as i32);
+        assert_eq!(view.rules.len(), 1);
+        assert!(view.detail.contains("另一个构建"), "{}", view.detail);
+        assert!(!view.can_install && !view.can_uninstall);
+        assert!(view.can_edit);
+        // Clearing its rules is the way out from this build.
+        guard.intent(
+            &app::FileGuardAction {
+                action: Action::Remove as i32,
+                rule_id: "r1".into(),
+                ..Default::default()
+            },
+            &same,
+        );
+        let Some(Request::Effect(Step::Apply, bytes)) = guard.intent(&act(Action::Apply), &same)
+        else {
+            panic!("apply")
+        };
+        assert!(RuleSet::parse(&bytes).unwrap().rules.is_empty());
     }
 }

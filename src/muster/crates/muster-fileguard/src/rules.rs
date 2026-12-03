@@ -10,6 +10,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::engine::watch_prefixes;
+
 /// The stored format's name and the one version this code reads.
 pub const FORMAT: &str = "muster.fileguard.rules";
 pub const FORMAT_VERSION: u32 = 1;
@@ -64,12 +66,17 @@ pub enum Operation {
     Create,
     /// Unlinking; also being replaced by a rename.
     Delete,
-    /// Renaming or moving, from or to the path, or moving a directory
-    /// that contains it.
+    /// Renaming or moving within the rule, and to the path. Moving a
+    /// covered file out of the rule, or moving or removing a directory
+    /// above the path, is refused by any rule, as every operation it
+    /// protects.
     Rename,
-    /// A hard link to or inside the path.
+    /// A hard link inside the rule, or to the path. A hard link that gives
+    /// a covered file a name outside the rule is refused by any rule, as
+    /// every operation it protects.
     Link,
-    /// `clonefile` and `copyfile`, from or to the path.
+    /// `clonefile` and `copyfile`, from or to the path, or of a directory
+    /// above it.
     Clone,
     /// `exchangedata`.
     Exchange,
@@ -571,13 +578,18 @@ fn validate_protected_path(path: &str, scope: Scope, mode: Mode) -> Result<(), R
     {
         return refuse(format!("{path} 属于 macOS 系统，不能保护"));
     }
-    if scope == Scope::Subtree
-        && BUSY_TREES
+    // The kernel reports everything below each watch prefix to the
+    // extension's one synchronous handler, whatever the scope; a prefix
+    // that takes in a whole busy tree would put the system's own churn
+    // there.
+    let watched = watch_prefixes(path);
+    if let Some(tree) = BUSY_TREES.iter().find(|tree| {
+        watched
             .iter()
-            .any(|tree| path.eq_ignore_ascii_case(tree))
-    {
+            .any(|prefix| starts_with_folded(tree, prefix))
+    }) {
         return refuse(format!(
-            "{path} 由系统频繁写入，不能整体保护；请选择其中的具体项目"
+            "保护 {path} 需要监视系统频繁写入的 {tree} 整体，不能这样设置；请选择其中的具体项目"
         ));
     }
     let home = depth == 2 && within(path, "/Users") && !path.eq_ignore_ascii_case("/Users/Shared");
@@ -586,7 +598,21 @@ fn validate_protected_path(path: &str, scope: Scope, mode: Mode) -> Result<(), R
             "不能以阻止模式保护整个个人目录 {path}；请选择其中的文件夹，或改为仅记录"
         ));
     }
+    // Rules match paths. A volume other than the startup disk can be
+    // unmounted (Endpoint Security has no AUTH_UNMOUNT) and mounted again
+    // elsewhere, and its files are then under paths no rule names.
+    if mode == Mode::Block && within(path, "/Volumes") {
+        return refuse(format!(
+            "{path} 在可卸载的宗卷上：把宗卷卸载后装载到别处就能绕过阻止规则；请改为仅记录"
+        ));
+    }
     Ok(())
+}
+
+/// `path` starts with `prefix`, ASCII case folded.
+fn starts_with_folded(path: &str, prefix: &str) -> bool {
+    path.len() >= prefix.len()
+        && path.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
 }
 
 #[cfg(test)]
@@ -664,7 +690,6 @@ mod tests {
         };
         assert!(check("/Users/example/Documents").is_ok());
         assert!(check("/usr/local/etc/tool.conf").is_ok());
-        assert!(check("/Volumes/Archive/Projects").is_ok());
         for path in [
             "",
             "relative/path",
@@ -686,11 +711,40 @@ mod tests {
             assert_eq!(error.0, Field::Path, "{path:?}");
         }
         assert!(check(&format!("/Users/example/{}", "x".repeat(MAX_PATH))).is_err());
-        // Inside a busy tree is fine, the tree itself is not.
+        // Inside a busy tree is fine, the tree itself is not, whatever the
+        // scope: the kernel would report the whole tree either way.
         assert!(check("/private/var/example-data").is_ok());
-        let mut exact = rule("r1", "/Library/Caches");
-        exact.scope = Scope::Exact;
-        assert!(exact.normalize().is_ok());
+        let exact = |path: &str| {
+            let mut rule = rule("r1", path);
+            rule.scope = Scope::Exact;
+            rule.normalize()
+        };
+        assert!(exact("/private/var/example-data").is_ok());
+        assert!(exact("/Users/example").is_ok());
+        for path in [
+            "/Library/Caches",
+            "/private/var",
+            "/Library/Cac",
+            "/private/tm",
+        ] {
+            let error = exact(path).unwrap_err();
+            assert!(
+                error.message.contains("频繁写入"),
+                "{path}: {}",
+                error.message
+            );
+        }
+        assert!(check("/Library/Lo").is_err());
+        assert!(check("/Library/PrivilegedHelperTools").is_ok());
+    }
+
+    #[test]
+    fn a_volume_that_can_be_unmounted_can_only_be_audited() {
+        let mut archive = rule("r1", "/Volumes/Archive/Projects");
+        let error = archive.clone().normalize().unwrap_err();
+        assert!(error.message.contains("卸载"), "{}", error.message);
+        archive.mode = Mode::Audit;
+        assert!(archive.normalize().is_ok());
     }
 
     #[test]

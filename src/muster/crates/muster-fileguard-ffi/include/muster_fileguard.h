@@ -49,6 +49,8 @@ enum {
 enum { MFG_ALLOW = 0, MFG_DENY = 1, MFG_AUDIT = 2 };
 enum { MFG_ROLE_SOURCE = 0, MFG_ROLE_DESTINATION = 1 };
 enum { MFG_COUNT_DEADLINE = 1, MFG_COUNT_ERROR = 2 };
+/* muster_fileguard_status flags. */
+enum { MFG_STATUS_CACHE_PENDING = 1 }; /* rules changed, es_clear_cache not done yet */
 
 /* Borrowed bytes; ptr may be NULL when len is 0. */
 typedef struct MfgBytes {
@@ -80,6 +82,13 @@ typedef struct MfgTarget {
     bool truncated;
 } MfgTarget;
 
+/* The account asking over XPC: the peer's effective uid, and whether it is
+ * a member of the admin group. Rust decides what it may do. */
+typedef struct MfgCaller {
+    uint32_t uid;
+    bool admin;
+} MfgCaller;
+
 typedef struct MfgVerdict {
     uint32_t decision;         /* MFG_ALLOW, MFG_DENY or MFG_AUDIT */
     uint32_t authorized_flags; /* for es_respond_flags_result */
@@ -96,29 +105,37 @@ _Static_assert(sizeof(MfgTarget) == 40, "MfgTarget layout");
 _Static_assert(offsetof(MfgTarget, truncated) == 36, "MfgTarget layout");
 _Static_assert(sizeof(MfgVerdict) == 16, "MfgVerdict layout");
 _Static_assert(offsetof(MfgVerdict, cache) == 12, "MfgVerdict layout");
+_Static_assert(sizeof(MfgCaller) == 8, "MfgCaller layout");
+_Static_assert(offsetof(MfgCaller, admin) == 4, "MfgCaller layout");
 
 /* Opens the stored rule set in state_dir (created 0700 when missing).
  * NULL only for a NULL or non-UTF-8 path. */
 MusterFileGuard *muster_fileguard_open(const char *state_dir);
 void muster_fileguard_close(MusterFileGuard *engine);
 
-/* Decides one event without allocating unless it denies or audits. All
- * pointers are borrowed for the call. Fails open (MFG_ALLOW, uncached). */
-MfgVerdict muster_fileguard_evaluate(const MusterFileGuard *engine, uint32_t event,
-                                     int32_t open_flags, const MfgProcess *process,
-                                     const MfgTarget *targets, size_t count);
+/* Decides one event without allocating unless it denies or audits. detail
+ * is the open's fflag, or a setattrlist's attrlist.commonattr (all bits set
+ * when it also names volume, directory, file or fork attributes); 0
+ * otherwise. All pointers are borrowed for the call. Fails open (MFG_ALLOW,
+ * uncached). */
+MfgVerdict muster_fileguard_evaluate(const MusterFileGuard *engine, uint32_t event, int32_t detail,
+                                     const MfgProcess *process, const MfgTarget *targets,
+                                     size_t count);
 
-/* Validates, stores atomically and activates a rule set (JSON). On failure
- * returns false and, when error is non-NULL, a UTF-8 message there. */
-bool muster_fileguard_apply(const MusterFileGuard *engine, const uint8_t *rules, size_t len,
-                            MfgBuffer *error);
+/* Validates, authorizes (caller must manage the rules), stores atomically
+ * and activates a rule set (JSON). On failure returns false, changes
+ * nothing and, when error is non-NULL, puts a UTF-8 message there. */
+bool muster_fileguard_apply(const MusterFileGuard *engine, MfgCaller caller, const uint8_t *rules,
+                            size_t len, MfgBuffer *error);
 
-/* The status for the app (JSON, opaque to Swift). detail may be NULL. */
-MfgBuffer muster_fileguard_status(const MusterFileGuard *engine, uint32_t client_state,
-                                  const char *detail);
+/* The status for the app (JSON, opaque to Swift) as caller may see it.
+ * detail may be NULL; flags are MFG_STATUS_* bits. */
+MfgBuffer muster_fileguard_status(const MusterFileGuard *engine, MfgCaller caller,
+                                  uint32_t client_state, const char *detail, uint32_t flags);
 
 /* The watch list: {"revision":N,"targets":[{"path":"…","kind":"prefix"|
- * "rename_literal"}]}. */
+ * "ancestor_literal"}]}. A prefix selects every subscribed event; an
+ * ancestor literal only renames, unlinks, clones and copies of that path. */
 MfgBuffer muster_fileguard_targets(const MusterFileGuard *engine);
 
 /* Counts an answer given without asking (MFG_COUNT_*). */
