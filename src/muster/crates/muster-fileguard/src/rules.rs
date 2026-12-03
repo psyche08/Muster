@@ -98,8 +98,8 @@ pub enum Operation {
     Flags,
     /// Not part of any rule ([`Operation::ALL`] leaves it out): what a
     /// record names when a volume was to be mounted over a protected path,
-    /// inside it or above it, which every rule refuses, or a writable view
-    /// of protected files mounted elsewhere.
+    /// inside it or above it, which every rule refuses, or a writable mount
+    /// that shows protected files elsewhere.
     Mount,
     /// Not part of any rule either: what a record names when a process was
     /// to make a protected path, a directory inside it or one above it its
@@ -294,6 +294,54 @@ impl RuleSet {
         set.normalize()
     }
 
+    /// Reads the set the extension stored, which an earlier build may have
+    /// checked less strictly: a rule this build refuses is left out and
+    /// described (its id, path and why), and the others stay in force. Only
+    /// a set that cannot be read at all, or is of another format or
+    /// version, is an error.
+    pub fn parse_stored(bytes: &[u8]) -> Result<(RuleSet, Vec<String>), RuleError> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Stored {
+            format: String,
+            version: u32,
+            #[serde(default)]
+            revision: u64,
+            #[serde(default)]
+            rules: Vec<serde_json::Value>,
+        }
+        let stored: Stored = serde_json::from_slice(bytes)
+            .map_err(|e| RuleError::new(Field::Set, format!("无法读取规则：{e}")))?;
+        let empty = RuleSet {
+            format: stored.format,
+            version: stored.version,
+            revision: stored.revision,
+            rules: Vec::new(),
+        }
+        .normalize()?;
+        let mut rules: Vec<Rule> = Vec::new();
+        let mut dropped = Vec::new();
+        for value in stored.rules {
+            let text = |key: &str| {
+                value
+                    .get(key)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("?")
+                    .to_string()
+            };
+            let (id, path) = (text("id"), text("path"));
+            let checked = serde_json::from_value::<Rule>(value)
+                .map_err(|e| RuleError::new(Field::Set, e.to_string()))
+                .and_then(Rule::normalize)
+                .and_then(|rule| admit(&rules, rule));
+            match checked {
+                Ok(rule) => rules.push(rule),
+                Err(e) => dropped.push(format!("{id}（{path}）：{}", e.message)),
+            }
+        }
+        Ok((RuleSet { rules, ..empty }, dropped))
+    }
+
     /// The canonical stored form.
     pub fn to_json(&self) -> Vec<u8> {
         let mut bytes = serde_json::to_vec_pretty(self).unwrap_or_default();
@@ -326,21 +374,7 @@ impl RuleSet {
         }
         let mut rules: Vec<Rule> = Vec::with_capacity(self.rules.len());
         for rule in self.rules {
-            let rule = rule.normalize()?;
-            if rules.iter().any(|r| r.id == rule.id) {
-                return Err(RuleError::new(
-                    Field::Id,
-                    format!("规则编号 {} 重复", rule.id),
-                ));
-            }
-            if let Some(other) = rules.iter().find(|r| {
-                r.scope == rule.scope && within(&r.path, &rule.path) && within(&rule.path, &r.path)
-            }) {
-                return Err(RuleError::new(
-                    Field::Path,
-                    format!("{} 已有一条同样范围的规则（{}）", rule.path, other.id),
-                ));
-            }
+            let rule = admit(&rules, rule.normalize()?)?;
             rules.push(rule);
         }
         Ok(RuleSet {
@@ -358,12 +392,49 @@ impl RuleSet {
     }
 }
 
+/// `rule` (already checked on its own) next to `rules`: a set holds at most
+/// [`MAX_RULES`], each id once, and one rule per path and scope.
+fn admit(rules: &[Rule], rule: Rule) -> Result<Rule, RuleError> {
+    if rules.len() >= MAX_RULES {
+        return Err(RuleError::new(
+            Field::Set,
+            format!("最多 {MAX_RULES} 条规则"),
+        ));
+    }
+    if rules.iter().any(|r| r.id == rule.id) {
+        return Err(RuleError::new(
+            Field::Id,
+            format!("规则编号 {} 重复", rule.id),
+        ));
+    }
+    if let Some(other) = rules.iter().find(|r| {
+        r.scope == rule.scope && within(&r.path, &rule.path) && within(&rule.path, &r.path)
+    }) {
+        return Err(RuleError::new(
+            Field::Path,
+            format!("{} 已有一条同样范围的规则（{}）", rule.path, other.id),
+        ));
+    }
+    Ok(rule)
+}
+
+/// What a block rule that protects reading also protects. A mount that
+/// shows a directory elsewhere (an app Launch Services translocates, a
+/// nullfs mount) keeps showing it after it is moved, so moving a directory
+/// into the rule, or giving a protected file a second name in one, would
+/// let its files be read through such a mount where no rule watches.
+pub const READ_GUARDS: [Operation; 3] = [Operation::Create, Operation::Rename, Operation::Link];
+
 impl Rule {
     /// Checks this rule on its own and returns it in canonical form: sorted,
-    /// deduplicated operations and allowed processes.
+    /// deduplicated operations and allowed processes. A block rule that
+    /// protects reading also protects [`READ_GUARDS`].
     pub fn normalize(mut self) -> Result<Rule, RuleError> {
         validate_id(&self.id)?;
         validate_protected_path(&self.path, self.mode)?;
+        if self.mode == Mode::Block && self.operations.contains(&Operation::Read) {
+            self.operations.extend(READ_GUARDS);
+        }
         self.operations.sort();
         self.operations.dedup();
         if self.operations.contains(&Operation::Mount) {
@@ -732,6 +803,55 @@ mod tests {
         assert_eq!(RuleSet::parse(extra).unwrap_err().field, Field::Set);
         let op = br#"{"format":"muster.fileguard.rules","version":1,"rules":[{"id":"r1","path":"/Users/example/Notes","operations":["format"]}]}"#;
         assert!(RuleSet::parse(op).is_err());
+    }
+
+    /// A set an earlier build stored keeps every rule this build accepts:
+    /// only the refused ones are dropped, each described.
+    #[test]
+    fn a_stored_set_drops_only_the_rules_now_refused() {
+        // Stored as an earlier build would have, without today's checks.
+        let stored = RuleSet::new(
+            4,
+            vec![
+                rule("r1", "/Users/Shared"),
+                rule("r2", "/Users/example/Notes"),
+                rule("r2", "/Users/example/Other"),
+                rule("r3", "/users/EXAMPLE/notes"),
+            ],
+        )
+        .to_json();
+        assert!(RuleSet::parse(&stored).is_err());
+        let (set, dropped) = RuleSet::parse_stored(&stored).unwrap();
+        assert_eq!(set.revision, 4);
+        assert_eq!(
+            set.rules.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["r2"]
+        );
+        assert_eq!(dropped.len(), 3, "{dropped:?}");
+        // (The path is followed by a quote here for check-public-content.)
+        let shared = "/Users/Shared";
+        assert!(
+            dropped[0].starts_with(&format!("r1（{shared}）：")),
+            "{dropped:?}"
+        );
+        assert!(dropped[1].starts_with("r2（/Users/example/Other）："));
+        assert!(dropped[2].starts_with("r3（/users/EXAMPLE/notes）："));
+        // A rule that cannot be read at all is dropped the same way.
+        let odd = br#"{"format":"muster.fileguard.rules","version":1,"rules":[{"id":"r1","path":"/Users/example/Notes","operations":["format"]},{"id":"r2","path":"/Users/example/Other","operations":["write"]}]}"#;
+        let (set, dropped) = RuleSet::parse_stored(odd).unwrap();
+        assert_eq!(set.rules.len(), 1);
+        assert_eq!(set.rules[0].id, "r2");
+        assert!(dropped[0].starts_with("r1（/Users/example/Notes）："));
+        // A set of another format or version is not read at all.
+        let mut other = RuleSet::new(1, vec![rule("r1", "/Users/example/Notes")]);
+        other.version = 2;
+        assert!(RuleSet::parse_stored(&other.to_json()).is_err());
+        other.version = FORMAT_VERSION;
+        other.format = "other".into();
+        assert!(RuleSet::parse_stored(&other.to_json()).is_err());
+        assert!(RuleSet::parse_stored(b"{").is_err());
+        let extra = br#"{"format":"muster.fileguard.rules","version":1,"rules":[],"x":1}"#;
+        assert!(RuleSet::parse_stored(extra).is_err());
     }
 
     #[test]

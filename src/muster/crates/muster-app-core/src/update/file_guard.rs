@@ -444,6 +444,12 @@ impl FileGuard {
                         status.load_error
                     ));
                 }
+                // The notices name paths and processes: only for the account
+                // that manages the rules (the extension leaves them out for
+                // others too).
+                if status.editable && !status.load_notice.is_empty() {
+                    notes.push(format!("{}。", status.load_notice));
+                }
                 if !facts.embedded {
                     notes.push("这个 Muster 版本不含文件保护扩展；正在运行的扩展由另一个构建安装，仍按这些规则执行。可以在这里修改或清空规则；要卸载扩展，请安装带文件保护的 Muster，或在 系统设置 › 通用 › 登录项与扩展 中关闭它。".into());
                 }
@@ -455,7 +461,7 @@ impl FileGuard {
                         None => "只有管理员账户可以设置文件保护规则，这里只能查看。".into(),
                     });
                 }
-                if !status.roots_notice.is_empty() {
+                if status.editable && !status.roots_notice.is_empty() {
                     notes.push(format!("{}。", status.roots_notice));
                 }
                 if status.cache_pending {
@@ -582,12 +588,17 @@ impl FileGuard {
 /// How to write exceptions, and what they trust.
 const ALLOWED_HINT: &str = "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。例外信任程序替别的进程做的一切：开着 RunAsNode 的 Electron 应用（如 VS Code，可经 ELECTRON_RUN_AS_NODE、NODE_OPTIONS 或 --inspect 运行任意代码）、脚本解释器和可被脚本驱动的应用，任何进程都能借它们改动受保护的文件。「允许 Apple 系统程序」同样放行 sh、zsh、osascript、cp、mv、rm 等命令行工具，任何进程运行它们即可绕过规则，只在任何 Apple 程序都可以写入时打开。";
 
+/// What a block rule that protects reading also guards, and why
+/// (`muster_fileguard::READ_GUARDS`).
+const READ_GUARDS_HINT: &str = "阻止读取的规则同时阻止在其中新建、重命名或移动和建立硬链接，保存时会自动加上：否则可以把这里的文件移进或链接到另一个装载点（例如被隔离启动的应用）里，在没有规则监视的路径下读取。";
+
 /// Why a block rule that protects reading files on the startup disk needs
-/// the backup programs exempt: it refuses mounting the disk's snapshots.
-const SNAPSHOT_HINT: &str = "这条规则阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照。要让 Time Machine 继续备份，请在例外里加入 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper，或打开「允许 Apple 系统程序」；其他装载快照来备份的程序，需要为装载快照的进程加例外（path:/sbin/mount_apfs 或这个程序自己的辅助程序）。例外让它们装载快照后，其他进程经快照读取这里的文件仍会被阻止。";
+/// the backup programs exempt (it refuses mounting the disk's snapshots),
+/// and what exempting a mounter exposes: what it mounts is not followed.
+const SNAPSHOT_HINT: &str = "这条规则阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照。要让 Time Machine 继续备份，请在例外里加入 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper，或打开「允许 Apple 系统程序」；其他装载快照来备份的程序，需要为装载快照的进程加例外（path:/sbin/mount_apfs 或这个程序自己的辅助程序）。注意：例外的程序装载的快照或 nullfs 宗卷，在卸载之前会把这里的文件显示在没有规则监视的路径下。Time Machine 的快照位置需要“完全磁盘访问权限”才能进入，所以例外 backupd 能让备份继续，但备份进行期间，有完全磁盘访问权限的进程可以经装载的本地快照读取这里的文件。例外 Launch Services（signing:platform:com.apple.lsd）也一样：应用包里含有这里文件的应用被隔离启动（App Translocation）时，应用运行期间这些文件可从隔离路径读取。";
 
 /// What the page says when a saved rule stops Time Machine.
-const SAVED_SNAPSHOT_WARNING: &str = "已保存，但这条规则会让 Time Machine 停止备份：它阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照，而例外里没有 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper，也没有打开「允许 Apple 系统程序」。其他装载快照来备份的程序，需要为装载快照的进程加例外（path:/sbin/mount_apfs 或这个程序自己的辅助程序）。";
+const SAVED_SNAPSHOT_WARNING: &str = "已保存，但这条规则会让 Time Machine 停止备份：它阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照，而例外里没有 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper，也没有打开「允许 Apple 系统程序」。其他装载快照来备份的程序，需要为装载快照的进程加例外（path:/sbin/mount_apfs 或这个程序自己的辅助程序）。加上例外后，扩展不跟踪它装载的快照：备份进行期间，有“完全磁盘访问权限”的进程可以经装载的本地快照读取这里的文件。";
 
 /// Whether `rule` refuses Time Machine the snapshots of the startup disk: a
 /// block rule there that protects reading, with neither both of Time
@@ -607,15 +618,14 @@ fn stops_time_machine(rule: &Rule) -> bool {
 
 /// The exceptions hint for the rule in the editor, if any.
 fn allowed_hint(rule: Option<&app::FileGuardRuleView>) -> String {
-    let blocks_snapshots = rule.is_some_and(|rule| {
-        !rule.audit
-            && rule.operations.iter().any(|op| op == Operation::Read.key())
-            && !muster_fileguard::within(&rule.path, "/Volumes")
-    });
-    if blocks_snapshots {
-        format!("{ALLOWED_HINT}{SNAPSHOT_HINT}")
-    } else {
-        ALLOWED_HINT.into()
+    let blocks_reading = rule
+        .filter(|rule| !rule.audit && rule.operations.iter().any(|op| op == Operation::Read.key()));
+    match blocks_reading {
+        None => ALLOWED_HINT.into(),
+        Some(rule) if muster_fileguard::within(&rule.path, "/Volumes") => {
+            format!("{ALLOWED_HINT}{READ_GUARDS_HINT}")
+        }
+        Some(_) => format!("{ALLOWED_HINT}{READ_GUARDS_HINT}{SNAPSHOT_HINT}"),
     }
 }
 
@@ -1290,12 +1300,15 @@ mod tests {
         let hint = guard.view(0).allowed_hint;
         assert!(hint.starts_with("每行一项"), "{hint}");
         assert!(warns(&hint), "{hint}");
-        assert!(
-            hint.contains("其他进程经快照读取这里的文件仍会被阻止"),
-            "{hint}"
-        );
         // Other backup programs need the process that mounts the snapshot.
         assert!(hint.contains("path:/sbin/mount_apfs"), "{hint}");
+        // What exempting a program that mounts snapshots, or translocates
+        // apps, exposes: what it mounts is not followed.
+        assert!(hint.contains("没有规则监视的路径"), "{hint}");
+        assert!(hint.contains("完全磁盘访问权限"), "{hint}");
+        assert!(hint.contains("com.apple.lsd"), "{hint}");
+        // And what blocking reading guards too.
+        assert!(hint.contains(READ_GUARDS_HINT), "{hint}");
         // Only a block rule that protects reading on the startup disk.
         let rule = |path: &str, audit: bool, operation: &str| app::FileGuardRuleView {
             path: path.into(),
@@ -1316,6 +1329,17 @@ mod tests {
             rule("/volumes/archive", false, "read"),
         ] {
             assert!(!warns(&allowed_hint(Some(&quiet))), "{quiet:?}");
+        }
+        // Blocking reading on another volume still guards moves into mounts.
+        assert_eq!(
+            allowed_hint(Some(&rule("/Volumes/Archive/Reports", false, "read"))),
+            format!("{ALLOWED_HINT}{READ_GUARDS_HINT}")
+        );
+        for plain in [
+            rule("/Users/example/Secret", true, "read"),
+            rule("/Users/example/Secret", false, "write"),
+        ] {
+            assert_eq!(allowed_hint(Some(&plain)), ALLOWED_HINT);
         }
     }
 
@@ -1682,6 +1706,45 @@ mod tests {
         );
         let quiet = refreshed(running(ClientState::Running, vec![stored_rule()])).view(0);
         assert!(!quiet.detail.contains("根目录"), "{}", quiet.detail);
+        // It names a process and a path: only for the managing account.
+        let other = with_status(
+            running(ClientState::Running, vec![stored_rule()]),
+            |status| {
+                status.roots_notice = notice.into();
+                status.editable = false;
+                status.owner = Some(502);
+            },
+        );
+        let view = refreshed(other).view(0);
+        assert!(!view.detail.contains("根目录"), "{}", view.detail);
+    }
+
+    /// A stored rule this build refuses is left out by the extension, which
+    /// names it to the managing account; the page says so.
+    #[test]
+    fn a_stored_rule_left_out_is_reported_to_its_manager() {
+        let shared = "/Users/Shared";
+        let notice = format!(
+            "保存的规则中有 1 条这个版本不再接受，已停用，其余规则照常生效：r2（{shared}）：{shared} 直接位于 /Users 下"
+        );
+        let facts = with_status(
+            running(ClientState::Running, vec![stored_rule()]),
+            |status| status.load_notice = notice.clone(),
+        );
+        let view = refreshed(facts.clone()).view(0);
+        assert_eq!(view.state, Phase::Active as i32);
+        assert!(
+            view.detail.contains(&format!("{notice}。")),
+            "{}",
+            view.detail
+        );
+        assert_eq!(view.rules.len(), 1);
+        let other = with_status(facts, |status| {
+            status.editable = false;
+            status.owner = Some(502);
+        });
+        let view = refreshed(other).view(0);
+        assert!(!view.detail.contains("/Users/Shared"), "{}", view.detail);
     }
 
     /// The exceptions hint follows the rule only once it is saved, so
@@ -1718,6 +1781,8 @@ mod tests {
         let warning = save(&mut guard, &|_| {});
         assert!(warning.contains("Time Machine 停止备份"), "{warning}");
         assert!(warning.contains("path:/sbin/mount_apfs"), "{warning}");
+        // And what the exception would expose.
+        assert!(warning.contains("完全磁盘访问权限"), "{warning}");
         // Only one of Time Machine's programs is not enough.
         let one = save(&mut guard, &|typed| {
             typed.allowed = vec!["signing:platform:com.apple.backupd".into()];

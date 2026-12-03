@@ -100,9 +100,15 @@ pub struct ExtensionStatus {
     /// A process whose root directory is a block rule's path, inside it or
     /// above it, found after the rules were applied, or why the extension
     /// could not look: the mounts that process makes are not seen where
-    /// they land. Empty when nothing was found.
+    /// they land. Empty when nothing was found. Only for an account that
+    /// may manage the rules.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub roots_notice: String,
+    /// The stored rules this build refuses (each with its path and why),
+    /// left out when the set was loaded; the others are in force. Only for
+    /// an account that may manage the rules.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub load_notice: String,
 }
 
 impl ExtensionStatus {
@@ -119,6 +125,7 @@ impl ExtensionStatus {
             owner: None,
             cache_pending: false,
             roots_notice: String::new(),
+            load_notice: String::new(),
         }
     }
 
