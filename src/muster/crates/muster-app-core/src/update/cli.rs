@@ -31,6 +31,13 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
             else {
                 return Err(unexpected());
             };
+            if !input.catboss_model.is_empty()
+                && !info.services.iter().any(|s| s == muster_proto::CLI_CATBOSS)
+            {
+                return Err(Error::Unavailable(
+                    "Update Muster on this device to use CatBoss CLI sessions".into(),
+                ));
+            }
             let capability = format!("agent.{}.v1", cli.provider);
             let specific = info.services.contains(&capability);
             if !specific && !info.services.iter().any(|s| s == "agent.orca.v1") {
@@ -47,6 +54,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
                     // A session opened from the UI has no external task
                     // behind it, so there is no per-task environment to pass.
                     env: Default::default(),
+                    catboss_model: input.catboss_model,
                     ..Default::default()
                 }),
             )

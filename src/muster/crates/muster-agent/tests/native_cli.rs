@@ -550,6 +550,7 @@ async fn a_claude_session_opens_in_a_trusted_worktree_in_auto_mode() {
         permission_mode: "auto".into(),
         worktree: "pr-demo-7".into(),
         trust: true,
+        ..Default::default()
     };
     let repo_path = repo.path().to_str().unwrap();
     let id = source
@@ -710,4 +711,103 @@ async fn options_that_do_not_apply_are_refused_before_anything_is_made() {
             .is_err()
     );
     source.shutdown();
+}
+
+#[tokio::test]
+async fn catboss_children_keep_their_profiles_and_model_after_restart() {
+    for agent in ["codex", "claude"] {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let directory = cwd.path().to_str().unwrap();
+        let options = CreateOptions {
+            catboss_model: "example/coding".into(),
+            ..Default::default()
+        };
+        let env = HashMap::from([
+            ("OPENAI_API_KEY".into(), "fixture".into()),
+            ("CLAUDE_CODE_OAUTH_TOKEN".into(), "fixture".into()),
+        ]);
+        let mut id = String::new();
+        let mut profile = PathBuf::new();
+        for resume in [false, true] {
+            let runtime = NativeRuntime::with_programs(journal.path(), programs()).unwrap();
+            let (events, _) = tokio::sync::broadcast::channel(64);
+            let source = Source::new(runtime, events);
+            if resume {
+                source.discover().await.unwrap();
+            } else {
+                id = source
+                    .create_with(directory, agent, "create", &env, &options)
+                    .await
+                    .unwrap();
+                assert!(
+                    source
+                        .create(directory, agent, "create", &env)
+                        .await
+                        .is_err()
+                );
+            }
+            source
+                .operation(
+                    &id,
+                    if resume { "second" } else { "first" },
+                    Action::Send("hello".into()),
+                )
+                .await
+                .unwrap();
+            wait_prompt(&source, &id).await;
+            let log = cwd.path().join("provider-requests.jsonl");
+            let frames: Vec<serde_json::Value> = std::fs::read_to_string(&log)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            let observed = frames.iter().find(|f| f.get("profile").is_some()).unwrap();
+            let home = PathBuf::from(observed["profile"].as_str().unwrap());
+            assert!(
+                home.is_dir()
+                    && home.starts_with(journal.path().canonicalize().unwrap().join("catboss"))
+            );
+            if resume {
+                assert_eq!(profile, home);
+            }
+            profile = home;
+            assert_eq!(observed["has_oauth"], false);
+            assert_eq!(observed["has_openai_key"], false);
+            let argv = frames.iter().find_map(|f| f["argv"].as_array()).unwrap();
+            if agent == "claude" {
+                assert_eq!(observed["gateway_key"], true);
+                assert!(
+                    observed["base"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("http://127.0.0.1:")
+                );
+                assert!(argv.iter().any(|s| s == "--bare"));
+                assert!(
+                    argv.windows(2)
+                        .any(|s| s[0] == "--model" && s[1] == options.catboss_model)
+                );
+            } else {
+                assert!(argv.iter().any(|s| {
+                    s.as_str().is_some_and(|arg| {
+                        arg.contains("requires_openai_auth=false")
+                            && arg.contains("http://127.0.0.1:")
+                    })
+                }));
+                let method = if resume {
+                    "thread/resume"
+                } else {
+                    "thread/start"
+                };
+                let frame = frames.iter().find(|f| f["method"] == method).unwrap();
+                assert_eq!(frame["params"]["modelProvider"], "catboss");
+                assert_eq!(frame["params"]["model"], options.catboss_model);
+            }
+            source.shutdown();
+            drop(source);
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            std::fs::remove_file(log).unwrap();
+        }
+    }
 }

@@ -1093,6 +1093,9 @@ public nonisolated struct Muster_V1_OrcaCreateRequest: Sendable {
   /// config lock, leaving every other entry as it was.
   public var trust: Bool = false
 
+  /// Optional model ID for the host-local gateway; requires CLI_CATBOSS support.
+  public var catbossModel: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -8214,7 +8217,7 @@ nonisolated extension Muster_V1_Request: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Muster_V1_OrcaCreateRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".OrcaCreateRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}op_id\0\u{1}directory\0\u{1}agent\0\u{1}env\0\u{3}permission_mode\0\u{1}worktree\0\u{1}trust\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}op_id\0\u{1}directory\0\u{1}agent\0\u{1}env\0\u{3}permission_mode\0\u{1}worktree\0\u{1}trust\0\u{3}catboss_model\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8229,6 +8232,7 @@ nonisolated extension Muster_V1_OrcaCreateRequest: SwiftProtobuf.Message, SwiftP
       case 5: try { try decoder.decodeSingularStringField(value: &self.permissionMode) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.worktree) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.trust) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.catbossModel) }()
       default: break
       }
     }
@@ -8256,6 +8260,9 @@ nonisolated extension Muster_V1_OrcaCreateRequest: SwiftProtobuf.Message, SwiftP
     if self.trust != false {
       try visitor.visitSingularBoolField(value: self.trust, fieldNumber: 7)
     }
+    if !self.catbossModel.isEmpty {
+      try visitor.visitSingularStringField(value: self.catbossModel, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8267,6 +8274,7 @@ nonisolated extension Muster_V1_OrcaCreateRequest: SwiftProtobuf.Message, SwiftP
     if lhs.permissionMode != rhs.permissionMode {return false}
     if lhs.worktree != rhs.worktree {return false}
     if lhs.trust != rhs.trust {return false}
+    if lhs.catbossModel != rhs.catbossModel {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

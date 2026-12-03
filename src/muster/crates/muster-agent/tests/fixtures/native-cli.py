@@ -30,6 +30,12 @@ def end():
 if claude and '--resume' in sys.argv:
     note({'resume': sys.argv[sys.argv.index('--resume') + 1]})
 note({'env': {k: v for k, v in os.environ.items() if k.startswith('MUSTER_TEST_')}, 'argv': sys.argv[1:], 'path': os.environ.get('PATH')})
+if '--bare' in sys.argv or 'model_provider="catboss"' in sys.argv:
+    note({'profile': os.environ.get('CLAUDE_CONFIG_DIR' if claude else 'CODEX_HOME'),
+          'has_oauth': 'CLAUDE_CODE_OAUTH_TOKEN' in os.environ,
+          'has_openai_key': 'OPENAI_API_KEY' in os.environ,
+          'gateway_key': os.environ.get('ANTHROPIC_API_KEY') == 'catboss-muster',
+          'base': os.environ.get('ANTHROPIC_BASE_URL') if claude else None})
 for line in sys.stdin:
     f = json.loads(line)
     note(f)
