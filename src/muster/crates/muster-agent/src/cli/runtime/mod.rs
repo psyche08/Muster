@@ -56,6 +56,10 @@ struct Session {
     usage_model: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     usage_tier: String,
+    /// The last cumulative token total Codex reported for this thread, so a
+    /// repeated report is not counted as a new request in a later turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    usage_total: Option<u64>,
 }
 /// What a create may ask for beyond its directory and agent; see
 /// `OrcaCreateRequest` fields 5-7. The default is a session in the named
@@ -364,6 +368,7 @@ impl NativeRuntime {
             catboss_model: options.catboss_model.clone(),
             usage_model: String::new(),
             usage_tier: String::new(),
+            usage_total: None,
         };
         let tx = store.db.transaction().map_err(db_error)?;
         tx.execute(

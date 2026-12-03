@@ -60,6 +60,10 @@ static PRICE_TIERS: LazyLock<PriceTiers> = LazyLock::new(|| {
     serde_json::from_str(include_str!("usage-price-tiers.json")).expect("price tiers")
 });
 
+static PRICES: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("usage-prices.json")).expect("price snapshot")
+});
+
 fn estimate(
     model: &str,
     tier: &str,
@@ -69,9 +73,6 @@ fn estimate(
     write: u64,
     write_hour: u64,
 ) -> Option<f64> {
-    static PRICES: LazyLock<Value> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("usage-prices.json")).expect("price snapshot")
-    });
     let base = &PRICES[model]["cost"];
     let mut rates = base;
     if let Some(tiers) = base["tiers"].as_array() {
@@ -111,15 +112,50 @@ fn estimate(
     };
     Some(cost * multiplier / 1_000_000.0)
 }
-/// One CLI turn's usage from the provider's own per-turn totals (ADR 0375),
-/// priced with the same snapshot and cache semantics as transcript turns.
+/// The estimated cost of one provider request. Context tiers are chosen by
+/// this request's own input, as transcript turns are priced (ADR 0375).
 /// `counts` is `[input including cache, output, cache read, cache write]`.
-pub(crate) fn cli_turn(model: &str, tier: &str, counts: [u64; 4], requests: u64) -> TurnUsage {
-    let tracker = Tracker {
-        tier: tier.into(),
-        ..Default::default()
-    };
-    let mut usage = tracker.sample(model, counts, 0, None);
+pub(crate) fn request_cost(
+    model: &str,
+    tier: &str,
+    counts: [u64; 4],
+    write_hour: u64,
+) -> Option<f64> {
+    let [input, output, read, write] = counts;
+    estimate(model, tier, input, output, read, write, write_hour)
+}
+
+/// Whether `input` tokens priced at once reach one of the model's context
+/// tiers. Below every tier, pricing a turn from its totals costs exactly what
+/// pricing its requests one by one costs; above, only per-request counts are
+/// exact.
+pub(crate) fn reaches_context_tier(model: &str, input: u64) -> bool {
+    PRICES[model]["cost"]["tiers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|t| t["tier"]["type"] == "context" && input > count(&t["tier"], "size"))
+}
+
+/// One CLI turn's usage from the provider's own counts (ADR 0375), with the
+/// same token and cache semantics as transcript turns. `cost` is the sum of
+/// the turn's per-request estimates, or `None` when one had no price.
+/// `counts` is `[input including cache, output, cache read, cache write]`.
+pub(crate) fn cli_turn(
+    model: &str,
+    counts: [u64; 4],
+    requests: u64,
+    cost: Option<f64>,
+) -> TurnUsage {
+    let mut usage = Tracker::default().sample(model, counts, 0, None);
+    usage.cost_known = cost.is_some();
+    usage.cost_usd = cost.unwrap_or(0.0);
+    usage.cost_source = if cost.is_some() {
+        "estimated"
+    } else {
+        "unavailable"
+    }
+    .into();
     usage.request_count = requests;
     usage.first_request_cache_hit_known = requests == 1 && usage.cache_hit_known;
     usage.first_request_cache_hit_percent = if usage.first_request_cache_hit_known {

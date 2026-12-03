@@ -238,7 +238,8 @@ pub(super) fn project(
     }
     Ok((messages, pending))
 }
-/// The usage footer of a finished CLI turn, priced like transcript turns.
+/// The usage footer of a finished CLI turn. Its cost is the sum of the
+/// requests' own estimates, as transcript turns are priced (ADR 0375).
 fn turn_summary(key: &str, usage: &Value, ts_unix: u64) -> Option<AgentMessage> {
     let count = |field: &str| usage[field].as_u64();
     let counts = [
@@ -254,9 +255,9 @@ fn turn_summary(key: &str, usage: &Value, ts_unix: u64) -> Option<AgentMessage> 
         kind: "turn_summary".into(),
         usage: Some(crate::usage::cli_turn(
             usage["model"].as_str().unwrap_or_default(),
-            usage["tier"].as_str().unwrap_or_default(),
             counts,
             count("requests").unwrap_or(1),
+            usage["cost"].as_f64(),
         )),
         ..Default::default()
     })
@@ -295,11 +296,15 @@ mod tests {
     fn a_finished_turn_carries_its_usage_footer() {
         let items = vec![
             json!({"itemId":"usage:t1","body":{"kind":"usage","input":1000,"output":50,"cacheRead":800,"cacheWrite":0,"requests":2}}),
-            json!({"itemId":"turn:t1","observedAt":5000,"body":{"kind":"turn","state":"completed","usage":{"model":"gpt-5.5","input":1000,"output":50,"cacheRead":800,"cacheWrite":0,"requests":2}}}),
+            json!({"itemId":"turn:t1","observedAt":5000,"body":{"kind":"turn","state":"completed","usage":{"model":"gpt-5.5","input":1000,"output":50,"cacheRead":800,"cacheWrite":0,"requests":2,"cost":0.25}}}),
+            json!({"itemId":"turn:t2","body":{"kind":"turn","state":"completed","usage":{"model":"gpt-5.5","input":10,"output":1,"requests":1,"cost":null}}}),
         ];
         let (messages, _) = project("s", &items).unwrap();
-        assert_eq!(messages.len(), 2);
+        assert_eq!(messages.len(), 4);
         assert_eq!(messages[0].kind, "turn_status");
+        // The stored per-request cost sum is shown, not re-estimated from totals.
+        let unpriced = messages[3].usage.as_ref().unwrap();
+        assert!(!unpriced.cost_known && unpriced.cost_source == "unavailable");
         let summary = &messages[1];
         assert_eq!(
             (summary.id.as_str(), summary.kind.as_str()),
@@ -317,6 +322,7 @@ mod tests {
             (1000, 50, 800, 2)
         );
         assert!(usage.tokens_known && usage.cache_hit_known);
+        assert!(usage.cost_known && usage.cost_usd == 0.25 && usage.cost_source == "estimated");
         assert_eq!(usage.cache_hit_percent, 80.0);
         assert!(!usage.first_request_cache_hit_known);
         // A turn without usage keeps the single boundary row.

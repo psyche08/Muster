@@ -29,19 +29,33 @@ reasons:
   still being written and starting over if the file shrinks. Each turn the
   existing `Tracker` finishes is placed directly after that turn's last SQLite
   item. A turn the rollout does not describe has no footer; nothing is guessed.
-- **The CLI journal stores turn usage with the turn boundary.** Codex: each
-  `thread/tokenUsage/updated` for the session's own thread adds its `last`
-  counts to a `usage:<turn>` item; a repeat with the same cumulative total is
-  not counted again; `turn/completed` copies the sum into the `turn:<id>`
-  item. The model and service tier come from the `thread/start` or
-  `thread/resume` reply. Claude: the `result` frame's usage is stored on its
-  turn, with cache reads and writes counted as input as in transcripts; the
-  model comes from `system/init`, or from `modelUsage` when it names exactly
-  one model.
+- **The CLI journal stores turn usage with the turn boundary, priced per
+  request.** Transcript turns choose a price's context tier by each request's
+  own input, so CLI turns do too: a turn's totals can cross a tier that no
+  single request reached.
+  - Codex: each `thread/tokenUsage/updated` for the session's own thread adds
+    its `last` counts and that request's estimate to a `usage:<turn>` item;
+    `turn/completed` copies the sum into the `turn:<id>` item. Codex repeats
+    the thread's current totals, with the previous request as `last`, when
+    rate limits update at the start of a response, under the new turn's id;
+    the session keeps the last cumulative total it counted, so a repeat is
+    never counted in any turn. The model and service tier come from the
+    `thread/start` or `thread/resume` reply.
+  - Claude: each response's usage (`message_start`, `message_delta`,
+    `assistant`; the largest value of each count per message id) waits in a
+    pending item until the turn's `result`, which prices each response,
+    including 1-hour cache writes at their own rate, and clears it; a new
+    process (`system/init`) also clears it. Cache reads and writes count as
+    input, as in transcripts. A CLI that reports no response usage falls back
+    to the `result` totals, priced only when that is exact: one response, or
+    totals below every context tier of the model; otherwise the cost is
+    "unavailable".
 - **One accounting.** The projection turns that usage into the same
-  `turn_summary` message, priced by the same snapshot (`cost_source`
-  "estimated"); the provider's own cumulative cost fields are not used. The
-  CLI timeline shows it as the same summary block as transcript sessions.
+  `turn_summary` message with the same token and cache semantics and the sum
+  of the per-request estimates (`cost_source` "estimated", or "unavailable"
+  when a request had no price); the provider's own cumulative cost fields are
+  not used. The CLI timeline shows it as the same summary block as transcript
+  sessions.
 
 ## Alternatives
 
@@ -57,17 +71,20 @@ reasons:
 Usage appears for paginated Codex threads only where the rollout file exists
 locally and names the thread. The viewer reads each rollout once and then only
 its new bytes. Old CLI journal turns without usage still show no footer.
-Claude's per-result `usage` is assumed to describe that prompt only; if a
-future CLI reports cumulative values, the footer would overstate later turns.
-Codex `requests` counts usage notifications, which approximates model
+A turn's cost is estimated when its requests arrive; a later price snapshot
+does not reprice it. If a Codex thread was continued outside Muster before a
+resume, its first repeated total is new to the session and is counted once.
+Codex `requests` counts distinct cumulative totals, which approximates model
 requests.
 
 ## Verification
 
-- Source/tests: `cargo test -p muster-agent` (Codex usage summed once per
-  request and kept to its own thread; Claude result usage with cache as input
-  and an estimated price; the CLI projection's footer; paginated history
-  placing rollout usage after its turn and completing a half-written turn as
-  an append) and `cargo test -p muster-app-core` (CLI timeline summary block).
+- Source/tests: `cargo test -p muster-agent` (Codex usage counted once per
+  request across turn boundaries, kept to its own thread, and priced per
+  request below a context tier the totals cross; Claude responses priced one
+  by one with 1-hour cache writes, and result totals priced only where exact;
+  the CLI projection's footer and unpriced turns; paginated history placing
+  rollout usage after its turn and completing a half-written turn as an
+  append) and `cargo test -p muster-app-core` (CLI timeline summary block).
 - Not verified: a live Codex Desktop paginated thread, live Codex app-server
   and Claude CLI sessions, and the installed apps.
