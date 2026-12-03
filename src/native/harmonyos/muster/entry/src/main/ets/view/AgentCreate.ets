@@ -37,30 +37,55 @@ export struct AgentCreate {
     }
     this.close();
   }
+  @Builder
+  fieldLabel(label: string) {
+    Text(label).fontSize(14).fontWeight(FontWeight.Medium)
+  }
+
   build() {
     Scroll() {
-      Column({ space: 12 }) {
-        Text(this.desktop ? 'New desktop session' : 'New CLI session').fontSize(20)
-        Select(this.hosts().map((h): SelectOption => ({ value: h.name || h.deviceId || '' })))
-          .value(this.hosts().find((h): boolean => h.deviceId === this.device)?.name ?? 'Select device')
-          .onSelect((i: number): void => { this.device = this.hosts()[i]?.deviceId ?? ''; })
-        Select(this.providers().map((p): SelectOption => ({ value: this.label(p) })))
-          .value(this.label(this.provider)).onSelect((i: number): void => { this.provider = this.providers()[i] ?? ''; })
-        TextInput({ text: this.directory, placeholder: 'Absolute directory on the selected device' })
-          .onChange((s: string): void => { this.directory = s; })
-        if (this.desktop) {
-          TextArea({ text: this.message, placeholder: 'First message' }).onChange((s: string): void => { this.message = s; })
-        } else {
-          TextInput({ text: this.model, placeholder: 'CatBoss model ID (optional)' }).onChange((s: string): void => { this.model = s; })
-        }
+      Column({ space: 18 }) {
+        Text(this.desktop ? 'New desktop session' : 'New CLI session').fontSize(25).fontWeight(FontWeight.Bold)
+        Column({ space: 8 }) {
+          this.fieldLabel('Device')
+          Select(this.hosts().map((h): SelectOption => ({ value: h.name || h.deviceId || '' })))
+            .value(this.hosts().find((h): boolean => h.deviceId === this.device)?.name ?? 'Select device')
+            .width('100%').height(44).borderRadius(10).accessibilityDescription('Device')
+            .onSelect((i: number): void => { this.device = this.hosts()[i]?.deviceId ?? ''; })
+        }.width('100%').alignItems(HorizontalAlign.Start)
+        Column({ space: 8 }) {
+          this.fieldLabel(this.desktop ? 'Desktop app' : 'CLI agent')
+          Select(this.providers().map((p): SelectOption => ({ value: this.label(p) })))
+            .value(this.label(this.provider)).width('100%').height(44).borderRadius(10)
+            .accessibilityDescription(this.desktop ? 'Desktop app' : 'CLI agent')
+            .onSelect((i: number): void => { this.provider = this.providers()[i] ?? ''; })
+        }.width('100%').alignItems(HorizontalAlign.Start)
+        Column({ space: 8 }) {
+          this.fieldLabel('Working directory')
+          TextInput({ text: this.directory, placeholder: 'Absolute path on this device' }).height(44).borderRadius(10)
+            .onChange((s: string): void => { this.directory = s; })
+        }.width('100%').alignItems(HorizontalAlign.Start)
+        Column({ space: 8 }) {
+          if (this.desktop) {
+            this.fieldLabel('First message')
+            TextArea({ text: this.message, placeholder: 'Message to start the session' })
+              .constraintSize({ minHeight: 72 }).borderRadius(10).onChange((s: string): void => { this.message = s; })
+          } else {
+            this.fieldLabel('CatBoss model ID (optional)')
+            TextInput({ text: this.model, placeholder: 'Use the default account' }).height(44).borderRadius(10)
+              .onChange((s: string): void => { this.model = s; })
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start)
         Row({ space: 12 }) {
-          Button('Cancel').onClick((): void => this.close())
-          Button('Create').enabled(this.hosts().some((h): boolean => h.deviceId === this.device) &&
-            this.providers().includes(this.provider) && !(this.desktop ? this.agents.nativeCreating : this.agents.creating) &&
-            (!this.desktop || (this.directory.trim().startsWith('/') && this.message.trim().length > 0)))
+          Button('Cancel').height(44).buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('sys.color.font_secondary'))
+            .onClick((): void => this.close())
+          Button('Create').height(44).borderRadius(10).backgroundColor($r('sys.color.font_primary'))
+            .fontColor($r('sys.color.font_on_primary')).enabled(this.hosts().some((h): boolean => h.deviceId === this.device) &&
+              this.providers().includes(this.provider) && !(this.desktop ? this.agents.nativeCreating : this.agents.creating) &&
+              (!this.desktop || (this.directory.trim().startsWith('/') && this.message.trim().length > 0)))
             .onClick((): void => this.submit())
-        }
-      }.padding(16).width('100%')
+        }.width('100%').justifyContent(FlexAlign.End)
+      }.alignItems(HorizontalAlign.Start).padding(24).width('100%').constraintSize({ maxWidth: 560 })
     }
   }
 }

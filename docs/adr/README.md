@@ -451,3 +451,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0336](0336-catboss-cli-sessions.md) | Accepted for implementation | Select a local CatBoss model for a native CLI session |
 | [0337](0337-harmony-agent-and-remote.md) | Accepted for implementation | Present Agent creation, catalog management and the paired desktop viewer on HarmonyOS |
 | [0338](0338-harmony-remote-presentation.md) | Accepted for implementation | Divide the HarmonyOS Remote workspace into device selection and a compact viewer |
+| [0339](0339-harmony-agent-catalog-layout.md) | Accepted for implementation | Give HarmonyOS agent sessions a title-first catalog |

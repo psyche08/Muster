@@ -12,9 +12,154 @@ export struct AgentsView {
   @Local createSheet: boolean = false;
   @Local desktop: boolean = false;
 
+  // ListItem builds its content lazily. Look up the current projection by key so a
+  // reused list item observes the new snapshot after a disclosure or host update.
+  @Computed
+  get sectionsByKey(): Map<string, pb.app.IAgentCatalogSection> {
+    const sections = new Map<string, pb.app.IAgentCatalogSection>();
+    for (const section of this.vm.agents?.sections ?? []) sections.set(section.key ?? '', section);
+    return sections;
+  }
+
+  @Computed
+  get rowsByKey(): Map<string, pb.app.IAgentCatalogRow> {
+    const rows = new Map<string, pb.app.IAgentCatalogRow>();
+    for (const section of this.vm.agents?.sections ?? []) {
+      for (const row of section.rows ?? []) rows.set(row.key ?? '', row);
+    }
+    return rows;
+  }
+
   private catalog(kind: pb.app.AgentCatalogAction.Kind, value: string = ''): void {
     this.core.send({ agentCatalogAction: { kind: kind, value: value } });
   }
+  @Builder
+  form() {
+    if (this.vm.agents) {
+      AgentCreate({ core: this.core, agents: this.vm.agents, desktop: this.desktop,
+        close: (): void => { this.createSheet = false; } })
+    }
+  }
+  @Builder
+  newSessionMenu() {
+    Menu() {
+      if (this.vm.agents?.createHosts?.length) {
+        MenuItem({ content: 'New CLI session' }).enabled(!this.vm.agents?.creating)
+          .onClick((): void => { this.desktop = false; this.createSheet = true; })
+      }
+      if (this.vm.agents?.nativeCreateHosts?.length) {
+        MenuItem({ content: 'New desktop session' }).enabled(!this.vm.agents?.nativeCreating)
+          .onClick((): void => { this.desktop = true; this.createSheet = true; })
+      }
+    }
+  }
+
+  @Builder
+  header() {
+    Row({ space: 8 }) {
+      Text('Sessions').fontSize(28).fontWeight(FontWeight.Bold).layoutWeight(1)
+      if (this.vm.agents?.createHosts?.length || this.vm.agents?.nativeCreateHosts?.length) {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.plus')).fontSize(15).fontColor([$r('sys.color.font_on_primary')])
+            Text('New session').fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_on_primary'))
+          }
+        }.height(44).padding({ left: 14, right: 14 }).borderRadius(12)
+          .backgroundColor($r('sys.color.font_primary')).accessibilityText('New session').bindMenu(this.newSessionMenu)
+      }
+    }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 4 })
+  }
+
+  build() {
+    Column() {
+      this.header()
+      DeviceTabs({ vm: this.vm, selected: this.vm.agents?.deviceId ?? '',
+        select: (device: string): void => this.core.openAgents(device),
+        details: (device: string): void => this.core.selectDevice(device) })
+      Column() {
+        Search({ value: this.vm.agents?.query ?? '', placeholder: 'Search titles and conversations' })
+          .onChange((q: string): void => this.catalog(pb.app.AgentCatalogAction.Kind.SEARCH, q))
+          .height(40).borderRadius(10)
+      }.width('100%').padding({ left: 16, right: 16, bottom: 10 })
+      Refresh({ refreshing: $$this.refreshing }) {
+        List() {
+          ForEach((this.vm.agents?.errors ?? []).concat(this.vm.agents?.searchNotices ?? []), (error: string): void => {
+            ListItem() { ErrorLine(error) }
+          })
+          if (this.vm.agents?.loading || this.vm.agents?.searching) {
+            ListItem() { LoadingProgress().width(32).height(32).margin(12) }
+          } else if (!(this.vm.agents?.sections ?? []).some((s): boolean => (s.count ?? 0) > 0)) {
+            ListItem() { Text(this.vm.agents?.query ? 'No matches' : 'No sessions').padding(16) }
+          }
+          if (this.vm.agents?.searchHasMore) {
+            ListItem() {
+              Button('Search more conversations').buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.vm.agents?.searching)
+                .onClick((): void => this.catalog(pb.app.AgentCatalogAction.Kind.SEARCH_MORE))
+            }
+          }
+          ForEach(Array.from(this.sectionsByKey.keys()), (key: string): void => {
+            ListItemGroup() {
+              ListItem() {
+                if (this.sectionsByKey.has(key)) {
+                  CatalogSectionHeader({ section: this.sectionsByKey.get(key)!, toggleEnabled: !this.vm.agents?.query,
+                    toggle: (): void => this.catalog(pb.app.AgentCatalogAction.Kind.TOGGLE_SECTION, key) })
+                }
+              }
+              ForEach((this.sectionsByKey.get(key)?.rows ?? []).map((row): string => row.key ?? ''), (rowKey: string): void => {
+                ListItem() {
+                  if (this.rowsByKey.has(rowKey)) {
+                    CatalogSessionRow({ core: this.core, row: this.rowsByKey.get(rowKey)!,
+                      selected: this.vm.screen === pb.app.Screen.CHAT && this.vm.chat?.session?.id === this.rowsByKey.get(rowKey)?.session?.id &&
+                        this.vm.chat?.deviceId === this.rowsByKey.get(rowKey)?.session?.deviceId,
+                      toggleFamily: (): void => this.catalog(pb.app.AgentCatalogAction.Kind.TOGGLE_FAMILY, rowKey) })
+                  }
+                }
+              }, (rowKey: string): string => rowKey)
+              if (this.sectionsByKey.get(key)?.expanded && this.sectionsByKey.get(key)?.hasMore) {
+                ListItem() {
+                  Button(this.sectionsByKey.get(key)?.loadingMore ? 'Loading…' : 'Load more')
+                    .buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.sectionsByKey.get(key)?.loadingMore)
+                    .onClick((): void => this.catalog(pb.app.AgentCatalogAction.Kind.LOAD_MORE, key))
+                }
+              }
+            }
+          }, (key: string): string => key)
+        }.width('100%').height('100%').padding({ left: 16, right: 16 })
+      }.layoutWeight(1).onRefreshing((): void => { this.core.openAgents(this.vm.agents?.deviceId ?? ''); this.refreshing = false; })
+    }.width('100%').constraintSize({ maxWidth: 760 }).height('100%').bindSheet($$this.createSheet, this.form())
+  }
+}
+
+@ComponentV2
+struct CatalogSectionHeader {
+  @Param @Require section: pb.app.IAgentCatalogSection;
+  @Param toggleEnabled: boolean = true;
+  @Event toggle: () => void = () => {};
+
+  build() {
+    Row({ space: 8 }) {
+      SymbolGlyph(this.section.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+        .fontSize(12).fontColor([$r('sys.color.font_secondary')])
+      Column({ space: 2 }) {
+        Text(this.section.title ?? '').fontSize(16).fontWeight(FontWeight.Bold)
+        if (this.section.subtitle) { Text(this.section.subtitle).fontSize(12).fontColor($r('sys.color.font_secondary')) }
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Text((this.section.count ?? 0).toString()).fontSize(13).fontColor($r('sys.color.font_secondary'))
+    }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 12, right: 14, top: 6, bottom: 6 })
+      .backgroundColor($r('app.color.composer')).borderRadius(10)
+      .accessibilityText((this.section.title ?? '') + ', ' + (this.section.count ?? 0) + (this.section.expanded ? ', expanded' : ', collapsed'))
+      .enabled(this.toggleEnabled)
+      .onClick((): void => this.toggle())
+  }
+}
+
+@ComponentV2
+struct CatalogSessionRow {
+  @Param @Require core: MusterCore;
+  @Param @Require row: pb.app.IAgentCatalogRow;
+  @Param selected: boolean = false;
+  @Event toggleFamily: () => void = () => {};
+
   private organize(row: pb.app.IAgentCatalogRow, action: pb.v1.AgentOrganizeRequest.Action): void {
     this.core.send({ agentOrganize: { rowKey: row.key, action: action } });
   }
@@ -33,90 +178,28 @@ export struct AgentsView {
     }
     return items;
   }
-  @Builder
-  form() {
-    if (this.vm.agents) {
-      AgentCreate({ core: this.core, agents: this.vm.agents, desktop: this.desktop,
-        close: (): void => { this.createSheet = false; } })
-    }
-  }
-  @Builder
-  catalogRow(row: pb.app.IAgentCatalogRow) {
-    Row() {
-      if (row.session) {
-        Column() {
-          SessionRow({ session: row.session, source: row.sourceLabel ?? '', launch: row.launchLabel ?? '' })
-        }.layoutWeight(1).onClick((): void => this.core.openAgent(row.session?.id ?? '', row.session?.deviceId ?? ''))
-      }
-      if (row.expandable) {
-        Button(row.expanded ? '⌄' : '›').accessibilityText(row.expanded ? 'Collapse children' : 'Expand children')
-          .onClick((): void => this.catalog(pb.app.AgentCatalogAction.Kind.TOGGLE_FAMILY, row.key ?? ''))
-      }
-      if (this.actions(row).length > 0) {
-        Button('⋯').accessibilityText('Session actions').bindMenu(this.actions(row))
-      }
-    }.padding({ left: Math.min(row.depth ?? 0, 8) * 12, right: 8 })
-    .backgroundColor(this.vm.screen === pb.app.Screen.CHAT && this.vm.chat?.session?.id === row.session?.id &&
-      this.vm.chat?.deviceId === row.session?.deviceId ? $r('app.color.accent_soft') : Color.Transparent)
-  }
   build() {
-    Column() {
-      DeviceTabs({ vm: this.vm, selected: this.vm.agents?.deviceId ?? '',
-        select: (device: string): void => this.core.openAgents(device),
-        details: (device: string): void => this.core.selectDevice(device) })
-      Search({ value: this.vm.agents?.query ?? '', placeholder: 'Search titles and conversations' })
-        .onChange((q: string): void => this.catalog(pb.app.AgentCatalogAction.Kind.SEARCH, q))
-      Refresh({ refreshing: $$this.refreshing }) {
-        List() {
-          if (this.vm.agents?.createHosts?.length) {
-            ListItem() {
-              Button('New CLI session').enabled(!this.vm.agents?.creating)
-                .onClick((): void => { this.desktop = false; this.createSheet = true; })
-            }
-          }
-          if (this.vm.agents?.nativeCreateHosts?.length) {
-            ListItem() {
-              Button('New desktop session').enabled(!this.vm.agents?.nativeCreating)
-                .onClick((): void => { this.desktop = true; this.createSheet = true; })
-            }
-          }
-          ForEach((this.vm.agents?.errors ?? []).concat(this.vm.agents?.searchNotices ?? []), (error: string): void => {
-            ListItem() { ErrorLine(error) }
-          })
-          if (this.vm.agents?.loading || this.vm.agents?.searching) {
-            ListItem() { LoadingProgress().width(32).height(32).margin(12) }
-          } else if (!(this.vm.agents?.sections ?? []).some((s): boolean => (s.count ?? 0) > 0)) {
-            ListItem() { Text(this.vm.agents?.query ? 'No matches' : 'No sessions').padding(16) }
-          }
-          if (this.vm.agents?.searchHasMore) {
-            ListItem() {
-              Button('Search more conversations').enabled(!this.vm.agents?.searching)
-                .onClick((): void => this.catalog(pb.app.AgentCatalogAction.Kind.SEARCH_MORE))
-            }
-          }
-          Repeat<pb.app.IAgentCatalogSection>(this.vm.agents?.sections ?? []).each((section: RepeatItem<pb.app.IAgentCatalogSection>): void => {
-            ListItemGroup() {
-              ListItem() {
-                Column() {
-                  Text(`${section.item.expanded ? '⌄' : '›'}  ${section.item.title ?? ''} (${section.item.count ?? 0})`).fontWeight(FontWeight.Medium)
-                  if (section.item.subtitle) { Text(section.item.subtitle).fontSize(12) }
-                }.alignItems(HorizontalAlign.Start).width('100%').padding(12).enabled(!this.vm.agents?.query)
-                  .onClick((): void => this.catalog(pb.app.AgentCatalogAction.Kind.TOGGLE_SECTION, section.item.key ?? ''))
-              }
-              Repeat<pb.app.IAgentCatalogRow>(section.item.rows ?? []).each((row: RepeatItem<pb.app.IAgentCatalogRow>): void => {
-                ListItem() { this.catalogRow(row.item) }
-              }).key((row: pb.app.IAgentCatalogRow): string => row.key ?? '')
-              if (section.item.expanded && section.item.hasMore) {
-                ListItem() {
-                  Button(section.item.loadingMore ? 'Loading…' : 'Load more').enabled(!section.item.loadingMore)
-                    .onClick((): void => this.catalog(pb.app.AgentCatalogAction.Kind.LOAD_MORE, section.item.key ?? ''))
-                }
-              }
-            }
-          }).key((section: pb.app.IAgentCatalogSection): string => section.key ?? '')
-        }.width('100%').height('100%')
-      }.layoutWeight(1).onRefreshing((): void => { this.core.openAgents(this.vm.agents?.deviceId ?? ''); this.refreshing = false; })
-    }.width('100%').height('100%').bindSheet($$this.createSheet, this.form())
+    Row() {
+      if (this.row.session) {
+        Column() {
+          SessionRow({ session: this.row.session, source: this.row.sourceLabel ?? '', launch: this.row.launchLabel ?? '' })
+        }.layoutWeight(1).onClick((): void => this.core.openAgent(this.row.session?.id ?? '', this.row.session?.deviceId ?? ''))
+      }
+      if (this.row.expandable) {
+        Button({ type: ButtonType.Normal }) {
+          SymbolGlyph(this.row.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right')).fontSize(14)
+            .fontColor([$r('sys.color.font_secondary')])
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.row.expanded ? 'Collapse children' : 'Expand children')
+          .onClick((): void => this.toggleFamily())
+      }
+      if (this.actions(this.row).length > 0) {
+        Button({ type: ButtonType.Normal }) {
+          Text('···').fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_secondary'))
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('Session actions').bindMenu(this.actions(this.row))
+      }
+    }.width('100%').padding({ left: Math.min(this.row.depth ?? 0, 4) * 10 })
+    .border({ width: { bottom: 0.5 }, color: $r('app.color.border') })
+    .backgroundColor(this.selected ? $r('app.color.accent_soft') : Color.Transparent)
   }
 }
 
@@ -128,49 +211,42 @@ export struct SessionRow {
   @Param source: string = '';
 
   build() {
-    Column({ space: 3 }) {
-      Row({ space: 8 }) {
-        Text(capitalized(this.session.provider ?? ''))
-          .fontSize(11).padding({ left: 6, right: 6, top: 2, bottom: 2 })
-          .backgroundColor(this.session.provider === 'codex' ? '#261E88E5' : '#26FB8C00').borderRadius(8)
-        Text(this.session.title || (this.session.id ?? '')).fontSize(16).fontWeight(FontWeight.Medium).maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-        Column({ space: 2 }) {
-          StateBadge({ state: this.session.state ?? '' })
-          if (this.session.processState === 'running' && this.session.state === 'unknown') {
-            Text('process alive').fontSize(10).opacity(0.6)
-          }
-        }
-        .alignItems(HorizontalAlign.End)
-      }
+    Column({ space: 4 }) {
+      Text(this.session.title || this.session.id || '').fontSize(17).fontWeight(FontWeight.Medium)
+        .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       Row({ space: 6 }) {
-        if (this.launch) {
-          Text(this.launch).fontSize(10).fontWeight(FontWeight.Medium).opacity(0.8)
-            .padding({ left: 5, right: 5 })
-            .backgroundColor($r('sys.color.comp_background_secondary')).borderRadius(8)
-        }
-        if (this.source || this.session.deviceName) { Text(this.source || this.session.deviceName || '').fontSize(12).fontWeight(FontWeight.Medium) }
-        Text(this.session.cwd ?? '').fontSize(12).opacity(0.7).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-        Text(relativeTime(uint64(this.session.updatedUnix))).fontSize(12).opacity(0.7)
+        Text([this.source || this.session.deviceName || capitalized(this.session.provider ?? ''), this.launch]
+          .filter((s: string): boolean => !!s).join(' · '))
+          .fontSize(13).fontColor($r('sys.color.font_secondary')).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        StateBadge({ state: this.session.state ?? '', processAlive: this.session.processState === 'running' })
       }
-    }
-    .alignItems(HorizontalAlign.Start).width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
+      Row({ space: 8 }) {
+        Text(this.session.cwd ?? '').fontSize(12).fontColor($r('sys.color.font_secondary')).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).ellipsisMode(EllipsisMode.CENTER).layoutWeight(1)
+        Text(relativeTime(uint64(this.session.updatedUnix))).fontSize(12).fontColor($r('sys.color.font_secondary'))
+      }
+      if (this.session.searchSnippet) {
+        Text(this.session.searchSnippet).fontSize(14).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: 8, top: 10, bottom: 10 })
   }
 }
 
 @ComponentV2
 export struct StateBadge {
   @Param @Require state: string;
+  @Param processAlive: boolean = false;
 
   build() {
     if (this.state === 'running') {
-      Text('● working').fontSize(11).fontColor('#43A047')
+      Text('Working').fontSize(12).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary'))
     } else if (this.state === 'waiting_approval') {
-      Text('✋ needs you').fontSize(11).fontColor('#FB8C00')
+      Text('Needs approval').fontSize(12).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
     } else if (this.state === 'idle' || this.state === 'ended') {
-      Text(this.state).fontSize(11).opacity(0.6)
+      Text(capitalized(this.state)).fontSize(12).fontColor($r('sys.color.font_secondary'))
     } else {
-      Text('unknown').fontSize(11).opacity(0.6)
+      Text(this.processAlive ? 'Unknown · process alive' : 'Unknown').fontSize(12).fontColor($r('sys.color.font_secondary'))
     }
   }
 }
