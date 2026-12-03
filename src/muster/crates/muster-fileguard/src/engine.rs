@@ -5,6 +5,9 @@
 //! nothing, takes no lock and does no I/O. Matching is by path component and
 //! ASCII case-insensitive, because the default macOS volume is; names that
 //! differ only in non-ASCII case or Unicode normalization are not folded.
+//! The kernel's own selection of events is byte for byte, so the watch list
+//! spells every rule's name in each ASCII case (`watch_prefixes`) and the
+//! directories above a rule are kept from moving.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,12 +16,52 @@ use crate::rules::{Allowed, Mode, Operation, RuleSet, Scope, SigningTeam};
 /// Darwin's open file flags as the kernel reports them (`fflag`).
 pub const FREAD: i32 = 0x1;
 pub const FWRITE: i32 = 0x2;
-/// A process's code-signing flags (`<kern/cs_blobs.h>`). Its signing
-/// identity counts only while its signature is valid, it is signed, and no
-/// debugger may have changed its code.
+/// Kept in `fflag`. The kernel truncates on open whenever it is set, with
+/// or without FWRITE, and raises no AUTH_TRUNCATE for it.
+pub const O_TRUNC: i32 = 0x400;
+/// A process's code-signing flags (`<kern/cs_blobs.h>`). A signing
+/// identity counts only while the signature is valid, the process is
+/// signed and no debugger may have changed its code. Outside Apple's
+/// platform it also needs the kernel to enforce the signature on every page
+/// (`CS_HARD` or `CS_KILL`) and library validation, so that no other
+/// team's code runs under it (hardened runtime, or library validation
+/// required or forced).
 pub const CS_VALID: u32 = 0x0000_0001;
+pub const CS_FORCED_LV: u32 = 0x0000_0010;
+pub const CS_HARD: u32 = 0x0000_0100;
+pub const CS_KILL: u32 = 0x0000_0200;
+pub const CS_REQUIRE_LV: u32 = 0x0000_2000;
+pub const CS_RUNTIME: u32 = 0x0001_0000;
 pub const CS_DEBUGGED: u32 = 0x1000_0000;
 pub const CS_SIGNED: u32 = 0x2000_0000;
+
+/// setattrlist(2)'s settable common attributes (`<sys/attr.h>`), which the
+/// extension passes as an event's detail.
+const ATTR_CMN_SCRIPT: u32 = 0x0000_0100;
+const ATTR_CMN_CRTIME: u32 = 0x0000_0200;
+const ATTR_CMN_MODTIME: u32 = 0x0000_0400;
+const ATTR_CMN_CHGTIME: u32 = 0x0000_0800;
+const ATTR_CMN_ACCTIME: u32 = 0x0000_1000;
+const ATTR_CMN_BKUPTIME: u32 = 0x0000_2000;
+const ATTR_CMN_FNDRINFO: u32 = 0x0000_4000;
+const ATTR_CMN_OWNERID: u32 = 0x0000_8000;
+const ATTR_CMN_GRPID: u32 = 0x0001_0000;
+const ATTR_CMN_ACCESSMASK: u32 = 0x0002_0000;
+const ATTR_CMN_FLAGS: u32 = 0x0004_0000;
+const ATTR_CMN_EXTENDED_SECURITY: u32 = 0x0040_0000;
+const ATTR_CMN_UUID: u32 = 0x0080_0000;
+const ATTR_CMN_GRPUUID: u32 = 0x0100_0000;
+const ATTR_CMN_ADDEDTIME: u32 = 0x1000_0000;
+const ATTR_CMN_DATA_PROTECT_FLAGS: u32 = 0x4000_0000;
+
+/// How many leading characters of a rule's name the watch list spells in
+/// every ASCII case: at most 2³ prefixes per rule.
+const SPELLED: usize = 3;
+
+/// What an open can do to a file. A rule watching any of them sees every
+/// open of its files, because the kernel caches an open's answer for the
+/// file and not for the flags asked.
+const OPENS: u16 = Operation::Read.bit() | Operation::Write.bit() | Operation::Truncate.bit();
 
 /// The Endpoint Security authorization events the extension subscribes to,
 /// numbered for the C ABI (not Apple's `es_event_type_t` values).
@@ -121,8 +164,10 @@ pub struct Process<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Event<'a> {
     pub kind: EventKind,
-    /// `fflag` of an open; ignored otherwise.
-    pub open_flags: i32,
+    /// `fflag` of an open; the requested common attributes
+    /// (`attrlist.commonattr`) of a setattrlist, or every bit set when it
+    /// also names other attribute groups; ignored otherwise.
+    pub detail: i32,
     pub process: Process<'a>,
     pub targets: &'a [Target<'a>],
 }
@@ -180,20 +225,80 @@ pub struct MuteTarget {
 pub enum MuteKind {
     /// Every subscribed event whose target path starts with these bytes.
     Prefix,
-    /// Only renames of exactly this path: a directory above a protected
-    /// path, moving which would move the protected path out of its rule.
-    RenameLiteral,
+    /// Only renames, unlinks, clones and copies of exactly this path: a
+    /// directory above a protected path. Moving or removing it would move
+    /// the protected path out of its rule or let the directory come back in
+    /// another case; cloning it copies the protected path.
+    AncestorLiteral,
 }
 
 #[derive(Clone, Debug)]
 struct CompiledRule {
     id: String,
     path: Box<[u8]>,
+    /// What the kernel reports for this rule (`watch_prefixes`).
+    watch: Box<[Box<[u8]>]>,
     subtree: bool,
     ops: u16,
     block: bool,
     allowed: Box<[Allowed]>,
     allow_platform: bool,
+}
+
+impl CompiledRule {
+    fn new(
+        id: String,
+        path: &str,
+        subtree: bool,
+        ops: u16,
+        block: bool,
+        allowed: Box<[Allowed]>,
+        allow_platform: bool,
+    ) -> CompiledRule {
+        CompiledRule {
+            id,
+            path: path.as_bytes().into(),
+            watch: watch_prefixes(path)
+                .into_iter()
+                .map(|prefix| prefix.into_bytes().into_boxed_slice())
+                .collect(),
+            subtree,
+            ops,
+            block,
+            allowed,
+            allow_platform,
+        }
+    }
+}
+
+/// The kernel watch prefixes of a rule path: its directory plus every ASCII
+/// case spelling of the first characters of its name. Endpoint Security
+/// selects paths byte for byte while [`Compiled::evaluate`] folds ASCII
+/// case, so the exact bytes would miss the path made or renamed in another
+/// case, and the whole directory would put every sibling on the extension's
+/// synchronous path. The path and everything below it, in any case, start
+/// with one of these; the directories above it stay put because
+/// `evaluate` refuses to move or remove them.
+pub(crate) fn watch_prefixes(path: &str) -> Vec<String> {
+    let (dir, name) = match path.rfind('/') {
+        Some(at) => (&path[..at], &path[at + 1..]),
+        None => ("", path),
+    };
+    let mut prefixes = vec![format!("{dir}/")];
+    for c in name.chars().take(SPELLED) {
+        let spellings = if c.is_ascii_alphabetic() {
+            vec![c.to_ascii_lowercase(), c.to_ascii_uppercase()]
+        } else {
+            vec![c]
+        };
+        prefixes = prefixes
+            .iter()
+            .flat_map(|prefix| spellings.iter().map(move |s| format!("{prefix}{s}")))
+            .collect();
+    }
+    prefixes.sort();
+    prefixes.dedup();
+    prefixes
 }
 
 /// A validated rule set ready for the hot path.
@@ -222,14 +327,16 @@ impl Compiled {
         let mut rules: Vec<CompiledRule> = set
             .rules
             .iter()
-            .map(|rule| CompiledRule {
-                id: rule.id.clone(),
-                path: rule.path.as_bytes().into(),
-                subtree: rule.scope == Scope::Subtree,
-                ops: rule.operation_bits(),
-                block: rule.mode == Mode::Block,
-                allowed: rule.allowed.clone().into_boxed_slice(),
-                allow_platform: rule.allow_platform_binaries,
+            .map(|rule| {
+                CompiledRule::new(
+                    rule.id.clone(),
+                    &rule.path,
+                    rule.scope == Scope::Subtree,
+                    rule.operation_bits(),
+                    rule.mode == Mode::Block,
+                    rule.allowed.clone().into_boxed_slice(),
+                    rule.allow_platform_binaries,
+                )
             })
             .collect();
         let changes = Operation::ALL
@@ -237,35 +344,29 @@ impl Compiled {
             .filter(|op| *op != Operation::Read)
             .fold(0, |bits, op| bits | op.bit());
         for path in reserved {
-            rules.push(CompiledRule {
-                id: format!("builtin:{path}"),
-                path: path.as_bytes().into(),
-                subtree: true,
-                ops: changes,
-                block: true,
-                allowed: Box::new([]),
-                allow_platform: false,
-            });
+            rules.push(CompiledRule::new(
+                format!("builtin:{path}"),
+                path,
+                true,
+                changes,
+                true,
+                Box::new([]),
+                false,
+            ));
         }
         let mut targets = Vec::new();
         for rule in &rules {
+            for prefix in &rule.watch {
+                targets.push(MuteTarget {
+                    path: String::from_utf8_lossy(prefix).into_owned(),
+                    kind: MuteKind::Prefix,
+                });
+            }
             let path = String::from_utf8_lossy(&rule.path).into_owned();
-            let parent = path.rfind('/').map(|at| &path[..at]).unwrap_or("");
-            targets.push(MuteTarget {
-                path: if rule.subtree {
-                    path.clone()
-                } else {
-                    // The directory's whole content: a new name in another
-                    // ASCII case is still this file on a case-insensitive
-                    // volume, and only evaluate() folds case.
-                    format!("{parent}/")
-                },
-                kind: MuteKind::Prefix,
-            });
             for (at, _) in path.match_indices('/').skip(1) {
                 targets.push(MuteTarget {
                     path: path[..at].to_string(),
-                    kind: MuteKind::RenameLiteral,
+                    kind: MuteKind::AncestorLiteral,
                 });
             }
         }
@@ -291,10 +392,13 @@ impl Compiled {
     }
 
     /// The one decision: the strictest objection of any rule to any target
-    /// of the event. A rule objects when it covers the target (or, for a
-    /// rename, a directory above its path), covers one of the operations
-    /// the event performs on that target, and the process is not one it
-    /// allows. Block beats audit beats allow.
+    /// of the event. A rule objects when it covers the target, covers one of
+    /// the operations the event performs on that target, and the process is
+    /// not one it allows. A rename or hard link that gives a covered file a
+    /// name outside the rule, and moving, removing or cloning a directory
+    /// above the rule's path, count as the operations they would let
+    /// escape (see `CompiledRule::watches`). Block beats audit beats
+    /// allow.
     pub fn evaluate(&self, event: &Event) -> Verdict {
         let trusted = signature_trusted(&event.process);
         let mut verdict = Verdict {
@@ -304,21 +408,12 @@ impl Compiled {
         let mut process_mattered = false;
         for (target_index, target) in event.targets.iter().enumerate() {
             let path = Joined::new(target);
-            let performed = operations_for(event.kind, target, event.open_flags);
+            let performed = operations_for(event.kind, target, event.detail);
             for (rule_index, rule) in self.rules.iter().enumerate() {
-                let watched = match rule.relation(&path, target.truncated) {
-                    Relation::None => continue,
-                    // An open is cached for the file, so any open this
-                    // rule watches makes the process matter, not only the
-                    // one asked for now.
-                    Relation::Covered if event.kind == EventKind::Open => {
-                        rule.ops & (Operation::Read.bit() | Operation::Write.bit())
-                    }
-                    Relation::Covered => rule.ops & performed,
-                    Relation::Ancestor if event.kind == EventKind::Rename => {
-                        rule.ops & Operation::Rename.bit()
-                    }
-                    Relation::Ancestor => 0,
+                let Some((watched, performed, named)) =
+                    rule.watches(event, target, &path, performed)
+                else {
+                    continue;
                 };
                 if watched == 0 {
                     continue;
@@ -335,7 +430,7 @@ impl Compiled {
                 };
                 if rank(decision) > rank(verdict.decision) {
                     verdict.decision = decision;
-                    verdict.operation = Some(reported(objected));
+                    verdict.operation = Some(named.unwrap_or_else(|| reported(objected)));
                     verdict.rule = Some(rule_index);
                     verdict.target = target_index;
                 }
@@ -350,6 +445,71 @@ impl Compiled {
 }
 
 impl CompiledRule {
+    /// What this rule makes of one target of an event: the operations it
+    /// watches there, those the event performs, and the operation a record
+    /// names when it is not simply the first change. None when the target
+    /// is no concern of the rule.
+    fn watches(
+        &self,
+        event: &Event,
+        target: &Target,
+        path: &Joined,
+        performed: u16,
+    ) -> Option<(u16, u16, Option<Operation>)> {
+        use Operation as O;
+        match self.relation(path, target.truncated) {
+            Relation::None => None,
+            // The new name reaches the same file where the rule does not
+            // look, so it would expose everything the rule protects.
+            Relation::Covered if self.escapes(event, target) => {
+                let named = if event.kind == EventKind::Link {
+                    O::Link
+                } else {
+                    O::Rename
+                };
+                Some((self.ops, self.ops, Some(named)))
+            }
+            // An open is cached for the file, so any open this rule watches
+            // makes the process matter, not only the one asked for now.
+            Relation::Covered if event.kind == EventKind::Open => {
+                Some((self.ops & OPENS, performed, None))
+            }
+            Relation::Covered => Some((self.ops & performed, performed, None)),
+            Relation::Ancestor => match event.kind {
+                // Moving a directory above the path moves the path out of
+                // the rule; removing it (only possible while the path does
+                // not exist) lets it come back in another case, which the
+                // kernel would no longer report.
+                EventKind::Rename => Some((self.ops, self.ops, Some(O::Rename))),
+                EventKind::Unlink => Some((self.ops, self.ops, Some(O::Delete))),
+                // clonefile(2) copies a whole directory in one event.
+                EventKind::Clone | EventKind::CopyFile if target.role == Role::Source => {
+                    let copies = self.ops & (O::Clone.bit() | O::Read.bit());
+                    Some((copies, copies, None))
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// A rename or hard link of a covered file whose result this rule does
+    /// not cover, or would not be reported to the extension for.
+    fn escapes(&self, event: &Event, target: &Target) -> bool {
+        if !matches!(event.kind, EventKind::Rename | EventKind::Link) || target.role != Role::Source
+        {
+            return false;
+        }
+        let Some(to) = event.targets.iter().find(|t| t.role == Role::Destination) else {
+            return true;
+        };
+        let to_path = Joined::new(to);
+        self.relation(&to_path, to.truncated) != Relation::Covered
+            || !self
+                .watch
+                .iter()
+                .any(|prefix| to_path.starts_with_exact(prefix))
+    }
+
     fn relation(&self, path: &Joined, truncated: bool) -> Relation {
         let root = &self.path[..];
         if path.starts_with(root) {
@@ -404,9 +564,18 @@ impl CompiledRule {
     }
 }
 
+/// Whether the process's signing identity (team, signing identifier,
+/// cdhash, platform) may be believed. A process that is not hardened can be
+/// made to load another team's library (`DYLD_INSERT_LIBRARIES`, no library
+/// validation) and keep its own identity; only a path exception can name
+/// it.
 fn signature_trusted(process: &Process) -> bool {
     let flags = process.codesigning_flags;
-    flags & (CS_VALID | CS_SIGNED) == (CS_VALID | CS_SIGNED) && flags & CS_DEBUGGED == 0
+    let valid =
+        flags & (CS_VALID | CS_SIGNED) == (CS_VALID | CS_SIGNED) && flags & CS_DEBUGGED == 0;
+    let enforced = flags & (CS_HARD | CS_KILL) != 0
+        && flags & (CS_RUNTIME | CS_REQUIRE_LV | CS_FORCED_LV) != 0;
+    valid && (process.platform_binary || enforced)
 }
 
 fn rank(decision: Decision) -> u8 {
@@ -427,17 +596,21 @@ fn reported(bits: u16) -> Operation {
 /// What an event does to one of its targets. Events that act on a file's
 /// content imply the content operations too, so protecting "write" also
 /// stops truncation and exchange, and protecting "read" stops cloning.
-fn operations_for(kind: EventKind, target: &Target, open_flags: i32) -> u16 {
+fn operations_for(kind: EventKind, target: &Target, detail: i32) -> u16 {
     use Operation as O;
     let new = !target.name.is_empty();
     let destination = target.role == Role::Destination;
     match kind {
         EventKind::Open => {
+            let writes = detail & (FWRITE | O_TRUNC) != 0;
             let mut bits = 0;
-            if open_flags & FWRITE != 0 {
+            if writes {
                 bits |= O::Write.bit();
             }
-            if open_flags & FREAD != 0 || open_flags & FWRITE == 0 {
+            if detail & O_TRUNC != 0 {
+                bits |= O::Truncate.bit();
+            }
+            if detail & FREAD != 0 || !writes {
                 bits |= O::Read.bit();
             }
             bits
@@ -460,10 +633,53 @@ fn operations_for(kind: EventKind, target: &Target, open_flags: i32) -> u16 {
         EventKind::SetMode => O::Mode.bit(),
         EventKind::SetOwner => O::Owner.bit(),
         EventKind::SetFlags => O::Flags.bit(),
-        // setattrlist(2) can change any of them; which it does is in the
-        // attribute list, read conservatively as all three.
-        EventKind::SetAttrlist => O::Mode.bit() | O::Owner.bit() | O::Flags.bit(),
+        EventKind::SetAttrlist => attribute_operations(detail as u32),
     }
+}
+
+/// What a setattrlist(2) call changes, from its common attributes. The
+/// kernel raises no AUTH_SETACL or AUTH_SETEXTATTR for the ACL and Finder
+/// information it sets, so this is the only event for them. Times and the
+/// text encoding change nothing a rule protects; an empty list, or one with
+/// any other bit, counts as everything setattrlist can change.
+fn attribute_operations(common: u32) -> u16 {
+    use Operation as O;
+    let everything =
+        O::Mode.bit() | O::Owner.bit() | O::Flags.bit() | O::Acl.bit() | O::Extattr.bit();
+    if common == 0 {
+        return everything;
+    }
+    let ignored = ATTR_CMN_SCRIPT
+        | ATTR_CMN_CRTIME
+        | ATTR_CMN_MODTIME
+        | ATTR_CMN_CHGTIME
+        | ATTR_CMN_ACCTIME
+        | ATTR_CMN_BKUPTIME
+        | ATTR_CMN_ADDEDTIME;
+    let mapped = [
+        (ATTR_CMN_FNDRINFO, O::Extattr.bit()),
+        (ATTR_CMN_OWNERID | ATTR_CMN_GRPID, O::Owner.bit()),
+        (ATTR_CMN_ACCESSMASK, O::Mode.bit()),
+        (ATTR_CMN_FLAGS | ATTR_CMN_DATA_PROTECT_FLAGS, O::Flags.bit()),
+        (ATTR_CMN_EXTENDED_SECURITY, O::Acl.bit()),
+        // The owner's and group's UUIDs: ownership, and the ACL's subjects.
+        (
+            ATTR_CMN_UUID | ATTR_CMN_GRPUUID,
+            O::Owner.bit() | O::Acl.bit(),
+        ),
+    ];
+    let mut known = ignored;
+    let mut bits = 0;
+    for (mask, ops) in mapped {
+        known |= mask;
+        if common & mask != 0 {
+            bits |= ops;
+        }
+    }
+    if common & !known != 0 {
+        return everything;
+    }
+    bits
 }
 
 /// A target's full path without building it: directory, separator, name.
@@ -518,6 +734,11 @@ impl<'a> Joined<'a> {
                 .all(|(a, b)| a.eq_ignore_ascii_case(b))
     }
 
+    /// Byte for byte, as the kernel's watch list compares.
+    fn starts_with_exact(&self, prefix: &[u8]) -> bool {
+        prefix.len() <= self.len() && self.bytes().zip(prefix).all(|(a, b)| a == *b)
+    }
+
     fn is_prefix_of(&self, whole: &[u8]) -> bool {
         self.len() <= whole.len()
             && self
@@ -533,7 +754,8 @@ mod tests {
     use crate::rules::Rule;
 
     const TEAM: &[u8] = b"ABCDE12345";
-    const SIGNED: u32 = CS_VALID | CS_SIGNED;
+    /// A hardened, validly signed process.
+    const SIGNED: u32 = CS_VALID | CS_SIGNED | CS_HARD | CS_KILL | CS_RUNTIME;
 
     fn rule(id: &str, path: &str, scope: Scope, ops: &[Operation]) -> Rule {
         Rule {
@@ -583,7 +805,7 @@ mod tests {
     ) -> Verdict {
         compiled.evaluate(&Event {
             kind,
-            open_flags: flags,
+            detail: flags,
             process,
             targets,
         })
@@ -615,7 +837,9 @@ mod tests {
         let sibling = unlink("/Users/example/ContractsOld/a.pdf");
         assert_eq!(sibling.decision, Decision::Allow);
         assert!(sibling.cache);
-        assert_eq!(unlink("/Users/example").decision, Decision::Allow);
+        // Removing a directory above the root would let the root come
+        // back in a case the kernel does not report.
+        assert_eq!(unlink("/Users/example").decision, Decision::Deny);
         let denied = unlink("/Users/example/Contracts/a.pdf");
         assert_eq!(denied.operation, Some(Operation::Delete));
         assert_eq!(rules.rule_id(denied.rule.unwrap()), "r1");
@@ -719,12 +943,12 @@ mod tests {
         let outside_new = Target::new_name(b"/Users/example", b"c");
         let cases: &[(E, &[Target], O)] = &[
             (E::Unlink, &[source], O::Delete),
-            (E::Rename, &[source, outside_new], O::Rename),
+            (E::Rename, &[source, fresh], O::Rename),
             (E::Rename, &[file("/Users/example/x"), existing], O::Delete),
             (E::Rename, &[file("/Users/example/x"), fresh], O::Create),
             (E::Truncate, &[source], O::Truncate),
             (E::Truncate, &[source], O::Write),
-            (E::Link, &[source, outside_new], O::Link),
+            (E::Link, &[source, fresh], O::Link),
             (E::Link, &[file("/Users/example/x"), fresh], O::Create),
             (E::Create, &[fresh], O::Create),
             (E::Create, &[existing], O::Write),
@@ -750,18 +974,17 @@ mod tests {
             (E::SetAttrlist, &[source], O::Mode),
             (E::SetAttrlist, &[source], O::Owner),
             (E::SetAttrlist, &[source], O::Flags),
+            (E::SetAttrlist, &[source], O::Acl),
+            (E::SetAttrlist, &[source], O::Extattr),
         ];
         for (kind, targets, op) in cases {
             let only = compile(vec![rule("r1", protected, Scope::Subtree, &[*op])]);
             let verdict = eval(&only, *kind, 0, tool(), targets);
             assert_eq!(verdict.decision, Decision::Deny, "{kind:?} under {op:?}");
-            let others: Vec<O> = O::ALL
-                .into_iter()
-                .filter(|o| {
-                    let bits = operations_for(*kind, &targets[verdict.target], 0);
-                    bits & o.bit() == 0
-                })
-                .collect();
+            let done = targets
+                .iter()
+                .fold(0, |bits, t| bits | operations_for(*kind, t, 0));
+            let others: Vec<O> = O::ALL.into_iter().filter(|o| done & o.bit() == 0).collect();
             if !others.is_empty() {
                 let unrelated = compile(vec![rule("r1", protected, Scope::Subtree, &others)]);
                 assert_eq!(
@@ -774,12 +997,12 @@ mod tests {
     }
 
     #[test]
-    fn moving_a_directory_above_a_protected_path_is_a_rename_of_it() {
+    fn moving_or_removing_a_directory_above_a_protected_path_moves_it_out() {
         let rules = compile(vec![rule(
             "r1",
             "/Users/example/Projects/Keep",
             Scope::Subtree,
-            &[Operation::Rename],
+            &[Operation::Write],
         )]);
         let rename = |from: &'static str| {
             eval(
@@ -789,18 +1012,46 @@ mod tests {
                 tool(),
                 &[file(from), Target::new_name(b"/private/tmp", b"moved")],
             )
-            .decision
         };
-        assert_eq!(rename("/Users/example/Projects"), Decision::Deny);
-        assert_eq!(rename("/Users/example"), Decision::Deny);
-        assert_eq!(rename("/Users/example/Proj"), Decision::Allow);
-        assert_eq!(rename("/Users/example/Projects/Other"), Decision::Allow);
-        // Unlinking a parent is not a rename (and fails on a non-empty
-        // directory anyway).
+        // Whatever the rule protects, moving the tree out of it escapes it.
+        let moved = rename("/Users/example/Projects");
+        assert_eq!(moved.decision, Decision::Deny);
+        assert_eq!(moved.operation, Some(Operation::Rename));
+        assert_eq!(rename("/Users/example").decision, Decision::Deny);
+        assert_eq!(rename("/Users/example/Proj").decision, Decision::Allow);
+        assert_eq!(
+            rename("/Users/example/Projects/Other").decision,
+            Decision::Allow
+        );
+        // A case-only rename keeps the path for evaluate() but not for the
+        // kernel's byte-for-byte watch.
+        let recased = eval(
+            &rules,
+            EventKind::Rename,
+            0,
+            tool(),
+            &[
+                file("/Users/example/Projects"),
+                Target::new_name(b"/Users/example", b"projects"),
+            ],
+        );
+        assert_eq!(recased.decision, Decision::Deny);
+        // Removing an (empty) directory above lets it come back in another
+        // case.
+        let removed = eval(
+            &rules,
+            EventKind::Unlink,
+            0,
+            tool(),
+            &[file("/Users/example/Projects")],
+        );
+        assert_eq!(removed.decision, Decision::Deny);
+        assert_eq!(removed.operation, Some(Operation::Delete));
+        // Other events on a directory above change nothing below it.
         assert_eq!(
             eval(
                 &rules,
-                EventKind::Unlink,
+                EventKind::SetMode,
                 0,
                 tool(),
                 &[file("/Users/example/Projects")]
@@ -808,26 +1059,208 @@ mod tests {
             .decision,
             Decision::Allow
         );
-        let write_only = compile(vec![rule(
+    }
+
+    #[test]
+    fn renames_and_links_that_leave_the_rule_count_as_everything_it_protects() {
+        let secret = compile(vec![rule(
             "r1",
-            "/Users/example/Projects/Keep",
+            "/Users/example/Secret",
             Scope::Subtree,
+            &[Operation::Read],
+        )]);
+        let key = file("/Users/example/Secret/key.txt");
+        let outside = Target::new_name(b"/Users/example", b"k");
+        let inside = Target::new_name(b"/Users/example/Secret", b"copy.txt");
+        let link = eval(&secret, EventKind::Link, 0, tool(), &[key, outside]);
+        assert_eq!(link.decision, Decision::Deny);
+        assert_eq!(link.operation, Some(Operation::Link));
+        let moved = eval(&secret, EventKind::Rename, 0, tool(), &[key, outside]);
+        assert_eq!(moved.decision, Decision::Deny);
+        assert_eq!(moved.operation, Some(Operation::Rename));
+        // A new name the same rule covers keeps the file protected.
+        assert_eq!(
+            eval(&secret, EventKind::Link, 0, tool(), &[key, inside]).decision,
+            Decision::Allow
+        );
+        assert_eq!(
+            eval(&secret, EventKind::Rename, 0, tool(), &[key, inside]).decision,
+            Decision::Allow
+        );
+        // A destination the kernel would not report (another case in a
+        // directory above) escapes even though evaluate() folds case.
+        let recased = Target::new_name(b"/USERS/example/Secret", b"key.txt");
+        assert_eq!(
+            eval(&secret, EventKind::Rename, 0, tool(), &[key, recased]).decision,
+            Decision::Deny
+        );
+
+        let ledger = compile(vec![rule(
+            "r1",
+            "/Users/example/Ledger",
+            Scope::Subtree,
+            &[Operation::Write, Operation::Delete],
+        )]);
+        let book = file("/Users/example/Ledger/2026.csv");
+        assert_eq!(
+            eval(&ledger, EventKind::Link, 0, tool(), &[book, outside]).decision,
+            Decision::Deny
+        );
+
+        // An exact rule covers one name: any other name leaves it, a
+        // case-only rename of the file itself does not.
+        let exact = compile(vec![rule(
+            "r1",
+            "/Users/example/Notes/today.md",
+            Scope::Exact,
             &[Operation::Write],
+        )]);
+        let today = file("/Users/example/Notes/today.md");
+        let rename_to = |name: &'static [u8]| {
+            let to = Target::new_name(b"/Users/example/Notes", name);
+            eval(&exact, EventKind::Rename, 0, tool(), &[today, to]).decision
+        };
+        assert_eq!(rename_to(b"old.md"), Decision::Deny);
+        assert_eq!(rename_to(b"Today.md"), Decision::Allow);
+    }
+
+    #[test]
+    fn cloning_a_directory_above_a_protected_path_copies_it() {
+        let rules = compile(vec![rule(
+            "r1",
+            "/Users/example/Projects/Secret",
+            Scope::Subtree,
+            &[Operation::Read],
+        )]);
+        let copy = Target::new_name(b"/Users/example", b"Copy");
+        for kind in [EventKind::Clone, EventKind::CopyFile] {
+            let verdict = eval(
+                &rules,
+                kind,
+                0,
+                tool(),
+                &[file("/Users/example/Projects"), copy],
+            );
+            assert_eq!(verdict.decision, Decision::Deny, "{kind:?}");
+            assert_eq!(verdict.operation, Some(Operation::Read));
+        }
+        // A rule that protects neither reading nor cloning lets it be.
+        let delete_only = compile(vec![rule(
+            "r1",
+            "/Users/example/Projects/Secret",
+            Scope::Subtree,
+            &[Operation::Delete],
         )]);
         assert_eq!(
             eval(
-                &write_only,
-                EventKind::Rename,
+                &delete_only,
+                EventKind::Clone,
                 0,
                 tool(),
-                &[
-                    file("/Users/example/Projects"),
-                    Target::new_name(b"/private/tmp", b"m")
-                ]
+                &[file("/Users/example/Projects"), copy]
             )
             .decision,
             Decision::Allow
         );
+    }
+
+    #[test]
+    fn opening_with_o_trunc_writes_and_truncates() {
+        let changes: Vec<Operation> = Operation::ALL
+            .into_iter()
+            .filter(|op| op.default_on())
+            .collect();
+        let default = compile(vec![rule(
+            "r1",
+            "/Users/example/Contracts",
+            Scope::Subtree,
+            &changes,
+        )]);
+        let target = [file("/Users/example/Contracts/a.pdf")];
+        let open = |rules: &Compiled, flags| eval(rules, EventKind::Open, flags, tool(), &target);
+        let emptied = open(&default, FREAD | O_TRUNC);
+        assert_eq!(emptied.decision, Decision::Deny);
+        assert_eq!(emptied.authorized_flags, 0);
+        assert_eq!(open(&default, FREAD).decision, Decision::Allow);
+
+        let truncate_only = compile(vec![rule(
+            "r1",
+            "/Users/example/Contracts",
+            Scope::Subtree,
+            &[Operation::Truncate],
+        )]);
+        let cleared = open(&truncate_only, FWRITE | O_TRUNC);
+        assert_eq!(cleared.decision, Decision::Deny);
+        assert_eq!(cleared.operation, Some(Operation::Truncate));
+        assert!(!cleared.cache);
+        // A plain read is allowed but not cached: the kernel would reuse the
+        // answer for a later truncating open of the same file.
+        let read = open(&truncate_only, FREAD);
+        assert_eq!(read.decision, Decision::Allow);
+        assert!(!read.cache);
+
+        let reserved = Compiled::new(
+            &RuleSet::default(),
+            &["/Library/Application Support/Muster/FileGuard"],
+        );
+        let stored = [file(
+            "/Library/Application Support/Muster/FileGuard/rules.json",
+        )];
+        let verdict = eval(
+            &reserved,
+            EventKind::Open,
+            FREAD | O_TRUNC,
+            shell_rm(),
+            &stored,
+        );
+        assert_eq!(verdict.decision, Decision::Deny);
+    }
+
+    #[test]
+    fn setattrlist_is_judged_by_the_attributes_it_sets() {
+        let acl_only = compile(vec![rule(
+            "r1",
+            "/Users/example/Vault",
+            Scope::Subtree,
+            &[Operation::Acl, Operation::Extattr],
+        )]);
+        let target = [file("/Users/example/Vault/a")];
+        let set = |rules: &Compiled, common: u32| {
+            eval(
+                rules,
+                EventKind::SetAttrlist,
+                common as i32,
+                tool(),
+                &target,
+            )
+        };
+        let acl = set(&acl_only, ATTR_CMN_EXTENDED_SECURITY);
+        assert_eq!(acl.decision, Decision::Deny);
+        assert_eq!(acl.operation, Some(Operation::Acl));
+        let finder = set(&acl_only, ATTR_CMN_FNDRINFO | ATTR_CMN_MODTIME);
+        assert_eq!(finder.operation, Some(Operation::Extattr));
+        assert_eq!(set(&acl_only, ATTR_CMN_UUID).decision, Decision::Deny);
+        assert_eq!(
+            set(&acl_only, ATTR_CMN_ACCESSMASK).decision,
+            Decision::Allow
+        );
+        // Times alone change nothing a rule protects.
+        let every = compile(vec![rule(
+            "r1",
+            "/Users/example/Vault",
+            Scope::Subtree,
+            &Operation::ALL,
+        )]);
+        assert_eq!(
+            set(&every, ATTR_CMN_MODTIME | ATTR_CMN_ACCTIME).decision,
+            Decision::Allow
+        );
+        assert_eq!(set(&every, ATTR_CMN_FLAGS).decision, Decision::Deny);
+        // No list, other attribute groups (every bit) or an unknown bit
+        // count as everything.
+        assert_eq!(set(&acl_only, 0).decision, Decision::Deny);
+        assert_eq!(set(&acl_only, u32::MAX).decision, Decision::Deny);
+        assert_eq!(set(&acl_only, 0x8000_0000).decision, Decision::Deny);
     }
 
     #[test]
@@ -911,6 +1344,52 @@ mod tests {
         assert_eq!(
             eval(&rules, EventKind::Unlink, 0, other, &target).decision,
             Decision::Deny
+        );
+    }
+
+    #[test]
+    fn signature_exceptions_need_a_hardened_process() {
+        let mut protected = rule(
+            "r1",
+            "/Users/example/Ledger",
+            Scope::Subtree,
+            &[Operation::Delete],
+        );
+        let hash = [0x11; 20];
+        protected.allowed = vec![
+            "team:ABCDE12345".parse().unwrap(),
+            "signing:ABCDE12345:com.example.tool".parse().unwrap(),
+            format!("cdhash:{}", "11".repeat(20)).parse().unwrap(),
+        ];
+        let rules = compile(vec![protected]);
+        let target = [file("/Users/example/Ledger/a")];
+        let unlink = |process| eval(&rules, EventKind::Unlink, 0, process, &target).decision;
+        let mut hardened = tool();
+        hardened.cdhash = Some(&hash);
+        assert_eq!(unlink(hardened), Decision::Allow);
+        // Valid and signed, but anyone may inject a library into it.
+        let mut plain = hardened;
+        plain.codesigning_flags = CS_VALID | CS_SIGNED;
+        assert_eq!(unlink(plain), Decision::Deny);
+        let mut no_validation = hardened;
+        no_validation.codesigning_flags = CS_VALID | CS_SIGNED | CS_HARD | CS_KILL;
+        assert_eq!(unlink(no_validation), Decision::Deny);
+        let mut validated = hardened;
+        validated.codesigning_flags = CS_VALID | CS_SIGNED | CS_KILL | CS_REQUIRE_LV;
+        assert_eq!(unlink(validated), Decision::Allow);
+        // Apple's platform binaries are library-validated by the system.
+        let mut rm = shell_rm();
+        rm.codesigning_flags = CS_VALID | CS_SIGNED | CS_KILL;
+        let mut platform = compile(vec![rule(
+            "r1",
+            "/Users/example/Ledger",
+            Scope::Subtree,
+            &[Operation::Delete],
+        )]);
+        platform.rules[0].allow_platform = true;
+        assert_eq!(
+            eval(&platform, EventKind::Unlink, 0, rm, &target).decision,
+            Decision::Allow
         );
     }
 
@@ -1081,22 +1560,65 @@ mod tests {
                 &[Operation::Write],
             ),
         ]);
-        let targets: Vec<String> = rules
+        let ancestors: Vec<&str> = rules
             .targets()
             .iter()
-            .map(|t| format!("{:?} {}", t.kind, t.path))
+            .filter(|t| t.kind == MuteKind::AncestorLiteral)
+            .map(|t| t.path.as_str())
             .collect();
         assert_eq!(
-            targets,
+            ancestors,
+            ["/Users", "/Users/example", "/Users/example/Notes"]
+        );
+        let prefixes: Vec<&str> = rules
+            .targets()
+            .iter()
+            .filter(|t| t.kind == MuteKind::Prefix)
+            .map(|t| t.path.as_str())
+            .collect();
+        // Every ASCII spelling of each name's first three characters.
+        assert_eq!(prefixes.len(), 16);
+        assert!(prefixes.contains(&"/Users/example/Dee"));
+        assert!(prefixes.contains(&"/Users/example/dEE"));
+        assert!(prefixes.contains(&"/Users/example/Notes/tod"));
+        // The kernel compares bytes; evaluate() folds case. Whatever
+        // evaluate() would cover, in any case, is delivered.
+        let delivered = |path: &str| prefixes.iter().any(|p| path.starts_with(p));
+        for path in [
+            "/Users/example/Deep",
+            "/Users/example/deep",
+            "/Users/example/DEEP/a/b",
+            "/Users/example/Notes/today.md",
+            "/Users/example/Notes/TODAY.MD",
+        ] {
+            assert!(delivered(path), "{path}");
+        }
+        // Siblings are delivered only when they share those characters.
+        assert!(!delivered("/Users/example/Documents/a"));
+        assert!(!delivered("/Users/example/Notes/other.md"));
+        assert_eq!(rules.revision(), 3);
+    }
+
+    #[test]
+    fn watch_prefixes_spell_only_ascii_letters() {
+        assert_eq!(
+            watch_prefixes("/Users/example/.ssh"),
             [
-                "RenameLiteral /Users",
-                "RenameLiteral /Users/example",
-                "Prefix /Users/example/Deep",
-                "RenameLiteral /Users/example/Notes",
-                "Prefix /Users/example/Notes/",
+                "/Users/example/.SS",
+                "/Users/example/.Ss",
+                "/Users/example/.sS",
+                "/Users/example/.ss"
             ]
         );
-        assert_eq!(rules.revision(), 3);
+        assert_eq!(
+            watch_prefixes("/Users/example/x"),
+            ["/Users/example/X", "/Users/example/x"]
+        );
+        // Characters beyond ASCII stay whole and as written.
+        assert_eq!(
+            watch_prefixes("/Users/example/Ö-1 Archiv"),
+            ["/Users/example/Ö-1"]
+        );
     }
 
     #[test]

@@ -19,6 +19,7 @@
 #include <bsm/libbsm.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
+#include <membership.h>
 #include <os/log.h>
 #include <stdatomic.h>
 
@@ -27,17 +28,25 @@
 // Root-owned (0700) and protected by a built-in rule of the engine.
 static const char *const kStateDir = "/Library/Application Support/dev.linsheng.muster.fileguard";
 static NSString *const kAppIdentifier = @"dev.linsheng.muster";
+static const gid_t kAdminGroup = 80;
 
 static MusterFileGuard *gEngine;
 static os_log_t gLog;
 static uint64_t gHeadroom; // mach ticks a decision must leave before the deadline
 static _Atomic uint32_t gClientState = MFG_CLIENT_STARTING;
+// Bumped after every rule change: an answer decided before it is never
+// cached, so a slow decision under the old rules cannot outlive the clear.
+static _Atomic uint64_t gGeneration;
+// Set from a rule change until es_clear_cache succeeds: nothing is cached.
+static _Atomic bool gNoCache;
 
 // The rest belongs to gConfig, a serial queue.
 static dispatch_queue_t gConfig;
 static es_client_t *gClient;
 static NSString *gClientDetail = @"";
 static NSSet<NSArray<NSString *> *> *gWatched;
+static bool gClearScheduled;
+static int64_t gClearDelayMs;
 
 // MARK: - Events
 
@@ -52,8 +61,15 @@ static const es_event_type_t kEvents[] = {
     ES_EVENT_TYPE_AUTH_SETATTRLIST,
 };
 
-// Ancestors of a protected path are watched for renames only.
-static const es_event_type_t kRenameOnly[] = {ES_EVENT_TYPE_AUTH_RENAME};
+// Ancestors of a protected path: moving or removing one moves the path out
+// of its rule, cloning one copies it.
+static const es_event_type_t kAncestorEvents[] = {
+    ES_EVENT_TYPE_AUTH_RENAME,
+    ES_EVENT_TYPE_AUTH_UNLINK,
+    ES_EVENT_TYPE_AUTH_CLONE,
+    ES_EVENT_TYPE_AUTH_COPYFILE,
+};
+static const size_t kAncestorEventCount = sizeof(kAncestorEvents) / sizeof(kAncestorEvents[0]);
 
 static inline MfgBytes Token(es_string_token_t token) {
     return (MfgBytes){(const uint8_t *)token.data, token.length};
@@ -80,9 +96,11 @@ static inline bool Cacheable(es_event_type_t type) {
     }
 }
 
-static void Respond(es_client_t *client, const es_message_t *message, MfgVerdict verdict) {
+static void Respond(es_client_t *client, const es_message_t *message, MfgVerdict verdict,
+                    uint64_t generation) {
     bool deny = verdict.decision == MFG_DENY;
-    bool cache = verdict.cache && Cacheable(message->event_type);
+    bool cache = verdict.cache && Cacheable(message->event_type) && !atomic_load(&gNoCache) &&
+                 atomic_load(&gGeneration) == generation;
     if (message->event_type == ES_EVENT_TYPE_AUTH_OPEN) {
         es_respond_flags_result(client, message, deny ? 0 : verdict.authorized_flags, cache);
     } else {
@@ -97,9 +115,11 @@ static void Judge(es_client_t *client, const es_message_t *message) {
     if (message->action_type != ES_ACTION_TYPE_AUTH) {
         return;
     }
+    // Read before the engine's rules are: see gGeneration.
+    uint64_t generation = atomic_load(&gGeneration);
     if (mach_absolute_time() + gHeadroom >= message->deadline) {
         muster_fileguard_count(gEngine, MFG_COUNT_DEADLINE);
-        Respond(client, message, kAllow);
+        Respond(client, message, kAllow, generation);
         return;
     }
     const es_events_t *e = &message->event;
@@ -187,12 +207,18 @@ static void Judge(es_client_t *client, const es_message_t *message) {
         event = MFG_EVENT_SETFLAGS;
         targets[0] = File(e->setflags.target, MFG_ROLE_SOURCE);
         break;
-    case ES_EVENT_TYPE_AUTH_SETATTRLIST:
+    case ES_EVENT_TYPE_AUTH_SETATTRLIST: {
         event = MFG_EVENT_SETATTRLIST;
+        const struct attrlist *list = &e->setattrlist.attrlist;
+        // Rust maps the common attributes; anything else counts as all.
+        flags = (list->volattr | list->dirattr | list->fileattr | list->forkattr) != 0
+                    ? -1
+                    : (int32_t)list->commonattr;
         targets[0] = File(e->setattrlist.target, MFG_ROLE_SOURCE);
         break;
+    }
     default:
-        Respond(client, message, kAllow);
+        Respond(client, message, kAllow, generation);
         return;
     }
     const es_process_t *p = message->process;
@@ -209,7 +235,7 @@ static void Judge(es_client_t *client, const es_message_t *message) {
     if (verdict.decision == MFG_DENY) {
         os_log_info(gLog, "denied operation %{public}u by pid %d", verdict.operation, process.pid);
     }
-    Respond(client, message, verdict);
+    Respond(client, message, verdict, generation);
 }
 
 // MARK: - Watch list (gConfig)
@@ -226,9 +252,11 @@ static bool Select(NSArray<NSString *> *target, bool on) {
     NSString *kind = target[0];
     const char *path = target[1].UTF8String;
     es_return_t result;
-    if ([kind isEqualToString:@"rename_literal"]) {
-        result = on ? es_mute_path_events(gClient, path, ES_MUTE_PATH_TYPE_TARGET_LITERAL, kRenameOnly, 1)
-                    : es_unmute_path_events(gClient, path, ES_MUTE_PATH_TYPE_TARGET_LITERAL, kRenameOnly, 1);
+    if ([kind isEqualToString:@"ancestor_literal"]) {
+        result = on ? es_mute_path_events(gClient, path, ES_MUTE_PATH_TYPE_TARGET_LITERAL, kAncestorEvents,
+                                          kAncestorEventCount)
+                    : es_unmute_path_events(gClient, path, ES_MUTE_PATH_TYPE_TARGET_LITERAL, kAncestorEvents,
+                                            kAncestorEventCount);
     } else {
         result = on ? es_mute_path(gClient, path, ES_MUTE_PATH_TYPE_TARGET_PREFIX)
                     : es_unmute_path(gClient, path, ES_MUTE_PATH_TYPE_TARGET_PREFIX);
@@ -268,11 +296,36 @@ static void SyncWatchList(void) {
         }
     }
     gWatched = watched;
-    // Answers cached under the old rules must not outlive them.
-    if (es_clear_cache(gClient) != ES_CLEAR_CACHE_RESULT_SUCCESS) {
-        muster_fileguard_count(gEngine, MFG_COUNT_ERROR);
-        os_log_error(gLog, "es_clear_cache failed");
+}
+
+// Answers cached under the old rules must not outlive them. es_clear_cache
+// is rate limited, so a refused clear is retried, backing off up to five
+// seconds, until it succeeds; until then gNoCache keeps every new answer
+// out of the cache and the status reports the clear as pending.
+static void ClearCache(void) {
+    if (!gClient) {
+        // The next es_new_client clears the cache by itself.
+        return;
     }
+    es_clear_cache_result_t result = es_clear_cache(gClient);
+    if (result == ES_CLEAR_CACHE_RESULT_SUCCESS) {
+        gClearDelayMs = 0;
+        atomic_store(&gNoCache, false);
+        return;
+    }
+    muster_fileguard_count(gEngine, MFG_COUNT_ERROR);
+    os_log_error(gLog, "es_clear_cache failed: %d; retrying", (int)result);
+    if (gClearScheduled) {
+        return;
+    }
+    gClearScheduled = true;
+    gClearDelayMs = gClearDelayMs ? MIN(gClearDelayMs * 2, 5000) : 250;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, gClearDelayMs * (int64_t)NSEC_PER_MSEC), gConfig, ^{
+      gClearScheduled = false;
+      if (atomic_load(&gNoCache)) {
+          ClearCache();
+      }
+    });
 }
 
 // MARK: - Client (gConfig)
@@ -330,6 +383,9 @@ static void StartClient(void) {
     }
     gClient = client;
     gWatched = [NSSet set];
+    // A new client starts with an empty cache (ESClient.h).
+    atomic_store(&gNoCache, false);
+    gClearDelayMs = 0;
     SyncWatchList();
     if (es_subscribe(client, kEvents, sizeof(kEvents) / sizeof(kEvents[0])) != ES_RETURN_SUCCESS) {
         es_delete_client(client);
@@ -349,6 +405,22 @@ static void StartClient(void) {
 - (void)statusWithReply:(void (^)(NSData *status))reply;
 - (void)apply:(NSData *)rules reply:(void (^)(BOOL ok, NSString *error))reply;
 @end
+
+// The account behind the current XPC message. The rules bind every account
+// on the Mac, so Rust decides from the account, not only from the app's
+// signature, who may change them or read their records.
+static MfgCaller CurrentCaller(void) {
+    NSXPCConnection *connection = NSXPCConnection.currentConnection;
+    if (!connection) {
+        return (MfgCaller){UINT32_MAX, false}; // nobody
+    }
+    uid_t uid = connection.effectiveUserIdentifier;
+    uuid_t user, admins;
+    int member = 0;
+    bool admin = mbr_uid_to_uuid(uid, user) == 0 && mbr_gid_to_uuid(kAdminGroup, admins) == 0 &&
+                 mbr_check_membership(user, admins, &member) == 0 && member != 0;
+    return (MfgCaller){(uint32_t)uid, admin};
+}
 
 @interface Service : NSObject <NSXPCListenerDelegate, MusterFileGuardXPC>
 @property(nonatomic, copy) NSString *requirement;
@@ -370,18 +442,28 @@ static void StartClient(void) {
 }
 
 - (void)statusWithReply:(void (^)(NSData *))reply {
+    MfgCaller caller = CurrentCaller();
     dispatch_async(gConfig, ^{
-      reply(Take(muster_fileguard_status(gEngine, atomic_load(&gClientState), gClientDetail.UTF8String)));
+      uint32_t flags = atomic_load(&gNoCache) ? MFG_STATUS_CACHE_PENDING : 0;
+      reply(Take(muster_fileguard_status(gEngine, caller, atomic_load(&gClientState),
+                                         gClientDetail.UTF8String, flags)));
     });
 }
 
 - (void)apply:(NSData *)rules reply:(void (^)(BOOL, NSString *))reply {
+    MfgCaller caller = CurrentCaller();
     dispatch_async(gConfig, ^{
       MfgBuffer error = {NULL, 0};
-      bool ok = muster_fileguard_apply(gEngine, rules.bytes, rules.length, &error);
+      bool ok = muster_fileguard_apply(gEngine, caller, rules.bytes, rules.length, &error);
       NSData *message = Take(error);
       if (ok) {
+          // The engine already decides by the new rules: answers decided
+          // before this point are never cached, and nothing is cached until
+          // the kernel's cache of earlier answers is cleared.
+          atomic_store(&gNoCache, true);
+          atomic_fetch_add(&gGeneration, 1);
           SyncWatchList();
+          ClearCache();
       }
       reply(ok, ok ? @"" : [[NSString alloc] initWithData:message encoding:NSUTF8StringEncoding] ?: @"");
     });

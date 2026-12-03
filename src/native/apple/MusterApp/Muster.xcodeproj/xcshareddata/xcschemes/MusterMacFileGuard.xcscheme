@@ -46,9 +46,9 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "1C9E1949B62575F81A25C656"
-            BuildableName = "MusterFileGuard.systemextension"
-            BlueprintName = "MusterFileGuard"
+            BlueprintIdentifier = "CFBC0CF4D8BCA24A47A782D2"
+            BuildableName = "MusterMac.app"
+            BlueprintName = "MusterMac"
             ReferencedContainer = "container:Muster.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
@@ -69,9 +69,9 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "1C9E1949B62575F81A25C656"
-            BuildableName = "MusterFileGuard.systemextension"
-            BlueprintName = "MusterFileGuard"
+            BlueprintIdentifier = "CFBC0CF4D8BCA24A47A782D2"
+            BuildableName = "MusterMac.app"
+            BlueprintName = "MusterMac"
             ReferencedContainer = "container:Muster.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -88,12 +88,14 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "1C9E1949B62575F81A25C656"
-            BuildableName = "MusterFileGuard.systemextension"
-            BlueprintName = "MusterFileGuard"
+            BlueprintIdentifier = "CFBC0CF4D8BCA24A47A782D2"
+            BuildableName = "MusterMac.app"
+            BlueprintName = "MusterMac"
             ReferencedContainer = "container:Muster.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
+      <CommandLineArguments>
+      </CommandLineArguments>
    </ProfileAction>
    <AnalyzeAction
       buildConfiguration = "Debug">

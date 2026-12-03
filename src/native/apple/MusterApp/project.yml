@@ -309,8 +309,14 @@ schemes:
       targets:
         MusterFileGuard: all
         MusterMac: all
+    # The extension cannot be launched; Run and Profile start Muster.app,
+    # which installs it.
     run:
       config: Debug
+      executable: MusterMac
+    profile:
+      config: Release
+      executable: MusterMac
     archive:
       config: Release
   MusterMobileTests:

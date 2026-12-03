@@ -83,9 +83,20 @@ pub struct ExtensionStatus {
     pub load_error: String,
     #[serde(default)]
     pub stats: Stats,
-    /// Oldest first.
+    /// Oldest first. Only for an account that may manage the rules.
     #[serde(default)]
     pub events: Vec<EventRecord>,
+    /// The asking account may replace the rules ([`crate::Caller`]).
+    #[serde(default)]
+    pub editable: bool,
+    /// The account that manages the rules, when one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<u32>,
+    /// The rules changed but the kernel's cache of earlier answers has not
+    /// been cleared yet (Endpoint Security throttles clearing); the
+    /// extension keeps retrying and caches nothing new meanwhile.
+    #[serde(default)]
+    pub cache_pending: bool,
 }
 
 impl ExtensionStatus {
@@ -98,6 +109,9 @@ impl ExtensionStatus {
             load_error: String::new(),
             stats: Stats::default(),
             events: Vec::new(),
+            editable: false,
+            owner: None,
+            cache_pending: false,
         }
     }
 

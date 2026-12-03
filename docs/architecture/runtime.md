@@ -80,10 +80,15 @@ It then passes the utun fd to `musterd` through XPC and **never reads or writes 
 the owner approves it and grants it Full Disk Access it runs as root, answers
 AUTH file events under the protected paths with verdicts from Shared Rust
 (`muster-fileguard-ffi`), stores its rules in a root-owned directory, and
-serves only the team's `Muster.app` over XPC. The app's Swift adapter only
-submits `OSSystemExtensionRequest`s and relays status and rules;
-`muster-app-core` owns the settings state machine and validates every rule.
-It fails open on deadlines and errors. See
+serves only the team's `Muster.app` over XPC. Because the rules bind every
+account on the Mac, Rust also authorizes each XPC caller by account: the
+first administrator to apply rules manages them, and other accounts see the
+rules but neither change them nor read the event records. The app's Swift
+adapter only submits `OSSystemExtensionRequest`s and relays status and
+rules (also to an extension another build installed); `muster-app-core`
+owns the settings state machine and validates every rule. Rules on volumes
+other than the startup disk can only audit, because such a volume can be
+unmounted and mounted elsewhere. It fails open on deadlines and errors. See
 [ADR 0378](../adr/0378-endpoint-security-file-protection.md).
 
 **SEP signing**: CryptoKit SEP blobs are accessible only from Swift, so use an approximately 200-line Swift static library (`@_cdecl` exports `create` / `sign` / `public_key`) linked into `musterd` for in-process signing. Same-UID attackers are explicitly outside the threat model, so broker isolation is unnecessary.
