@@ -106,6 +106,7 @@ impl Reading {
                 "AXEnabled",
                 "AXFocused",
                 "AXSubrole",
+                "AXIdentifier",
             ],
         }
     }
@@ -133,6 +134,7 @@ impl Reading {
                 }
             }
             Self::Controls => {
+                seen.identifier.clone_from(&node.identifier);
                 seen.description.clone_from(&node.description);
                 seen.placeholder.clone_from(&node.placeholder);
                 seen.enabled = node.enabled;

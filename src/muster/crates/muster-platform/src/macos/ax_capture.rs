@@ -53,6 +53,7 @@ pub(super) fn control_node(values: &[Option<CFType>]) -> Option<(AxNode, Facts)>
         description: text(2),
         placeholder: text(3),
         subrole: text(7),
+        identifier: text(8),
         enabled: facts.enabled.unwrap_or(false),
         ..Default::default()
     };

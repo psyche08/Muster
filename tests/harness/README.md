@@ -90,6 +90,8 @@ result = call("agent_send", **turn)
 receipt = call("agent_send_status", **turn)
 ```
 
+For AX-02 on a tabbed Codex desktop, use the primary conversation tab of dedicated session A. From the paired viewer send one fresh token request. Require one user turn, the matching provider reply and an empty search for the token in dedicated session B. If delivery is rejected before drafting, record the operation ID and compare the target AX trace's session match, raw candidate count and resolved composer count. Do not retry until the original operation has a definite outcome.
+
 For AX-04/05, start a text-only multi-paragraph response. Wait for `state=running` on the watcher. For a queued message send a second unique marker with its own UUID and collect the queue and ordered provider history. For Stop use `call("agent_interrupt", op_id=str(uuid.uuid4()))` once while that test's turn is running. Record the interrupted outcome and a subsequent short reply.
 
 A provider queue can drain between two viewer events. If the second reply is visible but its queue card is missing, on the host match the exact second send UUID to both `native preparation ready` and `confirmed by ComposerQueue` in `~/Library/Logs/Muster/musterd.log`. For Stop, match the original interrupt UUID to the applied ledger entry. In the dedicated native Codex transcript find the exact test prompt, take its active `turn_id`, and require a subsequent `turn_aborted` with that ID and reason `interrupted`. Record the follow-up turn independently. Preserve an unsent draft if a local-input guard fires.

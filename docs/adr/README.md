@@ -479,3 +479,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0368](0368-apple-release-1-3-5.md) | Accepted | Publish the paired Apple 1.3.5 release |
 | [0369](0369-native-cli-session-workspace-reads.md) | Accepted | Resolve native CLI workspace reads through the owning session |
 | [0370](0370-paired-agent-acceptance-harness.md) | Accepted | Keep paired Agent acceptance cases with the test harness |
+| [0371](0371-tabbed-codex-conversation-composer.md) | Accepted | Recognize the primary Codex conversation in a tabbed window |

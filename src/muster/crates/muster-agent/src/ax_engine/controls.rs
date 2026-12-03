@@ -69,6 +69,39 @@ pub fn refresh(
     gone
 }
 
+/// The tabbed shell exposes its primary conversation as Main > primary tab >
+/// Conversation. Only consider this exception inside an identity-resolved web
+/// area. A nested tool, sidebar or second panel cannot establish that scope.
+fn primary_conversation(tree: &crate::desktop_chat::AxTree, editor: usize) -> Option<usize> {
+    let web = tree.nodes.first()?;
+    if web.role != "AXWebArea" || web.title.is_empty() {
+        return None;
+    }
+    let mut landmarks = tree.ancestors(editor).filter(|&i| {
+        let role = &tree.nodes[i].subrole;
+        role.starts_with("AXLandmark") || role == "AXTabPanel"
+    });
+    let region = landmarks.next()?;
+    let panel = &tree.nodes[landmarks.next()?];
+    let main = &tree.nodes[landmarks.next()?];
+    (tree.nodes[region].subrole == "AXLandmarkRegion"
+        && tree.nodes[region].label() == "Conversation"
+        && panel.subrole == "AXTabPanel"
+        && panel
+            .identifier
+            .starts_with("app-shell-tab-panel-fullscreen-primary:")
+        && panel.title == web.title
+        && main.subrole == "AXLandmarkMain"
+        && landmarks.next().is_none()
+        && tree
+            .nodes
+            .iter()
+            .filter(|n| n.subrole == "AXTabPanel")
+            .count()
+            == 1)
+        .then_some(region)
+}
+
 /// Resolves the controls in `capture`, whose node 0 is the conversation's
 /// web area, read under `plan::controls`.
 pub fn resolve(controls: &Controls, capture: &Capture) -> Found {
@@ -118,7 +151,18 @@ pub fn resolve(controls: &Controls, capture: &Capture) -> Found {
             button: ComposerButton::Other,
         };
     }
-    let selected = choose_composer(controls.composer_scope, &nodes, &subroles);
+    let tabbed = if controls.composer_scope == crate::native_scan::ComposerScope::MainConversation {
+        candidates
+            .iter()
+            .find_map(|&i| primary_conversation(tree, i).map(|region| (i, region)))
+    } else {
+        None
+    };
+    let selected = match tabbed {
+        Some((editor, _)) if candidates.len() == 1 => Some(editor),
+        Some(_) => None,
+        None => choose_composer(controls.composer_scope, &nodes, &subroles),
+    };
     let composer = match selected {
         Some(index) => vec![index],
         // A sole editor inside an auxiliary pane is not the conversation's
@@ -139,6 +183,16 @@ pub fn resolve(controls: &Controls, capture: &Capture) -> Found {
         // composer's branch send.
         if let Some(index) = selected {
             for i in composer_submits_for(&nodes, index) {
+                if let Some((_, region)) = tabbed {
+                    let mut ancestors = tree.ancestors(i);
+                    if ancestors.find(|&a| {
+                        let role = &tree.nodes[a].subrole;
+                        role.starts_with("AXLandmark") || role == "AXTabPanel"
+                    }) != Some(region)
+                    {
+                        continue;
+                    }
+                }
                 if stops.contains(&i) {
                     scoped_stops.push(enabled(i));
                 } else {
@@ -173,6 +227,45 @@ mod tests {
     use crate::native_scan::ScanStop;
     use crate::profile::{CLAUDE, CODEX};
     use std::collections::VecDeque;
+
+    #[test]
+    fn tabbed_codex_scopes_the_editor_and_submit_to_its_primary_conversation() {
+        let layout = r#"AXWebArea title="Sample"
+  AXGroup/AXLandmarkMain
+    AXGroup/AXTabPanel title="Sample" id="app-shell-tab-panel-fullscreen-primary:sample"
+      AXGroup/AXLandmarkRegion title="Conversation"
+        AXTextArea title="Work with Codex"
+        AXButton title="Send"
+      AXButton title="Send"
+"#;
+        let resolve_dump = |dump: &str| {
+            let source = Capture::recorded(tree(dump), 1);
+            let (capture, _) = replay(&source, 0, plan::NODE_LIMIT, 2, plan::controls(&CODEX));
+            resolve(&CODEX, &capture)
+        };
+        let found = resolve_dump(layout);
+        assert_eq!(found.composer, [4]);
+        assert_eq!(found.send, [5]);
+        for rejected in [
+            layout.replace("fullscreen-primary", "tool"),
+            layout.replace("AXTabPanel title=\"Sample\"", "AXTabPanel title=\"Other\""),
+            layout.replace("Conversation", "Preview"),
+            layout.replace("AXLandmarkMain", "AXLandmarkComplementary"),
+            layout.replace(
+                "AXTextArea",
+                "AXGroup/AXLandmarkNavigation\n          AXTextArea",
+            ),
+            format!("{layout}    AXGroup/AXTabPanel title=\"Other\"\n"),
+        ] {
+            let found = resolve_dump(&rejected);
+            assert!(found.composer.is_empty());
+            assert!(found.send.is_empty());
+        }
+        let competing = format!("{layout}    AXTextArea title=\"Work with Codex\"\n");
+        let found = resolve_dump(&competing);
+        assert_eq!(found.composer.len(), 2);
+        assert!(found.send.is_empty());
+    }
 
     fn fixtures() -> [(&'static str, &'static Controls, &'static str); 10] {
         [
