@@ -581,6 +581,12 @@ export namespace muster {
 
             /** Request networkSetAccessMode */
             networkSetAccessMode?: (muster.v1.INetworkSetAccessModeRequest|null);
+
+            /** Request voiceInput */
+            voiceInput?: (muster.v1.IVoiceInputRequest|null);
+
+            /** Request transcribe */
+            transcribe?: (muster.v1.ITranscribeRequest|null);
         }
 
         /** Represents a Request. */
@@ -820,8 +826,14 @@ export namespace muster {
             /** Request networkSetAccessMode. */
             public networkSetAccessMode?: (muster.v1.INetworkSetAccessModeRequest|null);
 
+            /** Request voiceInput. */
+            public voiceInput?: (muster.v1.IVoiceInputRequest|null);
+
+            /** Request transcribe. */
+            public transcribe?: (muster.v1.ITranscribeRequest|null);
+
             /** Request req. */
-            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode");
+            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe");
 
             /**
              * Creates a new Request instance using the specified properties.
@@ -1046,6 +1058,12 @@ export namespace muster {
             /** Response vision */
             vision?: (muster.v1.IVisionStatus|null);
 
+            /** Response voiceInput */
+            voiceInput?: (muster.v1.IVoiceInputStatus|null);
+
+            /** Response transcript */
+            transcript?: (muster.v1.ITranscript|null);
+
             /** Response agentScheduler */
             agentScheduler?: (muster.v1.IAgentSchedulerStatus|null);
 
@@ -1155,6 +1173,12 @@ export namespace muster {
             /** Response vision. */
             public vision?: (muster.v1.IVisionStatus|null);
 
+            /** Response voiceInput. */
+            public voiceInput?: (muster.v1.IVoiceInputStatus|null);
+
+            /** Response transcript. */
+            public transcript?: (muster.v1.ITranscript|null);
+
             /** Response agentScheduler. */
             public agentScheduler?: (muster.v1.IAgentSchedulerStatus|null);
 
@@ -1162,7 +1186,7 @@ export namespace muster {
             public agentDispatch?: (muster.v1.IAgentDispatchStatus|null);
 
             /** Response resp. */
-            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"agentScheduler"|"agentDispatch");
+            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"agentScheduler"|"agentDispatch");
 
             /**
              * Creates a new Response instance using the specified properties.
@@ -6013,6 +6037,9 @@ export namespace muster {
 
             /** TerminalLine styles */
             styles?: (Uint8Array|null);
+
+            /** TerminalLine cellWidths */
+            cellWidths?: (Uint8Array|null);
         }
 
         /** Represents a TerminalLine. */
@@ -6032,6 +6059,9 @@ export namespace muster {
 
             /** TerminalLine styles. */
             public styles: Uint8Array;
+
+            /** TerminalLine cellWidths. */
+            public cellWidths: Uint8Array;
 
             /**
              * Creates a new TerminalLine instance using the specified properties.
@@ -6104,6 +6134,12 @@ export namespace muster {
 
             /** TerminalFrame nativeSources */
             nativeSources?: (muster.v1.ITerminalSource[]|null);
+
+            /** TerminalFrame theme */
+            theme?: (muster.v1.ITerminalTheme|null);
+
+            /** TerminalFrame cursorHidden */
+            cursorHidden?: (boolean|null);
         }
 
         /** Represents a TerminalFrame. */
@@ -6151,6 +6187,12 @@ export namespace muster {
             /** TerminalFrame nativeSources. */
             public nativeSources: muster.v1.ITerminalSource[];
 
+            /** TerminalFrame theme. */
+            public theme?: (muster.v1.ITerminalTheme|null);
+
+            /** TerminalFrame cursorHidden. */
+            public cursorHidden: boolean;
+
             /**
              * Creates a new TerminalFrame instance using the specified properties.
              * @param [properties] Properties to set
@@ -6178,6 +6220,124 @@ export namespace muster {
 
             /**
              * Gets the default type url for TerminalFrame
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a TerminalTheme. */
+        interface ITerminalTheme {
+
+            /** TerminalTheme foreground */
+            foreground?: (number|null);
+
+            /** TerminalTheme background */
+            background?: (number|null);
+
+            /** TerminalTheme cursor */
+            cursor?: (number|null);
+
+            /** TerminalTheme cursorText */
+            cursorText?: (number|null);
+
+            /** TerminalTheme selection */
+            selection?: (number|null);
+
+            /** TerminalTheme palette */
+            palette?: (number[]|null);
+
+            /** TerminalTheme fontFamily */
+            fontFamily?: (string|null);
+
+            /** TerminalTheme fontSize */
+            fontSize?: (number|null);
+
+            /** TerminalTheme cursorShape */
+            cursorShape?: (string|null);
+
+            /** TerminalTheme cursorBlink */
+            cursorBlink?: (boolean|null);
+
+            /** TerminalTheme boldIsBright */
+            boldIsBright?: (boolean|null);
+
+            /** TerminalTheme bold */
+            bold?: (number|null);
+        }
+
+        /** Represents a TerminalTheme. */
+        class TerminalTheme implements ITerminalTheme {
+
+            /**
+             * Constructs a new TerminalTheme.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ITerminalTheme);
+
+            /** TerminalTheme foreground. */
+            public foreground: number;
+
+            /** TerminalTheme background. */
+            public background: number;
+
+            /** TerminalTheme cursor. */
+            public cursor: number;
+
+            /** TerminalTheme cursorText. */
+            public cursorText: number;
+
+            /** TerminalTheme selection. */
+            public selection: number;
+
+            /** TerminalTheme palette. */
+            public palette: number[];
+
+            /** TerminalTheme fontFamily. */
+            public fontFamily: string;
+
+            /** TerminalTheme fontSize. */
+            public fontSize: number;
+
+            /** TerminalTheme cursorShape. */
+            public cursorShape: string;
+
+            /** TerminalTheme cursorBlink. */
+            public cursorBlink: boolean;
+
+            /** TerminalTheme boldIsBright. */
+            public boldIsBright: boolean;
+
+            /** TerminalTheme bold. */
+            public bold: number;
+
+            /**
+             * Creates a new TerminalTheme instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns TerminalTheme instance
+             */
+            public static create(properties?: muster.v1.ITerminalTheme): muster.v1.TerminalTheme;
+
+            /**
+             * Encodes the specified TerminalTheme message. Does not implicitly {@link muster.v1.TerminalTheme.verify|verify} messages.
+             * @param message TerminalTheme message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ITerminalTheme, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a TerminalTheme message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns TerminalTheme
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.TerminalTheme;
+
+            /**
+             * Gets the default type url for TerminalTheme
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -9648,6 +9808,9 @@ export namespace muster {
 
             /** AgentChatOptions note */
             note?: (string|null);
+
+            /** AgentChatOptions modelFixed */
+            modelFixed?: (boolean|null);
         }
 
         /** Represents an AgentChatOptions. */
@@ -9673,6 +9836,9 @@ export namespace muster {
 
             /** AgentChatOptions note. */
             public note: string;
+
+            /** AgentChatOptions modelFixed. */
+            public modelFixed: boolean;
 
             /**
              * Creates a new AgentChatOptions instance using the specified properties.
@@ -11213,6 +11379,9 @@ export namespace muster {
 
             /** MulticaRequest containerName */
             containerName?: (string|null);
+
+            /** MulticaRequest route */
+            route?: (muster.v1.IMulticaRoute|null);
         }
 
         /** Represents a MulticaRequest. */
@@ -11244,6 +11413,9 @@ export namespace muster {
 
             /** MulticaRequest containerName. */
             public containerName: string;
+
+            /** MulticaRequest route. */
+            public route?: (muster.v1.IMulticaRoute|null);
 
             /**
              * Creates a new MulticaRequest instance using the specified properties.
@@ -11285,8 +11457,244 @@ export namespace muster {
                 CHECK = 0,
                 SAVE = 1,
                 INSTALL = 2,
-                PROGRESS = 3
+                PROGRESS = 3,
+                ROUTE = 4
             }
+        }
+
+        /** Properties of a MulticaRoute. */
+        interface IMulticaRoute {
+
+            /** MulticaRoute provider */
+            provider?: (string|null);
+
+            /** MulticaRoute kind */
+            kind?: (muster.v1.MulticaRoute.Kind|null);
+
+            /** MulticaRoute catbossModel */
+            catbossModel?: (string|null);
+
+            /** MulticaRoute customPath */
+            customPath?: (string|null);
+        }
+
+        /** Represents a MulticaRoute. */
+        class MulticaRoute implements IMulticaRoute {
+
+            /**
+             * Constructs a new MulticaRoute.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IMulticaRoute);
+
+            /** MulticaRoute provider. */
+            public provider: string;
+
+            /** MulticaRoute kind. */
+            public kind: muster.v1.MulticaRoute.Kind;
+
+            /** MulticaRoute catbossModel. */
+            public catbossModel: string;
+
+            /** MulticaRoute customPath. */
+            public customPath: string;
+
+            /**
+             * Creates a new MulticaRoute instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns MulticaRoute instance
+             */
+            public static create(properties?: muster.v1.IMulticaRoute): muster.v1.MulticaRoute;
+
+            /**
+             * Encodes the specified MulticaRoute message. Does not implicitly {@link muster.v1.MulticaRoute.verify|verify} messages.
+             * @param message MulticaRoute message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IMulticaRoute, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a MulticaRoute message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns MulticaRoute
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.MulticaRoute;
+
+            /**
+             * Gets the default type url for MulticaRoute
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace MulticaRoute {
+
+            /** Kind enum. */
+            enum Kind {
+                AUTO = 0,
+                DESKTOP = 1,
+                CLI = 2,
+                ORCA = 3,
+                CATBOSS = 4,
+                CUSTOM = 5
+            }
+        }
+
+        /** Properties of a MulticaRouteChoice. */
+        interface IMulticaRouteChoice {
+
+            /** MulticaRouteChoice kind */
+            kind?: (muster.v1.MulticaRoute.Kind|null);
+
+            /** MulticaRouteChoice title */
+            title?: (string|null);
+
+            /** MulticaRouteChoice available */
+            available?: (boolean|null);
+
+            /** MulticaRouteChoice detail */
+            detail?: (string|null);
+        }
+
+        /** Represents a MulticaRouteChoice. */
+        class MulticaRouteChoice implements IMulticaRouteChoice {
+
+            /**
+             * Constructs a new MulticaRouteChoice.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IMulticaRouteChoice);
+
+            /** MulticaRouteChoice kind. */
+            public kind: muster.v1.MulticaRoute.Kind;
+
+            /** MulticaRouteChoice title. */
+            public title: string;
+
+            /** MulticaRouteChoice available. */
+            public available: boolean;
+
+            /** MulticaRouteChoice detail. */
+            public detail: string;
+
+            /**
+             * Creates a new MulticaRouteChoice instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns MulticaRouteChoice instance
+             */
+            public static create(properties?: muster.v1.IMulticaRouteChoice): muster.v1.MulticaRouteChoice;
+
+            /**
+             * Encodes the specified MulticaRouteChoice message. Does not implicitly {@link muster.v1.MulticaRouteChoice.verify|verify} messages.
+             * @param message MulticaRouteChoice message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IMulticaRouteChoice, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a MulticaRouteChoice message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns MulticaRouteChoice
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.MulticaRouteChoice;
+
+            /**
+             * Gets the default type url for MulticaRouteChoice
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a MulticaRouteStatus. */
+        interface IMulticaRouteStatus {
+
+            /** MulticaRouteStatus provider */
+            provider?: (string|null);
+
+            /** MulticaRouteStatus title */
+            title?: (string|null);
+
+            /** MulticaRouteStatus route */
+            route?: (muster.v1.IMulticaRoute|null);
+
+            /** MulticaRouteStatus choices */
+            choices?: (muster.v1.IMulticaRouteChoice[]|null);
+
+            /** MulticaRouteStatus effective */
+            effective?: (string|null);
+
+            /** MulticaRouteStatus message */
+            message?: (string|null);
+        }
+
+        /** Represents a MulticaRouteStatus. */
+        class MulticaRouteStatus implements IMulticaRouteStatus {
+
+            /**
+             * Constructs a new MulticaRouteStatus.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IMulticaRouteStatus);
+
+            /** MulticaRouteStatus provider. */
+            public provider: string;
+
+            /** MulticaRouteStatus title. */
+            public title: string;
+
+            /** MulticaRouteStatus route. */
+            public route?: (muster.v1.IMulticaRoute|null);
+
+            /** MulticaRouteStatus choices. */
+            public choices: muster.v1.IMulticaRouteChoice[];
+
+            /** MulticaRouteStatus effective. */
+            public effective: string;
+
+            /** MulticaRouteStatus message. */
+            public message: string;
+
+            /**
+             * Creates a new MulticaRouteStatus instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns MulticaRouteStatus instance
+             */
+            public static create(properties?: muster.v1.IMulticaRouteStatus): muster.v1.MulticaRouteStatus;
+
+            /**
+             * Encodes the specified MulticaRouteStatus message. Does not implicitly {@link muster.v1.MulticaRouteStatus.verify|verify} messages.
+             * @param message MulticaRouteStatus message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IMulticaRouteStatus, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a MulticaRouteStatus message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns MulticaRouteStatus
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.MulticaRouteStatus;
+
+            /**
+             * Gets the default type url for MulticaRouteStatus
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
         /** Properties of a MulticaStatus. */
@@ -11336,6 +11744,9 @@ export namespace muster {
 
             /** MulticaStatus version */
             version?: (string|null);
+
+            /** MulticaStatus routes */
+            routes?: (muster.v1.IMulticaRouteStatus[]|null);
         }
 
         /** Represents a MulticaStatus. */
@@ -11391,6 +11802,9 @@ export namespace muster {
 
             /** MulticaStatus version. */
             public version: string;
+
+            /** MulticaStatus routes. */
+            public routes: muster.v1.IMulticaRouteStatus[];
 
             /**
              * Creates a new MulticaStatus instance using the specified properties.
@@ -12550,6 +12964,403 @@ export namespace muster {
 
             /**
              * Gets the default type url for VisionStatus
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a VoiceInputRequest. */
+        interface IVoiceInputRequest {
+
+            /** VoiceInputRequest action */
+            action?: (muster.v1.VoiceInputRequest.Action|null);
+
+            /** VoiceInputRequest enabled */
+            enabled?: (boolean|null);
+
+            /** VoiceInputRequest apiFormat */
+            apiFormat?: (string|null);
+
+            /** VoiceInputRequest baseUrl */
+            baseUrl?: (string|null);
+
+            /** VoiceInputRequest model */
+            model?: (string|null);
+
+            /** VoiceInputRequest language */
+            language?: (string|null);
+
+            /** VoiceInputRequest apiKey */
+            apiKey?: (string|null);
+        }
+
+        /** Represents a VoiceInputRequest. */
+        class VoiceInputRequest implements IVoiceInputRequest {
+
+            /**
+             * Constructs a new VoiceInputRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IVoiceInputRequest);
+
+            /** VoiceInputRequest action. */
+            public action: muster.v1.VoiceInputRequest.Action;
+
+            /** VoiceInputRequest enabled. */
+            public enabled: boolean;
+
+            /** VoiceInputRequest apiFormat. */
+            public apiFormat: string;
+
+            /** VoiceInputRequest baseUrl. */
+            public baseUrl: string;
+
+            /** VoiceInputRequest model. */
+            public model: string;
+
+            /** VoiceInputRequest language. */
+            public language: string;
+
+            /** VoiceInputRequest apiKey. */
+            public apiKey: string;
+
+            /**
+             * Creates a new VoiceInputRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns VoiceInputRequest instance
+             */
+            public static create(properties?: muster.v1.IVoiceInputRequest): muster.v1.VoiceInputRequest;
+
+            /**
+             * Encodes the specified VoiceInputRequest message. Does not implicitly {@link muster.v1.VoiceInputRequest.verify|verify} messages.
+             * @param message VoiceInputRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IVoiceInputRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a VoiceInputRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns VoiceInputRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.VoiceInputRequest;
+
+            /**
+             * Gets the default type url for VoiceInputRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace VoiceInputRequest {
+
+            /** Action enum. */
+            enum Action {
+                GET = 0,
+                SAVE = 1,
+                TEST = 2,
+                CLEAR_KEY = 3
+            }
+        }
+
+        /** Properties of a VoiceInputPreset. */
+        interface IVoiceInputPreset {
+
+            /** VoiceInputPreset id */
+            id?: (string|null);
+
+            /** VoiceInputPreset label */
+            label?: (string|null);
+
+            /** VoiceInputPreset apiFormat */
+            apiFormat?: (string|null);
+
+            /** VoiceInputPreset baseUrl */
+            baseUrl?: (string|null);
+
+            /** VoiceInputPreset model */
+            model?: (string|null);
+
+            /** VoiceInputPreset hint */
+            hint?: (string|null);
+        }
+
+        /** Represents a VoiceInputPreset. */
+        class VoiceInputPreset implements IVoiceInputPreset {
+
+            /**
+             * Constructs a new VoiceInputPreset.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IVoiceInputPreset);
+
+            /** VoiceInputPreset id. */
+            public id: string;
+
+            /** VoiceInputPreset label. */
+            public label: string;
+
+            /** VoiceInputPreset apiFormat. */
+            public apiFormat: string;
+
+            /** VoiceInputPreset baseUrl. */
+            public baseUrl: string;
+
+            /** VoiceInputPreset model. */
+            public model: string;
+
+            /** VoiceInputPreset hint. */
+            public hint: string;
+
+            /**
+             * Creates a new VoiceInputPreset instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns VoiceInputPreset instance
+             */
+            public static create(properties?: muster.v1.IVoiceInputPreset): muster.v1.VoiceInputPreset;
+
+            /**
+             * Encodes the specified VoiceInputPreset message. Does not implicitly {@link muster.v1.VoiceInputPreset.verify|verify} messages.
+             * @param message VoiceInputPreset message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IVoiceInputPreset, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a VoiceInputPreset message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns VoiceInputPreset
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.VoiceInputPreset;
+
+            /**
+             * Gets the default type url for VoiceInputPreset
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a VoiceInputStatus. */
+        interface IVoiceInputStatus {
+
+            /** VoiceInputStatus supported */
+            supported?: (boolean|null);
+
+            /** VoiceInputStatus enabled */
+            enabled?: (boolean|null);
+
+            /** VoiceInputStatus apiFormat */
+            apiFormat?: (string|null);
+
+            /** VoiceInputStatus baseUrl */
+            baseUrl?: (string|null);
+
+            /** VoiceInputStatus model */
+            model?: (string|null);
+
+            /** VoiceInputStatus language */
+            language?: (string|null);
+
+            /** VoiceInputStatus keyStored */
+            keyStored?: (boolean|null);
+
+            /** VoiceInputStatus message */
+            message?: (string|null);
+
+            /** VoiceInputStatus busy */
+            busy?: (boolean|null);
+
+            /** VoiceInputStatus presets */
+            presets?: (muster.v1.IVoiceInputPreset[]|null);
+        }
+
+        /** Represents a VoiceInputStatus. */
+        class VoiceInputStatus implements IVoiceInputStatus {
+
+            /**
+             * Constructs a new VoiceInputStatus.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IVoiceInputStatus);
+
+            /** VoiceInputStatus supported. */
+            public supported: boolean;
+
+            /** VoiceInputStatus enabled. */
+            public enabled: boolean;
+
+            /** VoiceInputStatus apiFormat. */
+            public apiFormat: string;
+
+            /** VoiceInputStatus baseUrl. */
+            public baseUrl: string;
+
+            /** VoiceInputStatus model. */
+            public model: string;
+
+            /** VoiceInputStatus language. */
+            public language: string;
+
+            /** VoiceInputStatus keyStored. */
+            public keyStored: boolean;
+
+            /** VoiceInputStatus message. */
+            public message: string;
+
+            /** VoiceInputStatus busy. */
+            public busy: boolean;
+
+            /** VoiceInputStatus presets. */
+            public presets: muster.v1.IVoiceInputPreset[];
+
+            /**
+             * Creates a new VoiceInputStatus instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns VoiceInputStatus instance
+             */
+            public static create(properties?: muster.v1.IVoiceInputStatus): muster.v1.VoiceInputStatus;
+
+            /**
+             * Encodes the specified VoiceInputStatus message. Does not implicitly {@link muster.v1.VoiceInputStatus.verify|verify} messages.
+             * @param message VoiceInputStatus message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IVoiceInputStatus, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a VoiceInputStatus message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns VoiceInputStatus
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.VoiceInputStatus;
+
+            /**
+             * Gets the default type url for VoiceInputStatus
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a TranscribeRequest. */
+        interface ITranscribeRequest {
+
+            /** TranscribeRequest audio */
+            audio?: (Uint8Array|null);
+
+            /** TranscribeRequest mediaType */
+            mediaType?: (string|null);
+        }
+
+        /** Represents a TranscribeRequest. */
+        class TranscribeRequest implements ITranscribeRequest {
+
+            /**
+             * Constructs a new TranscribeRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ITranscribeRequest);
+
+            /** TranscribeRequest audio. */
+            public audio: Uint8Array;
+
+            /** TranscribeRequest mediaType. */
+            public mediaType: string;
+
+            /**
+             * Creates a new TranscribeRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns TranscribeRequest instance
+             */
+            public static create(properties?: muster.v1.ITranscribeRequest): muster.v1.TranscribeRequest;
+
+            /**
+             * Encodes the specified TranscribeRequest message. Does not implicitly {@link muster.v1.TranscribeRequest.verify|verify} messages.
+             * @param message TranscribeRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ITranscribeRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a TranscribeRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns TranscribeRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.TranscribeRequest;
+
+            /**
+             * Gets the default type url for TranscribeRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a Transcript. */
+        interface ITranscript {
+
+            /** Transcript text */
+            text?: (string|null);
+        }
+
+        /** Represents a Transcript. */
+        class Transcript implements ITranscript {
+
+            /**
+             * Constructs a new Transcript.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ITranscript);
+
+            /** Transcript text. */
+            public text: string;
+
+            /**
+             * Creates a new Transcript instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns Transcript instance
+             */
+            public static create(properties?: muster.v1.ITranscript): muster.v1.Transcript;
+
+            /**
+             * Encodes the specified Transcript message. Does not implicitly {@link muster.v1.Transcript.verify|verify} messages.
+             * @param message Transcript message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ITranscript, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a Transcript message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns Transcript
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.Transcript;
+
+            /**
+             * Gets the default type url for Transcript
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -13770,6 +14581,12 @@ export namespace muster {
             /** Intent vision */
             vision?: (muster.v1.IVisionRequest|null);
 
+            /** Intent voiceInput */
+            voiceInput?: (muster.v1.IVoiceInputRequest|null);
+
+            /** Intent voiceTranscribe */
+            voiceTranscribe?: (muster.app.IVoiceTranscribe|null);
+
             /** Intent openAgents */
             openAgents?: (muster.app.IOpenAgents|null);
 
@@ -13886,6 +14703,9 @@ export namespace muster {
 
             /** Intent agentLoadWork */
             agentLoadWork?: (muster.app.IAgentLoadWork|null);
+
+            /** Intent fileGuard */
+            fileGuard?: (muster.app.IFileGuardAction|null);
         }
 
         /** Represents an Intent. */
@@ -14014,6 +14834,12 @@ export namespace muster {
             /** Intent vision. */
             public vision?: (muster.v1.IVisionRequest|null);
 
+            /** Intent voiceInput. */
+            public voiceInput?: (muster.v1.IVoiceInputRequest|null);
+
+            /** Intent voiceTranscribe. */
+            public voiceTranscribe?: (muster.app.IVoiceTranscribe|null);
+
             /** Intent openAgents. */
             public openAgents?: (muster.app.IOpenAgents|null);
 
@@ -14131,8 +14957,11 @@ export namespace muster {
             /** Intent agentLoadWork. */
             public agentLoadWork?: (muster.app.IAgentLoadWork|null);
 
+            /** Intent fileGuard. */
+            public fileGuard?: (muster.app.IFileGuardAction|null);
+
             /** Intent it. */
-            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork");
+            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard");
 
             /**
              * Creates a new Intent instance using the specified properties.
@@ -14161,6 +14990,70 @@ export namespace muster {
 
             /**
              * Gets the default type url for Intent
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a VoiceTranscribe. */
+        interface IVoiceTranscribe {
+
+            /** VoiceTranscribe id */
+            id?: (string|null);
+
+            /** VoiceTranscribe audio */
+            audio?: (Uint8Array|null);
+
+            /** VoiceTranscribe mediaType */
+            mediaType?: (string|null);
+        }
+
+        /** Represents a VoiceTranscribe. */
+        class VoiceTranscribe implements IVoiceTranscribe {
+
+            /**
+             * Constructs a new VoiceTranscribe.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IVoiceTranscribe);
+
+            /** VoiceTranscribe id. */
+            public id: string;
+
+            /** VoiceTranscribe audio. */
+            public audio: Uint8Array;
+
+            /** VoiceTranscribe mediaType. */
+            public mediaType: string;
+
+            /**
+             * Creates a new VoiceTranscribe instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns VoiceTranscribe instance
+             */
+            public static create(properties?: muster.app.IVoiceTranscribe): muster.app.VoiceTranscribe;
+
+            /**
+             * Encodes the specified VoiceTranscribe message. Does not implicitly {@link muster.app.VoiceTranscribe.verify|verify} messages.
+             * @param message VoiceTranscribe message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IVoiceTranscribe, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a VoiceTranscribe message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns VoiceTranscribe
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.VoiceTranscribe;
+
+            /**
+             * Gets the default type url for VoiceTranscribe
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -18194,6 +19087,515 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a FileGuardAction. */
+        interface IFileGuardAction {
+
+            /** FileGuardAction action */
+            action?: (muster.app.FileGuardAction.Action|null);
+
+            /** FileGuardAction ruleId */
+            ruleId?: (string|null);
+
+            /** FileGuardAction rule */
+            rule?: (muster.app.IFileGuardRuleView|null);
+        }
+
+        /** Represents a FileGuardAction. */
+        class FileGuardAction implements IFileGuardAction {
+
+            /**
+             * Constructs a new FileGuardAction.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IFileGuardAction);
+
+            /** FileGuardAction action. */
+            public action: muster.app.FileGuardAction.Action;
+
+            /** FileGuardAction ruleId. */
+            public ruleId: string;
+
+            /** FileGuardAction rule. */
+            public rule?: (muster.app.IFileGuardRuleView|null);
+
+            /**
+             * Creates a new FileGuardAction instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns FileGuardAction instance
+             */
+            public static create(properties?: muster.app.IFileGuardAction): muster.app.FileGuardAction;
+
+            /**
+             * Encodes the specified FileGuardAction message. Does not implicitly {@link muster.app.FileGuardAction.verify|verify} messages.
+             * @param message FileGuardAction message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IFileGuardAction, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a FileGuardAction message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns FileGuardAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.FileGuardAction;
+
+            /**
+             * Gets the default type url for FileGuardAction
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace FileGuardAction {
+
+            /** Action enum. */
+            enum Action {
+                REFRESH = 0,
+                INSTALL = 1,
+                UNINSTALL = 2,
+                EDIT = 3,
+                SAVE_RULE = 4,
+                CANCEL_EDIT = 5,
+                REMOVE = 6,
+                APPLY = 7,
+                DISCARD = 8,
+                OPEN_SETTINGS = 9
+            }
+        }
+
+        /** Properties of a FileGuardRuleView. */
+        interface IFileGuardRuleView {
+
+            /** FileGuardRuleView id */
+            id?: (string|null);
+
+            /** FileGuardRuleView path */
+            path?: (string|null);
+
+            /** FileGuardRuleView subtree */
+            subtree?: (boolean|null);
+
+            /** FileGuardRuleView operations */
+            operations?: (string[]|null);
+
+            /** FileGuardRuleView audit */
+            audit?: (boolean|null);
+
+            /** FileGuardRuleView allowed */
+            allowed?: (string[]|null);
+
+            /** FileGuardRuleView allowPlatformBinaries */
+            allowPlatformBinaries?: (boolean|null);
+
+            /** FileGuardRuleView summary */
+            summary?: (string|null);
+
+            /** FileGuardRuleView note */
+            note?: (string|null);
+        }
+
+        /** Represents a FileGuardRuleView. */
+        class FileGuardRuleView implements IFileGuardRuleView {
+
+            /**
+             * Constructs a new FileGuardRuleView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IFileGuardRuleView);
+
+            /** FileGuardRuleView id. */
+            public id: string;
+
+            /** FileGuardRuleView path. */
+            public path: string;
+
+            /** FileGuardRuleView subtree. */
+            public subtree: boolean;
+
+            /** FileGuardRuleView operations. */
+            public operations: string[];
+
+            /** FileGuardRuleView audit. */
+            public audit: boolean;
+
+            /** FileGuardRuleView allowed. */
+            public allowed: string[];
+
+            /** FileGuardRuleView allowPlatformBinaries. */
+            public allowPlatformBinaries: boolean;
+
+            /** FileGuardRuleView summary. */
+            public summary: string;
+
+            /** FileGuardRuleView note. */
+            public note: string;
+
+            /**
+             * Creates a new FileGuardRuleView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns FileGuardRuleView instance
+             */
+            public static create(properties?: muster.app.IFileGuardRuleView): muster.app.FileGuardRuleView;
+
+            /**
+             * Encodes the specified FileGuardRuleView message. Does not implicitly {@link muster.app.FileGuardRuleView.verify|verify} messages.
+             * @param message FileGuardRuleView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IFileGuardRuleView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a FileGuardRuleView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns FileGuardRuleView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.FileGuardRuleView;
+
+            /**
+             * Gets the default type url for FileGuardRuleView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a FileGuardOperationView. */
+        interface IFileGuardOperationView {
+
+            /** FileGuardOperationView key */
+            key?: (string|null);
+
+            /** FileGuardOperationView label */
+            label?: (string|null);
+
+            /** FileGuardOperationView defaultOn */
+            defaultOn?: (boolean|null);
+        }
+
+        /** Represents a FileGuardOperationView. */
+        class FileGuardOperationView implements IFileGuardOperationView {
+
+            /**
+             * Constructs a new FileGuardOperationView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IFileGuardOperationView);
+
+            /** FileGuardOperationView key. */
+            public key: string;
+
+            /** FileGuardOperationView label. */
+            public label: string;
+
+            /** FileGuardOperationView defaultOn. */
+            public defaultOn: boolean;
+
+            /**
+             * Creates a new FileGuardOperationView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns FileGuardOperationView instance
+             */
+            public static create(properties?: muster.app.IFileGuardOperationView): muster.app.FileGuardOperationView;
+
+            /**
+             * Encodes the specified FileGuardOperationView message. Does not implicitly {@link muster.app.FileGuardOperationView.verify|verify} messages.
+             * @param message FileGuardOperationView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IFileGuardOperationView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a FileGuardOperationView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns FileGuardOperationView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.FileGuardOperationView;
+
+            /**
+             * Gets the default type url for FileGuardOperationView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a FileGuardEventView. */
+        interface IFileGuardEventView {
+
+            /** FileGuardEventView time */
+            time?: (string|null);
+
+            /** FileGuardEventView path */
+            path?: (string|null);
+
+            /** FileGuardEventView operation */
+            operation?: (string|null);
+
+            /** FileGuardEventView process */
+            process?: (string|null);
+
+            /** FileGuardEventView denied */
+            denied?: (boolean|null);
+
+            /** FileGuardEventView rule */
+            rule?: (string|null);
+        }
+
+        /** Represents a FileGuardEventView. */
+        class FileGuardEventView implements IFileGuardEventView {
+
+            /**
+             * Constructs a new FileGuardEventView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IFileGuardEventView);
+
+            /** FileGuardEventView time. */
+            public time: string;
+
+            /** FileGuardEventView path. */
+            public path: string;
+
+            /** FileGuardEventView operation. */
+            public operation: string;
+
+            /** FileGuardEventView process. */
+            public process: string;
+
+            /** FileGuardEventView denied. */
+            public denied: boolean;
+
+            /** FileGuardEventView rule. */
+            public rule: string;
+
+            /**
+             * Creates a new FileGuardEventView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns FileGuardEventView instance
+             */
+            public static create(properties?: muster.app.IFileGuardEventView): muster.app.FileGuardEventView;
+
+            /**
+             * Encodes the specified FileGuardEventView message. Does not implicitly {@link muster.app.FileGuardEventView.verify|verify} messages.
+             * @param message FileGuardEventView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IFileGuardEventView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a FileGuardEventView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns FileGuardEventView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.FileGuardEventView;
+
+            /**
+             * Gets the default type url for FileGuardEventView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a FileGuardView. */
+        interface IFileGuardView {
+
+            /** FileGuardView visible */
+            visible?: (boolean|null);
+
+            /** FileGuardView state */
+            state?: (muster.app.FileGuardView.State|null);
+
+            /** FileGuardView status */
+            status?: (string|null);
+
+            /** FileGuardView detail */
+            detail?: (string|null);
+
+            /** FileGuardView busy */
+            busy?: (boolean|null);
+
+            /** FileGuardView canInstall */
+            canInstall?: (boolean|null);
+
+            /** FileGuardView installLabel */
+            installLabel?: (string|null);
+
+            /** FileGuardView canUninstall */
+            canUninstall?: (boolean|null);
+
+            /** FileGuardView settingsLabel */
+            settingsLabel?: (string|null);
+
+            /** FileGuardView rules */
+            rules?: (muster.app.IFileGuardRuleView[]|null);
+
+            /** FileGuardView dirty */
+            dirty?: (boolean|null);
+
+            /** FileGuardView canApply */
+            canApply?: (boolean|null);
+
+            /** FileGuardView canEdit */
+            canEdit?: (boolean|null);
+
+            /** FileGuardView message */
+            message?: (string|null);
+
+            /** FileGuardView events */
+            events?: (muster.app.IFileGuardEventView[]|null);
+
+            /** FileGuardView operations */
+            operations?: (muster.app.IFileGuardOperationView[]|null);
+
+            /** FileGuardView editor */
+            editor?: (muster.app.IFileGuardRuleView|null);
+
+            /** FileGuardView editorError */
+            editorError?: (string|null);
+
+            /** FileGuardView editorField */
+            editorField?: (string|null);
+
+            /** FileGuardView allowedHint */
+            allowedHint?: (string|null);
+        }
+
+        /** Represents a FileGuardView. */
+        class FileGuardView implements IFileGuardView {
+
+            /**
+             * Constructs a new FileGuardView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IFileGuardView);
+
+            /** FileGuardView visible. */
+            public visible: boolean;
+
+            /** FileGuardView state. */
+            public state: muster.app.FileGuardView.State;
+
+            /** FileGuardView status. */
+            public status: string;
+
+            /** FileGuardView detail. */
+            public detail: string;
+
+            /** FileGuardView busy. */
+            public busy: boolean;
+
+            /** FileGuardView canInstall. */
+            public canInstall: boolean;
+
+            /** FileGuardView installLabel. */
+            public installLabel: string;
+
+            /** FileGuardView canUninstall. */
+            public canUninstall: boolean;
+
+            /** FileGuardView settingsLabel. */
+            public settingsLabel: string;
+
+            /** FileGuardView rules. */
+            public rules: muster.app.IFileGuardRuleView[];
+
+            /** FileGuardView dirty. */
+            public dirty: boolean;
+
+            /** FileGuardView canApply. */
+            public canApply: boolean;
+
+            /** FileGuardView canEdit. */
+            public canEdit: boolean;
+
+            /** FileGuardView message. */
+            public message: string;
+
+            /** FileGuardView events. */
+            public events: muster.app.IFileGuardEventView[];
+
+            /** FileGuardView operations. */
+            public operations: muster.app.IFileGuardOperationView[];
+
+            /** FileGuardView editor. */
+            public editor?: (muster.app.IFileGuardRuleView|null);
+
+            /** FileGuardView editorError. */
+            public editorError: string;
+
+            /** FileGuardView editorField. */
+            public editorField: string;
+
+            /** FileGuardView allowedHint. */
+            public allowedHint: string;
+
+            /**
+             * Creates a new FileGuardView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns FileGuardView instance
+             */
+            public static create(properties?: muster.app.IFileGuardView): muster.app.FileGuardView;
+
+            /**
+             * Encodes the specified FileGuardView message. Does not implicitly {@link muster.app.FileGuardView.verify|verify} messages.
+             * @param message FileGuardView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IFileGuardView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a FileGuardView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns FileGuardView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.FileGuardView;
+
+            /**
+             * Gets the default type url for FileGuardView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace FileGuardView {
+
+            /** State enum. */
+            enum State {
+                CHECKING = 0,
+                UNAVAILABLE = 1,
+                NOT_INSTALLED = 2,
+                AWAITING_APPROVAL = 3,
+                NEEDS_FULL_DISK_ACCESS = 4,
+                ACTIVE = 5,
+                REBOOT_REQUIRED = 6,
+                UNINSTALLING = 7,
+                ERROR = 8
+            }
+        }
+
         /** Properties of an Effect. */
         interface IEffect {
 
@@ -18232,6 +19634,9 @@ export namespace muster {
 
             /** Effect sendDiagnostic */
             sendDiagnostic?: (muster.app.ISendDiagnostic|null);
+
+            /** Effect fileGuard */
+            fileGuard?: (muster.app.IFileGuardEffect|null);
         }
 
         /** Represents an Effect. */
@@ -18279,8 +19684,11 @@ export namespace muster {
             /** Effect sendDiagnostic. */
             public sendDiagnostic?: (muster.app.ISendDiagnostic|null);
 
+            /** Effect fileGuard. */
+            public fileGuard?: (muster.app.IFileGuardEffect|null);
+
             /** Effect ef. */
-            public ef?: ("scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic");
+            public ef?: ("scanQr"|"authenticate"|"notify"|"openUrl"|"cover"|"localAuth"|"authorizeDesktopHelper"|"restartDesktop"|"prepareDesktopUpdate"|"finishDesktopUpdate"|"activateNetwork"|"sendDiagnostic"|"fileGuard");
 
             /**
              * Creates a new Effect instance using the specified properties.
@@ -18313,6 +19721,269 @@ export namespace muster {
              * @returns The default type url
              */
             public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a FileGuardEffect. */
+        interface IFileGuardEffect {
+
+            /** FileGuardEffect action */
+            action?: (muster.app.FileGuardEffect.Action|null);
+
+            /** FileGuardEffect rules */
+            rules?: (Uint8Array|null);
+        }
+
+        /** Represents a FileGuardEffect. */
+        class FileGuardEffect implements IFileGuardEffect {
+
+            /**
+             * Constructs a new FileGuardEffect.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IFileGuardEffect);
+
+            /** FileGuardEffect action. */
+            public action: muster.app.FileGuardEffect.Action;
+
+            /** FileGuardEffect rules. */
+            public rules: Uint8Array;
+
+            /**
+             * Creates a new FileGuardEffect instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns FileGuardEffect instance
+             */
+            public static create(properties?: muster.app.IFileGuardEffect): muster.app.FileGuardEffect;
+
+            /**
+             * Encodes the specified FileGuardEffect message. Does not implicitly {@link muster.app.FileGuardEffect.verify|verify} messages.
+             * @param message FileGuardEffect message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IFileGuardEffect, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a FileGuardEffect message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns FileGuardEffect
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.FileGuardEffect;
+
+            /**
+             * Gets the default type url for FileGuardEffect
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace FileGuardEffect {
+
+            /** Action enum. */
+            enum Action {
+                STATUS = 0,
+                ACTIVATE = 1,
+                DEACTIVATE = 2,
+                APPLY = 3
+            }
+        }
+
+        /** Properties of a FileGuardFacts. */
+        interface IFileGuardFacts {
+
+            /** FileGuardFacts embedded */
+            embedded?: (boolean|null);
+
+            /** FileGuardFacts bundleVersion */
+            bundleVersion?: (string|null);
+
+            /** FileGuardFacts propertiesKnown */
+            propertiesKnown?: (boolean|null);
+
+            /** FileGuardFacts installed */
+            installed?: (muster.app.FileGuardFacts.IInstalled[]|null);
+
+            /** FileGuardFacts outcome */
+            outcome?: (muster.app.FileGuardFacts.Outcome|null);
+
+            /** FileGuardFacts errorCode */
+            errorCode?: (number|Long|null);
+
+            /** FileGuardFacts error */
+            error?: (string|null);
+
+            /** FileGuardFacts reachable */
+            reachable?: (boolean|null);
+
+            /** FileGuardFacts status */
+            status?: (Uint8Array|null);
+
+            /** FileGuardFacts applied */
+            applied?: (boolean|null);
+
+            /** FileGuardFacts osMajor */
+            osMajor?: (number|null);
+        }
+
+        /** Represents a FileGuardFacts. */
+        class FileGuardFacts implements IFileGuardFacts {
+
+            /**
+             * Constructs a new FileGuardFacts.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IFileGuardFacts);
+
+            /** FileGuardFacts embedded. */
+            public embedded: boolean;
+
+            /** FileGuardFacts bundleVersion. */
+            public bundleVersion: string;
+
+            /** FileGuardFacts propertiesKnown. */
+            public propertiesKnown: boolean;
+
+            /** FileGuardFacts installed. */
+            public installed: muster.app.FileGuardFacts.IInstalled[];
+
+            /** FileGuardFacts outcome. */
+            public outcome: muster.app.FileGuardFacts.Outcome;
+
+            /** FileGuardFacts errorCode. */
+            public errorCode: (number|Long);
+
+            /** FileGuardFacts error. */
+            public error: string;
+
+            /** FileGuardFacts reachable. */
+            public reachable: boolean;
+
+            /** FileGuardFacts status. */
+            public status: Uint8Array;
+
+            /** FileGuardFacts applied. */
+            public applied: boolean;
+
+            /** FileGuardFacts osMajor. */
+            public osMajor: number;
+
+            /**
+             * Creates a new FileGuardFacts instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns FileGuardFacts instance
+             */
+            public static create(properties?: muster.app.IFileGuardFacts): muster.app.FileGuardFacts;
+
+            /**
+             * Encodes the specified FileGuardFacts message. Does not implicitly {@link muster.app.FileGuardFacts.verify|verify} messages.
+             * @param message FileGuardFacts message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IFileGuardFacts, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a FileGuardFacts message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns FileGuardFacts
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.FileGuardFacts;
+
+            /**
+             * Gets the default type url for FileGuardFacts
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace FileGuardFacts {
+
+            /** Properties of an Installed. */
+            interface IInstalled {
+
+                /** Installed version */
+                version?: (string|null);
+
+                /** Installed enabled */
+                enabled?: (boolean|null);
+
+                /** Installed awaitingApproval */
+                awaitingApproval?: (boolean|null);
+
+                /** Installed uninstalling */
+                uninstalling?: (boolean|null);
+            }
+
+            /** Represents an Installed. */
+            class Installed implements IInstalled {
+
+                /**
+                 * Constructs a new Installed.
+                 * @param [properties] Properties to set
+                 */
+                constructor(properties?: muster.app.FileGuardFacts.IInstalled);
+
+                /** Installed version. */
+                public version: string;
+
+                /** Installed enabled. */
+                public enabled: boolean;
+
+                /** Installed awaitingApproval. */
+                public awaitingApproval: boolean;
+
+                /** Installed uninstalling. */
+                public uninstalling: boolean;
+
+                /**
+                 * Creates a new Installed instance using the specified properties.
+                 * @param [properties] Properties to set
+                 * @returns Installed instance
+                 */
+                public static create(properties?: muster.app.FileGuardFacts.IInstalled): muster.app.FileGuardFacts.Installed;
+
+                /**
+                 * Encodes the specified Installed message. Does not implicitly {@link muster.app.FileGuardFacts.Installed.verify|verify} messages.
+                 * @param message Installed message or plain object to encode
+                 * @param [writer] Writer to encode to
+                 * @returns Writer
+                 */
+                public static encode(message: muster.app.FileGuardFacts.IInstalled, writer?: $protobuf.Writer): $protobuf.Writer;
+
+                /**
+                 * Decodes an Installed message from the specified reader or buffer.
+                 * @param reader Reader or buffer to decode from
+                 * @param [length] Message length if known beforehand
+                 * @returns Installed
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.FileGuardFacts.Installed;
+
+                /**
+                 * Gets the default type url for Installed
+                 * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns The default type url
+                 */
+                public static getTypeUrl(typeUrlPrefix?: string): string;
+            }
+
+            /** Outcome enum. */
+            enum Outcome {
+                NONE = 0,
+                COMPLETED = 1,
+                AFTER_REBOOT = 2,
+                NEEDS_APPROVAL = 3,
+                FAILED = 4
+            }
         }
 
         /** Properties of a SendDiagnostic. */
@@ -19562,6 +21233,9 @@ export namespace muster {
             /** ViewModel vision */
             vision?: (muster.v1.IVisionStatus|null);
 
+            /** ViewModel voiceInput */
+            voiceInput?: (muster.v1.IVoiceInputStatus|null);
+
             /** ViewModel navigationPath */
             navigationPath?: (muster.app.Screen[]|null);
 
@@ -19576,6 +21250,9 @@ export namespace muster {
 
             /** ViewModel sessionLoad */
             sessionLoad?: (muster.app.ISessionLoadMarker|null);
+
+            /** ViewModel fileGuard */
+            fileGuard?: (muster.app.IFileGuardView|null);
         }
 
         /** Represents a ViewModel. */
@@ -19698,6 +21375,9 @@ export namespace muster {
             /** ViewModel vision. */
             public vision?: (muster.v1.IVisionStatus|null);
 
+            /** ViewModel voiceInput. */
+            public voiceInput?: (muster.v1.IVoiceInputStatus|null);
+
             /** ViewModel navigationPath. */
             public navigationPath: muster.app.Screen[];
 
@@ -19712,6 +21392,9 @@ export namespace muster {
 
             /** ViewModel sessionLoad. */
             public sessionLoad?: (muster.app.ISessionLoadMarker|null);
+
+            /** ViewModel fileGuard. */
+            public fileGuard?: (muster.app.IFileGuardView|null);
 
             /**
              * Creates a new ViewModel instance using the specified properties.
@@ -20827,6 +22510,18 @@ export namespace muster {
 
             /** ChatView compactWrapUpIds */
             compactWrapUpIds?: (string[]|null);
+
+            /** ChatView currentModel */
+            currentModel?: (string|null);
+
+            /** ChatView currentEffort */
+            currentEffort?: (string|null);
+
+            /** ChatView modelEditable */
+            modelEditable?: (boolean|null);
+
+            /** ChatView voice */
+            voice?: (muster.app.IComposerVoiceView|null);
         }
 
         /** Represents a ChatView. */
@@ -20967,6 +22662,18 @@ export namespace muster {
             /** ChatView compactWrapUpIds. */
             public compactWrapUpIds: string[];
 
+            /** ChatView currentModel. */
+            public currentModel: string;
+
+            /** ChatView currentEffort. */
+            public currentEffort: string;
+
+            /** ChatView modelEditable. */
+            public modelEditable: boolean;
+
+            /** ChatView voice. */
+            public voice?: (muster.app.IComposerVoiceView|null);
+
             /**
              * Creates a new ChatView instance using the specified properties.
              * @param [properties] Properties to set
@@ -20994,6 +22701,82 @@ export namespace muster {
 
             /**
              * Gets the default type url for ChatView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ComposerVoiceView. */
+        interface IComposerVoiceView {
+
+            /** ComposerVoiceView available */
+            available?: (boolean|null);
+
+            /** ComposerVoiceView transcribing */
+            transcribing?: (boolean|null);
+
+            /** ComposerVoiceView transcriptId */
+            transcriptId?: (string|null);
+
+            /** ComposerVoiceView text */
+            text?: (string|null);
+
+            /** ComposerVoiceView error */
+            error?: (string|null);
+        }
+
+        /** Represents a ComposerVoiceView. */
+        class ComposerVoiceView implements IComposerVoiceView {
+
+            /**
+             * Constructs a new ComposerVoiceView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IComposerVoiceView);
+
+            /** ComposerVoiceView available. */
+            public available: boolean;
+
+            /** ComposerVoiceView transcribing. */
+            public transcribing: boolean;
+
+            /** ComposerVoiceView transcriptId. */
+            public transcriptId: string;
+
+            /** ComposerVoiceView text. */
+            public text: string;
+
+            /** ComposerVoiceView error. */
+            public error: string;
+
+            /**
+             * Creates a new ComposerVoiceView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ComposerVoiceView instance
+             */
+            public static create(properties?: muster.app.IComposerVoiceView): muster.app.ComposerVoiceView;
+
+            /**
+             * Encodes the specified ComposerVoiceView message. Does not implicitly {@link muster.app.ComposerVoiceView.verify|verify} messages.
+             * @param message ComposerVoiceView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IComposerVoiceView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ComposerVoiceView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ComposerVoiceView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ComposerVoiceView;
+
+            /**
+             * Gets the default type url for ComposerVoiceView
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -21715,6 +23498,12 @@ export namespace muster {
 
             /** TerminalView nativeSources */
             nativeSources?: (muster.v1.ITerminalSource[]|null);
+
+            /** TerminalView theme */
+            theme?: (muster.v1.ITerminalTheme|null);
+
+            /** TerminalView cursorHidden */
+            cursorHidden?: (boolean|null);
         }
 
         /** Represents a TerminalView. */
@@ -21770,6 +23559,12 @@ export namespace muster {
 
             /** TerminalView nativeSources. */
             public nativeSources: muster.v1.ITerminalSource[];
+
+            /** TerminalView theme. */
+            public theme?: (muster.v1.ITerminalTheme|null);
+
+            /** TerminalView cursorHidden. */
+            public cursorHidden: boolean;
 
             /**
              * Creates a new TerminalView instance using the specified properties.

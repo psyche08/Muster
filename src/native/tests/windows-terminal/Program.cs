@@ -100,9 +100,28 @@ internal static class Program
         grid.Key(Keys.Return); grid.MessageInput(0x0102, 'x'); grid.PasteText("text");
         form.Width += 40; Pump(180);
         Check(intents.Count == 0, "Ended terminal received input or resize");
+
+        // Cell widths (ADR 0376): 中 takes two cells, a mark none; styles and
+        // the cursor count characters.
+        var cells = new TerminalView { DeviceId = "fixture", Session = "cell-widths", Cols = 16, Rows = 8, CursorX = 2, CursorY = 2 };
+        var twoUnits = ByteString.CopyFrom(new byte[] { 0, 2, 1, 0xff, 0xff, 0xff, 1, 0x15, 0x40, 0x75, 1 });
+        cells.Lines.Add(new Muster.V1.TerminalLine { Index = 1, Text = "中ab", Styles = twoUnits, CellWidths = ByteString.CopyFrom(2, 1, 1) });
+        cells.Lines.Add(new Muster.V1.TerminalLine { Index = 2, Text = "éx", CellWidths = ByteString.CopyFrom(1, 0, 1) });
+        grid.Display(cells);
+        Pump(100);
+        using var wide = new Bitmap(grid.Width, grid.Height);
+        grid.DrawToBitmap(wide, grid.ClientRectangle);
+        Check(wide.GetPixel(3 * width - 1, row).ToArgb() == blue && wide.GetPixel(3 * width + width / 2, row).ToArgb() != blue,
+              "Style run not placed by cell: 中 and a should cover three cells");
+        Check(wide.GetPixel(width, 2 * row).ToArgb() == Color.Silver.ToArgb() &&
+              wide.GetPixel(2 * width, 2 * row).ToArgb() != Color.Silver.ToArgb(), "Cursor after a mark not in its base's next column");
+        grid.Drag(new(1 + width, row + 1), new(1 + 2 * width, row + 1));
+        Check(grid.SelectedText() == "中a", "Selecting the right half of a wide character: " + grid.SelectedText());
+        grid.Drag(new(1, 2 * row + 1), new(1 + width, 2 * row + 1));
+        Check(grid.SelectedText() == "éx", "A selected character lost its mark: " + grid.SelectedText());
         ButtonMenuTests.Run();
         ConversationTerminalTests.Run(args);
         RunHistoryTests.Run(args);
-        Console.WriteLine($"Passed styled grid, cursor, selection, Unicode input, paste and resize at {grid.DeviceDpi} DPI.");
+        Console.WriteLine($"Passed styled grid, cell widths, cursor, selection, Unicode input, paste and resize at {grid.DeviceDpi} DPI.");
     }
 }
