@@ -25,3 +25,7 @@ Other panel layouts require their own evidence. Session binding, draft echo, ope
 Replay the observed structural pattern and variants with a different panel, competing editors, auxiliary ancestors and a foreign Send button. Use a dedicated paired session for AX-02. Record installed-device evidence separately.
 
 The shared agent library passed 747 tests (four ignored). The macOS platform library passed 49 tests (12 ignored). The focused regression covers a primary editor, foreign Send, competing editors, panel title mismatch, nested navigation and multiple panels.
+
+A Developer ID signed host build at `cac62938` passed bundle verification and the staged installer's peer confirmation. From a paired Mac the installed daemon selected the dedicated session's native AX controller, echoed the draft and applied the send after the provider receipt. The provider history database contained one user item and one assistant item for the unique token in that session and none in the control session.
+
+The test session was seeded with the provider CLI and opened in the desktop app after native creation reported that the new-session form was not ready. Its displayed editor was under Main and Conversation without a tab panel. The multi-tab layout was observed on the affected host before installation and replayed in the regression test. A separate unbundled read-only probe could not acquire a native window. These results cover distinct paths.
