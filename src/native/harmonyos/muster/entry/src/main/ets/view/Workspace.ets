@@ -71,7 +71,8 @@ export struct DeviceTabs {
         this.tab('All devices', '*', true)
         ForEach(this.vm.serviceDevices ?? [], (member: pb.v1.IMemberView): void => {
           this.tab(member.name ?? '', member.deviceId ?? '', member.connected === true || member.isSelf === true)
-        }, (member: pb.v1.IMemberView): string => member.deviceId ?? '')
+        }, (member: pb.v1.IMemberView): string =>
+          JSON.stringify([member.deviceId, member.name, member.connected === true || member.isSelf === true]))
       }
       .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     }
