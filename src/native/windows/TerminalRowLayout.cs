@@ -76,10 +76,24 @@ internal sealed class TerminalRowLayout
     public (int Column, int Cells) Cursor(long index, int cols)
     {
         int grid = Math.Max(cols, 1);
-        // Any position past the text and the grid lands in the last column.
         int at = (int)Math.Clamp(index, 0, Count + grid);
+        // Past the grid, the cursor stands on the character drawn in the last
+        // cells, covering all of them (both halves of a wide one).
+        if (Column(at) + Width(at) > grid) at = CharacterAt(grid - 1);
         int cells = Math.Min(Width(at), grid);
-        return (Math.Min(Column(at), grid - cells), cells);
+        return (Math.Max(Math.Min(Column(at), grid - cells), 0), cells);
+    }
+
+    /// <summary>The character whose cells hold <paramref name="column"/> (for a mark, its base); past the text, the blank there.</summary>
+    public int CharacterAt(int column)
+    {
+        for (int index = 0; index < Count; index++)
+        {
+            if (widths[index] == 0 && index > 0) continue;
+            int start = columns[index];
+            if (column >= start && column < start + Math.Max(widths[index], 1)) return index;
+        }
+        return Count + Math.Max(column - Cells, 0);
     }
 
     /// <summary>

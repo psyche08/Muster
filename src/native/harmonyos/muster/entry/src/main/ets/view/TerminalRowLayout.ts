@@ -135,10 +135,24 @@ export class TerminalRowLayout {
    */
   cursor(index: number, cols: number): TerminalCursor {
     const grid = Math.max(cols, 1);
-    // Any position past the text and the grid lands in the last column.
-    const at = Math.min(Math.max(index, 0), this.count + grid);
+    let at = Math.min(Math.max(index, 0), this.count + grid);
+    // Past the grid, the cursor stands on the character drawn in the last
+    // cells, covering all of them (both halves of a wide one).
+    if (this.column(at) + this.width(at) > grid) {
+      at = this.characterAt(grid - 1);
+    }
     const cells = Math.min(this.width(at), grid);
-    return new TerminalCursor(Math.min(this.column(at), grid - cells), cells);
+    return new TerminalCursor(Math.max(Math.min(this.column(at), grid - cells), 0), cells);
+  }
+
+  /** The character whose cells hold `column` (for a mark, its base); past the text, the blank there. */
+  characterAt(column: number): number {
+    for (let index = 0; index < this.count; index++) {
+      if (this.widths[index] === 0 && index > 0) continue;
+      const start = this.columns[index];
+      if (column >= start && column < start + Math.max(this.widths[index], 1)) return index;
+    }
+    return this.count + Math.max(column - this.cells, 0);
   }
 }
 

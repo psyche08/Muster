@@ -65,7 +65,16 @@ class TerminalRowLayout(val text: String, cellWidths: ByteArray) {
      */
     fun pieces(cols: Int, style: (Int) -> Int): List<TerminalPiece> {
         val pieces = ArrayList<TerminalPiece>()
-        var open = false
+        // The open run of one-cell characters, added once it closes.
+        var runFirst = -1
+        var runEnd = 0
+        var runColumn = 0
+        var runCells = 0
+        fun close() {
+            if (runFirst < 0) return
+            pieces.add(TerminalPiece(runFirst, runEnd, offsets[runFirst], offsets[runEnd], runColumn, runCells))
+            runFirst = -1
+        }
         var index = 0
         while (index < count) {
             val column = columns[index]
@@ -74,18 +83,33 @@ class TerminalRowLayout(val text: String, cellWidths: ByteArray) {
             while (end < count && widths[end] == 0) end++
             val width = max(widths[index], 1)
             val plain = width == 1 && end == index + 1
-            val previous = pieces.lastOrNull()
-            if (open && plain && previous != null && previous.column + previous.cells == column &&
-                style(previous.first) == style(index)
-            ) {
-                pieces[pieces.size - 1] = previous.copy(last = end, to = offsets[end], cells = previous.cells + 1)
+            if (plain && runFirst >= 0 && runColumn + runCells == column && style(runFirst) == style(index)) {
+                runEnd = end
+                runCells += 1
             } else {
-                pieces.add(TerminalPiece(index, end, offsets[index], offsets[end], column, width))
+                close()
+                if (plain) {
+                    runFirst = index
+                    runEnd = end
+                    runColumn = column
+                    runCells = 1
+                } else {
+                    pieces.add(TerminalPiece(index, end, offsets[index], offsets[end], column, width))
+                }
             }
-            open = plain
             index = end
         }
+        close()
         return pieces
+    }
+
+    /** The character whose cells hold [column] (for a mark, its base); past the text, the blank there. */
+    fun characterAt(column: Int): Int {
+        for (index in 0 until count) {
+            if (widths[index] == 0 && index > 0) continue
+            if (column >= columns[index] && column < columns[index] + max(widths[index], 1)) return index
+        }
+        return count + max(column - cells, 0)
     }
 
     /**
@@ -94,10 +118,12 @@ class TerminalRowLayout(val text: String, cellWidths: ByteArray) {
      */
     fun cursor(index: Int, cols: Int): TerminalCursor {
         val grid = max(cols, 1)
-        // Any position past the text and the grid lands in the last column.
-        val at = min(max(index, 0), count + grid)
+        var at = min(max(index, 0), count + grid)
+        // Past the grid, the cursor stands on the character drawn in the last
+        // cells, covering all of them (both halves of a wide one).
+        if (column(at) + width(at) > grid) at = characterAt(grid - 1)
         val cells = min(width(at), grid)
-        return TerminalCursor(min(column(at), grid - cells), cells)
+        return TerminalCursor(max(min(column(at), grid - cells), 0), cells)
     }
 
     companion object {

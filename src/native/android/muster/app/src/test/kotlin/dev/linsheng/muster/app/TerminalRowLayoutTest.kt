@@ -98,5 +98,7 @@ class TerminalRowLayoutTest {
         assertEquals(TerminalCursor(8, 2), layout("abcdefgh中", 1, 1, 1, 1, 1, 1, 1, 1, 2).cursor(8, 10))
         assertEquals(TerminalCursor(7, 2), layout("abcdefgh中", 1, 1, 1, 1, 1, 1, 1, 1, 2).cursor(8, 9))
         assertEquals(TerminalCursor(5, 1), TerminalRowLayout("", ByteArray(0)).cursor(5, 80))
+        // A cursor past a full row that ends in a wide character covers it.
+        assertEquals(TerminalCursor(2, 2), layout("ab中", 1, 1, 2).cursor(3, 4))
     }
 }

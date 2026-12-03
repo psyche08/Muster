@@ -87,5 +87,7 @@ test('the cursor counts characters and stays in the grid', () => {
   assert.deepEqual(plain(wide.cursor(8, 10)), { column: 8, cells: 2 });
   assert.deepEqual(plain(wide.cursor(8, 9)), { column: 7, cells: 2 });
   assert.deepEqual(plain(new row.TerminalRowLayout('', null).cursor(5, 80)), { column: 5, cells: 1 });
+  // A cursor past a full row that ends in a wide character covers it.
+  assert.deepEqual(plain(layout('ab中', [1, 1, 2]).cursor(3, 4)), { column: 2, cells: 2 });
 });
 console.log(`1..${count}`);
