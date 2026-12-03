@@ -851,7 +851,7 @@ fn cell_style(style: &crate::proto::CellStyle) -> crate::grid::Style {
 /// matches iTerm2's cells, while an uninitialized cell after any narrow
 /// character (common between TUI borders) is never taken for a right half.
 fn styled_row(line: crate::proto::LineContents) -> crate::StyledRow {
-    use crate::grid::{Cell, Style, char_cells, encode_styles};
+    use crate::grid::{Cell, Style, encode_styles};
     let text = line.text.unwrap_or_default();
     let cell_styles: Vec<Style> = line
         .style
@@ -894,10 +894,12 @@ fn styled_row(line: crate::proto::LineContents) -> crate::StyledRow {
             }
         }
     }
-    for ch in points {
+    // Text iTerm2 gave no cells for is laid out as it draws it.
+    let rest: String = points.collect();
+    for (ch, w) in rest.chars().zip(crate::drawn_cells(&rest)) {
         chars.push(Cell::new(ch, style_at(cell)));
-        widths.push(char_cells(ch));
-        cell += char_cells(ch) as usize;
+        widths.push(w);
+        cell += w as usize;
     }
     let row_text: String = chars.iter().map(|c| c.ch).collect();
     if widths.iter().all(|w| *w == 1) {

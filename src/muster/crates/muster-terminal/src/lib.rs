@@ -267,26 +267,60 @@ pub struct StyledRow {
     pub cells: Vec<u8>,
 }
 
-/// The `TerminalLine.cell_widths` of `text` a terminal drew itself (Ghostty,
-/// plain iTerm2 text): empty when every character takes one cell. Such
-/// terminals draw an emoji joined to the one before it by a zero-width
-/// joiner in that emoji's cells, so it takes none of its own.
+/// The `TerminalLine.cell_widths` of `text` a terminal drew itself (Ghostty):
+/// empty when every character takes one cell.
 pub fn text_cells(text: &str) -> Vec<u8> {
-    let mut joined = false;
-    let widths: Vec<u8> = text
-        .chars()
-        .map(|c| {
-            let cells = grid::char_cells(c);
-            let cells = if joined && cells == 2 { 0 } else { cells };
-            joined = c == '\u{200D}';
-            cells
-        })
-        .collect();
+    let widths = drawn_cells(text);
     if widths.iter().all(|w| *w == 1) {
         Vec::new()
     } else {
         widths
     }
+}
+
+/// The cells of each character of text a terminal drew itself. Such
+/// terminals cluster an emoji sequence into one emoji's cells, unlike the
+/// `wcwidth` the VT grid follows: an emoji presentation selector makes the
+/// character before it take two cells, and a skin tone, or an emoji joined
+/// to the one before it by a zero-width joiner, takes none of its own.
+pub(crate) fn drawn_cells(text: &str) -> Vec<u8> {
+    let mut widths: Vec<u8> = Vec::with_capacity(text.len());
+    // The character the current cluster started with.
+    let mut base: Option<(usize, char)> = None;
+    let mut joining = false;
+    for c in text.chars() {
+        let mut cells = grid::char_cells(c);
+        let after_emoji = base.is_some_and(|(_, b)| pictographic(b));
+        if c == '\u{200D}' {
+            joining = after_emoji;
+        } else if c == '\u{FE0F}' {
+            if let Some((at, b)) = base
+                && (pictographic(b) || matches!(b, '#' | '*' | '0'..='9'))
+            {
+                widths[at] = 2;
+            }
+        } else if joining && pictographic(c) {
+            cells = 0;
+            joining = false;
+        } else if after_emoji && ('\u{1F3FB}'..='\u{1F3FF}').contains(&c) {
+            cells = 0;
+        } else if cells > 0 {
+            base = Some((widths.len(), c));
+            joining = false;
+        }
+        widths.push(cells);
+    }
+    widths
+}
+
+/// Close to Unicode's Extended_Pictographic: the characters an emoji
+/// sequence is made of.
+fn pictographic(c: char) -> bool {
+    matches!(c as u32,
+        0xA9 | 0xAE | 0x203C | 0x2049 | 0x2122 | 0x2139 | 0x2194..=0x2199
+        | 0x21A9..=0x21AA | 0x231A..=0x23FF | 0x24C2 | 0x25AA..=0x25FE
+        | 0x2600..=0x27BF | 0x2934..=0x2935 | 0x2B05..=0x2B55 | 0x3030 | 0x303D
+        | 0x3297 | 0x3299 | 0x1F000..=0x1FAFF | 0x1FC00..=0x1FFFD)
 }
 
 /// The cells a line takes: its text's characters by `widths` (empty: one each).
@@ -729,12 +763,27 @@ mod tests {
     fn cell_widths_map_cells_to_characters() {
         assert!(text_cells("plain").is_empty());
         assert_eq!(text_cells("中a\u{301}"), vec![2, 1, 0]);
-        // A family emoji and a skin tone take the first emoji's two cells.
+        // An emoji sequence takes its first emoji's two cells: a family, a
+        // skin tone, a gendered or flag sequence of text-default symbols.
         assert_eq!(
             text_cells("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}!"),
             vec![2, 0, 0, 0, 0, 1]
         );
         assert_eq!(text_cells("\u{1F44D}\u{1F3FB}"), vec![2, 0]);
+        assert_eq!(
+            text_cells("\u{1F937}\u{200D}\u{2640}\u{FE0F} ok"),
+            vec![2, 0, 0, 0, 1, 1, 1]
+        );
+        assert_eq!(
+            text_cells("\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}"),
+            vec![2, 0, 0, 0]
+        );
+        // An emoji presentation widens its character; a keycap too.
+        assert_eq!(text_cells("\u{2764}\u{FE0F}"), vec![2, 0]);
+        assert_eq!(text_cells("#\u{FE0F}\u{20E3}"), vec![2, 0, 0]);
+        // A joiner between characters that are not emoji joins nothing.
+        assert_eq!(text_cells("中\u{200D}文"), vec![2, 0, 2]);
+        assert_eq!(text_cells("\u{200D}\u{1F600}"), vec![0, 2]);
         assert_eq!(row_cells("中a", &text_cells("中a")), 3);
         assert_eq!(row_cells("abc", &[]), 3);
         let widths = [2, 1, 2];

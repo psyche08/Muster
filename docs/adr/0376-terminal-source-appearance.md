@@ -37,12 +37,13 @@ drifted out of its cells. The result did not look like the terminal on the Mac.
   `unicode-width` crate's Unicode tables (East Asian Width, emoji
   presentation, zero-width marks); renderers keep no tables of their own.
   Where that table parts from the `wcwidth` programs lay text out with, the
-  program wins: a soft hyphen and U+FFA0 take one cell, U+3164 two. An emoji
-  skin-tone modifier takes none, drawn on the emoji before it. For text a
-  terminal drew itself (Ghostty, plain iTerm2 text), an emoji joined to the
-  one before it by a zero-width joiner also takes none, as such terminals
-  draw the sequence in one emoji's cells; the VT grid follows the program's
-  `wcwidth` and gives it its own.
+  program wins: a soft hyphen and U+FFA0 take one cell, U+3164 two. Text a
+  terminal drew itself (Ghostty, and iTerm2 text without per-cell code
+  points) is laid out as such terminals cluster an emoji sequence: an emoji
+  presentation selector makes the character before it (an emoji or a keycap
+  base) take two cells, and a skin tone, or an emoji joined to the one before
+  it by a zero-width joiner, takes none. The VT grid follows the program's
+  `wcwidth` instead and gives each character its own cells.
 - **iTerm2.** The adapter reads screen contents with styles and turns
   `CellStyle` runs into the existing 11-byte style runs, one unit per
   character, from `code_points_per_cell`: a blank for an uninitialized cell,
@@ -148,7 +149,8 @@ value in a Ghostty configuration is ignored instead of crashing the parser.
   a cursor on a right half, marks (decomposed Hangul, Thai, a third mark, a
   pending wrap), edits and resizes that cut a wide character, a wide
   character without autowrap, styled history, width helpers, widths that
-  follow `wcwidth` over the table, skin tones and joined emoji) and the
+  follow `wcwidth` over the table, emoji sequences in terminal-drawn text)
+  and the
   app-core frame test that keeps a theme across deltas; `swift test --filter
   TerminalSelectionTests` (row layout, rows without widths, selecting wide
   characters and the marks on them, the character at a column, the columns
