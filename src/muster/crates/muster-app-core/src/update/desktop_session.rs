@@ -28,6 +28,7 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
                 && queue.try_send(input.clone()).is_err()
             {
                 state.desktop_session = None;
+                log::warn!("Desktop viewer input queue could not accept an event");
                 state.toast("Desktop input queue full. Reconnect to continue.", true);
             }
         }
@@ -211,7 +212,10 @@ pub(super) fn finish(state: &mut State, id: u64, result: Result<(), Error>) {
     state.desktop_session = None;
     match result {
         Ok(()) => state.toast("Desktop session ended", false),
-        Err(e) => state.toast(e.to_string(), true),
+        Err(e) => {
+            log::warn!("Desktop session failed: {e}");
+            state.toast(e.to_string(), true);
+        }
     }
 }
 

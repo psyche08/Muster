@@ -475,3 +475,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0364](0364-windows-presence-request-deadline.md) | Accepted | Explain and expire interactive Windows presence requests |
 | [0365](0365-live-macos-transcript-items.md) | Accepted | Update live macOS transcript items in place |
 | [0366](0366-session-list-activity-and-client.md) | Accepted | Show a single catalog activity and client origin |
+| [0367](0367-overlapping-remote-pointer-gestures.md) | Accepted | Keep Apple Remote video running across overlapping pointer gestures |

@@ -13,7 +13,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Muster</AssemblyName>
     <DefineConstants Condition="'$(MusterIsolatedDevelopment)' == 'true'">$(DefineConstants);MUSTER_ISOLATED_DEVELOPMENT</DefineConstants>
-    <Version>1.3.1</Version>
+    <Version>1.3.5</Version>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../apple/MusterApp/Apps/macOS/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" LogicalName="Muster.WorkspaceMark" />

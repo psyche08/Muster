@@ -85,12 +85,17 @@ static void *input_loop(void *ctx) {
             keys[p[1]] = p[2];
             continue;
         }
-        if (p[0] > 6 || held != (p[0] == 5 || p[0] == 6)) break;
+        if (p[0] > 6) break;
+        // AppKit can report motion, wheel and secondary clicks during a drag.
+        // Ignore unmatched drag transitions without disturbing the video lease.
+        if (!held && (p[0] == 5 || p[0] == 6)) continue;
         LiSendMousePositionEvent((uint32_t)u16(p+1)*(in->width-1)/65535,
                                  (uint32_t)u16(p+3)*(in->height-1)/65535,
                                  in->width, in->height);
         switch (p[0]) {
         case 1: case 2: {
+            // A synthetic left click must not lift an ongoing physical drag.
+            if (held && p[0] == 1) break;
             int button = p[0] == 1 ? BUTTON_LEFT : BUTTON_RIGHT;
             LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, button);
             LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, button);
@@ -98,6 +103,7 @@ static void *input_loop(void *ctx) {
         }
         case 3: LiSendScrollEvent((signed char)p[5]); break;
         case 4: case 6:
+            if (held && p[0] == 4) break;
             held = p[0] == 4;
             LiSendMouseButtonEvent(held ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_LEFT);
             break;
