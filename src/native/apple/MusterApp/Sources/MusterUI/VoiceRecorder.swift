@@ -149,6 +149,13 @@ enum VoiceSlot: Equatable {
     /// The answer is in: the words, or none when the slot holds an error.
     case arrived(String)
 
+    /// The recording still in flight when a composer opens on its chat
+    /// (reopened, or shown on another device): the new composer takes it
+    /// over, so its words reach the draft rather than block the mic.
+    static func inFlight(_ answer: Muster_App_ComposerVoiceView) -> String {
+        answer.transcribing ? answer.transcriptID : ""
+    }
+
     static func read(_ answer: Muster_App_ComposerVoiceView, waitingFor id: String) -> VoiceSlot {
         guard !id.isEmpty, !answer.transcribing else { return .wait }
         if answer.transcriptID.isEmpty { return .discarded }

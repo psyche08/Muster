@@ -191,6 +191,9 @@ struct ChatComposer: View {
             composerRegistration = core.composerDraft.register {
                 .with { $0.key = key; $0.text = buffer.wrappedValue; $0.revision = revision.wrappedValue }
             }
+            // A recording of this chat still being transcribed: its words
+            // go into the draft; it was not sent, so nothing is sent for it.
+            voiceID = VoiceSlot.inFlight(chat.voice); sendAfterVoice = false
         }
         .onDisappear {
             if let id = composerRegistration { core.composerDraft.unregister(id) }

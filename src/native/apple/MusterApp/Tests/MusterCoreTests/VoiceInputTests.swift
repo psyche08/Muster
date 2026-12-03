@@ -49,5 +49,9 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(VoiceSlot.read(slot("r0", false, "old"), waitingFor: "r1"), .wait)
         XCTAssertEqual(VoiceSlot.read(slot("r1", false, "hi"), waitingFor: "r1"), .arrived("hi"))
         XCTAssertEqual(VoiceSlot.read(slot("", false, ""), waitingFor: "r1"), .discarded)
+        // A composer opened on a chat with a recording in flight takes it over.
+        XCTAssertEqual(VoiceSlot.inFlight(slot("r1", true, "")), "r1")
+        XCTAssertEqual(VoiceSlot.inFlight(slot("r1", false, "hi")), "")
+        XCTAssertEqual(VoiceSlot.inFlight(slot("", false, "")), "")
     }
 }

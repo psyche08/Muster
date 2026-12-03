@@ -193,20 +193,26 @@ pub(super) fn selected<'a>(models: &'a [Model], chosen: &str, reported: &str) ->
         .or_else(|| models.iter().find(|m| m.resolved == reported))
 }
 
-/// A model the CLI reports running that its catalog does not list (a
-/// hidden Codex model, a Claude model set outside Muster by its full id) is
-/// listed as it is, so the composer never names another model.
+/// A model the session runs that the CLI's catalog does not list is listed
+/// as it is, so the composer never names another model: the journaled
+/// choice, which every turn is sent with, once the catalog has dropped it;
+/// else what the CLI reports (a hidden Codex model, a Claude model set
+/// outside Muster by its full id).
 pub(super) fn include_running(models: &mut Vec<Model>, chosen: &str, reported: &str) {
-    if selected(models, chosen, reported).is_none()
-        && valid_value(reported)
-        && models.len() < MAX_MODELS
-    {
+    let (value, detail) = if valid_value(chosen) && !models.iter().any(|m| m.value == chosen) {
+        (chosen, "Chosen earlier; no longer in the CLI's list")
+    } else if selected(models, chosen, reported).is_none() && valid_value(reported) {
+        (reported, "Running now; not in the CLI's list")
+    } else {
+        return;
+    };
+    if models.len() < MAX_MODELS {
         models.push(Model {
-            value: reported.into(),
-            name: reported.into(),
-            detail: "Running now; not in the CLI's list".into(),
+            value: value.into(),
+            name: value.into(),
+            detail: detail.into(),
             default: false,
-            resolved: reported.into(),
+            resolved: value.into(),
             efforts: Vec::new(),
             default_effort: String::new(),
         });
@@ -217,11 +223,13 @@ pub(super) fn include_running(models: &mut Vec<Model>, chosen: &str, reported: &
 const LEVELS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// The effort to run after switching to `model` from `current`: kept when
-/// the model offers it; else the model's own default; else the nearest
-/// level it offers below the current one, or its lowest. Empty when there
-/// was none or the model offers none.
+/// the model offers it, or offers no choice (both CLIs keep an effort they
+/// cannot apply, and the journal keeps it with them for the next model);
+/// else the model's own default; else the nearest level it offers below
+/// the current one, or its lowest.
 pub(super) fn carried_effort(model: &Model, current: &str) -> String {
-    if current.is_empty() || model.efforts.iter().any(|e| e == current) {
+    if current.is_empty() || model.efforts.is_empty() || model.efforts.iter().any(|e| e == current)
+    {
         return current.into();
     }
     if model.efforts.contains(&model.default_effort) {
@@ -256,7 +264,11 @@ pub(super) fn shown(
     effort: &str,
 ) -> AgentChatOptions {
     let efforts = model.map(|m| m.efforts.as_slice()).unwrap_or_default();
-    let effort = if effort.is_empty() {
+    // A model that offers no effort choice is shown without one, though the
+    // journal and the CLI keep the effort for the next model.
+    let effort = if model.is_some() && efforts.is_empty() {
+        ""
+    } else if effort.is_empty() {
         model.map(|m| m.default_effort.as_str()).unwrap_or_default()
     } else {
         effort
@@ -390,7 +402,18 @@ mod tests {
         include_running(&mut listed, "", "model-b");
         include_running(&mut listed, "", "--evil");
         include_running(&mut listed, "", "");
+        include_running(&mut listed, "model-a", "model-b");
+        include_running(&mut listed, "--evil", "model-b");
         assert_eq!(listed.len(), 2);
+        // A choice the catalog dropped is what every turn still runs, so it
+        // is listed and shown, not the model the CLI reported.
+        let mut dropped = codex();
+        include_running(&mut dropped, "model-x", "model-b");
+        assert_eq!(dropped.len(), 3);
+        assert_eq!(
+            selected(&dropped, "model-x", "model-b").unwrap().value,
+            "model-x"
+        );
     }
 
     /// ADR 0377: a model change keeps an effort the new model offers and
@@ -419,7 +442,13 @@ mod tests {
         );
         assert_eq!(carried_effort(&claude(&["high", "max"]), "low"), "high");
         assert_eq!(carried_effort(&claude(&["fast"]), "max"), "fast");
-        assert_eq!(carried_effort(&claude(&[]), "max"), "");
+        // A model with no effort choice keeps the effort, as both CLIs do;
+        // it is shown without one.
+        assert_eq!(carried_effort(&claude(&[]), "max"), "max");
+        let none = claude(&[]);
+        let shown = shown("s", std::slice::from_ref(&none), Some(&none), "max");
+        assert!(shown.effort.is_empty() && shown.efforts.is_empty());
+        assert!(!shown.note.is_empty());
     }
 
     #[test]

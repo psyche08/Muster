@@ -89,10 +89,12 @@ Codex:
   `thread/start` or `thread/resume` reply reports. Before the first send they
   come from `config/read` for the session's directory, which is what a thread
   would start with.
-- If a resume is refused while the journal holds no message or turn for the
-  session, the next send starts a new thread. Nothing is lost, and this also
-  repairs a session left with an unsaved thread. Once the session has a
-  conversation, a refused resume is still an error.
+- If a resume is refused while the journal holds no turn and no message but
+  the user's own for the session, the next send starts a new thread. Nothing
+  is lost (at most the context of a first message whose turn never ran), and
+  this also repairs a session left with an unsaved thread, including one whose
+  first `turn/start` failed. Once the session has a conversation, a refused
+  resume is still an error.
 
 Claude Code:
 
@@ -108,10 +110,11 @@ Every name is checked against the catalog before anything is written.
 The current model is the journaled choice, else the row the CLI reports
 running. A report is matched by value, else by the id a row resolves to,
 the default row first. The CLI's default row stands in only when the CLI
-reports nothing, never for a model it reports running. A running model the
-catalog does not list (a hidden Codex model, or a Claude model set outside
-Muster by its full id) is listed as it is, so the composer never names another
-model.
+reports nothing, never for a model it reports running. A model the session
+runs that the catalog does not list is listed as it is, so the composer never
+names another model: the journaled choice, which every turn is sent with, once
+the catalog has dropped it; else a running model (a hidden Codex model, or a
+Claude model set outside Muster by its full id).
 
 Both CLIs keep an effort across a model change, so it cannot simply be
 dropped. An effort the new model offers is kept. Otherwise it is replaced by
@@ -123,7 +126,9 @@ below it, or else by its lowest. The replacement is journaled and sent:
   restart.
 
 The journal, the CLI and the composer then name the same effort. A model that
-offers no effort leaves the effort empty.
+offers no effort choice (or a listed model whose efforts are unknown) keeps
+the effort in the journal, as both CLIs keep it, so switching back runs it
+again; the composer shows no effort for that model.
 
 A CatBoss session returns its fixed model as the only option, selected, and
 refuses any choice.
@@ -170,7 +175,10 @@ answers. Swift appends it to the draft. If Send was pressed while recording,
 Swift sends once the words are in. Errors show under the composer.
 
 The core keeps a chat's voice slot when the same conversation is shown again,
-so a transcript in flight still lands. It empties the slot when another
+so a transcript in flight still lands: a composer that opens on a chat with a
+recording still being transcribed (reopened, or shown on another device)
+takes that recording over and puts its words in the draft without sending
+them. It empties the slot when another
 conversation opens. When Swift sees its awaited slot emptied, it drops the
 recording's pending Send and says the recording was discarded, so a later
 transcript can never send on its behalf.
@@ -259,11 +267,13 @@ Source and tests:
   - Codex and Claude catalog translation, selection, effort names and the
     fixed CatBoss view;
   - the running model winning over the CLI's default row, and a running model
-    missing from the catalog being listed;
+    or a journaled choice missing from the catalog being listed;
   - an effort kept, or replaced by the new model's default, the nearest lower
-    level or the lowest;
+    level or the lowest, and kept but not shown for a model with no effort
+    choice;
   - an unsaved Codex thread replaced by a new one only while the session has
-    no conversation;
+    no conversation (the user's own first message does not count);
+  - a Codex turn on a chosen model priced at that model (ADR 0375);
   - the route capability sets;
   - transcription request construction: the OpenAI and DeepSeek multipart
     bodies, the bearer header, the boundary and size refusals, the endpoint
@@ -287,7 +297,8 @@ Source and tests:
     recording in flight.
 - A musterd test keeps both voice requests `LocalOnly`.
 - `VoiceInputTests` (Swift) cover a cancel during the permission prompt and
-  reading the voice slot only for the awaited recording.
+  reading the voice slot only for the awaited recording, and a new composer
+  taking over a recording still in flight.
 
 Results after `cargo clean -p` of the changed crates:
 

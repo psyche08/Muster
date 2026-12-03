@@ -586,8 +586,9 @@ impl NativeRuntime {
                 Ok(reply) => (reply, true),
                 // A thread that never had a turn was not saved ("no rollout
                 // found for thread id"), so it cannot be resumed. With no
-                // message or turn journaled nothing is lost: start a new one
-                // rather than failing every later send.
+                // answer or turn journaled nothing is lost (at most the
+                // user's own message of a first turn that never ran): start
+                // a new one rather than failing every later send.
                 Err(Error::Conflict(_)) if !self.has_conversation(id)? => {
                     self.update(id, |s| s.provider_id.clear())?;
                     (process.request("thread/start", params).await?, false)
@@ -618,11 +619,17 @@ impl NativeRuntime {
         })?;
         Ok(())
     }
+    /// Whether the CLI ever ran a turn of this session: a turn, or any
+    /// message but the user's own, which is journaled before the turn is.
     fn has_conversation(&self, id: &str) -> Result<bool, Error> {
-        Ok(self
-            .items(id)?
-            .iter()
-            .any(|item| matches!(item["body"]["kind"].as_str(), Some("message" | "turn"))))
+        Ok(self.items(id)?.iter().any(|item| {
+            let body = &item["body"];
+            match body["kind"].as_str() {
+                Some("turn") => true,
+                Some("message") => body["role"] != "user",
+                _ => false,
+            }
+        }))
     }
     /// Drop every session environment. A session can be prompted again, and
     /// its child respawned, for as long as this runtime lives, so entries are
@@ -1360,6 +1367,15 @@ mod tests {
                 .unwrap();
             runtime
                 .update(&id, |s| s.provider_id = "thread-1".into())
+                .unwrap();
+            // The user's own message of a first turn that never ran is not
+            // a conversation; an answer is.
+            runtime
+                .item(
+                    &id,
+                    "user:earlier",
+                    json!({"kind":"message","role":"user","blocks":[]}),
+                )
                 .unwrap();
             if conversation {
                 runtime
