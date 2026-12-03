@@ -19,6 +19,8 @@ pub mod diagnostics;
 pub mod locked_use;
 pub mod outline;
 
+/// DeviceInfo capability for isolated host-local model routing on CLI creation.
+pub const CLI_CATBOSS: &str = "agent.cli.catboss.v1";
 /// DeviceInfo capability for reading recorded workspace command results.
 pub const TERMINAL_RUN_HISTORY: &str = "terminal.runs.v1";
 

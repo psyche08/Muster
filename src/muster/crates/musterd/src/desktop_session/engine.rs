@@ -16,7 +16,7 @@ pub(super) async fn progress(events: &EventSink, phase: Phase) -> Result<(), Err
         .await
         .map_err(|_| unavailable("desktop window closed"))
 }
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_env = "ohos")))]
 mod process {
     use super::*;
     use muster_net::remote_desktop::gamestream::LocalEngine;
@@ -117,12 +117,12 @@ mod process {
         }
     }
 }
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_env = "ohos")))]
 pub(super) use process::*;
 pub(super) const BUSY: &[u8; 4] = b"MDB1";
 pub(super) const REPLACE: &[u8] = b"confirm-replace";
 pub(super) const CHANGED: &[u8] = b"desktop-occupant-changed";
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_env = "ohos")))]
 pub(super) const HELLO: &[u8; 4] = b"MDV1";
 #[cfg(any(windows, target_os = "macos"))]
 pub(super) const FIXED_KEYBOARD_HELLO: &[u8; 4] = b"MDK1";
@@ -177,7 +177,7 @@ impl Launch {
     }
 }
 
-#[cfg(all(test, not(target_os = "ios")))]
+#[cfg(all(test, not(any(target_os = "ios", target_env = "ohos"))))]
 mod tests {
     use super::*;
     #[test]

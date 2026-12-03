@@ -246,7 +246,7 @@ message SelectDevice {
   string device_id = 1;
 }
 
-message OrcaCreate { string device_id = 1; string directory = 2; string agent = 3; }
+message OrcaCreate { string device_id = 1; string directory = 2; string agent = 3; string catboss_model = 4; }
 // A new desktop (Code mode) session in the provider's own app on a Mac,
 // started by its first message (ADR 0150). It starts no CLI.
 message NativeCreate {

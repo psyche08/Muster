@@ -144,6 +144,13 @@ export class MusterCore {
     muster.effectResult(this.handle, id, pb.app.EffectResult.encode(result).finish());
   }
 
+  videoSurface(session: string, surface: string): void {
+    if (this.handle !== 0) muster.videoSurface(this.handle, session, surface);
+  }
+  videoExtent(session: string): number[] {
+    return this.handle !== 0 ? muster.videoExtent(this.handle, session) : [];
+  }
+
   sshPublicKeyLine(): string | null {
     return this.handle !== 0 ? muster.sshPublicKey(this.handle) : null;
   }

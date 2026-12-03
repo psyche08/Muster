@@ -2085,6 +2085,7 @@ async fn dispatch(
                         permission_mode: r.permission_mode.clone(),
                         worktree: r.worktree.clone(),
                         trust: r.trust,
+                        catboss_model: r.catboss_model.clone(),
                     };
                     source
                         .create_with(&r.directory, &r.agent, &r.op_id, &r.env, &options)

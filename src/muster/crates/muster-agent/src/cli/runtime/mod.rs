@@ -1,4 +1,5 @@
 //! Owns native provider children and their durable CLI session journal.
+mod catboss;
 mod process;
 pub(crate) mod program;
 mod translate;
@@ -47,6 +48,8 @@ struct Session {
     /// The worktree name this session was opened in, if any; `cwd` is its path.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     worktree: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    catboss_model: String,
 }
 /// What a create may ask for beyond its directory and agent; see
 /// `OrcaCreateRequest` fields 5-7. The default is a session in the named
@@ -60,6 +63,8 @@ pub struct CreateOptions {
     pub worktree: String,
     /// Record the session directory as trusted in Claude Code's config.
     pub trust: bool,
+    /// Empty selects the CLI's ordinary account and configuration.
+    pub catboss_model: String,
 }
 impl Session {
     fn cli(&self) -> &'static muster_core::apps::NativeCli {
@@ -77,6 +82,7 @@ pub struct NativeRuntime {
     mutations: tokio::sync::Mutex<()>,
     stopped: AtomicBool,
     owner: Weak<Self>,
+    journal_dir: PathBuf,
     programs: HashMap<String, PathBuf>,
     /// Per-session environment for the provider child, by session id.
     ///
@@ -139,6 +145,9 @@ impl NativeRuntime {
                 })
                 .collect::<Result<HashMap<_, _>, Error>>()?
         };
+        let journal_dir = dir
+            .canonicalize()
+            .map_err(|_| unavailable("CLI journal directory unavailable"))?;
         let runtime = Arc::new_cyclic(|owner| Self {
             store: Mutex::new(Store { db, sessions }),
             running: tokio::sync::Mutex::new(HashMap::new()),
@@ -147,6 +156,7 @@ impl NativeRuntime {
             stopped: AtomicBool::new(false),
             owner: owner.clone(),
             programs,
+            journal_dir,
             session_env: Mutex::new(HashMap::new()),
         });
         // Pending callbacks belonged to the previous process generation.
@@ -261,6 +271,7 @@ impl NativeRuntime {
             return Err(Error::Invalid("Invalid CLI creation operation id".into()));
         }
         self.program(agent)?;
+        catboss::validate(&options.catboss_model, options.trust)?;
         let env = session_env(vars)?;
         let mode = workspace::permission_mode(agent, &options.permission_mode)?;
         if !options.worktree.is_empty() {
@@ -288,6 +299,7 @@ impl NativeRuntime {
             agent,
             mode: &mode,
             worktree: &options.worktree,
+            catboss_model: &options.catboss_model,
         };
         let replayed = Self::replayed(&self.store.lock().unwrap(), &wanted)?;
         if let Some(id) = replayed {
@@ -328,6 +340,7 @@ impl NativeRuntime {
             created_at: now(),
             permission_mode: mode,
             worktree: options.worktree.clone(),
+            catboss_model: options.catboss_model.clone(),
         };
         let tx = store.db.transaction().map_err(db_error)?;
         tx.execute(
@@ -365,10 +378,11 @@ impl NativeRuntime {
         let Some((dir, provider, id)) = prior else {
             return Ok(None);
         };
-        let same_session = store
-            .sessions
-            .get(&id)
-            .is_none_or(|s| s.permission_mode == wanted.mode && s.worktree == wanted.worktree);
+        let same_session = store.sessions.get(&id).is_none_or(|s| {
+            s.permission_mode == wanted.mode
+                && s.worktree == wanted.worktree
+                && s.catboss_model == wanted.catboss_model
+        });
         if dir == wanted.directory && provider == wanted.agent && same_session {
             Ok(Some(id))
         } else {
@@ -432,6 +446,11 @@ impl NativeRuntime {
             .cloned()
             .unwrap_or_default();
         let path = child_path().await;
+        let gateway = if s.catboss_model.is_empty() {
+            None
+        } else {
+            Some(catboss::Launch::new(&self.journal_dir, &s)?)
+        };
         let process = Process::spawn(
             &program,
             &args,
@@ -441,6 +460,7 @@ impl NativeRuntime {
             id.into(),
             path.as_deref(),
             &env,
+            gateway.as_ref(),
         )?;
         self.update(id, |s| s.generation = process.generation.clone())?;
         let result = async {
@@ -460,6 +480,10 @@ impl NativeRuntime {
                 let mut params = json!({
                     "cwd":s.cwd, "approvalPolicy":"on-request", "sandbox":"workspace-write"
                 });
+                if gateway.is_some() {
+                    params["model"] = json!(s.catboss_model);
+                    params["modelProvider"] = json!("catboss");
+                }
                 let method = if s.provider_id.is_empty() {
                     "thread/start"
                 } else {
@@ -512,6 +536,7 @@ struct Wanted<'a> {
     agent: &'a str,
     mode: &'a str,
     worktree: &'a str,
+    catboss_model: &'a str,
 }
 /// Longest environment this session layer accepts, and the longest value.
 /// A provider child needs a handful of task variables; these bound what a
@@ -771,7 +796,11 @@ impl NativeRuntime {
                         .file_name()
                         .and_then(|name| name.to_str())
                         .unwrap_or("CLI session");
-                    format!("{} · {directory}", s.cli().label)
+                    if s.catboss_model.is_empty() {
+                        format!("{} · {directory}", s.cli().label)
+                    } else {
+                        format!("{} · {} · {directory}", s.cli().label, s.catboss_model)
+                    }
                 });
                 (
                     s.id.clone(),

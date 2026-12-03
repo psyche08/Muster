@@ -77,7 +77,8 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
     let allowed = match request.action {
         Some(Action::ShareView(_) | Action::ShareMouse(_)) => actions.can_share_desktop,
         Some(Action::ViewNative(_)) => {
-            cfg!(target_vendor = "apple") && remote.as_ref().is_some_and(|v| v.can_connect)
+            cfg!(any(target_vendor = "apple", target_env = "ohos"))
+                && remote.as_ref().is_some_and(|v| v.can_connect)
         }
         Some(Action::ViewInWindow(hwnd)) => {
             remote

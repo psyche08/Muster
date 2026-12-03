@@ -448,6 +448,11 @@ superseding decisions get new numbers and bidirectional links.
 | [0331](0331-windows-lockapp-window.md) | Proposed | Bind locked Windows capture to the foreground LockApp window |
 | [0332](0332-windows-requester-locked-use-auth.md) | Accepted for implementation | Make local confirmation optional for Windows Locked Use requests |
 | [0333](0333-windows-rtsp-time-wait.md) | Proposed | Verify Windows media socket ownership against live endpoints |
+| [0334](0334-harmony-leveldb-link.md) | Accepted, build verified | Link the in-memory LevelDB backend in application builds |
+| [0335](0335-harmony-device-version-47.md) | Accepted for packaging | Package HarmonyOS device build 47 |
+| [0336](0336-catboss-cli-sessions.md) | Accepted for implementation | Select a local CatBoss model for a native CLI session |
+| [0337](0337-harmony-agent-and-remote.md) | Accepted for implementation | Present Agent creation, catalog management and the paired desktop viewer on HarmonyOS |
+| [0338](0338-harmony-remote-presentation.md) | Accepted for implementation | Divide the HarmonyOS Remote workspace into device selection and a compact viewer |
 | [0340](0340-orca-app-provider.md) | Proposed | Adapt Orca.app as an App provider over its own runtime interface |
 | [0341](0341-provider-registry-and-session-routes.md) | Proposed; design recorded, implementation pending | One provider registry, typed session routes, and a provider-neutral agent service |
 | [0342](0342-codex-typography-tokens.md) | Accepted for implementation | Align Agent-session typography with Codex desktop through one token table |
@@ -480,3 +485,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0369](0369-native-cli-session-workspace-reads.md) | Accepted | Resolve native CLI workspace reads through the owning session |
 | [0370](0370-paired-agent-acceptance-harness.md) | Accepted | Keep paired Agent acceptance cases with the test harness |
 | [0371](0371-tabbed-codex-conversation-composer.md) | Accepted | Recognize the primary Codex conversation in a tabbed window |
+| [0372](0372-main-release-line.md) | Accepted for release | Continue the desktop release sequence on main |

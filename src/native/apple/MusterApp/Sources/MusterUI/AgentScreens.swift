@@ -189,6 +189,7 @@ private struct OrcaCreateSheet: View {
     @State private var device = ""
     @State private var agent = ""
     @State private var directory = ""
+    @State private var catbossModel = ""
     var body: some View {
         NavigationStack {
             Form {
@@ -200,7 +201,9 @@ private struct OrcaCreateSheet: View {
                 }
                 TextField("Absolute directory on this device", text: $directory)
                     .autocorrectionDisabled()
-                Text("Uses the existing directory. The selected CLI agent must be installed and signed in on that device. Session management is built into Muster.")
+                TextField("CatBoss model ID (optional)", text: $catbossModel)
+                    .autocorrectionDisabled()
+                Text("Leave the model empty to use the CLI’s usual account. A CatBoss session uses the gateway on the selected device.")
                     .chatFont(.caption).foregroundStyle(.secondary)
             }
             .navigationTitle("New CLI session")
@@ -208,7 +211,7 @@ private struct OrcaCreateSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") {
-                        core.createOrcaSession(device: device, directory: directory, agent: agent)
+                        core.createOrcaSession(device: device, directory: directory, agent: agent, catbossModel: catbossModel)
                         dismiss()
                     }
                 }

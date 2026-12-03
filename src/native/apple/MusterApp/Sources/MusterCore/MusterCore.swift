@@ -233,8 +233,8 @@ public final class MusterCore: MusterShell {
         send(.agentCatalogAction(Muster_App_AgentCatalogAction.with { $0.kind = kind; $0.value = value }))
     }
 
-    public func createOrcaSession(device: String, directory: String, agent: String) {
-        send(.orcaCreate(Muster_App_OrcaCreate.with { $0.deviceID = device; $0.directory = directory; $0.agent = agent }))
+    public func createOrcaSession(device: String, directory: String, agent: String, catbossModel: String = "") {
+        send(.orcaCreate(Muster_App_OrcaCreate.with { $0.deviceID = device; $0.directory = directory; $0.agent = agent; $0.catbossModel = catbossModel }))
     }
     /// A new Code mode session in the provider's own desktop app on that Mac, started by its first message.
     public func createDesktopSession(device: String, provider: String, directory: String, prompt: String) {

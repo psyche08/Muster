@@ -8,6 +8,7 @@ import { muster as pb } from '../proto/muster';
 import { OnboardingView, HomeView, InviteView, JoinView, DeviceView, SettingsGroup, SettingsView } from '../view/NetworkViews';
 import { ChatView, chatSubtitle } from '../view/ChatViews';
 import { ChatOptionsSheet, DesktopChatsView } from '../view/DesktopChatViews';
+import { RemoteView } from '../view/RemoteView';
 import { WorkspaceSwitcher } from '../view/Workspace';
 import { TerminalsView, TerminalView } from '../view/TerminalViews';
 import { FilesView, FileView, GitView } from '../view/WorkTreeViews';
@@ -63,7 +64,7 @@ struct Index {
   /** The tabs' own screens: the switcher replaces the title (the core offers no Back there). */
   private atRoot(): boolean {
     const screen = this.model.vm.screen;
-    return screen === pb.app.Screen.AGENTS || screen === pb.app.Screen.DESKTOP_CHATS || screen === pb.app.Screen.TERMINALS;
+    return screen === pb.app.Screen.AGENTS || screen === pb.app.Screen.DESKTOP_CHATS || screen === pb.app.Screen.TERMINALS || screen === pb.app.Screen.REMOTE;
   }
 
   /** What a side-by-side split shows beside the workspace's list. */
@@ -72,7 +73,7 @@ struct Index {
 
   /** The workspace's list on the left, the conversation or terminal on the right. */
   private split(): boolean {
-    return this.layout().side && (this.atRoot() || Index.details.indexOf(this.model.vm.screen) >= 0);
+    return this.model.vm.screen !== pb.app.Screen.REMOTE && this.layout().side && (this.atRoot() || Index.details.indexOf(this.model.vm.screen) >= 0);
   }
 
   private canGoBack(): boolean {
@@ -85,7 +86,7 @@ struct Index {
   /** Where the layout button applies: a conversation, a terminal or a split workspace. */
   private showsLayout(): boolean {
     const screen = this.model.vm.screen;
-    return this.split() || this.atRoot() || screen === pb.app.Screen.CHAT || screen === pb.app.Screen.TERMINAL;
+    return this.split() || (this.atRoot() && screen !== pb.app.Screen.REMOTE) || screen === pb.app.Screen.CHAT || screen === pb.app.Screen.TERMINAL;
   }
 
   private layoutMenu(): MenuElement[] {
@@ -300,6 +301,8 @@ struct Index {
         JoinView({ core: this.model.core, vm: this.model.vm })
       } else if (this.model.vm.screen === pb.app.Screen.DEVICE) {
         DeviceView({ core: this.model.core, vm: this.model.vm })
+      } else if (this.model.vm.screen === pb.app.Screen.REMOTE && this.model.vm.remoteWorkspace) {
+        RemoteView({ core: this.model.core, workspace: this.model.vm.remoteWorkspace })
       } else if (this.model.vm.screen === pb.app.Screen.AGENTS) {
         HomeView({ core: this.model.core, vm: this.model.vm })
       } else if (this.model.vm.screen === pb.app.Screen.DESKTOP_CHATS) {
