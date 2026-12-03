@@ -4,6 +4,18 @@ use crate::*;
 
 impl AgentService {
     pub(crate) fn cwd_of(&self, id: &str) -> Result<PathBuf, Error> {
+        if Domain::of(id) == Domain::Cli {
+            let session = self
+                .session(id)
+                .ok_or_else(|| Error::NotFound(format!("session {id}")))?;
+            let cwd = PathBuf::from(session.cwd);
+            if !cwd.is_absolute() {
+                return Err(Error::Unavailable(
+                    "the session has no working directory".into(),
+                ));
+            }
+            return Ok(cwd);
+        }
         if Domain::of(id) == Domain::Chat {
             return Err(Error::Unavailable(
                 "desktop chat conversations have no working directory".into(),
