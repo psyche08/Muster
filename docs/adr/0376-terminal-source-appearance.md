@@ -36,6 +36,13 @@ drifted out of its cells. The result did not look like the terminal on the Mac.
   character per column loses nothing). Rust computes every width from the
   `unicode-width` crate's Unicode tables (East Asian Width, emoji
   presentation, zero-width marks); renderers keep no tables of their own.
+  Where that table parts from the `wcwidth` programs lay text out with, the
+  program wins: a soft hyphen and U+FFA0 take one cell, U+3164 two. An emoji
+  skin-tone modifier takes none, drawn on the emoji before it. For text a
+  terminal drew itself (Ghostty, plain iTerm2 text), an emoji joined to the
+  one before it by a zero-width joiner also takes none, as such terminals
+  draw the sequence in one emoji's cells; the VT grid follows the program's
+  `wcwidth` and gives it its own.
 - **iTerm2.** The adapter reads screen contents with styles and turns
   `CellStyle` runs into the existing 11-byte style runs, one unit per
   character, from `code_points_per_cell`: a blank for an uninitialized cell,
@@ -57,7 +64,8 @@ drifted out of its cells. The result did not look like the terminal on the Mac.
   `~/Library/Application Support/com.mitchellh.ghostty/config`, over a named
   `theme` file (the `dark:` variant of a light/dark pair), over Ghostty's
   defaults. Cell styles remain unavailable through Accessibility; widths come
-  from the shared table.
+  from the shared table. `cols` also covers the cell the cursor stands on
+  after the last row's text.
 - **VT grid (PTY, managed tmux, SSH).** A wide character occupies two cells
   (a text-less spacer on the right) and never splits across rows; without
   autowrap, one that cannot fit in the last column prints a blank. Printing
@@ -77,11 +85,17 @@ drifted out of its cells. The result did not look like the terminal on the Mac.
   marks on their character, styles and cursor by character); selects and
   copies by cell, taking a wide character when either half is selected; draws
   a bar, underline or block cursor in the theme colour only when visible and
-  never past the grid, keeping the character under a block readable; and maps
-  bold ANSI 0–7 to bright when the profile says so. A selection that starts
-  on the right half of a wide character keeps the marks drawn on it. A row
-  with no widths takes one cell per character, exactly as released clients
-  draw frames from a core before this ADR.
+  never past the grid (a cursor past it stands on the character drawn in the
+  last cells, which stays readable under a block); and maps bold ANSI 0–7 to
+  bright when the profile says so. A character with marks on it is drawn on
+  its own at its column, so a glyph wider than its cells (an emoji
+  presentation of a one-cell character) overlaps the next cell rather than
+  moving the rest of the row. A window it cannot resize is laid out by the
+  cells its rows take (text, styled blanks and the cursor's cell): when `cols`
+  is only the widest row's character count, the font is not shrunk for it. A
+  selection that starts on the right half of a wide character keeps the
+  marks drawn on it. A row with no widths takes one cell per character,
+  exactly as released clients draw frames from a core before this ADR.
 
 ## Alternatives
 
@@ -118,10 +132,12 @@ value in a Ghostty configuration is ignored instead of crashing the parser.
   requests, wide characters on the wire with character cursor positions,
   a cursor on a right half, marks (decomposed Hangul, Thai, a third mark, a
   pending wrap), edits and resizes that cut a wide character, a wide
-  character without autowrap, styled history, width helpers) and the
+  character without autowrap, styled history, width helpers, widths that
+  follow `wcwidth` over the table, skin tones and joined emoji) and the
   app-core frame test that keeps a theme across deltas; `swift test --filter
   TerminalSelectionTests` (row layout, rows without widths, selecting wide
-  characters and the marks on them); `swift build --product MusterDev`; Swift bindings
+  characters and the marks on them, the character at a column, the columns
+  a grid drawn by cell needs); `swift build --product MusterDev`; Swift bindings
   regenerated with the pinned SwiftProtobuf 1.38.1 generator. HarmonyOS
   bindings were not regenerated (the field is unknown there and ignored).
 - Not verified: a live iTerm2 3.x session's profile values and style runs,

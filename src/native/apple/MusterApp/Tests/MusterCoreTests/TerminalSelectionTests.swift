@@ -67,6 +67,28 @@ final class TerminalSelectionTests: XCTestCase {
         XCTAssertEqual(TerminalRowLayout(text: "a✓", cellWidths: []).cells, 2)
     }
 
+    func testAColumnNamesTheCharacterDrawnThere() {
+        let layout = TerminalRowLayout(text: "中e\u{0301}x", cellWidths: [2, 1, 0, 1])
+        XCTAssertEqual(layout.character(atColumn: 0), 0)
+        XCTAssertEqual(layout.character(atColumn: 1), 0, "the right half")
+        XCTAssertEqual(layout.character(atColumn: 2), 1, "the mark's base")
+        XCTAssertEqual(layout.character(atColumn: 3), 3)
+        XCTAssertEqual(layout.character(atColumn: 6), 6, "a blank past the text")
+    }
+
+    func testAGridDrawnByCellNeedsOnlyItsCells() {
+        // Three decomposed accents: 6 characters in 3 cells. The core sends
+        // cols = 6 for clients that draw one character per column.
+        let marks = line(0, "e\u{0301}e\u{0301}e\u{0301}", widths: [1, 0, 1, 0, 1, 0])
+        XCTAssertEqual(TerminalRowLayout.gridColumns([marks], cols: 6, cursor: nil), 3)
+        // A wider grid (an iTerm2 window) is kept.
+        XCTAssertEqual(TerminalRowLayout.gridColumns([marks], cols: 80, cursor: nil), 80)
+        // The cursor's cell counts (Ghostty puts it after the last row).
+        XCTAssertEqual(TerminalRowLayout.gridColumns([marks], cols: 7, cursor: (6, 0)), 4)
+        // A core that sends no widths is taken at its word.
+        XCTAssertEqual(TerminalRowLayout.gridColumns([line(0, "abc")], cols: 3, cursor: nil), 3)
+    }
+
     func testSelectingTheRightHalfKeepsTheMarksOfTheCharacter() {
         let emoji = line(0, "\u{2764}\u{FE0F}x", widths: [2, 0, 1])
         var selection = TerminalSelection(at: TerminalCell(row: 0, col: 1))

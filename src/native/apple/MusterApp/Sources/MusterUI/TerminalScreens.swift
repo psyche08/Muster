@@ -449,12 +449,12 @@ struct TerminalGridView: View {
                         .onAppear { report(geo.size, appearance: appearance) }
                         .onChange(of: geo.size) { _, size in report(size, appearance: appearance) }
                 } else {
-                    let fontSize = appearance.fittingFontSize(cols: Int(terminal.cols), width: geo.size.width)
+                    let fontSize = appearance.fittingFontSize(cols: columns, width: geo.size.width)
                     let cell = appearance.cell(fontSize)
                     ScrollView([.horizontal, .vertical], showsIndicators: true) {
                         canvas(fontSize: fontSize, appearance: appearance)
                             .frame(
-                                width: CGFloat(max(terminal.cols, 1)) * cell.width,
+                                width: CGFloat(columns) * cell.width,
                                 height: CGFloat(max(terminal.rows, 1)) * cell.height
                             )
                     }
@@ -467,6 +467,16 @@ struct TerminalGridView: View {
         .onChange(of: terminal.session) { _, _ in selection = nil }
     }
 
+    /// The grid's columns: the core's own for a grid it sizes to this view;
+    /// for a window the client cannot resize, the cells its rows take.
+    private var columns: Int {
+        let cols = Int(max(terminal.cols, 1))
+        guard !terminal.resizable else { return cols }
+        return TerminalRowLayout.gridColumns(
+            terminal.lines, cols: cols, cursor: (Int(terminal.cursorX), Int(terminal.cursorY))
+        )
+    }
+
     /// The grid, under the view that takes keys, touches and the clipboard.
     private func canvas(fontSize: CGFloat, appearance: TerminalAppearance) -> some View {
         Canvas(rendersAsynchronously: false) { context, _ in
@@ -477,7 +487,7 @@ struct TerminalGridView: View {
             TerminalInputView(
                 core: core,
                 canPaste: terminal.canPaste,
-                selectedText: { selection.map { $0.text(in: terminal.lines, columns: Int(terminal.cols)) } },
+                selectedText: { selection.map { $0.text(in: terminal.lines, columns: columns) } },
                 onSelect: { phase, point in select(phase, at: point, cell: appearance.cell(fontSize)) },
                 onClear: { selection = nil },
                 compactKeyboard: layout.flex
@@ -486,7 +496,7 @@ struct TerminalGridView: View {
     }
 
     private func select(_ phase: TerminalSelectPhase, at point: CGPoint, cell size: CGSize) {
-        let rows = Int(max(terminal.rows, 1)), cols = Int(max(terminal.cols, 1))
+        let rows = Int(max(terminal.rows, 1)), cols = columns
         let cell = TerminalCell(
             row: min(max(Int(point.y / size.height), 0), rows - 1),
             col: min(max(Int(point.x / size.width), 0), cols - 1)
@@ -514,7 +524,7 @@ struct TerminalGridView: View {
     private func draw(in context: inout GraphicsContext, fontSize: CGFloat, appearance: TerminalAppearance) {
         let cell = appearance.cell(fontSize)
         let font = appearance.font(fontSize)
-        let cols = Int(max(terminal.cols, 1))
+        let cols = columns
         let showCursor = !terminal.ended && !terminal.cursorHidden
         var cursorGlyph: Glyph?
         var cursorColumn = Int(terminal.cursorX)
@@ -527,13 +537,20 @@ struct TerminalGridView: View {
             let units = TerminalStyleRun.perCell(line.styles, columns: count + cols)
             let style = { (index: Int) in index < units.count ? units[index] : nil }
             if showCursor, line.index == terminal.cursorY {
-                let index = Int(terminal.cursorX)
+                var index = Int(terminal.cursorX)
                 cursorColumn = layout.column(ofCharacter: index)
+                // Never past the grid, whatever position the core sent: the
+                // cursor then stands on the character drawn in the last cells.
+                if cursorColumn + layout.width(ofCharacter: index) > cols {
+                    index = layout.character(atColumn: cols - 1)
+                    cursorColumn = layout.column(ofCharacter: index)
+                }
                 let text = index < count ? Self.cluster(layout, at: index) : " "
                 cursorGlyph = (text, layout.width(ofCharacter: index), style(index))
             }
-            // Runs of one-cell characters with one style are drawn together,
-            // a wide character alone; a mark is drawn with its character.
+            // Runs of one-cell characters with one style are drawn together;
+            // a wide character, or one with marks drawn on it (whose glyph
+            // may be wider than its cell, e.g. an emoji presentation), alone.
             var run = String.UnicodeScalarView()
             var runStart = 0, runCells = 0, runStyle = 0
             func flush(in context: inout GraphicsContext) {
@@ -549,12 +566,13 @@ struct TerminalGridView: View {
                 var end = index + 1
                 while end < count, layout.widths[end] == 0 { end += 1 }
                 let width = max(layout.widths[index], 1)
-                let joins = width == 1 && !run.isEmpty && runStart + runCells == column && style(index) == style(runStyle)
+                let alone = width > 1 || end > index + 1
+                let joins = !alone && !run.isEmpty && runStart + runCells == column && style(index) == style(runStyle)
                 if !joins { flush(in: &context) }
                 if run.isEmpty { runStart = column; runStyle = index }
                 run.append(contentsOf: layout.scalars[index..<end])
                 runCells += width
-                if width > 1 { flush(in: &context) }
+                if alone { flush(in: &context) }
                 index = end
             }
             flush(in: &context)
@@ -619,8 +637,7 @@ struct TerminalGridView: View {
         appearance: TerminalAppearance, in context: inout GraphicsContext
     ) {
         let cells = glyph?.width ?? 1
-        // Never past the grid, whatever position the core sent.
-        let column = min(max(column, 0), max(Int(terminal.cols) - cells, 0))
+        let column = max(column, 0)
         let width = CGFloat(cells) * cell.width
         let origin = CGPoint(x: CGFloat(column) * cell.width, y: CGFloat(terminal.cursorY) * cell.height)
         switch appearance.cursorShape {

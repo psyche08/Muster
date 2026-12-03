@@ -267,10 +267,21 @@ pub struct StyledRow {
     pub cells: Vec<u8>,
 }
 
-/// The `TerminalLine.cell_widths` of `text`: empty when every character takes
-/// one cell.
+/// The `TerminalLine.cell_widths` of `text` a terminal drew itself (Ghostty,
+/// plain iTerm2 text): empty when every character takes one cell. Such
+/// terminals draw an emoji joined to the one before it by a zero-width
+/// joiner in that emoji's cells, so it takes none of its own.
 pub fn text_cells(text: &str) -> Vec<u8> {
-    let widths: Vec<u8> = text.chars().map(grid::char_cells).collect();
+    let mut joined = false;
+    let widths: Vec<u8> = text
+        .chars()
+        .map(|c| {
+            let cells = grid::char_cells(c);
+            let cells = if joined && cells == 2 { 0 } else { cells };
+            joined = c == '\u{200D}';
+            cells
+        })
+        .collect();
     if widths.iter().all(|w| *w == 1) {
         Vec::new()
     } else {
@@ -718,6 +729,12 @@ mod tests {
     fn cell_widths_map_cells_to_characters() {
         assert!(text_cells("plain").is_empty());
         assert_eq!(text_cells("中a\u{301}"), vec![2, 1, 0]);
+        // A family emoji and a skin tone take the first emoji's two cells.
+        assert_eq!(
+            text_cells("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}!"),
+            vec![2, 0, 0, 0, 0, 1]
+        );
+        assert_eq!(text_cells("\u{1F44D}\u{1F3FB}"), vec![2, 0]);
         assert_eq!(row_cells("中a", &text_cells("中a")), 3);
         assert_eq!(row_cells("abc", &[]), 3);
         let widths = [2, 1, 2];

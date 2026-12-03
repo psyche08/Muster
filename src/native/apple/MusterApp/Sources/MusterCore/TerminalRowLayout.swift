@@ -49,6 +49,40 @@ public struct TerminalRowLayout: Sendable {
         index < widths.count ? max(widths[index], 1) : 1
     }
 
+    /// The character whose cells hold `column` (for a mark, its base); past
+    /// the text, the blank there.
+    public func character(atColumn column: Int) -> Int {
+        for index in scalars.indices where widths[index] > 0 || index == 0 {
+            if column >= columns[index], column < columns[index] + max(widths[index], 1) {
+                return index
+            }
+        }
+        return scalars.count + max(column - cells, 0)
+    }
+
+    /// The columns a grid the client cannot resize needs. `cols` may count
+    /// the widest row's characters, for clients that draw one character per
+    /// column (ADR 0376); a client that draws by cell needs only the cells:
+    /// the widest row's text and styled blanks, and the cursor's cell.
+    public static func gridColumns(
+        _ lines: [Muster_V1_TerminalLine], cols: Int, cursor: (x: Int, y: Int)?
+    ) -> Int {
+        var characters = 0, cells = 0
+        for line in lines {
+            let layout = TerminalRowLayout(line)
+            let units = TerminalStyleRun.decode(line.styles).reduce(0) { $0 + $1.length }
+            let blanks = max(units - layout.scalars.count, 0)
+            characters = max(characters, layout.scalars.count + blanks)
+            cells = max(cells, layout.cells + blanks)
+            if let cursor, cursor.y == Int(line.index) {
+                characters = max(characters, cursor.x + 1)
+                cells = max(cells, layout.column(ofCharacter: cursor.x) + layout.width(ofCharacter: cursor.x))
+            }
+        }
+        if characters > cells, cols == characters { return max(cells, 1) }
+        return max(cols, 1)
+    }
+
     /// The characters a selection of `range` columns covers, with the marks
     /// on them; a wide character counts when either of its cells is selected.
     public func text(inColumns range: Range<Int>) -> String {

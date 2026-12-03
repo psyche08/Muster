@@ -106,8 +106,18 @@ pub(crate) fn decode_styles(bytes: &[u8]) -> Vec<StyleRun> {
 /// joiner or variation selector drawn with the character before it, 2 for a
 /// wide or fullwidth character or an emoji, else 1. A control character,
 /// which never reaches a grid, counts as 1.
+///
+/// Where the table parts from the `wcwidth` programs lay text out with
+/// (glibc and macOS agree), the program wins: a soft hyphen and the halfwidth
+/// Hangul filler take one cell, the Hangul filler two. An emoji skin-tone
+/// modifier takes none: terminals draw it on the emoji before it.
 pub fn char_cells(c: char) -> u8 {
-    c.width().map_or(1, |w| w.min(2) as u8)
+    match c {
+        '\u{AD}' | '\u{FFA0}' => 1,
+        '\u{3164}' => 2,
+        '\u{1F3FB}'..='\u{1F3FF}' => 0,
+        _ => c.width().map_or(1, |w| w.min(2) as u8),
+    }
 }
 
 /// Whether `c` takes two cells.
@@ -1049,6 +1059,24 @@ mod tests {
             narrow.lines[0].cell_widths.is_empty(),
             "a row of narrow cells sends no widths"
         );
+    }
+
+    #[test]
+    fn widths_follow_the_programs_where_the_table_differs() {
+        assert_eq!(char_cells('\u{AD}'), 1, "soft hyphen");
+        assert_eq!(char_cells('\u{3164}'), 2, "Hangul filler");
+        assert_eq!(char_cells('\u{FFA0}'), 1, "halfwidth Hangul filler");
+        assert_eq!(char_cells('\u{1F3FD}'), 0, "skin-tone modifier");
+        assert_eq!(char_cells('\u{1F44D}'), 2);
+        // A thumbs-up with a skin tone takes the emoji's two cells.
+        let mut g = Grid::new(8, 1);
+        g.feed("\u{1F44D}\u{1F3FB}x".as_bytes());
+        assert_eq!(g.cursor(), (3, 0));
+        assert_eq!(g.frame("s").unwrap().lines[0].cell_widths, vec![2, 0, 1]);
+        // A soft hyphen keeps its cell, as `ls` pads for it.
+        let mut g = Grid::new(8, 1);
+        g.feed("a\u{AD}b".as_bytes());
+        assert_eq!(g.cursor(), (3, 0));
     }
 
     #[test]
