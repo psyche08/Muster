@@ -40,6 +40,8 @@ const MAX_TARGETS: usize = 4;
 /// The extension's state: one per process.
 pub struct Engine {
     dir: PathBuf,
+    /// The startup disk's Data volume device, read once at start.
+    startup: Vec<Vec<u8>>,
     active: RwLock<Active>,
     /// Applies run one at a time; evaluation never waits for their I/O.
     applying: Mutex<()>,
@@ -87,9 +89,11 @@ impl Engine {
                 RuleSet::default()
             }
         };
-        let compiled = Arc::new(compile(dir, &set));
+        let startup = startup_volumes();
+        let compiled = Arc::new(compile(dir, &set, &startup));
         Engine {
             dir: dir.to_path_buf(),
+            startup,
             active: RwLock::new(Active {
                 set,
                 compiled,
@@ -133,7 +137,7 @@ impl Engine {
             // The previous manager stays recorded: stricter, not weaker.
             self.count_error();
         }
-        let compiled = Arc::new(compile(&self.dir, &set));
+        let compiled = Arc::new(compile(&self.dir, &set, &self.startup));
         let mut active = self.active.write().unwrap_or_else(|e| e.into_inner());
         let mut era = active.era;
         if next_owner != owner {
@@ -269,9 +273,33 @@ impl Engine {
     }
 }
 
-fn compile(dir: &Path, set: &RuleSet) -> Compiled {
+fn compile(dir: &Path, set: &RuleSet, startup: &[Vec<u8>]) -> Compiled {
     let reserved = dir.to_string_lossy();
-    Compiled::new(set, &[reserved.as_ref()])
+    Compiled::new(set, &[reserved.as_ref()]).with_startup_volumes(startup)
+}
+
+/// The device of the startup disk's Data volume (`/dev/diskNsM`), whose
+/// snapshots show every rule's files; none when the system will not say.
+#[cfg(target_os = "macos")]
+fn startup_volumes() -> Vec<Vec<u8>> {
+    let mut fs = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: a valid C string and a buffer for one statfs.
+    let done = unsafe { libc::statfs(c"/System/Volumes/Data".as_ptr(), fs.as_mut_ptr()) };
+    if done != 0 {
+        return Vec::new();
+    }
+    // SAFETY: statfs filled it in.
+    let fs = unsafe { fs.assume_init() };
+    let name: Vec<u8> = fs.f_mntfromname.iter().map(|c| *c as u8).collect();
+    let Ok(name) = CStr::from_bytes_until_nul(&name) else {
+        return Vec::new();
+    };
+    vec![name.to_bytes().to_vec()]
+}
+
+#[cfg(not(target_os = "macos"))]
+fn startup_volumes() -> Vec<Vec<u8>> {
+    Vec::new()
 }
 
 fn lossy(bytes: &[u8]) -> String {
@@ -473,9 +501,9 @@ pub unsafe extern "C" fn muster_fileguard_close(engine: *mut Engine) {
 }
 
 /// Decides one event. `event` is an `MFG_EVENT_*` value; `detail` the
-/// open's `fflag`, or a setattrlist's `attrlist.commonattr` (every bit set
-/// when it also names other attribute groups). Fails open on anything it
-/// cannot read.
+/// open's `fflag`, a setattrlist's `attrlist.commonattr` (every bit set
+/// when it also names other attribute groups), or a mount's
+/// `MFG_MOUNT_*` bits. Fails open on anything it cannot read.
 ///
 /// # Safety
 /// `engine` must be live; `process` must point to a valid `MfgProcess` and
@@ -526,10 +554,10 @@ pub unsafe extern "C" fn muster_fileguard_evaluate(
                 Target {
                     path: raw.path.slice(),
                     name: raw.name.slice(),
-                    role: if raw.role == 1 {
-                        Role::Destination
-                    } else {
-                        Role::Source
+                    role: match raw.role {
+                        1 => Role::Destination,
+                        2 => Role::Mounted,
+                        _ => Role::Source,
                     },
                     truncated: raw.truncated,
                 }
@@ -672,7 +700,9 @@ pub unsafe extern "C" fn muster_fileguard_buffer_free(buffer: MfgBuffer) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use muster_fileguard::{FREAD, FWRITE, Mode, MuteKind, O_TRUNC, Rule, Scope};
+    use muster_fileguard::{
+        FREAD, FWRITE, MOUNT_NULLFS, MOUNT_READ_ONLY, Mode, MuteKind, O_TRUNC, Rule, Scope,
+    };
     use std::ffi::CString;
     use std::mem::{offset_of, size_of};
 
@@ -824,6 +854,51 @@ mod tests {
         };
         assert_eq!(mounted.decision, 1);
         assert_eq!(mounted.operation, u32::from(Operation::Mount.bit()));
+        // So is a root inside the rule.
+        let root = MfgTarget {
+            path: bytes(b"/Users/example/Contracts/jail"),
+            ..target
+        };
+        let chrooted = unsafe {
+            muster_fileguard_evaluate(engine, EventKind::Chroot as u32, 0, &rm, &root, 1)
+        };
+        assert_eq!(chrooted.decision, 1);
+        assert_eq!(chrooted.operation, u32::from(Operation::Chroot.bit()));
+        // And a writable nullfs view of the rule's files, wherever it lands.
+        let view = [
+            MfgTarget {
+                path: bytes(b"/private/tmp/view"),
+                ..target
+            },
+            MfgTarget {
+                path: bytes(b"/Users/example"),
+                role: 2,
+                ..target
+            },
+        ];
+        let viewed = unsafe {
+            muster_fileguard_evaluate(
+                engine,
+                EventKind::Mount as u32,
+                MOUNT_NULLFS,
+                &rm,
+                view.as_ptr(),
+                2,
+            )
+        };
+        assert_eq!(viewed.decision, 1);
+        assert_eq!(viewed.operation, u32::from(Operation::Mount.bit()));
+        let read_only = unsafe {
+            muster_fileguard_evaluate(
+                engine,
+                EventKind::Mount as u32,
+                MOUNT_NULLFS | MOUNT_READ_ONLY,
+                &rm,
+                view.as_ptr(),
+                2,
+            )
+        };
+        assert_eq!(read_only.decision, 0, "the rule does not block reading");
 
         let detail = CString::new("ok").unwrap();
         let status = take(unsafe {
@@ -836,9 +911,11 @@ mod tests {
         assert!(status.editable);
         assert!(status.cache_pending);
         assert_eq!(status.owner, Some(501));
-        assert_eq!(status.stats.denied, 4);
-        assert_eq!(status.events.len(), 4);
+        assert_eq!(status.stats.denied, 6);
+        assert_eq!(status.events.len(), 6);
         assert_eq!(status.events[3].operation, Operation::Mount);
+        assert_eq!(status.events[4].operation, Operation::Chroot);
+        assert_eq!(status.events[5].path, "/Users/example");
         assert_eq!(status.events[0].path, "/Users/example/Contracts/a.pdf");
         assert_eq!(status.events[0].rule, "r1");
         assert_eq!(status.events[0].pid, 4242);
@@ -865,6 +942,62 @@ mod tests {
                 .status(ClientState::Running, "", OTHER_ADMIN.into(), false)
                 .editable
         );
+    }
+
+    /// A snapshot of this Mac's startup Data volume shows every rule's
+    /// files wherever it is mounted.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mounting_a_snapshot_of_the_startup_disk_reads_the_protected_files() {
+        let startup = startup_volumes();
+        assert_eq!(startup.len(), 1, "{startup:?}");
+        assert!(startup[0].starts_with(b"/dev/disk"), "{startup:?}");
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path());
+        let set = RuleSet::new(
+            1,
+            vec![Rule {
+                id: "r1".into(),
+                path: "/Users/example/Contracts".into(),
+                scope: Scope::Subtree,
+                operations: vec![Operation::Read],
+                mode: Mode::Block,
+                allowed: Vec::new(),
+                allow_platform_binaries: false,
+                note: String::new(),
+            }],
+        )
+        .to_json();
+        engine.apply(&set, OWNER.into()).unwrap();
+
+        let mut from = b"com.apple.TimeMachine.2026-12-03-120000.local@".to_vec();
+        from.extend_from_slice(&startup[0]);
+        let mount = |from: &[u8]| {
+            let targets = [
+                Target::file(
+                    b"/Volumes/com.apple.TimeMachine.localsnapshots/x",
+                    Role::Source,
+                ),
+                Target::file(from, Role::Mounted),
+            ];
+            let event = Event {
+                kind: EventKind::Mount,
+                detail: MOUNT_READ_ONLY,
+                process: Process {
+                    executable: b"/sbin/mount_apfs",
+                    ..Process::default()
+                },
+                targets: &targets,
+            };
+            engine.evaluate(&event, 9)
+        };
+        let snapshot = mount(&from);
+        assert_eq!(snapshot.decision, Decision::Deny);
+        assert_eq!(snapshot.operation, Some(Operation::Read));
+        assert_eq!(snapshot.target, 1);
+        // Another disk's snapshot shows none of them.
+        let other = mount(b"backup@/dev/disk99s1");
+        assert_eq!(other.decision, Decision::Allow);
     }
 
     #[test]

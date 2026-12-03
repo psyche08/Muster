@@ -11,11 +11,17 @@
 //! of an equivalent name can be spelled ([`spellings`]).
 //!
 //! The folding table (`fold.rs`, from `scripts/gen-fold.py`) and the
-//! decomposition tables are Unicode 17.0. A volume whose tables are older
-//! folds fewer characters, and a case-sensitive volume folds none, so this
-//! treats at least as many names as one as the volume does: rules can only
-//! cover more. Code points that are unassigned in Unicode 17.0 and that a
-//! later version gives a case or a decomposition are compared byte for byte.
+//! decomposition tables are Unicode 17.0. An APFS volume whose tables are
+//! older folds fewer characters, and a case-sensitive one folds none, so on
+//! APFS this treats at least as many names as one as the volume does: rules
+//! can only cover more. Code points that are unassigned in Unicode 17.0 and
+//! that a later version gives a case or a decomposition are compared byte
+//! for byte. Other file systems compare differently and may treat names as
+//! one that this keeps apart: case-insensitive HFS+ ignores U+200C–U+200F,
+//! U+202A–U+202E, U+206A–U+206F and U+FEFF and folds with its own older
+//! table (TN1150), and exFAT upper-cases with the volume's own table. Block
+//! rules are only allowed on the startup disk, which is APFS; an audit rule
+//! on such a volume can miss a name spelled that way.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -184,29 +190,55 @@ fn missing(got: &[char], wanted: &[char]) -> Option<Vec<char>> {
     got.next().is_none().then_some(rest)
 }
 
-/// How many base characters of `target` the key of `prefix` covers, when
-/// some continuation of `prefix` has `target`'s key. Accents attach to the
-/// base character before them and are put in canonical order within it, so
-/// every base character but the last must match with all its accents, and
-/// the last may still lack some.
-fn covers(prefix: &str, target: &Segments) -> Option<usize> {
+/// Combining marks that fold to a base character: U+0345 COMBINING GREEK
+/// YPOGEGRAMMENI (the iota subscript, ccc 240) folds to ι, and it is the
+/// only one (a test checks). Canonical ordering puts it after every other
+/// mark on its base character, so an accent typed after it still lands on
+/// that base character, ahead of the ι it folds to: `ᾳ` + U+0313 is `ἀ` + ι.
+fn folds_to_base(mark: char) -> bool {
+    canonical_combining_class(mark) != 0
+        && fold(mark)
+            .next()
+            .is_some_and(|c| canonical_combining_class(c) == 0)
+}
+
+/// How far `prefix` gets toward `target`, when some continuation of it has
+/// `target`'s key: how many of `target`'s base characters it covers, and
+/// the accents its last open base character may still gain. Accents attach
+/// to the base character before them and are put in canonical order within
+/// it, so every base character but the last open one must match with all
+/// its accents. The marks that end `prefix` and fold to a base character
+/// (U+0345) are not settled yet: later accents still sort ahead of them, so
+/// the base character before them stays open and they only cover the plain
+/// ι that `target` has there.
+fn reach(prefix: &str, target: &Segments) -> Option<(usize, Vec<char>)> {
     let got = segments(key(prefix))?;
     if got.is_empty() || got.len() > target.len() {
         return None;
     }
-    let last = got.len() - 1;
-    for (at, ((base, accents), (want, wanted))) in got.iter().zip(target).enumerate() {
-        let fits = base == want
-            && if at == last {
-                missing(accents, wanted).is_some()
-            } else {
-                accents == wanted
-            };
-        if !fits {
+    let decomposed: Vec<char> = prefix.chars().nfd().collect();
+    let pending = decomposed
+        .iter()
+        .rev()
+        .take_while(|c| canonical_combining_class(**c) != 0)
+        .filter(|c| folds_to_base(**c))
+        .count();
+    let open = got.len().checked_sub(pending)?;
+    if got[open..] != target[open..got.len()] {
+        return None;
+    }
+    let mut lacking = Vec::new();
+    for (at, ((base, accents), (want, wanted))) in got[..open].iter().zip(target).enumerate() {
+        if base != want {
+            return None;
+        }
+        if at + 1 == open {
+            lacking = missing(accents, wanted)?;
+        } else if accents != wanted {
             return None;
         }
     }
-    Some(got.len())
+    Some((got.len(), lacking))
 }
 
 /// The characters (other than `first` itself) whose key starts with
@@ -255,31 +287,28 @@ pub(crate) fn spellings(name: &str, starters: usize, limit: usize) -> Option<Vec
         return None;
     }
     let mut done = Vec::new();
-    let mut open = vec![String::new()];
-    while let Some(prefix) = open.pop() {
-        let got = segments(key(&prefix)).unwrap_or_default();
+    let mut open = vec![(String::new(), 0, Vec::new())];
+    while let Some((prefix, covered, lacking)) = open.pop() {
         // The next character's key starts with the next base character, or
-        // with an accent the last one still lacks.
+        // with an accent the last open one still lacks.
         let mut firsts: Vec<char> = target
-            .get(got.len())
+            .get(covered)
             .map(|(base, _)| *base)
             .into_iter()
             .collect();
-        if let Some((_, accents)) = got.last() {
-            firsts.extend(missing(accents, &target[got.len() - 1].1).unwrap_or_default());
-        }
+        firsts.extend(lacking);
         firsts.sort_unstable();
         firsts.dedup();
         for first in firsts {
             for &c in std::iter::once(&first).chain(starting_with(first)) {
                 let candidate = format!("{prefix}{c}");
-                let Some(covered) = covers(&candidate, &target) else {
+                let Some((covered, lacking)) = reach(&candidate, &target) else {
                     continue;
                 };
                 if covered >= want {
                     done.push(candidate);
                 } else {
-                    open.push(candidate);
+                    open.push((candidate, covered, lacking));
                 }
                 if done.len() + open.len() > limit {
                     return None;
@@ -352,7 +381,7 @@ mod tests {
         assert!(within("/Users/example/ſecret/a", "/users/EXAMPLE/Secret"));
         assert!(within("/Users/example", "/Users/example"));
         assert!(!within("/Users/example", "/Users/example/a"));
-        assert!(!within("/Users/examples", "/Users/example"));
+        assert!(!within("/Users/example/Notes2", "/Users/example/Notes"));
     }
 
     #[test]
@@ -368,9 +397,18 @@ mod tests {
         assert!(!ascii.matches(b"LaunchAgent"));
     }
 
+    /// The spellings the watch list takes (`engine::watch_prefixes`):
+    /// three base characters, or fewer when that needs too many.
+    fn watched(name: &str) -> Vec<String> {
+        (1..=3)
+            .rev()
+            .find_map(|starters| spellings(name, starters, 64))
+            .unwrap()
+    }
+
     /// Every equivalent spelling starts with one of the spellings.
     fn covered(name: &str, others: &[&str]) {
-        let starts = spellings(name, 3, 64).unwrap();
+        let starts = watched(name);
         for other in others.iter().chain([&name]) {
             assert!(same_name(name, other), "{other} is not {name}");
             assert!(
@@ -378,6 +416,117 @@ mod tests {
                 "{other} starts with none of {starts:?}"
             );
         }
+    }
+
+    /// Ways to type `first` followed by `rest`: its base character in
+    /// either case with its marks in every order, each with the leading
+    /// part precomposed where Unicode has a character for it, and the whole
+    /// composed. Only the equivalent ones are kept.
+    fn typed(first: char, rest: &str) -> Vec<String> {
+        fn orders(marks: &[char]) -> Vec<Vec<char>> {
+            if marks.is_empty() {
+                return vec![Vec::new()];
+            }
+            let mut out = Vec::new();
+            for at in 0..marks.len() {
+                let mut others = marks.to_vec();
+                let mark = others.remove(at);
+                for mut order in orders(&others) {
+                    order.insert(0, mark);
+                    out.push(order);
+                }
+            }
+            out
+        }
+        let decomposed: Vec<char> = first.to_string().nfd().collect();
+        let (base, marks) = decomposed.split_first().unwrap();
+        let mut cases = vec![*base];
+        cases.extend(base.to_uppercase().filter(|c| c != base));
+        cases.extend(base.to_lowercase().filter(|c| c != base));
+        let mut out = Vec::new();
+        for base in cases {
+            for order in &orders(marks) {
+                for split in 0..=order.len() {
+                    let head: String = std::iter::once(base)
+                        .chain(order[..split].iter().copied())
+                        .collect();
+                    let tail: String = order[split..].iter().collect();
+                    let spelled = format!("{}{tail}{rest}", head.nfc().collect::<String>());
+                    out.push(spelled.nfc().collect::<String>());
+                    out.push(spelled);
+                }
+            }
+        }
+        let name = format!("{first}{rest}");
+        out.retain(|other| same_name(&name, other));
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    #[test]
+    fn only_the_iota_subscript_folds_to_a_base_character() {
+        let marks: Vec<char> = (0..=0x10_FFFF)
+            .filter_map(char::from_u32)
+            .filter(|c| folds_to_base(*c))
+            .collect();
+        assert_eq!(marks, ['\u{345}']);
+        // It sorts after every other mark, so it ends a run of them.
+        let highest = (0..=0x10_FFFF)
+            .filter_map(char::from_u32)
+            .map(canonical_combining_class)
+            .max();
+        assert_eq!(highest, Some(canonical_combining_class('\u{345}')));
+    }
+
+    #[test]
+    fn spellings_cover_the_iota_subscript_however_it_is_typed() {
+        covered(
+            "ᾄδω",
+            &[
+                "ᾳ\u{313}\u{301}δω",
+                "α\u{345}\u{313}\u{301}δω",
+                "ᾀ\u{301}δω",
+                "ἀ\u{345}\u{301}δω",
+                "ᾼ\u{313}\u{301}δω",
+                "ἄ\u{345}δω",
+            ],
+        );
+        covered(
+            "ᾨδεῖον",
+            &[
+                "\u{1FF3}\u{313}δεῖον",
+                "ᾠδεῖον",
+                "ω\u{345}\u{313}δει\u{342}ον",
+                "Ὠ\u{345}ΔΕΙ\u{342}ΟΝ",
+            ],
+        );
+        covered("ᾠδαί", &["\u{1FF3}\u{313}δαί", "ὠ\u{345}δαί"]);
+        covered("ῷx", &["ῳ\u{342}x", "ω\u{345}\u{342}x"]);
+        covered("\u{345}x", &["ιx", "Ιx"]);
+    }
+
+    #[test]
+    fn every_character_with_an_iota_subscript_is_watched_however_typed() {
+        let mut checked = 0;
+        for first in (0..=0x10_FFFF).filter_map(char::from_u32) {
+            let decomposed: Vec<char> = first.to_string().nfd().collect();
+            if first == '\u{345}' || !decomposed.contains(&'\u{345}') {
+                continue;
+            }
+            for rest in ["", "δω", "x"] {
+                let name = format!("{first}{rest}");
+                let starts = watched(&name);
+                for other in typed(first, rest) {
+                    assert!(
+                        starts.iter().any(|s| other.starts_with(s.as_str())),
+                        "{other:?} ({name}) starts with none of {starts:?}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 1000, "{checked}");
     }
 
     #[test]

@@ -34,7 +34,11 @@ enum {
     MFG_EVENT_SETOWNER = 14,
     MFG_EVENT_SETFLAGS = 15,
     MFG_EVENT_SETATTRLIST = 16,
-    MFG_EVENT_MOUNT = 17, /* one target: the mount point (statfs f_mntonname) */
+    /* Two targets: the mount point (statfs f_mntonname, MFG_ROLE_SOURCE) and
+     * what is mounted (f_mntfromname, MFG_ROLE_MOUNTED); detail is
+     * MFG_MOUNT_* bits. */
+    MFG_EVENT_MOUNT = 17,
+    MFG_EVENT_CHROOT = 18, /* one target: the new root */
 };
 
 /* The Endpoint Security client's state, for muster_fileguard_status. */
@@ -48,7 +52,11 @@ enum {
 };
 
 enum { MFG_ALLOW = 0, MFG_DENY = 1, MFG_AUDIT = 2 };
-enum { MFG_ROLE_SOURCE = 0, MFG_ROLE_DESTINATION = 1 };
+/* MFG_ROLE_MOUNTED: a mount's f_mntfromname, which is not always a path
+ * (a device, a snapshot name@device, a server share). */
+enum { MFG_ROLE_SOURCE = 0, MFG_ROLE_DESTINATION = 1, MFG_ROLE_MOUNTED = 2 };
+/* A mount's detail: MNT_RDONLY, and a nullfs view of another directory. */
+enum { MFG_MOUNT_READ_ONLY = 1, MFG_MOUNT_NULLFS = 2 };
 enum { MFG_COUNT_DEADLINE = 1, MFG_COUNT_ERROR = 2 };
 /* muster_fileguard_status flags. */
 enum { MFG_STATUS_CACHE_PENDING = 1 }; /* rules changed, es_clear_cache not done yet */
@@ -118,9 +126,9 @@ MusterFileGuard *muster_fileguard_open(const char *state_dir);
 void muster_fileguard_close(MusterFileGuard *engine);
 
 /* Decides one event without allocating unless it denies or audits. detail
- * is the open's fflag, or a setattrlist's attrlist.commonattr (all bits set
- * when it also names volume, directory, file or fork attributes); 0
- * otherwise. All pointers are borrowed for the call. Fails open (MFG_ALLOW,
+ * is the open's fflag, a setattrlist's attrlist.commonattr (all bits set
+ * when it also names volume, directory, file or fork attributes) or a
+ * mount's MFG_MOUNT_* bits; 0 otherwise. All pointers are borrowed for the call. Fails open (MFG_ALLOW,
  * uncached). */
 MfgVerdict muster_fileguard_evaluate(const MusterFileGuard *engine, uint32_t event, int32_t detail,
                                      const MfgProcess *process, const MfgTarget *targets,
@@ -139,8 +147,9 @@ MfgBuffer muster_fileguard_status(const MusterFileGuard *engine, MfgCaller calle
 
 /* The watch list: {"revision":N,"targets":[{"path":"…","kind":"prefix"|
  * "ancestor_literal"}]}. A prefix selects every subscribed event; an
- * ancestor literal only renames, unlinks, clones and copies of that path.
- * Mounts are not selected by path: the kernel delivers every one. */
+ * ancestor literal only renames, unlinks, clones, copies and chroots of
+ * that path. Mounts are not selected by path: the kernel delivers every
+ * one. */
 MfgBuffer muster_fileguard_targets(const MusterFileGuard *engine);
 
 /* Counts an answer given without asking (MFG_COUNT_*). */

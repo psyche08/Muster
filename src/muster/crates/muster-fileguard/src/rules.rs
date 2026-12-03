@@ -93,8 +93,15 @@ pub enum Operation {
     Flags,
     /// Not part of any rule ([`Operation::ALL`] leaves it out): what a
     /// record names when a volume was to be mounted over a protected path,
-    /// inside it or above it, which every rule refuses.
+    /// inside it or above it, which every rule refuses, or a writable view
+    /// of protected files mounted elsewhere.
     Mount,
+    /// Not part of any rule either: what a record names when a process was
+    /// to make a protected path, a directory inside it or one above it its
+    /// root directory (`chroot`), which every rule refuses. Paths the
+    /// kernel names for such a process start at its new root, so they
+    /// would no longer match the rules.
+    Chroot,
 }
 
 impl Operation {
@@ -136,6 +143,7 @@ impl Operation {
             Operation::Owner => "owner",
             Operation::Flags => "flags",
             Operation::Mount => "mount",
+            Operation::Chroot => "chroot",
         }
     }
 
@@ -357,6 +365,12 @@ impl Rule {
             return Err(RuleError::new(
                 Field::Operations,
                 "挂载不是可选的操作：每条规则都会拒绝把宗卷挂载到它保护的位置",
+            ));
+        }
+        if self.operations.contains(&Operation::Chroot) {
+            return Err(RuleError::new(
+                Field::Operations,
+                "更改根目录不是可选的操作：每条规则都会拒绝把它保护的位置设为根目录",
             ));
         }
         if self.operations.is_empty() {
@@ -586,12 +600,17 @@ fn validate_protected_path(path: &str, scope: Scope, mode: Mode) -> Result<(), R
     // The kernel reports everything below each watch prefix to the
     // extension's one synchronous handler, whatever the scope; a prefix
     // that takes in a whole busy tree would put the system's own churn
-    // there.
+    // there. A prefix that is a whole directory ends in `/` (a name that
+    // starts with a combining mark, or has too many spellings): it takes
+    // in a busy tree that is that directory too.
     let watched = watch_prefixes(path);
     if let Some(tree) = BUSY_TREES.iter().find(|tree| {
-        watched
-            .iter()
-            .any(|prefix| starts_with_folded(tree, prefix))
+        watched.iter().any(|prefix| {
+            starts_with_folded(tree, prefix)
+                || prefix
+                    .strip_suffix('/')
+                    .is_some_and(|dir| tree.eq_ignore_ascii_case(dir))
+        })
     }) {
         return refuse(format!(
             "保护 {path} 需要监视系统频繁写入的 {tree} 整体，不能这样设置；请选择其中的具体项目"
@@ -746,6 +765,40 @@ mod tests {
         // /Library/Logs.
         assert!(check("/Library/LaunchDaemons").is_ok());
         assert!(check("/Library/ﬁle").is_ok());
+        // A name watched through its whole directory: one that starts with
+        // a combining mark, or one with more spellings than the watch list
+        // takes. Inside a busy tree that is the whole tree.
+        let many_marks: String = std::iter::once('o')
+            .chain(
+                [
+                    0x300, 0x301, 0x302, 0x303, 0x304, 0x306, 0x307, 0x308, 0x309, 0x30B, 0x30C,
+                    0x30F, 0x311, 0x31B, 0x323, 0x328,
+                ]
+                .into_iter()
+                .filter_map(char::from_u32),
+            )
+            .collect();
+        assert_eq!(
+            watch_prefixes(&format!("/private/var/{many_marks}")),
+            ["/private/var/"]
+        );
+        for path in [
+            "/private/var/\u{301}cache".to_string(),
+            "/private/tmp/\u{308}x".into(),
+            "/Library/Caches/\u{301}x".into(),
+            "/Library/Application Support/\u{301}x".into(),
+            format!("/private/var/{many_marks}"),
+        ] {
+            let error = exact(&path).unwrap_err();
+            assert!(
+                error.message.contains("频繁写入"),
+                "{path}: {}",
+                error.message
+            );
+        }
+        // Elsewhere the whole directory is watched, which is allowed.
+        assert!(exact("/Users/example/\u{301}x").is_ok());
+        assert!(exact("/private/var/example-data/\u{301}x").is_ok());
     }
 
     #[test]
@@ -859,10 +912,13 @@ mod tests {
         let mut none = a.clone();
         none.operations.clear();
         assert_eq!(none.normalize().unwrap_err().field, Field::Operations);
-        // Every rule refuses mounts; it is not something to choose.
-        let mut mount = a.clone();
-        mount.operations.push(Operation::Mount);
-        assert_eq!(mount.normalize().unwrap_err().field, Field::Operations);
+        // Every rule refuses mounts and new roots; they are not something
+        // to choose.
+        for op in [Operation::Mount, Operation::Chroot] {
+            let mut chosen = a.clone();
+            chosen.operations.push(op);
+            assert_eq!(chosen.normalize().unwrap_err().field, Field::Operations);
+        }
 
         for id in ["", "builtin-x", "has space", &"x".repeat(MAX_ID + 1)] {
             let mut bad = a.clone();
@@ -903,13 +959,13 @@ mod tests {
         }
         assert_eq!(Operation::Read.bit(), 1);
         assert_eq!(Operation::Flags.bit(), 1 << 13);
-        // Records name mounts; rules cannot choose them.
+        // Records name mounts and new roots; rules cannot choose them.
         assert_eq!(Operation::Mount.bit(), 1 << 14);
-        assert_eq!(
-            serde_json::to_string(&Operation::Mount).unwrap(),
-            "\"mount\""
-        );
-        assert_eq!(Operation::from_key("mount"), None);
+        assert_eq!(Operation::Chroot.bit(), 1 << 15);
+        for (op, key) in [(Operation::Mount, "mount"), (Operation::Chroot, "chroot")] {
+            assert_eq!(serde_json::to_string(&op).unwrap(), format!("\"{key}\""));
+            assert_eq!(Operation::from_key(key), None);
+        }
         assert_eq!(Operation::from_bits(u16::MAX).count(), Operation::ALL.len());
         let bits = Operation::Write.bit() | Operation::Owner.bit();
         assert_eq!(

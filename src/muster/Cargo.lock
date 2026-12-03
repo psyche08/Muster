@@ -2368,6 +2368,7 @@ dependencies = [
 name = "muster-fileguard-ffi"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "muster-fileguard",
  "serde_json",
  "tempfile",

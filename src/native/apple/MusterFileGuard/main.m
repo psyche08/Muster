@@ -63,18 +63,24 @@ static const es_event_type_t kEvents[] = {
     ES_EVENT_TYPE_AUTH_SETMODE,      ES_EVENT_TYPE_AUTH_SETOWNER,      ES_EVENT_TYPE_AUTH_SETFLAGS,
     ES_EVENT_TYPE_AUTH_SETATTRLIST,
     // Mounting over a protected path, or a directory above it, replaces
-    // what the path names. MOUNT has no target path to mute by, so the
-    // kernel delivers every mount despite the inverted muting (ESClient.h).
+    // what the path names; mounting a snapshot or a nullfs view of one shows
+    // its files under another name. MOUNT has no target path to mute by, so
+    // the kernel delivers every mount despite the inverted muting
+    // (ESClient.h).
     ES_EVENT_TYPE_AUTH_MOUNT,
+    // A root inside a protected path, or above it, makes every path the
+    // process names (and every mount point it reports) relative to it.
+    ES_EVENT_TYPE_AUTH_CHROOT,
 };
 
 // Ancestors of a protected path: moving or removing one moves the path out
-// of its rule, cloning one copies it.
+// of its rule, cloning one copies it, making one the root renames it.
 static const es_event_type_t kAncestorEvents[] = {
     ES_EVENT_TYPE_AUTH_RENAME,
     ES_EVENT_TYPE_AUTH_UNLINK,
     ES_EVENT_TYPE_AUTH_CLONE,
     ES_EVENT_TYPE_AUTH_COPYFILE,
+    ES_EVENT_TYPE_AUTH_CHROOT,
 };
 static const size_t kAncestorEventCount = sizeof(kAncestorEvents) / sizeof(kAncestorEvents[0]);
 
@@ -88,6 +94,11 @@ static inline MfgTarget File(const es_file_t *file, uint32_t role) {
 
 static inline MfgTarget NewName(const es_file_t *dir, es_string_token_t name) {
     return (MfgTarget){Token(dir->path), Token(name), MFG_ROLE_DESTINATION, dir->path_truncated};
+}
+
+// A statfs name field (f_mntonname, f_mntfromname), which need not end in NUL.
+static inline MfgTarget MountName(const char *name, size_t size, uint32_t role) {
+    return (MfgTarget){{(const uint8_t *)name, strnlen(name, size)}, {NULL, 0}, role, false};
 }
 
 // The events whose answers the kernel may cache (ESMessage.h).
@@ -236,14 +247,23 @@ static void Judge(es_client_t *client, const es_message_t *message) {
     case ES_EVENT_TYPE_AUTH_MOUNT: {
         event = MFG_EVENT_MOUNT;
         const struct statfs *fs = e->mount.statfs;
-        targets[0] = (MfgTarget){
-            {(const uint8_t *)fs->f_mntonname, strnlen(fs->f_mntonname, sizeof(fs->f_mntonname))},
-            {NULL, 0},
-            MFG_ROLE_SOURCE,
-            false,
-        };
+        targets[0] = MountName(fs->f_mntonname, sizeof(fs->f_mntonname), MFG_ROLE_SOURCE);
+        targets[1] = MountName(fs->f_mntfromname, sizeof(fs->f_mntfromname), MFG_ROLE_MOUNTED);
+        count = 2;
+        if (fs->f_flags & MNT_RDONLY) {
+            flags |= MFG_MOUNT_READ_ONLY;
+        }
+        // The disposition is in the message from version 8 on.
+        if (strncmp(fs->f_fstypename, "nullfs", sizeof(fs->f_fstypename)) == 0 ||
+            (message->version >= 8 && e->mount.disposition == ES_MOUNT_DISPOSITION_NULLFS)) {
+            flags |= MFG_MOUNT_NULLFS;
+        }
         break;
     }
+    case ES_EVENT_TYPE_AUTH_CHROOT:
+        event = MFG_EVENT_CHROOT;
+        targets[0] = File(e->chroot.target, MFG_ROLE_SOURCE);
+        break;
     default:
         Respond(client, message, kAllow, generation);
         return;

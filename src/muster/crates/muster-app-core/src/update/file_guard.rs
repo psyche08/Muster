@@ -595,6 +595,7 @@ fn label(op: Operation) -> &'static str {
         Operation::Owner => "所有者",
         Operation::Flags => "文件标志",
         Operation::Mount => "挂载宗卷",
+        Operation::Chroot => "更改根目录",
     }
 }
 
@@ -854,7 +855,10 @@ fn volumes_below(path: &str) -> Vec<String> {
 
 /// Every mounted volume's mount point (getfsstat). Empty if the kernel
 /// will not say, which leaves the extension's refusal of mounts as the
-/// only guard.
+/// only guard. The kernel names each one relative to the root of the
+/// process that mounted it, so a volume mounted from inside a chroot made
+/// before the extension started shows under a shorter name and may be
+/// missed here (ADR 0378).
 #[cfg(target_os = "macos")]
 fn mount_points() -> Vec<String> {
     // SAFETY: with a null buffer getfsstat only counts the mounts.
@@ -1484,8 +1488,13 @@ mod tests {
     fn mounting_has_a_label_but_is_not_offered_as_an_operation() {
         let guard = refreshed(running(ClientState::Running, Vec::new()));
         let view = guard.view(0);
-        assert!(view.operations.iter().all(|op| op.key != "mount"));
+        assert!(
+            view.operations
+                .iter()
+                .all(|op| op.key != "mount" && op.key != "chroot")
+        );
         assert_eq!(label(Operation::Mount), "挂载宗卷");
+        assert_eq!(label(Operation::Chroot), "更改根目录");
     }
 
     #[test]
