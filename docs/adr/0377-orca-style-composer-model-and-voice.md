@@ -114,7 +114,8 @@ reports nothing, never for a model it reports running. A model the session
 runs that the catalog does not list is listed as it is, so the composer never
 names another model: the journaled choice, which every turn is sent with, once
 the catalog has dropped it; else a running model (a hidden Codex model, or a
-Claude model set outside Muster by its full id).
+Claude model set outside Muster by its full id). Once another model is
+chosen, that row is no longer listed, since it could not be chosen again.
 
 Both CLIs keep an effort across a model change, so it cannot simply be
 dropped. An effort the new model offers is kept. Otherwise it is replaced by
@@ -178,7 +179,8 @@ The core keeps a chat's voice slot when the same conversation is shown again,
 so a transcript in flight still lands: a composer that opens on a chat with a
 recording still being transcribed (reopened, or shown on another device)
 takes that recording over and puts its words in the draft without sending
-them. It empties the slot when another
+them. Only one composer waits for a recording, so a second window on the
+same chat never adds its words again. It empties the slot when another
 conversation opens. When Swift sees its awaited slot emptied, it drops the
 recording's pending Send and says the recording was discarded, so a later
 transcript can never send on its behalf.
@@ -274,6 +276,7 @@ Source and tests:
   - an unsaved Codex thread replaced by a new one only while the session has
     no conversation (the user's own first message does not count);
   - a Codex turn on a chosen model priced at that model (ADR 0375);
+  - a dropped choice listed until another model is chosen;
   - the route capability sets;
   - transcription request construction: the OpenAI and DeepSeek multipart
     bodies, the bearer header, the boundary and size refusals, the endpoint
@@ -297,8 +300,9 @@ Source and tests:
     recording in flight.
 - A musterd test keeps both voice requests `LocalOnly`.
 - `VoiceInputTests` (Swift) cover a cancel during the permission prompt and
-  reading the voice slot only for the awaited recording, and a new composer
-  taking over a recording still in flight.
+  reading the voice slot only for the awaited recording, a new composer
+  taking over a recording still in flight, and only one composer waiting for
+  a recording.
 
 Results after `cargo clean -p` of the changed crates:
 

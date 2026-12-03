@@ -156,6 +156,20 @@ enum VoiceSlot: Equatable {
         answer.transcribing ? answer.transcriptID : ""
     }
 
+    /// Recordings a live composer waits for. One composer takes a
+    /// recording's words, so a second window on the same chat never adds
+    /// them again.
+    @MainActor private static var claimed: Set<String> = []
+
+    /// Whether this composer may wait for recording `id`: no other does.
+    @MainActor static func claim(_ id: String) -> Bool {
+        !id.isEmpty && claimed.insert(id).inserted
+    }
+
+    @MainActor static func release(_ id: String) {
+        claimed.remove(id)
+    }
+
     static func read(_ answer: Muster_App_ComposerVoiceView, waitingFor id: String) -> VoiceSlot {
         guard !id.isEmpty, !answer.transcribing else { return .wait }
         if answer.transcriptID.isEmpty { return .discarded }

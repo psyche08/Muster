@@ -1092,6 +1092,7 @@ impl NativeRuntime {
         let process = self.process(id).await?;
         let mut models = self.model_catalog(&s, &process).await?;
         let (reported_model, reported_effort) = self.reported(&s, &process).await?;
+        let catalog = models.len();
         options::include_running(&mut models, &s.model, &reported_model);
         let mut model = options::selected(&models, &s.model, &reported_model);
         let mut effort = if s.effort.is_empty() {
@@ -1159,6 +1160,13 @@ impl NativeRuntime {
                 effort = value;
             }
         }
+        // A row listed only for the model the session ran (`include_running`)
+        // goes once another is chosen: it could no longer be picked.
+        let value = model.map(|m| m.value.clone());
+        if models.len() > catalog && value.as_deref() != Some(models[catalog].value.as_str()) {
+            models.truncate(catalog);
+        }
+        let model = value.and_then(|v| models.iter().find(|m| m.value == v));
         Ok(options::shown(key, &models, model, &effort))
     }
     /// The model and effort the CLI says it runs: Claude's applied settings;
@@ -1438,6 +1446,57 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(runtime.session(&id).unwrap().usage_model, "model-b");
+        drop(runtime);
+    }
+
+    /// ADR 0377: a choice the catalog dropped is listed while it is the
+    /// session's model, and no longer once another is chosen.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_dropped_choice_is_listed_until_another_is_chosen() {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let programs = HashMap::from([("codex".into(), fixture)]);
+        let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "codex",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        runtime.update(&id, |s| s.model = "model-x".into()).unwrap();
+        let names = |shown: &muster_proto::v1::AgentChatOptions| {
+            shown
+                .models
+                .iter()
+                .map(|m| (m.name.clone(), m.selected))
+                .collect::<Vec<_>>()
+        };
+        let shown = runtime.options(&id, "k", None).await.unwrap();
+        assert_eq!(
+            names(&shown),
+            [
+                ("Model A".to_string(), false),
+                ("Model B".to_string(), false),
+                ("model-x".to_string(), true)
+            ]
+        );
+        let chosen = runtime
+            .options(&id, "k", Some(("Model A", "")))
+            .await
+            .unwrap();
+        assert_eq!(
+            names(&chosen),
+            [
+                ("Model A".to_string(), true),
+                ("Model B".to_string(), false)
+            ]
+        );
         drop(runtime);
     }
 

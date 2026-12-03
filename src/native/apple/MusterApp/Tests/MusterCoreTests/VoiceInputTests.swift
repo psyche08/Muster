@@ -54,4 +54,15 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(VoiceSlot.inFlight(slot("r1", false, "hi")), "")
         XCTAssertEqual(VoiceSlot.inFlight(slot("", false, "")), "")
     }
+
+    /// Two windows on one chat: only one composer waits for a recording.
+    @MainActor
+    func testOnlyOneComposerWaitsForARecording() {
+        XCTAssertFalse(VoiceSlot.claim(""))
+        XCTAssertTrue(VoiceSlot.claim("r9"))
+        XCTAssertFalse(VoiceSlot.claim("r9"))
+        VoiceSlot.release("r9")
+        XCTAssertTrue(VoiceSlot.claim("r9"))
+        VoiceSlot.release("r9")
+    }
 }

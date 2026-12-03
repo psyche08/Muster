@@ -191,13 +191,16 @@ struct ChatComposer: View {
             composerRegistration = core.composerDraft.register {
                 .with { $0.key = key; $0.text = buffer.wrappedValue; $0.revision = revision.wrappedValue }
             }
-            // A recording of this chat still being transcribed: its words
-            // go into the draft; it was not sent, so nothing is sent for it.
-            voiceID = VoiceSlot.inFlight(chat.voice); sendAfterVoice = false
+            // A recording of this chat still being transcribed, unless
+            // another composer waits for it: its words go into the draft; it
+            // was not sent, so nothing is sent for it.
+            let carried = VoiceSlot.inFlight(chat.voice)
+            voiceID = VoiceSlot.claim(carried) ? carried : ""; sendAfterVoice = false
         }
         .onDisappear {
             if let id = composerRegistration { core.composerDraft.unregister(id) }
             composerRegistration = nil
+            VoiceSlot.release(voiceID)
             voice.cancel(); voiceID = ""; sendAfterVoice = false
         }
         .onChange(of: chat.voice) { _, answer in
@@ -207,9 +210,11 @@ struct ChatComposer: View {
                 return
             case .discarded:
                 // Nothing is sent on behalf of words that will not come.
+                VoiceSlot.release(voiceID)
                 voiceID = ""; sendAfterVoice = false
                 error = "The recording was discarded; try again."
             case .arrived(let words):
+                VoiceSlot.release(voiceID)
                 voiceID = ""
                 let thenSend = sendAfterVoice
                 sendAfterVoice = false
@@ -404,6 +409,7 @@ struct ChatComposer: View {
     private func startRecording() {
         error = nil
         // Only Send pressed during this clip may send it.
+        VoiceSlot.release(voiceID)
         voiceID = ""; sendAfterVoice = false
         let recorder = voice
         Task { @MainActor in
@@ -424,6 +430,7 @@ struct ChatComposer: View {
         }
         let id = UUID().uuidString
         voiceID = id
+        _ = VoiceSlot.claim(id)
         core.voiceTranscribe(id: id, audio: data, mediaType: VoiceRecorder.mediaType)
     }
 
