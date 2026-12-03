@@ -179,8 +179,10 @@ The core keeps a chat's voice slot when the same conversation is shown again,
 so a transcript in flight still lands: a composer that opens on a chat with a
 recording still being transcribed (reopened, or shown on another device)
 takes that recording over and puts its words in the draft without sending
-them. Only one composer waits for a recording, so a second window on the
-same chat never adds its words again. It empties the slot when another
+them. Every composer on the chat waits, but only the one that waited first
+(the recorder, else the first to open) takes the words, so a second window
+on the same chat never adds them again; if that composer goes away first,
+the next takes its place. It empties the slot when another
 conversation opens. When Swift sees its awaited slot emptied, it drops the
 recording's pending Send and says the recording was discarded, so a later
 transcript can never send on its behalf.
@@ -301,8 +303,8 @@ Source and tests:
 - A musterd test keeps both voice requests `LocalOnly`.
 - `VoiceInputTests` (Swift) cover a cancel during the permission prompt and
   reading the voice slot only for the awaited recording, a new composer
-  taking over a recording still in flight, and only one composer waiting for
-  a recording.
+  taking over a recording still in flight, and one composer taking a
+  recording's words, the next taking over when it goes away first.
 
 Results after `cargo clean -p` of the changed crates:
 

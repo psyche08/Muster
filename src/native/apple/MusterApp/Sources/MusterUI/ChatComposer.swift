@@ -52,6 +52,8 @@ struct ChatComposer: View {
     @State private var voiceID = ""
     /// Send was pressed while recording: send once the words are in.
     @State private var sendAfterVoice = false
+    /// This composer, among those waiting for a recording (`VoiceSlot`).
+    @State private var composerID = UUID()
     #if os(iOS)
     @State private var keyboardFocusRequest = 0
     @State private var photoPicker = false
@@ -191,16 +193,16 @@ struct ChatComposer: View {
             composerRegistration = core.composerDraft.register {
                 .with { $0.key = key; $0.text = buffer.wrappedValue; $0.revision = revision.wrappedValue }
             }
-            // A recording of this chat still being transcribed, unless
-            // another composer waits for it: its words go into the draft; it
-            // was not sent, so nothing is sent for it.
-            let carried = VoiceSlot.inFlight(chat.voice)
-            voiceID = VoiceSlot.claim(carried) ? carried : ""; sendAfterVoice = false
+            // A recording of this chat still being transcribed: this composer
+            // waits for it too, behind any that waited first. Its words go
+            // into the draft; it was not sent here, so nothing is sent for it.
+            voiceID = VoiceSlot.inFlight(chat.voice); sendAfterVoice = false
+            VoiceSlot.wait(for: voiceID, by: composerID)
         }
         .onDisappear {
             if let id = composerRegistration { core.composerDraft.unregister(id) }
             composerRegistration = nil
-            VoiceSlot.release(voiceID)
+            VoiceSlot.release(voiceID, by: composerID)
             voice.cancel(); voiceID = ""; sendAfterVoice = false
         }
         .onChange(of: chat.voice) { _, answer in
@@ -210,15 +212,15 @@ struct ChatComposer: View {
                 return
             case .discarded:
                 // Nothing is sent on behalf of words that will not come.
-                VoiceSlot.release(voiceID)
+                VoiceSlot.release(voiceID, by: composerID)
                 voiceID = ""; sendAfterVoice = false
                 error = "The recording was discarded; try again."
             case .arrived(let words):
-                VoiceSlot.release(voiceID)
+                let takes = VoiceSlot.take(voiceID, by: composerID)
                 voiceID = ""
                 let thenSend = sendAfterVoice
                 sendAfterVoice = false
-                guard !words.isEmpty else { return }
+                guard takes, !words.isEmpty else { return }
                 let draft = appendTranscript(words)
                 if thenSend { send(releasing: "", text: draft) }
             }
@@ -409,7 +411,7 @@ struct ChatComposer: View {
     private func startRecording() {
         error = nil
         // Only Send pressed during this clip may send it.
-        VoiceSlot.release(voiceID)
+        VoiceSlot.release(voiceID, by: composerID)
         voiceID = ""; sendAfterVoice = false
         let recorder = voice
         Task { @MainActor in
@@ -430,7 +432,7 @@ struct ChatComposer: View {
         }
         let id = UUID().uuidString
         voiceID = id
-        _ = VoiceSlot.claim(id)
+        VoiceSlot.wait(for: id, by: composerID)
         core.voiceTranscribe(id: id, audio: data, mediaType: VoiceRecorder.mediaType)
     }
 

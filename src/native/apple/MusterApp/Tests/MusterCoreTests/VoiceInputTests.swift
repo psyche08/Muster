@@ -55,14 +55,23 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(VoiceSlot.inFlight(slot("", false, "")), "")
     }
 
-    /// Two windows on one chat: only one composer waits for a recording.
+    /// Two windows on one chat: one composer takes a recording's words, and
+    /// the next takes over when it goes away first.
     @MainActor
-    func testOnlyOneComposerWaitsForARecording() {
-        XCTAssertFalse(VoiceSlot.claim(""))
-        XCTAssertTrue(VoiceSlot.claim("r9"))
-        XCTAssertFalse(VoiceSlot.claim("r9"))
-        VoiceSlot.release("r9")
-        XCTAssertTrue(VoiceSlot.claim("r9"))
-        VoiceSlot.release("r9")
+    func testOneComposerTakesARecordingAndTheNextTakesOver() {
+        let first = UUID(), second = UUID()
+        VoiceSlot.wait(for: "r9", by: first)
+        VoiceSlot.wait(for: "r9", by: second)
+        XCTAssertFalse(VoiceSlot.take("r9", by: second), "the first waited first")
+        XCTAssertTrue(VoiceSlot.take("r9", by: first))
+        XCTAssertFalse(VoiceSlot.take("r9", by: second), "taken once")
+        // The recorder's window closes before the words come.
+        VoiceSlot.wait(for: "r8", by: first)
+        VoiceSlot.wait(for: "r8", by: second)
+        VoiceSlot.release("r8", by: first)
+        XCTAssertTrue(VoiceSlot.take("r8", by: second))
+        // Nothing waits for an empty id.
+        VoiceSlot.wait(for: "", by: first)
+        XCTAssertFalse(VoiceSlot.take("", by: first))
     }
 }

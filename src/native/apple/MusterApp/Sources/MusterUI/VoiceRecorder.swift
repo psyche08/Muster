@@ -156,18 +156,31 @@ enum VoiceSlot: Equatable {
         answer.transcribing ? answer.transcriptID : ""
     }
 
-    /// Recordings a live composer waits for. One composer takes a
-    /// recording's words, so a second window on the same chat never adds
-    /// them again.
-    @MainActor private static var claimed: Set<String> = []
+    /// The composers waiting for each recording, first come first. Every
+    /// composer on the chat waits, but only the first takes the words, so a
+    /// second window on the same chat never adds them again; when the first
+    /// goes away, the next takes its place.
+    @MainActor private static var waiting: [String: [UUID]] = [:]
 
-    /// Whether this composer may wait for recording `id`: no other does.
-    @MainActor static func claim(_ id: String) -> Bool {
-        !id.isEmpty && claimed.insert(id).inserted
+    @MainActor static func wait(for id: String, by composer: UUID) {
+        guard !id.isEmpty, waiting[id]?.contains(composer) != true else { return }
+        waiting[id, default: []].append(composer)
     }
 
-    @MainActor static func release(_ id: String) {
-        claimed.remove(id)
+    /// Whether `composer` takes recording `id`'s words: it waited first.
+    /// Taking them ends the wait for every composer.
+    @MainActor static func take(_ id: String, by composer: UUID) -> Bool {
+        guard waiting[id]?.first == composer else {
+            release(id, by: composer)
+            return false
+        }
+        waiting[id] = nil
+        return true
+    }
+
+    @MainActor static func release(_ id: String, by composer: UUID) {
+        waiting[id]?.removeAll { $0 == composer }
+        if waiting[id]?.isEmpty == true { waiting[id] = nil }
     }
 
     static func read(_ answer: Muster_App_ComposerVoiceView, waitingFor id: String) -> VoiceSlot {
