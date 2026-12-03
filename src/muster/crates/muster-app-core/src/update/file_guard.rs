@@ -10,8 +10,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
-    Allowed, ClientState, ExtensionStatus, Field, Mode, Operation, Rule, RuleError, RuleSet, Scope,
-    SigningTeam,
+    Allowed, ClientState, DroppedRule, ExtensionStatus, Field, Mode, Operation, READ_GUARDS, Rule,
+    RuleError, RuleSet, Scope, SigningTeam,
 };
 use muster_proto::app::file_guard_action::Action;
 use muster_proto::app::file_guard_effect::Action as EffectAction;
@@ -189,13 +189,14 @@ impl FileGuard {
         });
         match result {
             Ok(rules) => {
-                // The exceptions hint follows the rule only once it is
-                // saved: say it now, where the page shows it.
-                self.message = if rules.iter().any(|r| r.id == id && stops_time_machine(r)) {
-                    SAVED_SNAPSHOT_WARNING.into()
-                } else {
-                    String::new()
-                };
+                // The editor's hints are gone once the rule is saved: what
+                // saving added, and what the saved rule costs, are said on
+                // the page.
+                self.message = rules
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|rule| saved_message(&typed, rule))
+                    .unwrap_or_default();
                 self.draft = rules;
                 self.dirty = true;
                 self.editor = None;
@@ -447,8 +448,8 @@ impl FileGuard {
                 // The notices name paths and processes: only for the account
                 // that manages the rules (the extension leaves them out for
                 // others too).
-                if status.editable && !status.load_notice.is_empty() {
-                    notes.push(format!("{}。", status.load_notice));
+                if status.editable && !status.dropped_rules.is_empty() {
+                    notes.push(dropped_notice(&status.dropped_rules));
                 }
                 if !facts.embedded {
                     notes.push("这个 Muster 版本不含文件保护扩展；正在运行的扩展由另一个构建安装，仍按这些规则执行。可以在这里修改或清空规则；要卸载扩展，请安装带文件保护的 Muster，或在 系统设置 › 通用 › 登录项与扩展 中关闭它。".into());
@@ -586,19 +587,110 @@ impl FileGuard {
 }
 
 /// How to write exceptions, and what they trust.
-const ALLOWED_HINT: &str = "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。例外信任程序替别的进程做的一切：开着 RunAsNode 的 Electron 应用（如 VS Code，可经 ELECTRON_RUN_AS_NODE、NODE_OPTIONS 或 --inspect 运行任意代码）、脚本解释器和可被脚本驱动的应用，任何进程都能借它们改动受保护的文件。「允许 Apple 系统程序」同样放行 sh、zsh、osascript、cp、mv、rm 等命令行工具，任何进程运行它们即可绕过规则，只在任何 Apple 程序都可以写入时打开。";
+const ALLOWED_HINT: &str = "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。例外信任程序替别的进程做的一切：开着 RunAsNode 的 Electron 应用（如 VS Code，可经 ELECTRON_RUN_AS_NODE、NODE_OPTIONS 或 --inspect 运行任意代码）、脚本解释器和可被脚本驱动的应用，任何进程都能借它们改动受保护的文件。「允许 Apple 系统程序」同样放行 cat、cp、mv、rm、sh、zsh、osascript 等命令行工具：任何进程运行它们就能读取或改动受保护的文件，只在任何 Apple 程序都可以做这条规则阻止的操作时打开。";
 
-/// What a block rule that protects reading also guards, and why
-/// (`muster_fileguard::READ_GUARDS`).
-const READ_GUARDS_HINT: &str = "阻止读取的规则同时阻止在其中新建、重命名或移动和建立硬链接，保存时会自动加上：否则可以把这里的文件移进或链接到另一个装载点（例如被隔离启动的应用）里，在没有规则监视的路径下读取。";
+/// What a block rule that protects reading also blocks, and why
+/// (`muster_fileguard::READ_GUARDS`). A nullfs mount is read-only, so
+/// nothing is moved into the mount itself: the guards keep a protected file
+/// from being moved or linked into a folder that a mount shows elsewhere,
+/// and such a folder from being moved into the protected tree.
+const READ_GUARDS_HINT: &str = "阻止读取的规则同时阻止三项操作：新建、重命名或移动、硬链接（保存时自动打开）。否则可以把这里的文件移进或链接到一个正被装载到别处显示的文件夹（例如已被隔离启动的应用的原文件夹），或把这样的文件夹移进这里，再从装载点读取。";
 
 /// Why a block rule that protects reading files on the startup disk needs
 /// the backup programs exempt (it refuses mounting the disk's snapshots),
-/// and what exempting a mounter exposes: what it mounts is not followed.
-const SNAPSHOT_HINT: &str = "这条规则阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照。要让 Time Machine 继续备份，请在例外里加入 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper，或打开「允许 Apple 系统程序」；其他装载快照来备份的程序，需要为装载快照的进程加例外（path:/sbin/mount_apfs 或这个程序自己的辅助程序）。注意：例外的程序装载的快照或 nullfs 宗卷，在卸载之前会把这里的文件显示在没有规则监视的路径下。Time Machine 的快照位置需要“完全磁盘访问权限”才能进入，所以例外 backupd 能让备份继续，但备份进行期间，有完全磁盘访问权限的进程可以经装载的本地快照读取这里的文件。例外 Launch Services（signing:platform:com.apple.lsd）也一样：应用包里含有这里文件的应用被隔离启动（App Translocation）时，应用运行期间这些文件可从隔离路径读取。";
+/// what not to do instead, and what exempting a mounter exposes: what it
+/// mounts is not followed.
+const SNAPSHOT_HINT: &str = "这条规则阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照。要让 Time Machine 继续备份，请在例外里加入 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper；不要为此打开「允许 Apple 系统程序」，那样任何进程运行 cat、cp 等命令行工具就能读取这里的文件。其他装载快照来备份的程序，需要为它自己装载快照的辅助程序加例外；不要例外 /sbin/mount_apfs 这样的通用装载工具，否则任何 root 进程都能随时把快照装载到任意位置，再从那里读取这里的文件。注意：例外的程序装载的快照或 nullfs 宗卷，在卸载之前会把这里的文件显示在没有规则监视的路径下。Time Machine 不只在备份时装载本地快照，浏览备份时也会装载；它把快照装载在需要“完全磁盘访问权限”才能进入的位置，装载期间有这项权限的进程可以经快照读取这里的文件。例外 Launch Services（signing:platform:com.apple.lsd）暴露得更多：应用包里含有这里文件的应用被隔离启动（App Translocation）时，装载点在这个用户自己的临时目录下，装载期间这个用户的任何进程不需要完全磁盘访问权限就能经它读取这些文件；而除非规则也阻止修改扩展属性，任何进程都能给这里的应用加上 com.apple.quarantine 属性，再打开它来触发隔离启动。";
 
 /// What the page says when a saved rule stops Time Machine.
-const SAVED_SNAPSHOT_WARNING: &str = "已保存，但这条规则会让 Time Machine 停止备份：它阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照，而例外里没有 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper，也没有打开「允许 Apple 系统程序」。其他装载快照来备份的程序，需要为装载快照的进程加例外（path:/sbin/mount_apfs 或这个程序自己的辅助程序）。加上例外后，扩展不跟踪它装载的快照：备份进行期间，有“完全磁盘访问权限”的进程可以经装载的本地快照读取这里的文件。";
+const SAVED_SNAPSHOT_WARNING: &str = "这条规则会让 Time Machine 停止备份：它阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照，而例外里没有 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper。要继续备份，请加上这两项例外，不要为此打开「允许 Apple 系统程序」；其他装载快照来备份的程序，需要为它自己装载快照的辅助程序加例外，不要例外 /sbin/mount_apfs 这样的通用装载工具。加上例外后，Time Machine 装载本地快照期间（备份或浏览备份时），有“完全磁盘访问权限”的进程可以经快照读取这里的文件。";
+
+/// What the page says when a saved block rule that protects reading allows
+/// Apple's programs.
+const SAVED_PLATFORM_READ_WARNING: &str = "这条规则阻止读取，却打开了「允许 Apple 系统程序」：任何进程运行 cat、cp 等 Apple 命令行工具就能读取这里的文件，读取保护基本不起作用。如果是为了让 Time Machine 继续备份，请关闭它，改为在例外里加入 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper。";
+
+/// What the page says when saving turned on what blocking reading needs
+/// (`muster_fileguard::READ_GUARDS`).
+const SAVED_GUARDS_NOTE: &str =
+    "阻止读取的规则必须同时阻止新建、重命名或移动、硬链接三项操作，已为这条规则一并打开。";
+
+/// What the page says once `rule` is saved from what the owner typed:
+/// what saving turned on, and what the rule stops or exposes.
+fn saved_message(typed: &app::FileGuardRuleView, rule: &Rule) -> String {
+    let blocks_reading = rule.mode == Mode::Block && rule.operations.contains(&Operation::Read);
+    let mut parts = Vec::new();
+    if blocks_reading
+        && READ_GUARDS
+            .iter()
+            .any(|guard| !typed.operations.iter().any(|key| key == guard.key()))
+    {
+        parts.push(SAVED_GUARDS_NOTE);
+    }
+    if stops_time_machine(rule) {
+        parts.push(SAVED_SNAPSHOT_WARNING);
+    }
+    if blocks_reading && rule.allow_platform_binaries {
+        parts.push(SAVED_PLATFORM_READ_WARNING);
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("已保存。{}", parts.concat())
+    }
+}
+
+/// The stored rules the extension left out, with what each was, so that
+/// the owner can make it again.
+fn dropped_notice(dropped: &[DroppedRule]) -> String {
+    let mut notice = format!(
+        "保存的规则中有 {} 条这个版本不再接受，已移除，下次应用后不再保存；如需保留，请按原设置修改后重新添加。",
+        dropped.len()
+    );
+    for rule in dropped {
+        let (id, path) = (rule.text("id"), rule.text("path"));
+        let settings = match serde_json::from_value::<Rule>(rule.rule.clone()) {
+            Ok(stored) => {
+                let scope = match stored.scope {
+                    Scope::Subtree => "整个目录",
+                    Scope::Exact => "仅此路径",
+                };
+                let mode = match stored.mode {
+                    Mode::Block => "阻止",
+                    Mode::Audit => "仅记录",
+                };
+                let operations = stored
+                    .operations
+                    .iter()
+                    .map(|op| label(*op))
+                    .collect::<Vec<_>>()
+                    .join("、");
+                let mut allowed: Vec<String> =
+                    stored.allowed.iter().map(ToString::to_string).collect();
+                if stored.allow_platform_binaries {
+                    allowed.push("允许 Apple 系统程序".into());
+                }
+                let allowed = if allowed.is_empty() {
+                    "无".into()
+                } else {
+                    allowed.join("、")
+                };
+                let note = if stored.note.is_empty() {
+                    "无"
+                } else {
+                    stored.note.as_str()
+                };
+                format!("{scope} · {mode} · 操作：{operations} · 例外：{allowed} · 备注：{note}")
+            }
+            // A rule this build cannot read at all: as it was stored.
+            Err(_) => serde_json::to_string(&rule.rule).unwrap_or_default(),
+        };
+        notice.push_str(&format!(
+            "规则 {id}（{path}）：{}。原设置：{settings}。",
+            rule.reason
+        ));
+    }
+    notice
+}
 
 /// Whether `rule` refuses Time Machine the snapshots of the startup disk: a
 /// block rule there that protects reading, with neither both of Time
@@ -1300,13 +1392,26 @@ mod tests {
         let hint = guard.view(0).allowed_hint;
         assert!(hint.starts_with("每行一项"), "{hint}");
         assert!(warns(&hint), "{hint}");
-        // Other backup programs need the process that mounts the snapshot.
-        assert!(hint.contains("path:/sbin/mount_apfs"), "{hint}");
+        // Not by allowing every Apple program, which reads for anyone.
+        assert!(
+            hint.contains("不要为此打开「允许 Apple 系统程序」"),
+            "{hint}"
+        );
+        // Other backup programs need their own helper that mounts the
+        // snapshot, not a general-purpose mounter.
+        assert!(hint.contains("它自己装载快照的辅助程序"), "{hint}");
+        assert!(hint.contains("不要例外 /sbin/mount_apfs"), "{hint}");
+        assert!(!hint.contains("path:/sbin/mount_apfs"), "{hint}");
         // What exempting a program that mounts snapshots, or translocates
         // apps, exposes: what it mounts is not followed.
         assert!(hint.contains("没有规则监视的路径"), "{hint}");
         assert!(hint.contains("完全磁盘访问权限"), "{hint}");
+        assert!(hint.contains("浏览备份"), "{hint}");
         assert!(hint.contains("com.apple.lsd"), "{hint}");
+        assert!(hint.contains("自己的临时目录"), "{hint}");
+        assert!(hint.contains("com.apple.quarantine"), "{hint}");
+        // Allowing Apple's programs lets anyone read, not only write.
+        assert!(hint.contains("读取或改动受保护的文件"), "{hint}");
         // And what blocking reading guards too.
         assert!(hint.contains(READ_GUARDS_HINT), "{hint}");
         // Only a block rule that protects reading on the startup disk.
@@ -1720,24 +1825,47 @@ mod tests {
     }
 
     /// A stored rule this build refuses is left out by the extension, which
-    /// names it to the managing account; the page says so.
+    /// returns it to the managing account; the page says it is gone and
+    /// what it was, so that it can be made again.
     #[test]
     fn a_stored_rule_left_out_is_reported_to_its_manager() {
         let shared = "/Users/Shared";
-        let notice = format!(
-            "保存的规则中有 1 条这个版本不再接受，已停用，其余规则照常生效：r2（{shared}）：{shared} 直接位于 /Users 下"
-        );
+        let rule = Rule {
+            id: "r2".into(),
+            path: shared.into(),
+            scope: Scope::Subtree,
+            operations: vec![Operation::Write, Operation::Delete],
+            mode: Mode::Block,
+            allowed: vec!["team:ABCDE12345".parse().unwrap()],
+            allow_platform_binaries: true,
+            note: "shared drafts".into(),
+        };
+        let dropped = vec![
+            DroppedRule {
+                rule: serde_json::to_value(&rule).unwrap(),
+                reason: format!("{shared} 直接位于 /Users 下"),
+            },
+            DroppedRule {
+                rule: serde_json::json!({"id": "r3", "path": "/Users/example/Notes", "operations": ["format"]}),
+                reason: "unknown variant".into(),
+            },
+        ];
         let facts = with_status(
             running(ClientState::Running, vec![stored_rule()]),
-            |status| status.load_notice = notice.clone(),
+            |status| status.dropped_rules = dropped.clone(),
         );
         let view = refreshed(facts.clone()).view(0);
         assert_eq!(view.state, Phase::Active as i32);
-        assert!(
-            view.detail.contains(&format!("{notice}。")),
-            "{}",
-            view.detail
-        );
+        for part in [
+            "有 2 条这个版本不再接受，已移除，下次应用后不再保存".to_string(),
+            format!("规则 r2（{shared}）：{shared} 直接位于 /Users 下。"),
+            "整个目录 · 阻止 · 操作：写入、删除 · 例外：team:ABCDE12345、允许 Apple 系统程序 · 备注：shared drafts。".into(),
+            // One this build cannot read at all is shown as it was stored.
+            r#"规则 r3（/Users/example/Notes）：unknown variant。原设置：{"#.into(),
+            r#""operations":["format"]"#.into(),
+        ] {
+            assert!(view.detail.contains(&part), "{part}: {}", view.detail);
+        }
         assert_eq!(view.rules.len(), 1);
         let other = with_status(facts, |status| {
             status.editable = false;
@@ -1747,8 +1875,9 @@ mod tests {
         assert!(!view.detail.contains("/Users/Shared"), "{}", view.detail);
     }
 
-    /// The exceptions hint follows the rule only once it is saved, so
-    /// saving a rule that stops Time Machine says so on the page.
+    /// The editor's hints are gone once a rule is saved, so saving says on
+    /// the page what it turned on for blocking reading, and what the rule
+    /// stops (Time Machine) or exposes (every Apple program may read).
     #[test]
     fn saving_a_rule_that_stops_time_machine_warns() {
         let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
@@ -1779,8 +1908,14 @@ mod tests {
             view.message
         };
         let warning = save(&mut guard, &|_| {});
+        assert_eq!(
+            warning,
+            format!("已保存。{SAVED_GUARDS_NOTE}{SAVED_SNAPSHOT_WARNING}")
+        );
         assert!(warning.contains("Time Machine 停止备份"), "{warning}");
-        assert!(warning.contains("path:/sbin/mount_apfs"), "{warning}");
+        // Not by allowing Apple's programs or a general-purpose mounter.
+        assert!(warning.contains("不要为此打开"), "{warning}");
+        assert!(warning.contains("不要例外 /sbin/mount_apfs"), "{warning}");
         // And what the exception would expose.
         assert!(warning.contains("完全磁盘访问权限"), "{warning}");
         // Only one of Time Machine's programs is not enough.
@@ -1788,15 +1923,39 @@ mod tests {
             typed.allowed = vec!["signing:platform:com.apple.backupd".into()];
         });
         assert_eq!(one, warning);
+        let backupd =
+            "signing:platform:com.apple.backupd\nsigning:platform:com.apple.backupd-helper";
+        let exempt = save(&mut guard, &|typed| typed.allowed = vec![backupd.into()]);
+        assert_eq!(exempt, format!("已保存。{SAVED_GUARDS_NOTE}"));
+        // Allowing Apple's programs keeps Time Machine going and lets every
+        // process read.
+        let platform = save(&mut guard, &|typed| typed.allow_platform_binaries = true);
+        assert_eq!(
+            platform,
+            format!("已保存。{SAVED_GUARDS_NOTE}{SAVED_PLATFORM_READ_WARNING}")
+        );
+        let guarded = |typed: &mut app::FileGuardRuleView| {
+            typed.operations = ["read", "create", "rename", "link"]
+                .map(String::from)
+                .to_vec();
+        };
+        assert_eq!(
+            save(&mut guard, &|typed| {
+                guarded(typed);
+                typed.allow_platform_binaries = true;
+            }),
+            format!("已保存。{SAVED_PLATFORM_READ_WARNING}")
+        );
         for quiet in [
             save(&mut guard, &|typed| {
-                typed.allowed = vec![
-                    "signing:platform:com.apple.backupd\nsigning:platform:com.apple.backupd-helper"
-                        .into(),
-                ];
+                guarded(typed);
+                typed.allowed = vec![backupd.into()];
             }),
-            save(&mut guard, &|typed| typed.allow_platform_binaries = true),
             save(&mut guard, &|typed| typed.audit = true),
+            save(&mut guard, &|typed| {
+                typed.audit = true;
+                typed.allow_platform_binaries = true;
+            }),
             save(&mut guard, &|typed| typed.operations = vec!["write".into()]),
         ] {
             assert!(quiet.is_empty(), "{quiet}");

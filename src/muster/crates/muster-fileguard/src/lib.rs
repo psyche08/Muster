@@ -30,8 +30,8 @@ pub use engine::{
 };
 pub use names::{same_name, within};
 pub use rules::{
-    Allowed, FORMAT, FORMAT_VERSION, Field, MAX_ALLOWED, MAX_NOTE, MAX_PATH, MAX_RULES, Mode,
-    Operation, READ_GUARDS, Rule, RuleError, RuleSet, Scope, SigningTeam,
+    Allowed, DroppedRule, FORMAT, FORMAT_VERSION, Field, MAX_ALLOWED, MAX_NOTE, MAX_PATH,
+    MAX_RULES, Mode, Operation, READ_GUARDS, Rule, RuleError, RuleSet, Scope, SigningTeam,
 };
 pub use status::{
     ClientState, EventRecord, ExtensionStatus, MAX_EVENTS, STATUS_FORMAT, Stats, TargetList,

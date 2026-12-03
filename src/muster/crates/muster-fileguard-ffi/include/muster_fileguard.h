@@ -139,8 +139,9 @@ MfgVerdict muster_fileguard_evaluate(const MusterFileGuard *engine, uint32_t eve
 /* Validates, authorizes (caller must manage the rules), stores atomically
  * and activates a rule set (JSON). On failure returns false, changes
  * nothing and, when error is non-NULL, puts a UTF-8 message there. A set
- * that blocks somewhere the rules in force do not waits up to two seconds
- * for the process roots: never call it on the Endpoint Security handler. */
+ * with a block rule at a path or scope the rules in force do not block
+ * waits up to two seconds for the process roots: never call it on the
+ * Endpoint Security handler. */
 bool muster_fileguard_apply(const MusterFileGuard *engine, MfgCaller caller, const uint8_t *rules,
                             size_t len, MfgBuffer *error);
 

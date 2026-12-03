@@ -25,9 +25,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
-    Caller, ClientState, Compiled, Decision, Event, EventKind, EventRecord, ExtensionStatus,
-    MAX_EVENTS, Mode, Operation, Owner, Process, Role, Rule, RuleSet, Scope, Stats, Target,
-    TargetList, Verdict, within,
+    Caller, ClientState, Compiled, Decision, DroppedRule, Event, EventKind, EventRecord,
+    ExtensionStatus, MAX_EVENTS, Mode, Operation, Owner, Process, Role, Rule, RuleSet, Scope,
+    Stats, Target, TargetList, Verdict, within,
 };
 
 /// The stored rule set inside the extension's directory.
@@ -45,12 +45,16 @@ const ROOT_SCAN_WAIT: Duration = Duration::from_secs(2);
 /// thread of its own, and keeps the pid whose root it is reading in the cell
 /// it is given, so that a scan that hangs can name it.
 pub type ReadRoots = dyn Fn(&AtomicI32) -> Vec<ProcessRoot> + Send + Sync;
+/// The file systems mounted now, as the system last recorded them: never
+/// waits for one (`getfsstat` with `MNT_NOWAIT`).
+pub type ReadMounts = dyn Fn() -> Vec<Mount> + Send + Sync;
 
 /// What the engine asks the system, replaced in tests.
 pub struct System {
     /// The startup disk's Data volume device, read once at start.
     pub startup: Vec<Vec<u8>>,
     pub roots: Arc<ReadRoots>,
+    pub mounts: Box<ReadMounts>,
 }
 
 impl System {
@@ -59,8 +63,21 @@ impl System {
         System {
             startup: startup_volumes(),
             roots: Arc::new(process_roots),
+            mounts: Box::new(system_mounts),
         }
     }
+}
+
+/// One mounted file system.
+#[derive(Clone, Debug)]
+pub struct Mount {
+    pub point: Vec<u8>,
+    /// What it shows: a device, a directory (nullfs), a server's share.
+    pub from: Vec<u8>,
+    /// `MOUNT_*` bits, as a mount event carries them.
+    pub detail: i32,
+    /// A file system on another machine, which can stop answering.
+    pub network: bool,
 }
 
 /// A process that changed its root directory.
@@ -97,7 +114,7 @@ struct Active {
     compiled: Arc<Compiled>,
     load_error: String,
     /// The stored rules left out when they were loaded (`ExtensionStatus`).
-    load_notice: String,
+    dropped: Vec<DroppedRule>,
     owner: Option<Owner>,
     /// Which manager's records decisions under these rules make.
     era: u64,
@@ -121,20 +138,14 @@ impl Engine {
 
     pub fn open_with(dir: &Path, system: System) -> Engine {
         let mut load_error = String::new();
-        let mut load_notice = String::new();
+        let mut dropped = Vec::new();
         if let Err(e) = ensure_dir(dir) {
             load_error = format!("cannot create {}: {e}", dir.display());
         }
         let set = match fs::read(dir.join(RULES_FILE)) {
             Ok(bytes) => match RuleSet::parse_stored(&bytes) {
-                Ok((set, dropped)) => {
-                    if !dropped.is_empty() {
-                        load_notice = format!(
-                            "保存的规则中有 {} 条这个版本不再接受，已停用，其余规则照常生效：{}",
-                            dropped.len(),
-                            dropped.join("；")
-                        );
-                    }
+                Ok((set, left_out)) => {
+                    dropped = left_out;
                     set
                 }
                 Err(e) => {
@@ -156,7 +167,7 @@ impl Engine {
                 set,
                 compiled,
                 load_error,
-                load_notice,
+                dropped,
                 owner: read_owner(dir),
                 era: 0,
             }),
@@ -177,11 +188,18 @@ impl Engine {
 
     /// Validates `bytes` as a rule set, checks that `caller` may replace
     /// the rules, stores the set (and who now manages it) atomically, then
-    /// makes it active. A set that blocks somewhere the rules in force do
-    /// not ([`blocks_more`]) is refused while a process's root directory is
-    /// there, inside it or above it, and while the process roots cannot be
-    /// read; a set that only removes or relaxes protection never waits for
-    /// them. A set refused at any step changes nothing.
+    /// makes it active. A block rule that protects something the rules in
+    /// force do not block ([`newly_blocked`]) is refused while a nullfs
+    /// mount already shows its files elsewhere: that mount was never judged
+    /// against it. A set with a block rule at a path or scope the rules in
+    /// force do not block ([`blocks_more`]) is refused while a process's
+    /// root directory is there, inside it or above it, and while the
+    /// process roots cannot be read. Whether a block rule refuses a root
+    /// depends on its path and scope alone, so any other set (one that
+    /// removes or relaxes protection, changes exceptions or operations, or
+    /// blocks only where the rules in force already block) refuses no root
+    /// they allow and never waits for the scan. A set refused at any step
+    /// changes nothing.
     pub fn apply(&self, bytes: &[u8], caller: Caller) -> Result<(), String> {
         let _one = self.applying.lock().unwrap_or_else(|e| e.into_inner());
         let (owner, current) = {
@@ -192,11 +210,15 @@ impl Engine {
             return Err(caller.refusal(owner));
         }
         let set = RuleSet::parse(bytes).map_err(|e| e.to_string())?;
+        let newly = newly_blocked(&current, &set);
+        if !newly.is_empty() {
+            if let Some(found) = mount_showing(&newly, &(self.system.mounts)()) {
+                return Err(found);
+            }
+        }
         if blocks_more(&current, &set) {
             let roots = self.scan_roots().map_err(|why| {
-                format!(
-                    "{why}，无法确认没有进程把根目录设在新规则保护的位置或其上层，规则没有改变；请结束没有回应的进程或稍后再试"
-                )
+                format!("{why}。无法确认没有进程把根目录设在新规则保护的位置或其上层，规则没有改变")
             })?;
             if let Some(found) = root_under_rule(&set, &roots) {
                 return Err(format!(
@@ -233,7 +255,7 @@ impl Engine {
             set,
             compiled,
             load_error: String::new(),
-            load_notice: String::new(),
+            dropped: Vec::new(),
             owner: next_owner,
             era,
         };
@@ -255,7 +277,7 @@ impl Engine {
                     .map(|found| format!("{found}；它装载的宗卷不会按规则检查，请结束它"))
                     .unwrap_or_default(),
                 Err(why) => {
-                    format!("{why}，这次没有检查是否有进程把根目录设在受保护的位置或其上层")
+                    format!("{why}。这次没有检查是否有进程把根目录设在受保护的位置或其上层")
                 }
             }
         };
@@ -266,11 +288,11 @@ impl Engine {
 
     /// Every process's root directory, read on a thread of its own and
     /// waited for at most `ROOT_SCAN_WAIT`. When it does not finish in
-    /// time, or an earlier scan never finished, says why, naming the
-    /// process the scan hangs on when it knows.
+    /// time, or an earlier scan never finished, says why ([`unread`]).
     fn scan_roots(&self) -> Result<Vec<ProcessRoot>, String> {
+        let unread = || unread(self.reading.load(Ordering::SeqCst), &(self.system.mounts)());
         if self.scanning.swap(true, Ordering::SeqCst) {
-            return Err(unread(self.reading.load(Ordering::SeqCst)));
+            return Err(unread());
         }
         let (sender, receiver) = std::sync::mpsc::channel();
         let scanning = self.scanning.clone();
@@ -288,9 +310,7 @@ impl Engine {
             self.scanning.store(false, Ordering::SeqCst);
             return Err("没能开始读取各进程的根目录".into());
         }
-        receiver
-            .recv_timeout(ROOT_SCAN_WAIT)
-            .map_err(|_| unread(self.reading.load(Ordering::SeqCst)))
+        receiver.recv_timeout(ROOT_SCAN_WAIT).map_err(|_| unread())
     }
 
     fn set_roots_notice(&self, notice: String) {
@@ -390,7 +410,7 @@ impl Engine {
             errors: self.errors.load(Ordering::Relaxed),
         };
         if status.editable {
-            status.load_notice = active.load_notice.clone();
+            status.dropped_rules = active.dropped.clone();
             status.roots_notice = self
                 .roots_notice
                 .lock()
@@ -425,39 +445,126 @@ impl Engine {
     }
 }
 
-/// Why the process roots could not be read in time.
-fn unread(pid: i32) -> String {
-    if pid > 0 {
-        format!(
-            "没能在 2 秒内读完各进程的根目录：读进程 {pid} 的根目录没有回应（它的目录可能在无响应的网络宗卷上）"
-        )
+/// Why the process roots could not be read in time, for the managing
+/// account. The scan reads each process's current and root directory
+/// (`proc_pidinfo`), which waits on the file system they are on; the
+/// directory itself cannot be named, because the kernel asks for its
+/// attributes before it looks up its path. So it names the process the
+/// scan hangs on and the network volumes mounted now, and says what
+/// helps: ending that process does not, as the scan keeps waiting on the
+/// directory.
+fn unread(pid: i32, mounts: &[Mount]) -> String {
+    let process = if pid > 0 {
+        format!("读取进程 {pid} 的当前目录或根目录")
     } else {
-        "没能在 2 秒内读完各进程的根目录（可能有进程的目录在无响应的网络宗卷上）".into()
-    }
+        "读取各进程的当前目录和根目录".into()
+    };
+    let network: Vec<String> = mounts
+        .iter()
+        .filter(|mount| mount.network)
+        .map(|mount| format!("{}（{}）", lossy(&mount.point), lossy(&mount.from)))
+        .collect();
+    let volumes = if network.is_empty() {
+        "目前没有装载网络宗卷".into()
+    } else {
+        format!("目前装载的网络宗卷：{}", network.join("、"))
+    };
+    format!(
+        "扩展{process}时 2 秒内没有回应，这个目录可能在一个无响应的网络宗卷上（{volumes}）。结束这个进程无济于事：请断开或强制卸载没有回应的宗卷，或重新启动扩展（例如重启 Mac）"
+    )
+}
+
+/// Whether `old` blocks everywhere `new` names: at the same path or above
+/// it. A subtree rule covers everything below its path, an exact rule only
+/// an exact rule at its path.
+fn covers(old: &Rule, new: &Rule) -> bool {
+    old.mode == Mode::Block
+        && match old.scope {
+            Scope::Subtree => within(&new.path, &old.path),
+            Scope::Exact => {
+                new.scope == Scope::Exact
+                    && within(&new.path, &old.path)
+                    && within(&old.path, &new.path)
+            }
+        }
 }
 
 /// Whether `next` blocks somewhere `current` does not: one of its block
-/// rules is not covered by a block rule in force at the same path or above
-/// it (a subtree rule covers everything below its path, an exact rule only
-/// an exact rule at its path). Only then can `next` refuse a root directory
-/// that the rules in force allow: whether a block rule refuses one depends
-/// on its path and scope alone.
+/// rules is not covered by a block rule in force. Only then can `next`
+/// refuse a root directory that the rules in force allow: whether a block
+/// rule refuses one depends on its path and scope alone.
 fn blocks_more(current: &RuleSet, next: &RuleSet) -> bool {
-    let blocks = |rule: &&Rule| rule.mode == Mode::Block;
-    next.rules.iter().filter(blocks).any(|rule| {
-        !current
-            .rules
-            .iter()
-            .filter(blocks)
-            .any(|old| match old.scope {
-                Scope::Subtree => within(&rule.path, &old.path),
-                Scope::Exact => {
-                    rule.scope == Scope::Exact
-                        && within(&rule.path, &old.path)
-                        && within(&old.path, &rule.path)
+    next.rules
+        .iter()
+        .filter(|rule| rule.mode == Mode::Block)
+        .any(|rule| !current.rules.iter().any(|old| covers(old, rule)))
+}
+
+/// The block rules of `next` cut down to the operations that no block rule
+/// in force covering them protects: what the set newly blocks. Empty when
+/// it blocks nothing new.
+fn newly_blocked(current: &RuleSet, next: &RuleSet) -> Vec<Rule> {
+    next.rules
+        .iter()
+        .filter(|rule| rule.mode == Mode::Block)
+        .filter_map(|rule| {
+            let operations: Vec<Operation> = rule
+                .operations
+                .iter()
+                .copied()
+                .filter(|operation| {
+                    !current
+                        .rules
+                        .iter()
+                        .any(|old| covers(old, rule) && old.operations.contains(operation))
+                })
+                .collect();
+            (!operations.is_empty()).then(|| Rule {
+                operations,
+                ..rule.clone()
+            })
+        })
+        .collect()
+}
+
+/// A nullfs mount made before `rules` that shows what they protect at its
+/// mount point, where no rule names the files, described for the owner.
+/// The kernel judged it when it was made, against the rules then: these
+/// rules would have refused it. A read-only one (as macOS mounts an app it
+/// runs from quarantine) shows the files for reading, a writable one for
+/// everything. Snapshots are not looked at: one mounted before a rule shows
+/// the files as they were before it.
+fn mount_showing(rules: &[Rule], mounts: &[Mount]) -> Option<String> {
+    let set = RuleSet::new(0, rules.to_vec());
+    let compiled = Compiled::new(&set, &[]);
+    mounts
+        .iter()
+        .filter(|mount| mount.detail & muster_fileguard::MOUNT_NULLFS != 0)
+        .find_map(|mount| {
+            let targets = [Target::file(&mount.from, Role::Mounted)];
+            let verdict = compiled.evaluate(&Event {
+                kind: EventKind::Mount,
+                detail: mount.detail,
+                process: Process::default(),
+                targets: &targets,
+            });
+            (verdict.decision == Decision::Deny).then(|| {
+                let rule = verdict
+                    .rule
+                    .map(|r| compiled.rule_id(r).to_string())
+                    .unwrap_or_default();
+                let (point, from) = (lossy(&mount.point), lossy(&mount.from));
+                if verdict.operation == Some(Operation::Read) {
+                    format!(
+                        "{point} 装载着 {from}，在规则 {rule} 看不到的位置显示了它要阻止读取的文件。这通常是 macOS 隔离启动的应用（带隔离属性的应用会先装载到临时目录再打开）：请先退出这个应用，或把它移出隔离（去掉它的 com.apple.quarantine 属性）后再打开。这个装载解除之前不能保存这条规则"
+                    )
+                } else {
+                    format!(
+                        "{point} 以可写方式装载着 {from}，在规则 {rule} 看不到的位置显示了它要保护的文件；请先卸载它再保存这条规则"
+                    )
                 }
             })
-    })
+        })
 }
 
 /// A process whose root directory is a block rule's path, inside it or
@@ -577,6 +684,58 @@ fn process_roots(reading: &AtomicI32) -> Vec<ProcessRoot> {
 
 #[cfg(not(target_os = "macos"))]
 fn process_roots(_reading: &AtomicI32) -> Vec<ProcessRoot> {
+    Vec::new()
+}
+
+/// Every mounted file system, as the kernel last recorded them: with
+/// `MNT_NOWAIT` `getfsstat` asks none of them, so a dead network volume
+/// cannot hold it up. Empty when the system will not say.
+#[cfg(target_os = "macos")]
+fn system_mounts() -> Vec<Mount> {
+    // SAFETY: with a null buffer getfsstat only counts the mounts.
+    let count = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
+    let Ok(count) = usize::try_from(count) else {
+        return Vec::new();
+    };
+    let room = count + 16;
+    let mut buffer: Vec<libc::statfs> = Vec::with_capacity(room);
+    let Ok(bytes) = i32::try_from(room * std::mem::size_of::<libc::statfs>()) else {
+        return Vec::new();
+    };
+    // SAFETY: the buffer has room for `bytes` bytes; getfsstat writes whole
+    // statfs records and returns how many.
+    let filled = unsafe { libc::getfsstat(buffer.as_mut_ptr(), bytes, libc::MNT_NOWAIT) };
+    let filled = usize::try_from(filled).unwrap_or_default().min(room);
+    // SAFETY: getfsstat initialized the first `filled` records.
+    unsafe { buffer.set_len(filled) };
+    buffer
+        .iter()
+        .map(|fs| {
+            let kind = field(&fs.f_fstypename);
+            let mut detail = 0;
+            if fs.f_flags & libc::MNT_RDONLY as u32 != 0 {
+                detail |= muster_fileguard::MOUNT_READ_ONLY;
+            }
+            if kind == b"nullfs" {
+                detail |= muster_fileguard::MOUNT_NULLFS;
+            }
+            if kind == b"apfs" {
+                detail |= muster_fileguard::MOUNT_APFS;
+            }
+            Mount {
+                point: field(&fs.f_mntonname),
+                from: field(&fs.f_mntfromname),
+                detail,
+                // The automounter's own maps are not local either; what
+                // they mount is.
+                network: fs.f_flags & libc::MNT_LOCAL as u32 == 0 && kind != b"autofs",
+            }
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_mounts() -> Vec<Mount> {
     Vec::new()
 }
 
@@ -901,9 +1060,9 @@ pub unsafe extern "C" fn muster_fileguard_check_roots(engine: *const Engine) -> 
 
 /// Validates, authorizes (`caller` must manage the rules) stores and
 /// activates a rule set. On failure returns false, changes nothing and,
-/// when `error` is non-null, puts a UTF-8 message there. A set that blocks
-/// somewhere new waits up to two seconds for the process roots: call it
-/// off the Endpoint Security handler.
+/// when `error` is non-null, puts a UTF-8 message there. A set with a block
+/// rule at a new path or scope waits up to two seconds for the process
+/// roots: call it off the Endpoint Security handler.
 ///
 /// # Safety
 /// `engine` must be live; `bytes` must point to `len` bytes; `error` must be
@@ -1029,10 +1188,11 @@ mod tests {
     use std::time::Instant;
 
     /// A Mac whose startup Data volume is `/dev/disk3s5`, and whose process
-    /// roots are what the test sets.
+    /// roots and mounts are what the test sets.
     #[derive(Clone, Default)]
     struct Fake {
         roots: Arc<Mutex<Vec<ProcessRoot>>>,
+        mounts: Arc<Mutex<Vec<Mount>>>,
         /// While set, reading the process roots hangs on process 66 until
         /// the test sends.
         stuck: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
@@ -1042,8 +1202,10 @@ mod tests {
         fn system(&self) -> System {
             let roots = self.roots.clone();
             let stuck = self.stuck.clone();
+            let mounts = self.mounts.clone();
             System {
                 startup: vec![b"/dev/disk3s5".to_vec()],
+                mounts: Box::new(move || mounts.lock().unwrap().clone()),
                 roots: Arc::new(move |reading: &AtomicI32| {
                     if let Some(wait) = stuck.lock().unwrap().take() {
                         reading.store(66, Ordering::SeqCst);
@@ -1758,8 +1920,8 @@ mod tests {
     }
 
     /// A stored set an earlier build accepted keeps every rule this build
-    /// still accepts in force; the others are left out and named, to the
-    /// managing account only.
+    /// still accepts in force; the others are left out and returned as
+    /// they were stored, to the managing account only.
     #[test]
     fn a_stored_rule_now_refused_is_left_out_and_reported() {
         let dir = tempfile::tempdir().unwrap();
@@ -1768,24 +1930,29 @@ mod tests {
         drop(engine);
         // An earlier build stored a rule for /Users/Shared next to it.
         let mut stored = RuleSet::parse(&rules(1)).unwrap();
-        stored.rules.push(Rule {
+        let shared = Rule {
             id: "r2".into(),
             path: "/Users/Shared".into(),
+            note: "shared drafts".into(),
             ..stored.rules[0].clone()
-        });
+        };
+        stored.rules.push(shared.clone());
         fs::write(dir.path().join(RULES_FILE), stored.to_json()).unwrap();
 
         let engine = Engine::open_with(dir.path(), Fake::default().system());
         let status = engine.status(ClientState::Running, "", OWNER.into(), false);
         assert!(status.load_error.is_empty(), "{}", status.load_error);
         assert_eq!(status.rules, RuleSet::parse(&rules(1)).unwrap());
-        assert!(
-            status
-                .load_notice
-                .contains(&format!("r2（{}）", "/Users/Shared")),
-            "{}",
-            status.load_notice
+        assert_eq!(status.dropped_rules.len(), 1);
+        let dropped = &status.dropped_rules[0];
+        assert_eq!(
+            serde_json::from_value::<Rule>(dropped.rule.clone()).unwrap(),
+            shared
         );
+        assert!(dropped.reason.contains("/Users"), "{}", dropped.reason);
+        // It reaches the app with the status.
+        let read = ExtensionStatus::parse(&status.to_json()).unwrap();
+        assert_eq!(read.dropped_rules, status.dropped_rules);
         let targets = [Target::file(b"/Users/example/Contracts/a", Role::Source)];
         let unlink = Event {
             kind: EventKind::Unlink,
@@ -1799,12 +1966,17 @@ mod tests {
         assert_eq!(engine.evaluate(&unlink, 9).decision, Decision::Deny);
         // Others see the rules in force, not what was left out.
         let other = engine.status(ClientState::Running, "", OTHER_ADMIN.into(), false);
-        assert!(other.load_notice.is_empty());
+        assert!(other.dropped_rules.is_empty());
         assert_eq!(other.rules.rules.len(), 1);
-        // Saving a set this build accepts clears the notice.
+        // Saving a set this build accepts stores it without them.
         engine.apply(&rules(2), OWNER.into()).unwrap();
         let status = engine.status(ClientState::Running, "", OWNER.into(), false);
-        assert!(status.load_notice.is_empty());
+        assert!(status.dropped_rules.is_empty());
+        drop(engine);
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert!(status.dropped_rules.is_empty());
+        assert_eq!(status.rules.rules.len(), 1);
     }
 
     /// A process whose root is a rule's path, inside it or above it, names
@@ -1879,10 +2051,16 @@ mod tests {
         // A scan that hangs (a directory on a dead network volume) is
         // waited for at most two seconds and never started twice. Meanwhile
         // a set that blocks somewhere new is refused, naming the process
-        // the scan hangs on, and the rules in force stay; a set that blocks
-        // nowhere new is applied.
+        // the scan hangs on and the network volumes, and the rules in force
+        // stay; a set that blocks nowhere new is applied.
         let (release, wait) = std::sync::mpsc::channel();
         *fake.stuck.lock().unwrap() = Some(wait);
+        *fake.mounts.lock().unwrap() = vec![Mount {
+            point: b"/Volumes/share".to_vec(),
+            from: b"//example@server.example/share".to_vec(),
+            detail: 0,
+            network: true,
+        }];
         let in_force = RuleSet::parse(&secret_rules(Mode::Block)).unwrap();
         let mut wider = in_force.clone();
         wider
@@ -1893,6 +2071,9 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(refused.contains("2 秒"), "{refused}");
         assert!(refused.contains("66"), "{refused}");
+        assert!(refused.contains("/Volumes/share"), "{refused}");
+        assert!(refused.contains("强制卸载"), "{refused}");
+        assert!(refused.contains("结束这个进程无济于事"), "{refused}");
         let status = engine.status(ClientState::Running, "", OWNER.into(), false);
         assert_eq!(status.rules, in_force);
         let again = Instant::now();
@@ -1924,6 +2105,146 @@ mod tests {
         engine.apply(&wider.to_json(), OWNER.into()).unwrap();
         assert!(!engine.check_roots());
         assert!(notice(&engine, OWNER).is_empty());
+    }
+
+    /// A nullfs mount made before a rule was judged without it. A block
+    /// rule that newly protects what it shows waits until it is gone.
+    #[test]
+    fn a_mount_that_already_shows_newly_blocked_files_is_refused() {
+        let fake = Fake::default();
+        let translocated = |from: &[u8], detail: i32| Mount {
+            point: TRANSLOCATED.to_vec(),
+            from: from.to_vec(),
+            detail,
+            network: false,
+        };
+        let read_only = MOUNT_NULLFS | MOUNT_READ_ONLY;
+        let app = b"/Users/example/Secret/Tool.app";
+        *fake.mounts.lock().unwrap() = vec![
+            Mount {
+                point: b"/".to_vec(),
+                from: b"/dev/disk3s1s1".to_vec(),
+                detail: MOUNT_APFS | MOUNT_READ_ONLY,
+                network: false,
+            },
+            translocated(app, read_only),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open_with(dir.path(), fake.system());
+        let block = secret_rules(Mode::Block);
+        let refused = engine.apply(&block, OWNER.into()).unwrap_err();
+        assert!(refused.contains("规则 secret"), "{refused}");
+        assert!(refused.contains(&lossy(TRANSLOCATED)), "{refused}");
+        assert!(refused.contains("Tool.app"), "{refused}");
+        assert!(refused.contains("com.apple.quarantine"), "{refused}");
+        assert!(!dir.path().join(RULES_FILE).exists());
+        // An audit rule, or a block rule that does not protect reading,
+        // refuses nothing.
+        engine
+            .apply(&secret_rules(Mode::Audit), OWNER.into())
+            .unwrap();
+        let mut write_only = RuleSet::parse(&block).unwrap();
+        write_only.rules[0].operations = vec![Operation::Write];
+        write_only.revision = 2;
+        engine.apply(&write_only.to_json(), OWNER.into()).unwrap();
+        // Nor does a mount of something else.
+        *fake.mounts.lock().unwrap() =
+            vec![translocated(b"/Users/example/Other/Tool.app", read_only)];
+        engine.apply(&block, OWNER.into()).unwrap();
+        // A mount made under the rule (by an exempt program) does not hold
+        // up the same rule again, or one that relaxes it.
+        *fake.mounts.lock().unwrap() = vec![translocated(app, read_only)];
+        engine.apply(&block, OWNER.into()).unwrap();
+        engine.apply(&write_only.to_json(), OWNER.into()).unwrap();
+        // It does hold up reading protected again, or a rule above.
+        assert!(engine.apply(&block, OWNER.into()).is_err());
+        let mut above = RuleSet::parse(&block).unwrap();
+        above.rules[0].path = "/Users/example/Projects".into();
+        engine.apply(&above.to_json(), OWNER.into()).unwrap();
+        *fake.mounts.lock().unwrap() = vec![translocated(b"/Users/example/Projects", read_only)];
+        let mut wider = above.clone();
+        wider.rules[0].path = "/Users/example/Projects/Secret".into();
+        engine.apply(&wider.to_json(), OWNER.into()).unwrap();
+        // A source the engine cannot place could be anything.
+        engine
+            .apply(&RuleSet::new(3, Vec::new()).to_json(), OWNER.into())
+            .unwrap();
+        *fake.mounts.lock().unwrap() = vec![translocated(b"Tool.app", read_only)];
+        assert!(engine.apply(&block, OWNER.into()).is_err());
+        // A writable mount shows the files for everything: it holds up a
+        // rule that protects only writing.
+        *fake.mounts.lock().unwrap() = vec![translocated(b"/Users/example", MOUNT_NULLFS)];
+        let refused = engine
+            .apply(&write_only.to_json(), OWNER.into())
+            .unwrap_err();
+        assert!(refused.contains("可写"), "{refused}");
+        assert!(engine.apply(&block, OWNER.into()).is_err());
+        // Once it is gone the rule is applied.
+        fake.mounts.lock().unwrap().clear();
+        engine.apply(&block, OWNER.into()).unwrap();
+    }
+
+    #[test]
+    fn newly_blocked_keeps_what_the_rules_in_force_do_not_block() {
+        let rule = |path: &str, scope: Scope, mode: Mode, operations: &[Operation]| Rule {
+            id: path.into(),
+            path: path.into(),
+            scope,
+            operations: operations.to_vec(),
+            mode,
+            allowed: Vec::new(),
+            allow_platform_binaries: false,
+            note: String::new(),
+        };
+        let set = |rules: Vec<Rule>| RuleSet {
+            rules,
+            ..RuleSet::default()
+        };
+        let (read, write) = (Operation::Read, Operation::Write);
+        let notes = "/Users/example/Notes";
+        let inside = "/Users/example/Notes/2026";
+        let current = set(vec![rule(notes, Scope::Subtree, Mode::Block, &[write])]);
+        let operations = |next: RuleSet| -> Vec<Vec<Operation>> {
+            newly_blocked(&current, &next)
+                .into_iter()
+                .map(|rule| rule.operations)
+                .collect()
+        };
+        assert!(operations(current.clone()).is_empty());
+        assert!(
+            operations(set(vec![rule(inside, Scope::Exact, Mode::Block, &[write])])).is_empty()
+        );
+        assert!(
+            operations(set(vec![rule(notes, Scope::Subtree, Mode::Audit, &[read])])).is_empty()
+        );
+        assert_eq!(
+            operations(set(vec![rule(
+                inside,
+                Scope::Subtree,
+                Mode::Block,
+                &[read, write]
+            )])),
+            [vec![read]]
+        );
+        assert_eq!(
+            operations(set(vec![rule(
+                "/Users/example",
+                Scope::Subtree,
+                Mode::Block,
+                &[write]
+            )])),
+            [vec![write]]
+        );
+        // An audit rule in force covers nothing.
+        let audited = set(vec![rule(notes, Scope::Subtree, Mode::Audit, &[read])]);
+        assert_eq!(
+            newly_blocked(
+                &audited,
+                &set(vec![rule(notes, Scope::Subtree, Mode::Block, &[read])])
+            )
+            .len(),
+            1
+        );
     }
 
     #[test]

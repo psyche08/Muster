@@ -46,7 +46,10 @@ every rule and decision.
    under `/Users`, `/Users/Shared` included (its watch prefix, the
    directory and `Sha`, takes in every account whose short name starts
    the same way, with that account's `Library`; `/Users/Shared/Projects`
-   is allowed),
+   is allowed), any path under `/private/var/folders` (every account's
+   temporary files and caches: before `dirhelper` cleans an account's
+   temporary directory it makes that directory, or one above it, its root,
+   which a rule below would refuse, so the cleaning would fail),
    and blocking anything under `/Volumes` (see the threat model), so a
    rule cannot make the Mac unbootable or slow every program down. Homes
    elsewhere, such as network homes, are not known as homes, so their
@@ -144,32 +147,56 @@ every rule and decision.
    derives the kernel watch list, and fails open (allow, uncached) if
    anything panics. It reads the stored set with `RuleSet::parse_stored`:
    a rule this build refuses (an earlier build may have checked less
-   strictly, as for a path directly under `/Users`) is left out and named
-   in the status (`load_notice`), and the others stay in force; only a set
-   that cannot be read at all, or is of another format or version, loads
-   as empty and is reported (`load_error`).
-   When the new set blocks somewhere the rules in force do not (one of its
-   block rules is covered by no block rule in force: a subtree rule covers
-   its path and everything below it, an exact rule only an exact rule at
-   its path), `apply` also looks at the root directory of every running
-   process (`proc_pidinfo` `PROC_PIDVNODEPATHINFO`, `pvi_rdir`) and
-   refuses a set with a block rule over one: a root that is a rule's path,
-   inside it or above it (`/` excepted). Only the set's own rules count, so
-   rules can always be removed. Reading a process's root can hang on a
-   dead network volume, so the scan runs on a thread of its own, which
-   records the process it is reading, and is waited for at most two
+   strictly, as for a path directly under `/Users`) is left out and put in
+   the status as it was stored, with why (`dropped_rules`), so that the
+   managing account can make it again; the others stay in force, and the
+   next apply stores the set without it. Only a set that cannot be read at
+   all, or is of another format or version, loads as empty and is
+   reported (`load_error`).
+   `apply` refuses a block rule that newly protects what a nullfs mount
+   already shows elsewhere: such a mount was judged when it was made,
+   against the rules then. For each block rule of the new set it keeps the
+   operations that no block rule in force covering it protects (a subtree
+   rule covers its path and everything below it, an exact rule only an
+   exact rule at its path); when any remain, it lists the mounts with
+   `getfsstat` (`MNT_NOWAIT`, which asks no file system) and judges every
+   nullfs mount's source (`f_mntfromname`) as a mount event under those
+   operations alone, read-only as reading and writable as every
+   operation. The message names the mount and says what usually made it:
+   an app macOS runs translocated from quarantine, which the owner quits
+   or takes out of quarantine first. Snapshots already mounted are not
+   looked at (they show the files as they were before the rule), nor is
+   anything when the extension starts (see the threat model).
+   When the new set has a block rule at a path or scope that no block rule
+   in force covers, `apply` also looks at the root directory of every
+   running process (`proc_pidinfo` `PROC_PIDVNODEPATHINFO`, `pvi_rdir`)
+   and refuses a set with a block rule over one: a root that is a rule's
+   path, inside it or above it (`/` excepted). Only the set's own rules
+   count, so rules can always be removed. Reading a process's root can hang
+   on a dead network volume, so the scan runs on a thread of its own,
+   which records the process it is reading, and is waited for at most two
    seconds; a scan that never finishes keeps any other from starting.
-   When it does not finish in time such a set is refused, the rules in
-   force stay, and the message names the process the scan hangs on when
-   it is known. A set that blocks nowhere new, because it only removes or
-   relaxes protection, is applied without the scan, so a hung scan never
-   keeps protection from being lowered. `muster_fileguard_check_roots`
-   repeats the check under the rules in force, and puts a root it finds,
-   or a scan that did not finish (naming the process), in the status
-   (`roots_notice`). `muster_fileguard_apply` and `muster_fileguard_status`
-   take the caller (`MfgCaller`: uid, GeneratedUID, admin); status says
-   whether that caller may edit and omits the records, `roots_notice` and
-   `load_notice`, which name paths and processes, otherwise. When the
+   When it does not finish in time such a set is refused and the rules in
+   force stay. The message names the process the scan hangs on when it is
+   known and the network volumes mounted now (`getfsstat`), and says that
+   ending the process does not help, since the scan keeps waiting on its
+   directory: the owner disconnects or force-unmounts the unresponsive
+   volume, or restarts the extension. The directory itself cannot be
+   named: `proc_pidinfo` reads the current and root directories'
+   attributes (`vn_stat`) before their paths, and that is where it hangs.
+   Every other set is applied without the scan. Whether a block rule
+   refuses a root depends on its path and scope alone, so a set without a
+   block rule at a new path or scope (one that removes or relaxes
+   protection, changes operations or exceptions, or blocks only where the
+   rules in force already block) refuses no root those rules allow, and a
+   hung scan never keeps protection from being lowered.
+   `muster_fileguard_check_roots` repeats the check under the rules in
+   force, and puts a root it finds, or a scan that did not finish (with the
+   same remedy), in the status (`roots_notice`). `muster_fileguard_apply`
+   and `muster_fileguard_status` take the caller (`MfgCaller`: uid,
+   GeneratedUID, admin); status says whether that caller may edit and
+   omits the records, `roots_notice` and `dropped_rules`, which name paths
+   and processes, otherwise. When the
    managing account changes, `apply` takes the records lock while it swaps
    the rules, clears the records and starts a new era; a decision made under
    the old rules carries the old era and is dropped instead of recorded, so
@@ -261,14 +288,19 @@ every rule and decision.
    follows the extension's answer for the asking account; the page says
    who manages the rules, when a cache clear is pending, and, to the
    managing account only, what the last look at process roots found and
-   which stored rules the extension left out. The exceptions hint for a
-   rule that blocks reading says what it also guards and, on the startup
-   disk, which exceptions keep Time Machine working and what exempting a
-   program that mounts snapshots or translocates apps exposes (see the
-   threat model). It follows the rule in the editor as it was last saved,
-   so saving a block rule that protects reading on the startup disk
-   without both Time Machine exceptions or the Apple programs toggle also
-   puts that warning on the page. A build
+   which stored rules the extension left out, each with its settings
+   (scope, mode, operations, exceptions, note) so that it can be made
+   again before the next apply stores the set without it. The exceptions
+   hint for a rule that blocks reading says which three operations it also
+   blocks and why and, on the startup disk, which exceptions keep Time
+   Machine working, what not to use instead (the Apple programs toggle, a
+   general-purpose mounter) and what exempting a program that mounts
+   snapshots or translocates apps exposes (see the threat model). It
+   follows the rule in the editor as it was last saved, so saving says on
+   the page what it turned on (those operations, when they were not
+   ticked) and warns when the saved rule blocks reading on the startup
+   disk without both Time Machine exceptions, or blocks reading with the
+   Apple programs toggle on. A build
    without the extension still shows an extension another build installed,
    with its rules, and can change or clear them, but cannot update or
    uninstall it. It polls status every five seconds, at most 60 times,
@@ -370,14 +402,22 @@ every rule and decision.
   own work. The settings hint warns about this.
 - The Apple programs toggle, and a `signing:platform:` or cdhash
   exception naming one, trust the command-line programs macOS ships too:
-  shells, `osascript`, `perl`, `cp`, `mv`, `rm`, `find -exec`, `xargs`,
-  `env`. Decisions look at the process doing the operation, not the one
-  responsible for it, so any process gets through by running one of them
-  (`/bin/cp` into a protected directory). The toggle suits rules where any
-  Apple program may write; the settings hint says so.
+  shells, `osascript`, `perl`, `cat`, `cp`, `mv`, `rm`, `find -exec`,
+  `xargs`, `env`. Decisions look at the process doing the operation, not
+  the one responsible for it, so any process gets through by running one
+  of them, to read as well as to change protected files (`/bin/cat` out
+  of, or `/bin/cp` into, a protected directory). The toggle suits rules
+  where any Apple program may do what the rule blocks; the settings hint
+  says so, and saving a block rule that protects reading with it on puts
+  a warning on the page.
 - Hard links created before a rule existed reach the same file from an
   unwatched path; creating a new hard link from a protected file to a name
-  outside its rule is denied by any rule that covers it.
+  outside its rule is denied by any rule that covers it. A rule that
+  protects neither linking nor creating (an audit rule that records only
+  reading, say) lets a process link a file from outside into it unrefused
+  and unrecorded; what is then done to the file through its outside name,
+  which no rule watches (writing what a tool later stores there, or
+  reading it), is neither refused nor recorded either.
 - Rules match paths, not volumes. Mounting a volume over a rule's path,
   inside it or over a directory above it would make the path name other
   content, and making one of them a root would rename every path below;
@@ -398,12 +438,21 @@ every rule and decision.
   hold, and any process that can reach those paths reads them unseen.
   Time Machine mounts its local snapshots under
   `/Volumes/com.apple.TimeMachine.localsnapshots`, which only processes
-  with Full Disk Access can enter: exempting `backupd` keeps backups
-  working, and while a backup runs lets processes with Full Disk Access
-  read the protected files through the mounted local snapshot. Exempting
-  `lsd` is the same for a translocated app whose bundle holds protected
-  files: they can be read under the translocation path while it stays
-  mounted. Another exempt backup program's snapshots are the same.
+  with Full Disk Access can enter, both to back up and while the owner
+  browses backups: exempting `backupd` keeps both working, and while a
+  local snapshot is mounted lets processes with Full Disk Access read the
+  protected files through it. Exempting `lsd` exposes more. A translocated
+  app is mounted under its user's own temporary directory
+  (`$TMPDIR/AppTranslocation`, inside `/private/var/folders`), so while
+  that mount exists every process of the user, and root, reads the
+  bundle's protected files there without Full Disk Access. A process that
+  is not exempt can bring this about itself: it sets `com.apple.quarantine`
+  on an app inside the rule (extended attributes are not among the
+  operations a rule that protects reading adds) and opens it. Another
+  exempt backup program's own helper exposes its snapshots the same way,
+  and an exempt general-purpose mounter such as `/sbin/mount_apfs` far
+  more: any root process that runs it mounts a snapshot of the startup
+  disk wherever and whenever it likes, and reads the files there.
   Watching what these mounts show, and judging reads there as reads of
   the files they show, was built and then removed: it depended on kernel
   behavior that cannot be tested without a live Endpoint Security client
@@ -411,14 +460,35 @@ every rule and decision.
   shows a directory by its vnode rather than its path, what a snapshot
   mounted over another shows), and three reviews in a row found ways
   around it (see Consequences for the future work).
+- A mount is judged when it is made, against the rules in force then.
+  Applying a block rule that newly protects what a nullfs mount listed by
+  `getfsstat` already shows is refused (Decision, item 2), but nothing
+  else made earlier is looked at: a snapshot already mounted keeps
+  showing the files as they were before the rule (a copy, below); a
+  nullfs or snapshot mount made while the extension was not running
+  keeps showing them until it is unmounted, since nothing is looked at
+  when the extension starts; a nullfs mount that an exempt process made
+  under a rule does not hold up applying that rule again; and an audit
+  rule is never held up.
+- A nullfs mount is judged by the source it names (`f_mntfromname`),
+  which need not be the directory it shows: as far as xnu's source shows,
+  nullfs looks the source up following symbolic links and keeps the
+  string as it was given. If `lsd` resolves a quarantined app's path and
+  then mounts that string, a process that swaps a component of the path
+  for a symbolic link in between has a protected directory translocated
+  under a name no rule matches, even with `lsd` not exempt. Whether `lsd`
+  checks what it mounted is not verified.
 - A block rule that protects reading also protects creating, renaming
   and hard-linking. Without them a process could rename or link a
   protected file into a directory a nullfs mount already shows elsewhere
   (translocation keeps showing an app's directory wherever the app is
   later moved), move such a directory into the rule, or move a directory
   above the rule into one, and read the files below that mount point. An
-  audit rule that records reading without those operations records
-  neither such moves nor the reads through the mount that follow.
+  audit rule that records reading without those operations still records
+  renaming or linking a covered file out of the rule and moving a
+  directory above it (every rule records those as everything it watches),
+  but not moving a mounted directory into the rule, renaming or linking
+  within the rule, or the reads through the mount that follow.
 - A disk image of the files, or a copy made by a process the rule lets
   read them, is a copy like any other.
 - A volume other than the startup disk can still be unmounted (ES has no
@@ -443,17 +513,22 @@ every rule and decision.
   `/System/Library/CoreServices/TimeMachine`, signing IDs
   `com.apple.backupd` and `com.apple.backupd-helper`, Apple platform
   binaries), which the exceptions `signing:platform:com.apple.backupd`
-  and `signing:platform:com.apple.backupd-helper`, or the Apple programs
-  toggle, exempt: those keep Time Machine working. The exceptions hint
-  says so while such a rule is in the editor, and saving such a rule
-  without them puts the warning on the page. Other backup programs that
-  mount snapshots need an exception for the process that mounts them
-  (`path:/sbin/mount_apfs`, or the program's own helper); like any
-  exception it trusts that program for whoever runs it, and what it
-  mounts is not followed (above). The hint and the warning say that while
-  a backup runs, processes with Full Disk Access can read the rule's files
-  through the mounted local snapshot. Such a rule likewise refuses
-  translocating a quarantined app inside it unless `lsd` is exempt.
+  and `signing:platform:com.apple.backupd-helper` exempt: those keep Time
+  Machine working. The exceptions hint says so while such a rule is in
+  the editor, and saving such a rule without them puts the warning on the
+  page. The Apple programs toggle would keep it working too, but it lets
+  any process read the files through Apple's command-line programs
+  (above), so the hint and the warning say not to use it for this. Other
+  backup programs that mount snapshots need an exception for their own
+  helper that mounts them; like any exception it trusts that helper for
+  whoever runs it, and what it mounts is not followed (above). Exempting
+  a general-purpose mounter such as `/sbin/mount_apfs` instead lets any
+  root process mount a snapshot wherever it likes and read the protected
+  files there; the hint and the warning say not to. They also say that
+  while Time Machine has a local snapshot mounted, to back up or to
+  browse, processes with Full Disk Access can read the rule's files
+  through it. Such a rule likewise refuses translocating a quarantined
+  app inside it unless `lsd` is exempt.
 - Processes in Endpoint Security's default mute set are never delivered
   (the extension inverts target-path muting, not process muting, and keeps
   that set to avoid deadlocks). Whether it contains a helper that mounts
@@ -485,7 +560,8 @@ every rule and decision.
 - Fail open: deadlines, engine errors, a rules file that cannot be read
   (which loads as an empty set and is reported) and a stopped client allow
   every operation. A stored rule this build refuses is left out alone and
-  named to the managing account; the others stay in force. A
+  shown, with its settings, to the managing account; the others stay in
+  force. A
   file protection feature that can hang the Mac is worse than one that can
   be bypassed in these rare cases; the counters and the status make each
   occurrence visible.
@@ -521,10 +597,18 @@ every rule and decision.
   those directories (`/` excepted) its root directory; a root taken
   before the extension started or before the rule existed is kept. When
   its process is still running, applying a block rule over it is refused,
-  and so is applying a set that blocks somewhere new while the scan of
-  process roots cannot finish within two seconds (the message names the
-  process it hangs on); a set that only removes or relaxes protection is
-  always applied, and the settings page reports a root found later.
+  and so is applying a set with a block rule at a new path or scope while
+  the scan of process roots cannot finish within two seconds (the message
+  names the process it hangs on and the network volumes, and says to
+  disconnect or force-unmount the unresponsive one or restart the
+  extension, since ending the process does not help). Any other set is
+  applied without the scan, because whether a block rule refuses a root
+  depends on its path and scope alone, so removing or relaxing protection
+  never waits for it; the settings page reports a root found later.
+  Applying a block rule that newly protects what a nullfs mount already
+  shows elsewhere (usually a translocated app) is refused until that
+  mount is gone; the message says to quit the app or take it out of
+  quarantine first.
   Siblings whose names share the first three
   characters of a rule's name, in any equivalent spelling, reach the
   extension too; they are allowed and, for opens, cached.
@@ -534,21 +618,26 @@ every rule and decision.
   refuses translocating a quarantined app inside it unless `lsd` is
   exempt; a rule that protects any operation refuses a writable nullfs
   mount of its files. The threat model names the processes to exempt; the
-  settings hint names Time Machine's programs, and the process other
-  backup programs mount snapshots with, while such a rule is in the
-  editor, and the page warns when one is saved without them. What an
+  settings hint names Time Machine's programs while such a rule is in the
+  editor, says other backup programs need their own snapshot helper
+  exempt, and says not to use the Apple programs toggle or a
+  general-purpose mounter instead; the page warns when such a rule is
+  saved without Time Machine's programs, or with the toggle on. What an
   exempt process mounts is not followed: while it stays mounted the files
   can be read below its mount point, with Time Machine by processes with
-  Full Disk Access while a backup runs. The threat model, the hint and the
-  warning say so.
+  Full Disk Access while a local snapshot is mounted (backing up or
+  browsing), and with `lsd` by any process of the translocated app's user.
+  The threat model, the hint and the warning say so.
 - A block rule that protects reading also protects creating, renaming and
   hard-linking, so it refuses saving new files into its tree and renaming
   or linking files there; stored rules gain these operations when the
-  extension loads them, and the editor shows them.
+  extension loads them, the editor shows them, and saving a rule that
+  gains them says so.
 - A stored rule this build refuses, such as one directly under `/Users`
-  that an earlier build accepted, is left out when the extension starts
-  while the others stay in force, and the settings page names it to the
-  managing account.
+  that an earlier build accepted, or one under `/private/var/folders`, is
+  left out when the extension starts while the others stay in force, and
+  the settings page shows it with its settings to the managing account,
+  saying that the next apply stores the set without it.
 - Future work: follow snapshot and nullfs views of protected paths, with
   live ES testing.
 - Signature exceptions no longer match programs that disable library
@@ -556,8 +645,8 @@ every rule and decision.
   builds; the settings hint says so, and those programs need a path
   exception. The hint also warns that an exception trusts whatever the
   program runs for others (Electron apps with `RunAsNode`, interpreters,
-  scriptable apps), and that the Apple programs toggle lets shells and
-  file utilities through.
+  scriptable apps), and that the Apple programs toggle lets any process
+  read or change protected files through shells and file utilities.
 - `muster-fileguard` depends on `unicode-normalization` (already in the
   workspace lock) and carries a generated case-folding table; both must
   move to a new Unicode version together, which a compile-time assertion
@@ -601,7 +690,8 @@ every rule and decision.
   a file into that directory; moving a directory above the rule into
   it), what an audit rule that records
   reading lets pass, stored sets loaded leaving out only the rules now
-  refused), busy trees including `/private/var/folders`, a home's
+  refused, each returned as it was stored), busy trees, paths under
+  `/private/var/folders`, a home's
   `Library`, paths directly under `/Users` (`/Users/Shared` in either
   case) and root's home, exemptions including
   the code-signing flags measured on a Mac for plain hardened runtime,
@@ -615,24 +705,34 @@ every rule and decision.
   device, the exposure the threat model documents (`lsd`'s translocation
   and `backupd`'s snapshot allowed, others' refused, reads below their
   mount points not judged and not in the watch list), which sets block
-  somewhere new, a rule over a fake process root refused at apply and a
-  relaxed set applied meanwhile, a root taken after apply reported in the
-  status to the managing account only, a scan of process roots that hangs
+  somewhere new and which operations they newly block, a nullfs mount
+  that already shows what a set newly blocks (refused for reading under a
+  read-only mount and for anything under a writable one, an unplaced
+  source included; not for audit rules, other sources, a rule that only
+  protects writing under a read-only mount, or a set that blocks nothing
+  new; applied once it is gone), a rule over a fake process root refused
+  at apply and a relaxed set applied meanwhile, a root taken after apply
+  reported in the status to the managing account only, a scan of process
+  roots that hangs
   (an apply that blocks somewhere new waits about two seconds and is
-  refused naming the process, the rules in force stay, sets that block
+  refused naming the process and the network volumes, with the remedy,
+  the rules in force stay, sets that block
   nowhere new are applied meanwhile, no second scan starts, and checks
   work again once it finishes), a stored rule now refused left out and
-  named to the managing account only while the rest is enforced, broken
+  returned as it was stored to the managing account only while the rest
+  is enforced, and gone once a set is applied, broken
   files, event ring, the C layout and the constants the header repeats),
   and `muster-app-core`
   `file_guard` (install states, editor validation including missing
   folders, other volumes, symbolic links to nowhere and volumes mounted
   inside a blocked tree, rules managed by another account, a pending cache
-  clear, a process root and a stored rule left out in the status for the
-  managing account only, an extension left by another build, apply,
-  polling, the guards, the snapshot exceptions and the exposure in the
-  exceptions hint, and the warning on the page when a rule that stops
-  Time Machine is saved). The
+  clear, a process root and stored rules left out (with their settings,
+  or as stored when unreadable) in the status for the managing account
+  only, an extension left by another build, apply, polling, the guards,
+  the snapshot exceptions, what not to use instead and the exposure in the
+  exceptions hint, and the message on the page when saving turns on the
+  guards, or saves a rule that stops Time Machine or blocks reading with
+  the Apple programs toggle on). The
   name equivalences in the tests (`ß`, `ſ`, the Kelvin sign, `ﬁ`, NFD,
   Hangul jamo, dotted and dotless `i`, `ᾄδω`, `ᾨδεῖον` and `ᾠδαί` with
   the iota subscript typed in other orders) were also checked by creating
@@ -661,7 +761,12 @@ every rule and decision.
   delivered for watched prefixes and literals, that root reads every
   process's root directory with `proc_pidinfo` (`pvi_rdir` empty for a
   process that never changed it), how long that takes and which process
-  a hung read stops at, that a
+  a hung read stops at, which directory `dirhelper` makes its root when
+  it cleans (an account's `T`, its `C`, or the account's directory), that
+  `getfsstat` lists a translocated app's nullfs mount with the app's
+  directory as `f_mntfromname` and whether quitting the app unmounts it,
+  that a nullfs mount's `f_mntfromname` names the directory it shows (a
+  symbolic link swapped into the source path while `lsd` mounts it), that a
   spelling-only rename arrives as a rename onto an existing file, how
   `renamex_np` with `RENAME_SWAP` is reported, that `es_respond_*` has
   handed the answer to the kernel when it returns, `es_clear_cache`

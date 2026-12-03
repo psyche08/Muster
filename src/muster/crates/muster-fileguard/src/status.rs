@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{Decision, MuteTarget};
-use crate::rules::{Operation, RuleSet};
+use crate::rules::{DroppedRule, Operation, RuleSet};
 
 pub const STATUS_FORMAT: &str = "muster.fileguard.status";
 /// Recent deny and audit records the extension keeps in memory.
@@ -104,11 +104,12 @@ pub struct ExtensionStatus {
     /// may manage the rules.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub roots_notice: String,
-    /// The stored rules this build refuses (each with its path and why),
-    /// left out when the set was loaded; the others are in force. Only for
-    /// an account that may manage the rules.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub load_notice: String,
+    /// The stored rules this build refuses, as they were stored and with
+    /// why: left out when the set was loaded, and gone from the set the
+    /// next apply stores. The others are in force. Only for an account that
+    /// may manage the rules.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dropped_rules: Vec<DroppedRule>,
 }
 
 impl ExtensionStatus {
@@ -125,7 +126,7 @@ impl ExtensionStatus {
             owner: None,
             cache_pending: false,
             roots_notice: String::new(),
-            load_notice: String::new(),
+            dropped_rules: Vec::new(),
         }
     }
 

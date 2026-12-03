@@ -40,6 +40,9 @@ const SYSTEM_ROOTS: &[&str] = &[
     "/private/var/run",
 ];
 const SYSTEM_EXCEPTIONS: &[&str] = &["/usr/local"];
+/// Every account's temporary files and caches (`DARWIN_USER_TEMP_DIR`,
+/// `DARWIN_USER_CACHE_DIR`). No rule may name anything in it.
+const TEMPORARY_TREE: &str = "/private/var/folders";
 /// Directories the system writes all the time. A rule may name something
 /// inside them, not the whole tree.
 const BUSY_TREES: &[&str] = &[
@@ -296,10 +299,10 @@ impl RuleSet {
 
     /// Reads the set the extension stored, which an earlier build may have
     /// checked less strictly: a rule this build refuses is left out and
-    /// described (its id, path and why), and the others stay in force. Only
-    /// a set that cannot be read at all, or is of another format or
-    /// version, is an error.
-    pub fn parse_stored(bytes: &[u8]) -> Result<(RuleSet, Vec<String>), RuleError> {
+    /// returned as it was stored, with why ([`DroppedRule`]), and the others
+    /// stay in force. Only a set that cannot be read at all, or is of
+    /// another format or version, is an error.
+    pub fn parse_stored(bytes: &[u8]) -> Result<(RuleSet, Vec<DroppedRule>), RuleError> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Stored {
@@ -322,21 +325,16 @@ impl RuleSet {
         let mut rules: Vec<Rule> = Vec::new();
         let mut dropped = Vec::new();
         for value in stored.rules {
-            let text = |key: &str| {
-                value
-                    .get(key)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("?")
-                    .to_string()
-            };
-            let (id, path) = (text("id"), text("path"));
-            let checked = serde_json::from_value::<Rule>(value)
+            let checked = serde_json::from_value::<Rule>(value.clone())
                 .map_err(|e| RuleError::new(Field::Set, e.to_string()))
                 .and_then(Rule::normalize)
                 .and_then(|rule| admit(&rules, rule));
             match checked {
                 Ok(rule) => rules.push(rule),
-                Err(e) => dropped.push(format!("{id}（{path}）：{}", e.message)),
+                Err(e) => dropped.push(DroppedRule {
+                    rule: value,
+                    reason: e.message,
+                }),
             }
         }
         Ok((RuleSet { rules, ..empty }, dropped))
@@ -388,6 +386,25 @@ impl RuleSet {
         (1..)
             .map(|n| format!("r{n}"))
             .find(|id| rules.iter().all(|r| &r.id != id))
+            .unwrap_or_default()
+    }
+}
+
+/// A stored rule this build refuses ([`RuleSet::parse_stored`]): the rule
+/// as it was stored, so that its owner can make it again, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DroppedRule {
+    pub rule: serde_json::Value,
+    pub reason: String,
+}
+
+impl DroppedRule {
+    /// A text field of the stored rule (`id`, `path`, `note`, ...), empty
+    /// when it has none.
+    pub fn text(&self, key: &str) -> &str {
+        self.rule
+            .get(key)
+            .and_then(|v| v.as_str())
             .unwrap_or_default()
     }
 }
@@ -708,6 +725,15 @@ fn validate_protected_path(path: &str, mode: Mode) -> Result<(), RuleError> {
             "保护 {path} 需要监视系统频繁写入的 {tree} 整体，不能这样设置；请选择其中的具体项目"
         ));
     }
+    // Every account's temporary files and caches, which the system writes
+    // and cleans all the time. dirhelper cleans an account's temporary
+    // directory after making it the process root (chroot), which any rule
+    // below would refuse, so the cleaning would fail.
+    if within(path, TEMPORARY_TREE) {
+        return refuse(format!(
+            "{path} 在 {TEMPORARY_TREE} 下：这里是各账户的临时文件和缓存，系统随时写入和清理，规则会让清理失败；请选择别处"
+        ));
+    }
     // Rules match paths. A volume other than the startup disk can be
     // unmounted (Endpoint Security has no AUTH_UNMOUNT) and mounted again
     // elsewhere, and its files are then under paths no rule names.
@@ -828,20 +854,31 @@ mod tests {
             ["r2"]
         );
         assert_eq!(dropped.len(), 3, "{dropped:?}");
-        // (The path is followed by a quote here for check-public-content.)
-        let shared = "/Users/Shared";
+        // Each is returned as it was stored, with why.
+        let stored_rules = |set: &[u8]| -> Vec<serde_json::Value> {
+            serde_json::from_slice::<serde_json::Value>(set).unwrap()["rules"]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        let all = stored_rules(&stored);
+        assert_eq!(dropped[0].rule, all[0]);
+        assert_eq!(dropped[0].text("id"), "r1");
         assert!(
-            dropped[0].starts_with(&format!("r1（{shared}）：")),
+            dropped[0].reason.contains("直接位于 /Users 下"),
             "{dropped:?}"
         );
-        assert!(dropped[1].starts_with("r2（/Users/example/Other）："));
-        assert!(dropped[2].starts_with("r3（/users/EXAMPLE/notes）："));
+        assert_eq!(dropped[1].rule, all[2]);
+        assert!(dropped[1].reason.contains("重复"), "{dropped:?}");
+        assert_eq!(dropped[2].text("path"), "/users/EXAMPLE/notes");
+        assert_eq!(dropped[2].text("note"), "");
         // A rule that cannot be read at all is dropped the same way.
         let odd = br#"{"format":"muster.fileguard.rules","version":1,"rules":[{"id":"r1","path":"/Users/example/Notes","operations":["format"]},{"id":"r2","path":"/Users/example/Other","operations":["write"]}]}"#;
         let (set, dropped) = RuleSet::parse_stored(odd).unwrap();
         assert_eq!(set.rules.len(), 1);
         assert_eq!(set.rules[0].id, "r2");
-        assert!(dropped[0].starts_with("r1（/Users/example/Notes）："));
+        assert_eq!(dropped[0].rule, stored_rules(odd)[0]);
+        assert!(!dropped[0].reason.is_empty());
         // A set of another format or version is not read at all.
         let mut other = RuleSet::new(1, vec![rule("r1", "/Users/example/Notes")]);
         other.version = 2;
@@ -960,8 +997,28 @@ mod tests {
         // so is anything deeper inside a busy tree.
         assert!(exact("/Users/example/Documents/\u{301}x").is_ok());
         assert!(exact("/private/var/example-data/\u{301}x").is_ok());
+        // Nothing in every account's temporary files: dirhelper cleans them
+        // from a root set inside, which a rule there would refuse.
         for path in [
             "/private/var/folders/xy/example/T/report",
+            "/private/var/folders/xy/example/C/com.example.tool",
+            "/private/var/Folders/xy",
+        ] {
+            for mode in [Mode::Block, Mode::Audit] {
+                let error = Rule {
+                    mode,
+                    ..rule("r1", path)
+                }
+                .normalize()
+                .unwrap_err();
+                assert!(
+                    error.message.contains("临时文件"),
+                    "{path}: {}",
+                    error.message
+                );
+            }
+        }
+        for path in [
             "/Users/example/Library/Preferences/com.example.tool.plist",
             "/Users/example/Library/Caches/com.example.tool",
             "/Users/example/Library/Keychains",
