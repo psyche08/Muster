@@ -220,18 +220,30 @@ impl Host {
         }
         #[cfg(target_os = "macos")]
         let ports = EnginePorts::MUSTER;
+        let mouse = session.with_mouse(|| ()).is_ok();
+        let viewer_keyboard = fixed_keyboard
+            || (video.is_some()
+                && hello
+                    .as_deref()
+                    .is_some_and(muster_proto::v1::DesktopStreamSettings::viewer_has_keyboard));
         let launch = Launch {
-            mouse: session.with_mouse(|| ()).is_ok(),
+            mouse,
             keyboard: !self.surface.initially_locked
                 && self.lease.keyboard
-                && (fixed_keyboard
-                    || (video.is_some()
-                        && hello.as_deref().is_some_and(
-                            muster_proto::v1::DesktopStreamSettings::viewer_has_keyboard,
-                        )))
-                && session.with_mouse(|| ()).is_ok(),
+                && viewer_keyboard
+                && mouse,
             key: rand::random(),
         };
+        // Which input the session carries, and which condition withheld the
+        // keyboard. No key content is ever logged.
+        log::info!(
+            "Desktop session input: mouse={} keyboard={} (control grant={}, viewer offers keyboard={}, opened locked={})",
+            launch.mouse,
+            launch.keyboard,
+            self.lease.keyboard,
+            viewer_keyboard,
+            self.surface.initially_locked
+        );
         if !self.console_ready() {
             return Err(unavailable("desktop permission ended"));
         }
@@ -254,6 +266,7 @@ impl Host {
                 &mode,
                 start_locked,
                 video.is_none_or(|s| s.show_cursor),
+                |_, _| {},
             )
             .await?;
             Ok::<_, Error>((process, size))
@@ -295,6 +308,8 @@ impl Host {
             host: self,
             process: Some(process),
         };
+        #[cfg(windows)]
+        let launch = launch.for_surface(connection.view_only);
         let mut reply = launch.encode().to_vec();
         if video.is_some() {
             reply[3] = b'2';
@@ -408,9 +423,12 @@ pub(super) async fn start(
     ports: EnginePorts,
     launch: &Launch,
     mode: &str,
-    _locked: bool,
+    #[cfg(not(windows))] _locked: bool,
+    #[cfg(windows)] lock_window: Option<(u32, usize)>,
     cursor: bool,
+    mut stage: impl FnMut(&'static str, Option<u16>) + Send,
 ) -> Result<HostProcess, Error> {
+    stage("engine.directory", None);
     let (directory, warm) = if let Some(host) = parked.filter(|host| host.engine.pid().is_some()) {
         (host.directory, Some((host.engine, host.owner, host.status)))
     } else {
@@ -438,6 +456,7 @@ pub(super) async fn start(
             .map_err(|_| unavailable("cannot protect host credentials"))?;
         private.as_path()
     };
+    stage("engine.tls", None);
     let tls_error = || unavailable("cannot set up private desktop engine TLS");
     let server =
         rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).map_err(|_| tls_error())?;
@@ -464,6 +483,8 @@ pub(super) async fn start(
     let client = reqwest::Client::builder()
         .use_preconfigured_tls(config)
         .http1_only()
+        // Sunshine closes the applist connection after writing the response.
+        .pool_max_idle_per_host(0)
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(1))
@@ -471,9 +492,12 @@ pub(super) async fn start(
         .build()
         .map_err(|_| tls_error())?;
     #[cfg(windows)]
+    stage("engine.reserve_ports", None);
+    #[cfg(windows)]
     let (ports, reservations) = ports.reserve_host_tcp()?;
     let base = ports.base();
     let media_base = ports.media_base();
+    stage("engine.configuration", None);
     let config_directory = dir.display();
     let config = format!(
         "port = {base}\nmuster_media_port = {media_base}\npkey = {config_directory}/host.key\ncert = {config_directory}/host.pem\nfile_apps = {config_directory}/apps.json\n"
@@ -487,6 +511,7 @@ pub(super) async fn start(
         std::fs::write(dir.join(name), bytes)
             .map_err(|_| unavailable("cannot prepare private host configuration"))?;
     }
+    stage("engine.spawn", None);
     let (engine, mut owner, status) = if let Some((engine, mut owner, status)) = warm {
         owner
             .write_all(b"R")
@@ -509,8 +534,17 @@ pub(super) async fn start(
                 .parent()
                 .ok_or_else(|| unavailable("missing host directory"))?,
         );
-        cmd.arg("--muster-managed")
-            .arg(dir.join("sunshine.conf"))
+        #[cfg(windows)]
+        if let Some((pid, hwnd)) = lock_window {
+            cmd.arg("--muster-lock-window")
+                .arg(pid.to_string())
+                .arg(hwnd.to_string());
+        } else {
+            cmd.arg("--muster-managed");
+        }
+        #[cfg(not(windows))]
+        cmd.arg("--muster-managed");
+        cmd.arg(dir.join("sunshine.conf"))
             .env("MUSTER_DESKTOP_SESSION_DIR", dir)
             .stdout(Stdio::piped());
         #[cfg(windows)]
@@ -523,9 +557,12 @@ pub(super) async fn start(
         )
     };
     #[cfg(windows)]
+    stage("engine.job", None);
+    #[cfg(windows)]
     let job = engine
         .capture_job()
         .map_err(|_| unavailable("cannot contain the capture process tree"))?;
+    stage("engine.bootstrap", None);
     let mut bootstrap = Vec::from(*b"MST1");
     if !cursor {
         bootstrap[3] = b'2';
@@ -542,10 +579,13 @@ pub(super) async fn start(
         .await
         .map_err(|_| unavailable("host rejected bootstrap"))?;
     let origin = format!("https://127.0.0.1:{}", base - 5);
+    stage("applist.connect", None);
     let ready = async {
         loop {
             if let Ok(response) = client.get(format!("{origin}/applist")).send().await {
+                stage("applist.response", Some(response.status().as_u16()));
                 let xml = bounded_xml(response).await?;
+                stage("applist.pairing", None);
                 if !xml.contains("status_code=\"200\"")
                     || !xml.contains("<AppTitle>Desktop</AppTitle>")
                     || !xml.contains("<ID>0</ID>")
@@ -560,9 +600,13 @@ pub(super) async fn start(
         }
     };
     tokio::select! {
-        error=engine.exited()=>return Err(error),
+        error=engine.exited()=>{
+            stage("applist.engine_exited", None);
+            return Err(error);
+        },
         result=timeout(Duration::from_secs(30),ready)=>result.map_err(|_|unavailable("desktop host did not start in time"))??,
     }
+    stage("launch.request", None);
     let key = hex::encode(&launch.key[..16]);
     let iv = i32::from_be_bytes(launch.key[16..].try_into().unwrap());
     let response = client
@@ -580,23 +624,40 @@ pub(super) async fn start(
         ])
         .send()
         .await
-        .map_err(|_| unavailable("private desktop launch connection failed"))?;
+        .map_err(|err| {
+            let label = if err.is_timeout() {
+                "launch.timeout"
+            } else if err.is_connect() {
+                "launch.connect"
+            } else {
+                "launch.send"
+            };
+            stage(label, None);
+            unavailable("private desktop launch connection failed")
+        })?;
+    stage("launch.response", Some(response.status().as_u16()));
     let xml = bounded_xml(response).await?;
+    stage("launch.status", None);
     if xml.contains("status_code=\"503\"") {
+        stage("launch.capture_encoder", Some(503));
         return Err(unavailable(
             "host capture/encoder unavailable (503); check the interactive display and screen capture permissions",
         ));
     }
-    if !xml.contains("status_code=\"200\"")
-        || !xml.contains("<gamesession>1</gamesession>")
-        || !xml.contains(&format!(
-            "<sessionUrl0>rtspenc://127.0.0.1:{}</sessionUrl0>",
-            base + 21
-        ))
-    {
-        return Err(unavailable(
-            "host did not return an encrypted desktop session",
-        ));
+    let invalid_launch = || unavailable("host did not return an encrypted desktop session");
+    if !xml.contains("status_code=\"200\"") {
+        return Err(invalid_launch());
+    }
+    stage("launch.gamesession", Some(200));
+    if !xml.contains("<gamesession>1</gamesession>") {
+        return Err(invalid_launch());
+    }
+    stage("launch.rtsp_endpoint", Some(200));
+    if !xml.contains(&format!(
+        "<sessionUrl0>rtspenc://127.0.0.1:{}</sessionUrl0>",
+        base + 21
+    )) {
+        return Err(invalid_launch());
     }
     Ok(HostProcess {
         #[cfg(windows)]
@@ -674,8 +735,12 @@ mod tests {
             EnginePorts::MUSTER,
             &launch,
             "1280x720x30",
+            #[cfg(not(windows))]
             false,
+            #[cfg(windows)]
+            None,
             true,
+            |_, _| {},
         )
         .await;
         match result {

@@ -78,6 +78,11 @@ impl PointerSlot {
             Some(Input::Key(code)) if code == Key::Backspace as i32 => vec![8, 8, 0, 0, 0, 0],
             Some(Input::Key(code)) if code == Key::Return as i32 => vec![8, 13, 0, 0, 0, 0],
             Some(Input::Key(code)) if code == Key::Escape as i32 => vec![8, 27, 0, 0, 0, 0],
+            // A raw key transition: the host's own layout and input method
+            // turn it into text or a shortcut.
+            Some(Input::Stroke(s)) if (1..=0xfe).contains(&s.code) && s.modifiers <= 0x0f => {
+                vec![9, s.code as u8, s.down as u8, s.modifiers as u8, 0, 0]
+            }
             _ => return Err(unavailable("invalid keyboard input")),
         };
         self.enqueue(peer, k.session, true, bytes)
@@ -366,5 +371,31 @@ mod input_tests {
                 .unwrap();
             assert_eq!(target.try_recv().unwrap(), [8, expected, 0, 0, 0, 0]);
         }
+        // Raw transitions keep their order, key identity and modifier mask.
+        let stroke = |code, down, modifiers| {
+            Input::Stroke(muster_proto::v1::desktop_keyboard::Stroke {
+                code,
+                down,
+                modifiers,
+            })
+        };
+        for (code, down, modifiers) in [(0x5b, true, 8), (0x09, true, 8), (0x09, false, 8)] {
+            slot.keyboard(peer, key(2, stroke(code, down, modifiers)))
+                .unwrap();
+            assert_eq!(
+                target.try_recv().unwrap(),
+                [9, code as u8, down as u8, modifiers as u8, 0, 0]
+            );
+        }
+        for (code, modifiers) in [(0, 0), (0xff, 0), (0x100, 0), (0x41, 0x10)] {
+            assert!(
+                slot.keyboard(peer, key(2, stroke(code, true, modifiers)))
+                    .is_err()
+            );
+        }
+        // A mouse-only target takes no raw keys either.
+        let mut mouse = slot.attach(peer, 3, false);
+        assert!(slot.keyboard(peer, key(3, stroke(0x41, true, 0))).is_err());
+        assert!(mouse.try_recv().is_err());
     }
 }

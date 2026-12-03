@@ -8,6 +8,7 @@ struct RemoteWorkspaceView: View {
     let workspace: Muster_App_RemoteWorkspaceView
 
     @State private var showingSettings = false
+    @State private var inputCaptured = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -27,7 +28,7 @@ struct RemoteWorkspaceView: View {
                     Button("Stream settings") { showingSettings = true }
                     Button("Connect") { send(.viewNative(1)) }.disabled(!workspace.canConnect)
                 }
-                Text(workspace.status).foregroundStyle(.secondary)
+                Text(statusLine).foregroundStyle(.secondary)
             }
             #if os(iOS)
             if workspace.keyboard {
@@ -43,6 +44,7 @@ struct RemoteWorkspaceView: View {
             }
             if workspace.sessionOpen && !workspace.hasTakeover {
                 RemoteSurface(video: core.remoteVideo, session: workspace.nativeSession, mouse: workspace.mouse,
+                              captured: $inputCaptured,
                               keyboardInput: workspace.keyboard ? { input in
                     send(.keyboard(.with { $0.session = workspace.nativeSession; $0.input = input }))
                 } : nil) { kind, x, y, scroll in
@@ -62,6 +64,18 @@ struct RemoteWorkspaceView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// The release chord is on screen for as long as input is captured.
+    private var statusLine: String {
+        #if os(macOS)
+        if workspace.sessionOpen && workspace.keyboard && !workspace.hasTakeover {
+            return inputCaptured
+                ? "\(workspace.status) · keyboard and mouse captured — press \(RemoteKeys.releaseChordLabel) (Control+Option+Shift+X) to release"
+                : "\(workspace.status) · click the desktop to capture the keyboard and mouse"
+        }
+        #endif
+        return workspace.status
     }
 
     private func disconnect() { core.send(.endDesktopSession(workspace.selectedDevice)) }
@@ -167,6 +181,7 @@ private struct RemoteSurface: View {
     @ObservedObject var video: RemoteVideo
     let session: UInt64
     let mouse: Bool
+    @Binding var captured: Bool
     let keyboardInput: ((Muster_V1_DesktopKeyboard.OneOf_Input) -> Void)?
     let input: RemoteInput
     @State private var heldPoint: (UInt32, UInt32)?
@@ -188,7 +203,9 @@ private struct RemoteSurface: View {
                         .frame(width: size.width, height: size.height)
                         .overlay {
                             if mouse {
-                                MacPointer(keyboardInput: keyboardInput) { kind, point, lines in forward(kind, point, size, lines) }
+                                MacPointer(keyboardInput: keyboardInput, captureChanged: { captured = $0 }) { kind, point, lines in
+                                    forward(kind, point, size, lines)
+                                }
                             }
                         }
                     #endif
@@ -196,6 +213,7 @@ private struct RemoteSurface: View {
             }
         }
         .onDisappear {
+            captured = false
             if let point = heldPoint {
                 input(.dragEnd, point.0, point.1, 0)
                 heldPoint = nil
@@ -231,70 +249,263 @@ private struct VideoLayerView: NSViewRepresentable {
 }
 struct MacPointer: NSViewRepresentable {
     let keyboardInput: ((Muster_V1_DesktopKeyboard.OneOf_Input) -> Void)?
+    var captureChanged: ((Bool) -> Void)?
     let action: (PointerKind, CGPoint, Int32) -> Void
     func makeNSView(context: Context) -> Surface { Surface() }
     func updateNSView(_ view: Surface, context: Context) {
         view.action = action
+        view.captureChanged = captureChanged
         view.keyboardInput = keyboardInput
     }
     static func dismantleNSView(_ view: Surface, coordinator: ()) {
         view.keyboardInput = nil
+        view.captureChanged = nil
         view.action = nil
     }
+
+    /// The video surface of a controlling session. While it holds capture,
+    /// every key transition goes to the host and the pointer stays on the
+    /// surface; Control+Option+Shift+X is the only key that releases it.
     final class Surface: NSView {
+        enum KeyPhase { case down, up, flags }
+
         var action: ((PointerKind, CGPoint, Int32) -> Void)?
+        var captureChanged: ((Bool) -> Void)?
         var keyboardInput: ((Muster_V1_DesktopKeyboard.OneOf_Input) -> Void)? {
             didSet {
-                if keyboardInput == nil, let window, window.firstResponder === self {
-                    window.makeFirstResponder(nil)
+                if keyboardInput == nil {
+                    wantsCapture = false
+                    endCapture(sendReleases: false)
+                    if let window, window.firstResponder === self { window.makeFirstResponder(nil) }
+                } else if oldValue == nil {
+                    // A controlling session starts captured.
+                    wantsCapture = true
+                    capture()
                 }
             }
         }
+        private(set) var captured = false
+        private var wantsCapture = false
+        private var held = Set<UInt16>()
+        private var monitor: Any?
+        private var tap: CFMachPort?
+        private var tapSource: CFRunLoopSource?
+        private var observers: [NSObjectProtocol] = []
+
+        deinit {
+            // The tap holds an unretained pointer to this view.
+            if let tap { CFMachPortInvalidate(tap) }
+        }
+
         override var acceptsFirstResponder: Bool { keyboardInput != nil }
-        override func keyDown(with event: NSEvent) {
-            guard let keyboardInput, window?.firstResponder === self,
-                  event.modifierFlags.intersection([.command, .control]).isEmpty else {
-                super.keyDown(with: event)
-                return
+
+        // Deliver the click that reactivates the viewer to the remote surface.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { action != nil }
+        override var isFlipped: Bool { true }
+
+        // MARK: Capture
+
+        /// Take the keyboard and pointer when this window can receive them.
+        func capture() {
+            guard !captured, keyboardInput != nil, let window, window.isKeyWindow, NSApp.isActive else { return }
+            beginCapture(systemKeys: true)
+        }
+
+        /// `systemKeys` adds a session event tap, which needs the Accessibility
+        /// permission; without it the shortcuts macOS reserves stay local.
+        func beginCapture(systemKeys: Bool) {
+            guard !captured, keyboardInput != nil else { return }
+            captured = true
+            wantsCapture = false
+            window?.makeFirstResponder(self)
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
+                guard let self, self.captured, event.window === self.window else { return event }
+                let phase: KeyPhase = event.type == .keyDown ? .down : event.type == .keyUp ? .up : .flags
+                return self.key(event.keyCode, phase, flags: event.modifierFlags.rawValue) ? nil : event
             }
-            switch event.keyCode {
-            case 53 where event.modifierFlags.intersection([.shift, .option, .function]).isEmpty:
-                keyboardInput(.key(.escape))
-            case 51: keyboardInput(.key(.backspace))
-            case 36, 76: keyboardInput(.key(.return))
-            default:
-                guard let text = event.characters, !text.isEmpty,
-                      !event.modifierFlags.contains(.function),
-                      text.rangeOfCharacter(from: .controlCharacters) == nil,
-                      !text.unicodeScalars.contains(where: { (0xf700...0xf8ff).contains($0.value) }) else {
-                    super.keyDown(with: event)
-                    return
+            if systemKeys { installTap() }
+            let center = NotificationCenter.default
+            observers = [
+                center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+                    self?.endCapture()
+                },
+                center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    self?.endCapture()
+                },
+            ]
+            confinePointer()
+            notifyCapture(true)
+        }
+
+        /// Release the keyboard and pointer. Keys still down are released on
+        /// the host first, unless the session is already gone.
+        func endCapture(sendReleases: Bool = true) {
+            guard captured else { return }
+            captured = false
+            if sendReleases, let keyboardInput {
+                for code in held.sorted() {
+                    guard let key = RemoteKeys.virtualKey(macKeyCode: code) else { continue }
+                    keyboardInput(.stroke(.with { $0.code = key; $0.down = false }))
                 }
-                keyboardInput(.text(text))
+            }
+            held.removeAll()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            removeTap()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            notifyCapture(false)
+        }
+
+        private func notifyCapture(_ value: Bool) {
+            guard let captureChanged else { return }
+            // Capture can change inside a SwiftUI update; publish it afterwards.
+            DispatchQueue.main.async { captureChanged(value) }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                endCapture()
+            } else if wantsCapture {
+                capture()
             }
         }
-        override var isFlipped: Bool { true }
+
+        // MARK: Keys
+
+        /// One key transition while captured. Returns whether it was consumed;
+        /// an unconsumed event continues to the viewer's own Mac.
+        @discardableResult
+        func key(_ code: UInt16, _ phase: KeyPhase, flags: UInt) -> Bool {
+            guard captured, let keyboardInput else { return false }
+            if RemoteKeys.isForceQuit(keyCode: code, flags: flags) { return false }
+            if phase == .down, RemoteKeys.isReleaseChord(keyCode: code, flags: flags) {
+                endCapture()
+                return true
+            }
+            // Fn and media keys have no remote counterpart; they are swallowed
+            // so that capture never leaks a key to the local application.
+            guard let key = RemoteKeys.virtualKey(macKeyCode: code) else { return true }
+            let modifiers = RemoteKeys.modifiers(flags: flags)
+            func send(_ down: Bool) {
+                keyboardInput(.stroke(.with { $0.code = key; $0.down = down; $0.modifiers = modifiers }))
+            }
+            switch phase {
+            case .down:
+                held.insert(code)
+                send(true)
+            case .up:
+                // A key pressed before capture began was never sent down.
+                if held.remove(code) != nil { send(false) }
+            case .flags:
+                if code == 57 {
+                    // Caps Lock reports each toggle as one change.
+                    send(true)
+                    send(false)
+                } else if let flag = RemoteKeys.modifierFlag(keyCode: code) {
+                    if held.contains(code) {
+                        held.remove(code)
+                        send(false)
+                    } else if flags & flag != 0 {
+                        held.insert(code)
+                        send(true)
+                    }
+                }
+            }
+            return true
+        }
+
+        private func installTap() {
+            guard tap == nil, AXIsProcessTrusted() else { return }
+            let mask = CGEventMask(1 << CGEventType.keyDown.rawValue | 1 << CGEventType.keyUp.rawValue
+                | 1 << CGEventType.flagsChanged.rawValue)
+            guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                               eventsOfInterest: mask, callback: remoteKeyTap,
+                                               userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return }
+            let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+            CGEvent.tapEnable(tap: port, enable: true)
+            tap = port
+            tapSource = source
+        }
+
+        private func removeTap() {
+            if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
+            if let tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), tapSource, .commonModes) }
+            tap = nil
+            tapSource = nil
+        }
+
+        /// A session-level event, seen before macOS acts on its own shortcuts.
+        fileprivate func tapped(_ type: CGEventType, _ event: CGEvent) -> Bool {
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+                return false
+            }
+            guard captured, NSApp.isActive, window?.isKeyWindow == true else { return false }
+            let phase: KeyPhase
+            switch type {
+            case .keyDown: phase = .down
+            case .keyUp: phase = .up
+            case .flagsChanged: phase = .flags
+            default: return false
+            }
+            let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
+            return key(code, phase, flags: UInt(event.flags.rawValue))
+        }
+
+        // MARK: Pointer
+
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved,.activeInKeyWindow,.inVisibleRect], owner: self, userInfo: nil))
+            addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                           owner: self, userInfo: nil))
         }
+
+        /// Keep the pointer on the surface while input is captured.
+        private func confinePointer() {
+            guard captured, let window, bounds.width > 2, bounds.height > 2,
+                  let primary = NSScreen.screens.first else { return }
+            let location = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let inside = bounds.insetBy(dx: 1, dy: 1)
+            guard !inside.contains(location) else { return }
+            let clamped = CGPoint(x: min(max(location.x, inside.minX), inside.maxX),
+                                  y: min(max(location.y, inside.minY), inside.maxY))
+            let onScreen = window.convertPoint(toScreen: convert(clamped, to: nil))
+            // Quartz global coordinates start at the top-left of the primary display.
+            CGWarpMouseCursorPosition(CGPoint(x: onScreen.x, y: primary.frame.maxY - onScreen.y))
+            CGAssociateMouseAndMouseCursorPosition(1)
+        }
+
         func send(_ kind: PointerKind, _ e: NSEvent, _ lines: Int32 = 0) {
             action?(kind, convert(e.locationInWindow, from: nil), lines)
         }
+        override func mouseExited(with e: NSEvent) { confinePointer() }
         override func mouseMoved(with e: NSEvent) { send(.move,e) }
         override func mouseDown(with e: NSEvent) {
-            if acceptsFirstResponder { window?.makeFirstResponder(self) }
+            capture()
             send(.dragStart,e)
         }
         override func mouseDragged(with e: NSEvent) { send(.dragMove,e) }
-        override func mouseUp(with e: NSEvent) { send(.dragEnd,e) }
+        override func mouseUp(with e: NSEvent) {
+            send(.dragEnd,e)
+            confinePointer()
+        }
         override func rightMouseDown(with e: NSEvent) { send(.secondary,e) }
         override func scrollWheel(with e: NSEvent) {
             let delta = e.scrollingDeltaY
             if delta != 0 { send(.scroll,e,delta > 0 ? 1 : -1) }
         }
     }
+}
+
+private func remoteKeyTap(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
+                          refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
+    guard let refcon else { return Unmanaged.passUnretained(event) }
+    let surface = Unmanaged<MacPointer.Surface>.fromOpaque(refcon).takeUnretainedValue()
+    return surface.tapped(type, event) ? nil : Unmanaged.passUnretained(event)
 }
 #elseif os(iOS)
 struct MobileRemoteViewport: UIViewRepresentable {

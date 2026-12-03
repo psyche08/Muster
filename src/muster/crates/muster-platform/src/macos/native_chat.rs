@@ -44,6 +44,8 @@ pub fn approval_snapshot(root: &Element) -> (AxTree, Vec<Element>) {
 }
 
 fn snapshot_impl(root: &Element, menu_bar: bool, strict: bool) -> (AxTree, Vec<Element>) {
+    // A snapshot takes its turn at the app like any walk (ADR 0343 D1).
+    let mut turn = super::ax_port::Turn::take(root);
     let started = Instant::now();
     let mut tree = AxTree {
         nodes: Vec::new(),
@@ -52,7 +54,8 @@ fn snapshot_impl(root: &Element, menu_bar: bool, strict: bool) -> (AxTree, Vec<E
     let mut elements = Vec::new();
     let mut stack: Vec<(Element, Option<usize>, usize)> = vec![(root.clone(), None, 0)];
     while let Some((element, parent, depth)) = stack.pop() {
-        if tree.nodes.len() >= SNAPSHOT_NODES || started.elapsed() > SNAPSHOT_TIME {
+        turn.checkpoint();
+        if tree.nodes.len() >= SNAPSHOT_NODES || turn.walked(started) > SNAPSHOT_TIME {
             tree.complete = false;
             break;
         }
@@ -153,4 +156,73 @@ pub(crate) fn console_ready() -> Result<(), Error> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use muster_agent::desktop_chat::{self as chat, ChatKey};
+
+    /// Where the nodes of one read of a Chat page are, on a real app:
+    /// `MUSTER_CHAT_TEST_APP` is `claude` or `codex`. Read-only, and it
+    /// navigates nowhere: when the app shows another mode it says so and
+    /// counts all the same. Prints counts, times and fixed names only.
+    #[test]
+    #[ignore = "needs an unlocked Mac and a running app; says more when it shows a Chat page"]
+    fn chat_page_read_on_device() {
+        let name = std::env::var("MUSTER_CHAT_TEST_APP").unwrap();
+        let app = ChatApp::from_provider(&name).unwrap();
+        let (pid, _) = process(app).expect("the app is not running");
+        let root = chat_window(pid).unwrap();
+        let started = Instant::now();
+        let (tree, _) = snapshot(&root, false);
+        let took = started.elapsed().as_millis();
+        // The part a node belongs to: the nearest of the menu bar, the
+        // main landmark and a list landmark above it.
+        let mut parts = [0usize; 4];
+        for index in 0..tree.nodes.len() {
+            let part = std::iter::once(index)
+                .chain(tree.ancestors(index))
+                .find_map(|at| {
+                    let node = &tree.nodes[at];
+                    match (node.role.as_str(), node.subrole.as_str()) {
+                        ("AXMenuBar", _) => Some(2),
+                        (_, "AXLandmarkMain") => Some(1),
+                        (_, "AXLandmarkNavigation" | "AXLandmarkComplementary") => Some(0),
+                        _ => None,
+                    }
+                })
+                .unwrap_or(3);
+            parts[part] += 1;
+        }
+        let [lists, main, menu, other] = parts;
+        let mode = match chat::mode(app, &tree) {
+            view if view.settings => "settings",
+            view => match view.chat {
+                Some(true) => "chat",
+                Some(false) => "other",
+                None => "unknown",
+            },
+        };
+        let conversation = chat::conversation(app, &tree);
+        let key = match conversation.as_ref().map(|c| &c.key) {
+            Some(ChatKey::New) => "new",
+            Some(ChatKey::Id(_)) => "id",
+            Some(ChatKey::Title(_)) => "title",
+            None => "none",
+        };
+        // Whether the page's own URL names the conversation, or only the
+        // list does: a read that leaves the list out needs the former.
+        let by_url = conversation
+            .as_ref()
+            .is_some_and(|c| chat::key_from_url(app, &tree.nodes[c.web_area].url).is_some());
+        eprintln!(
+            "app={name} mode={mode} read=(nodes={} complete={} {took} ms) parts=(lists={lists} main={main} menu_bar={menu} other={other}) conversation=(key={key} by_url={by_url} lines={} stop={} rows={})",
+            tree.nodes.len(),
+            tree.complete,
+            conversation.as_ref().map_or(0, |c| c.lines.len()),
+            conversation.as_ref().is_some_and(|c| c.stop.is_some()),
+            chat::sidebar(app, &tree).len(),
+        );
+    }
 }

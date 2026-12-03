@@ -96,6 +96,7 @@ internal sealed class Desktop : Form
         BackColor = WorkspaceStyle.Canvas;
         title.ForeColor = WorkspaceStyle.Ink;
         status.ForeColor = WorkspaceStyle.Muted;
+        status.Font = WorkspaceStyle.SecondaryFont;
         status.Visible = false;
         status.TextChanged += (_, _) => status.Visible = status.Text.Length > 0;
         output.BorderStyle = BorderStyle.None;
@@ -515,9 +516,8 @@ internal sealed class Desktop : Form
         {
             try
             {
-                var hwnd = Handle;
-                result.Data = ByteString.CopyFrom(await Task.Run(() =>
-                    Presence.Sign(hwnd, e.Authenticate.Reason, e.Authenticate.Message.ToByteArray())));
+                result.Data = ByteString.CopyFrom(await PresencePrompt.RequestAsync(this,
+                    e.Authenticate.Reason, e.Authenticate.Message.ToByteArray()));
                 result.Ok = true;
             }
             catch (Exception ex) { result.Error = ex.Message; }
@@ -555,7 +555,7 @@ internal sealed class Desktop : Form
         }
         else
             result.Error = $"{e.EfCase} is unavailable on this Windows client.";
-        core.Answer(id, result);
+        if (!IsDisposed && !Disposing) core.Answer(id, result);
     }
     static string Reported(string? value) => string.IsNullOrWhiteSpace(value) ? "not reported" : value;
 
@@ -761,7 +761,7 @@ internal sealed class Desktop : Form
             if (page == Page.Settings && group == SettingsGroup.Device)
             {
                 if (deviceAuthAvailable)
-                    AddAction("Register presence candidate", () => ShowPresenceReport(() => Presence.Register(Handle, core.Socket)));
+                    AddAction("Register presence candidate", () => ShowPresenceReport(() => Presence.Register(this, core.Socket)));
                 var desktopVersion = typeof(Desktop).Assembly.GetName().Version?.ToString(3);
                 lines.Add($"Desktop version    {Reported(desktopVersion)}");
                 lines.Add($"Local node version    {Reported(v.Self?.Version)}");
@@ -884,7 +884,7 @@ internal sealed class Desktop : Form
                         (rules, value) => rules.Agents = value);
                     EditService("Terminals", "terminals", "terminals, terminal.view or terminal.control",
                         rules => rules.Terminals, (rules, value) => rules.Terminals = value);
-                    EditService("Desktop (all includes mouse control)", "desktop.mouse", "desktop.view or desktop.mouse",
+                    EditService("Desktop (all includes mouse and keyboard control)", "desktop.mouse", "desktop.view or desktop.mouse",
                         rules => rules.Desktop, (rules, value) => { rules.Desktop = value; rules.ManagesDesktop = true; });
                     EditService("Network", "net:*", network.AccessMode == "advanced" ? "net:* or net:tcp/443" : "",
                         rules => rules.Network, (rules, value) => rules.Network = value);

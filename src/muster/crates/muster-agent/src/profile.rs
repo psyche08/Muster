@@ -92,6 +92,55 @@ pub enum Draft {
     Selection,
 }
 
+/// How the URL of a page names what the page shows. A navigation records
+/// the page it leaves and returns to it by this name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pages {
+    /// The form of a session page's URL; `None`: no URL names a session.
+    pub code: Option<CodePage>,
+    /// The app's Chat conversations; `None`: it shows none.
+    pub chat: Option<ChatPage>,
+}
+
+/// How a session page's URL names its session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodePage {
+    /// The app's own id of the conversation, which its registry maps to
+    /// the session (Claude: `/epitaxy/<desktop id>`).
+    DesktopId,
+    /// The session's id itself (Codex: `codex://threads/<id>` and
+    /// `app://-/thread/<id>`).
+    Thread,
+    /// A popout window's route carries the id; the main window shows the
+    /// session the app's runtime calls current (CatDesk).
+    Route,
+}
+
+/// A Chat conversation's page: `https://<host><segment><uuid>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChatPage {
+    pub host: &'static str,
+    pub segment: &'static str,
+}
+
+impl Pages {
+    pub const NONE: Pages = Pages {
+        code: None,
+        chat: None,
+    };
+
+    /// The Chat conversation `raw` is the page of.
+    pub fn chat_id(&self, raw: &str) -> Option<String> {
+        let page = self.chat?;
+        let url = url::Url::parse(raw).ok()?;
+        if url.scheme() != "https" || url.host_str() != Some(page.host) {
+            return None;
+        }
+        let id = url.path().strip_prefix(page.segment)?;
+        crate::viewer::is_uuid(id).then(|| id.to_ascii_lowercase())
+    }
+}
+
 /// Where the sessions a user can switch to are listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionList {
@@ -117,25 +166,70 @@ pub enum SessionList {
         /// The control that lists older sessions, pressed when the session
         /// is not among the rows shown.
         more: Option<More>,
+        /// How a look that reads one window only finds the list; `None`:
+        /// as any other look does.
+        in_window: Option<InWindow>,
     },
     /// Pressable rows of the main window's page, which has no landmark,
     /// found from the text reading the title.
     PageRows,
 }
 
-/// A control named `prefix`, a count, then `suffix` ("Show 20 more in
-/// Recents").
+/// How a look that reads one window only finds the session list: an
+/// operation bound to a window, or an inspection of an app that is not in
+/// front. Such a look reads inside the conversation's web area, where an
+/// app may place its sidebar beside landmarks that hold tools and approval
+/// controls (Claude, recorded 2026-11-27).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InWindow {
+    /// What the sidebar's landmark is named. No other landmark is a list.
+    pub sidebars: &'static [&'static str],
+    /// Identifiers of a node that is the sidebar whatever it is named or
+    /// marked as: the app shell's own.
+    pub identifiers: &'static [&'static str],
+    /// The heading of the alert the app shows in place of its page while
+    /// its service cannot be reached.
+    pub unavailable: Option<&'static str>,
+    /// The nested-session disclosure labels recorded for this sidebar.
+    pub disclosure: Option<Disclosure>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Disclosure {
+    pub show: &'static str,
+    pub hide: &'static str,
+    pub sessions: &'static [&'static str],
+    pub pending: &'static [&'static str],
+    pub unread: &'static [&'static str],
+}
+
+impl InWindow {
+    /// Whether a node is the session sidebar: one identified as it, or a
+    /// navigation or complementary landmark named as one.
+    pub fn lists(&self, identifier: &str, subrole: &str, name: &str) -> bool {
+        self.identifiers.contains(&identifier)
+            || (matches!(subrole, "AXLandmarkComplementary" | "AXLandmarkNavigation")
+                && self.sidebars.contains(&name))
+    }
+}
+
+/// The control that reveals more of a session list. Builds name it
+/// differently: `prefix`, a count, then `suffix` ("Show 20 more in
+/// Recents"), or one of `names` as a whole ("Show more sessions").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct More {
     pub prefix: &'static str,
     pub suffix: &'static str,
+    pub names: &'static [&'static str],
 }
 
 impl More {
     pub fn matches(&self, name: &str) -> bool {
-        name.strip_prefix(self.prefix)
-            .and_then(|rest| rest.strip_suffix(self.suffix))
-            .is_some_and(|count| !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()))
+        self.names.contains(&name)
+            || name
+                .strip_prefix(self.prefix)
+                .and_then(|rest| rest.strip_suffix(self.suffix))
+                .is_some_and(|count| !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()))
     }
 }
 
@@ -252,6 +346,11 @@ pub struct Controls {
     /// Named permission group, whose text and buttons form one decision.
     pub permission_card_prefix: Option<&'static str>,
     pub sessions: SessionList,
+    /// Whether an operation on a session is bound to the one window that
+    /// shows it: the app can show a session per window, and nothing is
+    /// read or pressed in another (ADR 0296). False: the app as a whole.
+    pub bound_window: bool,
+    pub pages: Pages,
     /// `None`: the app has no queued send.
     pub queue: Option<Queue>,
     /// `None`: none that Muster reads (CatDesk's store holds no questions).
@@ -689,6 +788,20 @@ pub struct Plugin {
     pub questions: bool,
 }
 
+/// An app's own local runtime interface: the app serves its sessions on
+/// it, and a file in the app's home describes where (`orca_ide::rpc`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Runtime {
+    /// The descriptor file's name, under the app's home.
+    pub descriptor: &'static str,
+    /// The service a machine advertises while its owner lets Muster use
+    /// the interface. The interface carries a credential the app wrote
+    /// for its own clients, so the profile's capabilities hold only on a
+    /// machine that advertises it (`route::capabilities_on`). `None`: the
+    /// interface needs no such consent.
+    pub switch: Option<&'static str>,
+}
+
 /// One desktop app, as compiled from `profiles/<provider>.toml`.
 #[derive(Debug)]
 pub struct App {
@@ -714,6 +827,9 @@ pub struct App {
     /// Muster's plugin inside the app, through which its sessions are
     /// driven instead (DeepSeek Harness).
     pub plugin: Option<&'static Plugin>,
+    /// The app's own runtime interface, through which its sessions are
+    /// driven instead (Orca).
+    pub runtime: Option<&'static Runtime>,
     /// The Chat mode's controls, if the app has one.
     pub chat: Option<&'static ChatControls>,
     /// The app's cloud sessions, if the profile declares them.
@@ -721,6 +837,12 @@ pub struct App {
 }
 
 impl App {
+    /// The local owner opts in to a switched runtime by listing its bundle.
+    pub fn runtime_control_allowed(&self, allowlist: &[String]) -> bool {
+        self.runtime.and_then(|runtime| runtime.switch).is_none()
+            || allowlist.iter().any(|id| id == self.app.bundle_id)
+    }
+
     /// The agent provider (`claude`, `codex`, `catdesk`, `deepseek`).
     pub fn provider(&self) -> &'static str {
         self.app.provider
@@ -729,9 +851,16 @@ impl App {
     /// Whether the engine drives the app through Accessibility: its profile
     /// records its controls, its GUI process and its session key. Only such
     /// an app is scanned for windows; the others are viewed, or driven
-    /// through their [`Plugin`].
+    /// through their [`Plugin`] or [`Runtime`].
     pub fn driven(&self) -> bool {
         self.controls.is_some()
+    }
+
+    /// Whether the app's sessions are driven through a local interface the
+    /// app serves, Muster's plugin inside it or a runtime of its own, and
+    /// never through its windows.
+    pub fn local_interface(&self) -> bool {
+        self.plugin.is_some() || self.runtime.is_some()
     }
 
     /// The agent conversation's controls; [`Controls::UNRECORDED`] for an
@@ -793,6 +922,8 @@ impl Controls {
         approval_scope: ApprovalScope::WebArea,
         permission_card_prefix: None,
         sessions: SessionList::PageRows,
+        bound_window: false,
+        pages: Pages::NONE,
         queue: None,
         questions: None,
     };
@@ -817,6 +948,14 @@ impl Controls {
     /// Whether `node`, whose subrole is `subrole`, is one of the groups in
     /// `transcript_regions`. A scan for controls or session rows keeps the
     /// node itself and skips everything below it.
+    /// The rule for a look that reads one window only, if the app has one.
+    pub fn in_window(&self) -> Option<InWindow> {
+        match self.sessions {
+            SessionList::Sidebar { in_window, .. } => in_window,
+            SessionList::PageRows => None,
+        }
+    }
+
     pub fn is_transcript_region(&self, subrole: &str, node: &impl AxQuery) -> bool {
         subrole == "AXApplicationGroup"
             && [node.title(), node.description()]
@@ -1190,6 +1329,79 @@ AXWebArea title="Session - Claude Code"
         assert!(!outside_main(&CODEX));
     }
 
+    /// Which page a URL names is profile data: the form of a session
+    /// page, and where the app's Chat conversations live.
+    #[test]
+    fn a_profile_states_its_page_urls_and_its_window_scope() {
+        const ID: &str = "0199A4E7-1D2C-7AB0-8C3D-4E5F60718293";
+        let lower = ID.to_ascii_lowercase();
+        assert_eq!(CLAUDE.pages.code, Some(CodePage::DesktopId));
+        assert_eq!(CODEX.pages.code, Some(CodePage::Thread));
+        assert_eq!(CATDESK.pages.code, Some(CodePage::Route));
+        assert_eq!(Controls::UNRECORDED.pages, Pages::NONE);
+        let claude = |raw: &str| CLAUDE.pages.chat_id(raw);
+        assert_eq!(
+            claude(&format!("https://claude.ai/chat/{ID}")),
+            Some(lower.clone())
+        );
+        // Another host, another scheme, another path, and no UUID.
+        assert_eq!(claude(&format!("https://chatgpt.com/chat/{ID}")), None);
+        assert_eq!(claude(&format!("http://claude.ai/chat/{ID}")), None);
+        assert_eq!(claude(&format!("https://claude.ai/project/{ID}")), None);
+        assert_eq!(claude("https://claude.ai/chat/new"), None);
+        assert_eq!(claude("https://claude.ai/new"), None);
+        assert_eq!(claude("not a url"), None);
+        let codex = |raw: &str| CODEX.pages.chat_id(raw);
+        assert_eq!(codex(&format!("https://chatgpt.com/c/{ID}")), Some(lower));
+        assert_eq!(codex(&format!("https://claude.ai/chat/{ID}")), None);
+        assert_eq!(
+            CATDESK
+                .pages
+                .chat_id(&format!("https://claude.ai/chat/{ID}")),
+            None
+        );
+        // Claude and Codex show a session per window; CatDesk is read whole.
+        assert!(CLAUDE.bound_window);
+        assert!(CODEX.bound_window);
+        assert!(!CATDESK.bound_window);
+        let unrecorded = Controls::UNRECORDED;
+        assert!(!unrecorded.bound_window);
+    }
+
+    /// A look that reads one window only takes Claude's list from the
+    /// landmark named as the sidebar, and from no other landmark of the
+    /// session page. Codex and CatDesk have no such rule.
+    #[test]
+    fn only_the_named_sidebar_is_the_list_of_a_look_at_one_window() {
+        let rule = CLAUDE.in_window().unwrap();
+        assert!(rule.lists("", "AXLandmarkComplementary", "Sidebar"));
+        assert!(rule.lists("", "AXLandmarkNavigation", "侧边栏"));
+        assert!(rule.lists("app-shell-sidebar", "", ""));
+        // Which identifier is the sidebar's is the profile's to say.
+        assert_eq!(rule.identifiers, ["app-shell-sidebar"]);
+        let disclosure = rule.disclosure.expect("recorded nested session labels");
+        assert_eq!(disclosure.show, "Show ");
+        assert_eq!(disclosure.hide, "Hide nested sessions ");
+        let unidentified = InWindow {
+            identifiers: &[],
+            ..rule
+        };
+        assert!(!unidentified.lists("app-shell-sidebar", "", ""));
+        assert!(!rule.lists("", "", ""));
+        assert!(unidentified.lists("", "AXLandmarkComplementary", "Sidebar"));
+        assert!(!rule.lists("", "AXLandmarkComplementary", "Session details"));
+        assert!(!rule.lists(
+            "",
+            "AXLandmarkNavigation",
+            "Repository and pull request controls"
+        ));
+        assert!(!rule.lists("", "AXButton", "Sidebar"));
+        assert_eq!(rule.unavailable, Some("Claude is temporarily unavailable"));
+        assert_eq!(CODEX.in_window(), None);
+        assert_eq!(CATDESK.in_window(), None);
+        assert_eq!(Controls::UNRECORDED.in_window(), None);
+    }
+
     /// `muster_platform::macos::ax::MAX_NODES`: what the platform's control
     /// and sidebar walks read at most before reporting an incomplete scan.
     const PLATFORM_NODE_LIMIT: usize = 4096;
@@ -1316,7 +1528,10 @@ AXWebArea title="Session - Claude Code"
         (0..tree.nodes.len())
             .filter(|&i| {
                 let n = &tree.nodes[i];
-                crate::native_sidebar::claude_session_sidebar(&n.identifier, &n.subrole, n.label())
+                CLAUDE
+                    .in_window()
+                    .unwrap()
+                    .lists(&n.identifier, &n.subrole, n.label())
             })
             .collect()
     }
@@ -1463,11 +1678,11 @@ AXWebArea title="Session - Claude Code"
                     {
                         return false;
                     }
-                    if crate::native_sidebar::claude_session_sidebar(
-                        &n.identifier,
-                        &n.subrole,
-                        n.label(),
-                    ) {
+                    if CLAUDE
+                        .in_window()
+                        .unwrap()
+                        .lists(&n.identifier, &n.subrole, n.label())
+                    {
                         navigation.push(i);
                         return false;
                     }
@@ -1790,9 +2005,11 @@ AXWebArea title="Session - Claude Code"
         assert_eq!(state(CODEX_DESKTOP_RUNNING_DRAFT, &CODEX), Unknown);
     }
 
-    /// Claude's Recents list older sessions behind "Show <count> more".
+    /// Claude's Recents list older sessions behind "Show <count> more in
+    /// Recents", or behind "Show more sessions" in the build recorded on
+    /// 2026-11-24.
     #[test]
-    fn more_sessions_control_is_named_with_a_count() {
+    fn more_sessions_control_is_named_with_a_count_or_as_a_whole() {
         let SessionList::Sidebar {
             more: Some(more), ..
         } = CLAUDE.sessions
@@ -1801,8 +2018,11 @@ AXWebArea title="Session - Claude Code"
         };
         assert!(more.matches("Show 20 more in Recents"));
         assert!(more.matches("Show 5 more in Recents"));
+        assert!(more.matches("Show more sessions"));
         for name in [
             "Show more",
+            "Show more sessions now",
+            "Show 20 more sessions",
             "Show  more in Recents",
             "Show twenty more in Recents",
             "Show 20 more in Pinned",
@@ -2103,9 +2323,26 @@ AXWebArea title="Session - Claude Code"
             assert_eq!(a.capabilities.chat, a.chat.is_some());
             assert_eq!(
                 a.capabilities.questions,
-                a.controls().questions.is_some() || a.plugin.is_some_and(|p| p.questions)
+                a.controls().questions.is_some()
+                    || a.plugin.is_some_and(|p| p.questions)
+                    || (a.runtime.is_some() && a.capabilities.questions)
             );
-            assert_eq!(a.capabilities.queue, a.controls().queue.is_some());
+            assert_eq!(
+                a.capabilities.queue,
+                a.controls().queue.is_some() || (a.runtime.is_some() && a.capabilities.queue)
+            );
+            // At most one way to drive an app.
+            assert!(
+                [
+                    a.controls.is_some(),
+                    a.plugin.is_some(),
+                    a.runtime.is_some()
+                ]
+                .iter()
+                .filter(|way| **way)
+                .count()
+                    <= 1
+            );
             assert!(!a.executable.is_empty() && !a.lock.is_empty());
             // What finds and drives windows comes together, or not at all.
             assert_eq!(a.driven(), a.gui.is_some());
@@ -2115,6 +2352,30 @@ AXWebArea title="Session - Claude Code"
         assert_eq!(chat_app("claude").map(App::provider), Some("claude"));
         assert!(chat_app("catdesk").is_none() && app("chatgpt").is_none());
         assert_eq!(capabilities("nobody"), None);
+    }
+
+    /// The owner's consent for such an app is an entry in the list of
+    /// apps Muster may drive (ADR 0340, section 14). The entry must not
+    /// let anything look for the app's windows: what does is chosen by
+    /// these fields.
+    #[test]
+    fn an_app_with_an_owners_switch_is_never_found_by_its_windows() {
+        let switched: Vec<_> = APPS
+            .iter()
+            .filter(|a| a.runtime.is_some_and(|runtime| runtime.switch.is_some()))
+            .collect();
+        assert_eq!(
+            switched.iter().map(|a| a.provider()).collect::<Vec<_>>(),
+            ["orca-ide"]
+        );
+        for a in switched {
+            assert!(!a.driven() && a.local_interface(), "{}", a.provider());
+            assert!(
+                a.gui.is_none() && a.session_key.is_none(),
+                "{}",
+                a.provider()
+            );
+        }
     }
 
     /// The strategies each app was accepted with on devices.
@@ -2141,7 +2402,7 @@ AXWebArea title="Session - Claude Code"
         let app = &DEEPSEEK_APP;
         assert!(!app.driven() && app.gui.is_none() && app.session_key.is_none());
         assert!(CLAUDE_APP.driven() && CODEX_APP.driven() && CATDESK_APP.driven());
-        assert!(APPS.iter().all(|a| a.plugin.is_none() || !a.driven()));
+        assert!(APPS.iter().all(|a| !a.local_interface() || !a.driven()));
         assert_eq!(
             app.plugin,
             Some(&Plugin {

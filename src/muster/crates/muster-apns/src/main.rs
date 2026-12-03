@@ -1,11 +1,16 @@
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
-use muster_apns::{DEFAULT_SOCKET, Environment, Http2, Http2Options, Pusher, Transport, serve};
+#[cfg(unix)]
+use muster_apns::{DEFAULT_SOCKET, Pusher, serve};
+use muster_apns::{Environment, Http2, Http2Options, Transport};
+#[cfg(unix)]
 use tokio::net::UnixListener;
 
 #[derive(Parser, Debug)]
@@ -21,6 +26,7 @@ struct Cli {
 #[derive(Subcommand, Debug)]
 enum Command {
     /// Answer the relay's push hook (muster-apns-push) on a local socket
+    #[cfg(unix)]
     Serve {
         #[command(flatten)]
         apns: ApnsArgs,
@@ -93,6 +99,7 @@ async fn main() -> Result<()> {
         .format_timestamp_millis()
         .init();
     match Cli::parse().command {
+        #[cfg(unix)]
         Command::Serve { apns, socket } => {
             anyhow::ensure!(apns.cert.is_some(), "serve needs --cert and --key");
             let pusher = Arc::new(Pusher::new(apns.transport()?));

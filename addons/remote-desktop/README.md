@@ -95,7 +95,10 @@ Build the normal macOS application or run `scripts/dev-terminal.sh --build-only`
 The package step invokes `build-host.py` with the Cargo build cache, the private
 helper destination and a source archive destination. The build machine needs
 Apple command line tools, Python 3, CMake 3.24 or newer, Git, curl, Perl, make
-and pkg-config. The first build downloads pinned dependencies. The native
+and pkg-config. The first build downloads pinned dependencies. Set
+`MUSTER_BUILD_CACHE` to a directory to keep those checksummed archives in its
+`downloads` folder, shared by every checkout and Cargo target directory; build
+trees stay in the Cargo build cache. The native
 engine uses static codec, Opus and OpenSSL libraries and the macOS SDK's curl.
 The build checks every runtime library reference and signs the bundled host.
 Its matching source archive lives in `Contents/Resources/ThirdParty`.

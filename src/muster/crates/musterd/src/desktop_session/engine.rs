@@ -128,7 +128,7 @@ pub(super) const HELLO: &[u8; 4] = b"MDV1";
 pub(super) const FIXED_KEYBOARD_HELLO: &[u8; 4] = b"MDK1";
 pub(super) const CONSOLE_UNAVAILABLE: &[u8] = b"ordinary-console-unavailable";
 pub(super) const CONSOLE_MESSAGE: &str =
-    "The paired Windows account needs an unlocked physical desktop and its stream worker.";
+    "The Windows stream worker could not access a supported surface on the physical console.";
 pub(super) const CAPTURE_UNAVAILABLE: &[u8] = b"capture-unavailable";
 // The host fixes the cipher, profile and ports. Only the one-time input key,
 // IV prefix, and the granted input mode need to cross PeerLink.
@@ -138,6 +138,15 @@ pub(super) struct Launch {
     pub key: [u8; 20],
 }
 impl Launch {
+    #[cfg(any(windows, test))]
+    pub(super) fn for_surface(mut self, view_only: bool) -> Self {
+        if view_only {
+            self.mouse = false;
+            self.keyboard = false;
+        }
+        self
+    }
+
     pub fn input_mode(&self) -> u8 {
         if self.keyboard { 2 } else { self.mouse as u8 }
     }
@@ -171,6 +180,24 @@ impl Launch {
 #[cfg(all(test, not(any(target_os = "ios", target_env = "ohos"))))]
 mod tests {
     use super::*;
+    #[test]
+    fn locked_window_only_narrows_the_negotiated_input_grant() {
+        for (mouse, keyboard) in [(false, false), (true, false), (true, true)] {
+            for view_only in [false, true] {
+                let grant = Launch {
+                    mouse,
+                    keyboard,
+                    key: [3; 20],
+                }
+                .for_surface(view_only);
+                let advertised = Launch::parse(&grant.encode()).unwrap();
+                assert_eq!(advertised.mouse, mouse && !view_only);
+                assert_eq!(advertised.keyboard, keyboard && !view_only);
+                assert_eq!(advertised.key, [3; 20]);
+            }
+        }
+    }
+
     #[test]
     fn launch_accepts_only_the_selected_mode_and_exact_key_length() {
         for mouse in [true, false] {

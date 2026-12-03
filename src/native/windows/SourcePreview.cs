@@ -11,7 +11,7 @@ internal sealed class SourcePreview : UserControl
     readonly NamedRichTextBox source = new("Preview contents") { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false,
         BorderStyle = BorderStyle.None, DetectUrls = false, BackColor = SystemColors.Window,
         ScrollBars = RichTextBoxScrollBars.Both };
-    readonly Font mono = new(FontFamily.GenericMonospace, 10);
+    readonly Font mono = new("Consolas", WorkspaceStyle.CodePoints);
     FileView? lastFile;
     GitView? lastGit;
 

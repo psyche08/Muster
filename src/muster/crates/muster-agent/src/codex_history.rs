@@ -17,7 +17,7 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     Ok(db)
 }
 pub(crate) fn is(d: &Discovered) -> bool {
-    d.provider == Provider::Codex
+    d.provider == crate::codex::PROVIDER
         && d.path
             .file_name()
             .is_some_and(|n| n == "thread_history_1.sqlite")
@@ -188,7 +188,7 @@ impl RecencyCache {
                 .unwrap_or(r.get(1)?);
             out.push(Discovered {
                 id,
-                provider: Provider::Codex,
+                provider: crate::codex::PROVIDER,
                 path: history.clone(),
                 modified: UNIX_EPOCH + Duration::from_secs(updated),
                 size: 0,
@@ -495,7 +495,7 @@ impl History {
 }
 impl Viewer for History {
     fn provider(&self) -> Provider {
-        Provider::Codex
+        crate::codex::PROVIDER
     }
     fn meta(&self) -> &SessionMeta {
         &self.d.meta

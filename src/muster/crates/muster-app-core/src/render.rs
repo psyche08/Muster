@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::Ctx;
 use crate::state::State;
+use muster_agent::route::Capability;
+use muster_agent::session_ref::Domain;
 
 #[cfg(test)]
 pub fn view_model(state: &State) -> app::ViewModel {
@@ -161,9 +163,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                     ..Default::default()
                 })
                 .collect(),
-            native_create_apps: crate::update::native_create::APPS
-                .iter()
-                .map(|app| (*app).into())
+            native_create_apps: crate::update::native_create::apps()
+                .into_iter()
+                .map(Into::into)
                 .collect(),
             device_id: state.agents.device_id.clone(),
             native_sections: state.agents.native_sections.clone(),
@@ -204,6 +206,23 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         }),
         terminal: None,
         policy: state.policy.clone(),
+        application_access: state
+            .policy
+            .as_ref()
+            .filter(|_| state.screen == app::Screen::Settings)
+            .map(|policy| {
+                let bundles = state
+                    .application_access_draft
+                    .as_ref()
+                    .unwrap_or(&policy.ax_allowlist);
+                let orca = &muster_agent::profile::ORCA_IDE_APP;
+                app::ApplicationAccessView {
+                    bundles: bundles.clone(),
+                    orca_bundle_id: orca.app.bundle_id.into(),
+                    orca_enabled: orca.runtime_control_allowed(bundles),
+                    changed: bundles != &policy.ax_allowlist,
+                }
+            }),
         embedded: state.embedded,
         require_locked_use_auth: state.locked_use_auth.as_ref().is_some_and(|p| p.required()),
         files: state.files.clone(),
@@ -330,15 +349,18 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             can_interrupt: matches!(chat.session.state.as_str(), "running" | "waiting_approval")
                 && chat.session.mode != "cloud"
                 && chat.session.mode != "sidechat"
-                && offers(&chat.session, |c| c.interrupt),
+                && offers(state, &chat.session, Capability::Interrupt),
             can_choose_model: !matches!(
                 chat.session.mode.as_str(),
                 "cloud" | "cli" | "orca" | "sidechat"
-            ) && offers(&chat.session, |c| c.model_options),
+            ) && offers(state, &chat.session, Capability::ModelOptions),
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
                 && chat.session.mode != "chat"
                 && chat.session.mode != "cloud"
-                && offers(&chat.session, |c| c.files),
+                // No directory, nothing to browse: the daemon would
+                // answer "the session has no working directory".
+                && !chat.session.cwd.is_empty()
+                && offers(state, &chat.session, Capability::Files),
             provider_label: provider_label(&chat.session),
             composer_suggestion: if chat.session.read_only {
                 String::new()
@@ -1259,6 +1281,9 @@ mod tests {
         let session = &mut state.chat.as_mut().unwrap().session;
         session.mode = String::new();
         session.state = "idle".into();
+        // A session whose record gives no directory has no files to show.
+        assert!(!view_model(&state).chat.unwrap().can_browse_files);
+        state.chat.as_mut().unwrap().session.cwd = "/Users/example/project".into();
         let chat = view_model(&state).chat.unwrap();
         assert!(!chat.can_interrupt && chat.can_choose_model && chat.can_browse_files);
         assert_eq!(chat.provider_label, "Codex");
@@ -1349,15 +1374,22 @@ fn join_text(join: &app::JoinView) -> String {
     .into()
 }
 
-/// Whether the session's app declares a capability in its profile
-/// (`muster_agent::profile`). A provider this build has no profile for (a
-/// newer daemon's app) is not hidden: the target still decides every call.
-fn offers(
-    session: &muster_proto::v1::AgentSession,
-    pick: fn(&muster_agent::profile::Capabilities) -> bool,
-) -> bool {
+/// Whether the session's app declares a capability in its profile, on
+/// the machine the session is on (`muster_agent::route`): an app whose
+/// control waits for its owner's switch offers it only where that
+/// machine advertises the switch. A provider this build has no profile
+/// for (a newer daemon's app) is not hidden: the target still decides
+/// every call.
+fn offers(state: &State, session: &muster_proto::v1::AgentSession, capability: Capability) -> bool {
+    let host = if state.is_self(&session.device_id) {
+        state.self_info.as_ref()
+    } else {
+        state.manual_devices.get(&session.device_id)
+    };
+    let services = host.map_or(&[][..], |info| info.services.as_slice());
     !session.read_only
-        && muster_agent::profile::capabilities(&session.provider).is_none_or(|c| pick(&c))
+        && muster_agent::route::capabilities_on(&session.provider, Domain::App, services)
+            .is_none_or(|offered| offered.offers(capability))
 }
 
 /// The provider as the user knows it: a Chat-mode conversation is the
@@ -1594,6 +1626,67 @@ fn terminal_authorization(state: &State) -> Option<app::TerminalAuthorizationVie
             _ => "需要允许 Muster / musterd 自动化控制 iTerm2，并在 iTerm2 Settings → General → Magic 中启用 Python API。首次连接时还需允许 Muster 访问。",
         } }.into(),
     })
+}
+
+#[cfg(test)]
+mod owner_switch_tests {
+    use super::*;
+    use muster_proto::v1;
+
+    /// Orca's operations are offered for a session of a machine that
+    /// advertises its owner's switch, and nowhere else: not on a machine
+    /// that does not, nor on one this client knows nothing of.
+    #[test]
+    fn an_orca_session_offers_control_only_where_its_mac_advertises_the_switch() {
+        let switch = muster_agent::route::owner_switch("orca-ide").unwrap();
+        let mut state = State::new(true, Some("phone".into()));
+        let info = |services: &[&str]| v1::DeviceInfo {
+            services: services.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        state
+            .manual_devices
+            .insert("on".into(), info(&["agent", switch]));
+        state.manual_devices.insert("off".into(), info(&["agent"]));
+        let session = |provider: &str, device: &str| v1::AgentSession {
+            provider: provider.into(),
+            device_id: device.into(),
+            ..Default::default()
+        };
+        for capability in [Capability::Interrupt, Capability::ModelOptions] {
+            assert!(offers(&state, &session("orca-ide", "on"), capability));
+            assert!(!offers(&state, &session("orca-ide", "off"), capability));
+            assert!(!offers(&state, &session("orca-ide", "unknown"), capability));
+            // This device's own daemon is asked through `self_info`.
+            assert!(!offers(&state, &session("orca-ide", "phone"), capability));
+            // An app without a switch is offered as its profile declares.
+            assert!(offers(&state, &session("claude", "off"), capability));
+            assert!(offers(&state, &session("claude", "unknown"), capability));
+        }
+        // Files are read by the daemon from the session's directory, not
+        // through the control route: offered with the switch on or off.
+        for device in ["on", "off", "unknown", "phone"] {
+            assert!(offers(
+                &state,
+                &session("orca-ide", device),
+                Capability::Files
+            ));
+        }
+        state.self_info = Some(info(&[switch]));
+        assert!(offers(
+            &state,
+            &session("orca-ide", "phone"),
+            Capability::Interrupt
+        ));
+        assert!(offers(
+            &state,
+            &session("orca-ide", ""),
+            Capability::Interrupt
+        ));
+        let mut read_only = session("orca-ide", "on");
+        read_only.read_only = true;
+        assert!(!offers(&state, &read_only, Capability::Interrupt));
+    }
 }
 
 #[cfg(test)]

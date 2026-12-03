@@ -5,7 +5,9 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is ["--presence-operation"]) return PresencePrompt.RunWorker();
         ApplicationConfiguration.Initialize();
+        Application.SetDefaultFont(WorkspaceStyle.BodyFont);
         bool attach = args is ["--connect-installed"];
         string? fixture = null;
 #if MUSTER_ISOLATED_DEVELOPMENT

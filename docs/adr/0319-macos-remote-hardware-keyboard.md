@@ -1,7 +1,7 @@
 # 0319. Type on the focused macOS Remote video surface
 
 - Date: 2026-11-26
-- Status: Accepted; physical acceptance pending
+- Status: Accepted; key set superseded by [0349](0349-remote-key-forwarding-and-input-capture.md)
 - Related: [0314](0314-mobile-remote-keyboard.md)
 
 ## Context

@@ -3,6 +3,7 @@
 import MusterCore
 import SwiftUI
 #if os(macOS)
+import AppKit
 import CoreGraphics
 #endif
 
@@ -449,7 +450,7 @@ struct DeviceView: View {
                             Text(vm.deviceActions.desktopSessionText)
                             Button("Stop sharing") { core.stopSharingDesktop(with: member.deviceID) }
                         } else {
-                            LabeledContent("Effective access", value: member.desktopAccess == .mouse ? "View and mouse" : member.desktopAccess == .view ? "View only" : "Off")
+                            LabeledContent("Effective access", value: member.desktopAccess == .mouse ? "View and control" : member.desktopAccess == .view ? "View only" : "Off")
                             Text("Manage incoming desktop permissions in Settings → Access to this device.")
                         }
                     }
@@ -558,6 +559,9 @@ struct SettingsView: View {
     @ObservedObject private var keyboardPrefs = KeyboardPrefs.shared
     #endif
 
+    #if os(macOS)
+    @State private var orcaInstalled = false
+    #endif
     @State private var newBundle = ""
     @State private var category: Category?
 
@@ -715,18 +719,28 @@ struct SettingsView: View {
             )
         }
         Section("Application access") {
-            ForEach(policy.axAllowlist, id: \.self) { bundle in
+            #if os(macOS)
+            if orcaInstalled && vm.hasApplicationAccess {
+                Toggle("Control Orca sessions", isOn: Binding(
+                    get: { vm.applicationAccess.orcaEnabled },
+                    set: { core.editApplicationAccess(bundleID: vm.applicationAccess.orcaBundleID, enabled: $0) }
+                ))
+                Text("Muster can send messages and answer prompts using the access key Orca keeps on this Mac. Reading Orca chats does not use Accessibility. When control is off, you can still list and read chats.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            #endif
+            ForEach(vm.applicationAccess.bundles.indices, id: \.self) { index in
+                let bundle = vm.applicationAccess.bundles[index]
                 HStack {
                     Text(bundle)
                     Spacer()
-                    Button("Remove") { policy.axAllowlist.removeAll { $0 == bundle } }
+                    Button("Remove") { core.editApplicationAccess(bundleID: bundle, enabled: false) }
                 }
             }
             HStack {
                 TextField("Application bundle identifier", text: $newBundle)
                 Button("Add") {
-                    let bundle = newBundle.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !bundle.isEmpty && !policy.axAllowlist.contains(bundle) { policy.axAllowlist.append(bundle) }
+                    core.editApplicationAccess(bundleID: newBundle, enabled: true)
                     newBundle = ""
                 }
             }
@@ -767,7 +781,7 @@ struct SettingsView: View {
             }
         }
         Section {
-            Button("Save policy") { core.setPolicy(policy) }.disabled(!vm.hasPolicy || policy == vm.policy)
+            Button("Save policy") { core.setPolicy(policy) }.disabled(!vm.hasPolicy || (policy == vm.policy && !vm.applicationAccess.changed))
         }
     }
 
@@ -927,6 +941,16 @@ struct SettingsView: View {
         .onAppear {
             if !loaded { policy = vm.policy; loaded = true }
         }
+        #if os(macOS)
+        .task(id: vm.applicationAccess.orcaBundleID) {
+            let id = vm.applicationAccess.orcaBundleID
+            if !id.isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                orcaInstalled = FileManager.default.fileExists(atPath: url.path)
+            } else {
+                orcaInstalled = false
+            }
+        }
+        #endif
         .onChange(of: vm.policy) { _, new in policy = new }
     }
 }

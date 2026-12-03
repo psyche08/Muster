@@ -273,7 +273,7 @@ internal sealed class HistoryTranscript : NamedRichTextBox
                     if (span.Style.HasFlag(TextStyle.Bold)) rtf.Append(@"\b ");
                     if (span.Style.HasFlag(TextStyle.Italic)) rtf.Append(@"\i ");
                     if (span.Style.HasFlag(TextStyle.Heading)) rtf.Append(@"\fs").Append(fontSize + 6).Append(' ');
-                    if (span.Style.HasFlag(TextStyle.Code)) rtf.Append(@"\f1\highlight1 ");
+                    if (span.Style.HasFlag(TextStyle.Code)) rtf.Append(@"\f1\fs").Append((int)(WorkspaceStyle.CodePoints * 2)).Append(@"\highlight1 ");
                     if (span.Style.HasFlag(TextStyle.Quote)) rtf.Append(@"\cf2 ");
                     if (span.Style.HasFlag(TextStyle.Prompt)) rtf.Append(@"\highlight1 ");
                     cursor = Math.Min(end - lineOffset, part.Length);

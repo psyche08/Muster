@@ -45,13 +45,39 @@ impl Action {
 }
 
 impl QueuedMessage {
+    /// A message an app holds in its own queue, as the app's store names
+    /// it. `source` is the app's id for the message. `token` is what the
+    /// row's identity follows from: when it changes (an edit), the row gets
+    /// a new interaction id, and an action rendered for the old row finds
+    /// nothing. `actionable` offers both row actions.
+    pub(crate) fn held(
+        provider: Provider,
+        position: usize,
+        source: &str,
+        token: &str,
+        text: String,
+        actionable: bool,
+    ) -> Self {
+        Self {
+            provider,
+            id: format!(
+                "queued:{position:03}:{}",
+                hex::encode(Sha256::digest(token))
+            ),
+            source_id: format!("{}:{source}", provider.as_str()),
+            client_source_id: None,
+            text,
+            can_send: actionable,
+            can_delete: actionable,
+        }
+    }
     fn identities(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.source_id.as_str()).chain(self.client_source_id.as_deref())
     }
     #[cfg(test)]
     pub(crate) fn test(source_id: &str, text: &str) -> Self {
         Self {
-            provider: Provider::Codex,
+            provider: crate::codex::PROVIDER,
             id: format!("queued:000:{source_id}"),
             source_id: source_id.into(),
             client_source_id: None,
@@ -68,10 +94,7 @@ impl QueuedMessage {
             prompt: if self.text.is_empty() {
                 "Message with attachments".into()
             } else {
-                let preview = match self.provider {
-                    Provider::Codex => crate::codex::display_prompt(&self.text),
-                    _ => std::borrow::Cow::Borrowed(self.text.as_str()),
-                };
+                let preview = self.provider.driver().display_prompt(&self.text);
                 crate::text::clip(&preview, 8192)
             },
             optional: true,
@@ -254,7 +277,7 @@ pub(crate) fn read_claude(
             }
             let hash = hex::encode(Sha256::digest(format!("{session}:{offset}:{text}")));
             Some(QueuedMessage {
-                provider: Provider::Claude,
+                provider: crate::claude::PROVIDER,
                 id: format!("queued:{index:03}:{hash}"),
                 source_id: format!("claude:{session}:{offset}"),
                 client_source_id: None,
@@ -325,7 +348,7 @@ pub fn read_session(
             let token = serde_json::to_vec(&(session, &id, &payload))
                 .map_err(|e| Error::Unavailable(e.to_string()))?;
             server.push(QueuedMessage {
-                provider: Provider::Codex,
+                provider: crate::codex::PROVIDER,
                 source_id: format!("server:{id}"),
                 client_source_id: client.map(|id| format!("local:{id}")),
                 id: format!(
@@ -446,7 +469,7 @@ fn parse(bytes: &[u8]) -> Result<HashMap<String, Vec<QueuedMessage>>, Error> {
             // Editing text or attachments invalidates previously rendered actions.
             let token = serde_json::to_vec(&(session, id, text, context)).map_err(|_| invalid())?;
             messages.push(QueuedMessage {
-                provider: Provider::Codex,
+                provider: crate::codex::PROVIDER,
                 source_id: format!("local:{id}"),
                 client_source_id: None,
                 id: format!(
@@ -556,7 +579,7 @@ pub fn display_matches(provider: Option<Provider>, submitted: &str, preview: &st
     if matches(preview) {
         return true;
     }
-    if provider != Some(Provider::Codex) {
+    if provider != Some(crate::codex::PROVIDER) {
         return false;
     }
     let links = crate::receipt::unwrap_url_links(preview);
@@ -733,12 +756,12 @@ mod tests {
     fn formatted_preview_matching_is_display_only_and_provider_scoped() {
         let formatted = "Read [https://example.com/plan](https://example.com/plan) then…";
         assert!(display_matches(
-            Some(Provider::Codex),
+            Some(crate::codex::PROVIDER),
             "Read https://example.com/plan then review it",
             formatted
         ));
         assert!(!display_matches(
-            Some(Provider::Claude),
+            Some(crate::claude::PROVIDER),
             "Read https://example.com/plan then review it",
             formatted
         ));
@@ -748,17 +771,17 @@ mod tests {
             formatted
         ));
         assert!(!display_matches(
-            Some(Provider::Codex),
+            Some(crate::codex::PROVIDER),
             "Read https://example.com/plan then review it",
             "Read [https://example.com/plan](https://example.com/other) then…"
         ));
         assert!(
-            display_matches(Some(Provider::Codex), formatted, formatted),
+            display_matches(Some(crate::codex::PROVIDER), formatted, formatted),
             "literal submitted Markdown remains literal"
         );
         assert!(
             !crate::receipt::text_matches(
-                Provider::Codex,
+                crate::codex::PROVIDER,
                 "Read https://example.com/plan then review it",
                 formatted
             ),
@@ -957,7 +980,7 @@ mod tests {
     #[test]
     fn queue_admission_requires_a_new_provider_item_not_an_edit_or_reorder() {
         let current = Arc::new(std::sync::Mutex::new(vec![QueuedMessage {
-            provider: Provider::Codex,
+            provider: crate::codex::PROVIDER,
             id: "queued:000:old".into(),
             source_id: "local:1".into(),
             client_source_id: None,
@@ -975,7 +998,7 @@ mod tests {
         }
         assert!(!admission.confirmed());
         current.lock().unwrap().push(QueuedMessage {
-            provider: Provider::Codex,
+            provider: crate::codex::PROVIDER,
             id: "queued:000:new".into(),
             source_id: "server:2".into(),
             client_source_id: None,

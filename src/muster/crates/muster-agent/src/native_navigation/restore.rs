@@ -13,7 +13,19 @@ pub struct Inspection {
     pub session: Arc<str>,
     pub hint: Option<WindowHint>,
 }
+#[derive(Clone)]
+pub struct BorrowedDisclosure {
+    pub target: crate::ax_engine::sidebar::nested::NestedSession,
+    pub reached_child: bool,
+}
+pub type DisclosureSlot = Arc<Mutex<Option<BorrowedDisclosure>>>;
+type DisclosureOwner = (
+    DisclosureSlot,
+    Arc<dyn Fn() -> Result<(), Error> + Send + Sync>,
+);
+
 struct Record {
+    disclosure: std::sync::OnceLock<DisclosureOwner>,
     window: std::sync::OnceLock<Box<dyn std::any::Any + Send + Sync>>,
     dispatched: AtomicBool,
     may_activate: AtomicBool,
@@ -24,6 +36,7 @@ struct Record {
 impl Default for Record {
     fn default() -> Self {
         Self {
+            disclosure: Default::default(),
             window: Default::default(),
             dispatched: Default::default(),
             may_activate: Default::default(),
@@ -42,6 +55,53 @@ impl Drop for Worker {
 tokio::task_local! { pub(crate) static NAVIGATION: Navigation; }
 
 impl Navigation {
+    pub fn enable_disclosure(
+        &self,
+        slot: DisclosureSlot,
+        owner: impl Fn() -> Result<(), Error> + Send + Sync + 'static,
+    ) {
+        let _ = self.0.disclosure.set((slot, Arc::new(owner)));
+    }
+
+    /// Journal before AXPress: even an error may follow a delivered press.
+    pub fn expand(
+        target: &crate::ax_engine::sidebar::nested::NestedSession,
+        press: impl FnOnce() -> Result<(), Error>,
+        check: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let scope = NAVIGATION.try_with(Clone::clone).ok();
+        let (slot, owner) = scope
+            .as_ref()
+            .and_then(|n| n.0.disclosure.get())
+            .ok_or_else(|| {
+                Error::Unavailable("no owned desktop snapshot for nested navigation".into())
+            })?;
+        owner()?;
+        let mut journal = slot.lock().unwrap();
+        if journal.is_some() {
+            return Err(Error::Conflict(
+                "a nested disclosure is already borrowed".into(),
+            ));
+        }
+        check()?;
+        *journal = Some(BorrowedDisclosure {
+            target: target.clone(),
+            reached_child: false,
+        });
+        dispatch(false);
+        drop(journal);
+        press()
+    }
+
+    pub(super) fn reached_child() {
+        let _ = NAVIGATION.try_with(|scope| {
+            if let Some((slot, _)) = scope.0.disclosure.get()
+                && let Some(entry) = slot.lock().unwrap().as_mut()
+            {
+                entry.reached_child = true;
+            }
+        });
+    }
     pub fn for_inspection(session: &str, hint: Option<WindowHint>) -> Self {
         Self(
             Default::default(),
@@ -153,6 +213,37 @@ pub fn ownership(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn nested_disclosure_requires_owner_and_journals_even_a_failed_press() {
+        let scope = Navigation::default();
+        let slot = DisclosureSlot::default();
+        let target = crate::ax_engine::sidebar::nested::NestedSession {
+            parent: "parent".into(),
+            child: "child".into(),
+            parent_desktop: "parent-desktop".into(),
+            child_desktop: "child-desktop".into(),
+            parent_title: "Parent".into(),
+            child_title: "Child".into(),
+            provenance: "Started by Claude from Parent".into(),
+        };
+        let refused = || Err(Error::Conflict("changed".into()));
+        scope
+            .scope(async {
+                assert!(Navigation::expand(&target, || panic!(), || Ok(())).is_err());
+                scope.enable_disclosure(slot.clone(), || Ok(()));
+                assert!(Navigation::expand(&target, || panic!(), refused).is_err());
+                assert!(!scope.dispatched() && slot.lock().unwrap().is_none());
+                assert!(Navigation::expand(&target, refused, || Ok(())).is_err());
+                assert!(
+                    scope.dispatched()
+                        && slot.lock().unwrap().as_ref().map(|entry| &entry.target)
+                            == Some(&target)
+                );
+                assert!(Navigation::expand(&target, || panic!(), || Ok(())).is_err());
+            })
+            .await;
+    }
 
     #[tokio::test]
     async fn one_window_is_pinned_across_workers_but_not_across_operations() {

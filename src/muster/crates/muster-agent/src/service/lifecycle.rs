@@ -1,0 +1,163 @@
+//! Starting the service and its subscriptions.
+
+use crate::service::watch::watch_homes;
+use crate::*;
+
+impl AgentService {
+    pub fn start(config: AgentConfig) -> Arc<Self> {
+        let (events, _) = broadcast::channel(1024);
+        let (ctl_tx, ctl_rx) = mpsc::channel(256);
+        let cloud = Self::cloud_sources(&config);
+        let cli = config
+            .cli_runtime
+            .clone()
+            .map(|runtime| cli::Source::new(runtime, events.clone()));
+        let (predict, predict_rx) = match config.predictor {
+            Some(_) => {
+                let (tx, rx) = mpsc::unbounded_channel();
+                (Some(tx), Some(rx))
+            }
+            None => (None, None),
+        };
+        let links = Provider::all()
+            .filter_map(|p| Some((p, p.driver().link(&config)?)))
+            .collect();
+        let archive = Arc::new(muster_archive::Archive::open(config.muster_archive.clone()));
+        let sides = side_chat::journal::Store::open(config.side_chat_db.as_deref())
+            .map_err(|e| log::warn!("side chats unavailable: {e}"))
+            .ok();
+        let service = Arc::new(Self {
+            runtime: tokio::runtime::Handle::current(),
+            queue_reader: Mutex::new(queue::Reader::default()),
+            activity_reader: Default::default(),
+            pending_readers: Default::default(),
+            history_warming: Mutex::new(HashSet::new()),
+            open_locks: Mutex::new(HashMap::new()),
+            chatgpt_catalog: Mutex::new(chat_catalog::LocalCatalog::default()),
+            config,
+            inner: Mutex::new(Inner {
+                sides,
+                metadata_generation: 0,
+                sections: Default::default(),
+                catalog: HashMap::new(),
+                open: HashMap::new(),
+                controllers: HashMap::new(),
+                interactions: HashMap::new(),
+                exited: HashSet::new(),
+                runtime: HashMap::new(),
+                chats: HashMap::new(),
+                queued: HashMap::new(),
+                projects: HashMap::new(),
+                cloud: HashMap::new(),
+                watching: HashMap::new(),
+                predictions: HashMap::new(),
+            }),
+            events,
+            controller_events: ctl_tx,
+            cloud,
+            cloud_wake: tokio::sync::Notify::new(),
+            sources: Default::default(),
+            scan_lock: Default::default(),
+            metadata_lock: Default::default(),
+            cli,
+            links,
+            predict,
+            archive,
+        });
+        let (wake_tx, wake_rx) = mpsc::channel(1);
+        let pending = Arc::new(Mutex::new(discovery::Changes::default()));
+        let (watcher, complete) = watch_homes(&service.config, wake_tx.clone(), pending.clone());
+        tokio::spawn(
+            service
+                .clone()
+                .poll_loop(wake_rx, wake_tx, pending, watcher, complete),
+        );
+        tokio::spawn(service.clone().controller_loop(ctl_rx));
+        if let Some(rx) = predict_rx {
+            tokio::spawn(service.clone().prediction_loop(rx));
+        }
+        if !service.cloud.is_empty() {
+            tokio::spawn(service.clone().cloud_loop());
+        }
+        if let Some(source) = service.cli.clone() {
+            let weak = Arc::downgrade(&service);
+            tokio::spawn(async move {
+                let mut tick = 0u64;
+                loop {
+                    let Some(service) = weak.upgrade() else {
+                        break;
+                    };
+                    if tick % 3 == 0 {
+                        let titles = service
+                            .inner
+                            .lock()
+                            .unwrap()
+                            .catalog
+                            .values()
+                            .filter(|row| row.provider == claude::PROVIDER && row.custom_title)
+                            .map(|row| (row.id.clone(), row.meta.title.clone()))
+                            .collect();
+                        let _ = source.discover_with_titles(Some(&titles)).await;
+                    }
+                    let watched: Vec<_> = service
+                        .inner
+                        .lock()
+                        .unwrap()
+                        .watching
+                        .keys()
+                        .filter(|id| Domain::of(id) == Domain::Cli)
+                        .cloned()
+                        .collect();
+                    for id in watched {
+                        let _ = source.refresh(&id).await;
+                    }
+                    drop(service);
+                    tick = tick.wrapping_add(1);
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
+        }
+        service
+    }
+
+    pub fn cli_source(&self) -> Result<&Arc<cli::Source>, Error> {
+        self.cli
+            .as_ref()
+            .ok_or_else(|| Error::Unavailable("CLI sessions are unavailable on this device".into()))
+    }
+
+    pub fn watch_session(self: &Arc<Self>, session: &str) -> SessionWatch {
+        *self
+            .inner
+            .lock()
+            .unwrap()
+            .watching
+            .entry(session.to_owned())
+            .or_default() += 1;
+        self.cloud_wake.notify_one();
+        // A suggestion for the turn that ended before anyone watched.
+        self.want_prediction(session);
+        SessionWatch {
+            service: self.clone(),
+            session: session.to_owned(),
+        }
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+
+    pub fn controller_events(&self) -> mpsc::Sender<(String, ControllerEvent)> {
+        self.controller_events.clone()
+    }
+
+    /// Controllers outlive a single Locked Use transaction and its runtime.
+    pub fn controller_runtime(&self) -> tokio::runtime::Handle {
+        self.runtime.clone()
+    }
+
+    /// Whether anyone follows agent events now (an open watch).
+    pub fn watched(&self) -> bool {
+        self.events.receiver_count() > 0
+    }
+}

@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! The hook's request through the socket to a transport standing in for
 //! APNs: environment fallback, memory, and the reply lines the hook reads.
 use std::sync::{Arc, Mutex};

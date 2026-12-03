@@ -28,6 +28,7 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
                 && queue.try_send(input.clone()).is_err()
             {
                 state.desktop_session = None;
+                log::warn!("Desktop viewer input queue could not accept an event");
                 state.toast("Desktop input queue full. Reconnect to continue.", true);
             }
         }
@@ -179,6 +180,8 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
         Msg::DesktopFinished(id, result)
     });
 }
+/// Shown while a control session carries the mouse but not the keyboard.
+const KEYBOARD_OFF_STATUS: &str = "Viewing desktop · keyboard off. The host was locked when the session started, or runs an older Muster.";
 pub(super) fn progress(state: &mut State, id: u64, event: v1::DesktopSessionProgress) {
     let Ok(phase) = Phase::try_from(event.phase) else {
         return;
@@ -195,6 +198,9 @@ pub(super) fn progress(state: &mut State, id: u64, event: v1::DesktopSessionProg
             Phase::Occupied => "Desktop in use",
             Phase::Offered => "Shared with this device · waiting for viewer",
             Phase::Starting => "Connecting desktop…",
+            // Keys pressed in a mouse-only session go nowhere; say so rather
+            // than leave the viewer guessing.
+            Phase::Visible if s.mouse && !s.keyboard => KEYBOARD_OFF_STATUS,
             Phase::Visible => "Viewing desktop",
         }
         .into();
@@ -207,7 +213,10 @@ pub(super) fn finish(state: &mut State, id: u64, result: Result<(), Error>) {
     state.desktop_session = None;
     match result {
         Ok(()) => state.toast("Desktop session ended", false),
-        Err(e) => state.toast(e.to_string(), true),
+        Err(e) => {
+            log::warn!("Desktop session failed: {e}");
+            state.toast(e.to_string(), true);
+        }
     }
 }
 
@@ -285,5 +294,22 @@ mod tests {
             },
         );
         assert!(state.desktop_session.as_ref().unwrap().takeover.is_none());
+        // A mouse-only grant is named, because its key presses are discarded.
+        let visible = |mouse, keyboard| v1::DesktopSessionProgress {
+            keyboard,
+            mouse,
+            phase: Phase::Visible as i32,
+            takeover: None,
+        };
+        for (mouse, keyboard, status) in [
+            (true, false, KEYBOARD_OFF_STATUS),
+            (true, true, "Viewing desktop"),
+            (false, false, "Viewing desktop"),
+        ] {
+            progress(&mut state, 3, visible(mouse, keyboard));
+            let session = state.desktop_session.as_ref().unwrap();
+            assert_eq!(session.status, status);
+            assert_eq!((session.mouse, session.keyboard), (mouse, keyboard));
+        }
     }
 }

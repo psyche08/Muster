@@ -18,6 +18,7 @@ internal static class Program
     {
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
         Application.EnableVisualStyles();
+        Application.SetDefaultFont(WorkspaceStyle.BodyFont);
         Application.SetCompatibleTextRenderingDefault(false);
         string? captures = args switch {
             [] => null,
@@ -45,6 +46,7 @@ internal static class Program
         QueuedMessagesTests.Run(captures);
         AgentSidebarTests.Run(captures);
         BrowserPanelTests.Run();
+        PresencePromptTests.Run();
         ChatOptionsTests.Run();
         Console.WriteLine("Passed conversation options, refresh and scope changes.");
         InvitePanelTests.Run();

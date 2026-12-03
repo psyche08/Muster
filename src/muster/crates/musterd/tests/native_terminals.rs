@@ -100,11 +100,7 @@ async fn native_inventory_routes_existing_sessions_and_creation_is_deduplicated(
     let daemon = Daemon::start_with(config, Arc::new(DefaultPlatform), None)
         .await
         .unwrap();
-    let client = Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client = Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let Resp::TerminalSessions(list) = client
         .call(Req::TerminalSessions(v1::TerminalSessionsRequest::default()))
         .await
@@ -222,11 +218,7 @@ async fn iterm_handshake_failure_is_rejected_before_window_creation() {
     let daemon = Daemon::start_with(config, Arc::new(DefaultPlatform), None)
         .await
         .unwrap();
-    let client = Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client = Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let create = Req::TerminalCreate(v1::TerminalCreateRequest {
         source: "iterm2".into(),
         op_id: "fixture-setup".into(),
@@ -260,11 +252,7 @@ async fn a_finished_inventory_watch_delivers_its_final_source_error() {
     let daemon = Daemon::start_with(config, Arc::new(DefaultPlatform), None)
         .await
         .unwrap();
-    let client = Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client = Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let mut call = client
         .start(Req::TerminalSessions(v1::TerminalSessionsRequest {
             watch: true,
@@ -298,11 +286,7 @@ async fn fixture_client(
     let daemon = Daemon::start_with(config, Arc::new(DefaultPlatform), None)
         .await
         .unwrap();
-    let client = Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client = Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     (daemon, client)
 }
 fn status(response: Resp) -> v1::op_result::Status {

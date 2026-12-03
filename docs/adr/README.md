@@ -434,7 +434,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0316](0316-post-login-device-identity.md) | Accepted for verification | Verify the enrolled device identity outside the login session |
 | [0317](0317-resume-an-enrolled-windows-network-node.md) | Accepted for network startup | Resume an enrolled Windows network node by full device ID |
 | [0318](0318-windows-background-device-owner.md) | Accepted direction; migration in progress | Separate the Windows device owner from the interactive console |
-| [0319](0319-macos-remote-hardware-keyboard.md) | Accepted; physical acceptance pending | Type on the focused macOS Remote video surface |
+| [0319](0319-macos-remote-hardware-keyboard.md) | Accepted; key set superseded by 0349 | Type on the focused macOS Remote video surface |
 | [0320](0320-focused-windows-remote-keyboard.md) | Proposed | Send keyboard input from the focused Windows Remote viewer |
 | [0322](0322-native-cli-provider-identities.md) | Accepted | Give native CLI sessions provider-specific identities |
 | [0323](0323-cli-session-worktree-trust-and-auto-mode.md) | Accepted, installed-device acceptance pending | Open a CLI session in a trusted worktree, with Claude in auto mode |
@@ -445,10 +445,45 @@ superseding decisions get new numbers and bidirectional links.
 | [0328](0328-l4forwarder-exits-on-signal.md) | Accepted; source verified, release pending | Let a supervised l4forwarder exit on a signal |
 | [0329](0329-cli-child-path.md) | Accepted; source and tests verified, release pending | Give a CLI child the user's directories on its PATH |
 | [0330](0330-focused-remote-escape.md) | Accepted for implementation | Forward Escape from the focused Mac Remote viewer |
+| [0331](0331-windows-lockapp-window.md) | Proposed | Bind locked Windows capture to the foreground LockApp window |
 | [0332](0332-windows-requester-locked-use-auth.md) | Accepted for implementation | Make local confirmation optional for Windows Locked Use requests |
+| [0333](0333-windows-rtsp-time-wait.md) | Proposed | Verify Windows media socket ownership against live endpoints |
 | [0334](0334-harmony-leveldb-link.md) | Accepted, build verified | Link the in-memory LevelDB backend in application builds |
 | [0335](0335-harmony-device-version-47.md) | Accepted for packaging | Package HarmonyOS device build 47 |
 | [0336](0336-catboss-cli-sessions.md) | Accepted for implementation | Select a local CatBoss model for a native CLI session |
 | [0337](0337-harmony-agent-and-remote.md) | Accepted for implementation | Present Agent creation, catalog management and the paired desktop viewer on HarmonyOS |
 | [0338](0338-harmony-remote-presentation.md) | Accepted for implementation | Divide the HarmonyOS Remote workspace into device selection and a compact viewer |
 | [0339](0339-harmony-agent-catalog-layout.md) | Accepted for implementation | Give HarmonyOS agent sessions a title-first catalog |
+| [0340](0340-orca-app-provider.md) | Proposed | Adapt Orca.app as an App provider over its own runtime interface |
+| [0341](0341-provider-registry-and-session-routes.md) | Proposed; design recorded, implementation pending | One provider registry, typed session routes, and a provider-neutral agent service |
+| [0342](0342-codex-typography-tokens.md) | Accepted for implementation | Align Agent-session typography with Codex desktop through one token table |
+| [0343](0343-snapshot-first-accessibility-engine.md) | Proposed; census and design recorded | Drive every AX flow from bounded snapshots decided in Shared Rust, through one port per target process |
+| [0344](0344-version-1-2-0.md) | Accepted for packaging | Release Muster 1.2.0 |
+| [0345](0345-name-a-mouse-only-remote-session.md) | Accepted; physical acceptance pending | Name a mouse-only Remote session instead of discarding keys silently |
+| [0346](0346-desktop-control-includes-the-keyboard.md) | Accepted; physical acceptance pending | Desktop control is one permission covering mouse and keyboard |
+| [0347](0347-repeated-failure-log-levels.md) | Accepted | Report a repeated failure once, not on every retry |
+| [0348](0348-shared-download-store.md) | Accepted | Keep pinned build downloads in a store shared across checkouts |
+| [0349](0349-remote-key-forwarding-and-input-capture.md) | Accepted; corrected by 0350; physical acceptance pending | Forward every key and capture input on the macOS Remote viewer |
+| [0350](0350-host-engine-key-transitions.md) | Accepted; hands-on acceptance pending | Deliver real key transitions in the Remote host engine |
+| [0351](0351-covered-lease-skips-foreground-admission.md) | Proposed; phone-to-locked-Mac send verified | A covered Locked Use lease skips foreground window admission |
+| [0352](0352-reasoning-collapsed-by-default.md) | Accepted | Reasoning starts collapsed in a session |
+| [0353](0353-supervised-macos-install.md) | Accepted for this installation | Require peer confirmation for a remote-only macOS replacement |
+| [0354](0354-bound-claude-cli-titles.md) | Accepted | Show custom Claude titles on bound CLI sessions |
+| [0355](0355-peer-confirmed-staged-install.md) | Accepted | Confirm staged macOS installation from a paired viewer |
+| [0356](0356-bound-sdk-catalog-rows.md) | Accepted | Present one actionable row for a bound Claude SDK transcript |
+| [0357](0357-windows-workspace-validation.md) | Accepted | Build the Rust workspace on Windows |
+| [0358](0358-windows-reasoning-disclosure.md) | Accepted | Honor reasoning disclosure in the Windows transcript |
+| [0359](0359-commit-derived-desktop-version.md) | Accepted | Derive desktop release numbers from the integration history |
+| [0360](0360-windows-installer-signed-patches.md) | Accepted for implementation | Use Windows Installer publisher-signed patches for standard-user updates |
+| [0361](0361-windows-capture-startup-diagnostics.md) | Accepted | Record Windows capture startup failures |
+| [0362](0362-fresh-private-capture-launch-connection.md) | Accepted | Use a fresh connection for the private capture launch |
+| [0363](0363-mac-remote-activation-click.md) | Accepted | Deliver the macOS viewer activation click to the remote surface |
+| [0364](0364-windows-presence-request-deadline.md) | Accepted | Explain and expire interactive Windows presence requests |
+| [0365](0365-live-macos-transcript-items.md) | Accepted | Update live macOS transcript items in place |
+| [0366](0366-session-list-activity-and-client.md) | Accepted | Show a single catalog activity and client origin |
+| [0367](0367-overlapping-remote-pointer-gestures.md) | Accepted | Keep Apple Remote video running across overlapping pointer gestures |
+| [0368](0368-apple-release-1-3-5.md) | Accepted | Publish the paired Apple 1.3.5 release |
+| [0369](0369-native-cli-session-workspace-reads.md) | Accepted | Resolve native CLI workspace reads through the owning session |
+| [0370](0370-paired-agent-acceptance-harness.md) | Accepted | Keep paired Agent acceptance cases with the test harness |
+| [0371](0371-tabbed-codex-conversation-composer.md) | Accepted | Recognize the primary Codex conversation in a tabbed window |
+| [0372](0372-main-release-line.md) | Accepted for release | Continue the desktop release sequence on main |

@@ -209,6 +209,13 @@ public final class MusterCore: MusterShell {
         send(.setRelay(Muster_App_SetRelay.with { $0.relay = relay }))
     }
 
+    public func editApplicationAccess(bundleID: String, enabled: Bool) {
+        send(.editApplicationAccess(Muster_App_EditApplicationAccess.with {
+            $0.bundleID = bundleID
+            $0.enabled = enabled
+        }))
+    }
+
     public func setPolicy(_ policy: Muster_V1_Policy) {
         send(.setPolicy(Muster_App_SetPolicy.with { $0.policy = policy }))
     }

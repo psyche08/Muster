@@ -1923,11 +1923,20 @@ public nonisolated struct Muster_V1_DesktopKeyboard: Sendable {
     set {input = .key(newValue)}
   }
 
+  public var stroke: Muster_V1_DesktopKeyboard.Stroke {
+    get {
+      if case .stroke(let v)? = input {return v}
+      return Muster_V1_DesktopKeyboard.Stroke()
+    }
+    set {input = .stroke(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Input: Equatable, Sendable {
     case text(String)
     case key(Muster_V1_DesktopKeyboard.Key)
+    case stroke(Muster_V1_DesktopKeyboard.Stroke)
 
   }
 
@@ -1971,6 +1980,26 @@ public nonisolated struct Muster_V1_DesktopKeyboard: Sendable {
       .escape,
     ]
 
+  }
+
+  /// One physical key transition. `code` is a Windows virtual-key code, the
+  /// key identity GameStream carries; `modifiers` is the GameStream mask of
+  /// modifiers held after the transition: 1 Shift, 2 Control, 4 Alt/Option,
+  /// 8 Meta/Command.
+  public nonisolated struct Stroke: Sendable {
+    // SwiftProtobuf.Message conformance is added in an extension below. See the
+    // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+    // methods supported on all messages.
+
+    public var code: UInt32 = 0
+
+    public var down: Bool = false
+
+    public var modifiers: UInt32 = 0
+
+    public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+    public init() {}
   }
 
   public init() {}
@@ -3382,7 +3411,7 @@ public nonisolated struct Muster_V1_DeviceGrant: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// explicit receiver opt-in for a device-specific desktop.mouse rule
+  /// legacy: desktop.mouse now includes the keyboard; stored but not read for admission
   public var keyboard: Bool = false
 
   /// e.g. agents, agents:codex, terminals, terminal.view, net:tcp/22
@@ -3878,6 +3907,17 @@ public nonisolated struct Muster_V1_AgentSession: @unchecked Sendable {
   public var musterArchivable: Bool {
     get {_storage._musterArchivable}
     set {_uniqueStorage()._musterArchivable = newValue}
+  }
+
+  /// Historical evidence for display only. Superseded by the next submission.
+  public var lastTurnOutcome: String {
+    get {_storage._lastTurnOutcome}
+    set {_uniqueStorage()._lastTurnOutcome = newValue}
+  }
+
+  public var lastTurnUnix: UInt64 {
+    get {_storage._lastTurnUnix}
+    set {_uniqueStorage()._lastTurnUnix = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -9557,7 +9597,7 @@ nonisolated extension Muster_V1_DesktopPointer.Kind: SwiftProtobuf._ProtoNamePro
 
 nonisolated extension Muster_V1_DesktopKeyboard: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DesktopKeyboard"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}text\0\u{1}key\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}text\0\u{1}key\0\u{1}stroke\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9582,6 +9622,19 @@ nonisolated extension Muster_V1_DesktopKeyboard: SwiftProtobuf.Message, SwiftPro
           self.input = .key(v)
         }
       }()
+      case 4: try {
+        var v: Muster_V1_DesktopKeyboard.Stroke?
+        var hadOneofValue = false
+        if let current = self.input {
+          hadOneofValue = true
+          if case .stroke(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.input = .stroke(v)
+        }
+      }()
       default: break
       }
     }
@@ -9604,6 +9657,10 @@ nonisolated extension Muster_V1_DesktopKeyboard: SwiftProtobuf.Message, SwiftPro
       guard case .key(let v)? = self.input else { preconditionFailure() }
       try visitor.visitSingularEnumField(value: v, fieldNumber: 3)
     }()
+    case .stroke?: try {
+      guard case .stroke(let v)? = self.input else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -9619,6 +9676,46 @@ nonisolated extension Muster_V1_DesktopKeyboard: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Muster_V1_DesktopKeyboard.Key: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0UNSPECIFIED\0\u{1}BACKSPACE\0\u{1}RETURN\0\u{1}ESCAPE\0")
+}
+
+nonisolated extension Muster_V1_DesktopKeyboard.Stroke: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = Muster_V1_DesktopKeyboard.protoMessageName + ".Stroke"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}code\0\u{1}down\0\u{1}modifiers\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.code) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.down) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.modifiers) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.code != 0 {
+      try visitor.visitSingularUInt32Field(value: self.code, fieldNumber: 1)
+    }
+    if self.down != false {
+      try visitor.visitSingularBoolField(value: self.down, fieldNumber: 2)
+    }
+    if self.modifiers != 0 {
+      try visitor.visitSingularUInt32Field(value: self.modifiers, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DesktopKeyboard.Stroke, rhs: Muster_V1_DesktopKeyboard.Stroke) -> Bool {
+    if lhs.code != rhs.code {return false}
+    if lhs.down != rhs.down {return false}
+    if lhs.modifiers != rhs.modifiers {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
 }
 
 nonisolated extension Muster_V1_DesktopSessionProgress: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -12810,7 +12907,7 @@ nonisolated extension Muster_V1_TerminalLines: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentSession"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}provider\0\u{1}title\0\u{1}cwd\0\u{1}state\0\u{3}updated_unix\0\u{3}message_count\0\u{1}controller\0\u{1}archived\0\u{3}device_id\0\u{3}device_name\0\u{3}process_state\0\u{1}mode\0\u{3}parent_session_id\0\u{1}subagents\0\u{3}read_only\0\u{3}transcript_notice\0\u{3}composer_suggestion\0\u{3}descendant_activity\0\u{1}relationship\0\u{1}subsessions\0\u{3}section_id\0\u{3}section_position\0\u{3}search_snippet\0\u{3}parent_title\0\u{1}pinned\0\u{1}launch\0\u{3}muster_archivable\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}provider\0\u{1}title\0\u{1}cwd\0\u{1}state\0\u{3}updated_unix\0\u{3}message_count\0\u{1}controller\0\u{1}archived\0\u{3}device_id\0\u{3}device_name\0\u{3}process_state\0\u{1}mode\0\u{3}parent_session_id\0\u{1}subagents\0\u{3}read_only\0\u{3}transcript_notice\0\u{3}composer_suggestion\0\u{3}descendant_activity\0\u{1}relationship\0\u{1}subsessions\0\u{3}section_id\0\u{3}section_position\0\u{3}search_snippet\0\u{3}parent_title\0\u{1}pinned\0\u{1}launch\0\u{3}muster_archivable\0\u{3}last_turn_outcome\0\u{3}last_turn_unix\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -12841,6 +12938,8 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
     var _subsessions: [Muster_V1_AgentSession] = []
     var _launch: String = String()
     var _musterArchivable: Bool = false
+    var _lastTurnOutcome: String = String()
+    var _lastTurnUnix: UInt64 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12879,6 +12978,8 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
       _subsessions = source._subsessions
       _launch = source._launch
       _musterArchivable = source._musterArchivable
+      _lastTurnOutcome = source._lastTurnOutcome
+      _lastTurnUnix = source._lastTurnUnix
     }
   }
 
@@ -12925,6 +13026,8 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
         case 26: try { try decoder.decodeSingularBoolField(value: &_storage._pinned) }()
         case 27: try { try decoder.decodeSingularStringField(value: &_storage._launch) }()
         case 28: try { try decoder.decodeSingularBoolField(value: &_storage._musterArchivable) }()
+        case 29: try { try decoder.decodeSingularStringField(value: &_storage._lastTurnOutcome) }()
+        case 30: try { try decoder.decodeSingularUInt64Field(value: &_storage._lastTurnUnix) }()
         default: break
         }
       }
@@ -13017,6 +13120,12 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
       if _storage._musterArchivable != false {
         try visitor.visitSingularBoolField(value: _storage._musterArchivable, fieldNumber: 28)
       }
+      if !_storage._lastTurnOutcome.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._lastTurnOutcome, fieldNumber: 29)
+      }
+      if _storage._lastTurnUnix != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._lastTurnUnix, fieldNumber: 30)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -13054,6 +13163,8 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
         if _storage._subsessions != rhs_storage._subsessions {return false}
         if _storage._launch != rhs_storage._launch {return false}
         if _storage._musterArchivable != rhs_storage._musterArchivable {return false}
+        if _storage._lastTurnOutcome != rhs_storage._lastTurnOutcome {return false}
+        if _storage._lastTurnUnix != rhs_storage._lastTurnUnix {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -1,5 +1,5 @@
 //! Provider facts for ownership checks; no task or permission decisions here.
-use crate::{AgentService, Error, model::Provider};
+use crate::{AgentService, Error};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeIdentity {
@@ -25,16 +25,12 @@ impl AgentService {
         let Some(found) = inner.catalog.get(id) else {
             return Ok(Vec::new()); // independent/cloud sources have no local store
         };
-        let root = match found.provider {
-            Provider::Codex => &self.config.codex_home,
-            Provider::Claude => &self.config.claude_home,
-            Provider::Catdesk => &self.config.catdesk_home,
-            Provider::Deepseek => &self.config.deepseek_home,
-        }
-        .as_ref()
-        .ok_or_else(|| Error::Unavailable("Native provider store unavailable".into()))?
-        .canonicalize()
-        .map_err(|_| Error::Unavailable("Native provider store unavailable".into()))?;
+        let root = self
+            .config
+            .home(found.provider)
+            .ok_or_else(|| Error::Unavailable("Native provider store unavailable".into()))?
+            .canonicalize()
+            .map_err(|_| Error::Unavailable("Native provider store unavailable".into()))?;
         let store = root
             .to_str()
             .ok_or_else(|| Error::Unavailable("Native provider store is not UTF-8".into()))?

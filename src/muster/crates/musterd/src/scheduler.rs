@@ -705,9 +705,17 @@ async fn operate(daemon: &Arc<Daemon>, o: v1::AgentSchedulerOperate) -> Result<R
     }
 }
 
+/// Whether operating `provider`'s app goes through its windows, so that
+/// the daemon must hold the Accessibility grant. An app served through a
+/// local interface (Orca, DeepSeek Harness) is not read or driven through
+/// Accessibility; what its owner allows is the allowlist entry alone.
+fn through_accessibility(provider: &str) -> bool {
+    muster_agent::route::Route::of_app(provider).needs_accessibility()
+}
+
 /// Refusals that need no reservation: nothing would be attempted.
 pub(crate) fn preflight(daemon: &Daemon, provider: &str) -> Result<(), Error> {
-    if daemon.platform().accessibility() != Some(true) {
+    if through_accessibility(provider) && daemon.platform().accessibility() != Some(true) {
         return Err(Error::Unavailable(
             "Accessibility is not granted to musterd; nothing was reserved".into(),
         ));
@@ -742,9 +750,10 @@ pub(crate) async fn unlocked(daemon: &Arc<Daemon>, job: &Job) -> Result<Resp, Er
     {
         let checked = daemon.clone();
         let holder = job.holder.clone();
+        let windows = through_accessibility(&job.provider);
         let check = Arc::new(move || {
             !checked.platform().locked()
-                && checked.platform().accessibility() == Some(true)
+                && (!windows || checked.platform().accessibility() == Some(true))
                 && holder.live(&checked)
         });
         muster_agent::control_guard::scope(check, async {
@@ -989,6 +998,60 @@ mod tests {
         _dir: tempfile::TempDir,
         daemon: Arc<Daemon>,
         work: String,
+    }
+
+    /// A host that reports the Accessibility grant it is given.
+    struct Host(bool);
+    impl crate::Platform for Host {
+        fn accessibility(&self) -> Option<bool> {
+            Some(self.0)
+        }
+    }
+
+    #[tokio::test]
+    async fn accessibility_is_asked_only_for_an_app_driven_through_its_windows() {
+        let (claude, orca) = (&muster_core::apps::CLAUDE, &muster_core::apps::ORCA_IDE);
+        let offering = |granted: bool, allowed: Vec<String>| async move {
+            let dir = tempfile::tempdir().unwrap();
+            let mut config = crate::DaemonConfig::new(dir.path());
+            config.listen = false;
+            config.agent = None;
+            config.cloud = false;
+            config.bind = "127.0.0.1:0".parse().unwrap();
+            let daemon = Daemon::start_with(
+                config,
+                Arc::new(Host(granted)),
+                Some(Arc::new(muster_core::SoftSigner::generate())),
+            )
+            .await
+            .unwrap();
+            {
+                let mut policy = daemon.policy().write().unwrap();
+                policy.offer_agent = true;
+                policy.ax_allowlist = allowed;
+            }
+            (dir, daemon)
+        };
+        let both = || vec![claude.bundle_id.to_string(), orca.bundle_id.to_string()];
+
+        // Without the grant: an app driven through its windows is refused,
+        // Orca is not.
+        let (_dir, daemon) = offering(false, both()).await;
+        let refused = preflight(&daemon, claude.provider).unwrap_err();
+        assert!(matches!(&refused, Error::Unavailable(m) if m.contains("Accessibility")));
+        preflight(&daemon, orca.provider).unwrap();
+
+        // With it: both pass.
+        let (_dir, daemon) = offering(true, both()).await;
+        preflight(&daemon, claude.provider).unwrap();
+        preflight(&daemon, orca.provider).unwrap();
+
+        // The allowlist entry is Orca's switch and is asked either way.
+        for granted in [false, true] {
+            let (_dir, daemon) = offering(granted, Vec::new()).await;
+            let refused = preflight(&daemon, orca.provider).unwrap_err();
+            assert!(matches!(refused, Error::Unauthorized(_)));
+        }
     }
 
     async fn fixture() -> Fixture {

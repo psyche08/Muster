@@ -3,6 +3,8 @@
 //! the NetHelper XPC client.
 
 pub mod ax;
+mod ax_capture;
+mod ax_port;
 pub mod blackout;
 pub mod bundle;
 pub mod codesign;
@@ -10,6 +12,7 @@ pub mod events;
 pub mod ghostty;
 mod handoff;
 pub mod input;
+pub mod local_socket;
 pub mod lock;
 pub mod native_app;
 pub mod native_chat;

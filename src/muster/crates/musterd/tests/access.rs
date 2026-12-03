@@ -40,6 +40,7 @@ fn config(dir: &std::path::Path, relay: Option<String>, name: &str) -> DaemonCon
         claude_home: Some(dir.join("claude")),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(50),
         rescan: Duration::from_millis(200),
@@ -93,11 +94,7 @@ fn append_codex(path: &std::path::Path, text: &str) {
 }
 
 async fn client(daemon: &Daemon) -> Client {
-    Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    )
+    Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap())
 }
 
 fn unauthorized<T: std::fmt::Debug>(result: &Result<T, muster_rpc::Error>) -> bool {

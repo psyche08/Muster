@@ -1140,6 +1140,35 @@ namespace input {
     }
   }
 
+  void reset_keyboard_keys();
+
+  /**
+   * @brief Whether the Muster session may type on the desktop right now.
+   */
+  static bool muster_keyboard_allowed() {
+    return config::input.keyboard && muster_session::mouse_surface() == muster_session::surface::desktop && muster_keyboard_desktop();
+  }
+
+  /**
+   * @brief Release held keys once the session may no longer type.
+   *
+   * A key-up that arrives after a lock or a withdrawn grant is refused, so the
+   * engine releases the key itself instead of leaving it down and repeating.
+   *
+   * @return `true` when the keyboard is still allowed.
+   */
+  static bool muster_keyboard_guard() {
+    if (muster_keyboard_allowed()) {
+      return true;
+    }
+    if (key_press_repeat_id) {
+      task_pool.cancel(key_press_repeat_id);
+      key_press_repeat_id = nullptr;
+    }
+    reset_keyboard_keys();
+    return false;
+  }
+
   /**
    * @brief Re-emit a held key until its repeat task is cancelled.
    *
@@ -1151,6 +1180,12 @@ namespace input {
     // If key no longer pressed, stop repeating
     if (!key_press[make_kpid(key_code, flags)]) {
       key_press_repeat_id = nullptr;
+      return;
+    }
+
+    // The repeat task is the only code that runs while a key is held and no
+    // input arrives, so it also notices a lock or a withdrawn grant.
+    if (!muster_keyboard_guard()) {
       return;
     }
 
@@ -1199,11 +1234,8 @@ namespace input {
     auto &pressed = key_press[make_kpid(keyCode, packet->flags)];
     if (!pressed) {
       if (!release) {
-        // A new key has been pressed down, we need to check for key combo's
-        // If a key-combo has been pressed down, don't pass it through
-        if (input->shortcutFlags == input_t::SHORTCUT && apply_shortcut(keyCode) > 0) {
-          return;
-        }
+        // A Muster session has no engine shortcuts: Control+Alt+Shift chords
+        // reach the host like any other key.
 
         if (key_press_repeat_id) {
           task_pool.cancel(key_press_repeat_id);
@@ -2099,7 +2131,7 @@ namespace input {
     const auto magic = util::endian::little(payload->magic);
     const bool key = magic == KEY_DOWN_EVENT_MAGIC || magic == KEY_UP_EVENT_MAGIC || magic == UTF8_TEXT_EVENT_MAGIC;
     if (key) {
-      if (!config::input.keyboard || surface != muster_session::surface::desktop || !muster_keyboard_desktop()) return;
+      if (surface != muster_session::surface::desktop || !muster_keyboard_guard()) return;
     } else {
       input::print((void *) payload);
     }
@@ -2122,16 +2154,11 @@ namespace input {
       case SS_HSCROLL_MAGIC:
         passthrough(input, (PSS_HSCROLL_PACKET) payload);
         break;
-      case KEY_DOWN_EVENT_MAGIC: {
-        const auto key = reinterpret_cast<PNV_KEYBOARD_PACKET>(payload)->keyCode & 0xff;
-        // Deliver each supported key as a complete press before a disconnect or lock.
-        if (key == 0x08 || key == 0x0d || key == 0x1b) {
-          platf::keyboard_update(platf_input, key, false, 0);
-          platf::keyboard_update(platf_input, key, true, 0);
-        }
-        break;
-      }
+      case KEY_DOWN_EVENT_MAGIC:
       case KEY_UP_EVENT_MAGIC:
+        // Real key transitions: a held modifier or key stays down until its
+        // release, the session ends, or the keyboard guard releases it.
+        passthrough(input, (PNV_KEYBOARD_PACKET) payload);
         break;
       case UTF8_TEXT_EVENT_MAGIC:
         passthrough(static_cast<const NV_UNICODE_PACKET *>(static_cast<const void *>(payload)));

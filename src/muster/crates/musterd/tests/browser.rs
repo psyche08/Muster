@@ -79,7 +79,7 @@ async fn fixture() -> (
         ))),
     ));
     std::fs::create_dir(dir.path().join("browser")).unwrap();
-    let listener = tokio::net::UnixListener::bind(dir.path().join("browser/bridge.sock")).unwrap();
+    let listener = muster_local::Listener::bind(dir.path().join("browser/bridge.sock")).unwrap();
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
     tokio::spawn(async move {

@@ -35,6 +35,14 @@ internal static class TranscriptLinkTests
         using var reader = new HistoryTranscript { Dock = DockStyle.Fill };
         form.Controls.Add(reader);
         form.Show();
+        reader.Display(("device", "fonts"), ["Body code"], [], projectedStyles: [new(0, 5, 4, TextStyle.Code)]);
+        reader.Select(0, 1);
+        if (reader.SelectionFont is not { Name: "Segoe UI", SizeInPoints: 10.5f })
+            throw new Exception("Expected 10.5-point transcript body");
+        reader.Select(5, 1);
+        if (reader.SelectionFont is not { Name: "Consolas", SizeInPoints: 9f })
+            throw new Exception("Expected 9-point transcript code");
+        Console.WriteLine("Passed transcript body and code font readback.");
         var opened = new List<string>();
         reader.ActivateLink += opened.Add;
         void Click(int start)

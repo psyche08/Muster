@@ -1,12 +1,13 @@
 #requires -Version 7.4
 param(
-    [Parameter(Mandatory)][version]$Version,
+    [version]$Version,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$WintunArchive = $env:WINTUN_ARCHIVE
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path "$PSScriptRoot\..\..\..\..").Path
+if (!$Version) { $Version = [version](python "$root\scripts\desktop-version.py") }
 $project = "$root\src\native\windows"
 $out = [IO.Directory]::CreateDirectory($OutputDirectory).FullName
 $name = "Muster-$Version-win-x64.zip"

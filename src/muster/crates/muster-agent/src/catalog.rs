@@ -7,6 +7,36 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub const PAGE_SIZE: usize = 10;
 pub const CODEX_PINNED_SECTION: &str = "01984de2-8f74-7c91-a3b2-5c5e937cf318";
 
+pub(crate) fn merge_bound_transcripts(
+    rows: &mut Vec<AgentSession>,
+    bindings: &HashMap<String, String>,
+) -> HashMap<String, String> {
+    let sdk: HashSet<_> = rows
+        .iter()
+        .filter(|s| s.provider == "claude" && s.launch == "sdk")
+        .map(|s| (&s.device_id, &s.id))
+        .collect();
+    let mut aliases = HashMap::new();
+    let mut hidden = HashSet::new();
+    for row in rows
+        .iter()
+        .filter(|s| s.provider == "claude-cli" && !s.read_only)
+    {
+        if let Some(id) = bindings.get(&row.id)
+            && sdk.contains(&(&row.device_id, id))
+        {
+            aliases.insert(row.id.clone(), id.clone());
+            hidden.insert((row.device_id.clone(), id.clone()));
+        }
+    }
+    rows.retain(|s| {
+        !(s.provider == "claude"
+            && s.launch == "sdk"
+            && hidden.contains(&(s.device_id.clone(), s.id.clone())))
+    });
+    aliases
+}
+
 pub fn session_key(s: &AgentSession) -> String {
     serde_json::to_string(&(&s.device_id, &s.provider, &s.id)).unwrap()
 }
@@ -243,6 +273,32 @@ fn page_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_visible_bound_sdk_rows_merge_before_paging() {
+        let row = |host: &str, provider: &str, id: &str, launch: &str| AgentSession {
+            id: id.into(),
+            device_id: host.into(),
+            provider: provider.into(),
+            launch: launch.into(),
+            title: "Shared title".into(),
+            cwd: "/project".into(),
+            ..Default::default()
+        };
+        let sdk = row("one", "claude", "bound", "sdk");
+        let cli = row("one", "claude-cli", "owner", "muster");
+        let independent = row("one", "claude", "other", "sdk");
+        let peer = row("two", "claude", "bound", "sdk");
+        let bindings = HashMap::from([("owner".into(), "bound".into())]);
+        let mut rows = vec![sdk.clone(), cli.clone(), independent.clone(), peer.clone()];
+        assert_eq!(merge_bound_transcripts(&mut rows, &bindings), bindings);
+        assert_eq!(rows, [cli.clone(), independent, peer]);
+        let mut readonly = cli;
+        readonly.read_only = true;
+        let mut restricted = vec![sdk.clone(), readonly];
+        assert!(merge_bound_transcripts(&mut restricted, &bindings).is_empty());
+        assert_eq!(restricted[0], sdk);
+    }
+
     #[test]
     fn provider_pages_share_pin_budget_and_continue_without_duplicates() {
         let all: Vec<_> = ["claude", "codex"]

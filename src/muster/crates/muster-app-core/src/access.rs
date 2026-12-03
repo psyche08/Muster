@@ -16,6 +16,7 @@ const JOIN_DEFAULTS: &[&str] = &[
     "agents:claude",
     "agents:catdesk",
     "agents:deepseek",
+    "agents:orca-ide",
     "terminals",
 ];
 
@@ -24,7 +25,7 @@ const OTHER: &[(&str, &str)] = &[
     ("desktop.view", "View an unlocked desktop"),
     (
         "desktop.mouse",
-        "View an unlocked desktop and use the mouse",
+        "View and control an unlocked desktop (mouse and keyboard)",
     ),
     ("browser.view", "Read browser tabs and pages"),
     ("browser.control", "Control browser pages"),
@@ -426,7 +427,7 @@ mod tests {
         assert_eq!(section(&view, "chats").summary, "ChatGPT, Claude");
         assert_eq!(
             section(&view, "agents").summary,
-            "Codex, Claude Code, CatDesk, DeepSeek Harness"
+            "Codex, Claude Code, CatDesk, DeepSeek Harness, Orca"
         );
         assert_eq!(section(&view, "terminals").summary, "On");
         assert_eq!(section(&view, "other").summary, "None");

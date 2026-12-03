@@ -5,51 +5,40 @@ use std::path::PathBuf;
 
 pub use muster_proto::v1::{AgentMessage, AgentSession, PendingInteraction};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Provider {
-    Codex,
-    Claude,
-    /// CatDesk (bundle com.catpaw.cowork): sessions live in the app's own
-    /// SQLite store, not in a transcript file per session.
-    Catdesk,
-    /// DeepSeek Harness (bundle com.deepseek.dsh): one event log per
-    /// session, written as Zstandard frames; viewed, not driven.
-    Deepseek,
-}
+/// A desktop app whose sessions the service reads: a handle to its profile
+/// (ADR 0341). The registry (`muster_core::apps`) and `profiles/*.toml` say
+/// which apps exist; code that means one particular app names the constant
+/// its module defines (`codex::PROVIDER`).
+#[derive(Clone, Copy)]
+pub struct Provider(&'static crate::profile::App);
 
 impl Provider {
-    pub const ALL: [Provider; 4] = [
-        Provider::Codex,
-        Provider::Claude,
-        Provider::Catdesk,
-        Provider::Deepseek,
-    ];
+    /// The provider whose profile is `app`.
+    pub const fn of(app: &'static crate::profile::App) -> Self {
+        Self(app)
+    }
+
+    /// Every provider, in the registry's list order.
+    pub fn all() -> impl Iterator<Item = Provider> {
+        muster_core::apps::APPS
+            .iter()
+            .filter_map(|app| crate::profile::app(app.provider))
+            .map(Provider)
+    }
 
     pub fn as_str(self) -> &'static str {
-        match self {
-            Provider::Codex => "codex",
-            Provider::Claude => "claude",
-            Provider::Catdesk => "catdesk",
-            Provider::Deepseek => "deepseek",
-        }
+        self.0.provider()
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "codex" => Some(Provider::Codex),
-            "claude" => Some(Provider::Claude),
-            "catdesk" => Some(Provider::Catdesk),
-            "deepseek" => Some(Provider::Deepseek),
-            _ => None,
-        }
+        crate::profile::app(s).map(Provider)
     }
 
     /// Whether each session is one append-only JSONL transcript file, so
     /// file offsets, tails and backwards scans mean something (the
     /// profile's [`crate::profile::Source`]).
     pub fn file_transcripts(self) -> bool {
-        crate::profile::app(self.as_str())
-            .is_none_or(|app| app.source == crate::profile::Source::Jsonl)
+        self.0.source == crate::profile::Source::Jsonl
     }
 
     /// The record grammar and the hooks of a JSONL source; `None` for a
@@ -60,23 +49,32 @@ impl Provider {
         &'static crate::profile::Records,
         &'static dyn crate::jsonl::Hooks,
     )> {
-        let hooks: &'static dyn crate::jsonl::Hooks = match self {
-            Provider::Codex => &crate::codex::HOOKS,
-            Provider::Claude => &crate::claude::HOOKS,
-            Provider::Deepseek => &crate::deepseek::HOOKS,
-            Provider::Catdesk => return None,
-        };
-        Some((self.profile().records?, hooks))
+        Some((self.profile().records?, self.driver().hooks()?))
     }
 
     /// The app's profile (every provider has one).
     pub fn profile(self) -> &'static crate::profile::App {
-        match self {
-            Provider::Codex => &crate::profile::CODEX_APP,
-            Provider::Claude => &crate::profile::CLAUDE_APP,
-            Provider::Catdesk => &crate::profile::CATDESK_APP,
-            Provider::Deepseek => &crate::profile::DEEPSEEK_APP,
-        }
+        self.0
+    }
+}
+
+impl PartialEq for Provider {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl Eq for Provider {}
+
+impl std::hash::Hash for Provider {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state);
+    }
+}
+
+impl std::fmt::Debug for Provider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 

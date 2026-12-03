@@ -2,6 +2,11 @@ namespace Muster.Windows;
 
 internal static class WorkspaceStyle
 {
+    internal const float CodePoints = 9f;
+    internal static readonly Font BodyFont = new("Segoe UI", 10.5f);
+    internal static readonly Font SecondaryFont = new("Segoe UI", 9.75f);
+    internal static readonly Font MetadataFont = new("Segoe UI", 9f);
+
     public static Color Canvas => SystemColors.Window;
     public static Color Sidebar => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(246, 245, 242);
     public static Color Ink => SystemColors.WindowText;

@@ -62,11 +62,19 @@ async fn session_tree_and_git_preview_over_local_rpc() {
     config.bind = "127.0.0.1:0".parse().unwrap();
     config.cloud = false;
     config.agent = Some(muster_agent::AgentConfig {
+        cli_runtime: Some(
+            muster_agent::cli::runtime::NativeRuntime::with_programs(
+                &dir.path().join("cli"),
+                [("codex".into(), std::env::current_exe().unwrap())].into(),
+            )
+            .unwrap(),
+        ),
         codex_home: Some(codex),
         claude_home: None,
         claude_desktop: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         ..Default::default()
     });
     let socket = config.socket_path();
@@ -95,6 +103,26 @@ async fn session_tree_and_git_preview_over_local_rpc() {
     })
     .await
     .expect("synthetic session discovery");
+    let cli_id = daemon
+        .agent()
+        .unwrap()
+        .cli_source()
+        .unwrap()
+        .create(
+            tree.to_str().unwrap(),
+            "codex",
+            "create-example",
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+    for session in [id, cli_id.as_str()] {
+        check_previews(&client, session).await;
+    }
+    daemon.shutdown().await;
+}
+
+async fn check_previews(client: &Client, id: &str) {
     let Resp::FileList(list) = client
         .call(Req::AgentFiles(v1::AgentFilesRequest {
             session: id.into(),
@@ -143,5 +171,4 @@ async fn session_tree_and_git_preview_over_local_rpc() {
         panic!("expected patch")
     };
     assert!(diff.diff.contains("+sample text"));
-    daemon.shutdown().await;
 }

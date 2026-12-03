@@ -79,10 +79,40 @@ internal static class TranscriptStepsTests
               "stale action after navigating away and back");
         using (var menu = Menu()) Group(menu, 1).DropDownItems[0].PerformClick();
         Check(!steps.Lines().Contains("Read sample · completed"), "collapse Rust-default-expanded steps");
+        ReasoningDisclosure();
         TurnSummaries();
         CopyCodeBlocks();
         FileDiffs();
         Console.WriteLine("Passed native work disclosure, lazy loading, retry, context isolation and transcript notices.");
+    }
+
+    static void ReasoningDisclosure()
+    {
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "session" }, MessageCount = 2 };
+        var root = new ChatBlock { Id = "one", Kind = "reasoning", Title = "Reasoning",
+            Message = new() { Id = "m1", Role = "assistant", Text = "First body" } };
+        var child = root.Clone();
+        child.Id = "two";
+        child.Message.Id = "m2";
+        child.Message.Text = "Second body";
+        view.Timeline.Add(root);
+        view.Timeline.Add(new ChatBlock { Id = "work", Kind = "working", Title = "Working",
+            DefaultExpanded = true, Children = { child } });
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        bool Shown(string body) => steps.Lines().Contains(body);
+        if (Shown("First body") || Shown("Second body")) throw new InvalidOperationException("Initial reasoning disclosure");
+        using var menu = steps.Menu(_ => throw new InvalidOperationException("Unexpected request"), () => {});
+        menu.Items[2].PerformClick();
+        steps.Display(view.Clone());
+        if (Shown("First body") || !Shown("Second body")) throw new InvalidOperationException("Refreshed nested reasoning");
+        menu.Items[0].PerformClick();
+        if (!Shown("First body")) throw new InvalidOperationException("Top-level reasoning action");
+        view.Session.Id = "another";
+        steps.Display(view);
+        menu.Items[0].PerformClick();
+        if (Shown("First body") || Shown("Second body")) throw new InvalidOperationException("Session-scoped reasoning");
+        Console.WriteLine("Passed collapsed top-level and nested reasoning, menu expansion, refresh and session switch.");
     }
 
     static void TurnSummaries()

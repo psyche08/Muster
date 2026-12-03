@@ -6,7 +6,10 @@ including the record grammar of the two JSONL sources (step 3). Since
 2026-10-31 DeepSeek Harness is the first app added as a profile (step 5),
 viewed ([ADR 0073](adr/0073-deepseek-harness-session-viewing.md)) and driven
 through Muster's plugin inside it rather than Accessibility
-([ADR 0074](adr/0074-deepseek-harness-plugin-control.md)).
+([ADR 0074](adr/0074-deepseek-harness-plugin-control.md)). Orca has a
+profile too: its chats are read from its own store, and a `[runtime]` table
+names the local interface the app itself serves
+([ADR 0340](adr/0340-orca-app-provider.md)).
 
 A profile describes one desktop app whose sessions Muster views and
 controls: who it is, how its windows and sessions are found, what its
@@ -29,8 +32,8 @@ target's local Accessibility allowlist.
 | File | Content |
 |---|---|
 | `vocabulary.toml` | `[labels]`: named label lists shared by profiles, referred to as `"$name"` |
-| `claude.toml`, `codex.toml`, `catdesk.toml`, `deepseek.toml` | One app each; the file name is its agent provider |
-| `build.rs` | Lists the apps in scan order (`APPS`), validates every file, writes `$OUT_DIR/profiles.rs`: the `Controls`, `ChatControls`, `Records`, `Cloud` and `App` statics |
+| `claude.toml`, `codex.toml`, `catdesk.toml`, `deepseek.toml`, `orca-ide.toml` | One app each; the file name is its agent provider |
+| `build.rs` | Takes every `profiles/<provider>.toml` as an app, in scan order (`ORDER`, then by name), validates every file, writes `$OUT_DIR/profiles.rs`: the `Controls`, `ChatControls`, `Records`, `Cloud` and `App` statics |
 
 The build fails with the file and table named when a field is unknown, a
 strategy is not one of the engine's, a `$label` has no list, or a table
@@ -46,7 +49,7 @@ given. Wherever `labels` appears it is either a list of strings or
 
 | Field | Values | Meaning |
 |---|---|---|
-| `provider` | `[a-z0-9-]+` | The agent provider; must equal the file name and a `muster_core::apps` entry (`CLAUDE`, `CODEX`, `CATDESK`, `DEEPSEEK`), which holds labels, bundle id and signing team |
+| `provider` | `[a-z0-9-]+` | The agent provider; must equal the file name and a `muster_core::apps` entry (`CLAUDE`, `CODEX`, `CATDESK`, `DEEPSEEK`, `ORCA_IDE`), which holds labels, bundle id and signing team |
 | `doc` | text | The generated static's documentation |
 | `executable` | path suffix | The main executable, e.g. `Claude.app/Contents/MacOS/Claude` (libproc lookup) |
 | `gui` | `executable`, `command-socket` | Which processes show windows: every process running the executable, or only the one the app's owner-only command socket reports (CatDesk's helpers run the same binary). Required with `[controls]`, forbidden without |
@@ -78,12 +81,16 @@ ChatGPT and Claude remain AX-controlled Apps, with no event-only Hook plugin.
 | `files` | The session's working tree, files and git history can be browsed |
 | `model_options` | Native agent and Chat modes offer model and effort choices |
 
-Without a `[controls]` table, `model_options` must be false and there is
-no `[chat]`; `send`, `respond` and `interrupt` then need a `[plugin]` table:
-an app is driven only through controls its profile records or through
-Muster's plugin inside it, never both. Three more capabilities follow
-from the tables present and cannot be declared separately: `questions` (a `[controls.questions]` table, or `[plugin]` with `questions = true`), `queue`
-(`[controls.queue]`) and `chat` (`[chat]`). The daemon rejects an operation
+A profile has at most one of `[controls]`, `[plugin]` and `[runtime]`: an
+app is driven through controls its profile records, through Muster's plugin
+inside it, or through the interface the app itself serves, never two of
+them. `send`, `respond` and `interrupt` need one of the three. `[chat]`
+needs `[controls]`; `model_options` needs `[controls]` or `[runtime]`.
+Three more capabilities follow from the tables present and cannot be
+declared separately: `questions` (a `[controls.questions]` table, or
+`[plugin]` or `[runtime]` with `questions = true`), `queue`
+(`[controls.queue]`, or `[runtime]` with `queue = true`) and `chat`
+(`[chat]`). The daemon rejects an operation
 the profile does not declare before any queue, lock, unlock or ledger entry
 ("CatDesk does not offer queued messages"), and `muster-app-core` projects
 the declared set into `ChatView.can_interrupt`, `can_choose_model` and
@@ -207,12 +214,36 @@ Accessibility-driven session; only the Accessibility steps are skipped.
 | `protocol` | 1 or more | The wire protocol the plugin speaks; a plugin reporting another is not used |
 | `questions` | bool | Question cards are answered through it (the `questions` capability) |
 
+### `[runtime]`: the app's own local interface (optional)
+
+The app's sessions are driven through an interface the app itself serves
+on this Mac, which Muster finds through a descriptor file the app writes
+into its data directory while it runs (`muster_agent::orca_ide`; Orca,
+[ADR 0340](adr/0340-orca-app-provider.md)). Nothing of Muster's runs
+inside the app. It excludes `[controls]` and `[plugin]`, needs no
+`[source]` table, and the app's windows are never scanned. Every exchange
+is bound to the serving process, verified against the app's signing
+requirement, and the daemon's rules apply as for `[plugin]`. Like
+`[plugin]` it puts the app on `Route::Plugin`.
+
+| Field | Values | Meaning |
+|---|---|---|
+| `descriptor` | relative path | The file under the app's home that names the running instance and its socket (`orca-runtime.json`); no leading `/`, no `..` |
+| `switch` | service name, optional | The service a Mac advertises while its owner lets Muster use the interface (`agent.orca-ide.control.v1`). The interface carries a credential the app wrote for its own clients, so what the profile declares of it holds only on a Mac that advertises it: elsewhere `route::capabilities_on` keeps only what never uses the interface (`route::APART_FROM_CONTROL`: `files`), and the daemon refuses every control operation while the switch is off |
+| `questions` | bool | Question cards are answered through it (the `questions` capability) |
+| `queue` | bool, optional | Messages are queued and their queue is managed through it (the `queue` capability); false when absent |
+
+A profile declares only what the build offers. Orca's declares what its
+interface offers; the owner's switch decides, per Mac, whether any of it
+is offered there (ADR 0340, section 14).
+
 ### `[controls]`: the agent conversation
 
 Optional. Without it the app's windows are never driven: the daemon never
 scans them (`App::driven()` is false) and `App::controls()` answers with
 `Controls::UNRECORDED`, whose selectors match nothing. Its sessions are then
-viewed, or driven through its `[plugin]` (DeepSeek Harness).
+viewed, or driven through its `[plugin]` (DeepSeek Harness) or `[runtime]`
+(Orca).
 
 | Field | Values | Meaning |
 |---|---|---|
@@ -228,6 +259,8 @@ viewed, or driven through its `[plugin]` (DeepSeek Harness).
 | `approval_scope` | `web-area` (default) or `main-conversation` | Require complete bound ancestry; the latter requires a main landmark and excludes complementary/navigation/tab panels |
 | `permission_card_prefix` | Optional nonempty string | Named permission group; expose only its exact enabled approval controls and include its request text. Multiple cards withhold decisions |
 | `sessions` | table | How sessions are listed (below) |
+| `bound_window` | bool, optional | The app can show a session per window, so an operation is bound to the one window that shows its session and nothing is read or pressed in another (Claude, Codex; ADR 0296). False: the application is read as a whole |
+| `pages` | table, optional | How a page's URL names what it shows, for the page a navigation leaves and returns to. `code`: the form of a session page, `desktop-id` (the app's own id of the conversation, which its registry maps to the session; Claude), `thread` (the session's id itself; Codex) or `route` (a popout window's route carries the id, the main window shows the runtime's current session; CatDesk). `chat` (`host`, `segment`): a Chat conversation is `https://<host><segment><uuid>`; where the profile also has a `[chat]` table, `segment` must equal `[chat.url] segment`, or the build fails. The forms of `code` are a closed set that code interprets: an app whose session page has another form needs a new form in `profile::CodePage` and its reading in `navigation_restore`, a code change and not profile data alone |
 | `queue` | table, optional | The app's queue of prompts sent while a turn runs: `row` (a control only a queued row carries), `send_now`, `delete`, and `delete_returns_text` (default `false`; `true` when deleting puts the message back into the composer, so a delete needs an empty composer and clears only the returned text) |
 | `questions` | table, optional | Question cards: `submit`, `next`, `back`, `other` labels; `paged` (one page per question), `refresh_renderer` (ask Chromium for a fresh read), `button_choices` (a single-select card of plain buttons answers on press), `immediate_suggestions` (optional suggestion cards answer on press) |
 
@@ -240,7 +273,7 @@ else the description, which finds a Chromium button labelled only by
 
 | `kind` | Fields | Meaning |
 |---|---|---|
-| `sidebar` | `landmarks` (navigation and complementary landmarks list sessions too), `standalone_title` (one exact title with recognized status/delegation metadata; incomplete or ambiguous labels refuse selection), `separate_conversation_views` (each conversation is its own web area beside the app shell, so the sidebar walk may skip those views; false when one web area holds both the list and the conversation), `outside_main` (optional: the list sits beside the main landmark, so the sidebar walk skips the main landmark and reads it only when it finds no list beside it; ADR 0307), `more` (`prefix`, `suffix`: the control that lists older sessions, named `<prefix><count><suffix>`) | Rows in the app shell's sidebar |
+| `sidebar` | `landmarks` (navigation and complementary landmarks list sessions too), `standalone_title` (one exact title with recognized status/delegation metadata; incomplete or ambiguous labels refuse selection), `separate_conversation_views` (each conversation is its own web area beside the app shell, so the sidebar walk may skip those views; false when one web area holds both the list and the conversation), `outside_main` (optional: the list sits beside the main landmark, so the sidebar walk skips the main landmark and reads it only when it finds no list beside it; ADR 0307), `more` (`prefix`, `suffix`: the control that lists older sessions, named `<prefix><count><suffix>`), `in_window` (optional; `sidebars`: what the sidebar's landmark is named, `identifiers`: optional identifiers of a node that is the sidebar whatever it is named, `unavailable`: the heading of the alert the app shows while its service cannot be reached. Its optional `disclosure` table gives the `show` and `hide` prefixes and the counted `sessions`, `pending` and `unread` labels of a nested session list. The app driver supplies the registered parent and child. A look that reads one window only, for an operation bound to a window or while the app is not in front, then reads inside the conversation's web area and takes only that landmark as the list) | Rows in the app shell's sidebar |
 | `page-rows` | none | Pressable rows of the main window's page, found from the text reading the title |
 
 ### `[chat]`: the app's Chat mode (optional)
@@ -355,7 +388,10 @@ when the provider also declares the rollout a subagent; ordinary forks remain
 independent sessions. Claude children are discovered in
 `projects/<project>/<parent UUID>/subagents/agent-<agent ID>.jsonl`, with IDs
 scoped to the parent. Only these separate child files read `isSidechain`
-messages; parent transcripts retain their sidechain filtering.
+messages; parent transcripts retain their sidechain filtering. Orca keeps a
+sub-agent's rows in its chat's journal: each producer with visible rows is a
+child `orca-subagent:<session>:<sub-agent>` whose history is those rows
+(ADR 0340, section 13).
 
 Shared Rust projects the relationship and read-only flag, scopes navigation to
 the same device, hides composer/approval/interrupt controls, and rejects

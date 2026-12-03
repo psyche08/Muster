@@ -1370,40 +1370,100 @@ mod tests {
     }
 }
 
-/// A positive ancestry hint requires every parent to still list its child.
-/// Unknown, cyclic, replaced and over-budget paths are never positive evidence;
-/// the OS adapter may fall back to a fresh bounded descendant scan.
+/// What the OS reports when asked for one live element's parent.
+pub enum Parent<N> {
+    Element(N),
+    Unavailable,
+    InvalidElement,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ancestry {
+    Present,
+    InvalidTarget,
+    NeedsScan,
+}
+
+/// Every parent must still list its child. Only the OS reporting the
+/// *target itself* invalid rules out membership without a descendant scan.
+pub fn reciprocal_path<N: Clone + PartialEq>(
+    ancestor: &N,
+    descendant: &N,
+    mut parent: impl FnMut(&N) -> Parent<N>,
+    mut lists_child: impl FnMut(&N, &N) -> bool,
+    mut within_budget: impl FnMut() -> bool,
+) -> Ancestry {
+    let mut node = descendant.clone();
+    let mut seen = Vec::new();
+    for depth in 0..64 {
+        if !within_budget() || seen.contains(&node) {
+            return Ancestry::NeedsScan;
+        }
+        if &node == ancestor {
+            return Ancestry::Present;
+        }
+        seen.push(node.clone());
+        let next = match parent(&node) {
+            Parent::Element(next) => next,
+            Parent::InvalidElement if depth == 0 => return Ancestry::InvalidTarget,
+            _ => return Ancestry::NeedsScan,
+        };
+        if !within_budget() || !lists_child(&next, &node) {
+            return Ancestry::NeedsScan;
+        }
+        node = next;
+    }
+    Ancestry::NeedsScan
+}
+
+/// For callers whose parent observation provides no OS error.
 pub fn reciprocal_ancestor<N: Clone + PartialEq>(
     ancestor: &N,
     descendant: &N,
     mut parent: impl FnMut(&N) -> Option<N>,
-    mut lists_child: impl FnMut(&N, &N) -> bool,
-    mut within_budget: impl FnMut() -> bool,
+    lists_child: impl FnMut(&N, &N) -> bool,
+    within_budget: impl FnMut() -> bool,
 ) -> bool {
-    let mut node = descendant.clone();
-    let mut seen = Vec::new();
-    for _ in 0..64 {
-        if !within_budget() || seen.contains(&node) {
-            return false;
-        }
-        if &node == ancestor {
-            return true;
-        }
-        seen.push(node.clone());
-        let Some(next) = parent(&node) else {
-            return false;
-        };
-        if !within_budget() || !lists_child(&next, &node) {
-            return false;
-        }
-        node = next;
-    }
-    false
+    reciprocal_path(
+        ancestor,
+        descendant,
+        |n| parent(n).map_or(Parent::Unavailable, Parent::Element),
+        lists_child,
+        within_budget,
+    ) == Ancestry::Present
 }
 
 #[cfg(test)]
 mod ancestry_tests {
     use super::reciprocal_ancestor;
+
+    #[test]
+    fn invalid_target_skips_the_walk_but_an_invalid_parent_does_not() {
+        use super::{Ancestry, Parent, reciprocal_path};
+        let path = |failed_node| {
+            reciprocal_path(
+                &0,
+                &3,
+                |n| {
+                    if *n == failed_node {
+                        Parent::InvalidElement
+                    } else {
+                        Parent::Element(n - 1)
+                    }
+                },
+                |_, _| true,
+                || true,
+            )
+        };
+        assert_eq!(path(3), Ancestry::InvalidTarget);
+        assert_eq!(path(2), Ancestry::NeedsScan);
+        assert_eq!(path(1), Ancestry::NeedsScan);
+        assert_eq!(path(0), Ancestry::Present);
+        assert_eq!(
+            reciprocal_path(&0, &3, |_| Parent::Unavailable, |_, _| true, || true),
+            Ancestry::NeedsScan
+        );
+    }
 
     #[test]
     fn ancestry_checks_edges_without_visiting_unrelated_descendants() {

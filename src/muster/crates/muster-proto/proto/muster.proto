@@ -324,10 +324,20 @@ message DesktopPointer {
 }
 message DesktopKeyboard {
   enum Key { UNSPECIFIED = 0; BACKSPACE = 1; RETURN = 2; ESCAPE = 3; }
+  // One physical key transition. `code` is a Windows virtual-key code, the
+  // key identity GameStream carries; `modifiers` is the GameStream mask of
+  // modifiers held after the transition: 1 Shift, 2 Control, 4 Alt/Option,
+  // 8 Meta/Command.
+  message Stroke {
+    uint32 code = 1;
+    bool down = 2;
+    uint32 modifiers = 3;
+  }
   uint64 session = 1;
   oneof input {
     string text = 2;
     Key key = 3;
+    Stroke stroke = 4;
   }
 }
 message DesktopSessionProgress {
@@ -678,7 +688,7 @@ message GrantSet {
 }
 
 message DeviceGrant {
-  bool keyboard = 3; // explicit receiver opt-in for a device-specific desktop.mouse rule
+  bool keyboard = 3; // legacy: desktop.mouse now includes the keyboard; stored but not read for admission
   string scope = 1; // e.g. agents, agents:codex, terminals, terminal.view, net:tcp/22
   repeated string device_ids = 2;
 }
@@ -849,6 +859,9 @@ message AgentSession {
   // CLI-started session the provider's desktop app does not list. Provider
   // stores are never written.
   bool muster_archivable = 28;
+  // Historical evidence for display only. Superseded by the next submission.
+  string last_turn_outcome = 29; // completed | interrupted | failed | empty
+  uint64 last_turn_unix = 30;
 }
 
 message AgentSection {

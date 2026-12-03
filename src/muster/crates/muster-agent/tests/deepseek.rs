@@ -201,6 +201,7 @@ async fn lists_reads_and_follows_deepseek_sessions() {
         claude_desktop: None,
         catdesk_home: None,
         deepseek_home: Some(home.into()),
+        orca: Default::default(),
         poll: Duration::from_millis(50),
         rescan: Duration::from_millis(200),
         ..Default::default()
@@ -368,11 +369,13 @@ async fn lists_reads_and_follows_deepseek_sessions() {
 
 /// A stand-in for the `muster-dsh-bridge` plugin on a real socket: the
 /// state it reports, and every request it was sent.
+#[cfg(unix)]
 struct FakePlugin {
     state: std::sync::Arc<std::sync::Mutex<Value>>,
     requests: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
 }
 
+#[cfg(unix)]
 impl FakePlugin {
     fn serve(socket: &Path, state: Value) -> Self {
         use std::io::{BufRead, BufReader};
@@ -409,8 +412,10 @@ impl FakePlugin {
 }
 
 /// This test process serves the socket; it stands for the signed app.
+#[cfg(unix)]
 struct ThisProcess(std::sync::atomic::AtomicBool);
 
+#[cfg(unix)]
 impl muster_agent::deepseek_app::Host for ThisProcess {
     fn verify(&self, pid: u32) -> Option<muster_agent::controller::ProcessIdentity> {
         (pid == std::process::id())
@@ -421,6 +426,7 @@ impl muster_agent::deepseek_app::Host for ThisProcess {
     }
 }
 
+#[cfg(unix)]
 async fn refresh(service: &std::sync::Arc<AgentService>, host: &std::sync::Arc<ThisProcess>) {
     let (service, host) = (service.clone(), host.clone());
     tokio::task::spawn_blocking(move || {
@@ -431,6 +437,7 @@ async fn refresh(service: &std::sync::Arc<AgentService>, host: &std::sync::Arc<T
     .unwrap();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn drives_a_session_through_the_plugin() {
     let home = tempfile::tempdir().unwrap();
@@ -446,6 +453,7 @@ async fn drives_a_session_through_the_plugin() {
         claude_desktop: None,
         catdesk_home: None,
         deepseek_home: Some(home.into()),
+        orca: Default::default(),
         poll: Duration::from_millis(50),
         rescan: Duration::from_millis(200),
         ..Default::default()

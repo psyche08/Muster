@@ -39,7 +39,7 @@ typedef enum _D3DKMT_GPU_PREFERENCE_QUERY_STATE : DWORD {
 
 #include "display.h"
 #include "misc.h"
-#include "muster_ordinary_desktop.h"
+#include "muster_lock_window.h"
 #include "src/config.h"
 #include "src/display_device.h"
 #include "src/logging.h"
@@ -254,7 +254,7 @@ namespace platf::dxgi {
       // This will return false if the HDR state changes or for any number of other
       // display or GPU changes. We should reinit to examine the updated state of
       // the display subsystem. It is recommended to call this once per frame.
-      if (!muster_console::ordinary()) {
+      if (!(muster_lock_window::window ? muster_lock_window::current() : muster_console::ordinary())) {
         return platf::capture_e::error;
       }
       if (!factory->IsCurrent()) {
@@ -329,7 +329,7 @@ namespace platf::dxgi {
         }
       }
 
-      if (!muster_console::ordinary()) {
+      if (!(muster_lock_window::window ? muster_lock_window::current() : muster_console::ordinary())) {
         return platf::capture_e::error;
       }
       switch (status) {
@@ -435,6 +435,18 @@ namespace platf::dxgi {
     return false;
   }
 
+  static bool accepts_output(adapter_t &adapter, output_t &output, const DXGI_OUTPUT_DESC &desc, bool enumeration_only) {
+    if (!desc.AttachedToDesktop) {
+      return false;
+    }
+    if (muster_lock_window::window) {
+      // WGC needs the window's display adapter, but never duplicates its monitor.
+      return desc.Monitor && muster_lock_window::current() &&
+             MonitorFromWindow(muster_lock_window::window, MONITOR_DEFAULTTONULL) == desc.Monitor;
+    }
+    return test_dxgi_duplication(adapter, output, enumeration_only);
+  }
+
   /**
    * @brief Hook for NtGdiDdDDIGetCachedHybridQueryValue() from win32u.dll.
    * @param gpuPreference A pointer to the location where the preference will be written.
@@ -512,13 +524,15 @@ namespace platf::dxgi {
           dxgi::output_t output_tmp {output_p};
 
           DXGI_OUTPUT_DESC desc;
-          output_tmp->GetDesc(&desc);
+          if (FAILED(output_tmp->GetDesc(&desc))) {
+            continue;
+          }
 
           if (!output_name.empty() && desc.DeviceName != output_name) {
             continue;
           }
 
-          if (desc.AttachedToDesktop && test_dxgi_duplication(adapter_tmp, output_tmp, false)) {
+          if (accepts_output(adapter_tmp, output_tmp, desc, false)) {
             output = std::move(output_tmp);
 
             offset_x = desc.DesktopCoordinates.left;
@@ -1101,7 +1115,9 @@ namespace platf {
         dxgi::output_t output {output_p};
 
         DXGI_OUTPUT_DESC desc;
-        output->GetDesc(&desc);
+        if (FAILED(output->GetDesc(&desc))) {
+          continue;
+        }
 
         auto device_name = utf_utils::to_utf8(desc.DeviceName);
 
@@ -1115,7 +1131,7 @@ namespace platf {
           << std::endl;
 
         // Don't include the display in the list if we can't actually capture it
-        if (desc.AttachedToDesktop && dxgi::test_dxgi_duplication(adapter, output, true)) {
+        if (dxgi::accepts_output(adapter, output, desc, true)) {
           display_names.emplace_back(std::move(device_name));
         }
       }

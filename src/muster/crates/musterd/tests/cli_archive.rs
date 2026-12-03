@@ -72,6 +72,7 @@ async fn locked_mac_archive() {
         claude_home: Some(dir.path().join("claude")),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: Some(dir.path().join("desktop")),
         rescan: Duration::from_millis(100),
         ..Default::default()
