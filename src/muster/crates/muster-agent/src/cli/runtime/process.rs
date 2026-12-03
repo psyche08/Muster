@@ -12,6 +12,11 @@ pub(super) struct Process {
     pub dead: AtomicBool,
     pub generation: String,
     claude: bool,
+    /// The CLI's model catalog as it answered (Claude's `initialize`
+    /// `models`, Codex's `model/list` pages), once read (ADR 0377).
+    pub models: Mutex<Option<Vec<Value>>>,
+    /// The model and effort the CLI reports running (Codex's thread).
+    pub reported: Mutex<(String, String)>,
 }
 impl Process {
     #[allow(clippy::too_many_arguments)]
@@ -75,6 +80,8 @@ impl Process {
             dead: AtomicBool::new(false),
             generation: random(),
             claude,
+            models: Mutex::new(None),
+            reported: Mutex::new(Default::default()),
         });
         let weak = Arc::downgrade(&process);
         tokio::spawn(async move {

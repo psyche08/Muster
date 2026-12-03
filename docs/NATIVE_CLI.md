@@ -61,6 +61,25 @@ the session across restarts. The gateway receives the application identifier
 ID and check the gateway's routing policy. An unavailable gateway causes the
 request to fail. See [ADR 0336](adr/0336-catboss-cli-sessions.md).
 
+## Model and effort
+
+The composer names the session's model and offers the CLI's own catalog in its
+model menu, with an effort menu where the model has efforts
+([ADR 0377](adr/0377-orca-style-composer-model-and-voice.md)). Opening the chat
+reads the catalog. If the CLI is not running, this starts it with the same
+handshake as a first send; no model request is made.
+
+- Codex lists its models with `model/list`. The choice is sent as `model` and
+  `effort` on each `turn/start`.
+- Claude Code lists its models in the `initialize` reply. A choice is applied
+  in place with `set_model` and `apply_flag_settings`. A restarted child gets
+  `--model` and `--effort`.
+
+The choice is journaled with the session and survives daemon restarts. Until
+one is made, the session uses the model in the CLI's configuration. A CatBoss
+session shows its model read-only. A daemon offers the choice only when it
+advertises `agent.cli.options.v1`.
+
 ## Ownership and transport
 
 - The CLI runtime runs in `musterd`. The agent service calls its Rust methods
@@ -94,7 +113,7 @@ request to fail. See [ADR 0336](adr/0336-catboss-cli-sessions.md).
 
 Text prompts, structured questions, approvals, interruption, revisioned history,
 and resumption are supported. Attachments and file browsing are unavailable in this adapter. Ordinary sessions
-use the model in the native CLI's configuration. History is bounded to 10000 items and individual
+use the model in the native CLI's configuration until one is chosen in the composer. History is bounded to 10000 items and individual
 provider frames to 8 MiB. Source tests exercise both CLI protocols using a
 subprocess fixture, including ambiguous delivery, persistence and expired prompts.
 

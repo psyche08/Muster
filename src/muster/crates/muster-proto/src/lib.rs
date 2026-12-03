@@ -21,6 +21,9 @@ pub mod outline;
 
 /// DeviceInfo capability for isolated host-local model routing on CLI creation.
 pub const CLI_CATBOSS: &str = "agent.cli.catboss.v1";
+/// DeviceInfo capability for a native CLI session's model and effort
+/// choices (ADR 0377).
+pub const CLI_MODEL_OPTIONS: &str = "agent.cli.options.v1";
 /// DeviceInfo capability for reading recorded workspace command results.
 pub const TERMINAL_RUN_HISTORY: &str = "terminal.runs.v1";
 

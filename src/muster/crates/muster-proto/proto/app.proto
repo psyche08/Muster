@@ -61,6 +61,8 @@ message Intent {
     muster.v1.MulticaMutation multica_mutation = 139;
     bool multica_mutation_acknowledge = 138;
     muster.v1.VisionRequest vision = 93;
+    muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0377)
+    VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
 
     OpenAgents open_agents = 30;
     AgentCatalogAction agent_catalog_action = 92;
@@ -110,6 +112,14 @@ message Intent {
 
     FileGuardAction file_guard = 320; // macOS file protection (ADR 0378)
   }
+}
+
+// One recording for the open chat's composer (ADR 0377). `id` is the
+// shell's nonce, echoed in ChatView.voice.transcript_id with the text.
+message VoiceTranscribe {
+  string id = 1;
+  bytes audio = 2;
+  string media_type = 3;
 }
 
 // Native timing acknowledgement only; never a business-state transition.
@@ -744,6 +754,7 @@ message ViewModel {
   muster.v1.MulticaStatus multica = 35;
   muster.v1.MulticaPage multica_page = 36;
   muster.v1.VisionStatus vision = 37;
+  muster.v1.VoiceInputStatus voice_input = 340; // Settings › Voice input (ADR 0377)
   repeated Screen navigation_path = 34; // visible root through current screen
   MulticaWorkspaceView multica_workspace = 39;
   bool require_locked_use_auth = 40;
@@ -931,6 +942,23 @@ message ChatView {
   string code_error = 39;
   bool has_newer = 40;
   repeated string compact_wrap_up_ids = 41; // optional Claude wrap-ups with direct reply buttons
+  // The composer's model and effort (ADR 0377): the selected option, else
+  // the model the transcript last recorded; empty when unknown.
+  string current_model = 45;
+  string current_effort = 46;
+  // A choice can be made now (can_choose_model and the model is not fixed).
+  bool model_editable = 47;
+  ComposerVoiceView voice = 48;
+}
+
+// Voice input in the composer (ADR 0377). The shell records; Rust sends the
+// recording to the owner's speech-to-text service and answers here.
+message ComposerVoiceView {
+  bool available = 1;      // configured and on; the mic button is shown
+  bool transcribing = 2;
+  string transcript_id = 3; // the VoiceTranscribe.id this text answers
+  string text = 4;
+  string error = 5;         // for transcript_id, when it failed
 }
 
 // The shell offers to release the earlier send once the user has checked the

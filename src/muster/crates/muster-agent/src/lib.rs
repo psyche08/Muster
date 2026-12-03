@@ -69,6 +69,7 @@ pub mod unconfirmed;
 mod usage;
 pub mod viewer;
 pub mod vision;
+pub mod voice;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

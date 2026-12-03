@@ -171,6 +171,10 @@ message Request {
     DesktopSessionRequest desktop_session = 153; // local streaming lease, canceled on disconnect
     NetworkRetryVnetRequest network_retry_vnet = 152; // local only
     NetworkSetAccessModeRequest network_set_access_mode = 154;
+    // Local owner only: voice input's speech-to-text service (ADR 0377).
+    VoiceInputRequest voice_input = 340;
+    // Local owner only: one recording, transcribed by that service.
+    TranscribeRequest transcribe = 341;
   }
 }
 
@@ -243,6 +247,8 @@ message Response {
     MulticaPage multica_page = 71;
     MulticaService multica_service = 78;
     VisionStatus vision = 74;
+    VoiceInputStatus voice_input = 340;
+    Transcript transcript = 341;
     AgentSchedulerStatus agent_scheduler = 76;
     AgentDispatchStatus agent_dispatch = 81;
   }
@@ -1235,6 +1241,9 @@ message AgentChatOptions {
   repeated AgentChatOption efforts = 3; // empty when the effort cannot be set through Accessibility
   string effort = 4;                    // the current effort as the app states it
   string note = 5;                      // why efforts cannot be set, when so
+  // The model is fixed for this session (a CatBoss CLI session, ADR 0336):
+  // `models` names it, selected, and a choice is refused (ADR 0377).
+  bool model_fixed = 6;
 }
 
 // Shows the conversation, opens the pickers next to its prompt and closes
@@ -1531,6 +1540,55 @@ message VisionStatus {
   // The result of the last SAVE or TEST, or why the feature is unavailable.
   string message = 8;
   bool busy = 9; // projected by the app while a request is outstanding
+}
+
+// Voice input (ADR 0377): the owner's own speech-to-text service. Local
+// owner only: a desktop configures its own musterd, a phone its embedded
+// core. The API key is write-only: it is kept in that platform's keychain
+// and never returned.
+message VoiceInputRequest {
+  enum Action { GET = 0; SAVE = 1; TEST = 2; CLEAR_KEY = 3; }
+  Action action = 1;
+  bool enabled = 2;
+  // openai: {base_url}/audio/transcriptions (OpenAI-compatible, multipart
+  //   file + model + optional language).
+  // deepseek: {base_url}/v1/tools/asr (DeepSeek's ASR tool: multipart file
+  //   only, 16-bit PCM WAV or Ogg Opus, at most 120 s).
+  string api_format = 3;
+  string base_url = 4;
+  string model = 5;    // openai only, e.g. gpt-4o-mini-transcribe
+  string language = 6; // openai only: optional ISO-639-1 hint, e.g. zh
+  string api_key = 7;  // SAVE only; empty keeps the stored key
+}
+// A starting point the settings screen offers; Rust owns the values.
+message VoiceInputPreset {
+  string id = 1;     // openai | deepseek | custom
+  string label = 2;
+  string api_format = 3;
+  string base_url = 4;
+  string model = 5;
+  string hint = 6;
+}
+message VoiceInputStatus {
+  bool supported = 1;
+  bool enabled = 2;
+  string api_format = 3;
+  string base_url = 4;
+  string model = 5;
+  string language = 6;
+  bool key_stored = 7;
+  // The result of the last SAVE or TEST, or why the feature is unavailable.
+  string message = 8;
+  bool busy = 9; // projected by the app while a request is outstanding
+  repeated VoiceInputPreset presets = 10;
+}
+// One bounded recording the shell made; never stored or logged.
+message TranscribeRequest {
+  bytes audio = 1;
+  string media_type = 2; // audio/wav (what the Apple shells record), audio/ogg, audio/mp4, …
+}
+message Transcript {
+  string text = 1;
 }
 
 // Local owner only (ADR 0097). One task's scheduler grant: at most a producer

@@ -49,6 +49,7 @@ mod terminals;
 #[cfg(test)]
 mod tests;
 mod vision;
+pub(crate) mod voice;
 
 pub(crate) use agents::flush_chat_cache;
 use agents::*;
@@ -168,6 +169,13 @@ pub enum Msg {
     Vision(Result<v1::VisionStatus, Error>),
     /// Time to ask the file protection extension again (ADR 0378).
     FileGuardPoll,
+    VoiceInput(Result<v1::VoiceInputStatus, Error>),
+    Transcript {
+        device: String,
+        session: String,
+        id: String,
+        result: Result<String, Error>,
+    },
     MulticaProgress(v1::MulticaInstallation),
     MulticaPage {
         generation: u64,
@@ -411,6 +419,7 @@ pub fn init(state: &mut State, ctx: &Ctx) {
     multica::request(state, ctx, v1::MulticaRequest::default());
     multica::start_discovery(state, ctx);
     vision::request(state, ctx, v1::VisionRequest::default());
+    voice::request(state, ctx, v1::VoiceInputRequest::default());
 }
 
 // ------------------------------------------------------------- intents
@@ -468,6 +477,8 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::Multica(request) => multica::request(state, ctx, request),
         It::Vision(request) => vision::request(state, ctx, request),
         It::FileGuard(action) => file_guard::intent(state, ctx, action),
+        It::VoiceInput(request) => voice::request(state, ctx, request),
+        It::VoiceTranscribe(t) => voice::transcribe(state, ctx, t),
         It::Refresh(_) => intent_refresh(state, ctx),
         It::Navigate(n) => intent_navigate(state, ctx, n),
         It::UploadDiagnostics(u) => network::intent_upload_diagnostics(state, ctx, u),
@@ -663,6 +674,7 @@ fn intent_navigate(state: &mut State, ctx: &Ctx, n: app::Navigate) {
         }
         if screen == Screen::Settings {
             vision::request(state, ctx, v1::VisionRequest::default());
+            voice::request(state, ctx, v1::VoiceInputRequest::default());
         }
         if screen == Screen::DesktopChats {
             open_desktop_chats(state, ctx, String::new());
@@ -843,6 +855,13 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::Multica(result) => multica::apply_result(state, result),
         Msg::Vision(result) => vision::apply_result(state, result),
         Msg::FileGuardPoll => file_guard::poll(state, ctx),
+        Msg::VoiceInput(result) => voice::apply_result(state, result),
+        Msg::Transcript {
+            device,
+            session,
+            id,
+            result,
+        } => voice::apply_transcript(state, device, session, id, result),
         Msg::MulticaProgress(progress) => {
             if state.multica.busy {
                 state.multica.installation = Some(progress);

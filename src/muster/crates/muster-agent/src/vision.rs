@@ -57,36 +57,43 @@ pub struct Config {
     pub model: String,
 }
 
+/// An owner-configured API root a request may go to: HTTPS anywhere, or
+/// HTTP to this machine for a local model server; never credentials, a
+/// query or a fragment, which could leak or redirect what is sent. Voice
+/// input (ADR 0377) applies the same rule.
+pub fn checked_base_url(base: &str) -> Result<url::Url, String> {
+    let base = base.trim();
+    if base.is_empty() {
+        return Err("the API base URL is empty".into());
+    }
+    if base.len() > MAX_URL {
+        return Err("the API base URL is too long".into());
+    }
+    let url = url::Url::parse(base).map_err(|_| "the API base URL is not a URL".to_owned())?;
+    let loopback = match url.host() {
+        Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => return Err("the API base URL has no host".into()),
+    };
+    match url.scheme() {
+        "https" => {}
+        "http" if loopback => {}
+        _ => return Err("the API base URL must use HTTPS (HTTP only to this Mac)".into()),
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("the API base URL must not carry credentials".into());
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err("the API base URL must not have a query or fragment".into());
+    }
+    Ok(url)
+}
+
 impl Config {
-    /// The endpoint a request goes to. HTTPS anywhere, or HTTP to this Mac
-    /// for a local model server; never credentials, a query or a fragment,
-    /// which could leak or redirect what is sent.
+    /// The endpoint a request goes to; see [`checked_base_url`].
     pub fn endpoint(&self) -> Result<url::Url, String> {
-        let base = self.base_url.trim();
-        if base.is_empty() {
-            return Err("the API base URL is empty".into());
-        }
-        if base.len() > MAX_URL {
-            return Err("the API base URL is too long".into());
-        }
-        let url = url::Url::parse(base).map_err(|_| "the API base URL is not a URL".to_owned())?;
-        let loopback = match url.host() {
-            Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
-            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-            None => return Err("the API base URL has no host".into()),
-        };
-        match url.scheme() {
-            "https" => {}
-            "http" if loopback => {}
-            _ => return Err("the API base URL must use HTTPS (HTTP only to this Mac)".into()),
-        }
-        if !url.username().is_empty() || url.password().is_some() {
-            return Err("the API base URL must not carry credentials".into());
-        }
-        if url.query().is_some() || url.fragment().is_some() {
-            return Err("the API base URL must not have a query or fragment".into());
-        }
+        let url = checked_base_url(&self.base_url)?;
         let path = url.path().trim_end_matches('/');
         let suffix = match self.format {
             Format::OpenAi => "/chat/completions",
@@ -285,14 +292,14 @@ fn texts(parts: &[Value]) -> String {
         .join(" ")
 }
 
-fn redact(text: &str, key: &str) -> String {
+pub(crate) fn redact(text: &str, key: &str) -> String {
     if key.len() < 8 {
         return text.to_owned();
     }
     text.replace(key, "[key]")
 }
 
-fn bounded(text: &str, limit: usize) -> String {
+pub(crate) fn bounded(text: &str, limit: usize) -> String {
     let flat = text
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

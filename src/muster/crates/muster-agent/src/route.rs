@@ -133,6 +133,10 @@ const CLI: CapabilitySet = CapabilitySet::NONE
     .with(Capability::Questions, true)
     .with(Capability::Interrupt, true);
 
+/// A Codex or Claude Code CLI child also takes a model and an effort: the
+/// runtime reads its catalog and journals the choice (ADR 0377).
+const CLI_WITH_MODELS: CapabilitySet = CLI.with(Capability::ModelOptions, true);
+
 /// What never goes through an app's own control route, whatever the app:
 /// the working tree, its files and its Git history are read by the daemon
 /// from the session's directory. An app whose control waits for its
@@ -144,6 +148,7 @@ pub const APART_FROM_CONTROL: CapabilitySet = CapabilitySet::NONE.with(Capabilit
 /// has no profile to consult, which refuses nothing here.
 pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
     match domain {
+        Domain::Cli if muster_core::apps::native_cli(provider).is_some() => Some(CLI_WITH_MODELS),
         Domain::Cli => Some(CLI),
         // Everything but a prompt stays with the provider's web app.
         Domain::Cloud => profile::cloud(provider)
@@ -423,6 +428,18 @@ mod tests {
 
     #[test]
     fn a_cli_session_takes_text_answers_and_an_interrupt_whatever_its_provider() {
+        for provider in ["claude-cli", "codex-cli"] {
+            assert_eq!(
+                offered(provider, Domain::Cli),
+                [
+                    Capability::Send,
+                    Capability::Respond,
+                    Capability::Interrupt,
+                    Capability::Questions,
+                    Capability::ModelOptions
+                ]
+            );
+        }
         for provider in ["claude", "codex", "orca", "nobody"] {
             assert_eq!(
                 offered(provider, Domain::Cli),

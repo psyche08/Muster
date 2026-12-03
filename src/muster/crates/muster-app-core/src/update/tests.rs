@@ -763,6 +763,8 @@ fn change_preview_requires_a_loaded_summary_and_keeps_deleted_diff() {
         options: None,
         options_busy: false,
         options_error: String::new(),
+        options_auto: false,
+        voice: Default::default(),
         completing: false,
         completion: None,
         completion_error: String::new(),
