@@ -28,6 +28,10 @@ For Windows GUI development and debugging, see [the agent guide](docs/WINDOWS_AG
 - Prefer a short, focused chat and a lighter model/lower reasoning effort when adequate, but do not create a chat, change model settings or delegate without authorization. In an existing long chat, keep new context and tool output minimal; do not claim that shorter replies alone remove prior context costs.
 - These defaults do not waive architecture, ADR, public-content, commit, PR, CI or landing requirements. Group the required work efficiently and report verification limits honestly.
 
+For changes to Agent identity, workspace reads, cross-device delivery, native AX
+operations or transcript rendering, run the applicable [paired Agent harness](tests/harness/README.md)
+cases and report installed-device results separately from CI.
+
 ## Architecture Decision Records (ADR)
 
 - Every future repository change must add or update a numbered ADR in `docs/adr/` in the same pull request. This includes behavior, protocol, UI, tests, build/release, configuration, and documentation changes; there is no small-change exemption. Read-only investigation with no repository changes needs no ADR.
