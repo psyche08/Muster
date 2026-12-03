@@ -486,4 +486,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0369](0369-native-cli-session-workspace-reads.md) | Accepted | Resolve native CLI workspace reads through the owning session |
 | [0370](0370-paired-agent-acceptance-harness.md) | Accepted | Keep paired Agent acceptance cases with the test harness |
 | [0371](0371-tabbed-codex-conversation-composer.md) | Accepted | Recognize the primary Codex conversation in a tabbed window |
-| [0372](0372-main-release-line.md) | Accepted for release | Continue the desktop release sequence on main |
+| [0372](0372-main-release-line.md) | Released | Continue the desktop release sequence on main |
