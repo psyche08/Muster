@@ -66,6 +66,7 @@ targets:
         NSFaceIDUsageDescription: Muster signs presence proofs for sensitive actions with Touch ID.
         NSAppleEventsUsageDescription: Muster uses automation to connect to iTerm2 and show your terminal sessions.
         NSLocalNetworkUsageDescription: Muster reaches your other devices directly on the local network.
+        NSMicrophoneUsageDescription: Muster records your voice only after you tap the microphone in the composer, and sends it to the speech-to-text service you set up in Settings.
     entitlements:
       path: Apps/macOS/Muster.entitlements
       properties:
@@ -73,6 +74,8 @@ targets:
         com.apple.developer.team-identifier: "$(DEVELOPMENT_TEAM)"
         keychain-access-groups: ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"]
         com.apple.security.automation.apple-events: true
+        # Voice input (ADR 0377): the hardened runtime blocks the microphone without it.
+        com.apple.security.device.audio-input: true
         com.apple.security.app-sandbox: false
         com.apple.security.network.client: true
         com.apple.security.network.server: true
@@ -214,6 +217,7 @@ targets:
         NSCameraUsageDescription: Muster scans the invite QR code shown on the admin's device.
         NSFaceIDUsageDescription: Muster signs presence proofs for sensitive actions with Face ID.
         NSLocalNetworkUsageDescription: Muster reaches your other devices directly on the local network.
+        NSMicrophoneUsageDescription: Muster records your voice only after you tap the microphone in the composer, and sends it to the speech-to-text service you set up in Settings.
         UIBackgroundModes: [remote-notification]
         # Standard algorithms only (rustls/ring TLS and QUIC), not distributed
         # in France: App Store Connect's export questions for build 4 (2026-09-29)

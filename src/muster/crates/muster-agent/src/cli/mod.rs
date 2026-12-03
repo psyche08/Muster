@@ -275,6 +275,26 @@ impl Source {
         self.runtime.apply(&remote, op, action).await?;
         Ok(id.into())
     }
+
+    /// The session's model and effort choices, after choosing `set` by name
+    /// (ADR 0377). Reading starts the CLI child if it is not running.
+    pub async fn model_options(
+        &self,
+        id: &str,
+        set: Option<(&str, &str)>,
+    ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
+        let remote = {
+            let entries = self.entries.lock().unwrap();
+            let entry = entries
+                .get(id)
+                .ok_or_else(|| Error::NotFound("CLI session".into()))?;
+            if entry.info.read_only {
+                return Err(Error::Unavailable("CLI session is unavailable".into()));
+            }
+            entry.remote.clone()
+        };
+        self.runtime.options(&remote, id, set).await
+    }
 }
 
 pub enum Action {

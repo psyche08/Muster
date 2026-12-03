@@ -318,6 +318,7 @@ fn options(session: &str, selected: &str) -> v1::AgentChatOptions {
             })
             .collect(),
         note: String::new(),
+        model_fixed: false,
     }
 }
 

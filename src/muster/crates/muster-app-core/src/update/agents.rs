@@ -470,6 +470,8 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
         options: None,
         options_busy: false,
         options_error: String::new(),
+        options_auto: false,
+        voice: Default::default(),
         completing: false,
         completion: None,
         completion_error: String::new(),
@@ -491,6 +493,7 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
     super::admitted::settle(state);
     watch_agent_traced(state, ctx, device, session_id, Some(entry_trace));
     super::send_recovery::restore(state, ctx);
+    super::desktop_chats::auto_options(state, ctx);
 }
 
 /// A fresh tail repairs holes in stream delivery without discarding older
@@ -1968,6 +1971,8 @@ pub(super) fn msg_agent_event(
     super::approval_cards::schedule(state, ctx, token);
     // A new message or queue row can account for a send this client made.
     super::admitted::settle(state);
+    // The first snapshot names the provider the options depend on.
+    super::desktop_chats::auto_options(state, ctx);
     if let Some((title, body, session)) = notify {
         effect(
             state,

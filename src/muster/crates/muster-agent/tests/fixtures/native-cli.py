@@ -7,6 +7,21 @@ from pathlib import Path
 
 claude = '--print' in sys.argv
 question = False
+def flag(name, default):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+# Model catalogs in each CLI's own shape (ADR 0377).
+CLAUDE_MODELS = [
+    {'value':'default','resolvedModel':'model-a-1','displayName':'Default (recommended)','description':'Model A','supportedEffortLevels':['low','high']},
+    {'value':'model-b','resolvedModel':'model-b-1','displayName':'Model B','description':'','supportedEffortLevels':['medium','high']},
+]
+CODEX_MODELS = [
+    {'id':'model-a','model':'model-a','displayName':'Model A','description':'Fast','hidden':False,'isDefault':True,'defaultReasoningEffort':'low',
+     'supportedReasoningEfforts':[{'reasoningEffort':'low','description':''},{'reasoningEffort':'high','description':''}]},
+    {'id':'model-b','model':'model-b','displayName':'Model B','description':'','hidden':False,'isDefault':False,'defaultReasoningEffort':'medium',
+     'supportedReasoningEfforts':[{'reasoningEffort':'medium','description':''},{'reasoningEffort':'high','description':''}]},
+]
+claude_model = flag('--model', 'model-a-1')
+claude_effort = flag('--effort', None)
 log = Path('provider-requests.jsonl')
 def emit(value):
     print(json.dumps(value), flush=True)
@@ -41,7 +56,18 @@ for line in sys.stdin:
     note(f)
     if claude:
         if f.get('type') == 'control_request':
-            emit({'type':'control_response','response':{'request_id':f['request_id'],'subtype':'success','response':{}}})
+            subtype = f['request']['subtype']
+            answer = {}
+            if subtype == 'initialize':
+                answer = {'models': CLAUDE_MODELS}
+            elif subtype == 'set_model':
+                claude_model = f['request']['model']
+                answer = {'model': claude_model}
+            elif subtype == 'apply_flag_settings':
+                claude_effort = f['request']['settings']['effortLevel']
+            elif subtype == 'get_settings':
+                answer = {'applied': {'model': claude_model, 'effort': claude_effort}}
+            emit({'type':'control_response','response':{'request_id':f['request_id'],'subtype':'success','response':answer}})
             if f['request']['subtype'] == 'interrupt':
                 emit({'type':'result','uuid':'turn-1','is_error':True})
         elif f.get('type') == 'user':
@@ -64,7 +90,9 @@ for line in sys.stdin:
         elif method in ('thread/start','thread/resume'):
             assert f['params']['approvalPolicy'] == 'on-request'
             assert f['params']['sandbox'] == 'workspace-write'
-            emit({'id':f['id'],'result':{'thread':{'id':'thread-1'}}})
+            emit({'id':f['id'],'result':{'thread':{'id':'thread-1'},'model':'model-a','reasoningEffort':'low'}})
+        elif method == 'model/list':
+            emit({'id':f['id'],'result':{'data':CODEX_MODELS,'nextCursor':None}})
         elif method == 'turn/start':
             question = 'question' in str(f)
             if 'lost receipt' in str(f):

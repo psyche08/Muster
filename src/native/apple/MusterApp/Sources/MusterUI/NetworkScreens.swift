@@ -627,6 +627,7 @@ struct SettingsView: View {
         } footer: {
             Text("Conversation rendering style. It is a local display preference: it does not select an agent or change authorization.")
         }
+        VoiceInputSettings(core: core, status: vm.voiceInput)
         #if os(iOS)
         Section {
             LayoutPicker()

@@ -64,6 +64,8 @@ fn access_for(req: &Req) -> Access {
         Req::Multica(_)
         | Req::MulticaMutation(_)
         | Req::Vision(_)
+        | Req::VoiceInput(_)
+        | Req::Transcribe(_)
         | Req::AgentScheduler(_)
         | Req::AgentDispatch(_) => Access::LocalOnly,
         Req::MulticaService(r) if r.action == v1::multica_service_request::Action::Save as i32 => Access::LocalOnly,
@@ -1388,6 +1390,10 @@ async fn dispatch(
         }
         Req::Multica(r) => Resp::Multica(daemon.multica.request(r, &daemon.socket_path()).await?),
         Req::Vision(r) => Resp::Vision(crate::vision::request(daemon, r).await?),
+        Req::VoiceInput(r) => Resp::VoiceInput(Box::pin(crate::voice::request(daemon, r)).await?),
+        Req::Transcribe(r) => {
+            Resp::Transcript(Box::pin(crate::voice::transcribe(daemon, r)).await?)
+        }
         Req::BrowserSetup(r) => {
             Resp::BrowserStatus(crate::browser::setup(daemon, r.install).await?)
         }
@@ -2484,6 +2490,11 @@ async fn dispatch(
             muster_agent::control_guard::scope(allowed, native_operation(daemon, request, session))
                 .await?
         }
+        request @ (Req::AgentChatOptions(_) | Req::AgentChatSetOptions(_))
+            if native_session(daemon, &request).is_ok_and(|id| Domain::of(&id) == Domain::Cli) =>
+        {
+            Box::pin(cli_options(daemon, request)).await?
+        }
         request @ (Req::AgentChats(_)
         | Req::AgentChatOpen(_)
         | Req::AgentChatOptions(_)
@@ -2640,6 +2651,44 @@ async fn cli_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error
             .map_err(Error::from)
     })
     .await
+}
+
+/// A CLI session's model and effort (ADR 0377): the child's own catalog,
+/// with no desktop, Accessibility or Locked Use involved. Reading may start
+/// the child; a choice is journaled with the session.
+async fn cli_options(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> {
+    use muster_agent::route::{Availability, Capability};
+    let agent = agent_of(daemon)?;
+    let source = agent.cli_source()?.clone();
+    let (session, set) = match &request {
+        Req::AgentChatOptions(r) => (r.session.clone(), None),
+        Req::AgentChatSetOptions(r) => {
+            if r.model.is_empty() && r.effort.is_empty() {
+                return Err(Error::Invalid("choose a model or an effort".into()));
+            }
+            (r.session.clone(), Some((r.model.clone(), r.effort.clone())))
+        }
+        _ => return Err(Error::Invalid("not a model options request".into())),
+    };
+    let provider = source
+        .session_provider(&session)
+        .ok_or_else(|| Error::NotFound("CLI session; refresh the session list".into()))?;
+    let offered = muster_agent::route::capabilities(&provider, Domain::Cli)
+        .map_or(Availability::Available, |set| {
+            set.availability(Capability::ModelOptions)
+        });
+    if let Availability::Unsupported(what) = offered {
+        return Err(Error::Unavailable(format!(
+            "This CLI does not offer {what}"
+        )));
+    }
+    let options = source
+        .model_options(
+            &session,
+            set.as_ref().map(|(m, e)| (m.as_str(), e.as_str())),
+        )
+        .await?;
+    Ok(Resp::AgentChatOptions(options))
 }
 
 /// What a cloud session does not offer, by name: a prompt where the
@@ -3828,6 +3877,20 @@ mod setup_permission_tests {
             access_for(&Req::DeviceRequestAutomation(
                 v1::DeviceRequestAutomationRequest {}
             )),
+            Access::LocalOnly
+        ));
+    }
+
+    /// ADR 0377: voice input's settings and the owner's speech-to-text key
+    /// serve only the local owner; no member reads, sets or spends them.
+    #[test]
+    fn voice_input_is_local_only() {
+        assert!(matches!(
+            access_for(&Req::VoiceInput(v1::VoiceInputRequest::default())),
+            Access::LocalOnly
+        ));
+        assert!(matches!(
+            access_for(&Req::Transcribe(v1::TranscribeRequest::default())),
             Access::LocalOnly
         ));
     }

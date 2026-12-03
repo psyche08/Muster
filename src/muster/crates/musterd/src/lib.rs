@@ -23,6 +23,7 @@ pub mod network;
 mod presence;
 mod service_access;
 pub mod vision;
+pub mod voice;
 pub mod web;
 
 mod desktop_session;

@@ -685,6 +685,7 @@ impl NativeAppController {
             efforts: convert(efforts),
             effort,
             note,
+            model_fixed: false,
         })
     }
 }

@@ -80,6 +80,10 @@ pub struct Chat {
     pub options: Option<v1::AgentChatOptions>,
     pub options_busy: bool,
     pub options_error: String,
+    /// The options were read once without being asked for (ADR 0377).
+    pub options_auto: bool,
+    /// The composer's last recording and its transcript (ADR 0377).
+    pub voice: app::ComposerVoiceView,
     pub side_request: Option<String>,
     pub completing: bool,
     pub completion: Option<(u64, String)>,
@@ -455,6 +459,7 @@ pub struct State {
     pub multica_mutation_applied: bool,
     pub multica_mutation_uncertain: bool,
     pub vision: v1::VisionStatus,
+    pub voice_input: v1::VoiceInputStatus,
     /// Latest catalog failure per device, kept across sibling updates and retries.
     pub agents_errors: BTreeMap<String, String>,
     pub chat: Option<Chat>,
@@ -601,6 +606,7 @@ impl State {
             multica_mutation_applied: false,
             multica_mutation_uncertain: false,
             vision: v1::VisionStatus::default(),
+            voice_input: v1::VoiceInputStatus::default(),
             agents_errors: BTreeMap::new(),
             chat: None,
             desktop_chats: app::DesktopChatsView::default(),

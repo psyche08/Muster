@@ -203,6 +203,7 @@ impl Choices {
             } else {
                 String::new()
             },
+            model_fixed: false,
         }
     }
 }

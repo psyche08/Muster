@@ -1,5 +1,6 @@
 //! Owns native provider children and their durable CLI session journal.
 mod catboss;
+mod options;
 mod process;
 pub(crate) mod program;
 mod translate;
@@ -50,6 +51,14 @@ struct Session {
     worktree: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     catboss_model: String,
+    /// The model and reasoning effort chosen in Muster (ADR 0377), as the
+    /// CLI names them; empty keeps the CLI's own. Kept with the session so a
+    /// child started again after a restart runs the same way. Older
+    /// journals lack them and read as empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    effort: String,
 }
 /// What a create may ask for beyond its directory and agent; see
 /// `OrcaCreateRequest` fields 5-7. The default is a session in the named
@@ -341,6 +350,8 @@ impl NativeRuntime {
             permission_mode: mode,
             worktree: options.worktree.clone(),
             catboss_model: options.catboss_model.clone(),
+            model: String::new(),
+            effort: String::new(),
         };
         let tx = store.db.transaction().map_err(db_error)?;
         tx.execute(
@@ -438,6 +449,16 @@ impl NativeRuntime {
         if s.agent == "claude" && !s.provider_id.is_empty() {
             args.extend(["--resume".into(), s.provider_id.clone()]);
         }
+        // The journaled choice (ADR 0377); a CatBoss session's gateway names
+        // its own model. Values were checked when they were chosen.
+        if s.agent == "claude" && s.catboss_model.is_empty() {
+            if options::valid_value(&s.model) {
+                args.extend(["--model".into(), s.model.clone()]);
+            }
+            if options::valid_value(&s.effort) {
+                args.extend(["--effort".into(), s.effort.clone()]);
+            }
+        }
         let env = self
             .session_env
             .lock()
@@ -491,15 +512,25 @@ impl NativeRuntime {
                     "thread/resume"
                 };
                 let reply = process.request(method, params).await?;
+                *process.reported.lock().unwrap() = (
+                    reply["model"].as_str().unwrap_or_default().to_owned(),
+                    reply["reasoningEffort"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                );
                 let thread = string(&reply["thread"], "id")?;
                 if !s.provider_id.is_empty() && thread != s.provider_id {
                     return Err(Error::Conflict("Codex resumed a different thread".into()));
                 }
                 self.update(id, |s| s.provider_id = thread)?;
             } else {
-                process
+                let reply = process
                     .request("initialize", json!({"subtype":"initialize","hooks":{}}))
                     .await?;
+                if let Some(models) = reply["models"].as_array() {
+                    *process.models.lock().unwrap() = Some(models.clone());
+                }
             }
             Ok::<_, Error>(())
         }
@@ -903,11 +934,21 @@ impl NativeRuntime {
         )?;
         self.update(id, |s| s.state = "running".into())?;
         let sent = if s.agent == "codex" {
+            let mut params =
+                json!({"threadId":s.provider_id,"input":[{"type":"text","text":text}]});
+            // Codex keeps a turn's model and effort for later turns too;
+            // sending the journaled choice each time also covers a thread
+            // resumed after a restart (ADR 0377).
+            if s.catboss_model.is_empty() {
+                if !s.model.is_empty() {
+                    params["model"] = json!(s.model);
+                }
+                if !s.effort.is_empty() {
+                    params["effort"] = json!(s.effort);
+                }
+            }
             process
-                .request(
-                    "turn/start",
-                    json!({"threadId":s.provider_id,"input":[{"type":"text","text":text}]}),
-                )
+                .request("turn/start", params)
                 .await
                 .map(|r| r["turn"]["id"].as_str().is_some())
         } else {
@@ -931,6 +972,146 @@ impl NativeRuntime {
             };
         }
         Ok(())
+    }
+    /// The session's model and effort choices, after choosing `set` (a model
+    /// and/or an effort by name; empty keeps it). Starts the child when it
+    /// is not running: the catalog is the CLI's own. A CatBoss session's
+    /// model is fixed and refuses a choice.
+    pub(super) async fn options(
+        &self,
+        id: &str,
+        key: &str,
+        set: Option<(&str, &str)>,
+    ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
+        let _guard = self.mutations.lock().await;
+        self.ensure_active()?;
+        let s = self.session(id)?;
+        if !s.catboss_model.is_empty() {
+            if set.is_some_and(|(model, effort)| !model.is_empty() || !effort.is_empty()) {
+                return Err(Error::Invalid(
+                    "A CatBoss session keeps the model chosen when it was created".into(),
+                ));
+            }
+            return Ok(options::fixed(key, &s.catboss_model));
+        }
+        let process = self.process(id).await?;
+        let models = self.model_catalog(&s, &process).await?;
+        let (reported_model, reported_effort) = if s.agent == "claude" {
+            let reply = process
+                .request("get_settings", json!({"subtype":"get_settings"}))
+                .await?;
+            (
+                reply["applied"]["model"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                reply["applied"]["effort"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            )
+        } else {
+            process.reported.lock().unwrap().clone()
+        };
+        let mut model = options::selected(&models, &s.model, &reported_model);
+        let mut effort = if s.effort.is_empty() {
+            reported_effort
+        } else {
+            s.effort.clone()
+        };
+        if let Some((model_name, effort_name)) = set {
+            // Every name is checked before anything is written.
+            let picked = if model_name.is_empty() {
+                None
+            } else {
+                Some(options::pick(&models, model_name)?)
+            };
+            let target = picked.or(model);
+            let effort_value = if effort_name.is_empty() {
+                None
+            } else {
+                let current = target
+                    .ok_or_else(|| Error::Invalid("Choose a model before its effort".into()))?;
+                Some(options::pick_effort(current, effort_name)?)
+            };
+            if let Some(picked) = picked {
+                if s.agent == "claude" {
+                    process
+                        .request(
+                            "set_model",
+                            json!({"subtype":"set_model","model":picked.value}),
+                        )
+                        .await?;
+                }
+                // An effort the new model does not offer is dropped.
+                let keep = picked.efforts.contains(&s.effort);
+                self.update(id, |s| {
+                    s.model = picked.value.clone();
+                    if !keep {
+                        s.effort.clear();
+                    }
+                })?;
+                if !picked.efforts.contains(&effort) {
+                    effort.clear();
+                }
+                model = Some(picked);
+            }
+            if let Some(value) = effort_value {
+                if s.agent == "claude" {
+                    process
+                        .request(
+                            "apply_flag_settings",
+                            json!({"subtype":"apply_flag_settings","settings":{"effortLevel":value}}),
+                        )
+                        .await?;
+                }
+                self.update(id, |s| s.effort = value.clone())?;
+                effort = value;
+            }
+        }
+        Ok(options::shown(key, &models, model, &effort))
+    }
+    /// The CLI's model catalog, read once per child.
+    async fn model_catalog(
+        &self,
+        s: &Session,
+        process: &Process,
+    ) -> Result<Vec<options::Model>, Error> {
+        let known = process.models.lock().unwrap().clone();
+        let raw = match known {
+            Some(raw) => raw,
+            None if s.agent == "codex" => {
+                let mut data = Vec::new();
+                let mut cursor = Value::Null;
+                // A handful of pages; the catalog is a picker, not an archive.
+                for _ in 0..8 {
+                    let reply = process
+                        .request("model/list", json!({"cursor":cursor,"includeHidden":false}))
+                        .await?;
+                    data.extend(reply["data"].as_array().cloned().unwrap_or_default());
+                    cursor = reply["nextCursor"].clone();
+                    if !cursor.is_string() {
+                        break;
+                    }
+                }
+                *process.models.lock().unwrap() = Some(data.clone());
+                data
+            }
+            None => {
+                return Err(unavailable(
+                    "This Claude Code CLI did not list its models; update it",
+                ));
+            }
+        };
+        let models = if s.agent == "codex" {
+            options::codex_models(&raw)
+        } else {
+            options::claude_models(&raw)
+        };
+        if models.is_empty() {
+            return Err(unavailable("The CLI offered no models"));
+        }
+        Ok(models)
     }
     async fn interrupt(&self, id: &str) -> Result<(), Error> {
         let process = self

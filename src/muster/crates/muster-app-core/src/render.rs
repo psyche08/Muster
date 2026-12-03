@@ -111,6 +111,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         multica_workspace: Some(crate::update::multica::view(state)),
         multica_page: Some(state.multica_page.clone()),
         vision: Some(state.vision.clone()),
+        voice_input: Some(state.voice_input.clone()),
         selected_device_has_services: service_devices
             .iter()
             .any(|m| m.device_id == state.target()),
@@ -350,10 +351,21 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 && chat.session.mode != "cloud"
                 && chat.session.mode != "sidechat"
                 && offers(state, &chat.session, Capability::Interrupt),
-            can_choose_model: !matches!(
-                chat.session.mode.as_str(),
-                "cloud" | "cli" | "orca" | "sidechat"
-            ) && offers(state, &chat.session, Capability::ModelOptions),
+            can_choose_model: chooses_model(state, &chat.session),
+            current_model: current_model(chat),
+            current_effort: chat
+                .options
+                .as_ref()
+                .map(|o| o.effort.clone())
+                .unwrap_or_default(),
+            model_editable: chooses_model(state, &chat.session)
+                && !chat.options.as_ref().is_some_and(|o| o.model_fixed),
+            voice: Some(app::ComposerVoiceView {
+                available: crate::update::voice::available(state)
+                    && !chat.session.read_only
+                    && !muster_agent::side_chat::ended(&chat.session),
+                ..chat.voice.clone()
+            }),
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
                 && chat.session.mode != "chat"
                 && chat.session.mode != "cloud"
@@ -1347,6 +1359,103 @@ mod tests {
         );
     }
 
+    /// ADR 0377: the composer names the model (the selected option, else
+    /// the transcript's last), offers a choice only where one can be made,
+    /// and shows the microphone only once voice input is configured.
+    #[test]
+    fn the_composer_names_the_model_and_offers_choices_and_voice() {
+        let mut state = State::new(false, Some("local".into()));
+        state.screen = app::Screen::Chat;
+        let usage = |id: &str, model: &str| v1::AgentMessage {
+            id: id.into(),
+            kind: "turn_summary".into(),
+            usage: Some(v1::TurnUsage {
+                model: model.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        state.chat = Some(crate::state::Chat {
+            session: v1::AgentSession {
+                id: "codex-cli:00:01".into(),
+                provider: "codex-cli".into(),
+                mode: "cli".into(),
+                ..Default::default()
+            },
+            messages: vec![usage("t1", "model-old"), usage("t2", "model-recorded")],
+            ..Default::default()
+        });
+        let chat = view_model(&state).chat.unwrap();
+        // A CLI session on a host whose daemon is not yet known may choose;
+        // the transcript names the model until the options are read.
+        assert!(chat.can_choose_model && chat.model_editable);
+        assert_eq!(chat.current_model, "model-recorded");
+        assert!(chat.current_effort.is_empty());
+        assert!(!chat.voice.as_ref().unwrap().available);
+
+        state.chat.as_mut().unwrap().options = Some(v1::AgentChatOptions {
+            models: vec![
+                v1::AgentChatOption {
+                    name: "Model A".into(),
+                    ..Default::default()
+                },
+                v1::AgentChatOption {
+                    name: "Model B".into(),
+                    selected: true,
+                    ..Default::default()
+                },
+            ],
+            effort: "High".into(),
+            ..Default::default()
+        });
+        let chat = view_model(&state).chat.unwrap();
+        assert_eq!(chat.current_model, "Model B");
+        assert_eq!(chat.current_effort, "High");
+
+        // A fixed model is shown, never offered.
+        state
+            .chat
+            .as_mut()
+            .unwrap()
+            .options
+            .as_mut()
+            .unwrap()
+            .model_fixed = true;
+        let chat = view_model(&state).chat.unwrap();
+        assert!(chat.can_choose_model && !chat.model_editable);
+
+        // A daemon that does not advertise CLI choices offers none.
+        state.self_info = Some(v1::DeviceInfo {
+            device_id: "local".into(),
+            services: vec!["agent".into()],
+            ..Default::default()
+        });
+        state.chat.as_mut().unwrap().session.device_id = "local".into();
+        assert!(!view_model(&state).chat.unwrap().can_choose_model);
+        state
+            .self_info
+            .as_mut()
+            .unwrap()
+            .services
+            .push(muster_proto::CLI_MODEL_OPTIONS.into());
+        assert!(view_model(&state).chat.unwrap().can_choose_model);
+
+        // The legacy CLI group and a cloud session choose nothing.
+        state.chat.as_mut().unwrap().session.mode = "orca".into();
+        assert!(!view_model(&state).chat.unwrap().can_choose_model);
+        state.chat.as_mut().unwrap().session.mode = "cli".into();
+
+        state.voice_input = v1::VoiceInputStatus {
+            supported: true,
+            enabled: true,
+            key_stored: true,
+            ..Default::default()
+        };
+        assert!(view_model(&state).chat.unwrap().voice.unwrap().available);
+        state.chat.as_mut().unwrap().session.read_only = true;
+        assert!(!view_model(&state).chat.unwrap().voice.unwrap().available);
+    }
+
     #[test]
     fn join_text_names_each_phase() {
         let text = |phase: &str, message: &str| {
@@ -1372,6 +1481,51 @@ fn join_text(join: &app::JoinView) -> String {
         _ => return join.message.clone(),
     }
     .into()
+}
+
+/// Whether the composer offers a model and effort choice for `session`
+/// (ADR 0377): a desktop app or Orca session whose profile declares one, or
+/// a Codex / Claude Code CLI session on a Mac whose daemon chooses them.
+pub(crate) fn chooses_model(state: &State, session: &muster_proto::v1::AgentSession) -> bool {
+    match session.mode.as_str() {
+        "cloud" | "orca" | "sidechat" => false,
+        "cli" => {
+            let host = if state.is_self(&session.device_id) {
+                state.self_info.as_ref()
+            } else {
+                state.manual_devices.get(&session.device_id)
+            };
+            !session.read_only
+                && muster_agent::route::capabilities(&session.provider, Domain::Cli)
+                    .is_some_and(|set| set.offers(Capability::ModelOptions))
+                && host.is_none_or(|info| {
+                    info.services
+                        .iter()
+                        .any(|s| s == muster_proto::CLI_MODEL_OPTIONS)
+                })
+        }
+        _ => offers(state, session, Capability::ModelOptions),
+    }
+}
+
+/// The model the composer names: the selected option once read, else the
+/// model the transcript last recorded for a turn.
+fn current_model(chat: &crate::state::Chat) -> String {
+    if let Some(selected) = chat
+        .options
+        .as_ref()
+        .and_then(|o| o.models.iter().find(|m| m.selected))
+    {
+        return selected.name.clone();
+    }
+    chat.messages
+        .iter()
+        .rev()
+        .filter_map(|m| m.usage.as_ref())
+        .map(|u| u.model.trim())
+        .find(|model| !model.is_empty())
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// Whether the session's app declares a capability in its profile, on
