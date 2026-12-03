@@ -2,7 +2,6 @@
 //! and the read-only projection Settings renders (ADR 0374). Validation and
 //! the destination policy live in `muster_agent::native_runtime`.
 use super::*;
-use muster_agent::cli::runtime::catboss;
 use native_runtime::{Destination, Inventory, Route, RouteKind};
 use v1::multica_route::Kind;
 
@@ -37,6 +36,53 @@ pub(super) fn inventory(provider: &str) -> Inventory {
     Inventory::probe(provider, desktop_installed(provider), orca)
 }
 
+/// The host directories the container can write: the data root, the shared
+/// path it is mounted at, and the workspaces root.
+pub(super) fn mounted_roots(c: &Config) -> Vec<PathBuf> {
+    [c.data_dir.clone(), c.mount_dir.clone(), workspaces(c)]
+        .into_iter()
+        .filter(|root| !root.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Whether the bridge may run `program` for a task: an absolute native
+/// executable outside every root the container can write, both by the path
+/// it is named by and by the file that path resolves to. A container that can
+/// replace a program, or a link to one, could otherwise run code on the host.
+pub(super) fn pinnable(program: &Path, roots: &[PathBuf]) -> bool {
+    if !program.is_absolute() || !native_runtime::native_executable(program) {
+        return false;
+    }
+    let Ok(resolved) = program.canonicalize() else {
+        return false;
+    };
+    roots.iter().all(|root| {
+        let canonical = root.canonicalize().ok();
+        [program, resolved.as_path()].into_iter().all(|path| {
+            !path.starts_with(root) && canonical.as_ref().is_none_or(|c| !path.starts_with(c))
+        })
+    })
+}
+
+/// The destination a new task takes under `route`: the policy of
+/// [`native_runtime::route_destination`], where a program the container can
+/// write is unavailable rather than run.
+pub(super) fn resolve(
+    route: &Route,
+    inventory: &Inventory,
+    roots: &[PathBuf],
+) -> Result<Destination, Error> {
+    Ok(match native_runtime::route_destination(route, inventory)? {
+        Destination::Cli(program) | Destination::Gateway { program, .. }
+            if !pinnable(&program, roots) =>
+        {
+            Destination::Unavailable
+        }
+        destination => destination,
+    })
+}
+
 pub(super) fn route_kind(kind: Kind) -> RouteKind {
     match kind {
         Kind::Auto => RouteKind::Auto,
@@ -63,7 +109,7 @@ fn proto_kind(kind: RouteKind) -> Kind {
 pub(super) fn statuses(c: &Config) -> Vec<v1::MulticaRouteStatus> {
     PROVIDERS
         .iter()
-        .map(|provider| status(provider, c, &inventory(provider), catboss::port()))
+        .map(|provider| status(provider, c, &inventory(provider)))
         .collect()
 }
 
@@ -84,34 +130,49 @@ fn describe(destination: &Destination, label: &str) -> String {
     }
 }
 
-fn choice(
-    kind: RouteKind,
-    title: impl Into<String>,
-    available: bool,
-    detail: impl Into<String>,
-) -> v1::MulticaRouteChoice {
+/// Whether a choice can take tasks, and its detail: what it runs, or why not.
+type Usable = (bool, String);
+
+fn choice(kind: RouteKind, title: impl Into<String>, usable: Usable) -> v1::MulticaRouteChoice {
     v1::MulticaRouteChoice {
         kind: proto_kind(kind) as i32,
         title: title.into(),
-        available,
-        detail: detail.into(),
+        available: usable.0,
+        detail: usable.1,
     }
 }
 
-fn status(
-    provider: &str,
-    c: &Config,
-    inventory: &Inventory,
-    port: Result<u16, muster_agent::Error>,
-) -> v1::MulticaRouteStatus {
+const MISSING_CLI: &str = "没有找到原生 CLI（不接受脚本或 Node 包装）";
+
+/// A host program a choice would run, checked by the rule a pinned task is
+/// resumed under.
+fn program(path: Option<&Path>, roots: &[PathBuf], missing: &str) -> Usable {
+    match path {
+        None => (false, missing.to_owned()),
+        Some(path) if !native_runtime::native_executable(path) => (
+            false,
+            format!(
+                "{}：不存在或不是原生可执行文件（不接受脚本或 Node 包装）",
+                path.display()
+            ),
+        ),
+        Some(path) if !pinnable(path, roots) => (
+            false,
+            format!(
+                "{}：位于 Multica 容器可写入的目录中，不能使用",
+                path.display()
+            ),
+        ),
+        Some(path) => (true, path.display().to_string()),
+    }
+}
+
+fn status(provider: &str, c: &Config, inventory: &Inventory) -> v1::MulticaRouteStatus {
     let label = label(provider);
-    let shown = |path: &Option<PathBuf>, missing: &str| {
-        path.as_ref()
-            .map_or_else(|| missing.to_owned(), |p| p.display().to_string())
-    };
+    let roots = mounted_roots(c);
     let configured = c.route(provider);
     let route = configured.clone().unwrap_or_default();
-    let auto = match native_runtime::route_destination(&Route::default(), inventory) {
+    let auto = match resolve(&Route::default(), inventory, &roots) {
         Ok(destination) => format!("当前：{}", describe(&destination, label)),
         Err(error) => error.to_string(),
     };
@@ -119,64 +180,80 @@ fn status(
         choice(
             RouteKind::Auto,
             "自动（桌面 App 优先，其次 CLI）",
-            true,
-            auto,
+            (true, auto),
         ),
         choice(
             RouteKind::Desktop,
             format!("{label} 桌面 App（订阅账号）"),
-            inventory.desktop == Some(true),
-            match inventory.desktop {
-                Some(true) => "已安装",
-                Some(false) => "未安装",
-                None => "无法读取应用清单",
-            },
+            (
+                inventory.desktop == Some(true),
+                match inventory.desktop {
+                    Some(true) => "已安装",
+                    Some(false) => "未安装",
+                    None => "无法读取应用清单",
+                }
+                .into(),
+            ),
         ),
         choice(
             RouteKind::Cli,
             format!("{label} CLI（本机登录的账号）"),
-            inventory.cli.is_some(),
-            shown(&inventory.cli, "没有找到原生 CLI"),
+            program(inventory.cli.as_deref(), &roots, MISSING_CLI),
         ),
     ];
     // Orca bundles no Codex CLI. Offer it only when its codex was found, or
     // when it is the stored choice and must stay visible.
     if provider == "codex" && (inventory.orca.is_some() || route.kind == RouteKind::Orca) {
+        let (available, detail) = program(
+            inventory.orca.as_deref(),
+            &roots,
+            "Orca 未安装，或没有找到独立的原生 codex",
+        );
+        let detail = if available {
+            format!("{detail}（Orca 未内置 codex，这是它的终端会运行的独立 codex）")
+        } else {
+            detail
+        };
         choices.push(choice(
             RouteKind::Orca,
             "Orca 的 codex CLI",
-            inventory.orca.is_some(),
-            match &inventory.orca {
-                Some(path) => format!(
-                    "{}（Orca 未内置 codex，这是它的终端会运行的独立 codex）",
-                    path.display()
-                ),
-                None => "Orca 未安装，或没有找到独立的原生 codex".into(),
-            },
+            (available, detail),
         ));
     }
-    choices.push(choice(
-        RouteKind::Catboss,
-        "CatBoss 网关",
-        inventory.cli.is_some() && port.is_ok(),
-        match (&inventory.cli, &port) {
-            (None, _) => "没有找到原生 CLI".into(),
-            (_, Err(error)) => error.to_string(),
-            (Some(program), Ok(port)) => format!(
-                "经本机 127.0.0.1:{port} 网关，使用独立的 CLI 配置；CLI：{}",
-                program.display()
+    // CatBoss needs the native CLI and a valid gateway port, the same rule
+    // validation and new tasks apply.
+    let catboss = match inventory.catboss() {
+        Err(None) => (false, MISSING_CLI.to_owned()),
+        Err(Some(port)) => (false, port.to_owned()),
+        Ok((cli, port)) => match program(Some(cli), &roots, MISSING_CLI) {
+            (true, cli) => (
+                true,
+                format!("经本机 127.0.0.1:{port} 网关，使用独立的 CLI 配置；CLI：{cli}"),
             ),
+            refused => refused,
         },
-    ));
+    };
+    choices.push(choice(RouteKind::Catboss, "CatBoss 网关", catboss));
     choices.push(choice(
         RouteKind::Custom,
         "自定义可执行文件",
-        true,
-        "本机原生可执行文件的绝对路径；不接受脚本或 Node 包装",
+        (
+            true,
+            "本机原生可执行文件的绝对路径；不接受脚本或 Node 包装，也不能位于 Multica 数据目录或工作区中".into(),
+        ),
     ));
+    // Why the stored explicit route cannot take a task now.
+    let reason = match route.kind {
+        RouteKind::Custom => program(Some(&route.custom_path), &roots, "").1,
+        kind => choices
+            .iter()
+            .find(|choice| choice.kind == proto_kind(kind) as i32 && !choice.available)
+            .map(|choice| choice.detail.clone())
+            .unwrap_or_default(),
+    };
     let (effective, message) = match configured
         .as_ref()
-        .map(|route| native_runtime::route_destination(route, inventory))
+        .map(|route| resolve(route, inventory, &roots))
     {
         None => (
             describe(&Destination::Unavailable, label),
@@ -188,13 +265,11 @@ fn status(
         ),
         Some(Ok(Destination::Unavailable)) => (
             describe(&Destination::Unavailable, label),
-            "所选通道当前不可用；新任务会被拒绝，不会改走其他通道".into(),
-        ),
-        Some(Ok(destination @ Destination::Gateway { .. })) => (
-            describe(&destination, label),
-            port.err()
-                .map(|error| error.to_string())
-                .unwrap_or_default(),
+            if reason.is_empty() {
+                "所选通道当前不可用；新任务会被拒绝，不会改走其他通道".into()
+            } else {
+                format!("所选通道当前不可用；新任务会被拒绝，不会改走其他通道。原因：{reason}")
+            },
         ),
         Some(Ok(destination)) => (describe(&destination, label), String::new()),
         Some(Err(error)) => ("无法判断".into(), error.to_string()),
@@ -214,15 +289,44 @@ fn status(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    fn host(desktop: Option<bool>, cli: Option<&str>, orca: Option<&str>) -> Inventory {
+    /// Native and script executables outside any mounted root, and a data
+    /// root the container would mount.
+    struct Host {
+        dir: tempfile::TempDir,
+        cli: PathBuf,
+        orca: PathBuf,
+        script: PathBuf,
+    }
+
+    fn executable(path: &Path, bytes: &[u8]) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_path_buf()
+    }
+
+    fn fixtures() -> Host {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("host-bin");
+        Host {
+            cli: executable(&bin.join("fixture-cli"), b"\xcf\xfa\xed\xfe"),
+            orca: executable(&bin.join("fixture-orca-codex"), b"\xcf\xfa\xed\xfe"),
+            script: executable(&bin.join("fixture-script"), b"#!/bin/sh\n"),
+            dir,
+        }
+    }
+
+    fn host(desktop: Option<bool>, cli: Option<&Path>, orca: Option<&Path>) -> Inventory {
         Inventory {
             desktop,
-            cli: cli.map(PathBuf::from),
-            orca: orca.map(PathBuf::from),
+            cli: cli.map(Path::to_path_buf),
+            orca: orca.map(Path::to_path_buf),
+            catboss_port: Ok(3425),
         }
     }
 
@@ -234,6 +338,15 @@ mod tests {
             .collect()
     }
 
+    fn detail(status: &v1::MulticaRouteStatus, kind: Kind) -> &str {
+        &status
+            .choices
+            .iter()
+            .find(|c| c.kind == kind as i32)
+            .unwrap()
+            .detail
+    }
+
     #[test]
     fn proto_kinds_map_one_to_one() {
         for kind in RouteKind::ALL {
@@ -243,17 +356,9 @@ mod tests {
 
     #[test]
     fn an_unconfigured_provider_projects_the_automatic_route() {
+        let f = fixtures();
         let c = Config::default();
-        let codex = status(
-            "codex",
-            &c,
-            &host(
-                Some(true),
-                Some("/bin/codex-fixture"),
-                Some("/bin/orca-codex"),
-            ),
-            Ok(3425),
-        );
+        let codex = status("codex", &c, &host(Some(true), Some(&f.cli), Some(&f.orca)));
         assert_eq!(codex.title, "Codex");
         assert_eq!(codex.route.as_ref().unwrap().kind, Kind::Auto as i32);
         assert_eq!(codex.effective, "Codex 桌面 App");
@@ -270,7 +375,7 @@ mod tests {
             ]
         );
         // Claude never offers Orca, and a missing CLI disables CLI and CatBoss.
-        let claude = status("claude", &c, &host(Some(false), None, None), Ok(3425));
+        let claude = status("claude", &c, &host(Some(false), None, None));
         assert_eq!(
             kinds(&claude),
             [
@@ -287,6 +392,7 @@ mod tests {
 
     #[test]
     fn a_stored_route_is_projected_and_reports_when_it_cannot_take_tasks() {
+        let f = fixtures();
         let mut c = Config::default();
         c.set_route(
             "codex",
@@ -296,25 +402,34 @@ mod tests {
                 ..Default::default()
             },
         );
-        let installed = host(Some(true), Some("/bin/codex-fixture"), None);
-        let codex = status("codex", &c, &installed, Ok(3425));
+        let mut installed = host(Some(true), Some(&f.cli), None);
+        let codex = status("codex", &c, &installed);
         let route = codex.route.as_ref().unwrap();
         assert_eq!(route.kind, Kind::Catboss as i32);
         assert_eq!(route.catboss_model, "example/coding");
         assert_eq!(
             codex.effective,
-            "CatBoss 模型 example/coding · CLI：/bin/codex-fixture"
+            format!("CatBoss 模型 example/coding · CLI：{}", f.cli.display())
         );
         assert!(codex.message.is_empty());
         // Orca was not found and is not the stored choice: it is hidden.
         assert!(!kinds(&codex).iter().any(|(kind, _)| *kind == Kind::Orca));
-        let bad_port = status(
-            "codex",
-            &c,
-            &installed,
-            Err(muster_agent::Error::Invalid("fixture port".into())),
-        );
+
+        // An invalid gateway port makes CatBoss unavailable, with the reason.
+        installed.catboss_port = Err("fixture port".into());
+        let bad_port = status("codex", &c, &installed);
+        assert!(kinds(&bad_port).contains(&(Kind::Catboss, false)));
+        assert_eq!(detail(&bad_port, Kind::Catboss), "fixture port");
+        assert_eq!(bad_port.effective, "不可用");
         assert!(bad_port.message.contains("fixture port"), "{bad_port:?}");
+        installed.catboss_port = Ok(3425);
+
+        // A script CLI is never used, by CatBoss or by the CLI route.
+        let script = status("codex", &c, &host(Some(true), Some(&f.script), None));
+        assert!(kinds(&script).contains(&(Kind::Cli, false)));
+        assert!(kinds(&script).contains(&(Kind::Catboss, false)));
+        assert_eq!(script.effective, "不可用");
+        assert!(script.message.contains(MISSING_CLI), "{script:?}");
 
         // An explicit route whose runtime disappeared refuses new tasks.
         c.set_route(
@@ -324,9 +439,10 @@ mod tests {
                 ..Default::default()
             },
         );
-        let codex = status("codex", &c, &installed, Ok(3425));
+        let codex = status("codex", &c, &installed);
         assert_eq!(codex.effective, "不可用");
         assert!(codex.message.contains("不会改走其他通道"));
+        assert!(codex.message.contains("Orca 未安装"), "{codex:?}");
         assert!(kinds(&codex).contains(&(Kind::Orca, false)));
 
         // A kind from a newer daemon is refused, never read as automatic.
@@ -337,8 +453,59 @@ mod tests {
                 ..Default::default()
             },
         );
-        let claude = status("claude", &c, &installed, Ok(3425));
+        let claude = status("claude", &c, &installed);
         assert_eq!(claude.effective, "不可用");
         assert!(claude.message.contains("无法识别"));
+    }
+
+    #[test]
+    fn programs_the_container_can_write_are_never_offered_or_run() {
+        use std::os::unix::fs::symlink;
+        let f = fixtures();
+        let data = f.dir.path().join("Multica");
+        let mut c = Config {
+            data_dir: data.to_string_lossy().into_owned(),
+            managed: true,
+            ..Default::default()
+        };
+        let roots = mounted_roots(&c);
+        assert_eq!(roots, [data.clone(), data.join("workspaces")]);
+        let inside = executable(&data.join("bin/codex"), b"\xcf\xfa\xed\xfe");
+        let workspace = executable(&data.join("workspaces/w/codex"), b"\xcf\xfa\xed\xfe");
+        // A link outside the roots to a program inside them, and a link
+        // inside them to a program outside, are both refused.
+        let outward = f.dir.path().join("host-bin/outward-codex");
+        symlink(&inside, &outward).unwrap();
+        let inward = data.join("bin/inward-codex");
+        symlink(&f.cli, &inward).unwrap();
+        for refused in [&inside, &workspace, &outward, &inward, &f.script] {
+            assert!(!pinnable(refused, &roots), "{}", refused.display());
+        }
+        assert!(!pinnable(Path::new("host-bin/fixture-cli"), &roots));
+        assert!(pinnable(&f.cli, &roots));
+
+        let writable = host(Some(false), Some(&inside), Some(&workspace));
+        let codex = status("codex", &c, &writable);
+        assert_eq!(codex.effective, "不可用");
+        for kind in [Kind::Cli, Kind::Orca, Kind::Catboss] {
+            assert!(kinds(&codex).contains(&(kind, false)), "{kind:?}");
+            assert!(detail(&codex, kind).contains("可写入"), "{codex:?}");
+        }
+        assert_eq!(
+            resolve(&Route::default(), &writable, &roots).unwrap(),
+            Destination::Unavailable
+        );
+
+        c.set_route(
+            "codex",
+            &Route {
+                kind: RouteKind::Custom,
+                custom_path: workspace.clone(),
+                ..Default::default()
+            },
+        );
+        let custom = status("codex", &c, &host(Some(true), Some(&f.cli), None));
+        assert_eq!(custom.effective, "不可用");
+        assert!(custom.message.contains("可写入"), "{custom:?}");
     }
 }

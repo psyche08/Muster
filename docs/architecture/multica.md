@@ -24,7 +24,7 @@ projection and perform only OS lifecycle work:
 | Guided install stages, bounded/redacted output, timeout, exclusivity | `musterd::multica::installation` | 64 KiB retained, 4096-byte lines, control sequences removed, credential-bearing lines suppressed; one install at a time; an uncertain outcome is reported, never retried |
 | Private gateway listener, token handshake, session key, provider dispatch | `musterd::multica::bridge` | Binds only the container's private gateway; host UDS never bridged; handshake requires the bridge token and a task-scoped key that includes `MULTICA_TASK_ID`; wrapper environment accepts only `MULTICA_*` names |
 | Provider protocol translation, pending-session binding, task credentials | `muster-acp::native_host`, `muster-acp::scheduler`; destination choice in `muster-agent::native_runtime` | Automatic route: native application preferred, CLI only when the application is absent; an explicit per-provider route never falls back; pinned destination per session; task credentials revoked at turn end and stale launchers at daemon startup; no replay of an ambiguous outcome |
-| Per-provider runtime routes (auto, desktop, CLI, Orca's codex, CatBoss, custom executable) | validation and destinations in `muster-agent::native_runtime`; storage, inventory and projection in `musterd::multica` | Changed only by the ROUTE action; Rust validates against the host and refuses unavailable choices; a route applies to unpinned tasks only; CatBoss profiles stay outside the container-mounted root |
+| Per-provider runtime routes (auto, desktop, CLI, Orca's codex, CatBoss, custom executable) | validation and destinations in `muster-agent::native_runtime`; storage, inventory and projection in `musterd::multica` | Changed only by the ROUTE action; Rust validates against the host and refuses unavailable choices; a route applies to unpinned tasks only; every routed or pinned program is a native executable outside the container-writable roots; pins and CatBoss profiles stay in host-only directories, and legacy pins from the mounted root are verified before migration |
 | Install progress, reconnect recovery, status/version/migration projection | `muster-app-core::update::multica` and the `update/` dispatch | Polls only during an outstanding install; recovers a daemon-owned installation after reconnect; never replays; the shell never infers success from logs |
 
 Read-only status carries the guest `multica --version` and a
@@ -47,7 +47,9 @@ subscription desktop app, the resolved CLI, the standalone `codex` Orca runs
 (Orca bundles none), the CLI through the local CatBoss gateway with a model ID,
 or a chosen native executable. Settings renders the Rust projection of the
 choices and sends the ROUTE action; pinned tasks are never re-routed, and a
-CatBoss pin is unreadable to older daemons.
+CatBoss pin is unreadable to older daemons. Pins live in a host-only store
+beside `multica.json`; a pin an older daemon left in the container-mounted
+data root is verified, copied once, and not read again.
 
 ### Independent service and DSH App bridge: partial implementation
 

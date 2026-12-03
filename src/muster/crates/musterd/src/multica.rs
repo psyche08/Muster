@@ -171,8 +171,19 @@ impl Manager {
             catboss_model: r.catboss_model.trim().into(),
             custom_path: PathBuf::from(r.custom_path.trim()),
         };
-        let route = native_runtime::validate_route(&r.provider, route, &inventory(&r.provider))?;
+        let inventory = inventory(&r.provider);
+        let route = native_runtime::validate_route(&r.provider, route, &inventory)?;
         let mut c = self.load()?;
+        // A program the container can write would never be run; refuse it
+        // rather than store a route that takes no task.
+        if route.kind != native_runtime::RouteKind::Auto
+            && routes::resolve(&route, &inventory, &routes::mounted_roots(&c))?
+                == native_runtime::Destination::Unavailable
+        {
+            return Err(Error::Invalid(
+                "The selected runtime is inside a directory the Multica container can write".into(),
+            ));
+        }
         c.set_route(&r.provider, &route);
         self.save(&c)
     }
@@ -503,7 +514,13 @@ impl Manager {
             quote(&c.container_name)
         );
         let progress = self.installation.snapshot();
-        let routes = routes::statuses(&c);
+        // Routes are offered only where ROUTE can store one: an adopted
+        // container without a saved configuration gets none.
+        let routes = if self.path.is_file() {
+            routes::statuses(&c)
+        } else {
+            Vec::new()
+        };
         Ok(v1::MulticaStatus {
             routes,
             supported: true,
@@ -1140,23 +1157,40 @@ mod tests {
             ..Default::default()
         }
     }
-    fn fixture_host(_: &str) -> native_runtime::Inventory {
-        native_runtime::Inventory {
+    /// A native executable that is never run.
+    #[cfg(unix)]
+    fn native_fixture(path: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"\xcf\xfa\xed\xfe").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_path_buf()
+    }
+    /// A host whose only runtime is the native CLI `cli`.
+    fn fixture_host(cli: &Path) -> impl Fn(&str) -> native_runtime::Inventory {
+        move |_: &str| native_runtime::Inventory {
             desktop: Some(false),
-            cli: Some("/bin/cli-fixture".into()),
+            cli: Some(cli.to_path_buf()),
             orca: None,
+            catboss_port: Ok(3425),
         }
     }
+    #[cfg(unix)]
     #[test]
     fn routes_default_to_auto_and_survive_saves_and_restarts() {
         use native_runtime::{Route, RouteKind};
         use v1::multica_route::Kind;
         let dir = tempfile::tempdir().unwrap();
         let manager = Manager::new(dir.path());
+        let cli = native_fixture(&dir.path().join("host-bin/fixture-cli"));
+        let fixture_host = fixture_host(&cli);
+        let fixture_host = &fixture_host;
+        let data = dir.path().join("Multica");
         // A configuration written before ADR 0374 has no routes.
         std::fs::write(
             &manager.path,
-            r#"{"data_dir":"/tmp/fixture/Multica","container_name":"mlt","runtime_bridge":true}"#,
+            serde_json::json!({"data_dir": data, "container_name": "mlt", "runtime_bridge": true})
+                .to_string(),
         )
         .unwrap();
         let old = manager.load().unwrap();
@@ -1186,12 +1220,19 @@ mod tests {
         let saved = validate(request(Path::new(&stored.data_dir)), &stored).unwrap();
         assert_eq!(saved.routes, stored.routes);
 
-        // Refused choices change nothing.
+        // Refused choices change nothing, among them a custom program in a
+        // root the container can write.
+        let mounted = native_fixture(&data.join("workspaces/codex"));
+        let mut in_mount = route_request("codex", Kind::Custom);
+        in_mount.custom_path = mounted.to_string_lossy().into_owned();
+        let mut outside = in_mount.clone();
+        outside.custom_path = cli.to_string_lossy().into_owned();
         for refused in [
             route_request("claude", Kind::Desktop),
             route_request("codex", Kind::Orca),
             route_request("claude", Kind::Custom),
             route_request("kiro", Kind::Cli),
+            in_mount,
             v1::MulticaRoute {
                 provider: "codex".into(),
                 kind: 99,
@@ -1204,6 +1245,11 @@ mod tests {
             );
         }
         assert_eq!(manager.load().unwrap().routes, stored.routes);
+        manager.set_route(outside, fixture_host).unwrap();
+        assert_eq!(
+            manager.load().unwrap().route("codex").unwrap().custom_path,
+            cli
+        );
 
         // Back to automatic removes the entry and the key.
         manager
@@ -1220,7 +1266,7 @@ mod tests {
             manager
                 .set_route(
                     route_request("codex", v1::multica_route::Kind::Cli),
-                    fixture_host
+                    fixture_host(Path::new("/unused"))
                 )
                 .is_err()
         );
@@ -1610,6 +1656,59 @@ esac
         let status = manager.status().await.unwrap();
         assert!(status.migration_required);
         assert_eq!(status.version, "multica 0.6.5");
+    }
+
+    #[tokio::test]
+    async fn routes_are_offered_only_where_they_can_be_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("Multica");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = serde_json::json!([{
+            "id": "mlt",
+            "status": {"state": "running"},
+            "configuration": {"mounts": [{"source": data, "destination": data}]},
+        }]);
+        let script = dir.path().join("container");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in\n  'list --all --format json') echo '{row}' ;;\n  *) exit 0 ;;\nesac\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut manager = Manager::new(dir.path());
+        manager.executable = Some(script);
+
+        // An adopted container without a saved configuration: ROUTE would be
+        // refused, so Settings is offered no route.
+        let adopted = manager.status().await.unwrap();
+        assert!(adopted.installed, "{adopted:?}");
+        assert!(adopted.routes.is_empty());
+        let route = v1::MulticaRoute {
+            provider: "codex".into(),
+            kind: v1::multica_route::Kind::Auto as i32,
+            ..Default::default()
+        };
+        assert!(
+            manager
+                .set_route(route, |_: &str| -> native_runtime::Inventory {
+                    unreachable!("no route is checked without a configuration")
+                })
+                .is_err()
+        );
+
+        // Once the configuration is saved, every provider's route is offered.
+        manager
+            .save(&Config {
+                data_dir: data.to_string_lossy().into_owned(),
+                container_name: "mlt".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let saved = manager.status().await.unwrap();
+        let providers: Vec<&str> = saved.routes.iter().map(|r| r.provider.as_str()).collect();
+        assert_eq!(providers, ["codex", "claude"]);
     }
 
     #[tokio::test]

@@ -227,7 +227,8 @@ struct MulticaSettings: View {
         .sheet(isPresented: $showInstallation) {
             MulticaInstallationDialog(core: core, status: status, draft: $draft, showPreparation: $showPreparation)
         }
-        if status.installed && !status.routes.isEmpty {
+        // Rust sends routes only when a ROUTE request can be stored.
+        if !status.routes.isEmpty {
             Section {
                 ForEach(status.routes, id: \.provider) { route in
                     MulticaRouteRow(core: core, status: route, busy: status.busy)

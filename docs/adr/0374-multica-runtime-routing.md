@@ -26,20 +26,32 @@ Shared Rust owns the routes. `muster_agent::native_runtime` defines
 a requested route against a host `Inventory`, and maps a stored route to a
 `Destination`:
 
-- `auto` is exactly the ADR 0064 policy and is the default for every provider.
+- `auto` is the ADR 0064 policy over the native CLI and is the default for
+  every provider.
 - `desktop` is the subscription desktop application.
-- `cli` is the CLI `program::resolve` finds, which prefers a desktop app's
-  bundled native copy.
+- `cli` is the native CLI `program::resolve` finds, which prefers a desktop
+  app's bundled copy.
 - `orca` (Codex only) is the standalone native `codex` in the user's
   directories (ADR 0329 order), skipping the app-bundled copy, offered only
   while Orca is installed and such a binary exists. It approximates Orca's
   shell lookup; Muster does not run the user's login shell.
-- `catboss` is the resolved CLI with ADR 0336's gateway configuration and a
+- `catboss` is the native CLI with ADR 0336's gateway configuration and a
   model ID, in a private profile per task under the daemon's state directory
   (`multica-catboss/<task key>`, mode 0700), outside the data root the
-  container mounts.
+  container mounts. It needs a valid configured gateway port; the port is
+  read once into the `Inventory` that validation, new-task destinations and
+  the projection share, so a bad port is unavailable everywhere.
 - `custom` is an absolute path to a native Mach-O or ELF executable; scripts
   and Node wrappers are refused, as for every other resolved CLI.
+
+Every program a route runs and every program a pin names follows one rule: an
+absolute native executable outside the roots the container can write (the data
+root, the path it is mounted at, and the workspaces root), both by the path it
+is named by and by the file that path resolves to. ROUTE refuses a choice that
+breaks it, a new task's destination is unavailable rather than such a program,
+the projection shows the reason, and a pin naming one is refused. A CLI found
+only as a script or Node wrapper therefore serves no route, `auto` included:
+its pin could not be resumed under the same rule.
 
 An explicit route whose runtime is missing is unavailable: its wrapper is
 removed and new tasks are refused, never sent to another runtime. A stored
@@ -57,10 +69,23 @@ the wrapper cache key already includes the destinations (ADR 0156).
 Each new task reads the stored route when its destination is pinned. Pins
 are never re-routed: `desktop` resumes only while the app is installed,
 whatever route new tasks take; `cli:<path>` keeps its path. `orca` and
-`custom` pin as `cli:<path>`, which older daemons also honour. A CatBoss pin is
-a JSON record with the program and model; daemons before this ADR read it as
-unreadable and refuse the task instead of resuming it with personal
-credentials.
+`custom` pin as `cli:<path>`. A CatBoss pin is a JSON record with the program
+and model; daemons before this ADR read it as unreadable and refuse the task
+instead of resuming it with personal credentials.
+
+Pins are kept on the host only, beside `multica.json`: `multica-pins/<task
+key>` in a mode 0700 directory that is never a link. A record is created
+exclusively with mode 0600 and read without following links, bounded in size;
+a link, FIFO or oversized record refuses the task. Daemons before this change
+wrote the record to `<data root>/.runtime-sessions/<task key>/destination`,
+which the container can write, so that legacy record is untrusted and is read
+only while the task has no host-only record. `desktop` is accepted as is. A
+`cli:` or CatBoss record must pass the program rule and also name a program
+this host would run for the provider now: the native CLI it resolves (the only
+CLI those daemons pinned) or the program the stored route selects. Anything
+else refuses the task. An accepted record is copied to the host-only store, and
+the legacy location is not read again for that task. The session root under
+the data root remains only for the desktop host's session state.
 
 The relayed CatBoss launch clears personal provider credentials (ADR 0336).
 Codex receives the model as `-c model="<id>"` because Muster cannot inject
@@ -71,10 +96,12 @@ Multica's argv, so the gateway receives one model from its own catalog.
 
 `MulticaStatus.routes` projects, per provider, the stored route, every choice
 with availability and the resolved path or reason, what a new task would use,
-and why the stored route cannot take tasks. Settings renders a "通道适配 /
-Runtime routing" section with a picker per provider, a model field for
-CatBoss and a path field for a custom executable, and sends ROUTE; Rust
-validates and stores. New proto fields: `MulticaRequest.route = 8`,
+and why the stored route cannot take tasks. It is sent only while ROUTE can
+store a route, that is once `multica.json` exists; an adopted container
+without one gets an empty list. Settings shows a "通道适配 / Runtime
+routing" section whenever the list is not empty, with a picker per provider, a
+model field for CatBoss and a path field for a custom executable, and sends
+ROUTE; Rust validates and stores. New proto fields: `MulticaRequest.route = 8`,
 `MulticaStatus.routes = 16`, and the `MulticaRoute`, `MulticaRouteChoice` and
 `MulticaRouteStatus` messages. No shared top-level message changed.
 
@@ -89,7 +116,10 @@ request would let any older shell erase it. Placing CatBoss profiles under the
 task's session root would let the container plant configuration (for example
 an MCP command) that the host CLI loads. Rewriting relayed Codex
 `thread/start` frames would make the bridge parse and edit protocol traffic it
-only forwards today.
+only forwards today. Keeping pins in the mounted session root, or trusting any
+legacy `cli:` record that names a native executable outside the mounts, would
+let the container choose a host program: a planted `cli:/bin/sh` runs Codex's
+`app-server` argument as a script from the task's writable workspace.
 
 ## Consequences
 
@@ -104,17 +134,35 @@ user's PATH orders directories differently; the projected path shows which
 binary is used, and `custom` can name another one. The HarmonyOS generated
 proto bindings were not regenerated here.
 
+A task pinned by an older daemon to a script CLI, or to a CLI this host no
+longer resolves and the stored route does not select, is refused and has to be
+started again. A legacy `desktop` record is still accepted unverified, so a
+container can send a task that has no host-only pin yet to the installed
+desktop application despite an explicit route; it names no host program. The
+forwarded CLI's `PATH` still begins with `<data root>/bin`, and the desktop
+route's task credential still runs the host Multica CLI from
+`<data root>/bin/multica`; both are container-writable and outside this
+decision.
+
 ## Verification
 
 Source and tests: `muster-agent` tests cover route names, `auto` equal to the
-ADR 0064 policy, explicit routes without fallback, validation of every kind
-(including script and missing custom paths), CatBoss model IDs and the Claude
-argv rewrite. `musterd` tests cover configuration compatibility (no routes,
-unknown kinds, SAVE carrying routes, refused choices, no file before install),
-pin compatibility (route changes, older-reader refusal of CatBoss pins,
-tampered records), forwarding to a custom executable, and the CatBoss child's
-profile, gateway environment and model arguments for both providers, and the
-status projection. `cargo test` for `muster-agent`, `musterd` and
+ADR 0064 policy over a native CLI, explicit routes without fallback,
+validation of every kind (including script and missing custom paths), CatBoss
+refused with a script CLI or a bad gateway port in validation and new-task
+destinations, CatBoss model IDs and the Claude argv rewrite. `musterd` tests
+cover configuration compatibility (no routes, unknown kinds, SAVE carrying
+routes, refused choices including a custom program in a mounted root, no file
+before install), routes projected only once `multica.json` exists, the
+host-only pin store (mode, route changes, older-reader refusal of CatBoss pins,
+tampered records, script and in-mount programs), legacy pins (planted
+`cli:/bin/sh`, CatBoss, script, in-mount, relative, oversized, link and FIFO
+records refused and never copied; valid `cli:`, CatBoss and `desktop` records
+migrated once; a planted record or a link in the store cannot override a host
+pin), program resolution against links into and out of the mounted roots,
+forwarding to a custom executable, the CatBoss child's profile, gateway
+environment and model arguments for both providers, and the status projection
+with its reasons. `cargo test` for `muster-agent`, `musterd` and
 `muster-app-core` passed with `RUST_MIN_STACK=8388608`: at the default test
 thread stack, `scheduler::tests::a_recorded_op_id_answers_its_record_and_never_runs_again`
 overflows on the unchanged base commit as well, which aborts the `musterd`
