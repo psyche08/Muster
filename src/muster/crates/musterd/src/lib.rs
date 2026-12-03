@@ -233,9 +233,9 @@ pub struct Daemon {
     desktop_permissions: desktop_session::permissions::Permissions,
     #[cfg(any(windows, target_os = "macos"))]
     desktop_occupancy: Arc<desktop_session::occupancy::Occupancy>,
-    #[cfg(target_vendor = "apple")]
+    #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
     desktop_pointer: desktop_session::native::PointerSlot,
-    #[cfg(any(windows, target_vendor = "apple"))]
+    #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
     desktop_confirmation: desktop_session::confirmation::Confirmation,
     blackout: Option<blackout::Blackout>,
     multica: multica::Manager,
@@ -497,9 +497,9 @@ impl Daemon {
             desktop_permissions: Default::default(),
             #[cfg(any(windows, target_os = "macos"))]
             desktop_occupancy: Default::default(),
-            #[cfg(target_vendor = "apple")]
+            #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
             desktop_pointer: Default::default(),
-            #[cfg(any(windows, target_vendor = "apple"))]
+            #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
             desktop_confirmation: Default::default(),
             blackout,
             #[cfg(windows)]

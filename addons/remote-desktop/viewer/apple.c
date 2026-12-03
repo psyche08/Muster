@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The same adapter runs inside the iOS viewer or as a private macOS child.
+// The same adapter runs inside the mobile viewer or as a private macOS child.
 #include <Limelight.h>
 #include <arpa/inet.h>
 #include <errno.h>
@@ -19,7 +19,11 @@ struct input { int fd, width, height, mode; };
 static int transfer(int fd, void *data, size_t length, bool sending) {
     char *p = data;
     while (length) {
+#ifdef __OHOS__
+        ssize_t n = sending ? send(fd, p, length, MSG_NOSIGNAL) : read(fd, p, length);
+#else
         ssize_t n = sending ? write(fd, p, length) : read(fd, p, length);
+#endif
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return -1;
         p += n;
@@ -103,7 +107,7 @@ static void *input_loop(void *ctx) {
 
 // MAV1 | input mode | width,height,fps (BE16) | bitrate (BE32) | RI key and IV prefix.
 int muster_moonlight_run(int input_fd, int output_fd) {
-#ifndef MUSTER_MOONLIGHT_CHILD
+#if !defined(MUSTER_MOONLIGHT_CHILD) && !defined(__OHOS__)
     int no_sigpipe = 1;
     if (setsockopt(output_fd, SOL_SOCKET, SO_NOSIGPIPE, &no_sigpipe, sizeof(no_sigpipe)) != 0) return 1;
 #endif
@@ -160,7 +164,7 @@ int main(void) { return muster_moonlight_run(STDIN_FILENO,STDOUT_FILENO); }
 
 #ifndef MUSTER_MOONLIGHT_CHILD
 #include <sys/socket.h>
-// iOS runs the broker and engine in this process. Check live kernel descriptors
+// The mobile viewer runs the broker and engine in this process. Check live kernel descriptors
 // before admitting a loopback endpoint, including on cache hits after fd reuse.
 static bool matches_socket(int fd, uint16_t port, bool tcp) {
     struct sockaddr_in addr = {0};

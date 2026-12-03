@@ -449,3 +449,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0334](0334-harmony-leveldb-link.md) | Accepted, build verified | Link the in-memory LevelDB backend in application builds |
 | [0335](0335-harmony-device-version-47.md) | Accepted for packaging | Package HarmonyOS device build 47 |
 | [0336](0336-catboss-cli-sessions.md) | Accepted for implementation | Select a local CatBoss model for a native CLI session |
+| [0337](0337-harmony-agent-and-remote.md) | Accepted for implementation | Present Agent creation, catalog management and the paired desktop viewer on HarmonyOS |

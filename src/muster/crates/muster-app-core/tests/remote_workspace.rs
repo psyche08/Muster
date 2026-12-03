@@ -75,12 +75,12 @@ impl Handler for Desktop {
 async fn embedded_lease_survives_navigation_until_disconnect() {
     exercise(false, None).await;
 }
-#[cfg(target_vendor = "apple")]
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 #[tokio::test]
 async fn native_workspace_retains_frame_until_disconnect() {
     exercise(true, None).await;
 }
-#[cfg(target_vendor = "apple")]
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 #[tokio::test]
 async fn native_workspace_connects_with_saved_profile() {
     exercise(

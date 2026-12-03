@@ -20,6 +20,31 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
         apple_video();
     }
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("ohos") {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../addons/remote-desktop");
+        let out = env::var("OUT_DIR").unwrap();
+        for path in [
+            "build-harmony-viewer.py",
+            "build-host.py",
+            "CMakeLists.txt",
+            "viewer/apple.c",
+            "vendor/moonlight-pc/moonlight-common-c",
+        ] {
+            println!("cargo:rerun-if-changed={}", root.join(path).display());
+        }
+        println!("cargo:rerun-if-env-changed=OHOS_NDK");
+        assert!(
+            Command::new("python3")
+                .arg(root.join("build-harmony-viewer.py"))
+                .arg(&out)
+                .arg(env::var("TARGET").unwrap())
+                .status()
+                .unwrap()
+                .success()
+        );
+        println!("cargo:rustc-link-search=native={out}");
+        println!("cargo:rustc-link-lib=static=muster_mobile_video");
+    }
     let head = head();
     println!(
         "cargo:rustc-env=MUSTER_GIT_COMMIT={}",
