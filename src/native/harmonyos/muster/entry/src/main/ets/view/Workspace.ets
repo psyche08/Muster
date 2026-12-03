@@ -7,7 +7,7 @@ import { muster as pb } from '../proto/muster';
 /** The tab the core says the screen belongs to (Home counts as Agents). */
 function selectedWorkspace(vm: ViewModel): pb.app.Screen {
   const workspace = vm.workspace ?? pb.app.Screen.HOME;
-  return workspace === pb.app.Screen.DESKTOP_CHATS || workspace === pb.app.Screen.TERMINALS
+  return workspace === pb.app.Screen.REMOTE || workspace === pb.app.Screen.DESKTOP_CHATS || workspace === pb.app.Screen.TERMINALS
     ? workspace : pb.app.Screen.AGENTS;
 }
 
@@ -20,6 +20,7 @@ class WorkspaceTab {
 const workspaceTabs: WorkspaceTab[] = [
   new WorkspaceTab('Agents', pb.app.Screen.AGENTS),
   new WorkspaceTab('Terminals', pb.app.Screen.TERMINALS),
+  new WorkspaceTab('Remote', pb.app.Screen.REMOTE),
 ];
 
 @ComponentV2
@@ -28,7 +29,9 @@ export struct WorkspaceSwitcher {
   @Param @Require vm: ViewModel;
 
   private open(screen: pb.app.Screen): void {
-    if (screen === pb.app.Screen.DESKTOP_CHATS) {
+    if (screen === pb.app.Screen.REMOTE) {
+      this.core.send({ openRemote: {} });
+    } else if (screen === pb.app.Screen.DESKTOP_CHATS) {
       this.core.openDesktopChats();
     } else if (screen === pb.app.Screen.TERMINALS) {
       this.core.openTerminals(this.vm.agents?.deviceId || '*');

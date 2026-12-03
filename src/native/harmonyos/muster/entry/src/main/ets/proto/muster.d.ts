@@ -870,6 +870,18 @@ export namespace muster {
 
             /** OrcaCreateRequest env */
             env?: ({ [k: string]: string }|null);
+
+            /** OrcaCreateRequest permissionMode */
+            permissionMode?: (string|null);
+
+            /** OrcaCreateRequest worktree */
+            worktree?: (string|null);
+
+            /** OrcaCreateRequest trust */
+            trust?: (boolean|null);
+
+            /** OrcaCreateRequest catbossModel */
+            catbossModel?: (string|null);
         }
 
         /** Represents an OrcaCreateRequest. */
@@ -892,6 +904,18 @@ export namespace muster {
 
             /** OrcaCreateRequest env. */
             public env: { [k: string]: string };
+
+            /** OrcaCreateRequest permissionMode. */
+            public permissionMode: string;
+
+            /** OrcaCreateRequest worktree. */
+            public worktree: string;
+
+            /** OrcaCreateRequest trust. */
+            public trust: boolean;
+
+            /** OrcaCreateRequest catbossModel. */
+            public catbossModel: string;
 
             /**
              * Creates a new OrcaCreateRequest instance using the specified properties.
@@ -1200,6 +1224,12 @@ export namespace muster {
             /** Event desktopSession */
             desktopSession?: (muster.v1.IDesktopSessionProgress|null);
 
+            /** Event desktopVideo */
+            desktopVideo?: (Uint8Array|null);
+
+            /** Event desktopFrame */
+            desktopFrame?: (Uint8Array|null);
+
             /** Event desktopUpdateReady */
             desktopUpdateReady?: (muster.v1.IAck|null);
 
@@ -1243,6 +1273,12 @@ export namespace muster {
             /** Event desktopSession. */
             public desktopSession?: (muster.v1.IDesktopSessionProgress|null);
 
+            /** Event desktopVideo. */
+            public desktopVideo?: (Uint8Array|null);
+
+            /** Event desktopFrame. */
+            public desktopFrame?: (Uint8Array|null);
+
             /** Event desktopUpdateReady. */
             public desktopUpdateReady?: (muster.v1.IAck|null);
 
@@ -1253,7 +1289,7 @@ export namespace muster {
             public rpcTiming?: (muster.v1.IRpcTiming|null);
 
             /** Event ev. */
-            public ev?: ("deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming");
+            public ev?: ("deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming");
 
             /**
              * Creates a new Event instance using the specified properties.
@@ -1516,6 +1552,140 @@ export namespace muster {
             DESKTOP_ACCESS_MOUSE = 2
         }
 
+        /** Properties of a DesktopStreamSettings. */
+        interface IDesktopStreamSettings {
+
+            /** DesktopStreamSettings longEdge */
+            longEdge?: (number|null);
+
+            /** DesktopStreamSettings fps */
+            fps?: (number|null);
+
+            /** DesktopStreamSettings bitrateKbps */
+            bitrateKbps?: (number|null);
+
+            /** DesktopStreamSettings jpegQuality */
+            jpegQuality?: (number|null);
+
+            /** DesktopStreamSettings showCursor */
+            showCursor?: (boolean|null);
+        }
+
+        /** Represents a DesktopStreamSettings. */
+        class DesktopStreamSettings implements IDesktopStreamSettings {
+
+            /**
+             * Constructs a new DesktopStreamSettings.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDesktopStreamSettings);
+
+            /** DesktopStreamSettings longEdge. */
+            public longEdge: number;
+
+            /** DesktopStreamSettings fps. */
+            public fps: number;
+
+            /** DesktopStreamSettings bitrateKbps. */
+            public bitrateKbps: number;
+
+            /** DesktopStreamSettings jpegQuality. */
+            public jpegQuality: number;
+
+            /** DesktopStreamSettings showCursor. */
+            public showCursor: boolean;
+
+            /**
+             * Creates a new DesktopStreamSettings instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DesktopStreamSettings instance
+             */
+            public static create(properties?: muster.v1.IDesktopStreamSettings): muster.v1.DesktopStreamSettings;
+
+            /**
+             * Encodes the specified DesktopStreamSettings message. Does not implicitly {@link muster.v1.DesktopStreamSettings.verify|verify} messages.
+             * @param message DesktopStreamSettings message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDesktopStreamSettings, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DesktopStreamSettings message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DesktopStreamSettings
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DesktopStreamSettings;
+
+            /**
+             * Gets the default type url for DesktopStreamSettings
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ConfiguredDesktopViewer. */
+        interface IConfiguredDesktopViewer {
+
+            /** ConfiguredDesktopViewer session */
+            session?: (number|Long|null);
+
+            /** ConfiguredDesktopViewer settings */
+            settings?: (muster.v1.IDesktopStreamSettings|null);
+        }
+
+        /** Represents a ConfiguredDesktopViewer. */
+        class ConfiguredDesktopViewer implements IConfiguredDesktopViewer {
+
+            /**
+             * Constructs a new ConfiguredDesktopViewer.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IConfiguredDesktopViewer);
+
+            /** ConfiguredDesktopViewer session. */
+            public session: (number|Long);
+
+            /** ConfiguredDesktopViewer settings. */
+            public settings?: (muster.v1.IDesktopStreamSettings|null);
+
+            /**
+             * Creates a new ConfiguredDesktopViewer instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ConfiguredDesktopViewer instance
+             */
+            public static create(properties?: muster.v1.IConfiguredDesktopViewer): muster.v1.ConfiguredDesktopViewer;
+
+            /**
+             * Encodes the specified ConfiguredDesktopViewer message. Does not implicitly {@link muster.v1.ConfiguredDesktopViewer.verify|verify} messages.
+             * @param message ConfiguredDesktopViewer message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IConfiguredDesktopViewer, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ConfiguredDesktopViewer message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ConfiguredDesktopViewer
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.ConfiguredDesktopViewer;
+
+            /**
+             * Gets the default type url for ConfiguredDesktopViewer
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of a DesktopSessionRequest. */
         interface IDesktopSessionRequest {
 
@@ -1530,6 +1700,24 @@ export namespace muster {
 
             /** DesktopSessionRequest viewInWindow */
             viewInWindow?: (number|Long|null);
+
+            /** DesktopSessionRequest viewVideo */
+            viewVideo?: (muster.v1.IConfiguredDesktopViewer|null);
+
+            /** DesktopSessionRequest viewConfigured */
+            viewConfigured?: (muster.v1.IConfiguredDesktopViewer|null);
+
+            /** DesktopSessionRequest viewNative */
+            viewNative?: (number|Long|null);
+
+            /** DesktopSessionRequest keyboard */
+            keyboard?: (muster.v1.IDesktopKeyboard|null);
+
+            /** DesktopSessionRequest pointer */
+            pointer?: (muster.v1.IDesktopPointer|null);
+
+            /** DesktopSessionRequest confirmTakeover */
+            confirmTakeover?: (number|Long|null);
 
             /** DesktopSessionRequest rememberAccess */
             rememberAccess?: (muster.v1.DesktopAccess|null);
@@ -1556,11 +1744,29 @@ export namespace muster {
             /** DesktopSessionRequest viewInWindow. */
             public viewInWindow?: (number|Long|null);
 
+            /** DesktopSessionRequest viewVideo. */
+            public viewVideo?: (muster.v1.IConfiguredDesktopViewer|null);
+
+            /** DesktopSessionRequest viewConfigured. */
+            public viewConfigured?: (muster.v1.IConfiguredDesktopViewer|null);
+
+            /** DesktopSessionRequest viewNative. */
+            public viewNative?: (number|Long|null);
+
+            /** DesktopSessionRequest keyboard. */
+            public keyboard?: (muster.v1.IDesktopKeyboard|null);
+
+            /** DesktopSessionRequest pointer. */
+            public pointer?: (muster.v1.IDesktopPointer|null);
+
+            /** DesktopSessionRequest confirmTakeover. */
+            public confirmTakeover?: (number|Long|null);
+
             /** DesktopSessionRequest rememberAccess. */
             public rememberAccess?: (muster.v1.DesktopAccess|null);
 
             /** DesktopSessionRequest action. */
-            public action?: ("shareView"|"shareMouse"|"viewInWindow"|"rememberAccess");
+            public action?: ("shareView"|"shareMouse"|"viewInWindow"|"viewVideo"|"viewConfigured"|"viewNative"|"keyboard"|"pointer"|"confirmTakeover"|"rememberAccess");
 
             /**
              * Creates a new DesktopSessionRequest instance using the specified properties.
@@ -1595,11 +1801,188 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a DesktopPointer. */
+        interface IDesktopPointer {
+
+            /** DesktopPointer session */
+            session?: (number|Long|null);
+
+            /** DesktopPointer kind */
+            kind?: (muster.v1.DesktopPointer.Kind|null);
+
+            /** DesktopPointer x */
+            x?: (number|null);
+
+            /** DesktopPointer y */
+            y?: (number|null);
+
+            /** DesktopPointer scroll */
+            scroll?: (number|null);
+        }
+
+        /** Represents a DesktopPointer. */
+        class DesktopPointer implements IDesktopPointer {
+
+            /**
+             * Constructs a new DesktopPointer.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDesktopPointer);
+
+            /** DesktopPointer session. */
+            public session: (number|Long);
+
+            /** DesktopPointer kind. */
+            public kind: muster.v1.DesktopPointer.Kind;
+
+            /** DesktopPointer x. */
+            public x: number;
+
+            /** DesktopPointer y. */
+            public y: number;
+
+            /** DesktopPointer scroll. */
+            public scroll: number;
+
+            /**
+             * Creates a new DesktopPointer instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DesktopPointer instance
+             */
+            public static create(properties?: muster.v1.IDesktopPointer): muster.v1.DesktopPointer;
+
+            /**
+             * Encodes the specified DesktopPointer message. Does not implicitly {@link muster.v1.DesktopPointer.verify|verify} messages.
+             * @param message DesktopPointer message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDesktopPointer, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DesktopPointer message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DesktopPointer
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DesktopPointer;
+
+            /**
+             * Gets the default type url for DesktopPointer
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace DesktopPointer {
+
+            /** Kind enum. */
+            enum Kind {
+                MOVE = 0,
+                PRIMARY = 1,
+                SECONDARY = 2,
+                SCROLL = 3,
+                DRAG_START = 4,
+                DRAG_MOVE = 5,
+                DRAG_END = 6
+            }
+        }
+
+        /** Properties of a DesktopKeyboard. */
+        interface IDesktopKeyboard {
+
+            /** DesktopKeyboard session */
+            session?: (number|Long|null);
+
+            /** DesktopKeyboard text */
+            text?: (string|null);
+
+            /** DesktopKeyboard key */
+            key?: (muster.v1.DesktopKeyboard.Key|null);
+        }
+
+        /** Represents a DesktopKeyboard. */
+        class DesktopKeyboard implements IDesktopKeyboard {
+
+            /**
+             * Constructs a new DesktopKeyboard.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDesktopKeyboard);
+
+            /** DesktopKeyboard session. */
+            public session: (number|Long);
+
+            /** DesktopKeyboard text. */
+            public text?: (string|null);
+
+            /** DesktopKeyboard key. */
+            public key?: (muster.v1.DesktopKeyboard.Key|null);
+
+            /** DesktopKeyboard input. */
+            public input?: ("text"|"key");
+
+            /**
+             * Creates a new DesktopKeyboard instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DesktopKeyboard instance
+             */
+            public static create(properties?: muster.v1.IDesktopKeyboard): muster.v1.DesktopKeyboard;
+
+            /**
+             * Encodes the specified DesktopKeyboard message. Does not implicitly {@link muster.v1.DesktopKeyboard.verify|verify} messages.
+             * @param message DesktopKeyboard message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDesktopKeyboard, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DesktopKeyboard message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DesktopKeyboard
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DesktopKeyboard;
+
+            /**
+             * Gets the default type url for DesktopKeyboard
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace DesktopKeyboard {
+
+            /** Key enum. */
+            enum Key {
+                UNSPECIFIED = 0,
+                BACKSPACE = 1,
+                RETURN = 2,
+                ESCAPE = 3
+            }
+        }
+
         /** Properties of a DesktopSessionProgress. */
         interface IDesktopSessionProgress {
 
             /** DesktopSessionProgress phase */
             phase?: (muster.v1.DesktopSessionProgress.Phase|null);
+
+            /** DesktopSessionProgress takeover */
+            takeover?: (muster.v1.IDesktopTakeoverPrompt|null);
+
+            /** DesktopSessionProgress mouse */
+            mouse?: (boolean|null);
+
+            /** DesktopSessionProgress keyboard */
+            keyboard?: (boolean|null);
         }
 
         /** Represents a DesktopSessionProgress. */
@@ -1613,6 +1996,15 @@ export namespace muster {
 
             /** DesktopSessionProgress phase. */
             public phase: muster.v1.DesktopSessionProgress.Phase;
+
+            /** DesktopSessionProgress takeover. */
+            public takeover?: (muster.v1.IDesktopTakeoverPrompt|null);
+
+            /** DesktopSessionProgress mouse. */
+            public mouse: boolean;
+
+            /** DesktopSessionProgress keyboard. */
+            public keyboard: boolean;
 
             /**
              * Creates a new DesktopSessionProgress instance using the specified properties.
@@ -1653,8 +2045,67 @@ export namespace muster {
             enum Phase {
                 OFFERED = 0,
                 STARTING = 1,
-                VISIBLE = 2
+                VISIBLE = 2,
+                OCCUPIED = 3
             }
+        }
+
+        /** Properties of a DesktopTakeoverPrompt. */
+        interface IDesktopTakeoverPrompt {
+
+            /** DesktopTakeoverPrompt confirmation */
+            confirmation?: (number|Long|null);
+
+            /** DesktopTakeoverPrompt controller */
+            controller?: (string|null);
+        }
+
+        /** Represents a DesktopTakeoverPrompt. */
+        class DesktopTakeoverPrompt implements IDesktopTakeoverPrompt {
+
+            /**
+             * Constructs a new DesktopTakeoverPrompt.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDesktopTakeoverPrompt);
+
+            /** DesktopTakeoverPrompt confirmation. */
+            public confirmation: (number|Long);
+
+            /** DesktopTakeoverPrompt controller. */
+            public controller: string;
+
+            /**
+             * Creates a new DesktopTakeoverPrompt instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DesktopTakeoverPrompt instance
+             */
+            public static create(properties?: muster.v1.IDesktopTakeoverPrompt): muster.v1.DesktopTakeoverPrompt;
+
+            /**
+             * Encodes the specified DesktopTakeoverPrompt message. Does not implicitly {@link muster.v1.DesktopTakeoverPrompt.verify|verify} messages.
+             * @param message DesktopTakeoverPrompt message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDesktopTakeoverPrompt, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DesktopTakeoverPrompt message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DesktopTakeoverPrompt
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DesktopTakeoverPrompt;
+
+            /**
+             * Gets the default type url for DesktopTakeoverPrompt
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
         /** Properties of a NetworkRetryVnetRequest. */
@@ -3657,9 +4108,6 @@ export namespace muster {
         /** Properties of a MemberView. */
         interface IMemberView {
 
-            /** MemberView presenceEnrolled */
-            presenceEnrolled?: (boolean|null);
-
             /** MemberView deviceId */
             deviceId?: (string|null);
 
@@ -3708,6 +4156,9 @@ export namespace muster {
             /** MemberView presence */
             presence?: (string|null);
 
+            /** MemberView presenceEnrolled */
+            presenceEnrolled?: (boolean|null);
+
             /** MemberView desktopAccess */
             desktopAccess?: (muster.v1.DesktopAccess|null);
         }
@@ -3720,9 +4171,6 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.v1.IMemberView);
-
-            /** MemberView presenceEnrolled. */
-            public presenceEnrolled?: (boolean|null);
 
             /** MemberView deviceId. */
             public deviceId: string;
@@ -3771,6 +4219,9 @@ export namespace muster {
 
             /** MemberView presence. */
             public presence: string;
+
+            /** MemberView presenceEnrolled. */
+            public presenceEnrolled?: (boolean|null);
 
             /** MemberView desktopAccess. */
             public desktopAccess: muster.v1.DesktopAccess;
@@ -4862,6 +5313,9 @@ export namespace muster {
         /** Properties of a DeviceGrant. */
         interface IDeviceGrant {
 
+            /** DeviceGrant keyboard */
+            keyboard?: (boolean|null);
+
             /** DeviceGrant scope */
             scope?: (string|null);
 
@@ -4877,6 +5331,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.v1.IDeviceGrant);
+
+            /** DeviceGrant keyboard. */
+            public keyboard: boolean;
 
             /** DeviceGrant scope. */
             public scope: string;
@@ -6818,6 +7275,9 @@ export namespace muster {
             /** AgentMessage toolStatus */
             toolStatus?: (string|null);
 
+            /** AgentMessage questions */
+            questions?: (muster.v1.IInteractionQuestion[]|null);
+
             /** AgentMessage previewJpegs */
             previewJpegs?: (Uint8Array[]|null);
 
@@ -6863,6 +7323,9 @@ export namespace muster {
 
             /** AgentMessage toolStatus. */
             public toolStatus: string;
+
+            /** AgentMessage questions. */
+            public questions: muster.v1.IInteractionQuestion[];
 
             /** AgentMessage previewJpegs. */
             public previewJpegs: Uint8Array[];
@@ -13132,11 +13595,11 @@ export namespace muster {
             /** Intent removeDevice */
             removeDevice?: (muster.app.IRemoveDevice|null);
 
-            /** Intent setScopes */
-            setScopes?: (muster.app.ISetScopes|null);
-
             /** Intent setMemberPresence */
             setMemberPresence?: (muster.v1.INetworkPresenceRequest|null);
+
+            /** Intent setScopes */
+            setScopes?: (muster.app.ISetScopes|null);
 
             /** Intent renameDevice */
             renameDevice?: (muster.v1.INetworkRenameRequest|null);
@@ -13188,6 +13651,12 @@ export namespace muster {
 
             /** Intent desktopSession */
             desktopSession?: (muster.v1.IDesktopSessionRequest|null);
+
+            /** Intent setDesktopStreamSettings */
+            setDesktopStreamSettings?: (muster.v1.IDesktopStreamSettings|null);
+
+            /** Intent openRemote */
+            openRemote?: (muster.app.ISelectDevice|null);
 
             /** Intent endDesktopSession */
             endDesktopSession?: (string|null);
@@ -13367,11 +13836,11 @@ export namespace muster {
             /** Intent removeDevice. */
             public removeDevice?: (muster.app.IRemoveDevice|null);
 
-            /** Intent setScopes. */
-            public setScopes?: (muster.app.ISetScopes|null);
-
             /** Intent setMemberPresence. */
             public setMemberPresence?: (muster.v1.INetworkPresenceRequest|null);
+
+            /** Intent setScopes. */
+            public setScopes?: (muster.app.ISetScopes|null);
 
             /** Intent renameDevice. */
             public renameDevice?: (muster.v1.INetworkRenameRequest|null);
@@ -13423,6 +13892,12 @@ export namespace muster {
 
             /** Intent desktopSession. */
             public desktopSession?: (muster.v1.IDesktopSessionRequest|null);
+
+            /** Intent setDesktopStreamSettings. */
+            public setDesktopStreamSettings?: (muster.v1.IDesktopStreamSettings|null);
+
+            /** Intent openRemote. */
+            public openRemote?: (muster.app.ISelectDevice|null);
 
             /** Intent endDesktopSession. */
             public endDesktopSession?: (string|null);
@@ -13569,7 +14044,7 @@ export namespace muster {
             public agentLoadWork?: (muster.app.IAgentLoadWork|null);
 
             /** Intent it. */
-            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setScopes"|"setMemberPresence"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"endDesktopSession"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork");
+            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork");
 
             /**
              * Creates a new Intent instance using the specified properties.
@@ -15120,6 +15595,9 @@ export namespace muster {
 
             /** OrcaCreate agent */
             agent?: (string|null);
+
+            /** OrcaCreate catbossModel */
+            catbossModel?: (string|null);
         }
 
         /** Represents an OrcaCreate. */
@@ -15139,6 +15617,9 @@ export namespace muster {
 
             /** OrcaCreate agent. */
             public agent: string;
+
+            /** OrcaCreate catbossModel. */
+            public catbossModel: string;
 
             /**
              * Creates a new OrcaCreate instance using the specified properties.
@@ -18331,7 +18812,184 @@ export namespace muster {
             GIT = 12,
             BROWSER = 13,
             DESKTOP_CHATS = 14,
-            MULTICA = 15
+            MULTICA = 15,
+            REMOTE = 16
+        }
+
+        /** Properties of a RemoteDevice. */
+        interface IRemoteDevice {
+
+            /** RemoteDevice deviceId */
+            deviceId?: (string|null);
+
+            /** RemoteDevice name */
+            name?: (string|null);
+
+            /** RemoteDevice connected */
+            connected?: (boolean|null);
+        }
+
+        /** Represents a RemoteDevice. */
+        class RemoteDevice implements IRemoteDevice {
+
+            /**
+             * Constructs a new RemoteDevice.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IRemoteDevice);
+
+            /** RemoteDevice deviceId. */
+            public deviceId: string;
+
+            /** RemoteDevice name. */
+            public name: string;
+
+            /** RemoteDevice connected. */
+            public connected: boolean;
+
+            /**
+             * Creates a new RemoteDevice instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns RemoteDevice instance
+             */
+            public static create(properties?: muster.app.IRemoteDevice): muster.app.RemoteDevice;
+
+            /**
+             * Encodes the specified RemoteDevice message. Does not implicitly {@link muster.app.RemoteDevice.verify|verify} messages.
+             * @param message RemoteDevice message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IRemoteDevice, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a RemoteDevice message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns RemoteDevice
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.RemoteDevice;
+
+            /**
+             * Gets the default type url for RemoteDevice
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a RemoteWorkspaceView. */
+        interface IRemoteWorkspaceView {
+
+            /** RemoteWorkspaceView devices */
+            devices?: (muster.app.IRemoteDevice[]|null);
+
+            /** RemoteWorkspaceView selectedDevice */
+            selectedDevice?: (string|null);
+
+            /** RemoteWorkspaceView canConnect */
+            canConnect?: (boolean|null);
+
+            /** RemoteWorkspaceView sessionOpen */
+            sessionOpen?: (boolean|null);
+
+            /** RemoteWorkspaceView status */
+            status?: (string|null);
+
+            /** RemoteWorkspaceView takeover */
+            takeover?: (muster.v1.IDesktopTakeoverPrompt|null);
+
+            /** RemoteWorkspaceView nativeSession */
+            nativeSession?: (number|Long|null);
+
+            /** RemoteWorkspaceView mouse */
+            mouse?: (boolean|null);
+
+            /** RemoteWorkspaceView keyboard */
+            keyboard?: (boolean|null);
+
+            /** RemoteWorkspaceView settings */
+            settings?: (muster.v1.IDesktopStreamSettings|null);
+
+            /** RemoteWorkspaceView jpeg */
+            jpeg?: (Uint8Array|null);
+        }
+
+        /** Represents a RemoteWorkspaceView. */
+        class RemoteWorkspaceView implements IRemoteWorkspaceView {
+
+            /**
+             * Constructs a new RemoteWorkspaceView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IRemoteWorkspaceView);
+
+            /** RemoteWorkspaceView devices. */
+            public devices: muster.app.IRemoteDevice[];
+
+            /** RemoteWorkspaceView selectedDevice. */
+            public selectedDevice: string;
+
+            /** RemoteWorkspaceView canConnect. */
+            public canConnect: boolean;
+
+            /** RemoteWorkspaceView sessionOpen. */
+            public sessionOpen: boolean;
+
+            /** RemoteWorkspaceView status. */
+            public status: string;
+
+            /** RemoteWorkspaceView takeover. */
+            public takeover?: (muster.v1.IDesktopTakeoverPrompt|null);
+
+            /** RemoteWorkspaceView nativeSession. */
+            public nativeSession: (number|Long);
+
+            /** RemoteWorkspaceView mouse. */
+            public mouse: boolean;
+
+            /** RemoteWorkspaceView keyboard. */
+            public keyboard: boolean;
+
+            /** RemoteWorkspaceView settings. */
+            public settings?: (muster.v1.IDesktopStreamSettings|null);
+
+            /** RemoteWorkspaceView jpeg. */
+            public jpeg: Uint8Array;
+
+            /**
+             * Creates a new RemoteWorkspaceView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns RemoteWorkspaceView instance
+             */
+            public static create(properties?: muster.app.IRemoteWorkspaceView): muster.app.RemoteWorkspaceView;
+
+            /**
+             * Encodes the specified RemoteWorkspaceView message. Does not implicitly {@link muster.app.RemoteWorkspaceView.verify|verify} messages.
+             * @param message RemoteWorkspaceView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IRemoteWorkspaceView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a RemoteWorkspaceView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns RemoteWorkspaceView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.RemoteWorkspaceView;
+
+            /**
+             * Gets the default type url for RemoteWorkspaceView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
         /** Properties of a MulticaSelect. */
@@ -18658,6 +19316,9 @@ export namespace muster {
             /** ViewModel deviceLockedUse */
             deviceLockedUse?: (muster.app.IDeviceLockedUseView[]|null);
 
+            /** ViewModel remoteWorkspace */
+            remoteWorkspace?: (muster.app.IRemoteWorkspaceView|null);
+
             /** ViewModel deviceActions */
             deviceActions?: (muster.app.IDeviceActions|null);
 
@@ -18788,6 +19449,9 @@ export namespace muster {
             /** ViewModel deviceLockedUse. */
             public deviceLockedUse: muster.app.IDeviceLockedUseView[];
 
+            /** ViewModel remoteWorkspace. */
+            public remoteWorkspace?: (muster.app.IRemoteWorkspaceView|null);
+
             /** ViewModel deviceActions. */
             public deviceActions?: (muster.app.IDeviceActions|null);
 
@@ -18851,9 +19515,6 @@ export namespace muster {
         /** Properties of a DeviceActions. */
         interface IDeviceActions {
 
-            /** DeviceActions presenceEnrolled */
-            presenceEnrolled?: (boolean|null);
-
             /** DeviceActions canCover */
             canCover?: (boolean|null);
 
@@ -18865,6 +19526,9 @@ export namespace muster {
 
             /** DeviceActions canEditAccess */
             canEditAccess?: (boolean|null);
+
+            /** DeviceActions presenceEnrolled */
+            presenceEnrolled?: (boolean|null);
 
             /** DeviceActions canRemove */
             canRemove?: (boolean|null);
@@ -18884,6 +19548,9 @@ export namespace muster {
             /** DeviceActions desktopSessionText */
             desktopSessionText?: (string|null);
 
+            /** DeviceActions desktopTakeover */
+            desktopTakeover?: (muster.v1.IDesktopTakeoverPrompt|null);
+
             /** DeviceActions blackout */
             blackout?: (muster.v1.IDisplayBlackout|null);
         }
@@ -18897,9 +19564,6 @@ export namespace muster {
              */
             constructor(properties?: muster.app.IDeviceActions);
 
-            /** DeviceActions presenceEnrolled. */
-            public presenceEnrolled?: (boolean|null);
-
             /** DeviceActions canCover. */
             public canCover: boolean;
 
@@ -18911,6 +19575,9 @@ export namespace muster {
 
             /** DeviceActions canEditAccess. */
             public canEditAccess: boolean;
+
+            /** DeviceActions presenceEnrolled. */
+            public presenceEnrolled?: (boolean|null);
 
             /** DeviceActions canRemove. */
             public canRemove: boolean;
@@ -18929,6 +19596,9 @@ export namespace muster {
 
             /** DeviceActions desktopSessionText. */
             public desktopSessionText: string;
+
+            /** DeviceActions desktopTakeover. */
+            public desktopTakeover?: (muster.v1.IDesktopTakeoverPrompt|null);
 
             /** DeviceActions blackout. */
             public blackout?: (muster.v1.IDisplayBlackout|null);

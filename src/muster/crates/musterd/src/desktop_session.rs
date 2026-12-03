@@ -1,5 +1,5 @@
 //! A local streaming RPC is the lifetime of the local user's explicit choice.
-#[cfg(any(windows, target_vendor = "apple", test))]
+#[cfg(any(windows, target_env = "ohos", target_vendor = "apple", test))]
 pub(super) mod confirmation;
 #[cfg(any(windows, target_os = "macos", test))]
 pub(super) mod occupancy;
@@ -13,7 +13,7 @@ use muster_rpc::EventSink;
 use std::sync::Arc;
 #[cfg(windows)]
 pub(crate) mod console_worker;
-#[cfg(any(windows, target_vendor = "apple"))]
+#[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
 mod engine;
 #[cfg(any(windows, target_os = "macos"))]
 pub(super) mod host;
@@ -40,15 +40,15 @@ pub(super) async fn run(
             "Manage incoming desktop access in Settings".into(),
         ));
     }
-    #[cfg(any(windows, target_vendor = "apple"))]
+    #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
     if let Action::ConfirmTakeover(id) = action {
         return daemon.desktop_confirmation.confirm(peer, id);
     }
-    #[cfg(target_vendor = "apple")]
+    #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
     if let Action::Pointer(p) = action {
         return daemon.desktop_pointer.send(peer, p);
     }
-    #[cfg(target_vendor = "apple")]
+    #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
     if let Action::Keyboard(k) = action {
         return daemon.desktop_pointer.keyboard(peer, k);
     }
@@ -61,15 +61,15 @@ pub(super) async fn run(
         _ = events.cancelled().cancelled() => Ok(()),
         result = async {
             match action {
-                #[cfg(target_vendor="apple")]
+                #[cfg(any(target_vendor="apple", target_env="ohos"))]
                 Action::ViewVideo(view) if view.session != 0 => {
                     let settings = view.settings.filter(|s| s.valid())
                         .ok_or_else(|| Error::Invalid("invalid video settings".into()))?;
                     apple_viewer::view(daemon, peer, view.session, settings, &events).await
                 }
-                #[cfg(target_vendor="apple")]
+                #[cfg(any(target_vendor="apple", target_env="ohos"))]
                 Action::ViewNative(id) if id != 0 => native::view(daemon, peer, id, v1::DesktopStreamSettings::ORIGINAL, &events).await,
-                #[cfg(target_vendor="apple")]
+                #[cfg(any(target_vendor="apple", target_env="ohos"))]
                 Action::ViewConfigured(view) if view.session != 0 => {
                     let settings = view.settings.filter(|s| s.valid())
                         .ok_or_else(|| Error::Invalid("unsupported desktop stream settings".into()))?;
@@ -94,15 +94,15 @@ pub(super) fn available() -> (bool, bool) {
         engine::program(host::CAPTURE_HOST).is_ok(),
         engine::program(viewer::MOONLIGHT).is_ok(),
     );
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_env = "ohos"))]
     return (false, true);
-    #[cfg(not(any(windows, target_vendor = "apple")))]
+    #[cfg(not(any(windows, target_env = "ohos", target_vendor = "apple")))]
     (false, false)
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 mod apple_viewer;
-#[cfg(any(windows, target_vendor = "apple"))]
+#[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
 mod handshake;
-#[cfg(target_vendor = "apple")]
+#[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 pub(crate) mod native;

@@ -1,4 +1,4 @@
-//! Apple presentation receives ordered H.264 units from the authenticated GameStream broker.
+//! Native presentation receives ordered H.264 units from the authenticated GameStream broker.
 use super::engine::{Launch, unavailable};
 use crate::{Daemon, Error};
 use muster_core::DeviceId;
@@ -26,7 +26,7 @@ fn start() -> Result<(Arc<dyn LocalEngine>, Writer, Reader), Error> {
     ))
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_env = "ohos"))]
 fn start() -> Result<(Arc<dyn LocalEngine>, Writer, Reader), Error> {
     use std::net::SocketAddrV4;
     use std::os::fd::AsRawFd;
