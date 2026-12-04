@@ -256,3 +256,5 @@ Device acceptance, with RDP disconnected:
 - Confirm that no helper process exists before or after the prompt.
 - Confirm that an update moves `MusterStream` from LocalService to
   LocalSystem, and that a failed update restores LocalService.
+
+The workspace layer check covers the helper dependency on local IPC and the Windows daemon dependency on the helper library.
