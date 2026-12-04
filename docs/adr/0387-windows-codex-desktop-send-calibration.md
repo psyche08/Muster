@@ -314,3 +314,7 @@ The device ran this branch's `musterd` and CLI.
   were swapped in, for the test.
 - The paired acceptance harness case AX-02 (ADR 0370). The idle send was
   run with the CLI instead.
+
+### Paired desktop verification, 2026-12-04
+
+The paired send-only AX-02 scenario passed on an installed Windows host using two pre-existing disposable native threads. The bound operation was applied once, its exact reply appeared on the target and the control thread had no marker. Native thread creation on Windows remains unsupported.

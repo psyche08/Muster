@@ -5,7 +5,7 @@ import time
 import uuid
 from pathlib import Path
 
-from agent_workspace import rpc
+from agent_workspace import fixture_path, host_path, rpc
 
 
 def messages(host, sid):
@@ -28,10 +28,11 @@ def await_turn(host, sid, prompt, token):
 def run(host, provider, fixture, evidence, project):
     spec = json.loads(fixture.read_text())
     directory = spec["directory"]
-    if Path(directory).name != spec["marker"] or not spec["marker"].startswith("muster-agent-qa-"):
-        raise ValueError("Expected dedicated QA fixture")
+    identity = rpc(host, "device_info", {})
+    fixture_path(identity, spec)
+    platform = identity["platform"]
     if project:
-        if not Path(project).is_absolute():
+        if not host_path(platform, project).is_absolute():
             raise ValueError("Expected an absolute registered project path on the host")
         directory = project
     with evidence.open("x") as output:
@@ -39,7 +40,6 @@ def run(host, provider, fixture, evidence, project):
             print(json.dumps(kwargs), file=output, flush=True)
             print(json.dumps(kwargs), flush=True)
 
-        identity = rpc(host, "device_info", {})
         event(target=identity["device_id"], commit=identity["commit"], provider=provider, directory=directory)
         ids = []
         for label in ["A", "B"]:
@@ -53,7 +53,7 @@ def run(host, provider, fixture, evidence, project):
             sid = result["result_id"]
             event(session=sid)
             rows = rpc(host, "agent_list", {"provider": provider, "limit": 500})["sessions"]
-            if not any(r["id"] == sid and r["cwd"] == directory and r["provider"] == provider for r in rows):
+            if not any(r["id"] == sid and host_path(platform, r["cwd"]) == host_path(platform, directory) and r["provider"] == provider for r in rows):
                 raise RuntimeError("Cannot verify native test-session binding")
             if sid in ids:
                 raise RuntimeError("Independent native session IDs required")

@@ -2613,6 +2613,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
+ "core-foundation",
  "data-encoding",
  "env_logger",
  "futures-util",

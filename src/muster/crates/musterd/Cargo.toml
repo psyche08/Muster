@@ -63,6 +63,7 @@ rcgen = { workspace = true, features = ["pem"] }
 tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
 rustls-platform-verifier = "0.7.1"
 
 # Voice input on a phone (ADR 0377): the API key in the app's own keychain,

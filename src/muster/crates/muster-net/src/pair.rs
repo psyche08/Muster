@@ -259,7 +259,7 @@ pub async fn serve(
                 peer.short(),
                 peer.fingerprint()
             );
-            node.adopt(peer, connection.clone(), generation);
+            node.register_link(peer, connection, generation);
             return Ok(());
         }
         let approver = node
@@ -309,7 +309,7 @@ pub async fn serve(
                 log::info!("paired {} ({})", peer.short(), peer.fingerprint());
                 // From here on this is a member link: tracked, synced, and
                 // subject to membership enforcement like any other.
-                node.adopt(peer, connection.clone(), generation);
+                node.register_link(peer, connection, generation);
             }
             Verdict::Reject(reason) => {
                 write_message(&mut send, &encode_response(STATUS_REJECTED, &[], &reason)).await?;

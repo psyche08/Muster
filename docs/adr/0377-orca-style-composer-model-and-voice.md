@@ -346,3 +346,7 @@ Not verified:
 - the platform trust store answering for a speech server on a phone at
   runtime;
 - signing, installation and paired-device acceptance.
+
+### Paired desktop verification, 2026-12-04
+
+In a dedicated CLI session on an installed Mac, the model catalog and reasoning choices loaded, the selected model changed, and the next provider reply and its usage reported the new model. Voice Input reported its configuration through the installed daemon. Recording and live transcription were not exercised.

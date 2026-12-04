@@ -788,3 +788,5 @@ every rule and decision.
   throttling and its retry, and the full MusterMac and MusterMacFileGuard
   builds. These need the entitlement grant and a test Mac; record the
   evidence here when they run.
+
+The standard macOS installer selects the shared MusterMac scheme. A clean checkout must declare it alongside the opt-in MusterMacFileGuard scheme. The ordinary scheme builds the app with its default signing settings.
