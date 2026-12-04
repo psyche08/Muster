@@ -210,6 +210,14 @@ namespace platf::dxgi {
     release_frame();
   }
 
+  capture_e display_base_t::muster_surface() const {
+    if (muster_lock_window::window) {
+      return muster_lock_window::current() ? capture_e::ok : capture_e::error;
+    }
+    // UAC moves the input desktop away from Default and back (ADR 0386).
+    return muster_console::ordinary() != muster_secure ? capture_e::ok : capture_e::reinit;
+  }
+
   capture_e display_base_t::capture(const push_captured_image_cb_t &push_captured_image_cb, const pull_free_image_cb_t &pull_free_image_cb, bool *cursor) {
     auto adjust_client_frame_rate = [&]() -> DXGI_RATIONAL {
       // Use exactly the requested rate if the client sent an X100 value
@@ -254,8 +262,8 @@ namespace platf::dxgi {
       // This will return false if the HDR state changes or for any number of other
       // display or GPU changes. We should reinit to examine the updated state of
       // the display subsystem. It is recommended to call this once per frame.
-      if (!(muster_lock_window::window ? muster_lock_window::current() : muster_console::ordinary())) {
-        return platf::capture_e::error;
+      if (const auto surface = muster_surface(); surface != platf::capture_e::ok) {
+        return surface;
       }
       if (!factory->IsCurrent()) {
         return platf::capture_e::reinit;
@@ -329,8 +337,8 @@ namespace platf::dxgi {
         }
       }
 
-      if (!(muster_lock_window::window ? muster_lock_window::current() : muster_console::ordinary())) {
-        return platf::capture_e::error;
+      if (const auto surface = muster_surface(); surface != platf::capture_e::ok) {
+        return surface;
       }
       switch (status) {
         case platf::capture_e::reinit:
@@ -435,9 +443,13 @@ namespace platf::dxgi {
     return false;
   }
 
-  static bool accepts_output(adapter_t &adapter, output_t &output, const DXGI_OUTPUT_DESC &desc, bool enumeration_only) {
+  static bool accepts_output(adapter_t &adapter, output_t &output, const DXGI_OUTPUT_DESC &desc, bool enumeration_only, bool secure) {
     if (!desc.AttachedToDesktop) {
       return false;
+    }
+    if (secure) {
+      // Nothing here may open the secure desktop; the helper captures the same output.
+      return muster_secure_surface::primary_output(desc);
     }
     if (muster_lock_window::window) {
       // WGC needs the window's display adapter, but never duplicates its monitor.
@@ -532,7 +544,7 @@ namespace platf::dxgi {
             continue;
           }
 
-          if (accepts_output(adapter_tmp, output_tmp, desc, false)) {
+          if (accepts_output(adapter_tmp, output_tmp, desc, false, muster_secure)) {
             output = std::move(output_tmp);
 
             offset_x = desc.DesktopCoordinates.left;
@@ -1035,6 +1047,23 @@ namespace platf {
    * @param hwdevice_type enables possible use of hardware encoder
    */
   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {
+    if (muster_secure_surface::wanted()) {
+      // Desktop duplication and WGC cannot open the secure desktop from this process.
+      if (hwdevice_type == mem_type_e::dxgi) {
+        auto disp = std::make_shared<dxgi::display_wgc_vram_t>();
+        disp->muster_secure = true;
+        if (!disp->init(config, display_name)) {
+          return disp;
+        }
+      } else if (hwdevice_type == mem_type_e::system) {
+        auto disp = std::make_shared<dxgi::display_wgc_ram_t>();
+        disp->muster_secure = true;
+        if (!disp->init(config, display_name)) {
+          return disp;
+        }
+      }
+      return nullptr;
+    }
     if (config::video.capture == "ddx" || config::video.capture.empty()) {
       if (hwdevice_type == mem_type_e::dxgi) {
         auto disp = std::make_shared<dxgi::display_ddup_vram_t>();
@@ -1077,6 +1106,8 @@ namespace platf {
     HRESULT status;
 
     BOOST_LOG(debug) << "Detecting monitors..."sv;
+
+    const bool secure = muster_secure_surface::wanted();
 
     // We sync the thread desktop once before we start the enumeration process
     // to ensure test_dxgi_duplication() returns consistent results for all GPUs
@@ -1131,7 +1162,7 @@ namespace platf {
           << std::endl;
 
         // Don't include the display in the list if we can't actually capture it
-        if (dxgi::accepts_output(adapter, output, desc, true)) {
+        if (dxgi::accepts_output(adapter, output, desc, true, secure)) {
           display_names.emplace_back(std::move(device_name));
         }
       }

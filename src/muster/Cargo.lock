@@ -2520,6 +2520,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-secure-surface"
+version = "0.1.0"
+dependencies = [
+ "muster-local",
+ "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "muster-store"
 version = "0.1.0"
 dependencies = [
@@ -2622,6 +2631,7 @@ dependencies = [
  "muster-proto",
  "muster-relay",
  "muster-rpc",
+ "muster-secure-surface",
  "muster-store",
  "muster-terminal",
  "muster-web",

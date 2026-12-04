@@ -185,6 +185,15 @@ impl CaptureSurface {
             }
         }
     }
+    /// The same unlocked console session switched its input desktop away from
+    /// `Default`, as UAC does for an elevation prompt (ADR 0386). The worker
+    /// cannot name that desktop; the SYSTEM helper identifies it.
+    fn secure_desktop(&self, session: u32) -> bool {
+        matches!(self, Self::Desktop)
+            && physical_id() == Some(session)
+            && muster_platform::physical_console_locked() == Some(false)
+            && !default_input_desktop()
+    }
     fn window(&self) -> Option<(u32, usize)> {
         match self {
             Self::Desktop => None,
@@ -360,6 +369,59 @@ pub(super) fn capture_job(process: BorrowedHandle<'_>) -> io::Result<OwnedHandle
     }
 }
 
+/// Ask `MusterStream` for the SYSTEM secure-surface helper. The pipe stays
+/// open for as long as the helper may run; dropping it stops the helper.
+async fn request_secure_surface() -> io::Result<NamedPipeClient> {
+    use muster_secure_surface::{LOCAL_SYSTEM_SID, PIPE_NAME, READY};
+    let mut pipe = muster_local::connect_named_pipe_owned_by(PIPE_NAME, LOCAL_SYSTEM_SID).await?;
+    match timeout(Duration::from_secs(3), pipe.read_u8()).await {
+        Ok(Ok(READY)) => Ok(pipe),
+        _ => Err(io::Error::other("secure surface helper unavailable")),
+    }
+}
+
+/// Return when the lease must end. An elevation prompt in the same unlocked
+/// session keeps the lease and borrows the helper until `Default` returns.
+async fn watch_surface(surface: &CaptureSurface, session: u32) {
+    // A helper refuses while the desktop is still switching or while the
+    // engine holds the previous helper's frame section (up to 1.5 s).
+    const ATTEMPTS: u32 = 8;
+    let mut failures = 0;
+    loop {
+        while surface.current() {
+            failures = 0;
+            sleep(Duration::from_millis(50)).await;
+        }
+        if !surface.secure_desktop(session) {
+            return;
+        }
+        let Ok(mut helper) = request_secure_surface().await else {
+            failures += 1;
+            if failures >= ATTEMPTS {
+                return;
+            }
+            sleep(Duration::from_millis(250)).await;
+            continue;
+        };
+        failures = 0;
+        loop {
+            tokio::select! {
+                _ = helper.read_u8() => break,
+                _ = sleep(Duration::from_millis(50)) => {}
+            }
+            if surface.current() {
+                break;
+            }
+            if !surface.secure_desktop(session) {
+                return;
+            }
+        }
+        drop(helper);
+        // The helper exits on its own when its gate ends; do not respawn it in a tight loop.
+        sleep(Duration::from_millis(250)).await;
+    }
+}
+
 pub async fn run_console_worker() -> anyhow::Result<()> {
     muster_platform::require_ordinary_user()?;
     let id = process_session(std::process::id())?;
@@ -480,7 +542,7 @@ async fn serve(mut pipe: NamedPipeServer, id: u32, sid: &str) -> anyhow::Result<
     let (result, outcome) = tokio::select! {
         biased;
         _ = owner.read_u8() => (Ok(()), "owner_closed"),
-        _ = async { while surface.current() { sleep(Duration::from_millis(50)).await; } } => (Ok(()), "surface_changed"),
+        _ = watch_surface(&surface, id) => (Ok(()), "surface_changed"),
         result = media => (result, "failed"),
     };
     trace.outcome = outcome;
