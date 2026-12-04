@@ -1441,7 +1441,8 @@ mod tests {
                 &script,
                 gateway,
                 &launch,
-                root.path(),
+                &root.path().join("host-bin"),
+                &[],
                 &mut &b""[..],
                 &mut output,
             )
@@ -1530,11 +1531,13 @@ mod tests {
             let (ours, theirs) = tokio::io::duplex(1 << 20);
             let (mut their_read, mut their_write) = tokio::io::split(theirs);
             let (our_read, mut our_write) = tokio::io::split(ours);
+            let bin = root.join("host-bin");
             let relay = forward_cli(
                 &program,
                 Some(&gateway),
                 &launch,
-                &root,
+                &bin,
+                &[],
                 &mut their_read,
                 &mut their_write,
             );
