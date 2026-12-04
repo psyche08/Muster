@@ -487,3 +487,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0370](0370-paired-agent-acceptance-harness.md) | Accepted | Keep paired Agent acceptance cases with the test harness |
 | [0371](0371-tabbed-codex-conversation-composer.md) | Accepted | Recognize the primary Codex conversation in a tabbed window |
 | [0372](0372-main-release-line.md) | Released | Continue the desktop release sequence on main |
+| [0380](0380-pairing-under-load-and-flaky-tests.md) | Accepted | Make pairing robust to load and fix three flaky tests |

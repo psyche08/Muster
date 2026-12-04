@@ -66,9 +66,50 @@ pub type Approver = Arc<dyn Fn(Candidate) -> oneshot::Receiver<Verdict> + Send +
 pub struct Pairing {
     invites: Mutex<HashMap<[u8; 32], Invite>>,
     approver: Mutex<Option<Approver>>,
+    /// Admins this device is joining through, by concurrent joins. Their links
+    /// carry enrollment, so membership enforcement leaves them open.
+    joining: Mutex<HashMap<DeviceId, usize>>,
+}
+
+/// Marks a join in progress until dropped.
+pub(crate) struct Joining<'a> {
+    pairing: &'a Pairing,
+    admin: DeviceId,
+}
+
+impl Drop for Joining<'_> {
+    fn drop(&mut self) {
+        let mut joining = self.pairing.joining.lock().unwrap();
+        if let Some(count) = joining.get_mut(&self.admin) {
+            *count -= 1;
+            if *count == 0 {
+                joining.remove(&self.admin);
+            }
+        }
+    }
 }
 
 impl Pairing {
+    /// Starts a join through `admin`; true when it is the only one.
+    pub(crate) fn begin_join(&self, admin: DeviceId) -> (Joining<'_>, bool) {
+        let mut joining = self.joining.lock().unwrap();
+        let count = joining.entry(admin).or_default();
+        *count += 1;
+        let first = *count == 1;
+        drop(joining);
+        (
+            Joining {
+                pairing: self,
+                admin,
+            },
+            first,
+        )
+    }
+
+    pub fn is_joining(&self, admin: &DeviceId) -> bool {
+        self.joining.lock().unwrap().contains_key(admin)
+    }
+
     pub fn set_approver(&self, approver: Approver) {
         *self.approver.lock().unwrap() = Some(approver);
     }
