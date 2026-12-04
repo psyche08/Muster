@@ -630,6 +630,7 @@ impl Manager {
         })?;
         if row["status"]["state"] != "running" {
             image::prepare(self, c).await?;
+            host_state::plain_mount_sources(&shared_roots(c), mount_sources(&row))?;
             self.command(&["start", &c.container_name], 60).await?;
         }
         if c.managed || c.runtime_bridge {
@@ -819,6 +820,23 @@ fn mounts_match(c: &Config, row: &serde_json::Value) -> bool {
         mounted(data, data)
     }
 }
+/// The bind-mount sources Apple `container` records for a container.
+fn mount_sources(row: &serde_json::Value) -> impl Iterator<Item = &Path> {
+    row["configuration"]["mounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|mount| mount["source"].as_str().map(Path::new))
+}
+/// The data root and the shared path it is mounted at: the roots below which
+/// every bind-mount source must be a plain directory (ADR 0379).
+fn shared_roots(c: &Config) -> Vec<PathBuf> {
+    [&c.data_dir, &c.mount_dir]
+        .into_iter()
+        .filter(|root| !root.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
 /// The first line of a guest `multica --version` probe, bounded and printable.
 fn version_text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)
@@ -951,6 +969,11 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
         include_bytes!("../../../deploy/multica/runtime-command"),
     )?;
     if create {
+        let shared = PathBuf::from(workspaces(c));
+        host_state::plain_mount_sources(
+            &shared_roots(c),
+            [root, root.join("config").as_path(), shared.as_path()],
+        )?;
         manager
             .installation
             .stage("下载容器镜像并创建容器（可能需要几分钟）");
@@ -1528,6 +1551,91 @@ esac
                 assert!(manager.last_error.lock().unwrap().contains("data image"));
             }
         }
+    }
+
+    /// A stopped installed container whose recorded bind mounts are the data
+    /// root, its `config` and its `workspaces`, as `install` creates them.
+    #[cfg(unix)]
+    fn mounted_container(dir: &Path, data: &Path) -> PathBuf {
+        let script = dir.join("container-fixture");
+        let mounts = serde_json::json!([
+            {"source": data, "destination": "/muster"},
+            {"source": data.join("config"), "destination": "/root/.multica"},
+            {"source": data.join("workspaces"), "destination": data.join("workspaces")},
+        ]);
+        std::fs::write(
+            &script,
+            format!(
+                r#"#!/bin/sh
+set -eu
+root=$(dirname "$0")
+printf '%s\n' "$*" >> "$root/calls"
+case "$1" in
+list) printf '%s' '[{{"id":"mlt","status":{{"state":"stopped"}},"configuration":{{"mounts":{mounts}}}}}]' ;;
+*) exit 0 ;;
+esac
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        script
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_container_never_starts_or_is_created_over_a_linked_mount_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("Multica");
+        let victim = dir.path().join("victim");
+        for path in [data.join("config"), data.join("workspaces"), victim.clone()] {
+            std::fs::create_dir_all(&path).unwrap();
+        }
+        let mut manager = Manager::new(dir.path());
+        manager.executable = Some(mounted_container(dir.path(), &data));
+        let c = Config {
+            container_name: "mlt".into(),
+            data_dir: data.to_string_lossy().into_owned(),
+            managed: true,
+            keep_alive: true,
+            ..Default::default()
+        };
+        manager.save(&c).unwrap();
+        let calls = || std::fs::read_to_string(dir.path().join("calls")).unwrap_or_default();
+
+        // A task replaced `config` with a link to a host directory: Apple
+        // `container` would mount the link's target at the next start.
+        std::fs::rename(data.join("config"), data.join("config-moved")).unwrap();
+        std::os::unix::fs::symlink(&victim, data.join("config")).unwrap();
+        manager.maintain(Path::new("unused.sock")).await;
+        assert!(
+            !calls().lines().any(|line| line.starts_with("start ")),
+            "{}",
+            calls()
+        );
+        let error = manager.last_error.lock().unwrap().clone();
+        assert!(error.contains("not a plain directory"), "{error}");
+
+        // Install never creates a container over the link either.
+        std::fs::write(data.join(".muster-owned"), b"muster-multica-v1").unwrap();
+        manager.host_cli_candidates = Some(vec![fake_host_cli(dir.path())]);
+        assert!(install(&manager, &c, true).await.is_err());
+        assert!(
+            !calls().lines().any(|line| line.starts_with("run ")),
+            "{}",
+            calls()
+        );
+        assert!(std::fs::read_dir(&victim).unwrap().next().is_none());
+
+        // Restored as a directory, the container starts again.
+        std::fs::remove_file(data.join("config")).unwrap();
+        std::fs::rename(data.join("config-moved"), data.join("config")).unwrap();
+        manager.maintain(Path::new("unused.sock")).await;
+        assert!(
+            calls().lines().any(|line| line == "start mlt"),
+            "{}",
+            calls()
+        );
     }
 
     fn fake_container(root: &Path, fail_run: bool) -> PathBuf {

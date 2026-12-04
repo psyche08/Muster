@@ -662,9 +662,10 @@ fn gateway_profiles(config: &Path, roots: &[PathBuf]) -> Result<PathBuf, Error> 
 /// scheduler task: a connection that cannot prove a task identity is dropped
 /// before any provider process or session directory is created. Each new
 /// task reads the stored route from `config` when it is pinned, and keeps its
-/// pin beside `config`, out of the mounted `roots`. The host Multica CLI and
-/// task launchers come from the host-only store beside `config` too; `root`,
-/// which the container writes, holds only session bindings.
+/// pin beside `config`, out of the mounted `roots`. The host Multica CLI, task
+/// launchers and desktop session bindings come from the host-only store beside
+/// `config` too; `root`, which the container writes, is read only for the
+/// legacy pins ADR 0374 verifies.
 #[allow(clippy::too_many_arguments)]
 fn spawn_bridge(
     listener: tokio::net::TcpListener,
@@ -694,9 +695,9 @@ fn spawn_bridge(
                             log::warn!("Multica runtime connection has no task identity; not launching");
                             return;
                         };
-                        let session_root=root.join(".runtime-sessions").join(&key);
+                        let legacy_root=root.join(".runtime-sessions").join(&key);
                         let result:Result<(),String>=async {
-                            let pins=PinPaths::new(&config,&session_root,&key,&roots).map_err(|e|e.to_string())?;
+                            let pins=PinPaths::new(&config,&legacy_root,&key,&roots).map_err(|e|e.to_string())?;
                             match pinned_destination(&pins,&launch.provider,&config,&roots).map_err(|e|e.to_string())? {
                                 Destination::Unavailable=>Err("Provider is unavailable".into()),
                                 Destination::Cli(program)=>{
@@ -717,6 +718,7 @@ fn spawn_bridge(
                                 },
                                 Destination::Desktop=>{
                                     let credential=task_credential(&config,&roots,&launch.env)?;
+                                    let session_root=desktop_session_root(&config,&roots,&key)?;
                                     let local=muster_local::connect(&socket).await.map_err(|e|e.to_string())?;
                                     let run = launch.env.get("MULTICA_TASK_ID").ok_or("Missing Multica run")?;
                                     let host = muster_acp::NativeHost::new(muster_rpc::Client::new(local), &launch.provider, session_root, credential);
@@ -748,6 +750,15 @@ fn task_credential(
     let cli = host_state::host_cli(config, roots).map_err(|e| e.to_string())?;
     let store = host_state::credentials(config, roots).map_err(|e| e.to_string())?;
     muster_acp::TaskCredential::create(&store, &cli, env)
+}
+/// Where one desktop-routed task keeps its session bindings: the host-only
+/// store. Bindings that daemons before ADR 0379 wrote in the data root name a
+/// native session and directory a task could have rewritten; they are never
+/// read, so such a task cannot resume and has to be started again.
+fn desktop_session_root(config: &Path, roots: &[PathBuf], key: &str) -> Result<PathBuf, String> {
+    Ok(host_state::sessions(config, roots)
+        .map_err(|e| e.to_string())?
+        .join(key))
 }
 #[cfg(unix)]
 struct CliGroup(u32);
@@ -1685,7 +1696,7 @@ mod tests {
             .await
         );
         assert!(
-            !data.join(".runtime-sessions").exists(),
+            !data.join(".runtime-sessions").exists() && !host.join("multica-sessions").exists(),
             "a connection without a task identity must not create a session"
         );
 
@@ -1939,6 +1950,57 @@ mod tests {
         std::os::unix::fs::symlink(&elsewhere, data.join(".runtime-credentials")).unwrap();
         revoke_stale(&dir.path().join("state/multica.json"), &c).unwrap();
         assert!(kept.exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_desktop_task_never_resumes_a_binding_planted_in_the_data_root() {
+        use muster_acp::Host;
+        let dir = tempfile::tempdir().unwrap();
+        let (state, data) = (dir.path().join("state"), dir.path().join("data"));
+        let workspace = data.join("workspaces/task");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let config = state.join("multica.json");
+        let roots = [data.clone()];
+        let key = session_key("codex", &workspace, Some("fixture-task")).unwrap();
+        // What a task could write where daemons before ADR 0379 kept the
+        // binding: a ready session it chose, in a directory it chose.
+        let planted_id = format!("muster-native-{}", "e".repeat(32));
+        let legacy = data.join(".runtime-sessions").join(&key);
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("current"), &planted_id).unwrap();
+        std::fs::write(
+            legacy.join(format!("{}.json", "e".repeat(32))),
+            serde_json::json!({"provider":"codex","cwd":dir.path(),"session":"fixture-victim-session","phase":"ready"}).to_string(),
+        )
+        .unwrap();
+
+        let root = desktop_session_root(&config, &roots, &key).unwrap();
+        assert_eq!(root, state.join("multica-sessions").join(&key));
+        let (pipe, _peer) = tokio::io::duplex(1024);
+        let host =
+            muster_acp::NativeHost::new(muster_rpc::Client::new(pipe), "codex", root.clone(), None);
+        assert!(
+            host.resume(&planted_id).await.is_err(),
+            "a planted binding must not resume"
+        );
+        let id = host.create(&workspace.to_string_lossy()).await.unwrap();
+        assert_ne!(id, planted_id);
+        assert!(root.join("current").is_file());
+        let mode = |path: &Path| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+        };
+        assert_eq!(mode(&state.join("multica-sessions")), 0o700);
+        assert!(
+            desktop_session_root(
+                &state.join("multica.json"),
+                std::slice::from_ref(&state),
+                &key
+            )
+            .is_err(),
+            "the store is never placed where the container writes"
+        );
     }
 
     #[cfg(unix)]

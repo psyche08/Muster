@@ -493,4 +493,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0376](0376-terminal-source-appearance.md) | Accepted | Draw terminals with their source application's appearance |
 | [0377](0377-orca-style-composer-model-and-voice.md) | Accepted for implementation; device acceptance pending | Name the model in the composer and add voice input |
 | [0378](0378-endpoint-security-file-protection.md) | Proposed | Protect chosen files with an Endpoint Security system extension |
-| [0379](0379-multica-host-only-launchers.md) | Accepted; source and tests verified, live Multica tasks pending | Keep the Multica bridge's host launchers out of the container's reach |
+| [0379](0379-multica-host-only-launchers.md) | Accepted; source and tests verified, live Multica tasks pending | Keep what the Multica host trusts out of the container's reach |

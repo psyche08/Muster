@@ -1,8 +1,10 @@
 //! Host-only Multica bridge state (ADR 0379). What the host executes or trusts
 //! for a task, namely the host Multica CLI, the task launchers that carry
-//! Multica credentials, task pins and CatBoss profiles, lives beside the
-//! daemon's Multica configuration and never in a directory the container can
-//! write. The `PATH` a forwarded CLI runs with never searches such a directory.
+//! Multica credentials, desktop session bindings, task pins and CatBoss
+//! profiles, lives beside the daemon's Multica configuration and never in a
+//! directory the container can write. The `PATH` a forwarded CLI runs with
+//! never searches such a directory, and the container is never created or
+//! started while one of its bind-mount sources has been replaced with a link.
 use super::*;
 use std::ffi::{OsStr, OsString};
 
@@ -78,6 +80,13 @@ pub(super) fn credentials(config: &Path, roots: &[PathBuf]) -> Result<PathBuf, E
     private_dir(config, "multica-credentials", roots)
 }
 
+/// Desktop-routed tasks' session bindings, one directory per task. A binding
+/// names the native session a task resumes and the directory a new one opens
+/// in, so a task must not be able to rewrite it.
+pub(super) fn sessions(config: &Path, roots: &[PathBuf]) -> Result<PathBuf, Error> {
+    private_dir(config, "multica-sessions", roots)
+}
+
 /// Where the Multica installer is downloaded before the host runs it.
 pub(super) fn installer(config: &Path, roots: &[PathBuf]) -> Result<PathBuf, Error> {
     Ok(private_dir(config, "multica-installer", roots)?.join("install.sh"))
@@ -95,6 +104,45 @@ pub(super) fn forwarded_path(bin: &Path, inherited: Option<&OsStr>, roots: &[Pat
         .filter(|entry| entry.is_absolute() && !inside(entry, roots));
     std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(inherited))
         .unwrap_or_else(|_| bin.as_os_str().to_owned())
+}
+
+/// Refuse to create or start the container while a bind-mount source inside
+/// its data root is anything but a plain directory. The container writes the
+/// data root and can replace `config` or `workspaces` with a link, and Apple
+/// `container` mounts whatever a source resolves to when the container is
+/// created or started. The data root and its shared path (`roots`) may be
+/// links the user made; only what lies below them is checked.
+pub(super) fn plain_mount_sources<'a>(
+    roots: &[PathBuf],
+    sources: impl IntoIterator<Item = &'a Path>,
+) -> Result<(), Error> {
+    let roots: Vec<PathBuf> = roots
+        .iter()
+        .flat_map(|root| [Some(root.clone()), root.canonicalize().ok()])
+        .flatten()
+        .collect();
+    for source in sources {
+        let Some(root) = roots
+            .iter()
+            .filter(|root| source.starts_with(root))
+            .max_by_key(|root| root.components().count())
+        else {
+            continue;
+        };
+        let mut path = root.clone();
+        for component in source.strip_prefix(root).unwrap_or(source).components() {
+            path.push(component);
+            let plain = matches!(component, std::path::Component::Normal(_))
+                && std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir());
+            if !plain {
+                return Err(Error::Unavailable(format!(
+                    "{} is not a plain directory; it may have been replaced from inside the Multica container. Restore it as a directory before starting Multica",
+                    path.display()
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -150,6 +198,60 @@ mod tests {
         // name only shares a prefix is not inside it.
         assert!(host_bin(&config, &[state.join("multica-bin")]).is_err());
         assert!(host_bin(&config, &[state.join("multica-bin-other")]).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mount_sources_below_the_data_root_must_be_plain_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let victim = dir.path().join("victim");
+        for path in [data.join("workspaces/task"), victim.clone()] {
+            std::fs::create_dir_all(&path).unwrap();
+        }
+        let roots = [data.clone()];
+        let config = data.join("config");
+        let workspaces = data.join("workspaces");
+        let outside = dir.path().join("elsewhere");
+        // Missing, so not yet created by install: refused.
+        assert!(plain_mount_sources(&roots, [config.as_path()]).is_err());
+        std::fs::create_dir_all(&config).unwrap();
+        let sources = [
+            data.as_path(),
+            config.as_path(),
+            workspaces.as_path(),
+            outside.as_path(),
+        ];
+        plain_mount_sources(&roots, sources).unwrap();
+
+        // A task replaces `config` with a link to a host directory.
+        std::fs::rename(&config, data.join("config-moved")).unwrap();
+        std::os::unix::fs::symlink(&victim, &config).unwrap();
+        assert!(plain_mount_sources(&roots, sources).is_err());
+        std::fs::remove_file(&config).unwrap();
+        std::fs::rename(data.join("config-moved"), &config).unwrap();
+
+        // A link deeper down, and a file where a directory belongs, are
+        // refused too; so is a source that climbs out with `..`.
+        let task = workspaces.join("task");
+        std::fs::remove_dir(&task).unwrap();
+        std::os::unix::fs::symlink(&victim, &task).unwrap();
+        assert!(plain_mount_sources(&roots, [task.as_path()]).is_err());
+        std::fs::remove_file(&task).unwrap();
+        std::fs::write(&task, "").unwrap();
+        assert!(plain_mount_sources(&roots, [task.as_path()]).is_err());
+        let climbing = data.join("../victim");
+        assert!(plain_mount_sources(&roots, [climbing.as_path()]).is_err());
+
+        // A data root the user reaches through a link of their own is fine.
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&data, &alias).unwrap();
+        plain_mount_sources(
+            std::slice::from_ref(&alias),
+            [alias.join("config").as_path()],
+        )
+        .unwrap();
+        plain_mount_sources(&[alias], [config.as_path()]).unwrap();
     }
 
     #[test]
