@@ -127,9 +127,14 @@ struct PinPaths {
 }
 
 impl PinPaths {
-    fn new(config: &Path, session_root: &Path, key: &str) -> Result<Self, Error> {
+    fn new(
+        config: &Path,
+        session_root: &Path,
+        key: &str,
+        roots: &[PathBuf],
+    ) -> Result<Self, Error> {
         Ok(Self {
-            private: private_dir(config, "multica-pins")?.join(key),
+            private: host_state::private_dir(config, "multica-pins", roots)?.join(key),
             legacy: session_root.join("destination"),
         })
     }
@@ -429,10 +434,16 @@ fn write_bridge_files(c: &Config, gateway: &str, port: u16, token: &str) -> Resu
 
 /// Delete task-scoped launchers left by a previous bridge process. The bridge
 /// calls this before it serves; `Manager` also calls it at daemon startup so a
-/// crashed bridge leaves no usable credential behind.
-pub(super) fn revoke_stale(c: &Config) -> Result<(), Error> {
-    muster_acp::TaskCredential::revoke_stale(&Path::new(&c.data_dir).join(".runtime-credentials"))
-        .map_err(Error::Unavailable)
+/// crashed bridge leaves no usable credential behind. Launchers that daemons
+/// before ADR 0379 left in the data root are deleted too; a link there is
+/// never followed.
+pub(super) fn revoke_stale(config: &Path, c: &Config) -> Result<(), Error> {
+    let legacy = Path::new(&c.data_dir).join(".runtime-credentials");
+    if std::fs::symlink_metadata(&legacy).is_ok_and(|m| m.is_dir()) {
+        muster_acp::TaskCredential::revoke_stale(&legacy).map_err(Error::Unavailable)?;
+    }
+    let store = host_state::credentials(config, &routes::mounted_roots(c))?;
+    muster_acp::TaskCredential::revoke_stale(&store).map_err(Error::Unavailable)
 }
 
 /// Remove the retired kiro-cli compatibility alias, and only when it is ours.
@@ -507,7 +518,11 @@ pub(super) async fn ensure(
     gateway: &str,
     incarnation: &str,
 ) -> Result<(), Error> {
-    if !Path::new(&c.data_dir).join("bin/multica").is_file() {
+    // Only the host-only copy is run; one a daemon before ADR 0379 left in the
+    // data root is never copied from, since the container could have replaced it.
+    if !host_state::host_cli(&manager.path, &routes::mounted_roots(c))?.is_file()
+        && !provision_local_host_cli(manager, c).await?
+    {
         return Err(Error::Unavailable(
             "Host Multica CLI is missing; use Install to provision it".into(),
         ));
@@ -615,7 +630,7 @@ async fn listen(
         old.task.abort();
         let _ = old.task.await;
     }
-    revoke_stale(c)?;
+    revoke_stale(config, c)?;
     write_bridge_files(c, gateway, port, &token)?;
     let allowed = PathBuf::from(workspaces(c));
     *bridge = Some(Bridge {
@@ -636,46 +651,20 @@ async fn listen(
     Ok(true)
 }
 
-/// A host-only directory beside the daemon's Multica configuration, out of
-/// the data root the container mounts: mode 0700, never a link.
-fn private_dir(config: &Path, name: &str) -> Result<PathBuf, Error> {
-    let dir = config.with_file_name(name);
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(&dir).map_err(io)?;
-    let metadata = std::fs::symlink_metadata(&dir).map_err(io)?;
-    if !metadata.is_dir() {
-        return Err(Error::Unavailable(format!(
-            "Multica host state {name} is not a private directory"
-        )));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if metadata.permissions().mode() & 0o077 != 0 {
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(io)?;
-        }
-    }
-    Ok(dir)
-}
-
 /// The private CLI profiles of CatBoss-routed tasks, beside the daemon's
 /// Multica configuration. They stay out of the data root the container
 /// mounts, so a task cannot plant configuration its host CLI would load.
-fn gateway_profiles(config: &Path) -> Result<PathBuf, Error> {
-    private_dir(config, "multica-catboss")
+fn gateway_profiles(config: &Path, roots: &[PathBuf]) -> Result<PathBuf, Error> {
+    host_state::private_dir(config, "multica-catboss", roots)
 }
 
 /// Serve one listener for this process's lifetime. Each connection is one
 /// scheduler task: a connection that cannot prove a task identity is dropped
 /// before any provider process or session directory is created. Each new
 /// task reads the stored route from `config` when it is pinned, and keeps its
-/// pin beside `config`, out of the mounted `roots`.
+/// pin beside `config`, out of the mounted `roots`. The host Multica CLI and
+/// task launchers come from the host-only store beside `config` too; `root`,
+/// which the container writes, holds only session bindings.
 #[allow(clippy::too_many_arguments)]
 fn spawn_bridge(
     listener: tokio::net::TcpListener,
@@ -707,26 +696,27 @@ fn spawn_bridge(
                         };
                         let session_root=root.join(".runtime-sessions").join(&key);
                         let result:Result<(),String>=async {
-                            let pins=PinPaths::new(&config,&session_root,&key).map_err(|e|e.to_string())?;
+                            let pins=PinPaths::new(&config,&session_root,&key,&roots).map_err(|e|e.to_string())?;
                             match pinned_destination(&pins,&launch.provider,&config,&roots).map_err(|e|e.to_string())? {
                                 Destination::Unavailable=>Err("Provider is unavailable".into()),
                                 Destination::Cli(program)=>{
+                                    let bin=host_state::host_bin(&config,&roots).map_err(|e|e.to_string())?;
                                     #[cfg(unix)]
-                                    {forward_cli(&program,None,&launch,&root,&mut reader,&mut write).await}
+                                    {forward_cli(&program,None,&launch,&bin,&roots,&mut reader,&mut write).await}
                                     #[cfg(windows)]
-                                    {let _ = program; Err("Multica container CLI bridge requires Unix".into())}
+                                    {let _ = (program, bin); Err("Multica container CLI bridge requires Unix".into())}
                                 },
                                 Destination::Gateway{program,model}=>{
-                                    let profile=gateway_profiles(&config).map_err(|e|e.to_string())?.join(&key);
+                                    let profile=gateway_profiles(&config,&roots).map_err(|e|e.to_string())?.join(&key);
                                     let gateway=catboss::Launch::with_profile(profile,model).map_err(|e|e.to_string())?;
+                                    let bin=host_state::host_bin(&config,&roots).map_err(|e|e.to_string())?;
                                     #[cfg(unix)]
-                                    {forward_cli(&program,Some(&gateway),&launch,&root,&mut reader,&mut write).await}
+                                    {forward_cli(&program,Some(&gateway),&launch,&bin,&roots,&mut reader,&mut write).await}
                                     #[cfg(windows)]
-                                    {let _ = (program, gateway); Err("Multica container CLI bridge requires Unix".into())}
+                                    {let _ = (program, gateway, bin); Err("Multica container CLI bridge requires Unix".into())}
                                 },
                                 Destination::Desktop=>{
-                                    let cli=root.join("bin/multica");
-                                    let credential=muster_acp::TaskCredential::create(&root.join(".runtime-credentials"),&cli,&launch.env)?;
+                                    let credential=task_credential(&config,&roots,&launch.env)?;
                                     let local=muster_local::connect(&socket).await.map_err(|e|e.to_string())?;
                                     let run = launch.env.get("MULTICA_TASK_ID").ok_or("Missing Multica run")?;
                                     let host = muster_acp::NativeHost::new(muster_rpc::Client::new(local), &launch.provider, session_root, credential);
@@ -746,6 +736,19 @@ fn spawn_bridge(
         }
     })
 }
+/// The launcher a desktop-routed task runs Multica through. It holds the
+/// task's credentials, so it is kept in the host-only store, and it runs the
+/// host-only CLI, never a copy in the data root the container can replace
+/// (ADR 0379).
+fn task_credential(
+    config: &Path,
+    roots: &[PathBuf],
+    env: &HashMap<String, String>,
+) -> Result<Option<Arc<muster_acp::TaskCredential>>, String> {
+    let cli = host_state::host_cli(config, roots).map_err(|e| e.to_string())?;
+    let store = host_state::credentials(config, roots).map_err(|e| e.to_string())?;
+    muster_acp::TaskCredential::create(&store, &cli, env)
+}
 #[cfg(unix)]
 struct CliGroup(u32);
 #[cfg(unix)]
@@ -760,13 +763,16 @@ impl Drop for CliGroup {
 }
 /// Relay one task to a CLI. With a CatBoss `gateway` the child gets the
 /// gateway's private profile and the route's model; personal provider
-/// credentials and Claude's own `--model` are removed (ADR 0374).
+/// credentials and Claude's own `--model` are removed (ADR 0374). Its `PATH`
+/// starts with the host-only `bin` and searches no directory in `roots`, which
+/// the container can write (ADR 0379).
 #[cfg(unix)]
 async fn forward_cli<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin>(
     program: &Path,
     gateway: Option<&catboss::Launch>,
     launch: &Launch,
-    root: &Path,
+    bin: &Path,
+    roots: &[PathBuf],
     reader: &mut R,
     write: &mut W,
 ) -> Result<(), String> {
@@ -783,11 +789,7 @@ async fn forward_cli<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite +
         .envs(&launch.env)
         .env(
             "PATH",
-            format!(
-                "{}:{}",
-                root.join("bin").display(),
-                std::env::var("PATH").unwrap_or_default()
-            ),
+            host_state::forwarded_path(bin, std::env::var_os("PATH").as_deref(), roots),
         )
         .process_group(0)
         .kill_on_drop(true)
@@ -862,7 +864,8 @@ mod tests {
             &program,
             None,
             &launch,
-            root.path(),
+            &root.path().join("host-bin"),
+            &[],
             &mut input,
             &mut output,
         )
@@ -891,7 +894,13 @@ mod tests {
     #[cfg(unix)]
     fn pin_paths(state: &Path, data: &Path, key: &str) -> PinPaths {
         let session_root = data.join(".runtime-sessions").join(key);
-        PinPaths::new(&state.join("multica.json"), &session_root, key).unwrap()
+        PinPaths::new(
+            &state.join("multica.json"),
+            &session_root,
+            key,
+            &[data.to_path_buf()],
+        )
+        .unwrap()
     }
 
     /// Plant a legacy record the way a container could.
@@ -1293,7 +1302,8 @@ mod tests {
             Path::new("/bin/cat"),
             None,
             &launch,
-            root.path(),
+            &root.path().join("host-bin"),
+            &roots,
             &mut input,
             &mut output,
         )
@@ -1334,7 +1344,8 @@ mod tests {
                     &script,
                     Some(gateway),
                     &launch,
-                    &root,
+                    &root.join("host-bin"),
+                    &[],
                     &mut &b""[..],
                     &mut output,
                 )
@@ -1559,13 +1570,6 @@ mod tests {
         let data = host.join("data");
         let task_dir = data.join("workspaces/task-a");
         std::fs::create_dir_all(&task_dir).unwrap();
-        std::fs::create_dir_all(data.join("bin")).unwrap();
-        std::fs::write(data.join("bin/multica"), "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(
-            data.join("bin/multica"),
-            std::fs::Permissions::from_mode(0o700),
-        )
-        .unwrap();
         let calls = host.join("container-calls");
         let container = host.join("container-fixture");
         std::fs::write(
@@ -1585,14 +1589,24 @@ mod tests {
             ..Default::default()
         };
 
-        // A crashed bridge's launcher is revoked by the helper the daemon calls
-        // at startup.
-        let credentials = data.join(".runtime-credentials");
-        std::fs::create_dir_all(&credentials).unwrap();
-        let stale = credentials.join(format!("multica-{}", "a".repeat(32)));
-        std::fs::write(&stale, "#!/bin/sh\n").unwrap();
-        revoke_stale(&c).unwrap();
-        assert!(!stale.exists());
+        // A crashed bridge's launchers are revoked by the helper the daemon
+        // calls at startup: in the host-only store and where daemons before
+        // ADR 0379 kept them, inside the data root.
+        let config = host.join("multica.json");
+        let roots = routes::mounted_roots(&c);
+        let legacy = data.join(".runtime-credentials");
+        std::fs::create_dir_all(&legacy).unwrap();
+        let stale = [
+            legacy.join(format!("multica-{}", "a".repeat(32))),
+            host_state::credentials(&config, &roots)
+                .unwrap()
+                .join(format!("multica-{}", "c".repeat(32))),
+        ];
+        for launcher in &stale {
+            std::fs::write(launcher, "#!/bin/sh\n").unwrap();
+        }
+        revoke_stale(&config, &c).unwrap();
+        assert!(stale.iter().all(|launcher| !launcher.exists()));
 
         let (listener, port, token) = bind_bridge("127.0.0.1").await.unwrap();
         write_bridge_files(&c, "127.0.0.1", port, &token).unwrap();
@@ -1641,8 +1655,8 @@ mod tests {
             data.clone(),
             data.clone(),
             "https://example.invalid".into(),
-            host.join("multica.json"),
-            vec![data.clone()].into(),
+            config.clone(),
+            roots.into(),
         );
         let task = [("MULTICA_TASK_ID", "task-a")];
         let in_root = task_dir.canonicalize().unwrap();
@@ -1757,6 +1771,212 @@ mod tests {
         assert!(bridge.as_ref().unwrap().wrappers.is_none());
         bridge.unwrap().task.abort();
     }
+    /// What a task in the container could plant where daemons before ADR
+    /// 0379 kept host launchers: a `multica` in the data root's `bin` and in
+    /// its own workspace, each leaving `marker` when the host runs it.
+    #[cfg(unix)]
+    fn plant_launchers(data: &Path, workspace: &Path, marker: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let planted = format!(
+            "#!/bin/sh\ntouch {}\necho planted\n",
+            quote(&marker.to_string_lossy())
+        );
+        for dir in [data.join("bin"), workspace.to_path_buf()] {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("multica"), &planted).unwrap();
+            std::fs::set_permissions(dir.join("multica"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+    }
+
+    /// A host-only `multica` that only reports itself.
+    #[cfg(unix)]
+    fn host_multica(config: &Path, roots: &[PathBuf]) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let cli = host_state::host_cli(config, roots).unwrap();
+        std::fs::write(&cli, "#!/bin/sh\necho \"host $*\"\n").unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        cli
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_forwarded_cli_never_runs_a_multica_planted_in_the_data_root() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (state, data) = (dir.path().join("state"), dir.path().join("data"));
+        let workspace = data.join("workspaces/task");
+        let marker = dir.path().join("planted-ran");
+        plant_launchers(&data, &workspace, &marker);
+        let config = state.join("multica.json");
+        let roots = [data.clone()];
+        host_multica(&config, &roots);
+        let bin = host_state::host_bin(&config, &roots).unwrap();
+        // The host CLI a route selects runs `multica` from its PATH, from the
+        // task's workspace.
+        let program = dir.path().join("fixture-cli");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\nmultica status\nprintf '%s\\n' \"$PATH\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let launch = Launch {
+            provider: "codex".into(),
+            cwd: workspace.canonicalize().unwrap(),
+            args: Vec::new(),
+            env: HashMap::from([("MULTICA_TASK_ID".into(), "fixture-task".into())]),
+        };
+        let mut output = Vec::new();
+        forward_cli(
+            &program,
+            None,
+            &launch,
+            &bin,
+            &roots,
+            &mut &b""[..],
+            &mut output,
+        )
+        .await
+        .unwrap();
+        let output = String::from_utf8(output).unwrap();
+        let mut lines = output.lines();
+        assert_eq!(lines.next(), Some("host status"), "{output}");
+        let path: Vec<PathBuf> = std::env::split_paths(lines.next().unwrap()).collect();
+        assert_eq!(path.first(), Some(&bin));
+        assert!(
+            path.iter()
+                .all(|entry| entry.is_absolute() && !host_state::inside(entry, &roots)),
+            "{path:?}"
+        );
+        assert!(!marker.exists(), "a planted multica must never run");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_task_launcher_lives_on_the_host_and_runs_only_the_host_multica() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, data) = (dir.path().join("state"), dir.path().join("data"));
+        let marker = dir.path().join("planted-ran");
+        plant_launchers(&data, &data.join("workspaces/task"), &marker);
+        let config = state.join("multica.json");
+        let roots = [data.clone()];
+        let env = HashMap::from([("MULTICA_TOKEN".into(), "fixture-token".into())]);
+
+        // Without the host-only CLI there is no launcher; the planted copy in
+        // the data root is never used in its place.
+        assert!(task_credential(&config, &roots, &env).is_err());
+        host_multica(&config, &roots);
+        let credential = task_credential(&config, &roots, &env).unwrap().unwrap();
+        assert!(!data.join(".runtime-credentials").exists());
+        let store = host_state::credentials(&config, &roots).unwrap();
+        let launchers: Vec<PathBuf> = std::fs::read_dir(&store)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(launchers.len(), 1, "{launchers:?}");
+        let output = std::process::Command::new(&launchers[0])
+            .arg("whoami")
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "host whoami\n");
+        assert!(!marker.exists(), "a planted multica must never run");
+        drop(credential);
+        assert!(
+            !launchers[0].exists(),
+            "a launcher lasts only as long as its turn"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn host_writes_into_the_data_root_never_follow_a_planted_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let c = Config {
+            data_dir: data.to_string_lossy().into_owned(),
+            container_name: "mlt".into(),
+            ..Default::default()
+        };
+        // Links the container could leave where the host publishes files.
+        let victims: Vec<PathBuf> = ["bridge-token", "runtime-command", "runtime-codex"]
+            .iter()
+            .map(|name| {
+                let victim = dir.path().join(format!("victim-{name}"));
+                std::fs::write(&victim, "keep").unwrap();
+                std::os::unix::fs::symlink(&victim, data.join(name)).unwrap();
+                victim
+            })
+            .collect();
+        write_bridge_files(&c, "127.0.0.1", 1, "fixture-token").unwrap();
+        for victim in &victims {
+            assert_eq!(std::fs::read_to_string(victim).unwrap(), "keep");
+        }
+        for name in ["bridge-token", "runtime-command", "runtime-codex"] {
+            let metadata = std::fs::symlink_metadata(data.join(name)).unwrap();
+            assert!(metadata.is_file(), "{name} must be replaced, not followed");
+        }
+        assert_eq!(
+            std::fs::read_to_string(data.join("bridge-token")).unwrap(),
+            "fixture-token"
+        );
+        // No temporary file is left behind.
+        let names: Vec<String> = std::fs::read_dir(&data)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.iter().all(|name| !name.ends_with(".tmp")),
+            "{names:?}"
+        );
+
+        // A legacy credential directory that is a link is never followed.
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let kept = elsewhere.join(format!("multica-{}", "d".repeat(32)));
+        std::fs::write(&kept, "keep").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, data.join(".runtime-credentials")).unwrap();
+        revoke_stale(&dir.path().join("state/multica.json"), &c).unwrap();
+        assert!(kept.exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_bridge_never_provisions_its_host_cli_from_the_data_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let marker = dir.path().join("planted-ran");
+        plant_launchers(&data, &data.join("workspaces/task"), &marker);
+        let mut manager = Manager::new(dir.path());
+        // The only copy offered is the one the container can replace.
+        manager.host_cli_candidates = Some(vec![data.join("bin/multica")]);
+        let c = Config {
+            data_dir: data.to_string_lossy().into_owned(),
+            container_name: "mlt".into(),
+            ..Default::default()
+        };
+        let error = ensure(
+            &manager,
+            &c,
+            &dir.path().join("musterd.sock"),
+            "127.0.0.1",
+            "boot",
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("Host Multica CLI is missing"), "{error}");
+        assert!(!marker.exists(), "a planted multica must never run");
+        let roots = routes::mounted_roots(&c);
+        assert!(
+            !host_state::host_cli(&manager.path, &roots)
+                .unwrap()
+                .exists()
+        );
+        assert!(manager.bridge.lock().await.is_none());
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn wrapper_reconciliation_is_bounded_and_retries_changes_and_failures() {

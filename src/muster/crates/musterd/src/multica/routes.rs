@@ -54,15 +54,7 @@ pub(super) fn pinnable(program: &Path, roots: &[PathBuf]) -> bool {
     if !program.is_absolute() || !native_runtime::native_executable(program) {
         return false;
     }
-    let Ok(resolved) = program.canonicalize() else {
-        return false;
-    };
-    roots.iter().all(|root| {
-        let canonical = root.canonicalize().ok();
-        [program, resolved.as_path()].into_iter().all(|path| {
-            !path.starts_with(root) && canonical.as_ref().is_none_or(|c| !path.starts_with(c))
-        })
-    })
+    program.canonicalize().is_ok() && !host_state::inside(program, roots)
 }
 
 /// The destination a new task takes under `route`: the policy of
