@@ -161,9 +161,22 @@ These invariants stay true:
   The runtime did not finish within 5 s.
 - The probe tests passed 48 of 48 times in six parallel copies under
   `taskpolicy -b`.
-- `cargo test -p muster-platform -p musterd` passed on macOS (musterd lib
-  215 passed). `cargo clippy --tests` reports no warning in the changed
-  files.
+- `cargo test -p muster-platform -p musterd` on macOS:
+  - On the first commit, every test passed (musterd lib: 215).
+  - On the final code, every test passed except one Locked Use timing
+    test, `owner_joins_submission_on_local_input_or_console_change`,
+    which failed in all 3 full-suite runs:
+    - The test passed 6 of 6 times alone. It failed 1 time in 3 with only
+      the `locked_use` tests running.
+    - Locked Use never reads these probes.
+    - With the first commit's platform code put back, it failed 1 of 2
+      full-suite runs.
+    - ADR 0385, on another branch, rewrites it as event-synchronized.
+- `cargo clippy --tests` reports no warning in the changed files.
+- On the same Mac, the musterd suite on `main` did not finish. After
+  10 minutes, two `relay_text_tests` were still waiting inside
+  `AEDeterminePermissionToAutomateTarget`, called from `device_state()`.
+  With this change, the suite finishes in about 30 s.
 - An adversarial review of the first commit found these problems, which the
   second commit fixes:
   - A read returned the previous check's answer, so changes showed one
