@@ -498,4 +498,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0381](0381-box-large-daemon-futures.md) | Accepted | Box large daemon futures so tests do not overflow the stack |
 | [0382](0382-chatgpt-desktop-client-label.md) | Accepted | Name the ChatGPT app "ChatGPT Desktop" in session lists |
 | [0383](0383-only-side-chats-end.md) | Accepted; device acceptance pending | Only side chats end; side chats live under their parent |
-| [0384](0384-windows-codex-desktop-diagnosable-and-send-only.md) | Accepted for implementation; device acceptance pending | Make the Windows Codex desktop adapter diagnosable and offer only what it supports |
+| [0384](0384-windows-codex-desktop-diagnosable-and-send-only.md) | Accepted; send accepted on a device in ADR 0387, other device steps pending | Make the Windows Codex desktop adapter diagnosable and offer only what it supports |
+| [0387](0387-windows-codex-desktop-send-calibration.md) | Accepted; send accepted on a device | Calibrate the Windows Codex desktop send on a device |

@@ -1,7 +1,7 @@
 # ADR 0384: Make the Windows Codex desktop adapter diagnosable and offer only what it supports
 
 - Date: 2026-12-04
-- Status: Accepted for implementation; device acceptance pending
+- Status: Accepted; send accepted on a device in [ADR 0387](0387-windows-codex-desktop-send-calibration.md), other device steps pending
 - Related: continues [ADR 0281](0281-windows-codex-desktop-send.md); [ADR 0093](0093-app-and-cli-capability-control-design.md), [ADR 0150](0150-remote-desktop-session-creation.md), [ADR 0173](0173-direct-native-cli-protocols.md), [ADR 0234](0234-windows-desktop-control.md), [ADR 0343](0343-snapshot-first-accessibility-engine.md), [ADR 0370](0370-paired-agent-acceptance-harness.md)
 
 ## Context
@@ -424,3 +424,9 @@ fixes. Their evidence:
    in as the console user, run `muster debug ax-code`. Record whether it
    reads the same counts as step 2, or what it reports instead (another
    session, another token, or a console it sees as locked).
+
+ADR 0387 records steps 2, 4 and 9 on a device, and the calibration that
+step 3 asked for. No selector had changed. The send failed on timing, on the
+empty composer's value and on the clipboard instead. Steps 1 (a packaged
+release), 5, 6, 7 and 8 remain pending, and so does moving the selectors
+into a Shared Rust profile.
