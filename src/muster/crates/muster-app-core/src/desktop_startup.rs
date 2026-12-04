@@ -497,7 +497,10 @@ mod tests {
         assert_eq!(check(running, false).await, start(false, false));
     }
 
-    #[tokio::test]
+    // Paused time: the listener appears 5 ms into a 20 ms budget on the
+    // runtime's clock, so a starved test thread cannot push it past the
+    // deadline (ADR 0385).
+    #[tokio::test(start_paused = true)]
     async fn a_daemon_still_coming_up_is_waited_for() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("s");
@@ -620,7 +623,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn missing_socket_recovers_once_and_observes_delayed_readiness() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("s");

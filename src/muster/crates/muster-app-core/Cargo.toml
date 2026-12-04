@@ -39,6 +39,7 @@ sha2.workspace = true
 [dev-dependencies]
 muster-relay = { path = "../muster-relay" }
 env_logger.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
