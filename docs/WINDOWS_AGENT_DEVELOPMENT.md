@@ -645,11 +645,12 @@ window:
 - the Chat actions buttons: in a toolbar, in all, and those named only in
   help text;
 - the enabled Send and Stop, Steer or Queue buttons;
-- how many formats the clipboard holds, and whether all of them can be put
-  back after a send borrows it.
+- how many formats the clipboard holds, and whether each of them can be
+  put back after a send borrows it.
 
-It clicks, focuses, launches and copies nothing, and reads no composer or
-clipboard data. A paired Mac cannot run it with `--target`. A remote shell
+It clicks, focuses, launches and copies nothing, and prints no composer or
+clipboard data. It reads the composer's value only to tell whether it is
+blank, and reads only the clipboard's list of formats. A paired Mac cannot run it with `--target`. A remote shell
 signed in as the console user reads the same counts, because the CLI asks
 the daemon in the console session (ADR 0387). Record its output with the
 device report.
@@ -672,11 +673,23 @@ can be put back:
 - DIB images;
 - file lists.
 
-It puts them back afterwards. It refuses the operation, and leaves the
-clipboard untouched, when the clipboard holds a bitmap handle, a metafile,
-or an owner-display, private or GDI-object format (ADR 0387). A send that
-stops after writing its prompt takes the prompt back out of the composer,
-unless the composer changed.
+Windows makes a bitmap handle again from a DIB, so a handle listed after
+a DIB is not copied. The backup holds at most 128 MiB.
+
+The adapter puts the formats back afterwards. Local input during the
+copy does not stop that while the clipboard still holds the thread link.
+It leaves the clipboard alone when another app, or the owner's own copy,
+replaced the link first.
+
+It refuses the operation, and leaves the clipboard untouched, when the
+clipboard holds:
+- a bitmap handle with no DIB before it;
+- a metafile or a palette;
+- an owner-display, private or GDI-object format;
+- more data than the cap.
+
+A send that stops after writing its prompt takes the prompt back out of
+the composer, unless the composer changed (ADR 0387).
 
 Send the approved test text once, read the same thread's history again, and
 check the new user message. Record the delivery receipt and the later model

@@ -329,26 +329,25 @@ pub fn url_kind(url: &str) -> &'static str {
 /// formats, and every registered format (an app's HTML, rich text or
 /// private data), which Windows requires to be memory. GDI and metafile
 /// handles, owner-display, private-range and GDI-object formats are not.
-/// Windows lists the formats an app placed before those it synthesizes, so
-/// the first of CF_BITMAP, CF_DIB and CF_DIBV5 is the one the app placed:
-/// only that one is copied, and Windows synthesizes the others again once
-/// it is back. A bitmap handle placed by the app is not copied.
+/// Both DIB formats are copied, since an app may place each with its own
+/// pixels (a DIBV5 with transparency beside a plain DIB). A bitmap handle
+/// is skipped when a DIB is listed before it: Windows lists the formats an
+/// app placed before those it synthesizes, and makes the handle again from
+/// that DIB once it is back. A bitmap handle listed first was placed by the
+/// app and cannot be copied.
 pub fn restorable_clipboard(formats: &[u32]) -> Option<Vec<u32>> {
     const BITMAP: u32 = 2;
     const DIB: u32 = 8;
     const DIBV5: u32 = 17;
     let mut kept = Vec::new();
-    let mut image = None;
+    let mut dib = false;
     for &format in formats {
         match format {
-            BITMAP | DIB | DIBV5 => match image {
-                Some(_) => continue,
-                None if format == BITMAP => return None,
-                None => {
-                    image = Some(format);
-                    kept.push(format);
-                }
-            },
+            BITMAP if dib => continue,
+            DIB | DIBV5 => {
+                dib = true;
+                kept.push(format);
+            }
             // CF_TEXT, CF_SYLK, CF_DIF, CF_TIFF, CF_OEMTEXT, CF_PENDATA,
             // CF_RIFF, CF_WAVE, CF_UNICODETEXT, CF_HDROP, CF_LOCALE, and
             // registered formats.
@@ -611,13 +610,14 @@ mod tests {
         let browser = [0xC0E1, 13, 0xC2E2, 0xC0C3, 16, 1, 7];
         assert_eq!(restorable_clipboard(&browser), Some(browser.to_vec()));
         assert_eq!(restorable_clipboard(&[]), Some(Vec::new()));
-        // A screenshot: PNG and a DIB the app placed; the bitmap and DIBV5
-        // Windows synthesizes from it are not copied.
+        // A screenshot: PNG and a DIB the app placed, then the bitmap and
+        // DIBV5 Windows synthesizes. Both DIBs are copied; the bitmap is
+        // made again from them.
         assert_eq!(
             restorable_clipboard(&[0xC1F0, 8, 2, 17]),
-            Some(vec![0xC1F0, 8])
+            Some(vec![0xC1F0, 8, 17])
         );
-        assert_eq!(restorable_clipboard(&[17, 8, 2]), Some(vec![17]));
+        assert_eq!(restorable_clipboard(&[17, 8, 2]), Some(vec![17, 8]));
         assert_eq!(restorable_clipboard(&[15, 0xC0FF]), Some(vec![15, 0xC0FF]));
         // A bitmap handle the app placed, metafiles, a palette,
         // owner-display, private and GDI-object formats are refused.

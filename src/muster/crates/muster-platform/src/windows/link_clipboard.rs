@@ -1,4 +1,4 @@
-//! Read one provider Copy deeplink result. Keep existing text formats as opaque
+//! Read one provider Copy deeplink result. Keep the existing formats as opaque
 //! copies and do not restore over another clipboard owner.
 use muster_agent::{Error, native_code_send};
 use std::{
@@ -114,8 +114,8 @@ fn save() -> Result<Vec<Saved>, Error> {
         .collect()
 }
 /// The most clipboard data copied to put it back: a 4K screenshot's PNG and
-/// DIB fit.
-const MOST: usize = 64 * 1024 * 1024;
+/// both DIBs fit.
+const MOST: usize = 128 * 1024 * 1024;
 fn duplicate(format: u32, original: HANDLE, total: &mut usize) -> Result<Saved, Error> {
     if original.is_null() {
         return Err(unavailable());
@@ -204,7 +204,11 @@ pub(super) fn copied(
                 return Err(unavailable());
             }
             let value = link();
-            if super::chat::target_input_generation(pid) != input {
+            // Local input may have made the owner's own copy in Codex: that
+            // copy is kept. A clipboard that still holds the thread link is
+            // put back either way, and the interruption reported (ADR 0387).
+            let interrupted = super::chat::target_input_generation(pid) != input;
+            if interrupted && value.is_err() {
                 return Err(unavailable());
             }
             if unsafe { EmptyClipboard() } == 0 {
@@ -218,7 +222,7 @@ pub(super) fn copied(
                     slot.1 = ptr::null_mut();
                 }
             }
-            if !restored {
+            if !restored || interrupted {
                 return Err(unavailable());
             }
             action?;

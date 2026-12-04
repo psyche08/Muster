@@ -1,7 +1,7 @@
 # ADR 0387: Calibrate the Windows Codex desktop send on a device
 
 - Date: 2026-12-04
-- Status: Accepted; send accepted on a device
+- Status: Accepted; send verified on a device with the CLI; AX-02 pending
 - Related: continues [ADR 0384](0384-windows-codex-desktop-diagnosable-and-send-only.md) and [ADR 0281](0281-windows-codex-desktop-send.md); [ADR 0343](0343-snapshot-first-accessibility-engine.md), [ADR 0370](0370-paired-agent-acceptance-harness.md)
 
 ## Context
@@ -120,12 +120,14 @@ fixed, revealed the next.
     - DIBs;
     - every registered format. Windows requires memory for these, and they
       include an app's HTML, rich text and private data.
-  - Windows lists the formats an app placed before those it synthesizes.
-    Of CF_BITMAP, CF_DIB and CF_DIBV5, only the first listed is copied. When
-    the clipboard is restored, Windows synthesizes the others again.
-  - It refuses, so the clipboard is not borrowed and the clipboard is left untouched,
+  - It copies both CF_DIB and CF_DIBV5. An app may place each one with its
+    own pixels, for example a DIBV5 with transparency beside a plain DIB.
+  - It skips a CF_BITMAP that is listed after a DIB. Windows lists the
+    formats an app placed before the ones it synthesizes, and it makes the
+    handle again from the DIB once the clipboard is back.
+  - It refuses, so the clipboard is not borrowed and is left untouched,
     when it finds any of these:
-    - a bitmap handle that the app placed;
+    - a bitmap handle listed before any DIB, which the app placed;
     - metafiles;
     - a palette;
     - owner-display formats;
@@ -155,17 +157,30 @@ fixed, revealed the next.
   idle", and one WARN line is logged.
 - After choosing Copy deeplink, the adapter waits up to 1 s for the button
   to report collapsed.
-- `write` uses `blank`, and `clear` is implemented as above.
+- `write` uses `blank`.
+- `clear` sets the composer to an allocated empty string. The windows
+  crate's `BSTR::new()` and `BSTR::from("")` are null pointers, and
+  Chromium's value provider refuses a null value. It then reads the
+  composer again for up to 1 s, until the value is blank, and stops with a
+  conflict if the prompt stayed.
 - `muster debug ax-code` also reports:
   - whether the composer holds a draft;
-  - how many formats the clipboard holds and whether all of them can be put
-    back.
+  - how many formats the clipboard holds and whether each of them can be
+    put back.
 
-  It reads no data from either.
+  It prints the data of neither. It reads the composer's value only to
+  test whether it is blank, and reads the clipboard's list of formats but
+  none of their data.
 - `link_clipboard` changes:
   - It lists the formats and saves those that `restorable_clipboard` keeps.
-  - It may copy up to 64 MiB, up from 4 MiB, so that a 4K screenshot's PNG
-    and DIB fit.
+  - It may copy up to 128 MiB, up from 4 MiB, so that a 4K screenshot's
+    PNG and both DIBs fit.
+  - It puts the clipboard back when local input happened during the copy,
+    as long as the clipboard still holds the thread link, and then reports
+    the interruption. Before, that input left the link on the clipboard and
+    dropped the backup. Now that images, files and HTML are borrowed too,
+    losing it would cost more. A clipboard that no longer holds the link
+    holds the owner's own copy, and is left as it is.
   - `borrowable()` gives `ax-code` its clipboard line.
 
 No selector changed, because the app's control names and structure still
@@ -199,7 +214,9 @@ remains open.
   composer.
 - The owner's clipboard is put back as it was in common cases. It is left
   untouched, and the send stops, when the clipboard holds handles that
-  cannot be put back.
+  cannot be put back or more than 128 MiB of data. A copy made by another
+  app, or by the owner, before the link is read back stays on the
+  clipboard in place of the backup, as before.
 - Unchanged from ADR 0384:
   - Windows Codex threads take only prompts and files.
   - Stop, answers, inspection, organization and desktop session creation
@@ -217,6 +234,10 @@ remains open.
     - `the_clipboard_is_borrowed_only_when_all_of_it_can_be_put_back`;
     - `target_change_or_user_input_stops_submission`, which now also checks
       that the prompt is taken back.
+  - `code` (Windows, ignored, run on a device):
+    `a_written_prompt_is_taken_back_out_of_the_composer` writes a prompt into
+    the open Codex thread's composer, calls `clear`, and reads the composer
+    back.
   - `link_clipboard` (Windows):
     - `copies_memory_formats_and_refuses_handles`;
     - `restores_text_on_private_window_station`. This test now restores a
@@ -255,6 +276,23 @@ The device ran this branch's `musterd` and CLI.
   with HTML and Chromium formats present.
 - The delivered user message ends with one line break, like the owner's
   typed messages.
+- An adversarial review of the first version of this change found four
+  problems, which were fixed before the PR:
+  - `clear` passed a null BSTR, which Chromium's value provider rejects
+    with `E_INVALIDARG` according to its source;
+  - only the first DIB format was copied;
+  - local input during the copy left the link on the clipboard;
+  - ADR 0384 counted AX-02 as run.
+
+  The final build was then installed and checked again:
+  - Two sends that switched threads (first test thread, then second)
+    returned `ok` in 4 s and 5 s.
+  - The device test `a_written_prompt_is_taken_back_out_of_the_composer`
+    passed against the current Codex build. The prompt was written, taken
+    back, and the composer read blank.
+  - `link_clipboard --include-ignored` passed again (2/2).
+  - `ax-code`, run from a remote shell, reported `composer: found, no
+    draft` and `clipboard: 7 formats; each can be put back`.
 
 ### Not verified
 
@@ -263,10 +301,15 @@ The device ran this branch's `musterd` and CLI.
   installed Mac client predates ADR 0384.
 - The packaged `codex.exe` running Muster-run CLI sessions, side chat and
   composer predictions (ADR 0384 steps 6–8).
-- `clear` and the collapse after a failed Expand, on a device: neither path
-  ran once the header was waited for. `clear` is covered by the fixture
-  test.
-- A menu the owner opened, and an image or file list on the clipboard.
+- `clear` inside a real send that stopped after writing. It was tested on
+  the device on its own. The old null-BSTR call was not run there, so its
+  failure is known only from Chromium's source.
+- The collapse after a failed Expand, on a device: that path did not run
+  once the header was waited for.
+- On a device:
+  - a menu the owner opened;
+  - an image or file list on the clipboard;
+  - local input during the copy.
 - A packaged Windows release with these changes. Only `musterd` and the CLI
   were swapped in, for the test.
 - The paired acceptance harness case AX-02 (ADR 0370). The idle send was

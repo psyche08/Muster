@@ -23,8 +23,8 @@ use std::{
 use windows::{
     Foundation::Uri,
     System::{Launcher, LauncherOptions},
-    Win32::UI::Accessibility::*,
-    core::{BSTR, HSTRING},
+    Win32::{Foundation::SysAllocString, UI::Accessibility::*},
+    core::{BSTR, HSTRING, w},
 };
 
 /// The labels the adapter acts on or waits out.
@@ -47,6 +47,8 @@ const SETTLE: Duration = Duration::from_secs(4);
 /// How long the header's Chat actions button must stay the same element
 /// before its menu is opened, and the pause between reads.
 const STEADY: Duration = Duration::from_millis(200);
+/// How long a composer may take to read back empty after it was cleared.
+const CLEARED: Duration = Duration::from_secs(1);
 
 /// Why reading the thread's link stopped: Codex was still re-rendering the
 /// thread, which a later read may get past, or for good.
@@ -618,10 +620,27 @@ impl Window for Surface {
                 .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
         }
         .map_err(uia)?;
-        if unsafe { value.CurrentValue() }.map_err(uia)? == text {
-            unsafe { value.SetValue(&BSTR::new()) }.map_err(uia)?;
+        if unsafe { value.CurrentValue() }.map_err(uia)? != text {
+            return Ok(());
         }
-        Ok(())
+        // `BSTR::new()` and `BSTR::from("")` are null pointers, which
+        // Chromium's SetValue refuses; an allocated empty string is not
+        // (ADR 0387).
+        let empty = unsafe { SysAllocString(w!("")) };
+        unsafe { value.SetValue(&empty) }.map_err(uia)?;
+        let deadline = Instant::now() + CLEARED;
+        loop {
+            let left = unsafe { value.CurrentValue() }.map_err(uia)?.to_string();
+            if native_code_send::blank(&left) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::Conflict(
+                    "Codex kept the prompt in its composer".into(),
+                ));
+            }
+            thread::sleep(STEADY);
+        }
     }
     fn submit_control(&self, editor: &Element, text: &str) -> Result<Self::Submit, Error> {
         let tree = self.tree()?;
@@ -782,7 +801,9 @@ pub(crate) fn diagnostic() -> Result<String, String> {
     // Formats only, never the clipboard's data (ADR 0387).
     out.push_str(&match link_clipboard::borrowable() {
         Ok((formats, true)) => {
-            format!("clipboard: {formats} formats; can be borrowed and put back\n")
+            format!(
+                "clipboard: {formats} formats; each can be put back, up to 128 MiB of data in all\n"
+            )
         }
         Ok((formats, false)) => format!(
             "clipboard: {formats} formats; one cannot be put back, so a send stops at the thread link\n"
@@ -884,4 +905,38 @@ impl Controller for Code {
         Err(Error::Unavailable(SENDS_ONLY.into()))
     }
     async fn stop(&self) {}
+}
+
+#[cfg(test)]
+mod device {
+    use super::*;
+
+    /// Run on the console of a PC where the Codex desktop app shows a
+    /// thread the tester owns, with an empty composer. Writes a prompt into
+    /// that composer, takes it back, and reads the composer again: the
+    /// take-back must work against Codex's own value provider (ADR 0387).
+    #[test]
+    #[ignore = "drives the Codex desktop app on a device"]
+    fn a_written_prompt_is_taken_back_out_of_the_composer() {
+        const TEXT: &str = "Muster take-back test; this is never sent";
+        let [(pid, start)] = provider::code_windows()[..] else {
+            panic!("open the Codex desktop app in one window");
+        };
+        let surface = Surface {
+            identity: ProcessIdentity { pid, start },
+            input: chat::target_input_generation(pid),
+            root: chat::chat_window(pid).unwrap(),
+        };
+        let (editor, draft) = surface.editor().unwrap();
+        assert!(
+            native_code_send::blank(&draft),
+            "the composer holds a draft"
+        );
+        surface.write(&editor, TEXT).unwrap();
+        let (_, written) = surface.editor().unwrap();
+        assert_eq!(written, TEXT);
+        surface.clear(&editor, TEXT).unwrap();
+        let (_, left) = surface.editor().unwrap();
+        assert!(native_code_send::blank(&left), "the prompt stayed");
+    }
 }
