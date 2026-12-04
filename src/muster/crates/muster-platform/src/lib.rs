@@ -9,6 +9,7 @@
 pub mod locked_use;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod native_chat;
+pub mod probe;
 pub mod signer;
 #[cfg(windows)]
 mod windows;

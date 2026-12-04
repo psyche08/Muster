@@ -502,3 +502,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0385](0385-tests-and-transport-under-starvation.md) | Accepted | Synchronize flaky tests on events and forgive local stalls in the transport |
 | [0386](0386-windows-uac-secure-desktop.md) | Accepted; phase 1 (view only) implemented, device acceptance pending; phase 2 not implemented | Show the Windows UAC secure desktop through a SYSTEM surface helper |
 | [0387](0387-windows-codex-desktop-send-calibration.md) | Accepted; send verified on a device with the CLI; AX-02 pending | Calibrate the Windows Codex desktop send on a device |
+| [0388](0388-apple-events-permission-checks-off-the-runtime.md) | Accepted | Ask Apple Events permission off the daemon's runtime |

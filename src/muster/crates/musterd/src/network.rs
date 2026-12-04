@@ -255,7 +255,8 @@ impl Daemon {
             iterm2_automation: {
                 #[cfg(target_os = "macos")]
                 {
-                    muster_platform::macos::automation::iterm_permission(false).into()
+                    // Never waits on iTerm2 (ADR 0388).
+                    muster_platform::macos::automation::iterm_status().into()
                 }
                 #[cfg(not(target_os = "macos"))]
                 {
@@ -273,7 +274,7 @@ impl Daemon {
                 #[cfg(target_os = "macos")]
                 {
                     if self.terminals().any(|t| t.source() == "ghostty") {
-                        muster_platform::macos::ghostty::permission(false).into()
+                        muster_platform::macos::ghostty::status().into()
                     } else {
                         String::new()
                     }
