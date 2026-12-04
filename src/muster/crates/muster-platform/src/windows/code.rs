@@ -1,4 +1,7 @@
 //! Adapt public Windows package activation and UI Automation to Code threads.
+//!
+//! Each stop names its stage (ADR 0384): the user's error says it briefly and
+//! one WARN line says it with counts and flags. Neither carries UI text.
 use super::{
     chat::{self, Element},
     link_clipboard, provider,
@@ -8,7 +11,7 @@ use muster_agent::{
     controller::{Controller, ProcessIdentity, ProcessState},
     desktop_chat::{AxNode, AxTree},
     model::{ControllerKind, PendingInteraction, SessionState},
-    native_code_send::{self, Window},
+    native_code_send::{self, EditorFacts, Stage, Window},
     native_send, native_sidebar, receipt,
     unconfirmed::WriteGuard,
 };
@@ -23,21 +26,38 @@ use windows::{
     Win32::UI::Accessibility::*,
     core::{BSTR, HSTRING},
 };
-fn unavailable() -> Error {
-    Error::Unavailable("Codex desktop does not expose the required thread controls".into())
+
+/// The labels the adapter acts on or waits out.
+const SEND: [&str; 4] = ["Send", "Send message", "发送", "发送消息"];
+const BUSY: [&str; 7] = [
+    "Stop",
+    "Stop response",
+    "Stop generating",
+    "Steer",
+    "Queue",
+    "停止",
+    "排队",
+];
+const CHAT_ACTIONS: [&str; 3] = ["Chat actions", "聊天操作", "对话操作"];
+const BUTTONS: [&str; 2] = ["AXButton", "AXPopUpButton"];
+
+/// What a refused UI Automation or WinRT call says at `stage`: its HRESULT,
+/// never its message.
+fn refused(stage: Stage) -> impl Fn(windows::core::Error) -> Error {
+    move |error| stage.fail(format!("call refused {:#010x}", error.code().0 as u32))
 }
-fn uia(_: windows::core::Error) -> Error {
-    unavailable()
+fn uia(error: windows::core::Error) -> Error {
+    refused(Stage::Automation)(error)
 }
-fn unique<T>(items: impl IntoIterator<Item = T>) -> Result<T, Error> {
-    let mut iter = items.into_iter();
-    let one = iter.next().ok_or_else(unavailable)?;
-    if iter.next().is_some() {
-        return Err(Error::Conflict(
-            "Codex desktop controls are ambiguous".into(),
-        ));
+/// The one of `items`, or where the choice stopped at `stage`; `what`
+/// names the items when there are none.
+fn unique<T>(stage: Stage, what: &str, items: impl IntoIterator<Item = T>) -> Result<T, Error> {
+    let mut items: Vec<T> = items.into_iter().collect();
+    match items.len() {
+        1 => Ok(items.remove(0)),
+        0 => Err(stage.fail(format!("0 {what}"))),
+        n => Err(stage.ambiguous(n).error()),
     }
-    Ok(one)
 }
 struct Surface {
     identity: ProcessIdentity,
@@ -48,6 +68,9 @@ struct Tree {
     ax: AxTree,
     elements: Vec<Element>,
 }
+/// One ProseMirror editor: its node, what the composer choice needs and,
+/// for one on screen, its value.
+type Editor = (usize, EditorFacts, Option<IUIAutomationValuePattern>);
 impl Tree {
     fn ancestor(&self, index: usize, pred: impl Fn(&AxNode) -> bool) -> bool {
         let mut parent = self.ax.nodes[index].parent;
@@ -59,37 +82,65 @@ impl Tree {
         }
         false
     }
-    fn control(&self, index: usize) -> Result<IUIAutomationElement, Error> {
+    fn control(&self, stage: Stage, index: usize) -> Result<IUIAutomationElement, Error> {
         let node = self.elements[index].control().map_err(uia)?;
         if unsafe { node.CurrentIsOffscreen().map_err(uia)? }.as_bool() {
-            return Err(unavailable());
+            return Err(stage.fail("the control is off screen"));
         }
         Ok(node)
     }
-    fn named(
+    /// Whether the control at `index` resolves and is on screen; nothing is
+    /// logged, for a caller that polls.
+    fn shown(&self, index: usize) -> bool {
+        self.elements[index]
+            .control()
+            .is_ok_and(|node| unsafe { node.CurrentIsOffscreen() }.is_ok_and(|off| !off.as_bool()))
+    }
+    fn class(&self, index: usize) -> Result<String, Error> {
+        let node = self.elements[index].control().map_err(uia)?;
+        Ok(unsafe { node.CurrentClassName().map_err(uia)? }.to_string())
+    }
+    /// The enabled controls with one of `roles` and `names` below a node
+    /// `ancestor` accepts.
+    fn find(
         &self,
         roles: &[&str],
         names: &[&str],
         ancestor: impl Fn(&AxNode) -> bool,
-    ) -> Result<Element, Error> {
-        let index = unique(
-            self.ax
-                .nodes
-                .iter()
-                .enumerate()
-                .filter(|(i, n)| {
-                    n.enabled
-                        && roles.contains(&n.role.as_str())
-                        && names.contains(&n.title.as_str())
-                        && self.ancestor(*i, &ancestor)
-                })
-                .map(|(i, _)| i),
-        )?;
-        self.control(index)?;
-        Ok(self.elements[index].clone())
+    ) -> Vec<usize> {
+        self.ax
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(i, n)| {
+                n.enabled
+                    && roles.contains(&n.role.as_str())
+                    && names.contains(&n.title.as_str())
+                    && self.ancestor(*i, &ancestor)
+            })
+            .map(|(i, _)| i)
+            .collect()
     }
-    fn composer(&self) -> Result<(usize, usize, IUIAutomationValuePattern), Error> {
-        let mut matches = Vec::new();
+    /// The window's top-level pages: web areas inside no other.
+    fn pages(&self) -> Vec<usize> {
+        self.ax
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(i, n)| n.role == "AXWebArea" && !self.ancestor(*i, |n| n.role == "AXWebArea"))
+            .map(|(i, _)| i)
+            .collect()
+    }
+    fn text_boxes(&self) -> usize {
+        self.ax
+            .nodes
+            .iter()
+            .filter(|n| n.enabled && n.role == "AXTextArea")
+            .count()
+    }
+    /// Every ProseMirror editor among the enabled text boxes.
+    fn editors(&self) -> Result<Vec<Editor>, Error> {
+        let mut editors = Vec::new();
         for (i, _) in self
             .ax
             .nodes
@@ -97,60 +148,88 @@ impl Tree {
             .enumerate()
             .filter(|(_, n)| n.enabled && n.role == "AXTextArea")
         {
-            let node = self.elements[i].control().map_err(uia)?;
-            if unsafe { node.CurrentIsOffscreen().map_err(uia)? }.as_bool() {
+            if !self
+                .class(i)?
+                .split_ascii_whitespace()
+                .any(|c| c == "ProseMirror")
+            {
                 continue;
             }
-            let class = unsafe { node.CurrentClassName().map_err(uia)? }.to_string();
-            if class.split_ascii_whitespace().any(|c| c == "ProseMirror") {
-                let value = unsafe {
-                    node.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-                }
-                .map_err(uia)?;
-                if unsafe { value.CurrentIsReadOnly().map_err(uia)? }.as_bool() {
-                    return Err(unavailable());
-                }
-                matches.push((i, value));
+            let node = self.elements[i].control().map_err(uia)?;
+            let mut facts = EditorFacts {
+                offscreen: unsafe { node.CurrentIsOffscreen().map_err(uia)? }.as_bool(),
+                ..Default::default()
+            };
+            if facts.offscreen {
+                editors.push((i, facts, None));
+                continue;
             }
-        }
-        let (i, value) = unique(matches)?;
-        // Keep the editor in the provider's thread layout and out of rendered message bodies.
-        let mut footer = None;
-        let mut parent = self.ax.nodes[i].parent;
-        while let Some(p) = parent {
-            let n = &self.ax.nodes[p];
-            if n.subrole == "AXDocumentArticle" || n.subrole == "AXApplicationDialog" {
-                return Err(unavailable());
+            let value = unsafe {
+                node.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
             }
-            let node = self.elements[p].control().map_err(uia)?;
-            let class = unsafe { node.CurrentClassName().map_err(uia)? }.to_string();
-            if footer.is_none()
-                && class
+            .map_err(uia)?;
+            facts.read_only = unsafe { value.CurrentIsReadOnly().map_err(uia)? }.as_bool();
+            // Keep the editor in the provider's thread layout and out of
+            // rendered message bodies.
+            let mut parent = self.ax.nodes[i].parent;
+            while let Some(p) = parent {
+                let n = &self.ax.nodes[p];
+                if n.subrole == "AXDocumentArticle" || n.subrole == "AXApplicationDialog" {
+                    facts.contained = true;
+                    break;
+                }
+                let class = self.class(p)?;
+                if facts.footer.is_none()
+                    && class
+                        .split_ascii_whitespace()
+                        .any(|c| c.starts_with("footer-"))
+                {
+                    facts.footer = Some(p);
+                }
+                if class
                     .split_ascii_whitespace()
-                    .any(|c| c.starts_with("footer-"))
-            {
-                footer = Some(p);
+                    .any(|c| c == "group/thread-scroll-layout")
+                {
+                    facts.in_layout = true;
+                    break;
+                }
+                parent = n.parent;
             }
-            if class
-                .split_ascii_whitespace()
-                .any(|c| c == "group/thread-scroll-layout")
-            {
-                return Ok((i, footer.ok_or_else(unavailable)?, value));
-            }
-            parent = n.parent;
+            editors.push((i, facts, Some(value)));
         }
-        Err(unavailable())
+        Ok(editors)
+    }
+    fn composer(&self) -> Result<(usize, usize, IUIAutomationValuePattern), Error> {
+        let editors = self.editors()?;
+        if editors.is_empty() {
+            return Err(Stage::Composer.fail(format!(
+                "0 ProseMirror editors among {} text boxes",
+                self.text_boxes()
+            )));
+        }
+        let facts: Vec<EditorFacts> = editors.iter().map(|(_, facts, _)| *facts).collect();
+        let (one, footer) =
+            native_code_send::choose_composer(&facts).map_err(|stop| stop.error())?;
+        match editors.into_iter().nth(one) {
+            Some((index, _, Some(value))) => Ok((index, footer, value)),
+            _ => Err(Stage::Composer.fail("the editor has no value")),
+        }
     }
 }
 impl Surface {
     fn tree(&self) -> Result<Tree, Error> {
         self.check()?;
-        let (ax, elements) = chat::snapshot(&self.root, false);
-        if !ax.complete
-            || ax.nodes.is_empty()
-            || ax.nodes.iter().any(|n| n.subrole == "AXApplicationDialog")
-        {
-            return Err(unavailable());
+        let (ax, elements, read) = chat::measured(&self.root);
+        if !ax.complete || ax.nodes.is_empty() {
+            return Err(Stage::Snapshot.fail(read.to_string()));
+        }
+        let dialogs = ax
+            .nodes
+            .iter()
+            .filter(|n| n.subrole == "AXApplicationDialog")
+            .count();
+        if dialogs > 0 {
+            return Err(Stage::Dialog.fail(format!("{dialogs} open")));
         }
         Ok(Tree { ax, elements })
     }
@@ -158,18 +237,24 @@ impl Surface {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             let tree = self.tree()?;
-            if let Ok(el) = tree.named(&["AXMenuItem"], names, |n| {
+            if let [one] = tree.find(&["AXMenuItem"], names, |n| {
                 n.role == "AXMenu" && parent.contains(&n.title.as_str())
-            }) {
-                return Ok(el);
+            })[..]
+                && tree.shown(one)
+            {
+                return Ok(tree.elements[one].clone());
             }
             if Instant::now() >= deadline {
-                return Err(unavailable());
+                return Err(Stage::ThreadLink.fail("a menu item did not appear within 3 s"));
             }
             thread::sleep(Duration::from_millis(80));
         }
     }
-    fn expand(&self, el: &Element) -> Result<IUIAutomationExpandCollapsePattern, Error> {
+    fn expand(
+        &self,
+        stage: Stage,
+        el: &Element,
+    ) -> Result<IUIAutomationExpandCollapsePattern, Error> {
         let pattern = unsafe {
             el.control()
                 .map_err(uia)?
@@ -181,26 +266,36 @@ impl Surface {
         if unsafe { pattern.CurrentExpandCollapseState() }.map_err(uia)?
             != ExpandCollapseState_Collapsed
         {
-            return Err(unavailable());
+            return Err(stage.fail("the menu is already open"));
         }
         self.check()?;
         unsafe { pattern.Expand() }.map_err(uia)?;
         Ok(pattern)
     }
-    fn copied_link(&self, tree: &Tree) -> Result<String, Error> {
-        let actions = ["Chat actions", "聊天操作", "对话操作"];
+    /// `address` is the kind of address the page shows, never the address.
+    fn copied_link(&self, tree: &Tree, address: &str) -> Result<String, Error> {
         let copy = ["Copy", "复制"];
-        let header = tree.named(&["AXButton", "AXPopUpButton"], &actions, |n| {
-            n.role == "AXToolbar"
-        })?;
-        let opened = self.expand(&header).map_err(|_| {
+        let header = match tree.find(&BUTTONS, &CHAT_ACTIONS, |n| n.role == "AXToolbar")[..] {
+            [one] => {
+                tree.control(Stage::ThreadLink, one)?;
+                tree.elements[one].clone()
+            }
+            [] => {
+                return Err(Stage::ThreadLink.fail(format!(
+                    "page address {address}; 0 Chat actions buttons in a toolbar, {} in all",
+                    tree.find(&BUTTONS, &CHAT_ACTIONS, |_| true).len()
+                )));
+            }
+            ref many => return Err(Stage::ThreadLink.ambiguous(many.len()).error()),
+        };
+        let opened = self.expand(Stage::ThreadLink, &header).map_err(|_| {
             Error::Unavailable("Close any open Codex menu and retry when the chat is idle".into())
         })?;
         let result = (|| {
-            let item = self.wait_menu(&copy, &actions).map_err(|_| {
+            let item = self.wait_menu(&copy, &CHAT_ACTIONS).map_err(|_| {
                 Error::Unavailable("Codex did not expose Copy in Chat actions".into())
             })?;
-            self.expand(&item)?;
+            self.expand(Stage::ThreadLink, &item)?;
             let link = self
                 .wait_menu(&["Copy deeplink", "复制深层链接", "复制深度链接"], &copy)
                 .map_err(|_| {
@@ -238,53 +333,49 @@ impl Window for Surface {
         Ok(())
     }
     fn navigate(&self, route: &str) -> Result<(), Error> {
-        let uri = Uri::CreateUri(&HSTRING::from(route)).map_err(uia)?;
-        let options = LauncherOptions::new().map_err(uia)?;
+        let open = refused(Stage::Open);
+        let uri = Uri::CreateUri(&HSTRING::from(route)).map_err(&open)?;
+        let options = LauncherOptions::new().map_err(&open)?;
         options
             .SetTargetApplicationPackageFamilyName(&HSTRING::from(provider::CODE_PACKAGE))
-            .map_err(uia)?;
+            .map_err(&open)?;
         self.check()?;
-        let launch = Launcher::LaunchUriWithOptionsAsync(&uri, &options).map_err(uia)?;
+        let launch = Launcher::LaunchUriWithOptionsAsync(&uri, &options).map_err(&open)?;
         let deadline = Instant::now() + Duration::from_secs(4);
-        while launch.Status().map_err(uia)?.0 == 0 {
-            if Instant::now() >= deadline || self.check().is_err() {
+        while launch.Status().map_err(&open)?.0 == 0 {
+            if let Err(error) = self.check() {
                 let _ = launch.Cancel();
-                return Err(unavailable());
+                return Err(error);
+            }
+            if Instant::now() >= deadline {
+                let _ = launch.Cancel();
+                return Err(Stage::Open.fail("the launch did not finish within 4 s"));
             }
             thread::sleep(Duration::from_millis(30));
         }
-        if !launch.GetResults().map_err(uia)? {
-            return Err(unavailable());
+        if !launch.GetResults().map_err(&open)? {
+            return Err(Stage::Open.fail("Windows declined the launch"));
         }
         Ok(())
     }
     fn thread_link(&self) -> Result<String, Error> {
         let tree = self.tree()?;
-        let doc = unique(tree.ax.nodes.iter().enumerate().filter(|(i, n)| {
-            n.role == "AXWebArea" && !tree.ancestor(*i, |n| n.role == "AXWebArea")
-        }))?;
-        tree.control(doc.0)?;
-        if native_sidebar::codex_thread_id(&doc.1.url).is_some() {
-            return Ok(doc.1.url.clone());
+        let page = unique(Stage::Page, "top-level pages", tree.pages())?;
+        tree.control(Stage::Page, page)?;
+        let url = &tree.ax.nodes[page].url;
+        if native_sidebar::codex_thread_id(url).is_some() {
+            return Ok(url.clone());
         }
-        self.copied_link(&tree)
+        self.copied_link(&tree, native_code_send::url_kind(url))
     }
     fn editor(&self) -> Result<(Element, String), Error> {
         let tree = self.tree()?;
-        if tree.ax.nodes.iter().any(|n| {
-            n.enabled
-                && matches!(n.role.as_str(), "AXButton" | "AXPopUpButton")
-                && matches!(
-                    n.label(),
-                    "Stop"
-                        | "Stop response"
-                        | "Stop generating"
-                        | "Steer"
-                        | "Queue"
-                        | "停止"
-                        | "排队"
-                )
-        }) {
+        if tree
+            .ax
+            .nodes
+            .iter()
+            .any(|n| n.enabled && BUTTONS.contains(&n.role.as_str()) && BUSY.contains(&n.label()))
+        {
             return Err(Error::Conflict("Codex is already processing a turn".into()));
         }
         let (i, _, value) = tree.composer()?;
@@ -330,19 +421,26 @@ impl Window for Surface {
             .map(|n| native_send::ControlNode {
                 parent: n.parent,
                 composer: n.role == "AXTextArea",
-                submit: n.role == "AXButton"
-                    && n.enabled
-                    && matches!(n.label(), "Send" | "Send message" | "发送" | "发送消息"),
+                submit: n.role == "AXButton" && n.enabled && SEND.contains(&n.label()),
                 queued_delete: n.role == "AXButton"
                     && matches!(n.label(), "Delete queued message" | "删除排队消息"),
             })
             .collect();
-        let index = unique(native_send::composer_submits_for(&nodes, i))?;
+        let index = match native_send::composer_submits_for(&nodes, i)[..] {
+            [one] => one,
+            [] => {
+                return Err(Stage::Submit.fail(format!(
+                    "0 for this composer, {} enabled in the window",
+                    nodes.iter().filter(|n| n.submit).count()
+                )));
+            }
+            ref many => return Err(Stage::Submit.ambiguous(many.len()).error()),
+        };
         if !tree.ax.preorder(footer).contains(&index) {
-            return Err(unavailable());
+            return Err(Stage::Submit.fail("the button is outside the composer footer"));
         }
         unsafe {
-            tree.control(index)?
+            tree.control(Stage::Submit, index)?
                 .GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
         }
         .map_err(uia)
@@ -352,6 +450,98 @@ impl Window for Surface {
         unsafe { button.Invoke() }.map_err(uia)
     }
 }
+
+/// A read-only report of what this adapter sees in the running Codex app,
+/// for calibrating it against a new app build (`muster debug ax-code`; ADR
+/// 0384). Counts and flags only: no titles, addresses or text. Nothing is
+/// pressed, focused or typed.
+pub(crate) fn diagnostic() -> Result<String, String> {
+    chat::console_ready().map_err(|e| e.to_string())?;
+    let windows = provider::code_windows();
+    let mut pids: Vec<u32> = windows.iter().map(|(pid, _)| *pid).collect();
+    pids.sort_unstable();
+    pids.dedup();
+    let mut out = format!(
+        "Codex desktop: {} verified processes, {} top-level windows\n",
+        pids.len(),
+        windows.len()
+    );
+    let [(pid, _)] = windows[..] else {
+        out.push_str("nothing read: the adapter needs exactly one top-level window\n");
+        return Ok(out);
+    };
+    let root = chat::chat_window(pid).map_err(|e| e.to_string())?;
+    let (ax, elements, read) = chat::measured(&root);
+    out.push_str(&format!("snapshot: {read}; complete: {}\n", ax.complete));
+    if !ax.complete {
+        return Ok(out);
+    }
+    let tree = Tree { ax, elements };
+    let count = |pred: &dyn Fn(&AxNode) -> bool| tree.ax.nodes.iter().filter(|n| pred(n)).count();
+    out.push_str(&format!(
+        "dialogs: {}\n",
+        count(&|n| n.subrole == "AXApplicationDialog")
+    ));
+    let kinds: Vec<&str> = tree
+        .pages()
+        .iter()
+        .map(|&i| native_code_send::url_kind(&tree.ax.nodes[i].url))
+        .collect();
+    out.push_str(&format!(
+        "top-level pages: {} (address kinds: {})\n",
+        kinds.len(),
+        if kinds.is_empty() {
+            "none".to_string()
+        } else {
+            kinds.join(", ")
+        }
+    ));
+    out.push_str(&format!("enabled text boxes: {}\n", tree.text_boxes()));
+    match tree.editors() {
+        Err(error) => out.push_str(&format!("ProseMirror editors: unreadable ({error})\n")),
+        Ok(editors) => {
+            let facts: Vec<EditorFacts> = editors.iter().map(|(_, facts, _)| *facts).collect();
+            let with =
+                |pred: &dyn Fn(&EditorFacts) -> bool| facts.iter().filter(|e| pred(e)).count();
+            out.push_str(&format!(
+                "ProseMirror editors: {} ({} on screen, {} read-only, {} inside a message or dialog, {} in the thread layout, {} with a footer)\n",
+                facts.len(),
+                with(&|e| !e.offscreen),
+                with(&|e| e.read_only),
+                with(&|e| e.contained),
+                with(&|e| e.in_layout),
+                with(&|e| e.footer.is_some()),
+            ));
+            out.push_str(&match native_code_send::choose_composer(&facts) {
+                Ok(_) => "composer: found\n".to_string(),
+                Err(stop) => format!(
+                    "composer: stops at {} ({})\n",
+                    stop.stage.name(),
+                    stop.detail
+                ),
+            });
+        }
+    }
+    let buttons = |roles: &[&str], labels: &[&str]| {
+        count(&|n| n.enabled && roles.contains(&n.role.as_str()) && labels.contains(&n.label()))
+    };
+    out.push_str(&format!(
+        "Chat actions buttons: {} in a toolbar, {} in all\n",
+        tree.find(&BUTTONS, &CHAT_ACTIONS, |n| n.role == "AXToolbar")
+            .len(),
+        buttons(&BUTTONS, &CHAT_ACTIONS)
+    ));
+    out.push_str(&format!(
+        "enabled Send buttons: {}; enabled Stop, Steer or Queue buttons: {}\n",
+        buttons(&["AXButton"], &SEND),
+        buttons(&BUTTONS, &BUSY)
+    ));
+    Ok(out)
+}
+
+/// What Muster does with a Codex desktop thread on Windows: it sends.
+const SENDS_ONLY: &str =
+    "Muster only sends prompts to Codex desktop on Windows; answer and stop turns in the Codex app";
 
 #[derive(Clone)]
 struct Code {
@@ -363,9 +553,10 @@ struct Code {
 // Only one operation may drive the app, even when requests name different threads.
 static WINDOW: Mutex<()> = Mutex::new(());
 pub fn attach_code(session: String, source: receipt::Source) -> Result<Arc<dyn Controller>, Error> {
-    let (pid, start) = provider::code_process().ok_or_else(|| {
-        Error::Unavailable("Open the official Codex desktop app in one window".into())
-    })?;
+    let windows = provider::code_windows();
+    let [(pid, start)] = windows[..] else {
+        return Err(Stage::Process.fail(format!("{} verified top-level windows", windows.len())));
+    };
     Ok(Arc::new(Code {
         process: ProcessIdentity { pid, start },
         session,
@@ -403,7 +594,7 @@ impl Controller for Code {
         control_guard::spawn_blocking(move || matches!(guard.reconcile(),
             muster_agent::unconfirmed::Reconciled::Confirmed(origin,_) if origin.operation.as_deref()==Some(&token)))
             .await
-            .map_err(|_| unavailable())
+            .map_err(|_| Error::Unavailable("The Codex desktop receipt check stopped".into()))
     }
     fn release_unconfirmed(&self, op: &str) -> Result<(), Error> {
         self.pending.release(op)
@@ -431,13 +622,13 @@ impl Controller for Code {
             native_code_send::send(&surface, &this.session, &text, &this.source, &this.pending)
         })
         .await
-        .map_err(|_| unavailable())?
+        .map_err(|_| Error::Unavailable("The Codex desktop send worker stopped".into()))?
     }
     async fn respond(&self, _: &str, _: &str, _: &str) -> Result<(), Error> {
-        Err(unavailable())
+        Err(Error::Unavailable(SENDS_ONLY.into()))
     }
     async fn interrupt(&self) -> Result<(), Error> {
-        Err(unavailable())
+        Err(Error::Unavailable(SENDS_ONLY.into()))
     }
     async fn stop(&self) {}
 }

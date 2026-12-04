@@ -33,7 +33,7 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 ruzstd = { version = "0.8", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx"] }
 
 [dev-dependencies]
 # The snapshot regression creates a disk-backed source database.

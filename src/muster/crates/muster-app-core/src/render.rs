@@ -278,10 +278,20 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             chat.session.mode.as_str(),
             "chat" | "cli" | "orca" | "sidechat"
         );
+        // A card is offered only where its answer can be carried out: a
+        // Windows host's desktop agent sessions take prompts only (ADR 0384).
+        let limit = host_limit(state, &chat.session);
         let (queued, interactions): (Vec<_>, Vec<_>) =
             muster_agent::queue::ordered_interactions(&chat.interactions)
                 .into_iter()
-                .filter(|_| !chat.session.read_only)
+                .filter(|i| {
+                    !chat.session.read_only
+                        && limit.offers(match i.kind.as_str() {
+                            muster_agent::queue::KIND => Capability::Queue,
+                            "question" => Capability::Questions,
+                            _ => Capability::Respond,
+                        })
+                })
                 .partition(|i| i.kind == muster_agent::queue::KIND);
         vm.chat = Some(app::ChatView {
             device_id: chat.device.clone(),
@@ -425,7 +435,8 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 && chat.session.mode == "code"
                 && !chat.session.read_only
                 && !chat.sending
-                && !matches!(chat.session.state.as_str(), "running" | "waiting_approval"),
+                && !matches!(chat.session.state.as_str(), "running" | "waiting_approval")
+                && offers(state, &chat.session, Capability::Inspect),
             terminal: Some(app::SessionTerminalView {
                 available: !chat.session.cwd.is_empty() && chat.session.mode != "chat",
                 cwd: chat.session.cwd.clone(),
@@ -1615,14 +1626,38 @@ fn current_model(chat: &crate::state::Chat) -> String {
 /// machine advertises the switch. A provider this build has no profile
 /// for (a newer daemon's app) is not hidden: the target still decides
 /// every call.
-fn offers(state: &State, session: &muster_proto::v1::AgentSession, capability: Capability) -> bool {
-    let host = if state.is_self(&session.device_id) {
+fn host_of<'a>(
+    state: &'a State,
+    session: &muster_proto::v1::AgentSession,
+) -> Option<&'a v1::DeviceInfo> {
+    if state.is_self(&session.device_id) {
         state.self_info.as_ref()
     } else {
         state.manual_devices.get(&session.device_id)
-    };
-    let services = host.map_or(&[][..], |info| info.services.as_slice());
+    }
+}
+
+/// What the adapter of the session's host implements, apart from what the
+/// provider's profile declares: a Windows host's desktop agent sessions
+/// take prompts only (ADR 0384). A host this client knows nothing of is
+/// not limited.
+pub(crate) fn host_limit(
+    state: &State,
+    session: &muster_proto::v1::AgentSession,
+) -> muster_agent::route::CapabilitySet {
+    let host = host_of(state, session);
+    muster_agent::route::host_limit(
+        &session.provider,
+        Domain::of(&session.id),
+        host.map_or("", |info| info.platform.as_str()),
+        host.map_or(&[][..], |info| info.services.as_slice()),
+    )
+}
+
+fn offers(state: &State, session: &muster_proto::v1::AgentSession, capability: Capability) -> bool {
+    let services = host_of(state, session).map_or(&[][..], |info| info.services.as_slice());
     !session.read_only
+        && host_limit(state, session).offers(capability)
         && muster_agent::route::capabilities_on(&session.provider, Domain::App, services)
             .is_none_or(|offered| offered.offers(capability))
 }
@@ -1921,6 +1956,62 @@ mod owner_switch_tests {
         let mut read_only = session("orca-ide", "on");
         read_only.read_only = true;
         assert!(!offers(&state, &read_only, Capability::Interrupt));
+    }
+
+    /// A Windows host's Codex desktop thread offers a prompt and its files
+    /// and nothing the host's adapter would refuse; its Chat-mode
+    /// conversations and a Mac's threads keep their controls (ADR 0384).
+    #[test]
+    fn a_windows_hosts_desktop_threads_offer_only_a_prompt() {
+        let mut state = State::new(true, Some("phone".into()));
+        let info = |platform: &str, services: &[&str]| v1::DeviceInfo {
+            platform: platform.into(),
+            services: services.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        state
+            .manual_devices
+            .insert("pc".into(), info("windows", &["agent", "agent.chat"]));
+        state.manual_devices.insert("mac".into(), {
+            let mut mac = info("macos", &["agent"]);
+            mac.services.push(muster_proto::APP_CONTROL.into());
+            mac
+        });
+        // An older Mac advertises no control service; it keeps its controls.
+        state
+            .manual_devices
+            .insert("old-mac".into(), info("macos", &["agent"]));
+        let thread = |device: &str| v1::AgentSession {
+            id: "10000000-0000-4000-8000-000000000001".into(),
+            provider: "codex".into(),
+            mode: "code".into(),
+            device_id: device.into(),
+            ..Default::default()
+        };
+        let declared = muster_agent::route::capabilities("codex", Domain::App).unwrap();
+        for capability in Capability::ALL {
+            assert_eq!(
+                offers(&state, &thread("pc"), capability),
+                matches!(capability, Capability::Send | Capability::Files),
+                "{capability:?}"
+            );
+            for device in ["mac", "old-mac", "unknown"] {
+                assert_eq!(
+                    offers(&state, &thread(device), capability),
+                    declared.offers(capability),
+                    "{device} {capability:?}"
+                );
+            }
+        }
+        assert!(declared.offers(Capability::Interrupt) && declared.offers(Capability::Organize));
+        let chat = v1::AgentSession {
+            id: "codex-chat-example".into(),
+            mode: "chat".into(),
+            ..thread("pc")
+        };
+        assert!(offers(&state, &chat, Capability::Interrupt));
+        assert!(!crate::catalog::can_organize(&state, &thread("pc")));
+        assert!(crate::catalog::can_organize(&state, &thread("mac")));
     }
 }
 

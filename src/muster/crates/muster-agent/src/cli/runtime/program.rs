@@ -15,18 +15,11 @@ pub(crate) fn resolve_standalone(agent: &str) -> Option<PathBuf> {
 
 fn candidates(agent: &str, bundled: bool) -> Vec<PathBuf> {
     let home = std::env::home_dir();
-    let mut candidates = Vec::new();
-    if bundled && cfg!(target_os = "macos") && agent == "codex" {
-        let mut roots = vec![PathBuf::from("/Applications")];
-        if let Some(home) = &home {
-            roots.push(home.join("Applications"));
-        }
-        for root in roots {
-            candidates.push(root.join(
-                "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
-            ));
-        }
-    }
+    let apps = if bundled {
+        app_bundled(agent, home.as_deref())
+    } else {
+        Vec::new()
+    };
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| {
             std::env::split_paths(&p)
@@ -35,13 +28,171 @@ fn candidates(agent: &str, bundled: bool) -> Vec<PathBuf> {
         })
         .unwrap_or_default();
     dirs.extend(user_dirs(home.as_deref(), None));
-    let name = if cfg!(windows) {
+    ordered(apps, dirs, &executable(agent))
+}
+
+/// The desktop app's own copies first, then `name` in each directory, in
+/// order.
+fn ordered(apps: Vec<PathBuf>, dirs: Vec<PathBuf>, name: &str) -> Vec<PathBuf> {
+    apps.into_iter()
+        .chain(dirs.into_iter().map(|dir| dir.join(name)))
+        .collect()
+}
+
+fn executable(agent: &str) -> String {
+    if cfg!(windows) {
         format!("{agent}.exe")
     } else {
         agent.into()
+    }
+}
+
+/// The package family of the official Codex desktop app on Windows, the one
+/// muster-platform's provider check accepts for it: the publisher hash binds
+/// the family to OpenAI's signing certificate.
+#[cfg_attr(not(windows), allow(dead_code))]
+const CODEX_PACKAGE_FAMILY: &str = "OpenAI.Codex_2p2nqsd0c76g0";
+
+/// The Codex CLI the installed desktop app ships, where this platform has
+/// one. On Windows the Store package carries `codex.exe` but registers no
+/// `codex` execution alias, and an alias is a reparse point whose PE header
+/// [`native_executable`] cannot read anyway, so the package's own copy is
+/// found through the package API (ADR 0384).
+fn app_bundled(agent: &str, home: Option<&Path>) -> Vec<PathBuf> {
+    if agent != "codex" {
+        return Vec::new();
+    }
+    #[cfg(windows)]
+    {
+        let _ = home;
+        packaged_codex(&package::install_dirs(CODEX_PACKAGE_FAMILY))
+    }
+    #[cfg(not(windows))]
+    {
+        if !cfg!(target_os = "macos") {
+            return Vec::new();
+        }
+        let mut roots = vec![PathBuf::from("/Applications")];
+        roots.extend(home.map(|home| home.join("Applications")));
+        roots
+            .into_iter()
+            .map(|root| {
+                root.join(
+                    "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+                )
+            })
+            .collect()
+    }
+}
+
+/// The CLI inside each of a package's registered install directories:
+/// `app\resources\codex.exe`, kept only when it exists and, with links
+/// resolved, still lies inside that directory. A directory the package API
+/// did not name never yields a candidate, so a copy elsewhere cannot pass
+/// for the package's.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn packaged_codex(install_dirs: &[PathBuf]) -> Vec<PathBuf> {
+    install_dirs
+        .iter()
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| {
+            (
+                dir,
+                dir.join("app").join("resources").join(executable("codex")),
+            )
+        })
+        .filter(|(dir, path)| inside(path, dir))
+        .map(|(_, path)| path)
+        .collect()
+}
+
+/// Whether `path`, with links resolved, lies strictly inside `dir`,
+/// compared component by component and ignoring ASCII case as Windows
+/// paths do. A path or directory that does not resolve is not inside.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn inside(path: &Path, dir: &Path) -> bool {
+    match (path.canonicalize(), dir.canonicalize()) {
+        (Ok(path), Ok(dir)) => within(&path, &dir),
+        _ => false,
+    }
+}
+
+/// [`inside`] for paths already resolved.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn within(path: &Path, dir: &Path) -> bool {
+    let parts = |p: &Path| -> Vec<String> {
+        p.components()
+            .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
+            .collect()
     };
-    candidates.extend(dirs.into_iter().map(|dir| dir.join(&name)));
-    candidates
+    let (path, dir) = (parts(path), parts(dir));
+    path.len() > dir.len() && path.starts_with(&dir)
+}
+
+/// The registered install directories of a package family for the current
+/// user, read through the packaging API, which needs no package identity of
+/// the caller's own.
+#[cfg(windows)]
+mod package {
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::PathBuf;
+    use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
+    use windows_sys::Win32::Storage::Packaging::Appx::{
+        GetPackagePathByFullName, GetPackagesByPackageFamily,
+    };
+
+    pub(super) fn install_dirs(family: &str) -> Vec<PathBuf> {
+        let family: Vec<u16> = family.encode_utf16().chain([0]).collect();
+        let (mut count, mut length) = (0u32, 0u32);
+        // The first call sizes the name array and its string buffer.
+        let sized = unsafe {
+            GetPackagesByPackageFamily(
+                family.as_ptr(),
+                &mut count,
+                std::ptr::null_mut(),
+                &mut length,
+                std::ptr::null_mut(),
+            )
+        };
+        if sized != ERROR_INSUFFICIENT_BUFFER || count == 0 || length == 0 {
+            return Vec::new();
+        }
+        let mut names = vec![std::ptr::null_mut::<u16>(); count as usize];
+        let mut buffer = vec![0u16; length as usize];
+        let read = unsafe {
+            GetPackagesByPackageFamily(
+                family.as_ptr(),
+                &mut count,
+                names.as_mut_ptr(),
+                &mut length,
+                buffer.as_mut_ptr(),
+            )
+        };
+        if read != ERROR_SUCCESS {
+            return Vec::new();
+        }
+        names.truncate(count as usize);
+        // The names point into `buffer`, which outlives these reads.
+        names.into_iter().filter_map(|name| path_of(name)).collect()
+    }
+
+    fn path_of(full_name: *const u16) -> Option<PathBuf> {
+        let mut length = 0u32;
+        let sized =
+            unsafe { GetPackagePathByFullName(full_name, &mut length, std::ptr::null_mut()) };
+        if sized != ERROR_INSUFFICIENT_BUFFER || length < 2 {
+            return None;
+        }
+        let mut path = vec![0u16; length as usize];
+        if unsafe { GetPackagePathByFullName(full_name, &mut length, path.as_mut_ptr()) }
+            != ERROR_SUCCESS
+        {
+            return None;
+        }
+        // The length counts the terminating NUL.
+        path.truncate(length.saturating_sub(1) as usize);
+        Some(PathBuf::from(std::ffi::OsString::from_wide(&path)))
+    }
 }
 
 /// The directories a login shell has and a launchd daemon's PATH
@@ -175,10 +326,127 @@ pub(crate) fn native_executable(path: &Path) -> bool {
             || magic[..2] == *b"MZ")
 }
 
+#[cfg(test)]
+mod candidate_tests {
+    use super::*;
+
+    /// The desktop app's own copy is tried first, then each PATH and user
+    /// directory in order; the standalone lookup skips the app's copy.
+    #[test]
+    fn the_desktop_apps_copy_comes_before_path_and_user_directories() {
+        let app = PathBuf::from("/packages/example/app/resources/codex");
+        assert_eq!(
+            ordered(
+                vec![app.clone()],
+                vec![PathBuf::from("/first"), PathBuf::from("/second")],
+                "codex"
+            ),
+            [
+                app,
+                PathBuf::from("/first/codex"),
+                PathBuf::from("/second/codex")
+            ]
+        );
+        assert!(app_bundled("claude", None).is_empty());
+        let home = std::env::home_dir();
+        let bundled = app_bundled("codex", home.as_deref());
+        let all = candidates("codex", true);
+        assert_eq!(all[..bundled.len()], bundled[..]);
+        let standalone = candidates("codex", false);
+        assert_eq!(all[bundled.len()..], standalone[..]);
+        assert!(
+            standalone
+                .iter()
+                .all(|p| p.file_name() == Some(executable("codex").as_ref()))
+        );
+    }
+
+    /// Only a copy at the fixed place inside a directory the package API
+    /// named counts; a relative directory, a missing copy and a sibling
+    /// directory whose name merely starts the same do not.
+    #[test]
+    fn only_a_copy_inside_a_registered_package_directory_is_a_candidate() {
+        let root = tempfile::tempdir().unwrap();
+        let package = root.path().join("OpenAI.Codex_1.0.0.0_x64__2p2nqsd0c76g0");
+        let resources = package.join("app").join("resources");
+        std::fs::create_dir_all(&resources).unwrap();
+        let copy = resources.join(executable("codex"));
+        std::fs::write(&copy, b"MZ\x90\x00").unwrap();
+        assert_eq!(
+            packaged_codex(std::slice::from_ref(&package)),
+            [copy.clone()]
+        );
+        let empty = root.path().join("OpenAI.Codex_2.0.0.0_x64__2p2nqsd0c76g0");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(packaged_codex(&[empty]).is_empty());
+        assert!(packaged_codex(&[PathBuf::from("relative/package")]).is_empty());
+        let sibling = root
+            .path()
+            .join("OpenAI.Codex_1.0.0.0_x64__2p2nqsd0c76g0-copy");
+        std::fs::create_dir_all(&sibling).unwrap();
+        let elsewhere = sibling.join(executable("codex"));
+        std::fs::write(&elsewhere, b"MZ\x90\x00").unwrap();
+        assert!(!inside(&elsewhere, &package));
+        assert!(inside(&copy, &package));
+    }
+
+    #[test]
+    fn within_compares_whole_components_ignoring_case() {
+        let dir = Path::new("/Program Files/WindowsApps/OpenAI.Codex_1_x64__2p2nqsd0c76g0");
+        assert!(within(
+            Path::new(
+                "/program files/windowsapps/openai.codex_1_x64__2p2nqsd0c76g0/app/resources/codex.exe"
+            ),
+            dir
+        ));
+        assert!(!within(dir, dir));
+        assert!(!within(Path::new("/Program Files/WindowsApps"), dir));
+        assert!(!within(
+            Path::new("/Program Files/WindowsApps/OpenAI.Codex_1_x64__2p2nqsd0c76g0x/codex.exe"),
+            dir
+        ));
+        assert!(!within(
+            Path::new("/Users/example/.local/bin/codex.exe"),
+            dir
+        ));
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    /// The package's copy is still held to the native-executable check: a
+    /// script there loses to a native copy on the PATH, and a link out of
+    /// the package directory is not the package's copy.
+    #[test]
+    fn a_packaged_copy_must_be_native_and_stay_inside_its_package() {
+        let root = tempfile::tempdir().unwrap();
+        let package = root.path().join("package");
+        let resources = package.join("app/resources");
+        std::fs::create_dir_all(&resources).unwrap();
+        let copy = resources.join("codex");
+        let standalone = root.path().join("standalone");
+        std::fs::write(&standalone, b"\xcf\xfa\xed\xfe").unwrap();
+        std::fs::write(&copy, b"MZ\x90\x00").unwrap();
+        for p in [&copy, &standalone] {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let packaged = packaged_codex(std::slice::from_ref(&package));
+        assert_eq!(
+            first_native(packaged.iter().cloned().chain([standalone.clone()])),
+            Some(copy.clone())
+        );
+        std::fs::write(&copy, b"#!/bin/sh\n").unwrap();
+        assert_eq!(
+            first_native(packaged.into_iter().chain([standalone.clone()])),
+            Some(standalone.clone())
+        );
+        std::fs::remove_file(&copy).unwrap();
+        std::os::unix::fs::symlink(&standalone, &copy).unwrap();
+        assert!(packaged_codex(&[package]).is_empty());
+    }
     #[test]
     fn bundled_native_wins_and_invalid_candidates_fall_back_without_node() {
         let dir = tempfile::tempdir().unwrap();

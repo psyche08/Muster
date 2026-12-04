@@ -752,6 +752,7 @@ pub(crate) fn can_organize(state: &State, s: &AgentSession) -> bool {
         && muster_agent::viewer::is_uuid(&s.id)
         && muster_agent::route::capabilities(&s.provider, Domain::App)
             .is_some_and(|offered| offered.offers(Capability::Organize))
+        && crate::render::host_limit(state, s).offers(Capability::Organize)
         && !state.offline(&s.device_id)
 }
 

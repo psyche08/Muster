@@ -396,7 +396,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0278](0278-sunshine-session-input.md) | Accepted | Start Sunshine with one session certificate |
 | [0279](0279-gamestream-session-bridge.md) | Accepted | Carry fixed GameStream engine channels within an admitted session |
 | [0280](0280-native-paired-desktop.md) | Proposed | Open a paired desktop from the native device view |
-| [0281](0281-windows-codex-desktop-send.md) | Proposed | Verify the Windows Codex thread before sending |
+| [0281](0281-windows-codex-desktop-send.md) | Proposed; continued in ADR 0384 | Verify the Windows Codex thread before sending |
 | [0282](0282-source-built-desktop-engines.md) | Implemented | Build the paired desktop engines from Muster source |
 | [0283](0283-muster-mac-capture-identity.md) | Accepted | Authorize Muster for paired desktop capture |
 | [0284](0284-basic-network-and-device-service-access.md) | Accepted; deployment pending | Basic network grants and device-owned service access |
@@ -496,3 +496,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0381](0381-box-large-daemon-futures.md) | Accepted | Box large daemon futures so tests do not overflow the stack |
 | [0382](0382-chatgpt-desktop-client-label.md) | Accepted | Name the ChatGPT app "ChatGPT Desktop" in session lists |
 | [0383](0383-only-side-chats-end.md) | Accepted; device acceptance pending | Only side chats end; side chats live under their parent |
+| [0384](0384-windows-codex-desktop-diagnosable-and-send-only.md) | Accepted for implementation; device acceptance pending | Make the Windows Codex desktop adapter diagnosable and offer only what it supports |

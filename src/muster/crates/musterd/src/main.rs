@@ -170,6 +170,17 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         logger.target(env_logger::Target::Pipe(Box::new(file)));
     }
     logger.init();
+    // The launcher's RUST_LOG decides what the log keeps, over the "info"
+    // default. Say so in the log itself when it hides the INFO lines a
+    // diagnosis reads (ADR 0384): a Windows daemon started by hand once
+    // logged warnings only, with nothing to say why.
+    if let Some(level) = quieter_than_info(log::max_level()) {
+        log::log!(
+            level,
+            "RUST_LOG={:?} keeps INFO lines out of this log",
+            std::env::var("RUST_LOG").unwrap_or_default()
+        );
+    }
     // The Dock tile went in `main`, before the runtime started: the
     // prohibited activation policy is recorded as `BackgroundOnly`, which has
     // no tile (ADR 0132's outcome, now through AppKit; ADR 0164). A refusal is
@@ -295,6 +306,30 @@ fn log_upload_url(
     }
     flag.or(env)
         .or_else(|| release.then(|| muster_logs::wire::DEFAULT_URL.to_string()))
+}
+
+/// The level to say the log is quieter than INFO at, when it is and still
+/// writes something: its own most verbose level, so the line is kept.
+fn quieter_than_info(max: log::LevelFilter) -> Option<log::Level> {
+    if max >= log::LevelFilter::Info {
+        return None;
+    }
+    max.to_level()
+}
+
+#[cfg(test)]
+mod log_level_tests {
+    use super::quieter_than_info;
+    use log::{Level, LevelFilter};
+
+    #[test]
+    fn a_log_quieter_than_info_says_so_at_a_level_it_keeps() {
+        assert_eq!(quieter_than_info(LevelFilter::Trace), None);
+        assert_eq!(quieter_than_info(LevelFilter::Info), None);
+        assert_eq!(quieter_than_info(LevelFilter::Warn), Some(Level::Warn));
+        assert_eq!(quieter_than_info(LevelFilter::Error), Some(Level::Error));
+        assert_eq!(quieter_than_info(LevelFilter::Off), None);
+    }
 }
 
 #[cfg(test)]
