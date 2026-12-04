@@ -61,8 +61,12 @@ pub fn status() -> &'static str {
 /// setup action only, waiting at most [`automation::ASK_WAIT`]. Blocks the
 /// calling thread.
 pub fn request() -> &'static str {
-    ASK.fresh(Duration::ZERO, automation::ASK_WAIT)
-        .unwrap_or("unavailable")
+    let Some(answer) = ASK.fresh(Duration::ZERO, automation::ASK_WAIT) else {
+        return "unavailable";
+    };
+    // The reply to this request, and the app's reload after it, show it.
+    QUIET.record(answer);
+    answer
 }
 
 /// Runs an AppleScript `run` handler with `args`. Never launches Ghostty:

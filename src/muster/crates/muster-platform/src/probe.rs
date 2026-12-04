@@ -9,10 +9,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long a caller that has never had an answer waits for the first one.
-/// The question normally takes milliseconds, so the first reader sees the
-/// real answer instead of a placeholder.
-pub const FIRST_WAIT: Duration = Duration::from_millis(100);
+/// How long a reader waits for the question it started, and for the very
+/// first answer. The question normally takes milliseconds, so a reader sees
+/// the answer of its own check rather than the previous one, and the first
+/// reader sees a real answer rather than none.
+pub const SHORT_WAIT: Duration = Duration::from_millis(100);
 /// How long a question may stay unanswered before one WARN line says so.
 const STUCK: Duration = Duration::from_secs(10);
 
@@ -29,7 +30,8 @@ struct State {
     answer: Option<(&'static str, Instant)>,
     /// When the question still being asked started.
     asking: Option<Instant>,
-    /// A caller has already waited [`FIRST_WAIT`] in vain.
+    /// A reader has already waited [`SHORT_WAIT`] for the first answer in
+    /// vain.
     waited: bool,
     /// The question still being asked was reported stuck.
     warned: bool,
@@ -50,27 +52,31 @@ impl Probe {
         }
     }
 
-    /// The latest answer, without waiting, except once for the first answer
-    /// (at most [`FIRST_WAIT`]). Asks again in the background when the answer
-    /// is older than `max_age` and no question is being asked. `None` until a
-    /// question has been answered.
+    /// The latest answer. When it is older than `max_age` and no question is
+    /// being asked, asks again and waits at most [`SHORT_WAIT`] for that
+    /// answer. Also waits that long once for the very first answer. Any other
+    /// read returns at once, so a question that hangs costs one short wait,
+    /// not one per read. `None` until a question has been answered.
     pub fn latest(&'static self, max_age: Duration) -> Option<&'static str> {
         let mut state = self.state.lock().unwrap();
         let stale = state
             .answer
             .is_none_or(|(_, asked)| asked.elapsed() >= max_age);
-        if stale {
-            self.start(&mut state);
-        }
-        if state.answer.is_none() && !state.waited {
-            let deadline = Instant::now() + FIRST_WAIT;
-            while state.answer.is_none() {
+        let started = stale && self.start(&mut state);
+        let first = state.answer.is_none() && !state.waited;
+        if (started || first)
+            && let Some(asking) = state.asking
+        {
+            let deadline = Instant::now() + SHORT_WAIT;
+            while state.asking == Some(asking) {
                 let left = deadline.saturating_duration_since(Instant::now());
                 if left.is_zero() {
                     break;
                 }
                 state = self.answered.wait_timeout(state, left).unwrap().0;
             }
+        }
+        if state.answer.is_none() {
             state.waited = true;
         }
         self.warn_if_stuck(&mut state);
@@ -103,16 +109,29 @@ impl Probe {
         }
     }
 
-    /// Starts a question unless one is being asked.
-    fn start(&'static self, state: &mut State) {
+    /// Records an answer learned another way, such as the prompting variant
+    /// of the same check, as if this probe had asked it now. A question
+    /// already being asked does not overwrite it when it answers later.
+    pub fn record(&self, answer: &'static str) {
+        let mut state = self.state.lock().unwrap();
+        state.answer = Some((answer, Instant::now()));
+        drop(state);
+        self.answered.notify_all();
+    }
+
+    /// Starts a question unless one is being asked. True when this call
+    /// started one.
+    fn start(&'static self, state: &mut State) -> bool {
         if state.asking.is_some() {
-            return;
+            return false;
         }
         let asked = Instant::now();
         let spawned = thread::Builder::new()
             .name("muster-probe".into())
             .spawn(move || {
                 let answer = (self.ask)();
+                // The caller still holds the lock until it has recorded
+                // `asking`, so this never runs ahead of it.
                 let mut state = self.state.lock().unwrap();
                 if state.warned {
                     log::warn!(
@@ -121,15 +140,20 @@ impl Probe {
                         asked.elapsed().as_secs()
                     );
                 }
-                state.answer = Some((answer, asked));
+                if state.answer.is_none_or(|(_, previous)| previous <= asked) {
+                    state.answer = Some((answer, asked));
+                }
                 state.asking = None;
                 state.warned = false;
                 drop(state);
                 self.answered.notify_all();
             });
-        if spawned.is_ok() {
-            state.asking = Some(asked);
+        if spawned.is_err() {
+            log::warn!("{} could not start a thread", self.name);
+            return false;
         }
+        state.asking = Some(asked);
+        true
     }
 
     fn warn_if_stuck(&self, state: &mut State) {
@@ -152,24 +176,53 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
-    /// A question that answers at once, counting how often it was asked.
+    /// Polls `done` for up to 10 s: these tests wait on events, never on how
+    /// long a thread takes to be scheduled.
+    fn eventually(done: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if done() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        done()
+    }
+
+    /// A question that answers at once with what `QUICK_GRANTED` says,
+    /// counting how often it was asked.
     static QUICK_ASKED: AtomicUsize = AtomicUsize::new(0);
+    static QUICK_GRANTED: AtomicBool = AtomicBool::new(false);
     fn quick() -> &'static str {
         QUICK_ASKED.fetch_add(1, SeqCst);
-        "granted"
+        if QUICK_GRANTED.load(SeqCst) {
+            "granted"
+        } else {
+            "missing"
+        }
     }
     static QUICK: Probe = Probe::new("quick", quick);
 
     #[test]
-    fn an_answer_is_kept_until_it_is_older_than_the_limit() {
-        assert_eq!(QUICK.latest(Duration::from_secs(60)), Some("granted"));
+    fn an_answer_is_kept_until_it_is_older_than_the_limit_then_asked_again() {
+        let long = Duration::from_secs(600);
+        assert_eq!(QUICK.fresh(long, Duration::from_secs(10)), Some("missing"));
         let asked = QUICK_ASKED.load(SeqCst);
         for _ in 0..10 {
-            assert_eq!(QUICK.latest(Duration::from_secs(60)), Some("granted"));
+            assert_eq!(QUICK.latest(long), Some("missing"));
         }
         assert_eq!(QUICK_ASKED.load(SeqCst), asked);
+        // The owner grants: a read past the limit asks again and, once that
+        // answer is in, reports it.
+        QUICK_GRANTED.store(true, SeqCst);
+        assert!(eventually(
+            || QUICK.latest(Duration::ZERO) == Some("granted")
+        ));
+        assert!(QUICK_ASKED.load(SeqCst) > asked);
+        // An explicit check always asks.
+        let asked = QUICK_ASKED.load(SeqCst);
         assert_eq!(
-            QUICK.fresh(Duration::ZERO, Duration::from_secs(5)),
+            QUICK.fresh(Duration::ZERO, Duration::from_secs(10)),
             Some("granted")
         );
         assert_eq!(QUICK_ASKED.load(SeqCst), asked + 1);
@@ -183,14 +236,14 @@ mod tests {
         while !HUNG_RELEASE.load(SeqCst) {
             thread::sleep(Duration::from_millis(5));
         }
-        "granted"
+        "missing"
     }
     static HUNG: Probe = Probe::new("hung", hung);
 
     #[test]
     fn a_question_that_never_answers_blocks_no_caller_and_is_asked_once() {
         assert_eq!(HUNG.latest(Duration::ZERO), None);
-        // Only the first reader waits; the rest return without waiting.
+        // Only that first reader waited; the rest return without waiting.
         assert!(HUNG.state.lock().unwrap().waited);
         let readers: Vec<_> = (0..64)
             .map(|_| {
@@ -206,17 +259,35 @@ mod tests {
             assert_eq!(answer, None);
             assert!(took < Duration::from_secs(2), "a reader waited {took:?}");
         }
-        let started = Instant::now();
+        // A caller that must have an answer gives up at its limit.
         assert_eq!(HUNG.fresh(Duration::ZERO, Duration::from_millis(200)), None);
-        assert!(started.elapsed() < Duration::from_secs(1));
-        assert_eq!(HUNG_ASKED.load(SeqCst), 1);
-        // Once it answers, readers see it, and a waiting caller gets it.
-        let waiter = thread::spawn(|| HUNG.fresh(Duration::ZERO, Duration::from_secs(5)));
-        thread::sleep(Duration::from_millis(50));
+        assert!(eventually(|| HUNG_ASKED.load(SeqCst) == 1));
+        // An answer learned another way shows at once, and the hung
+        // question's late, older answer does not replace it.
+        HUNG.record("granted");
+        assert_eq!(HUNG.latest(Duration::from_secs(600)), Some("granted"));
         HUNG_RELEASE.store(true, SeqCst);
-        assert_eq!(waiter.join().unwrap(), Some("granted"));
-        assert_eq!(HUNG.latest(Duration::from_secs(60)), Some("granted"));
+        assert!(eventually(|| HUNG.state.lock().unwrap().asking.is_none()));
+        assert_eq!(HUNG.latest(Duration::from_secs(600)), Some("granted"));
         assert_eq!(HUNG_ASKED.load(SeqCst), 1);
+    }
+
+    /// A question that answers once released, for a caller already waiting.
+    static LATE_RELEASE: AtomicBool = AtomicBool::new(false);
+    fn late() -> &'static str {
+        while !LATE_RELEASE.load(SeqCst) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        "granted"
+    }
+    static LATE: Probe = Probe::new("late", late);
+
+    #[test]
+    fn a_waiting_caller_gets_the_answer_of_the_question_in_flight() {
+        let waiter = thread::spawn(|| LATE.fresh(Duration::ZERO, Duration::from_secs(10)));
+        assert!(eventually(|| LATE.state.lock().unwrap().asking.is_some()));
+        LATE_RELEASE.store(true, SeqCst);
+        assert_eq!(waiter.join().unwrap(), Some("granted"));
     }
 
     static STALL_RELEASE: AtomicBool = AtomicBool::new(false);
@@ -229,8 +300,8 @@ mod tests {
     static STALL: Probe = Probe::new("stall", stall);
 
     /// The failure this guards against: every worker of a small runtime
-    /// reading a question that never answers. A timer on the same runtime
-    /// must still fire.
+    /// reading a question that never answers. Read synchronously, as before
+    /// ADR 0388, this test fails: both workers block and nothing finishes.
     #[test]
     fn a_runtime_whose_workers_read_a_hung_question_keeps_running() {
         let (done, finished) = std::sync::mpsc::channel();
@@ -246,7 +317,6 @@ mod tests {
                 let readers: Vec<_> = (0..32)
                     .map(|_| tokio::spawn(async { STALL.latest(Duration::ZERO) }))
                     .collect();
-                // Every reader has run once both workers took timer work.
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 let mut answers = Vec::new();
                 for reader in readers {

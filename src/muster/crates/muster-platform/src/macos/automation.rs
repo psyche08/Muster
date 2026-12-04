@@ -114,9 +114,12 @@ pub fn iterm_status() -> &'static str {
 /// Asks the owner for iTerm2's permission, for a local user's explicit setup
 /// action only, waiting at most [`ASK_WAIT`]. Blocks the calling thread.
 pub fn iterm_request() -> &'static str {
-    ITERM_ASK
-        .fresh(Duration::ZERO, ASK_WAIT)
-        .unwrap_or("unavailable")
+    let Some(answer) = ITERM_ASK.fresh(Duration::ZERO, ASK_WAIT) else {
+        return "unavailable";
+    };
+    // The reply to this request, and the app's reload after it, show it.
+    ITERM_QUIET.record(answer);
+    answer
 }
 
 /// Whether this process may send `bundle` the Apple Event `class`/`event`:

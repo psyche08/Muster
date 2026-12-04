@@ -58,13 +58,20 @@ It works as follows:
   At most one is in flight per probe. A caller never starts a second one
   while the first hangs, so a hung app costs one thread, not one per
   request.
-- **`latest(max_age)`** returns the latest answer without waiting. When
-  the answer is older than `max_age` and nothing is in flight, it starts a
-  new question in the background.
-  - The only wait is for the very first answer, at most 100 ms
-    (`FIRST_WAIT`). A check normally takes milliseconds, so a fresh daemon
-    reports the real value and not a placeholder.
-  - After one caller waited in vain, no caller waits again.
+- **`latest(max_age)`** returns the latest answer. When the answer is
+  older than `max_age` and nothing is in flight, it starts a new question.
+  - The caller that started the question waits for its answer, at most
+    100 ms (`SHORT_WAIT`). A check normally takes milliseconds, so each
+    read reports the answer of its own check, as the synchronous call
+    did, and not the previous one.
+  - A reader before any answer waits the same 100 ms once, so a fresh
+    daemon reports a real value and not a placeholder.
+  - Every other read returns at once. A question that hangs costs its
+    starter one 100 ms wait, and nothing for the readers after it.
+- **`record(answer)`** stores an answer learned another way as if it were
+  asked now. A question already in flight does not overwrite it when it
+  answers later, because an older question never replaces a newer
+  answer.
 - **`fresh(max_age, wait)`** returns an answer to a question asked no
   earlier than `max_age` ago, or to the one in flight. It waits at most
   `wait`, and returns `None` when none came. It blocks the caller's
@@ -84,7 +91,7 @@ Callers use these functions:
 | Function | Used by | Behavior |
 | --- | --- | --- |
 | `automation::iterm_status()`, `ghostty::status()` | `device_state()` | `latest(2 s)`. Before the first answer they report `unavailable`, a value the proto already defines, so clients need no change. |
-| `automation::iterm_request()`, `ghostty::request()` | `DeviceRequestAutomation`, on a blocking thread | `fresh(0, 60 s)`, so the owner has time to answer the consent dialog. A pending click is joined, not asked again. |
+| `automation::iterm_request()`, `ghostty::request()` | `DeviceRequestAutomation`, on a blocking thread | `fresh(0, 60 s)` on the asking probe, so the owner has time to answer the consent dialog. A pending click is joined, not asked again. The answer is recorded in the quiet probe, so the request's own `DeviceInfo` reply and the app's reload after it show it at once. |
 | Ghostty's `script()` | before every AppleScript | `fresh(0, 2 s)` on the quiet probe. A check that does not answer stops the script with "Ghostty did not answer the Automation check within 2 s". |
 
 These invariants stay true:
@@ -117,36 +124,75 @@ These invariants stay true:
   - RPC, the device watch, links and logging continue.
   - The terminal authorization view keeps the last answer. A stuck check
     leaves one WARN line.
-- A permission change shows within about 2 s, as before.
+- A permission change made in System Settings shows at the next device
+  watch tick, within about 2 s, as before. A grant through
+  `DeviceRequestAutomation` shows in its own reply.
 - `DeviceRequestAutomation` now answers within about 60 s per terminal app
   even when the app never does. Before, it could wait forever.
 - A Ghostty command now fails after 2 s when Ghostty does not answer the
   check. Before, it hung on a blocking thread.
 - A hung check keeps one thread blocked until the target app answers or
-  the daemon exits. The thread does nothing else.
+  the daemon exits. The thread does nothing else. An app can hold at most
+  two such threads, one for the quiet check and one for the request.
 
 ## Verification
 
 ### Source and tests
 
-- `muster-platform::probe` tests, which run on every OS:
-  - `an_answer_is_kept_until_it_is_older_than_the_limit`;
+- `muster-platform::probe` tests run on every OS. They wait on events,
+  never on scheduling time:
+  - `an_answer_is_kept_until_it_is_older_than_the_limit_then_asked_again`:
+    - reads within the limit do not ask;
+    - after the answer changes, a read past the limit reports the new
+      answer;
+    - an explicit check always asks.
   - `a_question_that_never_answers_blocks_no_caller_and_is_asked_once`:
-    - 64 concurrent readers return without waiting;
+    - only the first of 65 readers waits;
     - `fresh` gives up at its limit;
     - the hung question is asked exactly once;
-    - its late answer reaches both readers and a waiting caller;
+    - a recorded answer shows at once, and the hung question's later,
+      older answer does not replace it.
+  - `a_waiting_caller_gets_the_answer_of_the_question_in_flight`.
   - `a_runtime_whose_workers_read_a_hung_question_keeps_running`: a
     two-worker runtime spawns 32 readers of a question that never answers,
     and the runtime still completes its timers and every reader.
-- `cargo test -p muster-platform -p musterd`; see the PR for results.
+- A temporary control test, not committed, ran the same runtime with the
+  readers calling the hung question synchronously, as before this change.
+  The runtime did not finish within 5 s.
+- The probe tests passed 48 of 48 times in six parallel copies under
+  `taskpolicy -b`.
+- `cargo test -p muster-platform -p musterd` passed on macOS (musterd lib
+  215 passed). `cargo clippy --tests` reports no warning in the changed
+  files.
+- An adversarial review of the first commit found these problems, which the
+  second commit fixes:
+  - A read returned the previous check's answer, so changes showed one
+    tick late.
+  - The request's answer did not reach the display.
+  - Two tests depended on scheduling time.
+  - No test covered asking again after the limit.
 
 ### Device
 
-The device runs this branch's `local-dev` daemon (a temporary state
-directory, a software signer, loopback only, the real macOS platform). It
-runs on the Mac whose iTerm2 still does not answer Apple Events permission
-queries. See the PR for results.
+Two daemons were observed on the same Mac:
+- **The installed desktop release.** Its `musterd` froze as described
+  under Context. A restart through launchd froze again within seconds,
+  with all ten workers back in the same call.
+- **This branch's `local-dev` daemon.** It runs with a temporary state
+  directory, a software signer, loopback only and the real macOS platform.
+  It ran while iTerm2 still did not answer: a standalone check of
+  iTerm2's permission still hung, before and during the run. Results:
+  - `muster info` against its socket returned in 0.181 s the first time,
+    which includes the one 100 ms wait, then in 0.049 s and 0.047 s. The
+    first commit gave 0.175, 0.049 and 0.049 s.
+  - `DeviceInfo` reported `iterm2_automation: "unavailable"`.
+  - A `DeviceWatch` delivered a device state every 2 s: four in 7 s.
+  - A process sample showed one `muster-probe` thread waiting in
+    `AEDeterminePermissionToAutomateTarget`. All ten `tokio-rt-worker`
+    threads were idle.
+
+  The example installs no logger, so the stuck-check WARN line was not
+  observed there.
 
 ### Not verified
 
