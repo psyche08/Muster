@@ -618,8 +618,17 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
     // Drop the actual phone RPC transport while the chat stays open. Messages
     // committed during the gap must arrive through reconnect + history catch-up,
     // without a navigation or lifecycle event, and repeated text stays distinct.
-    let client = core_b.backend().client_for(&desk_id, "").await.unwrap();
-    client.close();
+    // Every `client_for` opens a stream of its own, so closing one leaves the
+    // chat watch running; close the QUIC connection the watch rides instead.
+    let desk = muster_core::DeviceId::from_hex(&desk_id).unwrap();
+    core_b
+        .backend()
+        .daemon()
+        .expect("the phone embeds its daemon")
+        .node()
+        .connection_to(&desk)
+        .expect("the phone has a link to the desk")
+        .close(0u32.into(), b"test drops the transport");
     {
         use std::io::Write;
         let mut file = std::fs::OpenOptions::new()

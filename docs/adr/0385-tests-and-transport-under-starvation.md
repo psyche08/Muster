@@ -1,4 +1,4 @@
-# ADR 0385: Synchronize four flaky test groups on events and forgive local stalls in the transport
+# ADR 0385: Synchronize flaky tests on events and forgive local stalls in the transport
 
 - Date: 2026-12-04
 - Status: Accepted; source and tests verified, paired-device acceptance not run
@@ -38,6 +38,11 @@ Each failure came from a fixed wall-clock assumption:
    A test thread descheduled for longer let the job submit first, which
    failed `!unlock_submitted`. A 600 ms stall injected there fails it every
    time.
+   With those fixed, `late_agent_receipt…` still failed 2 of 10 runs at
+   background QoS. It waited until the owner had cleared its current
+   transaction and then required the console's write lock to be free. The
+   owner releases that lock after it clears the transaction, when `run()`
+   returns. A 100 ms pause injected between the two fails it every time.
 2. `rust_runtime_owns_both_cli_protocols_and_persists_sessions` failed in 1
    of 18 runs of six parallel copies: the session's `updated_unix` after a
    restart was one second later than the value read before it. An
@@ -50,8 +55,8 @@ Each failure came from a fixed wall-clock assumption:
    injected into `wait_ready` fails it and its sibling
    `missing_socket_recovers_once_and_observes_delayed_readiness`.
 4. At background QoS on a loaded Mac, the test process went unscheduled
-   for up to 15 seconds at a time: its 2-second timers fired 6 to 15
-   seconds late. The magicsock driver measures how long the relay, a peer
+   for up to 15 seconds at a time: a log line due every 2 seconds came up
+   to 15 seconds apart. The magicsock driver measures how long the relay, a peer
    or its own loopback probe takes to answer. Those answers are read by
    quinn's receive task, which was not scheduled either. When the driver
    resumed first, it dropped the relay registration (`relay keepalive
@@ -61,6 +66,14 @@ Each failure came from a fixed wall-clock assumption:
    all 15 runs, always at the step after `client.close()`: links idled out
    after 15 seconds without running, and the test's 30-second budget for
    the step ran out.
+
+The step after `client.close()` was meant to break the phone's chat watch
+and check that messages written meanwhile arrive through reconnect and
+history catch-up. It closed the client from `client_for`, but on a phone
+every `client_for` opens a service stream of its own. The test closed a
+new, unused stream; the watch never broke (no `session live updates
+interrupted` in a passing run), and the messages arrived over the live
+watch. The reconnect path the test describes was not covered.
 
 ## Decision
 
@@ -73,6 +86,10 @@ Each failure came from a fixed wall-clock assumption:
      reports that it is waiting. Only the owner's own cancellation can then
      end the job, so the test checks that the owner sees the change, cancels
      the submission and joins it before releasing the console.
+   - The late-receipt test waits with `ended()`, for both the cleared
+     transaction and the free write lock. The owner's order stays as it is:
+     releasing the lock first would let a new transaction install itself
+     before the old one clears `current`.
    - Waits for an event the owner must produce share one 10-second bound
      (`SETTLE`). The bound turns a hang into a failure; nothing relies on
      it as a pause.
@@ -96,6 +113,10 @@ Each failure came from a fixed wall-clock assumption:
    - Time the process could not run is not held against the relay, a peer
      or the socket. A stall longer than a deadline restarts it from the
      resumed tick.
+
+5. The flow test closes the QUIC connection from the phone to the desk,
+   which the chat watch rides. The watch now ends once (`unavailable:
+   closed`), retries after 1 second and catches up from history.
 
 Product behavior is unchanged while the process runs normally. The Locked
 Use gate's 250 ms observation freshness and its other fail-closed bounds
@@ -122,6 +143,8 @@ are unchanged: a stale console observation must still stop a lease.
 
 - The four test groups no longer depend on how fast this machine schedules
   a thread, apart from the 10-second bounds that turn hangs into failures.
+- The flow test now breaks the chat watch and covers its reconnect and
+  history catch-up.
 - After a stall, a dead relay or direct path is detected up to one stall
   later than before. While the process runs normally, detection is as
   before.
@@ -129,11 +152,54 @@ are unchanged: a stale console observation must still stop a lease.
   When the process is unscheduled for 15 seconds, quinn's idle timeout
   closes its links and the test's 30-second step budget runs out. That is
   not a race in the code under test, and this change does not hide it.
+- At background QoS, other `locked_use` tests can still fail when the owner
+  thread is starved: the gate's fail-closed bounds (250 ms observation
+  freshness, 1 s quiet cover) stop the lease, or a test's own bound on how
+  promptly the owner acts runs out. Those bounds are the behavior under
+  test or safety properties, and they are unchanged.
 - Not addressed: after pairing, an admin serves the joiner's pairing link
   without adopting it into `connections`. In the starved flow runs the
-  admin logged two links to the phone that idled out together. The
-  3-second service open deadline is also still wall-clock.
+  admin logged two links to the phone that idled out together. Links
+  closed as `duplicate` or `replaced` were also seen repeating after each
+  transport rebuild; the trigger is not confirmed. The 3-second service
+  open deadline is still wall-clock.
 
 ## Verification
 
-Recorded in the pull request; summarized here when it lands.
+All runs used the default test stack; `RUST_MIN_STACK` was not set.
+
+- Injected stalls. A 200 ms pause before the request reaches the owner
+  fails 20 of 52 `locked_use` tests before the change and none after it.
+  A 600 ms test-thread stall fails the old input-change test and not the
+  new one. A 100 ms pause between clearing `current` and releasing the
+  write lock fails the old late-receipt wait and not `ended()`. A 25 ms
+  stall in `wait_ready` fails both old desktop startup tests and neither
+  paused one. Without the stall handling,
+  `a_stall_does_not_expire_an_answered_keepalive` ends `Failed`; with it,
+  `Registered`. A 1.2 s pause injected before the native CLI fixture
+  reports the interrupted turn did not fail the old test (shutdown ended
+  the fixture first); that fix rests on the natural failure and the
+  journal order above.
+- Full suites: `cargo test -p muster-net -p muster-agent -p muster-app-core
+  -p musterd --no-fail-fast` passed 1466 tests with 0 failures. After the
+  flow test change, the `muster-app-core` suite passed again: 282 tests,
+  0 failures.
+- Loaded runs: each group 20 times while two full-suite loops ran beside it
+  (load average 30 to 69), all 20 passed: the two named `locked_use` tests,
+  all `locked_use` tests, the native CLI restart test, all `native_cli`
+  tests, the desktop startup tests and the magicsock stall tests.
+- Flow test: 20 of 20 with four copies in parallel and 24 of 24 with eight
+  (load average up to 20). Every logged run shows the chat watch
+  interrupted and caught up. A further round of eight spanned a two-hour
+  system sleep and timed out in onboarding; it is not counted.
+- Background QoS (`taskpolicy -b`, 10 runs each, beside the suite loops):
+  10 of 10 for the two named `locked_use` tests (the late-receipt test 8 of
+  10 before `ended()`), the native CLI restart test, the desktop startup
+  tests and the magicsock stall tests. All `locked_use` tests and all
+  `native_cli` tests passed 9 of 10; the failures are the starvation cases
+  under Consequences (a fail-closed gate bound, and the CLI's 30-second
+  request receipt). The flow test, run before its own change, failed 6
+  of 6, with 36 stalls forgiven and no relay keepalive expiry or missed
+  receive probe logged, against 4 of each in 15 runs before.
+- Hosted CI is suspended (ADR 0016); no hosted check ran. Paired-device
+  acceptance was not run.
