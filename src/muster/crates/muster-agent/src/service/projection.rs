@@ -298,10 +298,12 @@ impl AgentService {
         limit: usize,
     ) -> Vec<AgentSession> {
         let mut activity = Self::descendant_activity(inner);
+        // Side chats, Muster's journal children and provider threads a parent
+        // attached, are reached through that parent's sub-sessions (ADR 0383).
         let mut sessions: Vec<AgentSession> = inner
             .catalog
             .iter()
-            .filter(|(_, d)| !d.hidden && !d.archived)
+            .filter(|(_, d)| !d.hidden && !d.archived && d.relation != "sidechat")
             .filter(|(_, d)| provider.is_none_or(|p| d.provider == p))
             .filter_map(|(id, _)| {
                 let mut session = Self::project_summary(inner, id)?;
@@ -317,15 +319,6 @@ impl AgentService {
                     .filter_map(|(id, _)| Self::project_cloud(inner, id)),
             )
             .collect();
-        if let Some(store) = &inner.sides {
-            sessions.extend(
-                store
-                    .rows
-                    .values()
-                    .filter(|s| provider.is_none_or(|p| p.as_str() == s.provider))
-                    .cloned(),
-            );
-        }
         if provider.is_none() {
             if let Some(cli) = &self.cli {
                 sessions.extend(

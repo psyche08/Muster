@@ -18,13 +18,37 @@ pub fn view_model(state: &State) -> app::ViewModel {
 /// chat's send/interrupt decisions keep the parent's own state.
 fn session_row(session: &muster_proto::v1::AgentSession) -> muster_proto::v1::AgentSession {
     let mut row = session.clone();
-    row.state = match (session.state.as_str(), session.descendant_activity.as_str()) {
+    row.state = match (shown_state(session), session.descendant_activity.as_str()) {
         ("waiting_approval", _) | (_, "waiting_approval") => "waiting_approval",
         ("running", _) | (_, "running") => "running",
         (state, _) => state,
     }
     .into();
     row
+}
+
+/// The state a shell prints. Only a side chat ends (ADR 0383): an ordinary
+/// session whose app or worker process exited is idle until a send resumes
+/// it. `process_state` keeps that evidence, and Rust's own decisions read the
+/// unprojected state.
+fn shown_state(session: &muster_proto::v1::AgentSession) -> &str {
+    match session.state.as_str() {
+        "ended" if !muster_agent::side_chat::is_child(&session.id) => "idle",
+        state => state,
+    }
+}
+
+/// Why the composer takes no new message, or empty when it does.
+fn composer_disabled_reason(session: &muster_proto::v1::AgentSession) -> &'static str {
+    if muster_agent::side_chat::ended(session) {
+        "Session ended · Read only"
+    } else if session.archived {
+        "Archived · Read only"
+    } else if session.read_only {
+        "Read only"
+    } else {
+        ""
+    }
 }
 
 /// A send this client made that the conversation does not account for yet,
@@ -263,6 +287,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             device_id: chat.device.clone(),
             session: Some({
                 let mut session = chat.session.clone();
+                session.state = shown_state(&chat.session).into();
                 for child in session
                     .subagents
                     .iter_mut()
@@ -363,8 +388,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 && !chat.options.as_ref().is_some_and(|o| o.model_fixed),
             voice: Some(app::ComposerVoiceView {
                 available: crate::update::voice::available(state)
-                    && !chat.session.read_only
-                    && !muster_agent::side_chat::ended(&chat.session),
+                    && composer_disabled_reason(&chat.session).is_empty(),
                 ..chat.voice.clone()
             }),
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
@@ -396,13 +420,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 && !chat.session.read_only
                 && !muster_agent::side_chat::ended(&chat.session)
                 && chat.side_request.is_none(),
-            composer_disabled_reason: if muster_agent::side_chat::ended(&chat.session) {
-                "Session ended · Read only".into()
-            } else if chat.session.read_only {
-                "Read only".into()
-            } else {
-                String::new()
-            },
+            composer_disabled_reason: composer_disabled_reason(&chat.session).into(),
             can_complete: matches!(chat.session.provider.as_str(), "claude" | "codex")
                 && chat.session.mode == "code"
                 && !chat.session.read_only
@@ -673,6 +691,8 @@ mod tests {
             ("idle", "", "idle"),
             ("running", "", "running"),
             ("idle", "unknown", "idle"),
+            // Only a side chat ends (ADR 0383): an exited process is idle.
+            ("ended", "", "idle"),
         ] {
             let session = v1::AgentSession {
                 id: "parent".into(),
@@ -689,13 +709,69 @@ mod tests {
             let vm = view_model(&state);
             assert_eq!(vm.agents.unwrap().sessions[0].state, expected);
             let chat = vm.chat.unwrap();
-            assert_eq!(chat.session.unwrap().state, own);
+            let shown = if own == "ended" { "idle" } else { own };
+            assert_eq!(chat.session.unwrap().state, shown);
             assert_eq!(
                 chat.can_interrupt,
                 matches!(own, "running" | "waiting_approval")
             );
             assert_eq!(state.agents.sessions[0].state, own);
         }
+    }
+
+    #[test]
+    fn only_a_side_chat_is_shown_ended() {
+        let mut state = State::new(false, Some("local".into()));
+        state.screen = app::Screen::Chat;
+        let parent = "11111111-1111-4111-8111-111111111111";
+        let side = v1::AgentSession {
+            id: format!("btw:{parent}:{:032x}", 1),
+            provider: "claude".into(),
+            mode: "sidechat".into(),
+            relationship: "sidechat".into(),
+            parent_session_id: parent.into(),
+            state: "ended".into(),
+            read_only: true,
+            ..Default::default()
+        };
+        let subsession = v1::AgentSession {
+            id: "22222222-2222-4222-8222-222222222222".into(),
+            provider: "claude".into(),
+            relationship: "subsession".into(),
+            parent_session_id: parent.into(),
+            state: "ended".into(),
+            process_state: "ended".into(),
+            ..Default::default()
+        };
+        state.chat = Some(crate::state::Chat {
+            session: v1::AgentSession {
+                id: parent.into(),
+                provider: "claude".into(),
+                mode: "code".into(),
+                state: "ended".into(),
+                process_state: "ended".into(),
+                subsessions: vec![side.clone(), subsession],
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let chat = view_model(&state).chat.unwrap();
+        let session = chat.session.unwrap();
+        assert_eq!(session.state, "idle");
+        assert_eq!(session.process_state, "ended");
+        let children: Vec<_> = session
+            .subsessions
+            .iter()
+            .map(|s| s.state.as_str())
+            .collect();
+        assert_eq!(children, ["ended", "idle"]);
+        assert!(chat.composer_disabled_reason.is_empty());
+        // Rust's own decisions keep the unprojected state.
+        assert_eq!(state.chat.as_ref().unwrap().session.state, "ended");
+        state.chat.as_mut().unwrap().session = side;
+        let chat = view_model(&state).chat.unwrap();
+        assert_eq!(chat.session.unwrap().state, "ended");
+        assert_eq!(chat.composer_disabled_reason, "Session ended · Read only");
     }
 
     #[test]

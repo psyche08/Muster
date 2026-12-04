@@ -751,6 +751,13 @@ async fn sessions_archived_in_claude_app_are_hidden_and_refused_before_unlock() 
         "{refused}"
     );
     assert!(service.require_desktop_input(shown).is_ok());
+    // The send gate names the archive rather than claiming the session ended.
+    let refused = service.check_send_target(archived).unwrap_err();
+    assert!(
+        matches!(&refused, muster_agent::Error::Conflict(m) if m.contains("archived")),
+        "{refused}"
+    );
+    service.check_send_target(shown).unwrap();
 }
 
 /// The providers' cloud sessions sit in the same list as the local ones,
@@ -773,7 +780,9 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
                 serde_json::json!({"data": [
                     {"id": "session_cloud1", "title": "Cloud fix", "status": "active", "worker_status": "idle",
                      "created_at": "2026-10-04T10:00:00Z", "last_event_at": "2026-10-04T12:00:00Z",
-                     "config": {"sources": [{"type": "git_repository", "url": "https://github.com/o/r", "revision": "main"}]}}
+                     "config": {"sources": [{"type": "git_repository", "url": "https://github.com/o/r", "revision": "main"}]}},
+                    {"id": "session_cloud2", "title": "Stopped worker", "status": "active", "worker_status": "stopped",
+                     "created_at": "2026-10-03T10:00:00Z", "last_event_at": "2026-10-03T12:00:00Z"}
                 ]})
             } else if request
                 .url
@@ -850,7 +859,7 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let listed = loop {
         let sessions = service.list(None, 0);
-        if sessions.len() == 2 {
+        if sessions.len() == 3 {
             break sessions;
         }
         assert!(
@@ -937,6 +946,23 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
             .ends_with("/v1/code/sessions/session_cloud1/events")
     );
     assert!(posted.body.unwrap().contains("And the tests"));
+    // A stopped worker ended a turn, not the conversation: a prompt still
+    // goes to the provider (ADR 0383).
+    let stopped = "cloud:claude:session_cloud2";
+    assert_eq!(by_id(stopped).state, "ended");
+    assert_eq!(
+        service.send_to(stopped, "Try again").await.unwrap(),
+        stopped
+    );
+    assert!(
+        fake.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.method == "POST"
+                && r.url.ends_with("/v1/code/sessions/session_cloud2/events")
+                && r.body.as_deref().is_some_and(|b| b.contains("Try again")))
+    );
     let refused = service
         .send_to(codex_id, "more")
         .await
@@ -1373,4 +1399,55 @@ async fn cli_started_claude_sessions_archive_in_muster_until_new_activity() {
         .unwrap();
     service.rescan().await;
     assert!(listed(&service, cli).is_some());
+}
+
+/// Side chats live under their parent (ADR 0383): neither Muster's journal
+/// child nor a Codex thread its parent attached is a catalog row, and both
+/// remain the parent's sub-sessions.
+#[tokio::test]
+async fn side_chats_are_sub_sessions_never_catalog_rows() {
+    use muster_proto::v1::{AgentSideQuestionRequest, agent_side_question_request::Action};
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const ATTACHED: &str = "22222222-2222-4222-8222-222222222222";
+    let dir = tempfile::tempdir().unwrap();
+    let state = rusqlite::Connection::open(dir.path().join("state_5.sqlite")).unwrap();
+    state.execute_batch("CREATE TABLE threads(id TEXT,title TEXT,cwd TEXT,updated_at INTEGER,source TEXT,thread_source TEXT,originator TEXT,history_mode TEXT,attached_thread_parent_id TEXT,archived INTEGER);").unwrap();
+    state.execute("INSERT INTO threads VALUES(?1,'Example task','/workspace/example',10,'vscode','user','Codex Desktop','paginated',NULL,0)", [PARENT]).unwrap();
+    state.execute("INSERT INTO threads VALUES(?1,'Attached thread','/workspace/example',11,'vscode','user','Codex Desktop','paginated',?2,0)", [ATTACHED, PARENT]).unwrap();
+    rusqlite::Connection::open(dir.path().join("thread_history_1.sqlite"))
+        .unwrap()
+        .execute_batch("CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_json TEXT,created_at_ms INTEGER,rollout_ordinal INTEGER,item_type TEXT);")
+        .unwrap();
+    let service = AgentService::start(AgentConfig {
+        codex_home: Some(dir.path().into()),
+        claude_home: None,
+        catdesk_home: None,
+        deepseek_home: None,
+        orca: Default::default(),
+        claude_desktop: None,
+        poll: Duration::from_secs(60),
+        rescan: Duration::from_secs(60),
+        ..AgentConfig::default()
+    });
+    service.rescan().await;
+    assert_eq!(service.session(ATTACHED).unwrap().relationship, "sidechat");
+    let child = service
+        .side_operation(&AgentSideQuestionRequest {
+            session: PARENT.into(),
+            action: Action::Create as i32,
+            ..Default::default()
+        })
+        .unwrap();
+    let ids = |rows: Vec<muster_proto::v1::AgentSession>| -> Vec<String> {
+        rows.into_iter().map(|s| s.id).collect()
+    };
+    assert_eq!(ids(service.list(None, 0)), [PARENT]);
+    assert_eq!(ids(service.catalog_snapshot().sessions), [PARENT]);
+    let subsessions = ids(service.session(PARENT).unwrap().subsessions);
+    assert!(subsessions.contains(&child), "{subsessions:?}");
+    assert!(
+        subsessions.iter().any(|id| id == ATTACHED),
+        "{subsessions:?}"
+    );
+    assert!(service.session(&child).is_some());
 }

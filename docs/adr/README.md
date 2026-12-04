@@ -330,7 +330,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0212](0212-forced-mask-tiles-and-session-launch.md) | Accepted | Put the forced mask beside Locked Use, label session launch origin and archive CLI sessions in Muster |
 | [0213](0213-bare-sidebar-badges-and-quiet-speculative-card-reads.md) | Accepted | Recognize bare single-PR and fork sidebar badges, and keep failed speculative permission-card reads quiet |
 | [0214](0214-member-display-name.md) | Accepted | Rename an enrolled device using a signed roster update |
-| [0215](0215-side-questions.md) | Accepted | Show Codex and Claude side chats as independently addressable sub-sessions |
+| [0215](0215-side-questions.md) | Accepted; partly superseded by ADR 0383 | Show Codex and Claude side chats as independently addressable sub-sessions |
 | [0216](0216-background-approval-window.md) | Accepted | Resolve a background Claude window for approval inspection |
 | [0217](0217-transcript-view-initializers-internal.md) | Accepted; source verified, iOS simulator build passes | Keep the transcript views' memberwise initializers internal under Xcode 26.4 |
 | [0218](0218-removed-device-readd.md) | Accepted; source and tests verified, paired-device acceptance pending | Let a removed device rejoin through a fresh admin-approved Add |
@@ -495,3 +495,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0378](0378-endpoint-security-file-protection.md) | Proposed | Protect chosen files with an Endpoint Security system extension |
 | [0381](0381-box-large-daemon-futures.md) | Accepted | Box large daemon futures so tests do not overflow the stack |
 | [0382](0382-chatgpt-desktop-client-label.md) | Accepted | Name the ChatGPT app "ChatGPT Desktop" in session lists |
+| [0383](0383-only-side-chats-end.md) | Accepted; device acceptance pending | Only side chats end; side chats live under their parent |

@@ -177,14 +177,15 @@ fn update_loaded_work(chat: &mut Chat, ctx: &Ctx, message: &v1::AgentMessage) ->
     true
 }
 
-/// Apply the same visibility rule to cached catalogs and live peer responses.
-/// Ended sessions remain history; only explicitly archived sessions are hidden.
 /// Sessions listed per device, newest first: the list refreshes every few
 /// seconds while visible, and a phone does not need a device's whole history.
 const AGENT_LIST_LIMIT: u32 = muster_agent::catalog::PAGE_SIZE as u32;
 
+/// Apply the same visibility rule to cached catalogs and live peer responses.
+/// Ended sessions remain history; archived sessions are hidden, and side chats
+/// stay under their parent even when an older host still lists them (ADR 0383).
 pub(super) fn visible_agents(mut sessions: Vec<v1::AgentSession>) -> Vec<v1::AgentSession> {
-    sessions.retain(|session| !session.archived);
+    sessions.retain(muster_agent::catalog::listed);
     sessions
 }
 
@@ -1078,12 +1079,14 @@ pub(super) fn intent_open_agent(state: &mut State, ctx: &Ctx, o: app::OpenAgent)
 }
 
 pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentSend) {
-    if state
+    // Only an ended side chat or an archive refuses; an ordinary session
+    // whose process exited is resumed by the host (ADR 0383).
+    if let Some(reason) = state
         .chat
         .as_ref()
-        .is_some_and(|c| muster_agent::side_chat::ended(&c.session))
+        .and_then(|c| muster_agent::side_chat::read_only_reason(&c.session))
     {
-        state.toast("This session has ended; its history is read-only", true);
+        state.toast(reason, true);
         return;
     }
     let child = state
@@ -1550,7 +1553,10 @@ pub(super) fn msg_agents(
                     g.device_id = device.clone();
                     g
                 }));
-            let sessions = visible_agents(page.sessions);
+            // An older host still lists side chats: let them refresh the open
+            // chat and its sub-sessions before the list drops them.
+            let mut sessions = page.sessions;
+            sessions.retain(|s| !s.archived);
             for fresh in &sessions {
                 for result in &mut state.agents_search_sessions {
                     crate::catalog::reconcile_session(result, fresh, true);
@@ -1567,6 +1573,7 @@ pub(super) fn msg_agents(
                     }
                 }
             }
+            let sessions = visible_agents(sessions);
             state
                 .agents
                 .native_sections

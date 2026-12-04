@@ -1235,7 +1235,7 @@ async fn catalog_watch_coalesces_changes_and_invalidates_ownership_immediately()
 }
 
 #[test]
-fn side_chat_rpc_returns_subsessions_and_ended_sessions_refuse_every_send() {
+fn side_chat_rpc_keeps_children_under_their_parent_and_ended_ones_refuse_every_send() {
     // Match the packaged daemon runtime; its debug dispatch future needs this stack.
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -1286,12 +1286,9 @@ async fn side_chat_rpc() {
                 .iter()
                 .any(|s| s.id == child.id)
         );
-        assert!(
-            sessions(&local, &child.provider)
-                .await
-                .unwrap()
-                .contains(&child.id)
-        );
+        // A side chat is reached through its parent, never the list (ADR 0383).
+        let listed = sessions(&local, &child.provider).await.unwrap();
+        assert!(listed.iter().any(|id| id == parent) && !listed.contains(&child.id));
         let Resp::AgentSideAnswer(ended) = local
             .call(operation(
                 &child.id,

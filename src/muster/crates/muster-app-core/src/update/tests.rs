@@ -234,7 +234,7 @@ fn side_chat_end_confirmation_is_scoped_to_the_open_composer() {
 }
 
 #[tokio::test]
-async fn side_chat_command_never_enters_the_parent_send_queue_and_ended_hides_input() {
+async fn only_an_ended_side_chat_or_an_archive_refuses_input() {
     let dir = tempfile::tempdir().unwrap();
     let shell = Arc::new(QuietShell);
     let config = crate::AppConfig {
@@ -260,36 +260,109 @@ async fn side_chat_command_never_enters_the_parent_send_queue_and_ended_hides_in
         tx,
         cache: Arc::new(crate::cache::Cache::new(dir.path().join("cache"))),
     };
-    let mut state = running_chat();
-    let parent = "11111111-1111-4111-8111-111111111111";
-    state.chat.as_mut().unwrap().session.id = parent.into();
-    agents::intent_agent_send(
-        &mut state,
-        &ctx,
-        app::AgentSend {
-            text: "/btw Why?".into(),
-            ..Default::default()
-        },
-    );
-    assert!(state.chat.as_ref().unwrap().side_request.is_some());
-    assert!(!state.chat.as_ref().unwrap().sending && admitted_rows(&state).is_empty());
-    let chat = state.chat.as_mut().unwrap();
-    chat.side_request = None;
-    chat.session.state = "ended".into();
-    let view = crate::render::view_model(&state).chat.unwrap();
-    assert!(!view.composer_disabled_reason.is_empty() && !view.can_create_side_chat);
-    for text in ["An ordinary send", "/btw A late side question"] {
+    let send = |state: &mut State, text: &str| {
         agents::intent_agent_send(
-            &mut state,
+            state,
             &ctx,
             app::AgentSend {
                 text: text.into(),
                 ..Default::default()
             },
-        );
+        )
+    };
+    let parent = "11111111-1111-4111-8111-111111111111";
+    let voiced = |session: v1::AgentSession| {
+        let mut state = running_chat();
+        state.voice_input = v1::VoiceInputStatus {
+            supported: true,
+            enabled: true,
+            key_stored: true,
+            ..Default::default()
+        };
+        state.chat.as_mut().unwrap().session = session;
+        state
+    };
+    let ordinary = v1::AgentSession {
+        id: parent.into(),
+        provider: "claude".into(),
+        mode: "code".into(),
+        state: "running".into(),
+        ..Default::default()
+    };
+
+    // A side question never enters the parent's send queue.
+    let mut state = voiced(ordinary.clone());
+    send(&mut state, "/btw Why?");
+    assert!(state.chat.as_ref().unwrap().side_request.is_some());
+    assert!(!state.chat.as_ref().unwrap().sending && admitted_rows(&state).is_empty());
+
+    // The parent's app or worker process exited: the conversation is still
+    // resumable, shown idle, and both kinds of send are admitted. Each case
+    // is its own session, so no earlier send is awaiting confirmation.
+    for (i, (own, process)) in [("ended", "ended"), ("ended", ""), ("unknown", "ended")]
+        .into_iter()
+        .enumerate()
+    {
+        let mut state = voiced(v1::AgentSession {
+            id: format!("22222222-2222-4222-8222-22222222222{i}"),
+            state: own.into(),
+            process_state: process.into(),
+            ..ordinary.clone()
+        });
+        let view = crate::render::view_model(&state).chat.unwrap();
+        assert!(view.composer_disabled_reason.is_empty(), "{own}/{process}");
+        assert!(view.can_create_side_chat && view.voice.unwrap().available);
+        assert_ne!(view.session.unwrap().state, "ended");
+        send(&mut state, "/btw A side question");
+        assert!(state.chat.as_ref().unwrap().side_request.is_some());
+        state.chat.as_mut().unwrap().side_request = None;
+        send(&mut state, "An ordinary send");
+        assert!(state.chat.as_ref().unwrap().sending, "{own}/{process}");
+        assert_eq!(admitted_rows(&state).len(), 1);
+        assert!(state.toasts.is_empty(), "{:?}", state.toasts);
     }
+
+    // An ended side chat is history: its composer and both sends refuse.
+    let mut state = voiced(v1::AgentSession {
+        id: format!("btw:{parent}:{:032x}", 1),
+        mode: "sidechat".into(),
+        relationship: "sidechat".into(),
+        parent_session_id: parent.into(),
+        state: "ended".into(),
+        read_only: true,
+        ..ordinary.clone()
+    });
+    let view = crate::render::view_model(&state).chat.unwrap();
+    assert_eq!(view.composer_disabled_reason, "Session ended · Read only");
+    assert_eq!(view.session.unwrap().state, "ended");
+    assert!(!view.can_create_side_chat && !view.can_end_side_chat);
+    assert!(!view.voice.unwrap().available);
+    for text in ["A follow-up", "/btw A late side question"] {
+        send(&mut state, text);
+    }
+    let chat = state.chat.as_ref().unwrap();
+    assert!(chat.side_request.is_none() && !chat.sending && admitted_rows(&state).is_empty());
     assert!(
-        state.chat.as_ref().unwrap().side_request.is_none() && admitted_rows(&state).is_empty()
+        state
+            .toasts
+            .iter()
+            .all(|t| t.text == "This side chat has ended; its history is read-only")
+    );
+
+    // An archived session says so rather than claiming it ended.
+    let mut state = voiced(v1::AgentSession {
+        archived: true,
+        state: "ended".into(),
+        ..ordinary.clone()
+    });
+    let view = crate::render::view_model(&state).chat.unwrap();
+    assert_eq!(view.composer_disabled_reason, "Archived · Read only");
+    assert!(!view.can_create_side_chat && !view.voice.unwrap().available);
+    send(&mut state, "An ordinary send");
+    assert!(!state.chat.as_ref().unwrap().sending && admitted_rows(&state).is_empty());
+    assert_eq!(
+        state.toasts[0].text,
+        "This session is archived; its history is read-only"
     );
 }
 
@@ -1371,6 +1444,97 @@ async fn a_list_refresh_keeps_the_view_steady_until_it_completes() {
     );
     assert!(!state.agents.loading);
     assert!(state.agents.errors.is_empty());
+}
+
+/// Side chats live under their parent (ADR 0383). A page from an older host
+/// still refreshes the open chat's side chats, but neither the list, its
+/// sections nor the flat list a shell renders shows one; an ordinary session
+/// whose process exited is listed idle, never ended.
+#[tokio::test]
+async fn side_chats_refresh_their_parent_but_never_join_the_list() {
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const SUBSESSION: &str = "33333333-3333-4333-8333-333333333333";
+    let (_dir, ctx, mut state) = phone().await;
+    state.screen = Screen::Agents;
+    state.agents_epoch = 3;
+    state.agents_pending = ["mac".into()].into();
+    let side = format!("btw:{PARENT}:{:032x}", 1);
+    let row = |id: &str, relationship: &str, parent: &str, title: &str| v1::AgentSession {
+        id: id.into(),
+        provider: "claude".into(),
+        mode: "code".into(),
+        title: title.into(),
+        relationship: relationship.into(),
+        parent_session_id: parent.into(),
+        device_id: "mac".into(),
+        updated_unix: 10,
+        ..Default::default()
+    };
+    state.chat = Some(Chat {
+        device: "mac".into(),
+        session: v1::AgentSession {
+            subsessions: vec![row(&side, "sidechat", PARENT, "old")],
+            ..row(PARENT, "", "", "Parent")
+        },
+        ..Default::default()
+    });
+    let exited = v1::AgentSession {
+        state: "ended".into(),
+        process_state: "ended".into(),
+        ..row(PARENT, "", "", "Parent")
+    };
+    agents::msg_agents(
+        &mut state,
+        &ctx,
+        3,
+        "mac".into(),
+        Ok(v1::AgentSessionPage {
+            sessions: vec![
+                exited,
+                row(&side, "sidechat", PARENT, "new"),
+                row(
+                    &format!("btw:missing:{:032x}", 2),
+                    "sidechat",
+                    "missing",
+                    "orphan",
+                ),
+                row(
+                    "22222222-2222-4222-8222-222222222222",
+                    "sidechat",
+                    PARENT,
+                    "attached",
+                ),
+                row(SUBSESSION, "subsession", PARENT, "Subsession"),
+            ],
+            ..Default::default()
+        }),
+    );
+    let chat = state.chat.as_ref().unwrap();
+    assert_eq!(chat.session.subsessions[0].title, "new");
+    let mut listed: Vec<_> = state
+        .agents
+        .sessions
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect();
+    listed.sort();
+    assert_eq!(listed, [PARENT, SUBSESSION]);
+    let agents = crate::render::view_model(&state).agents.unwrap();
+    assert_eq!(agents.sessions.len(), 2);
+    assert!(agents.sessions.iter().all(|s| s.state != "ended"));
+    let rows: Vec<_> = agents.sections.iter().flat_map(|g| &g.rows).collect();
+    let mut shown: Vec<_> = rows
+        .iter()
+        .map(|r| r.session.as_ref().unwrap().id.as_str())
+        .collect();
+    shown.sort();
+    assert_eq!(shown, [PARENT, SUBSESSION]);
+    let parent = rows
+        .iter()
+        .find(|r| r.session.as_ref().unwrap().id == PARENT)
+        .unwrap();
+    assert_eq!(parent.activity, "idle");
+    assert!(parent.activity_hint.contains("not running"));
 }
 
 #[tokio::test]

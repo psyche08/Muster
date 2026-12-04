@@ -303,8 +303,16 @@ fn list_activity(s: &AgentSession, offline: bool) -> (&'static str, &'static str
         _ => {}
     }
     match (s.state.as_str(), s.process_state.as_str()) {
+        // Only a side chat ends (ADR 0383). An ordinary session whose process
+        // exited is idle: the next message resumes it where its provider can.
+        ("ended", _) | (_, "ended") if muster_agent::side_chat::is_child(&s.id) => {
+            ("ended", "This side chat has ended.")
+        }
+        ("ended", _) | (_, "ended") => (
+            "idle",
+            "The session is not running; sending a message tries to resume it.",
+        ),
         ("idle", _) => ("idle", "The session is idle."),
-        ("ended", _) | (_, "ended") => ("ended", "The session process has ended."),
         (_, "running") => (
             "active",
             "The session process is running. Turn activity is unconfirmed.",
