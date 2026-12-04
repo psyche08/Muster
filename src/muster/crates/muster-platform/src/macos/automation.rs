@@ -1,7 +1,20 @@
 //! Apple Events permission observation in the responsible daemon process.
+//!
+//! The permission check waits on the target app, and an app that stopped
+//! answering Apple Events once made it wait forever (ADR 0388). Every check
+//! therefore runs through a [`Probe`]: on its own thread, one at a time per
+//! question, with the caller waiting only as long as it chooses.
+use crate::probe::Probe;
 use core_foundation::{array::CFArray, base::TCFType, string::CFString, url::CFURL};
 use core_foundation_sys::{array::CFArrayRef, base::CFRelease, string::CFStringRef};
-use std::ffi::c_void;
+use std::{ffi::c_void, time::Duration};
+
+/// How old a permission answer may be before it is checked again. The
+/// daemon's device watch reports the state every 2 s.
+pub const MAX_AGE: Duration = Duration::from_secs(2);
+/// How long an explicit setup request waits for the owner to answer the
+/// consent dialog.
+pub const ASK_WAIT: Duration = Duration::from_secs(60);
 
 #[link(name = "CoreServices", kind = "framework")]
 unsafe extern "C" {
@@ -79,17 +92,42 @@ unsafe extern "C" {
     ) -> i32;
 }
 
-/// `ask` is true only for a local user's explicit setup action. No event is sent.
-pub fn iterm_permission(ask: bool) -> &'static str {
-    // iTerm2's scripting dictionary: request cookie, Itrm/rqck.
-    permission(ITERM, *b"Itrm", *b"rqck", ask)
+// iTerm2's scripting dictionary: request cookie, Itrm/rqck. No event is sent.
+fn iterm_quiet() -> &'static str {
+    permission(ITERM, *b"Itrm", *b"rqck", false)
+}
+fn iterm_asking() -> &'static str {
+    permission(ITERM, *b"Itrm", *b"rqck", true)
+}
+static ITERM_QUIET: Probe = Probe::new("the Apple Events permission check for iTerm2", iterm_quiet);
+static ITERM_ASK: Probe = Probe::new(
+    "the Apple Events permission request for iTerm2",
+    iterm_asking,
+);
+
+/// iTerm2's permission for display, never waiting on iTerm2: the latest
+/// answer, or `unavailable` before the first.
+pub fn iterm_status() -> &'static str {
+    ITERM_QUIET.latest(MAX_AGE).unwrap_or("unavailable")
+}
+
+/// Asks the owner for iTerm2's permission, for a local user's explicit setup
+/// action only, waiting at most [`ASK_WAIT`]. Blocks the calling thread.
+pub fn iterm_request() -> &'static str {
+    let Some(answer) = ITERM_ASK.fresh(Duration::ZERO, ASK_WAIT) else {
+        return "unavailable";
+    };
+    // The reply to this request, and the app's reload after it, show it.
+    ITERM_QUIET.record(answer);
+    answer
 }
 
 /// Whether this process may send `bundle` the Apple Event `class`/`event`:
 /// granted | missing | not_running | not_installed | unavailable. Without
 /// `ask` it never prompts, so no consent dialog waits unseen (under a Locked
-/// Use cover, or on a locked screen).
-pub fn permission(bundle: &str, class: [u8; 4], event: [u8; 4], ask: bool) -> &'static str {
+/// Use cover, or on a locked screen). It waits on the target app for as long
+/// as that takes, so callers ask through a [`Probe`].
+pub(super) fn permission(bundle: &str, class: [u8; 4], event: [u8; 4], ask: bool) -> &'static str {
     if installed(bundle) == Some(false) {
         return "not_installed";
     }
