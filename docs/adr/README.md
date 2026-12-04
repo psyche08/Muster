@@ -499,4 +499,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0382](0382-chatgpt-desktop-client-label.md) | Accepted | Name the ChatGPT app "ChatGPT Desktop" in session lists |
 | [0383](0383-only-side-chats-end.md) | Accepted; device acceptance pending | Only side chats end; side chats live under their parent |
 | [0384](0384-windows-codex-desktop-diagnosable-and-send-only.md) | Accepted for implementation; device acceptance pending | Make the Windows Codex desktop adapter diagnosable and offer only what it supports |
+| [0385](0385-tests-and-transport-under-starvation.md) | Accepted | Synchronize flaky tests on events and forgive local stalls in the transport |
 | [0386](0386-windows-uac-secure-desktop.md) | Accepted; phase 1 (view only) implemented, device acceptance pending; phase 2 not implemented | Show the Windows UAC secure desktop through a SYSTEM surface helper |

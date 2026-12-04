@@ -22,6 +22,13 @@ impl Retry {
         self.started
             .is_some_and(|at| now.saturating_duration_since(at) >= CONNECT_TIMEOUT)
     }
+    /// Moves an attempt in flight `by` later, but not past `now`: time the
+    /// process was not running does not count toward its deadline.
+    pub fn postpone(&mut self, by: Duration, now: Instant) {
+        if let Some(at) = self.started.as_mut() {
+            *at = (*at + by).min(now);
+        }
+    }
     pub fn fail(&mut self, now: Instant) {
         self.started = None;
         self.next = Some(now + Duration::from_secs(1 << self.failures.min(3)));

@@ -11,15 +11,44 @@ fn programs() -> HashMap<String, PathBuf> {
         .into_iter()
         .collect()
 }
+/// How long a wait for something the fixture will do may take before the
+/// test fails. It bounds a hang; no step relies on it as a pause.
+const SETTLE: Duration = Duration::from_secs(10);
 async fn wait_prompt(source: &Source, id: &str) -> muster_proto::v1::PendingInteraction {
-    for _ in 0..100 {
+    let deadline = std::time::Instant::now() + SETTLE;
+    loop {
         source.refresh(id).await.unwrap();
         if let Some(p) = source.pending(id).first() {
             return p.clone();
         }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "prompt did not arrive"
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("prompt did not arrive")
+}
+/// Refreshes until the journal shows a turn boundary with `text`. A provider
+/// acknowledges an interrupt before it reports the turn's end, and the end
+/// is journaled after that (ADR 0385).
+async fn wait_turn(source: &Source, id: &str, text: &str) {
+    let request = AgentMessagesRequest {
+        session: id.into(),
+        ..Default::default()
+    };
+    let deadline = std::time::Instant::now() + SETTLE;
+    loop {
+        // One journal read: the row's updated time matches these messages.
+        let history = source.history(&request).await.unwrap();
+        if history.messages.iter().any(|m| m.text == text) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no turn boundary {text:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 #[tokio::test]
 async fn rust_runtime_owns_both_cli_protocols_and_persists_sessions() {
@@ -101,13 +130,7 @@ async fn rust_runtime_owns_both_cli_protocols_and_persists_sessions() {
                 .await
                 .is_err()
         );
-        for _ in 0..100 {
-            source.refresh(&id).await.unwrap();
-            if source.session(&id).unwrap().state == "idle" {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        wait_turn(&source, &id, "Turn: completed").await;
         let request = AgentMessagesRequest {
             session: id.clone(),
             ..Default::default()
@@ -131,7 +154,14 @@ async fn rust_runtime_owns_both_cli_protocols_and_persists_sessions() {
             .operation(&id, "interrupt", Action::Interrupt)
             .await
             .unwrap();
-        source.refresh(&id).await.unwrap();
+        // The interrupt returns on the provider's acknowledgement; the turn's
+        // end, and the prompt it cancels, are journaled after it.
+        let interrupted = if agent == "codex" {
+            "Turn: interrupted"
+        } else {
+            "Turn: failed"
+        };
+        wait_turn(&source, &id, interrupted).await;
         let updated_unix = source.session(&id).unwrap().updated_unix;
         source.shutdown();
         drop(source);
