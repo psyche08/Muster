@@ -111,7 +111,9 @@ pub(crate) async fn create(
             .clone()
             .try_read_owned()
             .map_err(|_| Error::Conflict("A Locked Use transaction owns the console".into()))?;
-        owned(daemon, r, UNLOCKED_RECEIPT, Some(console), false).await
+        // Boxed: these state machines are large, and inline they overflow
+        // a 2 MiB stack in unoptimized builds.
+        Box::pin(owned(daemon, r, UNLOCKED_RECEIPT, Some(console), false)).await
     }
 }
 
@@ -140,7 +142,7 @@ pub(crate) async fn scheduled(
                 "Native creation requires Accessibility".into(),
             ));
         }
-        owned(daemon, r, receipt, None, covered).await
+        Box::pin(owned(daemon, r, receipt, None, covered)).await
     }
 }
 
@@ -177,7 +179,15 @@ async fn owned(
         .ok_or_else(|| Error::Unavailable("Agent service unavailable".into()))?
         .clone();
     if app.local_interface() {
-        return through_plugin(daemon, r, agent, path, receipt_budget, console).await;
+        return Box::pin(through_plugin(
+            daemon,
+            r,
+            agent,
+            path,
+            receipt_budget,
+            console,
+        ))
+        .await;
     }
     control_guard::check()?;
     let provider_lock =
@@ -267,11 +277,28 @@ async fn through_plugin(
         .map(|(_, link)| link.as_any());
     match link {
         Some(link) if link.is::<muster_agent::deepseek_app::Link>() => {
-            through_deepseek(daemon, r, agent, path, receipt_budget, console).await
+            Box::pin(through_deepseek(
+                daemon,
+                r,
+                agent,
+                path,
+                receipt_budget,
+                console,
+            ))
+            .await
         }
         Some(link) => match link.downcast::<muster_agent::orca_ide::live::Bridge>() {
             Ok(bridge) => {
-                through_orca(daemon, r, agent, bridge, path, receipt_budget, console).await
+                Box::pin(through_orca(
+                    daemon,
+                    r,
+                    agent,
+                    bridge,
+                    path,
+                    receipt_budget,
+                    console,
+                ))
+                .await
             }
             Err(_) => Err(Error::Unavailable(format!(
                 "{} sessions cannot be created from Muster",
@@ -280,7 +307,15 @@ async fn through_plugin(
         },
         // The plugin's own path says what is missing.
         None if app.plugin.is_some() => {
-            through_deepseek(daemon, r, agent, path, receipt_budget, console).await
+            Box::pin(through_deepseek(
+                daemon,
+                r,
+                agent,
+                path,
+                receipt_budget,
+                console,
+            ))
+            .await
         }
         None => Err(Error::Unavailable(format!(
             "{} is not running on this Mac, its version is not one Muster supports, or its control through Muster is turned off. Nothing was created.",
