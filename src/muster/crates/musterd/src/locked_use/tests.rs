@@ -553,9 +553,11 @@ async fn unlock_started(os: &Os) {
     }
 }
 
-/// A failure returns while the owner relocks; wait for it to finish.
+/// A failure returns while the owner relocks; wait for it to finish. The
+/// owner clears `current` before it releases the console's write lock, so a
+/// wait on `current` alone can still find the lock held.
 async fn ended(owner: &Owner) {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + SETTLE;
     while owner.current.lock().unwrap().is_some() || owner.writes.try_write().is_err() {
         assert!(Instant::now() < deadline, "owner did not finish");
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -2130,13 +2132,7 @@ async fn late_agent_receipt_returns_after_relock_without_another_submission() {
     .unwrap();
     tokio::time::sleep(Duration::from_millis(60)).await;
     os.unlocked.store(true, Ordering::SeqCst);
-    tokio::time::timeout(SETTLE, async {
-        while owner.current.lock().unwrap().is_some() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
+    ended(&owner).await;
     assert!(!os.unlocked.load(Ordering::SeqCst));
     assert!(os.released.load(Ordering::SeqCst));
     assert!(owner.writes.clone().try_write_owned().is_ok());
