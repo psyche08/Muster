@@ -81,7 +81,8 @@ pub trait Platform: Send + Sync {
     }
     /// A diagnostic for the desktop's own user (`muster debug <what> [arg]`):
     /// macOS knows `ax-dump <pid|Claude>`, `ax-windows <pid|App> [x,y]` and
-    /// `ax-sessions <pid|Claude>`.
+    /// `ax-sessions <pid|Claude>`; Windows knows `ax-chat [Claude|ChatGPT]`
+    /// and `ax-code`, a count-only report of the Codex thread adapter.
     fn debug(&self, what: &str, _arg: &str) -> Result<String, String> {
         Err(format!("no diagnostic {what:?} on this platform"))
     }

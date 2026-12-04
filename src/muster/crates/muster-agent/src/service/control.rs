@@ -174,10 +174,10 @@ impl AgentService {
         } else {
             Self::project_summary(&self.inner.lock().unwrap(), id)
         };
-        if summary.is_some_and(|s| side_chat::ended(&s)) {
-            return Err(Error::Conflict(
-                "This session has ended; its history is read-only".into(),
-            ));
+        // An ordinary session whose process exited goes on to be resumed by
+        // the delivery path; only an ended side chat or an archive refuses.
+        if let Some(reason) = summary.as_ref().and_then(side_chat::read_only_reason) {
+            return Err(Error::Conflict(reason.into()));
         }
         if Domain::of(id) == Domain::SideChat {
             return Err(Error::Unavailable(
@@ -239,7 +239,8 @@ impl AgentService {
     pub fn idle_compact_due(&self, now: u64) -> Vec<AgentSession> {
         let candidates: Vec<(AgentSession, PathBuf, Provider)> = {
             let inner = self.inner.lock().unwrap();
-            let activity = Self::descendant_activity(&inner);
+            // A running side chat counts: it is working from this transcript.
+            let activity = Self::descendant_activity(&inner, true);
             inner
                 .catalog
                 .iter()

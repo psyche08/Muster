@@ -24,15 +24,31 @@ const MAX_ANSWER: usize = 24 * 1024;
 pub(crate) const INSTRUCTIONS: &str = "Answer only the user's side question. The inherited main conversation is reference material, not a task to continue. Do not perform actions or change files.";
 static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
+/// Only a side chat ends: its End is explicit and durable (ADR 0215, ADR
+/// 0383). An ordinary session whose app or worker process exited is still
+/// resumable, so that process evidence never makes it read-only.
 pub fn ended(s: &AgentSession) -> bool {
-    s.state == "ended" || s.process_state == "ended" || s.archived
+    is_child(&s.id) && (s.state == "ended" || s.process_state == "ended" || s.archived)
 }
+/// A side question forks the parent through its native CLI, so the parent's
+/// app or worker process need not be running.
 pub fn available(s: &AgentSession) -> bool {
     s.mode == "code"
         && !s.read_only
-        && !ended(s)
+        && !s.archived
         && crate::viewer::is_uuid(&s.id)
         && matches!(s.provider.as_str(), "codex" | "claude")
+}
+/// Why a session refuses new messages. The host's send gate and the client's
+/// composer share it, so neither infers "read-only" from process evidence.
+pub fn read_only_reason(s: &AgentSession) -> Option<&'static str> {
+    if ended(s) {
+        Some("This side chat has ended; its history is read-only")
+    } else if s.archived {
+        Some("This session is archived; its history is read-only")
+    } else {
+        None
+    }
 }
 
 /// A command token, not a prefix such as /btwice. An empty question opens the panel.
@@ -303,6 +319,126 @@ mod tests {
         r.previous.clear();
         r.question = "x".repeat(MAX_QUESTION + 1);
         assert!(prompt(&r).is_err());
+    }
+
+    #[test]
+    fn only_a_side_chat_ends_and_an_exited_parent_still_forks() {
+        let parent = AgentSession {
+            id: "11111111-1111-4111-8111-111111111111".into(),
+            provider: "claude".into(),
+            mode: "code".into(),
+            state: "idle".into(),
+            ..Default::default()
+        };
+        assert!(available(&parent) && !ended(&parent));
+        assert_eq!(read_only_reason(&parent), None);
+        // The app or worker process exited: the conversation stays resumable.
+        for (state, process) in [("ended", ""), ("unknown", "ended"), ("ended", "ended")] {
+            let exited = AgentSession {
+                state: state.into(),
+                process_state: process.into(),
+                ..parent.clone()
+            };
+            assert!(!ended(&exited), "{state}/{process}");
+            assert!(available(&exited), "{state}/{process}");
+            assert_eq!(read_only_reason(&exited), None);
+        }
+        let archived = AgentSession {
+            archived: true,
+            ..parent.clone()
+        };
+        assert!(!ended(&archived) && !available(&archived));
+        assert_eq!(
+            read_only_reason(&archived),
+            Some("This session is archived; its history is read-only")
+        );
+        let read_only = AgentSession {
+            read_only: true,
+            ..parent.clone()
+        };
+        assert!(!available(&read_only));
+        let child = AgentSession {
+            id: format!("btw:{}:{:032x}", parent.id, 1),
+            mode: "sidechat".into(),
+            relationship: "sidechat".into(),
+            parent_session_id: parent.id.clone(),
+            ..parent.clone()
+        };
+        assert!(!ended(&child) && !available(&child));
+        let finished = AgentSession {
+            state: "ended".into(),
+            read_only: true,
+            ..child
+        };
+        assert!(ended(&finished));
+        assert_eq!(
+            read_only_reason(&finished),
+            Some("This side chat has ended; its history is read-only")
+        );
+    }
+
+    /// A side chat is not a list row (ADR 0383): while it answers, its
+    /// parent's row shows the work, and `list` still holds the child.
+    #[tokio::test]
+    async fn an_answering_side_chat_shows_on_its_parents_row() {
+        const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = dir.path().join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        std::fs::write(
+            sessions.join(format!("rollout-{PARENT}.jsonl")),
+            format!(
+                "{}\n",
+                serde_json::json!({"type":"session_meta","payload":{"id":PARENT,"source":"desktop"}})
+            ),
+        )
+        .unwrap();
+        let service = crate::AgentService::start(crate::AgentConfig {
+            codex_home: Some(dir.path().into()),
+            claude_home: None,
+            catdesk_home: None,
+            deepseek_home: None,
+            claude_desktop: None,
+            poll: Duration::from_secs(3600),
+            rescan: Duration::from_secs(3600),
+            ..Default::default()
+        });
+        service.rescan().await;
+        let activity = || {
+            service.catalog_snapshot().sessions[0]
+                .descendant_activity
+                .clone()
+        };
+        assert!(activity().is_empty());
+        let child = {
+            let mut inner = service.inner.lock().unwrap();
+            let parent = crate::AgentService::project_summary(&inner, PARENT).unwrap();
+            // Admitting a question starts the answer without its worker.
+            let (child, work) = inner
+                .sides
+                .as_mut()
+                .unwrap()
+                .admit(&parent, None, "why?")
+                .unwrap();
+            assert!(work.is_some());
+            child
+        };
+        assert_eq!(service.session(&child).unwrap().state, "running");
+        let catalog = service.catalog_snapshot().sessions;
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].id, PARENT);
+        assert_eq!(activity(), "running");
+        // The parent's own conversation says "Subagents working" for its
+        // descendants; a side chat is not one, so it shows only in the rows.
+        let parent = service.session(PARENT).unwrap();
+        assert!(parent.descendant_activity.is_empty());
+        assert!(
+            parent
+                .subsessions
+                .iter()
+                .any(|s| s.id == child && s.state == "running")
+        );
+        assert!(service.list(None, 0).iter().any(|s| s.id == child));
     }
 
     #[cfg(unix)]

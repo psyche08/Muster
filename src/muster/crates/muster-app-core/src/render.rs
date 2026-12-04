@@ -18,13 +18,77 @@ pub fn view_model(state: &State) -> app::ViewModel {
 /// chat's send/interrupt decisions keep the parent's own state.
 fn session_row(session: &muster_proto::v1::AgentSession) -> muster_proto::v1::AgentSession {
     let mut row = session.clone();
-    row.state = match (session.state.as_str(), session.descendant_activity.as_str()) {
+    row.state = match (shown_state(session), session.descendant_activity.as_str()) {
         ("waiting_approval", _) | (_, "waiting_approval") => "waiting_approval",
         ("running", _) | (_, "running") => "running",
         (state, _) => state,
     }
     .into();
     row
+}
+
+/// The state a shell prints. Only a side chat ends (ADR 0383): an ordinary
+/// session whose app or worker process exited is idle until a send resumes
+/// it. `process_state` keeps that evidence, and Rust's own decisions read the
+/// unprojected state.
+fn shown_state(session: &muster_proto::v1::AgentSession) -> &str {
+    match session.state.as_str() {
+        "ended" if !muster_agent::side_chat::is_child(&session.id) => "idle",
+        state => state,
+    }
+}
+
+/// Why the composer takes no new message, or empty when it does.
+fn composer_disabled_reason(state: &State, session: &muster_proto::v1::AgentSession) -> String {
+    if muster_agent::side_chat::ended(session) {
+        "Side chat ended · Read only".into()
+    } else if session.archived {
+        "Archived · Read only".into()
+    } else if session.read_only {
+        "Read only".into()
+    } else {
+        exited_on_older_host(state, session).unwrap_or_default()
+    }
+}
+
+/// Whether `device` resumes an ordinary session whose app or worker
+/// process exited, and starts a side chat on it (ADR 0383). An older host
+/// refuses both as ended and does not advertise
+/// [`muster_proto::AGENT_SEND_EXITED`]. This device's own daemon, and a host
+/// this client has not heard from, are taken to resume it: the host still
+/// decides every send.
+pub(crate) fn host_resumes_exited(state: &State, device: &str) -> bool {
+    state.is_self(device)
+        || host_services(state, device).is_none_or(|(_, services)| {
+            services
+                .iter()
+                .any(|s| s == muster_proto::AGENT_SEND_EXITED)
+        })
+}
+
+/// Why a send to this session would be refused by its older host: there an
+/// exited process still makes an ordinary session read-only. The composer,
+/// voice, Side chat and the send gate keep that host's rule rather than
+/// promising a resume it refuses.
+pub(crate) fn exited_on_older_host(
+    state: &State,
+    session: &muster_proto::v1::AgentSession,
+) -> Option<String> {
+    let exited = session.state == "ended" || session.process_state == "ended";
+    if !exited
+        || muster_agent::side_chat::is_child(&session.id)
+        || host_resumes_exited(state, &session.device_id)
+    {
+        return None;
+    }
+    let host = if session.device_name.is_empty() {
+        "the host"
+    } else {
+        &session.device_name
+    };
+    Some(format!(
+        "Not running · Update Muster on {host} to resume it"
+    ))
 }
 
 /// A send this client made that the conversation does not account for yet,
@@ -254,15 +318,27 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             chat.session.mode.as_str(),
             "chat" | "cli" | "orca" | "sidechat"
         );
+        // A card is offered only where its answer can be carried out: a
+        // Windows host's desktop agent sessions take prompts only (ADR 0384).
+        let limit = host_limit(state, &chat.session);
+        let disabled = composer_disabled_reason(state, &chat.session);
         let (queued, interactions): (Vec<_>, Vec<_>) =
             muster_agent::queue::ordered_interactions(&chat.interactions)
                 .into_iter()
-                .filter(|_| !chat.session.read_only)
+                .filter(|i| {
+                    !chat.session.read_only
+                        && limit.offers(match i.kind.as_str() {
+                            muster_agent::queue::KIND => Capability::Queue,
+                            "question" => Capability::Questions,
+                            _ => Capability::Respond,
+                        })
+                })
                 .partition(|i| i.kind == muster_agent::queue::KIND);
         vm.chat = Some(app::ChatView {
             device_id: chat.device.clone(),
             session: Some({
                 let mut session = chat.session.clone();
+                session.state = shown_state(&chat.session).into();
                 for child in session
                     .subagents
                     .iter_mut()
@@ -362,9 +438,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             model_editable: chooses_model(state, &chat.session)
                 && !chat.options.as_ref().is_some_and(|o| o.model_fixed),
             voice: Some(app::ComposerVoiceView {
-                available: crate::update::voice::available(state)
-                    && !chat.session.read_only
-                    && !muster_agent::side_chat::ended(&chat.session),
+                available: crate::update::voice::available(state) && disabled.is_empty(),
                 ..chat.voice.clone()
             }),
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
@@ -390,24 +464,21 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                     .map(|(_, text)| text.clone())
                     .unwrap_or_else(|| chat.session.composer_suggestion.clone())
             },
+            // An older host refuses a side chat on an exited parent.
             can_create_side_chat: muster_agent::side_chat::available(&chat.session)
+                && disabled.is_empty()
                 && chat.side_request.is_none(),
             can_end_side_chat: muster_agent::side_chat::is_child(&chat.session.id)
                 && !chat.session.read_only
                 && !muster_agent::side_chat::ended(&chat.session)
                 && chat.side_request.is_none(),
-            composer_disabled_reason: if muster_agent::side_chat::ended(&chat.session) {
-                "Session ended · Read only".into()
-            } else if chat.session.read_only {
-                "Read only".into()
-            } else {
-                String::new()
-            },
+            composer_disabled_reason: disabled,
             can_complete: matches!(chat.session.provider.as_str(), "claude" | "codex")
                 && chat.session.mode == "code"
                 && !chat.session.read_only
                 && !chat.sending
-                && !matches!(chat.session.state.as_str(), "running" | "waiting_approval"),
+                && !matches!(chat.session.state.as_str(), "running" | "waiting_approval")
+                && offers(state, &chat.session, Capability::Inspect),
             terminal: Some(app::SessionTerminalView {
                 available: !chat.session.cwd.is_empty() && chat.session.mode != "chat",
                 cwd: chat.session.cwd.clone(),
@@ -511,7 +582,35 @@ struct CatalogCache {
     limits: HashMap<String, usize>,
     pending: HashMap<String, usize>,
     organizing: HashSet<String>,
+    hosts: u64,
     rows: Option<(Vec<v1::AgentSession>, Vec<app::AgentCatalogSection>)>,
+}
+
+/// The hosts' own reports, which rows read (a Windows host's Organize
+/// limit, whether a host resumes an exited session), as one key: a report
+/// arriving after the sessions refreshes the rows.
+fn host_reports(state: &State) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut reports: Vec<_> = state
+        .manual_devices
+        .iter()
+        .map(|(id, info)| (id.as_str(), info.platform.as_str(), &info.services[..]))
+        .chain(
+            state
+                .known_hosts
+                .iter()
+                .map(|(id, host)| (id.as_str(), host.platform.as_str(), &host.services[..])),
+        )
+        .collect();
+    reports.sort_unstable();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    reports.hash(&mut hasher);
+    state
+        .self_info
+        .as_ref()
+        .map(|info| (&info.platform, &info.services))
+        .hash(&mut hasher);
+    hasher.finish()
 }
 
 impl CatalogCache {
@@ -523,6 +622,7 @@ impl CatalogCache {
             .filter(|m| crate::state::member_offline(m))
             .map(|m| m.device_id.clone())
             .collect();
+        let hosts = host_reports(state);
         let searching = !state.agents.query.trim().is_empty();
         let search = if searching {
             state.agents_search_sessions.as_slice()
@@ -541,9 +641,11 @@ impl CatalogCache {
             && self.limits == state.agent_catalog_limits
             && self.pending == state.agent_catalog_pending
             && self.organizing == state.agent_organizing
+            && self.hosts == hosts
         {
             return false;
         }
+        self.hosts = hosts;
         self.sessions.clone_from(&state.agents.sessions);
         self.search = search.to_vec();
         self.native_sections
@@ -673,6 +775,8 @@ mod tests {
             ("idle", "", "idle"),
             ("running", "", "running"),
             ("idle", "unknown", "idle"),
+            // Only a side chat ends (ADR 0383): an exited process is idle.
+            ("ended", "", "idle"),
         ] {
             let session = v1::AgentSession {
                 id: "parent".into(),
@@ -689,13 +793,69 @@ mod tests {
             let vm = view_model(&state);
             assert_eq!(vm.agents.unwrap().sessions[0].state, expected);
             let chat = vm.chat.unwrap();
-            assert_eq!(chat.session.unwrap().state, own);
+            let shown = if own == "ended" { "idle" } else { own };
+            assert_eq!(chat.session.unwrap().state, shown);
             assert_eq!(
                 chat.can_interrupt,
                 matches!(own, "running" | "waiting_approval")
             );
             assert_eq!(state.agents.sessions[0].state, own);
         }
+    }
+
+    #[test]
+    fn only_a_side_chat_is_shown_ended() {
+        let mut state = State::new(false, Some("local".into()));
+        state.screen = app::Screen::Chat;
+        let parent = "11111111-1111-4111-8111-111111111111";
+        let side = v1::AgentSession {
+            id: format!("btw:{parent}:{:032x}", 1),
+            provider: "claude".into(),
+            mode: "sidechat".into(),
+            relationship: "sidechat".into(),
+            parent_session_id: parent.into(),
+            state: "ended".into(),
+            read_only: true,
+            ..Default::default()
+        };
+        let subsession = v1::AgentSession {
+            id: "22222222-2222-4222-8222-222222222222".into(),
+            provider: "claude".into(),
+            relationship: "subsession".into(),
+            parent_session_id: parent.into(),
+            state: "ended".into(),
+            process_state: "ended".into(),
+            ..Default::default()
+        };
+        state.chat = Some(crate::state::Chat {
+            session: v1::AgentSession {
+                id: parent.into(),
+                provider: "claude".into(),
+                mode: "code".into(),
+                state: "ended".into(),
+                process_state: "ended".into(),
+                subsessions: vec![side.clone(), subsession],
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let chat = view_model(&state).chat.unwrap();
+        let session = chat.session.unwrap();
+        assert_eq!(session.state, "idle");
+        assert_eq!(session.process_state, "ended");
+        let children: Vec<_> = session
+            .subsessions
+            .iter()
+            .map(|s| s.state.as_str())
+            .collect();
+        assert_eq!(children, ["ended", "idle"]);
+        assert!(chat.composer_disabled_reason.is_empty());
+        // Rust's own decisions keep the unprojected state.
+        assert_eq!(state.chat.as_ref().unwrap().session.state, "ended");
+        state.chat.as_mut().unwrap().session = side;
+        let chat = view_model(&state).chat.unwrap();
+        assert_eq!(chat.session.unwrap().state, "ended");
+        assert_eq!(chat.composer_disabled_reason, "Side chat ended · Read only");
     }
 
     #[test]
@@ -1539,14 +1699,63 @@ fn current_model(chat: &crate::state::Chat) -> String {
 /// machine advertises the switch. A provider this build has no profile
 /// for (a newer daemon's app) is not hidden: the target still decides
 /// every call.
-fn offers(state: &State, session: &muster_proto::v1::AgentSession, capability: Capability) -> bool {
-    let host = if state.is_self(&session.device_id) {
+fn host_of<'a>(
+    state: &'a State,
+    session: &muster_proto::v1::AgentSession,
+) -> Option<&'a v1::DeviceInfo> {
+    if state.is_self(&session.device_id) {
         state.self_info.as_ref()
     } else {
         state.manual_devices.get(&session.device_id)
-    };
-    let services = host.map_or(&[][..], |info| info.services.as_slice());
+    }
+}
+
+/// The platform and services `device` last reported: this device's own,
+/// or a member's from its latest DeviceInfo poll that succeeded. A failed
+/// poll or a reconnect does not forget them; they go when the member leaves
+/// the network (`State::known_hosts`, ADR 0384). `None` for a host this
+/// client has not heard from.
+pub(crate) fn host_services<'a>(state: &'a State, device: &str) -> Option<(&'a str, &'a [String])> {
+    if state.is_self(device) {
+        return state
+            .self_info
+            .as_ref()
+            .map(|info| (info.platform.as_str(), info.services.as_slice()));
+    }
+    state
+        .manual_devices
+        .get(device)
+        .map(|info| (info.platform.as_str(), info.services.as_slice()))
+        .or_else(|| {
+            state
+                .known_hosts
+                .get(device)
+                .map(|host| (host.platform.as_str(), host.services.as_slice()))
+        })
+}
+
+/// What the adapter of the session's host implements, apart from what the
+/// provider's profile declares: a Windows host's desktop agent sessions
+/// take prompts only (ADR 0384). The host is judged by what it last
+/// reported, so the limit holds while it reconnects. A host this client
+/// has never heard from is not limited.
+pub(crate) fn host_limit(
+    state: &State,
+    session: &muster_proto::v1::AgentSession,
+) -> muster_agent::route::CapabilitySet {
+    let (platform, services) = host_services(state, &session.device_id).unwrap_or(("", &[]));
+    muster_agent::route::host_limit(
+        &session.provider,
+        Domain::of(&session.id),
+        platform,
+        services,
+    )
+}
+
+fn offers(state: &State, session: &muster_proto::v1::AgentSession, capability: Capability) -> bool {
+    let services = host_of(state, session).map_or(&[][..], |info| info.services.as_slice());
     !session.read_only
+        && host_limit(state, session).offers(capability)
         && muster_agent::route::capabilities_on(&session.provider, Domain::App, services)
             .is_none_or(|offered| offered.offers(capability))
 }
@@ -1846,6 +2055,62 @@ mod owner_switch_tests {
         read_only.read_only = true;
         assert!(!offers(&state, &read_only, Capability::Interrupt));
     }
+
+    /// A Windows host's Codex desktop thread offers a prompt and its files
+    /// and nothing the host's adapter would refuse; its Chat-mode
+    /// conversations and a Mac's threads keep their controls (ADR 0384).
+    #[test]
+    fn a_windows_hosts_desktop_threads_offer_only_a_prompt() {
+        let mut state = State::new(true, Some("phone".into()));
+        let info = |platform: &str, services: &[&str]| v1::DeviceInfo {
+            platform: platform.into(),
+            services: services.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        state
+            .manual_devices
+            .insert("pc".into(), info("windows", &["agent", "agent.chat"]));
+        state.manual_devices.insert("mac".into(), {
+            let mut mac = info("macos", &["agent"]);
+            mac.services.push(muster_proto::APP_CONTROL.into());
+            mac
+        });
+        // An older Mac advertises no control service; it keeps its controls.
+        state
+            .manual_devices
+            .insert("old-mac".into(), info("macos", &["agent"]));
+        let thread = |device: &str| v1::AgentSession {
+            id: "10000000-0000-4000-8000-000000000001".into(),
+            provider: "codex".into(),
+            mode: "code".into(),
+            device_id: device.into(),
+            ..Default::default()
+        };
+        let declared = muster_agent::route::capabilities("codex", Domain::App).unwrap();
+        for capability in Capability::ALL {
+            assert_eq!(
+                offers(&state, &thread("pc"), capability),
+                matches!(capability, Capability::Send | Capability::Files),
+                "{capability:?}"
+            );
+            for device in ["mac", "old-mac", "unknown"] {
+                assert_eq!(
+                    offers(&state, &thread(device), capability),
+                    declared.offers(capability),
+                    "{device} {capability:?}"
+                );
+            }
+        }
+        assert!(declared.offers(Capability::Interrupt) && declared.offers(Capability::Organize));
+        let chat = v1::AgentSession {
+            id: "codex-chat-example".into(),
+            mode: "chat".into(),
+            ..thread("pc")
+        };
+        assert!(offers(&state, &chat, Capability::Interrupt));
+        assert!(!crate::catalog::can_organize(&state, &thread("pc")));
+        assert!(crate::catalog::can_organize(&state, &thread("mac")));
+    }
 }
 
 #[cfg(test)]
@@ -2082,6 +2347,19 @@ mod history_projection_tests {
         assert!(!renderer.catalog.refresh(&state));
         check(&mut renderer, &state);
         state.agents.sessions[0].title = "new".into();
+        check(&mut renderer, &state);
+        // A host's report arriving after its sessions changes their rows:
+        // an older host does not resume an exited session (ADR 0383).
+        state.agents.sessions[0].state = "ended".into();
+        state.agents.sessions[0].process_state = "ended".into();
+        check(&mut renderer, &state);
+        state.known_hosts.insert(
+            "device-a".into(),
+            crate::state::KnownHost {
+                platform: "macos".into(),
+                services: vec!["agent".into()],
+            },
+        );
         check(&mut renderer, &state);
         state
             .agent_disclosures

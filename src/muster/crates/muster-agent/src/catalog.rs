@@ -73,9 +73,15 @@ pub fn display_key(group: &AgentCatalogGroup) -> String {
     .into()
 }
 
+/// Side chats live under their parent's sub-sessions, never in the catalog,
+/// its continuation pages or search (ADR 0383): neither Muster's journal
+/// children nor provider threads a parent attached as a side chat.
+pub fn listed(s: &AgentSession) -> bool {
+    !s.archived && s.relationship != "sidechat" && !crate::side_chat::is_child(&s.id)
+}
+
 pub fn family_link(s: &AgentSession) -> bool {
-    (matches!(s.provider.as_str(), "codex" | "claude") && s.relationship == "sidechat")
-        || (s.provider == "claude" && matches!(s.relationship.as_str(), "subsession" | "fork"))
+    s.provider == "claude" && matches!(s.relationship.as_str(), "subsession" | "fork")
 }
 
 /// Orphans are independent roots; cycles never hide conversations. Cross-device
@@ -161,7 +167,7 @@ fn page_impl(
         }
         Some(parsed)
     };
-    let sessions: Vec<_> = sessions.into_iter().filter(|s| !s.archived).collect();
+    let sessions: Vec<_> = sessions.into_iter().filter(listed).collect();
     let roots = family_roots(&sessions);
     let mut families: HashMap<String, Vec<&AgentSession>> = HashMap::new();
     for s in &sessions {
@@ -500,6 +506,54 @@ mod tests {
         .unwrap();
         assert_eq!(last.sessions.len(), 10);
         assert!(last.groups[0].next_cursor.is_empty());
+    }
+
+    #[test]
+    fn side_chats_stay_out_of_every_page_and_count() {
+        const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+        let row = |id: &str, provider: &str, relationship: &str, parent: &str| AgentSession {
+            id: id.into(),
+            provider: provider.into(),
+            relationship: relationship.into(),
+            parent_session_id: parent.into(),
+            updated_unix: 50,
+            ..Default::default()
+        };
+        let sessions = vec![
+            row(PARENT, "claude", "", ""),
+            // Muster's journal child, also when its parent is not listed.
+            row(
+                &format!("btw:{PARENT}:{:032x}", 1),
+                "claude",
+                "sidechat",
+                PARENT,
+            ),
+            row(
+                &format!("btw:missing:{:032x}", 2),
+                "codex",
+                "sidechat",
+                "missing",
+            ),
+            // A provider thread its parent attached as a side chat.
+            row(
+                "22222222-2222-4222-8222-222222222222",
+                "codex",
+                "sidechat",
+                "33333333-3333-4333-8333-333333333333",
+            ),
+            row(
+                "44444444-4444-4444-8444-444444444444",
+                "claude",
+                "subsession",
+                PARENT,
+            ),
+        ];
+        for paginate in [page, provider_page] {
+            let out = paginate(sessions.clone(), vec![], "", "", &[]).unwrap();
+            let ids: Vec<_> = out.sessions.iter().map(|s| s.id.as_str()).collect();
+            assert_eq!(ids, [PARENT, "44444444-4444-4444-8444-444444444444"]);
+            assert_eq!(out.groups.iter().map(|g| g.count).sum::<u32>(), 1);
+        }
     }
 
     #[test]

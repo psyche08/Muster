@@ -772,6 +772,23 @@ impl Drop for CliGroup {
         }
     }
 }
+/// The argv a relayed CLI runs with (ADR 0374).
+///
+/// [`codex_launch_supported`] accepts a Codex launch with no arguments because
+/// the desktop route's adapter serves app-server for it. The bare CLI would
+/// start its terminal UI instead, which exits at once without a terminal, so
+/// the CLI and CatBoss routes run the `app-server` that launch stands for; its
+/// transport defaults to stdio. Through CatBoss, Claude's own `--model` is
+/// removed so the route's model is the only one.
+#[cfg(unix)]
+fn relayed_args(launch: &Launch, gateway: bool) -> Vec<String> {
+    match launch.provider.as_str() {
+        "codex" if launch.args.is_empty() => vec!["app-server".into()],
+        "claude" if gateway => catboss::without_model(&launch.args),
+        _ => launch.args.clone(),
+    }
+}
+
 /// Relay one task to a CLI. With a CatBoss `gateway` the child gets the
 /// gateway's private profile and the route's model; personal provider
 /// credentials and Claude's own `--model` are removed (ADR 0374). Its `PATH`
@@ -789,10 +806,7 @@ async fn forward_cli<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite +
 ) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
     let claude = launch.provider == "claude";
-    let args = match gateway {
-        Some(_) if claude => catboss::without_model(&launch.args),
-        _ => launch.args.clone(),
-    };
+    let args = relayed_args(launch, gateway.is_some());
     let mut command = tokio::process::Command::new(program);
     command
         .args(&args)
@@ -1301,10 +1315,12 @@ mod tests {
             Destination::Unavailable
         );
         assert!(!other.private.exists());
+        // `-` keeps `cat` relaying its input: an argumentless Codex launch
+        // would run `app-server` (see `relayed_args`).
         let launch = Launch {
             provider: "codex".into(),
             cwd,
-            args: Vec::new(),
+            args: vec!["-".into()],
             env: HashMap::from([("MULTICA_TASK_ID".into(), "fixture-task".into())]),
         };
         let mut input = &b"{\"id\":1}\n"[..];
@@ -1393,6 +1409,203 @@ mod tests {
         assert_eq!(lines[model + 1], "[example/coding]");
         assert!(lines.contains(&"[--bare]"));
         assert!(lines.contains(&"[stream-json]"));
+    }
+
+    /// The handshake accepts a Codex launch with no arguments, which the
+    /// desktop route serves as app-server. The CLI and CatBoss routes must
+    /// run `app-server` for it too, not the bare CLI's terminal UI.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_argumentless_codex_launch_runs_the_app_server_on_cli_routes() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let script = root.path().join("fixture-cli");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\"; done\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let gateway =
+            catboss::Launch::with_profile(root.path().join("profile"), "example/coding".into())
+                .unwrap();
+        let launch = Launch {
+            provider: "codex".into(),
+            cwd: root.path().canonicalize().unwrap(),
+            args: Vec::new(),
+            env: HashMap::from([("MULTICA_TASK_ID".into(), "fixture-task".into())]),
+        };
+        for (route, gateway) in [("cli", None), ("catboss", Some(&gateway))] {
+            let mut output = Vec::new();
+            forward_cli(
+                &script,
+                gateway,
+                &launch,
+                root.path(),
+                &mut &b""[..],
+                &mut output,
+            )
+            .await
+            .unwrap();
+            let output = String::from_utf8(output).unwrap();
+            let lines: Vec<&str> = output.lines().collect();
+            assert_eq!(lines.first(), Some(&"[app-server]"), "{route}: {output}");
+            assert_eq!(
+                lines.iter().filter(|l| **l == "[app-server]").count(),
+                1,
+                "{route}: {output}"
+            );
+        }
+        // A launch that names its subcommand is forwarded unchanged.
+        let named = Launch {
+            args: vec!["app-server".into(), "--listen".into(), "stdio://".into()],
+            ..launch
+        };
+        assert_eq!(relayed_args(&named, true), named.args);
+    }
+
+    /// ADR 0374, live and without a model request: a CatBoss route resolved
+    /// the way the bridge resolves a new task, relayed by `forward_cli` to
+    /// this Mac's native CLIs. Codex's app-server starts a thread on the
+    /// route's model, both for an explicit `app-server --listen stdio://` and
+    /// for a launch with no arguments; Claude's stream-json answers
+    /// `initialize` with its own `--model` replaced. Run with
+    /// `MUSTER_LIVE_CATBOSS=1 cargo test -p musterd catboss_live -- --ignored`.
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "requires the CatBoss gateway and native CLIs on this Mac"]
+    async fn catboss_live_relay_starts_the_native_clis_on_the_route_model() {
+        use tokio::io::AsyncWriteExt;
+        if std::env::var("MUSTER_LIVE_CATBOSS").as_deref() != Ok("1") {
+            eprintln!("MUSTER_LIVE_CATBOSS is not 1; skipping the live CatBoss check");
+            return;
+        }
+        let cases: [(&str, &str, &[&str]); 3] = [
+            (
+                "codex",
+                "codex/gpt-5.6-luna",
+                &["app-server", "--listen", "stdio://"],
+            ),
+            ("codex", "codex/gpt-5.6-luna", &[]),
+            (
+                "claude",
+                "claude/claude-haiku-5-5",
+                &[
+                    "--print",
+                    "--verbose",
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--model",
+                    "fixture-other",
+                ],
+            ),
+        ];
+        for (provider, model, args) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let route = native_runtime::Route {
+                kind: native_runtime::RouteKind::Catboss,
+                catboss_model: model.into(),
+                ..Default::default()
+            };
+            let Destination::Gateway {
+                program,
+                model: routed,
+            } = destination(provider, Some(&route), &[root.join("data")]).unwrap()
+            else {
+                panic!("{provider}: a CatBoss route is not a gateway destination");
+            };
+            assert_eq!(routed, model);
+            let gateway = catboss::Launch::with_profile(root.join("profile"), routed).unwrap();
+            let cwd = root.join("work");
+            std::fs::create_dir_all(&cwd).unwrap();
+            let launch = Launch {
+                provider: provider.into(),
+                cwd: cwd.clone(),
+                args: args.iter().map(|a| a.to_string()).collect(),
+                env: HashMap::from([("MULTICA_TASK_ID".into(), "live-task".into())]),
+            };
+            let (ours, theirs) = tokio::io::duplex(1 << 20);
+            let (mut their_read, mut their_write) = tokio::io::split(theirs);
+            let (our_read, mut our_write) = tokio::io::split(ours);
+            let relay = forward_cli(
+                &program,
+                Some(&gateway),
+                &launch,
+                &root,
+                &mut their_read,
+                &mut their_write,
+            );
+            let drive = async move {
+                let mut lines = BufReader::new(our_read).lines();
+                let mut send = async |frame: serde_json::Value| {
+                    our_write
+                        .write_all(format!("{frame}\n").as_bytes())
+                        .await
+                        .unwrap();
+                };
+                // The answer to request `id`, skipping notifications.
+                let mut answer = async |id: &str| loop {
+                    let line = lines.next_line().await.unwrap().unwrap_or_else(|| {
+                        panic!("{provider} {args:?} exited before answering request {id}")
+                    });
+                    let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+                    let key = if provider == "codex" {
+                        frame
+                            .get("method")
+                            .is_none()
+                            .then(|| frame["id"].to_string())
+                    } else {
+                        (frame["type"] == "control_response")
+                            .then(|| frame["response"]["request_id"].as_str().map(str::to_owned))
+                            .flatten()
+                    };
+                    if key.as_deref() == Some(id) {
+                        return frame;
+                    }
+                };
+                let answered = if provider == "codex" {
+                    send(serde_json::json!({"id":1,"method":"initialize","params":{
+                        "clientInfo":{"name":"muster","title":"Muster","version":"0.1.0"},
+                        "capabilities":{"experimentalApi":true}}}))
+                    .await;
+                    let initialized = answer("1").await;
+                    assert!(initialized.get("error").is_none(), "{initialized}");
+                    send(serde_json::json!({"method":"initialized","params":{}})).await;
+                    send(serde_json::json!({"id":2,"method":"thread/start","params":{
+                        "cwd":cwd,"approvalPolicy":"never","sandbox":"read-only"}}))
+                    .await;
+                    answer("2").await
+                } else {
+                    send(
+                        serde_json::json!({"type":"control_request","request_id":"live-1",
+                        "request":{"subtype":"initialize","hooks":{}}}),
+                    )
+                    .await;
+                    answer("live-1").await
+                };
+                our_write.shutdown().await.unwrap();
+                answered
+            };
+            let (relayed, answered) = tokio::time::timeout(Duration::from_secs(60), async {
+                tokio::join!(relay, drive)
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{provider} {args:?}: the relay did not finish"));
+            relayed.unwrap();
+            if provider == "codex" {
+                let result = &answered["result"];
+                assert!(answered.get("error").is_none(), "{answered}");
+                assert_eq!(result["model"], model, "{answered}");
+                assert_eq!(result["modelProvider"], "catboss", "{answered}");
+                assert!(result["thread"]["id"].is_string(), "{answered}");
+            } else {
+                assert_eq!(answered["response"]["subtype"], "success", "{answered}");
+            }
+            eprintln!("{provider} {args:?}: relayed CatBoss launch answered on {model}");
+        }
     }
 
     #[tokio::test]

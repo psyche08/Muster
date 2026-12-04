@@ -94,6 +94,16 @@ in its own request still wins, so leave the Agent's model empty or set it to
 the CatBoss ID. For Claude the route's model replaces any `--model` in
 Multica's argv, so the gateway receives one model from its own catalog.
 
+The handshake accepts exactly the Codex launches the desktop route's adapter
+serves: `app-server`, `app-server --listen stdio://`, and no arguments at all.
+Apart from the CatBoss changes above (Claude's own `--model` replaced, the
+gateway's arguments and `-c` overrides added), the CLI and CatBoss routes
+forward a launch's arguments unchanged, except that a Codex launch with no
+arguments runs `app-server`, whose transport defaults
+to stdio. The bare CLI would start its terminal UI instead, which exits at
+once with `stdin is not a terminal`, so such a task would get no protocol
+output on those routes while the desktop route served it.
+
 `MulticaStatus.routes` projects, per provider, the stored route, every choice
 with availability and the resolved path or reason, what a new task would use,
 and why the stored route cannot take tasks. It is sent only while ROUTE can
@@ -161,8 +171,10 @@ records refused and never copied; valid `cli:`, CatBoss and `desktop` records
 migrated once; a planted record or a link in the store cannot override a host
 pin), program resolution against links into and out of the mounted roots,
 forwarding to a custom executable, the CatBoss child's profile, gateway
-environment and model arguments for both providers, and the status projection
-with its reasons. `cargo test` for `muster-agent`, `musterd` and
+environment and model arguments for both providers, a Codex launch with no
+arguments reaching the child as `app-server` on the CLI and CatBoss routes
+(`an_argumentless_codex_launch_runs_the_app_server_on_cli_routes`), and the
+status projection with its reasons. `cargo test` for `muster-agent`, `musterd` and
 `muster-app-core` passed with `RUST_MIN_STACK=8388608`: at the default test
 thread stack, `scheduler::tests::a_recorded_op_id_answers_its_record_and_never_runs_again`
 overflows on the unchanged base commit as well, which aborts the `musterd`
@@ -173,3 +185,44 @@ Not verified: a live Multica task on any route, a running CatBoss gateway,
 Codex app-server and Claude stream-json through the CatBoss relay inside
 Multica, the Settings section on an installed app, and signed release or
 installation.
+
+Live CatBoss routing, 2026-12-04, on a Mac with the CatBoss gateway on the
+default loopback port 3425 and native Claude Code and Codex CLIs. The three
+tests below are ignored and run only with `MUSTER_LIVE_CATBOSS=1`; none of
+them sends a model request:
+
+- `muster-agent` `a_catboss_route_resolves_to_the_native_cli_and_the_gateway_port`
+  in `tests/catboss_live.rs`, run alone with
+  `MUSTER_LIVE_CATBOSS=1 cargo test -p muster-agent --test catboss_live -- --ignored a_catboss_route_resolves`:
+  for both providers, `Inventory::probe` finds a native CLI and port 3425; a
+  CatBoss route on `claude/claude-haiku-5-5` or `codex/gpt-5.6-luna`
+  validates unchanged; `route_destination` gives `Destination::Gateway` with
+  the discovered CLI and the route's model; and the gateway on that port
+  lists the model. The file's other two tests,
+  `a_claude_catboss_session_answers_through_the_gateway` and
+  `a_codex_catboss_session_answers_through_the_gateway`, are ADR 0336's model
+  turns: each sends a prompt through the gateway, and running the file
+  without the filter runs them too.
+- `musterd` `catboss_live_inventory_offers_and_resolves_the_gateway_route`:
+  over the daemon's own inventory, `statuses` reports the CatBoss choice
+  available for both providers with the gateway port and CLI in its detail;
+  a stored CatBoss route is effective with no message; `resolve` gives the
+  gateway destination.
+- `musterd` `catboss_live_relay_starts_the_native_clis_on_the_route_model`:
+  a CatBoss route resolved by the bridge's `destination` and relayed by
+  `forward_cli` with a temporary profile. Codex app-server (the copy bundled
+  with the ChatGPT desktop app, 0.173.0-alpha.4.1) answered `thread/start`,
+  which named no model, with model `codex/gpt-5.6-luna` and provider
+  `catboss`, both for `app-server --listen stdio://` and for a launch with no
+  arguments, which the relay ran as `app-server`. Claude Code 2.1.335
+  answered `initialize` with the relayed argv, its own `--model` replaced by
+  the route's.
+
+Both `musterd` tests run with
+`MUSTER_LIVE_CATBOSS=1 cargo test -p musterd --lib catboss_live -- --ignored`.
+ADR 0336 records model turns through the same gateway for both CLIs. The
+first live run covered only `app-server --listen stdio://`; review then found
+that the CLI and CatBoss routes ran an argumentless Codex launch as the bare
+CLI, which the `app-server` mapping above fixes. Still not verified: a Multica task inside the
+container on any route, a model turn through the relay, the Settings section
+on an installed app, and signed release or installation.

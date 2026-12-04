@@ -94,7 +94,7 @@ async fn healthy_watch_coverage_does_not_periodically_rescan() {
 
 struct Slow {
     meta: model::SessionMeta,
-    entered: std::sync::mpsc::Sender<()>,
+    entered: tokio::sync::mpsc::UnboundedSender<()>,
     release: std::sync::mpsc::Receiver<()>,
 }
 impl Viewer for Slow {
@@ -115,7 +115,8 @@ impl Viewer for Slow {
     }
     fn poll(&mut self) -> std::io::Result<viewer::Polled> {
         self.entered.send(()).unwrap();
-        self.release.recv_timeout(Duration::from_secs(5)).unwrap();
+        // Returns once the test releases it, or drops the sender on failure.
+        let _ = self.release.recv();
         self.meta.title = "late old title".into();
         Ok(viewer::Polled {
             meta_changed: true,
@@ -201,9 +202,12 @@ async fn slow_poll_releases_catalog_and_cannot_overwrite_replaced_viewer() {
         rescan: Duration::from_secs(60),
         ..Default::default()
     });
-    // Finish initial empty scan before inserting the isolated source.
-    service.rescan().await;
-    let (entered, receive) = std::sync::mpsc::channel();
+    // A catalog scan replaces the catalog with what is on disk, which never
+    // includes the synthetic source below. The poll loop's startup scan runs
+    // as soon as this task first yields, so hold scans off for the whole test
+    // instead of letting one race the worker for the source.
+    let _scans = service.scan_lock.lock().await;
+    let (entered, mut reached) = tokio::sync::mpsc::unbounded_channel();
     let (release, wait) = std::sync::mpsc::channel();
     let meta = model::SessionMeta {
         title: "visible".into(),
@@ -252,11 +256,15 @@ async fn slow_poll_releases_catalog_and_cannot_overwrite_replaced_viewer() {
         );
     }
     let polling = service.clone();
-    let worker = tokio::spawn(async move { polling.poll_open().await });
-    tokio::task::spawn_blocking(move || receive.recv_timeout(Duration::from_secs(2)))
-        .await
-        .unwrap()
-        .unwrap();
+    let mut worker = tokio::spawn(async move { polling.poll_open().await });
+    // The worker either leases the viewer and blocks in its poll, or finishes
+    // without reading it. Either outcome arrives; no deadline is needed.
+    tokio::select! {
+        entered = reached.recv() => entered.expect("the viewer was dropped without a poll"),
+        finished = &mut worker => {
+            panic!("polling finished without reading the open transcript: {finished:?}")
+        }
+    }
     {
         let readable = service.inner.try_lock();
         assert!(

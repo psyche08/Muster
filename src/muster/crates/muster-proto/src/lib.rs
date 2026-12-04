@@ -26,6 +26,17 @@ pub const CLI_CATBOSS: &str = "agent.cli.catboss.v1";
 pub const CLI_MODEL_OPTIONS: &str = "agent.cli.options.v1";
 /// DeviceInfo capability for reading recorded workspace command results.
 pub const TERMINAL_RUN_HISTORY: &str = "terminal.runs.v1";
+/// DeviceInfo capability: the host's Accessibility adapter controls a
+/// desktop app's agent sessions beyond sending a prompt (interrupt,
+/// answers, queue, organization, inspection, model choices). Every host but
+/// a Windows one advertises it; a Windows host's Codex adapter only sends
+/// (ADR 0384).
+pub const APP_CONTROL: &str = "agent.app.control.v1";
+/// DeviceInfo capability: the host resumes an ordinary session whose app or
+/// worker process exited, and starts a side chat on it, instead of refusing
+/// both as ended (ADR 0383). A client keeps the older read-only gate for a
+/// host it knows lacks this.
+pub const AGENT_SEND_EXITED: &str = "agent.send.exited.v1";
 
 pub const MAX_ENVELOPE: usize = 8 * 1024 * 1024;
 /// The largest diagnostics upload; fits an envelope with room to spare.

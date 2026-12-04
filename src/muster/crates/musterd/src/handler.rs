@@ -987,7 +987,8 @@ impl<'a> AgentVisibility<'a> {
     }
 
     /// Newest sessions first, as `AgentService::list` pages them, from the
-    /// visible providers only.
+    /// visible providers only. AgentList and search show no side chat; they
+    /// are reached through their parent (ADR 0383).
     fn list(
         &self,
         agent: &muster_agent::AgentService,
@@ -997,6 +998,7 @@ impl<'a> AgentVisibility<'a> {
         let mut sessions: Vec<_> = agent
             .list(provider, usize::MAX)
             .into_iter()
+            .filter(muster_agent::catalog::listed)
             .filter_map(|session| self.project(agent, session))
             .collect();
         sessions.sort_by(|a, b| {
@@ -2947,7 +2949,7 @@ async fn native_operation(
     let agent = agent_of(daemon)?;
     let session = session?;
     let app = route.and_then(|r| muster_agent::profile::app(&r.provider));
-    require_capability(daemon, app, &request)?;
+    require_capability(daemon, app, &session, &request)?;
     agent.require_desktop_input(&session)?;
     if plugin && !agent.has_controller(&session) {
         return Err(Error::Unavailable(no_local_interface(agent, &session)));
@@ -3211,20 +3213,105 @@ fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> Stri
     }
 }
 
+/// Whether this build's Accessibility adapter controls desktop agent
+/// sessions beyond a prompt, which its DeviceInfo advertises as
+/// `muster_proto::APP_CONTROL` (ADR 0384). A Windows build's Codex adapter
+/// only sends (ADR 0281). On a platform without a desktop adapter only a
+/// controller attached in-process drives a session, and its own checks
+/// decide, as before.
+pub(crate) const APP_CONTROL: bool = !cfg!(windows);
+
+/// The services of this build's DeviceInfo that its own host limit reads.
+const HOST_SERVICES: &[&str] = if APP_CONTROL {
+    &[muster_proto::APP_CONTROL]
+} else {
+    &[]
+};
+
+/// Refuses, before any queue or ledger entry, what this host's own adapter
+/// does not implement for the session: on a Windows host, everything but a
+/// prompt to a desktop agent session. Clients hide the same controls
+/// (`muster_agent::route::host_limit`).
+fn require_host_adapter(
+    app: &muster_agent::profile::App,
+    session: &str,
+    request: &Req,
+) -> Result<(), Error> {
+    require_host_adapter_on(app, session, request, std::env::consts::OS, HOST_SERVICES)
+}
+
+/// [`require_host_adapter`] on a host of `platform` that advertises
+/// `services`.
+fn require_host_adapter_on(
+    app: &muster_agent::profile::App,
+    session: &str,
+    request: &Req,
+    platform: &str,
+    services: &[&str],
+) -> Result<(), Error> {
+    use muster_agent::route::Capability;
+    match capability_of(request).or(match request {
+        Req::AgentInspect(_) | Req::AgentComplete(_) => Some(Capability::Inspect),
+        _ => None,
+    }) {
+        Some(capability) => host_offers_on(app, session, capability, platform, services),
+        None => Ok(()),
+    }
+}
+
+/// [`require_host_adapter`] for one capability.
+fn host_offers(
+    app: &muster_agent::profile::App,
+    session: &str,
+    capability: muster_agent::route::Capability,
+) -> Result<(), Error> {
+    host_offers_on(
+        app,
+        session,
+        capability,
+        std::env::consts::OS,
+        HOST_SERVICES,
+    )
+}
+
+/// [`host_offers`] on a host of `platform` that advertises `services`.
+fn host_offers_on(
+    app: &muster_agent::profile::App,
+    session: &str,
+    capability: muster_agent::route::Capability,
+    platform: &str,
+    services: &[&str],
+) -> Result<(), Error> {
+    let domain = muster_agent::session_ref::Domain::of(session);
+    if muster_agent::route::host_limit(app.app.provider, domain, platform, services)
+        .offers(capability)
+    {
+        return Ok(());
+    }
+    Err(Error::Unavailable(format!(
+        "{} desktop sessions on this Windows PC take prompts only; Muster does not offer {} here",
+        app.app.agent_label,
+        capability.what()
+    )))
+}
+
 /// Rejects an operation the session's app does not declare in its profile
-/// (`[capabilities]`, ARCHITECTURE §3.6.4), before any queue, lock, unlock
-/// or ledger entry. A declared operation still passes every engine check,
-/// and so does a session with no profile to consult (one the catalog does
-/// not list, driven by a controller attached in-process): the engine's own
-/// checks decide those.
+/// (`[capabilities]`, ARCHITECTURE §3.6.4), or that this host's adapter
+/// does not implement ([`require_host_adapter`]), before any queue, lock,
+/// unlock or ledger entry. A declared operation still passes every engine
+/// check, and so does a session with no profile to consult (one the catalog
+/// does not list, driven by a controller attached in-process): the engine's
+/// own checks decide those.
 fn require_capability(
     daemon: &Daemon,
     app: Option<&muster_agent::profile::App>,
+    session: &str,
     request: &Req,
 ) -> Result<(), Error> {
     let Some(app) = app else {
         return Ok(());
     };
+    require_host_adapter(app, session, request)?;
     // What the profile declares for an app with an owner's switch holds
     // only while the switch is on.
     if capability_of(request).is_some()
@@ -3343,6 +3430,7 @@ async fn session_options(
             "This provider offers no model or effort choices".into(),
         ));
     }
+    host_offers(app, session, muster_agent::route::Capability::ModelOptions)?;
     if let Some(off) = switched_off(app, &daemon.policy().read().unwrap()) {
         return Err(Error::Unavailable(off));
     }
@@ -3573,7 +3661,7 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
     let app = info
         .as_ref()
         .and_then(|row| muster_agent::profile::app(&row.provider));
-    require_capability(daemon, app, request)?;
+    require_capability(daemon, app, &session, request)?;
     Ok(provider)
 }
 
@@ -4269,5 +4357,155 @@ mod native_create_access_tests {
         ));
         // It acts on the console, so it waits out a Locked Use window.
         assert!(access.writes_console());
+    }
+}
+
+#[cfg(test)]
+mod host_adapter_tests {
+    use super::*;
+    use muster_agent::route::Capability;
+
+    /// Only a Windows build refuses, before any queue, what its Codex
+    /// adapter does not implement; it advertises no control service, and
+    /// every other build advertises one and refuses nothing here (ADR 0384).
+    #[test]
+    fn only_a_windows_build_limits_desktop_sessions_to_prompts() {
+        let app = muster_agent::profile::app("codex").unwrap();
+        let thread = "10000000-0000-4000-8000-000000000001";
+        for capability in Capability::ALL {
+            assert_eq!(
+                host_offers(app, thread, capability).is_ok(),
+                !cfg!(windows) || matches!(capability, Capability::Send | Capability::Files),
+                "{capability:?}"
+            );
+            // A Chat-mode conversation goes through Chat mode's adapter.
+            assert!(host_offers(app, "codex-chat-example", capability).is_ok());
+        }
+        let interrupt = Req::AgentInterrupt(v1::AgentInterruptRequest {
+            session: thread.into(),
+            ..Default::default()
+        });
+        assert_eq!(
+            require_host_adapter(app, thread, &interrupt).is_ok(),
+            !cfg!(windows)
+        );
+        assert_eq!(APP_CONTROL, !cfg!(windows));
+        assert_eq!(HOST_SERVICES.is_empty(), cfg!(windows));
+    }
+
+    /// The Windows refusal itself, run on every build platform: a Windows
+    /// host that does not advertise the control service refuses everything
+    /// but a prompt and files to a desktop agent session, naming the
+    /// operation; a prompt, a Chat-mode conversation, a Windows host that
+    /// advertises the service, and any other platform pass (ADR 0384).
+    #[test]
+    fn a_windows_host_refuses_all_but_a_prompt_and_says_what() {
+        let app = muster_agent::profile::app("codex").unwrap();
+        let thread = "10000000-0000-4000-8000-000000000001";
+        let respond = |interaction: &str, answers: Vec<v1::QuestionAnswer>| {
+            Req::AgentRespond(v1::AgentRespondRequest {
+                session: thread.into(),
+                interaction: interaction.into(),
+                option: "allow".into(),
+                answers,
+                ..Default::default()
+            })
+        };
+        let refused = [
+            (
+                Req::AgentInterrupt(v1::AgentInterruptRequest {
+                    session: thread.into(),
+                    ..Default::default()
+                }),
+                Capability::Interrupt,
+            ),
+            (respond("approval-1", Vec::new()), Capability::Respond),
+            (respond("queued:000:a", Vec::new()), Capability::Queue),
+            (
+                respond("question-1", vec![v1::QuestionAnswer::default()]),
+                Capability::Questions,
+            ),
+            (
+                Req::AgentInspect(v1::AgentInspectRequest {
+                    session: thread.into(),
+                    ..Default::default()
+                }),
+                Capability::Inspect,
+            ),
+            (
+                Req::AgentComplete(v1::AgentCompleteRequest {
+                    session: thread.into(),
+                    ..Default::default()
+                }),
+                Capability::Inspect,
+            ),
+            (
+                Req::AgentChatOptions(v1::AgentChatOptionsRequest {
+                    session: thread.into(),
+                    ..Default::default()
+                }),
+                Capability::ModelOptions,
+            ),
+            (
+                Req::AgentChatSetOptions(v1::AgentChatSetOptionsRequest {
+                    session: thread.into(),
+                    model: "example-model".into(),
+                    ..Default::default()
+                }),
+                Capability::ModelOptions,
+            ),
+            (
+                Req::AgentOrganize(v1::AgentOrganizeRequest {
+                    session: thread.into(),
+                    ..Default::default()
+                }),
+                Capability::Organize,
+            ),
+        ];
+        let message = |capability: Capability| {
+            format!(
+                "Codex desktop sessions on this Windows PC take prompts only; Muster does not offer {} here",
+                capability.what()
+            )
+        };
+        for (request, capability) in &refused {
+            match require_host_adapter_on(app, thread, request, "windows", &[]) {
+                Err(Error::Unavailable(text)) => {
+                    assert_eq!(text, message(*capability), "{capability:?}")
+                }
+                other => panic!("{capability:?}: {other:?}"),
+            }
+            // A Windows build that implements more opts in by advertising
+            // the service; other platforms were never limited.
+            for (platform, services) in [
+                ("windows", &[muster_proto::APP_CONTROL][..]),
+                ("macos", &[][..]),
+                ("linux", &[][..]),
+            ] {
+                assert!(
+                    require_host_adapter_on(app, thread, request, platform, services).is_ok(),
+                    "{platform} {capability:?}"
+                );
+            }
+            // Chat mode goes through its own adapter.
+            assert!(
+                require_host_adapter_on(app, "codex-chat-example", request, "windows", &[]).is_ok()
+            );
+        }
+        // Model options are also checked where they are read.
+        match host_offers_on(app, thread, Capability::ModelOptions, "windows", &[]) {
+            Err(Error::Unavailable(text)) => assert_eq!(text, message(Capability::ModelOptions)),
+            other => panic!("model options: {other:?}"),
+        }
+        // The prompt and the session's files pass.
+        let send = Req::AgentSend(v1::AgentSendRequest {
+            session: thread.into(),
+            text: "Synthetic prompt".into(),
+            ..Default::default()
+        });
+        assert!(require_host_adapter_on(app, thread, &send, "windows", &[]).is_ok());
+        for capability in [Capability::Send, Capability::Files] {
+            assert!(host_offers_on(app, thread, capability, "windows", &[]).is_ok());
+        }
     }
 }

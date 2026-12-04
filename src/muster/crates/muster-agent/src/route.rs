@@ -82,6 +82,7 @@ pub struct CapabilitySet(u16);
 
 impl CapabilitySet {
     pub const NONE: CapabilitySet = CapabilitySet(0);
+    pub const ALL: CapabilitySet = CapabilitySet((1 << Capability::ALL.len()) - 1);
 
     /// The set with `capability` offered or withheld.
     pub const fn with(self, capability: Capability, offered: bool) -> CapabilitySet {
@@ -187,6 +188,47 @@ pub fn capabilities_on<S: AsRef<str>>(
     } else {
         declared.both(APART_FROM_CONTROL)
     })
+}
+
+/// What a desktop app's agent session reached through Accessibility offers
+/// on a host whose adapter only sends (ADR 0384): the prompt, and what
+/// never goes through the app.
+pub const SEND_ONLY: CapabilitySet = APART_FROM_CONTROL.with(Capability::Send, true);
+
+/// Whether the Accessibility adapter of a host of `platform` that
+/// advertises `services` controls a desktop app's agent sessions beyond a
+/// prompt. A Windows host's Codex adapter sends and does nothing else (ADR
+/// 0281), so a Windows host does only when it advertises
+/// [`muster_proto::APP_CONTROL`], which no Windows build does yet. Every
+/// other host does, advertised or not: a Mac's adapter did before the
+/// service existed, and an older host predates it.
+pub fn app_control<S: AsRef<str>>(platform: &str, services: &[S]) -> bool {
+    platform != "windows"
+        || services
+            .iter()
+            .any(|service| service.as_ref() == muster_proto::APP_CONTROL)
+}
+
+/// The most a session of `provider` in `domain` offers on a host of
+/// `platform` that advertises `services`, apart from what its profile
+/// declares: [`SEND_ONLY`] for a desktop app's agent session (`Domain::App`)
+/// reached through Accessibility on a host without [`app_control`], and
+/// everything otherwise. A chat, side chat, CLI or cloud session, and an
+/// app served by its own runtime, are not limited here.
+pub fn host_limit<S: AsRef<str>>(
+    provider: &str,
+    domain: Domain,
+    platform: &str,
+    services: &[S],
+) -> CapabilitySet {
+    if domain == Domain::App
+        && Route::of_app(provider) == Route::Accessibility
+        && !app_control(platform, services)
+    {
+        SEND_ONLY
+    } else {
+        CapabilitySet::ALL
+    }
 }
 
 /// The channel an operation takes to its session. The set grows with the
@@ -354,6 +396,60 @@ mod tests {
             capabilities_on::<&str>("orca-ide", Domain::Cli, &[]),
             capabilities("orca-ide", Domain::Cli)
         );
+    }
+
+    /// A Windows host's desktop-app agent sessions take prompts and keep
+    /// their files; any other host's, and a host this client knows no
+    /// platform of, are not limited; a Windows host that advertises the
+    /// control service is not either. Chats, CLI and cloud sessions, and an
+    /// app served by its own runtime, keep what they declare (ADR 0384).
+    #[test]
+    fn a_windows_host_offers_only_a_prompt_for_desktop_app_sessions() {
+        let none: [&str; 0] = [];
+        let limit = host_limit("codex", Domain::App, "windows", &none);
+        assert_eq!(limit, SEND_ONLY);
+        for capability in Capability::ALL {
+            assert_eq!(
+                limit.offers(capability),
+                matches!(capability, Capability::Send | Capability::Files),
+                "{capability:?}"
+            );
+        }
+        assert_eq!(
+            host_limit("claude", Domain::App, "windows", &["agent"]),
+            SEND_ONLY
+        );
+        for platform in ["macos", "linux", ""] {
+            assert_eq!(
+                host_limit("codex", Domain::App, platform, &none),
+                CapabilitySet::ALL
+            );
+        }
+        assert_eq!(
+            host_limit(
+                "codex",
+                Domain::App,
+                "windows",
+                &["agent", muster_proto::APP_CONTROL]
+            ),
+            CapabilitySet::ALL
+        );
+        for domain in [Domain::Chat, Domain::SideChat, Domain::Cli, Domain::Cloud] {
+            assert_eq!(
+                host_limit("codex", domain, "windows", &none),
+                CapabilitySet::ALL,
+                "{domain:?}"
+            );
+        }
+        // An app driven through its own runtime does not go through the
+        // host's Accessibility adapter.
+        assert_eq!(
+            host_limit("deepseek", Domain::App, "windows", &none),
+            CapabilitySet::ALL
+        );
+        for capability in Capability::ALL {
+            assert!(CapabilitySet::ALL.offers(capability), "{capability:?}");
+        }
     }
 
     /// Creation is offered in Claude and Codex, in that order.

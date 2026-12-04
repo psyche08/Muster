@@ -199,7 +199,7 @@ fn commit_catalog_pages(state: &mut State) -> bool {
         for session in page
             .sessions
             .into_iter()
-            .filter(|s| s.device_id == device && !s.archived)
+            .filter(|s| s.device_id == device && muster_agent::catalog::listed(s))
         {
             let key = crate::catalog::row_key(&session);
             if let Some(old) = state
@@ -371,8 +371,9 @@ pub(super) fn result(
             state
                 .agents_search_sessions
                 .extend(page.sessions.into_iter().filter(|s| {
+                    // Side chats are found through their parent (ADR 0383).
                     s.device_id == device
-                        && !s.archived
+                        && muster_agent::catalog::listed(s)
                         && !existing.contains(&(s.device_id.clone(), s.id.clone()))
                 }));
             if !page.notice.is_empty() && !state.agents.search_notices.contains(&page.notice) {
@@ -588,5 +589,56 @@ mod paging_regressions {
         state.agent_catalog_groups[0].next_cursor = "changed".into();
         assert!(commit_catalog_pages(&mut state));
         assert!(state.agents.sessions.is_empty());
+    }
+    /// An older host still pages and finds side chats; they stay under
+    /// their parent (ADR 0383).
+    #[test]
+    fn side_chats_never_join_continuation_pages_or_search_results() {
+        const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+        let row = |id: &str, relationship: &str| v1::AgentSession {
+            id: id.into(),
+            provider: "codex".into(),
+            relationship: relationship.into(),
+            parent_session_id: if relationship.is_empty() { "" } else { PARENT }.into(),
+            device_id: "host".into(),
+            ..Default::default()
+        };
+        let rows = || {
+            vec![
+                row(PARENT, ""),
+                row(&format!("btw:{PARENT}:{:032x}", 1), "sidechat"),
+                row("22222222-2222-4222-8222-222222222222", "sidechat"),
+            ]
+        };
+        let mut state = State::new(false, Some("host".into()));
+        staged(&mut state, "one", "first");
+        state.agent_catalog_pages[0].2.sessions = rows();
+        assert!(!commit_catalog_pages(&mut state));
+        let ids: Vec<_> = state
+            .agents
+            .sessions
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(ids, [PARENT]);
+        state.agents.query = "why".into();
+        state.agents_search_epoch = 1;
+        state.agents_search_pending = 1;
+        result(
+            &mut state,
+            1,
+            "host".into(),
+            Ok(v1::AgentSessionPage {
+                query: "why".into(),
+                sessions: rows(),
+                ..Default::default()
+            }),
+        );
+        let ids: Vec<_> = state
+            .agents_search_sessions
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(ids, [PARENT]);
     }
 }

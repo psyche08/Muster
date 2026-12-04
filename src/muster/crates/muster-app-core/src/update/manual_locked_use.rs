@@ -78,6 +78,18 @@ pub(super) fn watch(state: &mut State, ctx: &Ctx) {
     state.manual_watches.retain(|id, _| ids.contains(id));
     state.blackout_pending.retain(|id, _| ids.contains(id));
     state.manual_devices.retain(|id, _| ids.contains(id));
+    // A member's last report outlives its disconnection, not its
+    // membership.
+    let members: Vec<&str> = state
+        .network
+        .iter()
+        .flat_map(|n| &n.members)
+        .filter(|m| !m.is_self)
+        .map(|m| m.device_id.as_str())
+        .collect();
+    state
+        .known_hosts
+        .retain(|id, _| members.contains(&id.as_str()));
     for id in ids {
         if state.manual_watches.contains_key(&id) {
             continue;

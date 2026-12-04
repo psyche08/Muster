@@ -835,12 +835,16 @@ async fn create_invite_join_approve_call_and_remove() {
             .join(&invite, "returning", "desktop", &|_, _| {})
             .await
     });
+    // A join that ends before reaching the admin fails here with its error.
     wait_for(
         "returning device awaiting approval",
         Duration::from_secs(10),
-        || !a.pending_joins().joins.is_empty(),
+        || !a.pending_joins().joins.is_empty() || join.is_finished(),
     )
     .await;
+    if join.is_finished() {
+        panic!("the returning device's join ended early: {:?}", join.await);
+    }
     assert!(a.roster().read().unwrap().state().active(&b_id).is_none());
     a.decide(&b_id.to_hex(), true, &["agent.view".into()], "")
         .unwrap();

@@ -151,10 +151,15 @@ metadata is not rendered as an error.
 On macOS or iOS, open a local Codex or Claude Code conversation and choose
 **Side chat** beside the composer. A bare `/btw` also creates a child; sending
 `/btw Why did this step fail?` asks its first question. The child opens in
-the normal conversation view. Find it again under its parent in the session
-list or in the parent's sub-sessions. Going back leaves the side chat open.
-**End side chat** makes it permanently read-only. Its history remains
-available. Completing an answer leaves the child open for follow-ups.
+the normal conversation view. Find it again in the parent's sub-sessions; side
+chats do not appear in the session list or its search. While one answers, its
+parent's row shows it working. Going back leaves the side chat open. **End
+side chat** makes it permanently read-only. Its history remains available.
+Completing an answer leaves the child open for follow-ups. Only a side chat
+ends: an ordinary conversation whose app or worker process has exited still
+takes a message, which tries to resume it. A host on an older Muster keeps
+such a conversation read-only, and the composer asks you to update Muster
+there (ADR 0383).
 
 Each question uses a fresh temporary fork of the current parent and up to the
 last eight successful exchanges from the child's journal. The host needs a
