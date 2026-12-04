@@ -62,3 +62,12 @@ are excluded on purpose. Windows, Android and HarmonyOS settings are unchanged.
   succeeds; the generator produced 4 Swift packages and 380 Rust crates.
 - Not verified: the installed macOS and iOS apps, screenshots on device, and
   VoiceOver reading of the new rows.
+
+### Signed local macOS builds
+
+A signed Xcode installation without a Velopack manifest reported the daemon
+crate version in Device Info and the General app card. Read the enclosing
+application bundle's marketing version when its package manifest is absent.
+Keep the package version first for distributed builds and retain the crate
+fallback for a standalone development daemon. Verify an ordinary app bundle,
+a standalone path and the installed response from a paired device.

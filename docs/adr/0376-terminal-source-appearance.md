@@ -170,3 +170,7 @@ value in a Ghostty configuration is ignored instead of crashing the parser.
   a real Ghostty configuration, the installed macOS/iOS apps, and rendering
   performance on device; the Windows fixture run (it needs Windows), and the
   Android, HarmonyOS and Windows renderers on a device or emulator.
+
+### Paired desktop verification, 2026-12-04
+
+A signed Mac installation created dedicated iTerm2 and Ghostty windows, sent styled text with a wide character and a combining mark, received the rendered text over Terminal Attach and closed both windows. The iTerm2 frames included style runs, sixteen palette entries, a font and point size. Ghostty returned display widths and point size without per-cell style runs. This run did not inspect the other platforms' renderers.

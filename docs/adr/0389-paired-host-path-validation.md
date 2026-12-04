@@ -23,3 +23,7 @@ Windows drive and UNC paths can be tested from macOS. A drive-relative or unroot
 ## Verification
 
 Exercise Windows and POSIX paths, including relative paths and mismatched fixture names. Run both paired harness entry points and record host capability, delivery and provider receipt separately.
+
+### Paired desktop verification, 2026-12-04
+
+A Mac viewer verified CLI create, send, exact reply, operation status, file contents, commit and diff on Windows. The same checks passed from a Windows viewer against a signed Mac installation. The native Windows send-only case is recorded in ADR 0387.

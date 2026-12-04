@@ -23,3 +23,7 @@ Promotion keeps one stream accept loop and one datagram consumer. Concurrent ind
 ## Verification
 
 Approve a join while membership enforcement runs, confirm the admin holds the connection, then shut down and count close notifications for the peer. Run the link and transport repair tests with the existing default timeouts.
+
+### Paired desktop verification, 2026-12-04
+
+Before the change the regression observed two close notifications for the same approved pairing connection. After the change it observed one. The network library and the five pairing/link integration cases passed. The application flow suite also passed once at default and once at background priority.
