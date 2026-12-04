@@ -161,7 +161,11 @@ of the composer.
   Codex attached thread whose parent is archived or not listed is no longer
   reachable from the list or search. That is an exception to "orphans remain
   visible" (ADR 0102) for side chats only. While a side chat works or waits
-  for an approval, its parent's row shows it.
+  for an approval, its parent's row shows it, on a host with this change.
+  The parent's own conversation does not: its indicator says "Subagents
+  working", and a side chat is not a subagent, so the host leaves side chats
+  out of the activity it sends with the conversation and keeps them in the
+  activity of its list and sub-session rows.
 - Lookups that are not lists are unaffected: the session that owns a pending
   interaction, `agent_working`, the AX selection prefix, native creation and
   the scheduler still see journal side chats and attached threads.
@@ -173,8 +177,8 @@ of the composer.
   | Client | Host | Result |
   | --- | --- | --- |
   | This change | This change | An exited ordinary session is shown idle and resumes on send; Side chat is offered on it. Side chats are absent from the list, search and pages. |
-  | This change | Older (1.3.0, 1.4.6) | The host lacks `agent.send.exited.v1`, so an exited ordinary session keeps the old gate: "Not running · Update Muster on <device> to resume it", no voice input or Side chat, and the list hint asks to update the host. The client filters the side chats that host still lists, but that host's group counts can still include them. |
-  | This change | Not heard from yet | Taken to resume until its first DeviceInfo arrives. An older host refuses the send with its own "This session has ended" error. |
+  | This change | Older (1.3.0, 1.4.6) | The host lacks `agent.send.exited.v1`, so an exited ordinary session keeps the old gate: "Not running · Update Muster on <device> to resume it", no voice input or Side chat, and the list hint asks to update the host. The client filters the side chats that host still lists, but that host's group counts can still include them, and their activity is not shown on the parent row until the host is updated. |
+  | This change | Not heard from yet | Taken to resume until its first DeviceInfo arrives. An older host refuses the send with its own "This session has ended" error. The client polls DeviceInfo only for desktop members, so an older server-kind host (`musterd --kind server`) is never heard from and stays in this row. |
   | Older | This change | The older client gates exited sessions itself and shows "ended", so it never sends to them. It receives no side chat rows; it reaches side chats through the parent's sub-sessions. It ignores the new service. |
 
 - ADR 0215's "confirmed ended sessions cannot receive new messages" now applies

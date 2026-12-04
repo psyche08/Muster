@@ -239,7 +239,8 @@ impl AgentService {
     pub fn idle_compact_due(&self, now: u64) -> Vec<AgentSession> {
         let candidates: Vec<(AgentSession, PathBuf, Provider)> = {
             let inner = self.inner.lock().unwrap();
-            let activity = Self::descendant_activity(&inner);
+            // A running side chat counts: it is working from this transcript.
+            let activity = Self::descendant_activity(&inner, true);
             inner
                 .catalog
                 .iter()

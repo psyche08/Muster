@@ -224,7 +224,11 @@ and no conversation content were read.
   package's directory is therefore trusted exactly as much as PATH and
   `~/.local/bin`, which the same user can also change, and no more. That
   is no escalation over the PATH lookup, and it is one more reason the
-  package's copy comes last.
+  package's copy comes last. The Unix fallbacks `/opt/homebrew/bin` and
+  `/usr/local/bin` are not Windows candidates: there they would name
+  folders under the drive root, which any local account may create, so
+  PATH, `~/.local/bin` and the package's copy are the only places Windows
+  looks, in that order.
 - `resolve("codex")` is not only the Muster-run CLI session's lookup. Side
   chat (`side_chat::ask`) and composer predictions
   (`prediction::AppServer::predict`, which musterd wires on every platform)

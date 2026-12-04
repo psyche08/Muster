@@ -226,6 +226,18 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
             };
             row.source_label = device.clone();
             row.launch_label = client_label(s).into();
+            // The row's state is what shells print, where an exited ordinary
+            // session already reads idle; the hint needs the host's own word.
+            let restored;
+            let s = if s.state == "idle" && raw_state(state, s) == Some("ended") {
+                restored = AgentSession {
+                    state: "ended".into(),
+                    ..s.clone()
+                };
+                &restored
+            } else {
+                s
+            };
             let (activity, hint) = list_activity(
                 s,
                 state.offline(&s.device_id),
@@ -286,6 +298,17 @@ fn client_label(s: &AgentSession) -> &str {
 /// The row's activity token and hint. `resumes` says whether the session's
 /// host resumes an exited session (`render::host_resumes_exited`); an older
 /// host refuses that send, so the hint does not promise it.
+/// The state the host reported for a listed session, before display.
+fn raw_state<'a>(state: &'a State, s: &AgentSession) -> Option<&'a str> {
+    state
+        .agents
+        .sessions
+        .iter()
+        .chain(&state.agents_search_sessions)
+        .find(|r| r.id == s.id && r.device_id == s.device_id && r.provider == s.provider)
+        .map(|r| r.state.as_str())
+}
+
 fn list_activity(s: &AgentSession, offline: bool, resumes: bool) -> (&'static str, &'static str) {
     if offline {
         return (

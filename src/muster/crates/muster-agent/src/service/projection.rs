@@ -6,11 +6,15 @@ impl AgentService {
     /// Summarize verified activity without changing any session's own turn or
     /// controller state. Walk upward so descendants outside the 200-child wire
     /// summary still count, with provider boundaries and cycle protection.
-    /// Side chats count too: they are listed only under their parent (ADR
-    /// 0383), so a Codex thread the parent attached and a Muster side chat
-    /// that is answering show on the parent's row.
-    pub(crate) fn descendant_activity(inner: &Inner) -> HashMap<String, String> {
-        const NESTED: [&str; 3] = ["subagent", "subsession", "sidechat"];
+    /// With `sides`, side chats count too: they are listed only under their
+    /// parent (ADR 0383), so a Codex thread the parent attached and a Muster
+    /// side chat that is answering show on the parent's row. The parent's own
+    /// conversation leaves them out: its indicator says "Subagents", and a
+    /// side chat is not one.
+    pub(crate) fn descendant_activity(inner: &Inner, sides: bool) -> HashMap<String, String> {
+        let nested = |relation: &str| {
+            matches!(relation, "subagent" | "subsession") || (sides && relation == "sidechat")
+        };
         let mut activity = HashMap::new();
         let mut raise = |origin: &str, parent: Option<&str>, provider: &str, state: &str| {
             let mut visited = HashSet::from([origin]);
@@ -28,13 +32,13 @@ impl AgentService {
                 next = parent
                     .parent_id
                     .as_deref()
-                    .filter(|_| NESTED.contains(&parent.relation));
+                    .filter(|_| nested(parent.relation));
             }
         };
         for child in inner
             .catalog
             .values()
-            .filter(|d| NESTED.contains(&d.relation) && !d.archived)
+            .filter(|d| nested(d.relation) && !d.archived)
         {
             let Some(summary) = Self::project_summary(inner, &child.id) else {
                 continue;
@@ -52,6 +56,7 @@ impl AgentService {
         for side in inner
             .sides
             .iter()
+            .filter(|_| sides)
             .flat_map(|store| store.rows.values())
             .filter(|s| s.state == "running" && !s.archived)
         {
@@ -79,8 +84,11 @@ impl AgentService {
 
     pub(crate) fn project_locked(inner: &Inner, id: &str) -> Option<AgentSession> {
         let mut session = Self::project_summary(inner, id)?;
-        let activity = Self::descendant_activity(inner);
-        session.descendant_activity = activity.get(id).cloned().unwrap_or_default();
+        session.descendant_activity = Self::descendant_activity(inner, false)
+            .remove(id)
+            .unwrap_or_default();
+        // Its sub-session rows are rows: a side chat's activity shows there.
+        let activity = Self::descendant_activity(inner, true);
         let mut children: Vec<_> = inner
             .catalog
             .values()
@@ -327,7 +335,7 @@ impl AgentService {
         provider: Option<Provider>,
         limit: usize,
     ) -> Vec<AgentSession> {
-        let mut activity = Self::descendant_activity(inner);
+        let mut activity = Self::descendant_activity(inner, true);
         let mut sessions: Vec<AgentSession> = inner
             .catalog
             .iter()

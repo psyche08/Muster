@@ -1504,9 +1504,15 @@ async fn side_chats_are_sub_sessions_never_catalog_rows() {
     let catalog = service.catalog_snapshot().sessions;
     assert_eq!(ids(catalog.clone()), [PARENT]);
     assert_eq!(catalog[0].descendant_activity, "waiting_approval");
-    assert_eq!(
-        service.session(PARENT).unwrap().descendant_activity,
-        "waiting_approval"
+    // The parent's own conversation counts only subagents ("Subagents need
+    // attention"); the attached thread shows in its sub-session row.
+    let parent = service.session(PARENT).unwrap();
+    assert!(parent.descendant_activity.is_empty());
+    assert!(
+        parent
+            .subsessions
+            .iter()
+            .any(|s| s.id == ATTACHED && s.state == "waiting_approval")
     );
     // `muster respond` names no session: its owner is found by scanning
     // `list` for the interaction, as musterd's native_session does.

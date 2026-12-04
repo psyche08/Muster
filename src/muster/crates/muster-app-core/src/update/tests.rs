@@ -2117,6 +2117,20 @@ async fn an_exited_session_is_resumed_only_where_its_host_says_so() {
             "Update Muster on the host to resume this session.".into()
         )
     );
+    // A cloud turn the older host reports as ended (its worker still runs)
+    // keeps the same hint, although the row already reads idle.
+    open(
+        &mut state,
+        v1::AgentSession {
+            process_state: "running".into(),
+            ..exited(7, "mac")
+        },
+    );
+    assert_eq!(
+        hint(&state).1,
+        "Update Muster on the host to resume this session."
+    );
+    open(&mut state, exited(2, "mac"));
     for text in ["An ordinary send", "/btw A side question"] {
         send(&mut state, text);
     }

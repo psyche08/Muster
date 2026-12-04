@@ -96,8 +96,10 @@ Multica's argv, so the gateway receives one model from its own catalog.
 
 The handshake accepts exactly the Codex launches the desktop route's adapter
 serves: `app-server`, `app-server --listen stdio://`, and no arguments at all.
-The CLI and CatBoss routes forward a launch's arguments unchanged, except that
-a Codex launch with no arguments runs `app-server`, whose transport defaults
+Apart from the CatBoss changes above (Claude's own `--model` replaced, the
+gateway's arguments and `-c` overrides added), the CLI and CatBoss routes
+forward a launch's arguments unchanged, except that a Codex launch with no
+arguments runs `app-server`, whose transport defaults
 to stdio. The bare CLI would start its terminal UI instead, which exits at
 once with `stdin is not a terminal`, so such a task would get no protocol
 output on those routes while the desktop route served it.

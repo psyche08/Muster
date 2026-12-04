@@ -428,9 +428,15 @@ mod tests {
         assert_eq!(catalog.len(), 1);
         assert_eq!(catalog[0].id, PARENT);
         assert_eq!(activity(), "running");
-        assert_eq!(
-            service.session(PARENT).unwrap().descendant_activity,
-            "running"
+        // The parent's own conversation says "Subagents working" for its
+        // descendants; a side chat is not one, so it shows only in the rows.
+        let parent = service.session(PARENT).unwrap();
+        assert!(parent.descendant_activity.is_empty());
+        assert!(
+            parent
+                .subsessions
+                .iter()
+                .any(|s| s.id == child && s.state == "running")
         );
         assert!(service.list(None, 0).iter().any(|s| s.id == child));
     }

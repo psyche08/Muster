@@ -216,7 +216,10 @@ mod package {
 
 /// The directories a login shell has and a launchd daemon's PATH
 /// (`/usr/bin:/bin:/usr/sbin:/sbin`) lacks, in the order a shell puts them:
-/// the current nvm Node, the user's own, then Homebrew's.
+/// the current nvm Node, the user's own, then Homebrew's. Windows has no
+/// Homebrew or `/usr/local`: there those paths would name folders under the
+/// drive root, which any local account may create, so they are no
+/// candidates (ADR 0384).
 fn user_dirs(home: Option<&Path>, nvm: Option<&str>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = home {
@@ -225,10 +228,12 @@ fn user_dirs(home: Option<&Path>, nvm: Option<&str>) -> Vec<PathBuf> {
         }
         dirs.push(home.join(".local/bin"));
     }
-    dirs.extend([
-        PathBuf::from("/opt/homebrew/bin"),
-        PathBuf::from("/usr/local/bin"),
-    ]);
+    if !cfg!(windows) {
+        dirs.extend([
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+        ]);
+    }
     dirs
 }
 
@@ -500,6 +505,14 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn windows_has_no_drive_root_fallbacks() {
+        let home = Path::new(r"C:\Users\example");
+        assert_eq!(user_dirs(Some(home), None), [home.join(".local/bin")]);
+    }
+
+    #[test]
+    #[cfg(not(windows))]
     fn user_directories_follow_a_login_shells_order() {
         let home = Path::new("/home/example");
         assert_eq!(
