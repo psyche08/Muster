@@ -196,6 +196,11 @@ pub async fn connect(path: &Path) -> io::Result<NamedPipeClient> {
 
 /// Check the actual pipe owner before using an endpoint across a UAC account switch.
 pub async fn connect_to_owner(path: &Path, sid: &str) -> io::Result<NamedPipeClient> {
+    valid_sid(sid)?;
+    connect_named_pipe_owned_by(&pipe_name(path, sid)?, sid).await
+}
+
+fn valid_sid(sid: &str) -> io::Result<()> {
     if sid.len() > 184
         || !sid.strip_prefix("S-1-").is_some_and(|suffix| {
             !suffix.is_empty()
@@ -209,10 +214,16 @@ pub async fn connect_to_owner(path: &Path, sid: &str) -> io::Result<NamedPipeCli
             "invalid owner SID",
         ));
     }
-    let name = pipe_name(path, sid)?;
+    Ok(())
+}
+
+/// Open a fixed-name pipe and require that `sid` owns the pipe object, for
+/// example a service endpoint owned by LocalSystem (ADR 0386).
+pub async fn connect_named_pipe_owned_by(name: &str, sid: &str) -> io::Result<NamedPipeClient> {
+    valid_sid(sid)?;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
     let pipe = loop {
-        match ClientOptions::new().open(&name) {
+        match ClientOptions::new().open(name) {
             Ok(pipe) => break pipe,
             Err(e)
                 if e.raw_os_error()
@@ -246,7 +257,7 @@ pub async fn connect_to_owner(path: &Path, sid: &str) -> io::Result<NamedPipeCli
         if sid_string(owner)? != sid {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "pipe owner differs from current user",
+                "pipe owner differs from the expected account",
             ));
         }
     }
@@ -269,6 +280,23 @@ mod tests {
         let mut data = [0; 5];
         server.read_exact(&mut data).await.unwrap();
         assert_eq!(&data, b"hello");
+    }
+
+    #[tokio::test]
+    async fn a_fixed_name_pipe_must_belong_to_the_expected_owner() {
+        let path = std::env::temp_dir().join(format!("muster-owned-test-{}", std::process::id()));
+        let listener = Listener::bind(&path).unwrap();
+        let name = pipe_name(&path, listener.owner_sid()).unwrap();
+        assert!(connect_named_pipe_owned_by(&name, "S-1-5-x").await.is_err());
+        let _accepted = connect_named_pipe_owned_by(&name, listener.owner_sid())
+            .await
+            .unwrap();
+        let _first = listener.accept().await.unwrap();
+        // The next instance has the same owner, which is not LocalSystem.
+        let denied = connect_named_pipe_owned_by(&name, "S-1-5-18")
+            .await
+            .unwrap_err();
+        assert_eq!(denied.kind(), io::ErrorKind::PermissionDenied);
     }
 }
 

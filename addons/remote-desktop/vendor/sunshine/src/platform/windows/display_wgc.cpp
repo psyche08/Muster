@@ -102,6 +102,19 @@ namespace platf::dxgi {
    * @return 0 on success, -1 on failure.
    */
   int wgc_capture_t::init(display_base_t *display, const ::video::config_t &config) {
+    if (display->muster_secure) {
+      // The SYSTEM helper captures the secure desktop; this process only reads its frames.
+      DXGI_OUTPUT_DESC desc;
+      secure = std::make_unique<muster_secure_surface::source_t>();
+      if (FAILED(display->output->GetDesc(&desc)) ||
+          !secure->init(display->device.get(), display->device_ctx.get(), display->width, display->height, desc.DeviceName)) {
+        secure.reset();
+        return -1;
+      }
+      display->capture_format = DXGI_FORMAT_B8G8R8A8_UNORM;
+      BOOST_LOG(info) << "Showing the secure desktop through the Muster surface helper"sv;
+      return 0;
+    }
     HRESULT status;
     dxgi::dxgi_t dxgi;
     winrt::com_ptr<::IInspectable> d3d_comhandle;
@@ -214,6 +227,16 @@ namespace platf::dxgi {
   capture_e wgc_capture_t::next_frame(std::chrono::milliseconds timeout, ID3D11Texture2D **out, uint64_t &out_time) {
     // this CONSUMER runs in the capture thread
     release_frame();
+    if (secure) {
+      switch (secure->next(timeout, out, out_time)) {
+        case muster_secure_surface::step::frame:
+          return capture_e::ok;
+        case muster_secure_surface::step::timeout:
+          return capture_e::timeout;
+        default:
+          return capture_e::reinit;
+      }
+    }
 
     AcquireSRWLockExclusive(&frame_lock);
     if (produced_frame == nullptr && SleepConditionVariableSRW(&frame_present_cv, &frame_lock, timeout.count(), 0) == 0) {
@@ -251,6 +274,9 @@ namespace platf::dxgi {
   }
 
   int wgc_capture_t::set_cursor_visible(bool x) {
+    if (secure) {
+      return 0;
+    }
     try {
       if (capture_session.IsCursorCaptureEnabled() != x) {
         capture_session.IsCursorCaptureEnabled(x);

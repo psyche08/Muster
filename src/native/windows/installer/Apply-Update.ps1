@@ -73,12 +73,15 @@ function Install-MachineRelease {
         }
     }
     function Register-StreamHost([string]$directory) {
-        foreach ($file in 'muster-stream-host.exe','muster-stream-worker.exe','Sunshine/muster-stream-host.exe') {
+        foreach ($file in 'muster-stream-host.exe','muster-stream-worker.exe','muster-secure-surface.exe','Sunshine/muster-stream-host.exe') {
             if (!$hashes.ContainsKey($file)) { throw "Missing stream host component $file" }
         }
         $name = 'MusterStream'
         $svcKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
-        $account = 'NT AUTHORITY\LocalService'
+        # LocalSystem starts the secure-surface helper for UAC prompts (ADR 0386).
+        # Releases before it ran the service as LocalService.
+        $account = 'LocalSystem'
+        $formerAccount = 'NT AUTHORITY\LocalService'
         $image = '"' + (Join-Path $directory 'muster-stream-host.exe') + '" --service ' + $nodeSid
         $taskName = 'Muster Stream Worker'
         $worker = Join-Path $directory 'muster-stream-worker.exe'
@@ -104,7 +107,7 @@ function Install-MachineRelease {
         if ($oldService) {
             $previous = Get-ItemProperty -LiteralPath $svcKey
             $expectedImage = '^"' + $expectedDirectory.Substring(1) + 'muster-stream-host\.exe" --service ' + [regex]::Escape($nodeSid) + '$'
-            if ($previous.ObjectName -ne $account -or $previous.ImagePath -notmatch $expectedImage) {
+            if (($previous.ObjectName -ne $account -and $previous.ObjectName -ne $formerAccount) -or $previous.ImagePath -notmatch $expectedImage) {
                 throw 'Unexpected existing stream host service'
             }
         }
@@ -118,7 +121,7 @@ function Install-MachineRelease {
         $definition.Settings.StopIfGoingOnBatteries = $false
         $definition.Settings.MultipleInstances = 2 # TASK_INSTANCES_IGNORE_NEW
         # Task Scheduler also sees account logon/session events on hosts where
-        # LocalService cannot query WTS user metadata. The worker independently
+        # the service cannot query WTS user metadata. The worker independently
         # verifies its session, token and display before accepting any media.
         $logon = $definition.Triggers.Create(9)
         $logon.UserId = $nodeSid
@@ -142,7 +145,9 @@ function Install-MachineRelease {
                 if ($running) { Stop-Service $name -ErrorAction Stop }
                 if ($oldTask -and $oldTask.GetInstances(0).Count -gt 0) { $oldTask.Stop(0) }
                 $svc = Get-CimInstance Win32_Service -Filter "Name='MusterStream'"
-                $change = Invoke-CimMethod -InputObject $svc -MethodName Change -Arguments @{PathName=$image; StartMode='Automatic'}
+                $change = Invoke-CimMethod -InputObject $svc -MethodName Change -Arguments @{
+                    PathName=$image; StartMode='Automatic'; StartName=$account; StartPassword=''
+                }
                 if ($change.ReturnValue -ne 0) { throw "Stream service update failed ($($change.ReturnValue))" }
             } else {
                 # Use the SCM API via WMI to preserve exact quoting on Windows PowerShell 5.
@@ -165,7 +170,9 @@ function Install-MachineRelease {
                 elseif (@($folder.GetTasks(1) | Where-Object Name -eq $taskName).Count) { $folder.DeleteTask($taskName, 0) }
                 if (!$oldService) { & $sc delete $name | Out-Null }
                 else {
-                    $restore = Invoke-CimMethod -InputObject $svc -MethodName Change -Arguments @{PathName=$previous.ImagePath}
+                    $restore = Invoke-CimMethod -InputObject $svc -MethodName Change -Arguments @{
+                        PathName=$previous.ImagePath; StartName=$previous.ObjectName; StartPassword=''
+                    }
                     if ($restore.ReturnValue -ne 0) { throw 'Stream service rollback failed' }
                 }
             }

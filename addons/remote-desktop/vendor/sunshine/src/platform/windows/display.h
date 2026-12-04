@@ -15,6 +15,7 @@
 #include <winrt/windows.graphics.capture.h>
 
 // local includes
+#include "muster_secure_surface.h"
 #include "src/platform/common.h"
 #include "src/utility.h"
 #include "src/video.h"
@@ -310,6 +311,13 @@ namespace platf::dxgi {
 
     capture_e capture(const push_captured_image_cb_t &push_captured_image_cb, const pull_free_image_cb_t &pull_free_image_cb, bool *cursor) override;
 
+    /**
+     * @brief Check that this display still matches the console surface Muster leased.
+     *
+     * @return `ok` to keep capturing, `reinit` to switch between the ordinary and the secure desktop, `error` to stop.
+     */
+    capture_e muster_surface() const;
+
     factory1_t factory;  ///< DXGI factory used to enumerate adapters and outputs.
     adapter_t adapter;  ///< DXGI adapter containing the selected output.
     output_t output;  ///< DXGI output duplicated for capture.
@@ -327,6 +335,7 @@ namespace platf::dxgi {
 
     DXGI_FORMAT capture_format;  ///< Capture format.
     D3D_FEATURE_LEVEL feature_level;  ///< Feature level.
+    bool muster_secure = false;  ///< Show the secure desktop from Muster's SYSTEM helper (ADR 0386).
 
     std::unique_ptr<high_precision_timer> timer = create_high_precision_timer();  ///< Timer.
 
@@ -716,6 +725,7 @@ namespace platf::dxgi {
     winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame consumed_frame {nullptr};
     SRWLOCK frame_lock = SRWLOCK_INIT;
     CONDITION_VARIABLE frame_present_cv;
+    std::unique_ptr<muster_secure_surface::source_t> secure;  ///< Replaces WGC while the secure desktop is shown.
 
     void on_frame_arrived(winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const &sender, winrt::Windows::Foundation::IInspectable const &);
 
