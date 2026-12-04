@@ -256,10 +256,13 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
 pub(crate) fn launch_labels(sessions: &[AgentSession]) -> Vec<String> {
     sessions.iter().map(|s| client_label(s).into()).collect()
 }
+/// The client a session runs in, named the same on every platform: the
+/// ChatGPT and Claude desktop apps are "Desktop", not a macOS bundle name
+/// (ADR 0382).
 fn client_label(s: &AgentSession) -> &str {
     match (s.provider.as_str(), s.launch.as_str()) {
-        ("chatgpt", _) | ("codex", "desktop") => "ChatGPT.app",
-        ("codex", _) if s.mode == "chat" => "ChatGPT.app",
+        ("chatgpt", _) | ("codex", "desktop") => "ChatGPT Desktop",
+        ("codex", _) if s.mode == "chat" => "ChatGPT Desktop",
         ("claude", "desktop") => "Claude Desktop",
         ("claude", _) if s.mode == "chat" => "Claude Desktop",
         ("codex-cli", _) | ("codex", "cli" | "exec") => "Codex CLI",
@@ -561,7 +564,9 @@ mod projection_tests {
         s.state = "waiting_approval".into();
         assert_eq!(list_activity(&s, false).0, "waiting_approval");
         for (provider, launch, want) in [
-            ("codex", "desktop", "ChatGPT.app"),
+            ("codex", "desktop", "ChatGPT Desktop"),
+            ("chatgpt", "", "ChatGPT Desktop"),
+            ("claude", "desktop", "Claude Desktop"),
             ("codex-cli", "muster", "Codex CLI"),
             ("deepseek", "", "DSH"),
             ("orca-ide", "orca-codex", "Orca codex"),
@@ -573,6 +578,11 @@ mod projection_tests {
             s.launch = launch.into();
             assert_eq!(client_label(&s), want);
         }
+        // A ChatGPT-mode chat, whatever its launch.
+        s.provider = "codex".into();
+        s.launch = String::new();
+        s.mode = "chat".into();
+        assert_eq!(client_label(&s), "ChatGPT Desktop");
     }
     #[test]
     fn ten_roots_are_shown_with_all_children_and_load_more_advances_ten() {
