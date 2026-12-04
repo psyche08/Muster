@@ -300,6 +300,14 @@ targets:
         OTHER_LDFLAGS: "$(MUSTER_CARGO_TARGET_DIR)/aarch64-apple-ios-sim/debug/libmuster_ffi.a"
 
 schemes:
+  MusterMac:
+    build:
+      targets:
+        MusterMac: all
+    run:
+      config: Debug
+    archive:
+      config: Release
   # Muster.app with file protection: build with MUSTER_FILEGUARD=YES and
   # MUSTER_FILEGUARD_PROFILE / MUSTER_MAC_PROFILE naming profiles that carry
   # the Endpoint Security and system-extension entitlements (ADR 0378).
