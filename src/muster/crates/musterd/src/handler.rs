@@ -987,7 +987,8 @@ impl<'a> AgentVisibility<'a> {
     }
 
     /// Newest sessions first, as `AgentService::list` pages them, from the
-    /// visible providers only.
+    /// visible providers only. AgentList and search show no side chat; they
+    /// are reached through their parent (ADR 0383).
     fn list(
         &self,
         agent: &muster_agent::AgentService,
@@ -997,6 +998,7 @@ impl<'a> AgentVisibility<'a> {
         let mut sessions: Vec<_> = agent
             .list(provider, usize::MAX)
             .into_iter()
+            .filter(muster_agent::catalog::listed)
             .filter_map(|session| self.project(agent, session))
             .collect();
         sessions.sort_by(|a, b| {

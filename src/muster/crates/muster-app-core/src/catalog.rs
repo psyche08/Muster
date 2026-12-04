@@ -226,7 +226,11 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
             };
             row.source_label = device.clone();
             row.launch_label = client_label(s).into();
-            let (activity, hint) = list_activity(s, state.offline(&s.device_id));
+            let (activity, hint) = list_activity(
+                s,
+                state.offline(&s.device_id),
+                crate::render::host_resumes_exited(state, &s.device_id),
+            );
             row.activity = activity.into();
             row.activity_hint = hint.into();
             row.can_organize = can_organize(state, s);
@@ -279,7 +283,10 @@ fn client_label(s: &AgentSession) -> &str {
     }
 }
 
-fn list_activity(s: &AgentSession, offline: bool) -> (&'static str, &'static str) {
+/// The row's activity token and hint. `resumes` says whether the session's
+/// host resumes an exited session (`render::host_resumes_exited`); an older
+/// host refuses that send, so the hint does not promise it.
+fn list_activity(s: &AgentSession, offline: bool, resumes: bool) -> (&'static str, &'static str) {
     if offline {
         return (
             "unconfirmed",
@@ -308,10 +315,13 @@ fn list_activity(s: &AgentSession, offline: bool) -> (&'static str, &'static str
         ("ended", _) | (_, "ended") if muster_agent::side_chat::is_child(&s.id) => {
             ("ended", "This side chat has ended.")
         }
-        ("ended", _) | (_, "ended") => (
+        ("ended", _) | (_, "ended") if resumes => (
             "idle",
             "The session is not running; sending a message tries to resume it.",
         ),
+        ("ended", _) | (_, "ended") => {
+            ("idle", "Update Muster on the host to resume this session.")
+        }
         ("idle", _) => ("idle", "The session is idle."),
         (_, "running") => (
             "active",
@@ -559,18 +569,45 @@ mod projection_tests {
     #[test]
     fn list_activity_distinguishes_turn_evidence_within_one_indicator() {
         let mut s = AgentSession::default();
-        assert_eq!(list_activity(&s, false).0, "unconfirmed");
+        assert_eq!(list_activity(&s, false, true).0, "unconfirmed");
         s.process_state = "running".into();
-        let process = list_activity(&s, false);
-        assert_eq!(list_activity(&s, true).0, "unconfirmed");
+        let process = list_activity(&s, false, true);
+        assert_eq!(list_activity(&s, true, true).0, "unconfirmed");
         assert_eq!(process.0, "active");
         s.last_turn_outcome = "completed".into();
-        assert_eq!(list_activity(&s, false).0, "completed");
+        assert_eq!(list_activity(&s, false, true).0, "completed");
         s.state = "running".into();
-        assert_eq!(list_activity(&s, false).0, process.0);
-        assert_ne!(list_activity(&s, false).1, process.1);
+        assert_eq!(list_activity(&s, false, true).0, process.0);
+        assert_ne!(list_activity(&s, false, true).1, process.1);
         s.state = "waiting_approval".into();
-        assert_eq!(list_activity(&s, false).0, "waiting_approval");
+        assert_eq!(list_activity(&s, false, true).0, "waiting_approval");
+        // An exited process: idle either way, but only a host that resumes
+        // the session is promised a resume (ADR 0383).
+        let exited = AgentSession {
+            state: "idle".into(),
+            process_state: "ended".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            list_activity(&exited, false, true),
+            (
+                "idle",
+                "The session is not running; sending a message tries to resume it."
+            )
+        );
+        assert_eq!(
+            list_activity(&exited, false, false),
+            ("idle", "Update Muster on the host to resume this session.")
+        );
+        // A cloud turn that failed or was stopped says so, not "idle".
+        let cloud = AgentSession {
+            mode: "cloud".into(),
+            state: "idle".into(),
+            process_state: "running".into(),
+            last_turn_outcome: "failed".into(),
+            ..Default::default()
+        };
+        assert_eq!(list_activity(&cloud, false, true).0, "failed");
         for (provider, launch, want) in [
             ("codex", "desktop", "ChatGPT Desktop"),
             ("chatgpt", "", "ChatGPT Desktop"),

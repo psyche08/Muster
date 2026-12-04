@@ -1258,6 +1258,14 @@ async fn side_chat_rpc() {
     .unwrap();
     let agent = daemon.agent().unwrap();
     agent.rescan().await;
+    // New clients resume an exited session only on a host that says so.
+    assert!(
+        daemon
+            .device_info()
+            .services
+            .iter()
+            .any(|s| s == muster_proto::AGENT_SEND_EXITED)
+    );
     let local = client(&daemon).await;
     let operation = |s: &str, act: Action, op: &str, question: &str| {
         Req::AgentSideQuestion(v1::AgentSideQuestionRequest {

@@ -32,6 +32,11 @@ pub const TERMINAL_RUN_HISTORY: &str = "terminal.runs.v1";
 /// a Windows one advertises it; a Windows host's Codex adapter only sends
 /// (ADR 0384).
 pub const APP_CONTROL: &str = "agent.app.control.v1";
+/// DeviceInfo capability: the host resumes an ordinary session whose app or
+/// worker process exited, and starts a side chat on it, instead of refusing
+/// both as ended (ADR 0383). A client keeps the older read-only gate for a
+/// host it knows lacks this.
+pub const AGENT_SEND_EXITED: &str = "agent.send.exited.v1";
 
 pub const MAX_ENVELOPE: usize = 8 * 1024 * 1024;
 /// The largest diagnostics upload; fits an envelope with room to spare.

@@ -1080,12 +1080,13 @@ pub(super) fn intent_open_agent(state: &mut State, ctx: &Ctx, o: app::OpenAgent)
 
 pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentSend) {
     // Only an ended side chat or an archive refuses; an ordinary session
-    // whose process exited is resumed by the host (ADR 0383).
-    if let Some(reason) = state
-        .chat
-        .as_ref()
-        .and_then(|c| muster_agent::side_chat::read_only_reason(&c.session))
-    {
+    // whose process exited is resumed by the host (ADR 0383), unless that
+    // host is older and still refuses it.
+    if let Some(reason) = state.chat.as_ref().and_then(|c| {
+        muster_agent::side_chat::read_only_reason(&c.session)
+            .map(str::to_owned)
+            .or_else(|| crate::render::exited_on_older_host(state, &c.session))
+    }) {
         state.toast(reason, true);
         return;
     }

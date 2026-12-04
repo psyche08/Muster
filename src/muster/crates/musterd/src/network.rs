@@ -360,6 +360,9 @@ impl Daemon {
             services.push("agent.send.status.v1".to_string());
             services.push("agent.send.confirm.v1".to_string());
             services.push("agent.questions.v1".to_string());
+            // A send or side chat on a session whose process exited is
+            // resumed, not refused as ended (ADR 0383).
+            services.push(muster_proto::AGENT_SEND_EXITED.to_string());
             if crate::agent_bridge::drives_desktop(self.platform().as_ref()) {
                 // Desktop Chat mode (Claude / ChatGPT apps through Accessibility).
                 services.push("agent.chat".to_string());

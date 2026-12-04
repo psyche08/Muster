@@ -6,38 +6,61 @@ impl AgentService {
     /// Summarize verified activity without changing any session's own turn or
     /// controller state. Walk upward so descendants outside the 200-child wire
     /// summary still count, with provider boundaries and cycle protection.
+    /// Side chats count too: they are listed only under their parent (ADR
+    /// 0383), so a Codex thread the parent attached and a Muster side chat
+    /// that is answering show on the parent's row.
     pub(crate) fn descendant_activity(inner: &Inner) -> HashMap<String, String> {
+        const NESTED: [&str; 3] = ["subagent", "subsession", "sidechat"];
         let mut activity = HashMap::new();
+        let mut raise = |origin: &str, parent: Option<&str>, provider: &str, state: &str| {
+            let mut visited = HashSet::from([origin]);
+            let mut next = parent;
+            while let Some(parent) = next
+                .and_then(|id| inner.catalog.get(id))
+                .filter(|p| p.provider.as_str() == provider && visited.insert(p.id.as_str()))
+            {
+                let value = activity
+                    .entry(parent.id.clone())
+                    .or_insert_with(|| state.to_owned());
+                if state == "waiting_approval" {
+                    *value = state.to_owned();
+                }
+                next = parent
+                    .parent_id
+                    .as_deref()
+                    .filter(|_| NESTED.contains(&parent.relation));
+            }
+        };
         for child in inner
             .catalog
             .values()
-            .filter(|d| matches!(d.relation, "subagent" | "subsession") && !d.archived)
+            .filter(|d| NESTED.contains(&d.relation) && !d.archived)
         {
             let Some(summary) = Self::project_summary(inner, &child.id) else {
                 continue;
             };
-            if !matches!(summary.state.as_str(), "running" | "waiting_approval") {
-                continue;
+            if matches!(summary.state.as_str(), "running" | "waiting_approval") {
+                raise(
+                    &child.id,
+                    child.parent_id.as_deref(),
+                    child.provider.as_str(),
+                    &summary.state,
+                );
             }
-            let mut visited = HashSet::from([child.id.as_str()]);
-            let mut current = child;
-            while matches!(current.relation, "subagent" | "subsession") {
-                let Some(parent) = current
-                    .parent_id
-                    .as_deref()
-                    .and_then(|id| inner.catalog.get(id))
-                    .filter(|p| p.provider == child.provider && visited.insert(p.id.as_str()))
-                else {
-                    break;
-                };
-                let value = activity
-                    .entry(parent.id.clone())
-                    .or_insert_with(|| summary.state.clone());
-                if summary.state == "waiting_approval" {
-                    *value = summary.state.clone();
-                }
-                current = parent;
-            }
+        }
+        // Muster's own side chats are journal rows, not catalog entries.
+        for side in inner
+            .sides
+            .iter()
+            .flat_map(|store| store.rows.values())
+            .filter(|s| s.state == "running" && !s.archived)
+        {
+            raise(
+                &side.id,
+                Some(&side.parent_session_id),
+                &side.provider,
+                &side.state,
+            );
         }
         activity
     }
@@ -275,17 +298,24 @@ impl AgentService {
         crate::catalog::merge_bound_transcripts(rows, &cli.claude_bindings())
     }
 
-    /// Visible sessions, newest first.
+    /// Every unarchived session this host lists, side chats included, newest
+    /// first. Lookups need side chats: the session that owns a pending
+    /// interaction, whether an agent is working, an AX selection prefix. A
+    /// list a person sees filters them with `catalog::listed` (ADR 0383).
     pub fn list(&self, provider: Option<Provider>, limit: usize) -> Vec<AgentSession> {
         let inner = self.inner.lock().unwrap();
         self.list_locked(&inner, provider, limit)
     }
 
     /// Membership and native names from the same committed discovery snapshot.
+    /// Side chats are reached through their parent's sub-sessions, so the
+    /// catalog leaves them out (ADR 0383).
     pub fn catalog_snapshot(&self) -> CatalogSnapshot {
         let inner = self.inner.lock().unwrap();
+        let mut sessions = self.list_locked(&inner, None, usize::MAX);
+        sessions.retain(crate::catalog::listed);
         CatalogSnapshot {
-            sessions: self.list_locked(&inner, None, usize::MAX),
+            sessions,
             sections: inner.sections.sections.clone(),
             notices: inner.sections.notices.clone(),
         }
@@ -298,12 +328,10 @@ impl AgentService {
         limit: usize,
     ) -> Vec<AgentSession> {
         let mut activity = Self::descendant_activity(inner);
-        // Side chats, Muster's journal children and provider threads a parent
-        // attached, are reached through that parent's sub-sessions (ADR 0383).
         let mut sessions: Vec<AgentSession> = inner
             .catalog
             .iter()
-            .filter(|(_, d)| !d.hidden && !d.archived && d.relation != "sidechat")
+            .filter(|(_, d)| !d.hidden && !d.archived)
             .filter(|(_, d)| provider.is_none_or(|p| d.provider == p))
             .filter_map(|(id, _)| {
                 let mut session = Self::project_summary(inner, id)?;
@@ -319,6 +347,15 @@ impl AgentService {
                     .filter_map(|(id, _)| Self::project_cloud(inner, id)),
             )
             .collect();
+        if let Some(store) = &inner.sides {
+            sessions.extend(
+                store
+                    .rows
+                    .values()
+                    .filter(|s| provider.is_none_or(|p| p.as_str() == s.provider))
+                    .cloned(),
+            );
+        }
         if provider.is_none() {
             if let Some(cli) = &self.cli {
                 sessions.extend(

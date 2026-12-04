@@ -946,10 +946,12 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
             .ends_with("/v1/code/sessions/session_cloud1/events")
     );
     assert!(posted.body.unwrap().contains("And the tests"));
-    // A stopped worker ended a turn, not the conversation: a prompt still
-    // goes to the provider (ADR 0383).
+    // A stopped worker ended a turn, not the conversation: the list shows
+    // the turn's outcome, and a prompt still goes to the provider (ADR 0383).
     let stopped = "cloud:claude:session_cloud2";
     assert_eq!(by_id(stopped).state, "ended");
+    assert_eq!(by_id(stopped).last_turn_outcome, "interrupted");
+    assert!(cloud.last_turn_outcome.is_empty());
     assert_eq!(
         service.send_to(stopped, "Try again").await.unwrap(),
         stopped
@@ -1403,12 +1405,52 @@ async fn cli_started_claude_sessions_archive_in_muster_until_new_activity() {
 
 /// Side chats live under their parent (ADR 0383): neither Muster's journal
 /// child nor a Codex thread its parent attached is a catalog row, and both
-/// remain the parent's sub-sessions.
+/// remain the parent's sub-sessions. The attached thread's activity shows
+/// on the parent's row, and lookups that are not lists still find it.
 #[tokio::test]
 async fn side_chats_are_sub_sessions_never_catalog_rows() {
+    use muster_agent::controller::{Controller, ProcessIdentity, ProcessState};
+    use muster_agent::model::{ControllerKind, SessionState};
     use muster_proto::v1::{AgentSideQuestionRequest, agent_side_question_request::Action};
     const PARENT: &str = "11111111-1111-4111-8111-111111111111";
     const ATTACHED: &str = "22222222-2222-4222-8222-222222222222";
+    /// The Codex app shows the attached thread waiting for an approval.
+    struct Waiting;
+    #[async_trait::async_trait]
+    impl Controller for Waiting {
+        fn kind(&self) -> ControllerKind {
+            ControllerKind::NativeApp
+        }
+        fn session_id(&self) -> String {
+            ATTACHED.into()
+        }
+        fn state(&self) -> SessionState {
+            SessionState::WaitingApproval
+        }
+        fn process_identity(&self) -> ProcessIdentity {
+            ProcessIdentity { pid: 42, start: 10 }
+        }
+        fn process_state(&self) -> ProcessState {
+            ProcessState::Running
+        }
+        fn pending(&self) -> Vec<muster_agent::PendingInteraction> {
+            vec![muster_agent::PendingInteraction {
+                id: "attached-approval".into(),
+                session: ATTACHED.into(),
+                ..Default::default()
+            }]
+        }
+        async fn send(&self, _: &str) -> Result<(), muster_agent::Error> {
+            unreachable!()
+        }
+        async fn respond(&self, _: &str, _: &str, _: &str) -> Result<(), muster_agent::Error> {
+            unreachable!()
+        }
+        async fn interrupt(&self) -> Result<(), muster_agent::Error> {
+            unreachable!()
+        }
+        async fn stop(&self) {}
+    }
     let dir = tempfile::tempdir().unwrap();
     let state = rusqlite::Connection::open(dir.path().join("state_5.sqlite")).unwrap();
     state.execute_batch("CREATE TABLE threads(id TEXT,title TEXT,cwd TEXT,updated_at INTEGER,source TEXT,thread_source TEXT,originator TEXT,history_mode TEXT,attached_thread_parent_id TEXT,archived INTEGER);").unwrap();
@@ -1441,7 +1483,6 @@ async fn side_chats_are_sub_sessions_never_catalog_rows() {
     let ids = |rows: Vec<muster_proto::v1::AgentSession>| -> Vec<String> {
         rows.into_iter().map(|s| s.id).collect()
     };
-    assert_eq!(ids(service.list(None, 0)), [PARENT]);
     assert_eq!(ids(service.catalog_snapshot().sessions), [PARENT]);
     let subsessions = ids(service.session(PARENT).unwrap().subsessions);
     assert!(subsessions.contains(&child), "{subsessions:?}");
@@ -1450,4 +1491,34 @@ async fn side_chats_are_sub_sessions_never_catalog_rows() {
         "{subsessions:?}"
     );
     assert!(service.session(&child).is_some());
+    // Lookups that are not lists keep both: `list` is complete.
+    let mut all = ids(service.list(None, 0));
+    all.sort();
+    let mut expected = vec![PARENT.to_string(), ATTACHED.into(), child.clone()];
+    expected.sort();
+    assert_eq!(all, expected);
+
+    // The attached thread waits for an approval in the Codex app.
+    service.attach(std::sync::Arc::new(Waiting));
+    assert_eq!(service.session(ATTACHED).unwrap().state, "waiting_approval");
+    let catalog = service.catalog_snapshot().sessions;
+    assert_eq!(ids(catalog.clone()), [PARENT]);
+    assert_eq!(catalog[0].descendant_activity, "waiting_approval");
+    assert_eq!(
+        service.session(PARENT).unwrap().descendant_activity,
+        "waiting_approval"
+    );
+    // `muster respond` names no session: its owner is found by scanning
+    // `list` for the interaction, as musterd's native_session does.
+    let owner = service
+        .list(None, 0)
+        .into_iter()
+        .find(|s| {
+            service
+                .pending(&s.id)
+                .iter()
+                .any(|i| i.id == "attached-approval")
+        })
+        .map(|s| s.id);
+    assert_eq!(owner.as_deref(), Some(ATTACHED));
 }

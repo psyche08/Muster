@@ -20,6 +20,16 @@ pub(super) fn action(
     draft: Option<app::ChatDraft>,
 ) {
     let op_id = state.op_id();
+    // An older host refuses a side chat on a parent whose process exited.
+    if action == Action::Create
+        && let Some(reason) = state
+            .chat
+            .as_ref()
+            .and_then(|c| crate::render::exited_on_older_host(state, &c.session))
+    {
+        state.toast(reason, true);
+        return;
+    }
     let Some(chat) = state.chat.as_mut() else {
         return;
     };

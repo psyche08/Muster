@@ -333,7 +333,7 @@ async fn only_an_ended_side_chat_or_an_archive_refuses_input() {
         ..ordinary.clone()
     });
     let view = crate::render::view_model(&state).chat.unwrap();
-    assert_eq!(view.composer_disabled_reason, "Session ended · Read only");
+    assert_eq!(view.composer_disabled_reason, "Side chat ended · Read only");
     assert_eq!(view.session.unwrap().state, "ended");
     assert!(!view.can_create_side_chat && !view.can_end_side_chat);
     assert!(!view.voice.unwrap().available);
@@ -2014,6 +2014,172 @@ async fn a_windows_hosts_limit_outlasts_a_failed_poll_and_leaves_with_the_member
         ),
     );
     assert!(!state.known_hosts.contains_key("pc"));
+}
+
+/// A host before ADR 0383 refuses a send or a side chat on an ordinary
+/// session whose process exited. Against such a host the client keeps that
+/// rule and its list does not promise a resume. A host that advertises
+/// `AGENT_SEND_EXITED`, a host not heard from yet and this device's own
+/// daemon resume the session.
+#[tokio::test]
+async fn an_exited_session_is_resumed_only_where_its_host_says_so() {
+    let (_dir, ctx, mut state) = phone().await;
+    network::msg_network(&mut state, &ctx, network_of(vec![mac("mac", "online")]));
+    state.screen = Screen::Chat;
+    state.voice_input = v1::VoiceInputStatus {
+        supported: true,
+        enabled: true,
+        key_stored: true,
+        ..Default::default()
+    };
+    let exited = |n: u8, device: &str| v1::AgentSession {
+        id: format!("11111111-1111-4111-8111-11111111111{n}"),
+        provider: "claude".into(),
+        mode: "code".into(),
+        state: "ended".into(),
+        process_state: "ended".into(),
+        device_id: device.into(),
+        device_name: "Studio".into(),
+        ..Default::default()
+    };
+    let open = |state: &mut State, session: v1::AgentSession| {
+        state.agents.sessions = vec![session.clone()];
+        state.chat = Some(crate::state::Chat {
+            device: session.device_id.clone(),
+            session,
+            ..Default::default()
+        });
+        state.toasts.clear();
+    };
+    let hint = |state: &State| -> (String, String) {
+        let vm = crate::render::view_model(state);
+        let id = &state.chat.as_ref().unwrap().session.id;
+        vm.agents
+            .unwrap()
+            .sections
+            .iter()
+            .flat_map(|g| &g.rows)
+            .find(|r| r.session.as_ref().is_some_and(|s| &s.id == id))
+            .map(|r| (r.activity.clone(), r.activity_hint.clone()))
+            .unwrap()
+    };
+    let send = |state: &mut State, text: &str| {
+        agents::intent_agent_send(
+            state,
+            &ctx,
+            app::AgentSend {
+                text: text.into(),
+                ..Default::default()
+            },
+        )
+    };
+    let resumes = |state: &mut State, session: v1::AgentSession, what: &str| {
+        open(state, session);
+        let view = crate::render::view_model(state).chat.unwrap();
+        assert!(view.composer_disabled_reason.is_empty(), "{what}");
+        assert!(view.can_create_side_chat, "{what}");
+        assert!(view.voice.unwrap().available, "{what}");
+        assert_eq!(
+            hint(state).1,
+            "The session is not running; sending a message tries to resume it.",
+            "{what}"
+        );
+        send(state, "An ordinary send");
+        assert!(state.chat.as_ref().unwrap().sending, "{what}");
+        assert!(state.toasts.is_empty(), "{what}: {:?}", state.toasts);
+    };
+    let report = |services: Vec<String>| {
+        Msg::ManualDevice(
+            "mac".into(),
+            Ok(v1::DeviceInfo {
+                platform: "macos".into(),
+                services,
+                ..Default::default()
+            }),
+        )
+    };
+
+    // Not heard from yet: the host decides.
+    resumes(&mut state, exited(1, "mac"), "unknown host");
+
+    // An older host: read-only as before, without promising a resume.
+    msg(&mut state, &ctx, report(vec!["agent".into()]));
+    open(&mut state, exited(2, "mac"));
+    let reason = "Not running · Update Muster on Studio to resume it";
+    let view = crate::render::view_model(&state).chat.unwrap();
+    assert_eq!(view.composer_disabled_reason, reason);
+    assert!(!view.can_create_side_chat && !view.voice.unwrap().available);
+    assert_eq!(view.session.unwrap().state, "idle");
+    assert_eq!(
+        hint(&state),
+        (
+            "idle".into(),
+            "Update Muster on the host to resume this session.".into()
+        )
+    );
+    for text in ["An ordinary send", "/btw A side question"] {
+        send(&mut state, text);
+    }
+    side_chat::action(
+        &mut state,
+        &ctx,
+        v1::agent_side_question_request::Action::Create,
+        "",
+        "",
+        None,
+    );
+    let chat = state.chat.as_ref().unwrap();
+    assert!(!chat.sending && chat.side_request.is_none());
+    assert!(admitted_rows(&state).is_empty());
+    assert_eq!(state.toasts.len(), 3);
+    assert!(state.toasts.iter().all(|t| t.text == reason));
+    // Without a device name the host is named generically; a running
+    // session on the same host is unaffected.
+    open(
+        &mut state,
+        v1::AgentSession {
+            device_name: String::new(),
+            ..exited(3, "mac")
+        },
+    );
+    assert_eq!(
+        crate::render::view_model(&state)
+            .chat
+            .unwrap()
+            .composer_disabled_reason,
+        "Not running · Update Muster on the host to resume it"
+    );
+    open(
+        &mut state,
+        v1::AgentSession {
+            state: "running".into(),
+            process_state: "running".into(),
+            ..exited(4, "mac")
+        },
+    );
+    assert!(
+        crate::render::view_model(&state)
+            .chat
+            .unwrap()
+            .composer_disabled_reason
+            .is_empty()
+    );
+
+    // An updated host says it resumes exited sessions.
+    msg(
+        &mut state,
+        &ctx,
+        report(vec!["agent".into(), muster_proto::AGENT_SEND_EXITED.into()]),
+    );
+    resumes(&mut state, exited(5, "mac"), "updated host");
+
+    // This device's own daemon is this build, whatever it reported.
+    state.self_info = Some(v1::DeviceInfo {
+        services: vec!["agent".into()],
+        ..Default::default()
+    });
+    let local = state.self_id.clone();
+    resumes(&mut state, exited(6, &local), "this device");
 }
 
 /// A watch that ends before its first event reports the final response (a

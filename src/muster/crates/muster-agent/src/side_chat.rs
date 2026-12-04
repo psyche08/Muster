@@ -377,6 +377,64 @@ mod tests {
         );
     }
 
+    /// A side chat is not a list row (ADR 0383): while it answers, its
+    /// parent's row shows the work, and `list` still holds the child.
+    #[tokio::test]
+    async fn an_answering_side_chat_shows_on_its_parents_row() {
+        const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = dir.path().join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        std::fs::write(
+            sessions.join(format!("rollout-{PARENT}.jsonl")),
+            format!(
+                "{}\n",
+                serde_json::json!({"type":"session_meta","payload":{"id":PARENT,"source":"desktop"}})
+            ),
+        )
+        .unwrap();
+        let service = crate::AgentService::start(crate::AgentConfig {
+            codex_home: Some(dir.path().into()),
+            claude_home: None,
+            catdesk_home: None,
+            deepseek_home: None,
+            claude_desktop: None,
+            poll: Duration::from_secs(3600),
+            rescan: Duration::from_secs(3600),
+            ..Default::default()
+        });
+        service.rescan().await;
+        let activity = || {
+            service.catalog_snapshot().sessions[0]
+                .descendant_activity
+                .clone()
+        };
+        assert!(activity().is_empty());
+        let child = {
+            let mut inner = service.inner.lock().unwrap();
+            let parent = crate::AgentService::project_summary(&inner, PARENT).unwrap();
+            // Admitting a question starts the answer without its worker.
+            let (child, work) = inner
+                .sides
+                .as_mut()
+                .unwrap()
+                .admit(&parent, None, "why?")
+                .unwrap();
+            assert!(work.is_some());
+            child
+        };
+        assert_eq!(service.session(&child).unwrap().state, "running");
+        let catalog = service.catalog_snapshot().sessions;
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].id, PARENT);
+        assert_eq!(activity(), "running");
+        assert_eq!(
+            service.session(PARENT).unwrap().descendant_activity,
+            "running"
+        );
+        assert!(service.list(None, 0).iter().any(|s| s.id == child));
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn codex_asks_only_the_temporary_fork_of_a_paginated_thread() {

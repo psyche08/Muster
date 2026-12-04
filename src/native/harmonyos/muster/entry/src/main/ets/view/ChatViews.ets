@@ -168,10 +168,11 @@ export struct ChatView {
             }
             .width('100%').padding({ left: 8, right: 8 })
           }
-          // Rust names why this conversation takes no new message.
-          // One composer per conversation: a new key starts an empty draft.
-          if ((this.chat().composerDisabledReason ?? '') !== '' || this.chat().session?.readOnly === true) {
-            Text(this.chat().composerDisabledReason || 'Subagent · Read only').fontSize(12).opacity(0.6).padding(12)
+          // Rust names why this conversation takes no new message; the reason
+          // replaces the composer. One composer per conversation: a new key
+          // starts an empty draft.
+          if ((this.chat().composerDisabledReason ?? '') !== '') {
+            Text(this.chat().composerDisabledReason ?? '').fontSize(12).opacity(0.6).padding(12)
           } else {
             ForEach([this.sessionKey()], (key: string): void => {
               // Top and bottom: the keyboard is up from the start, below the crease.
