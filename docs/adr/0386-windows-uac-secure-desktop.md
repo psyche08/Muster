@@ -225,13 +225,26 @@ Done for phase 1, on macOS with cross toolchains:
   `muster_secure_surface.h` with `-Wpedantic`.
 - GitHub Actions is disabled (ADR 0016), so no hosted CI ran.
 
+Done on the Windows test PC, with MSYS2 UCRT64 (GCC 16.2.0, CMake
+4.5.1) and no service touched:
+
+- The engine (`sunshine` target, `MUSTER_ENGINE_ONLY`) and
+  `stream-host.cpp` were built from the staged sources with the flags in
+  `build-windows-host.py`. Recompiling the four engine files that include
+  the changed headers produced no warnings.
+- The cross-built test binaries ran: `muster-local` 2 passed, including
+  the pipe-owner test, and `muster-secure-surface` 10 passed.
+- For that build, the sources and pinned archives were fetched on a Mac,
+  and the NVENC header tags were supplied through `CPM_*_SOURCE` because
+  the PC could not reach GitHub. Boost's `libs/headers/include` was filled
+  from the 1.89.0 library headers, as `b2 headers` would. The per-SDK
+  NVENC objects see Boost only there, or through an MSYS2 Boost package
+  in the compiler's default path.
+
 Not done:
 
-- The Sunshine engine was not built. Its Windows build needs MSYS2 UCRT64,
-  which neither the Mac nor the test PC has. The edits to `display.h`,
-  `display_base.cpp` and `display_wgc.cpp` are not compiled.
-- The new pipe-owner test in `muster-local` and the helper only run on
-  Windows; neither was run.
+- `build-windows-host.py` itself was not run end to end, and no package
+  was assembled.
 - Nothing was installed or run on a device.
 
 Device acceptance, with RDP disconnected:
