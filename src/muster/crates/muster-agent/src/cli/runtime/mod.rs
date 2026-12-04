@@ -1,5 +1,6 @@
 //! Owns native provider children and their durable CLI session journal.
-mod catboss;
+pub mod catboss;
+mod options;
 mod process;
 pub(crate) mod program;
 mod translate;
@@ -50,6 +51,24 @@ struct Session {
     worktree: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     catboss_model: String,
+    /// The model and service tier the provider reported for this session,
+    /// used only to price turn usage (ADR 0375). Display only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    usage_model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    usage_tier: String,
+    /// The last cumulative token total Codex reported for this thread, so a
+    /// repeated report is not counted as a new request in a later turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    usage_total: Option<u64>,
+    /// The model and reasoning effort chosen in Muster (ADR 0377), as the
+    /// CLI names them; empty keeps the CLI's own. Kept with the session so a
+    /// child started again after a restart runs the same way. Older
+    /// journals lack them and read as empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    effort: String,
 }
 /// What a create may ask for beyond its directory and agent; see
 /// `OrcaCreateRequest` fields 5-7. The default is a session in the named
@@ -226,6 +245,21 @@ impl NativeRuntime {
     fn items(&self, session: &str) -> Result<Vec<Value>, Error> {
         Self::read_items(&self.store.lock().unwrap(), session)
     }
+    /// One journal item's body, without reading the whole session.
+    fn item_body(&self, session: &str, id: &str) -> Result<Option<Value>, Error> {
+        let store = self.store.lock().unwrap();
+        let body: Option<String> = store
+            .db
+            .query_row(
+                "SELECT body FROM items WHERE session=? AND id=?",
+                params![session, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        body.map(|b| serde_json::from_str(&b).map_err(|_| unavailable("CLI journal is corrupt")))
+            .transpose()
+    }
     fn read_items(store: &Store, session: &str) -> Result<Vec<Value>, Error> {
         let mut q = store.db.prepare("SELECT id,seq,revision,observed,body FROM items WHERE session=? ORDER BY seq LIMIT 10001").map_err(db_error)?;
         let rows = q
@@ -341,6 +375,11 @@ impl NativeRuntime {
             permission_mode: mode,
             worktree: options.worktree.clone(),
             catboss_model: options.catboss_model.clone(),
+            usage_model: String::new(),
+            usage_tier: String::new(),
+            usage_total: None,
+            model: String::new(),
+            effort: String::new(),
         };
         let tx = store.db.transaction().map_err(db_error)?;
         tx.execute(
@@ -438,6 +477,16 @@ impl NativeRuntime {
         if s.agent == "claude" && !s.provider_id.is_empty() {
             args.extend(["--resume".into(), s.provider_id.clone()]);
         }
+        // The journaled choice (ADR 0377); a CatBoss session's gateway names
+        // its own model. Values were checked when they were chosen.
+        if s.agent == "claude" && s.catboss_model.is_empty() {
+            if options::valid_value(&s.model) {
+                args.extend(["--model".into(), s.model.clone()]);
+            }
+            if options::valid_value(&s.effort) {
+                args.extend(["--effort".into(), s.effort.clone()]);
+            }
+        }
         let env = self
             .session_env
             .lock()
@@ -477,29 +526,15 @@ impl NativeRuntime {
                 process
                     .write(json!({"method":"initialized","params":{}}))
                     .await?;
-                let mut params = json!({
-                    "cwd":s.cwd, "approvalPolicy":"on-request", "sandbox":"workspace-write"
-                });
-                if gateway.is_some() {
-                    params["model"] = json!(s.catboss_model);
-                    params["modelProvider"] = json!("catboss");
-                }
-                let method = if s.provider_id.is_empty() {
-                    "thread/start"
-                } else {
-                    params["threadId"] = json!(s.provider_id);
-                    "thread/resume"
-                };
-                let reply = process.request(method, params).await?;
-                let thread = string(&reply["thread"], "id")?;
-                if !s.provider_id.is_empty() && thread != s.provider_id {
-                    return Err(Error::Conflict("Codex resumed a different thread".into()));
-                }
-                self.update(id, |s| s.provider_id = thread)?;
+                // The thread waits for the first send (`thread`): reading
+                // options needs only an initialized app-server (ADR 0377).
             } else {
-                process
+                let reply = process
                     .request("initialize", json!({"subtype":"initialize","hooks":{}}))
                     .await?;
+                if let Some(models) = reply["models"].as_array() {
+                    *process.models.lock().unwrap() = Some(models.clone());
+                }
             }
             Ok::<_, Error>(())
         }
@@ -510,6 +545,91 @@ impl NativeRuntime {
         }
         running.insert(id.into(), process.clone());
         Ok(process)
+    }
+    /// Codex: the session's thread on this child, started or resumed once.
+    /// Codex saves a thread only with its first turn, so a thread is started
+    /// only to send one; reading options never starts one (ADR 0377).
+    async fn thread(&self, id: &str, process: &Arc<Process>) -> Result<(), Error> {
+        if process.thread.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let _opening = process.opening.lock().await;
+        if process.thread.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let s = self.session(id)?;
+        if let Err(error) = self.open_thread(id, &s, process).await {
+            process.stop();
+            let mut running = self.running.lock().await;
+            if running.get(id).is_some_and(|p| Arc::ptr_eq(p, process)) {
+                running.remove(id);
+            }
+            return Err(error);
+        }
+        process.thread.store(true, Ordering::Release);
+        Ok(())
+    }
+    async fn open_thread(&self, id: &str, s: &Session, process: &Process) -> Result<(), Error> {
+        let mut params = json!({
+            "cwd":s.cwd, "approvalPolicy":"on-request", "sandbox":"workspace-write"
+        });
+        if !s.catboss_model.is_empty() {
+            params["model"] = json!(s.catboss_model);
+            params["modelProvider"] = json!("catboss");
+        }
+        let (reply, resumed) = if s.provider_id.is_empty() {
+            (process.request("thread/start", params).await?, false)
+        } else {
+            let mut resume = params.clone();
+            resume["threadId"] = json!(s.provider_id);
+            match process.request("thread/resume", resume).await {
+                Ok(reply) => (reply, true),
+                // A thread that never had a turn was not saved ("no rollout
+                // found for thread id"), so it cannot be resumed. With no
+                // answer or turn journaled nothing is lost (at most the
+                // user's own message of a first turn that never ran): start
+                // a new one rather than failing every later send.
+                Err(Error::Conflict(_)) if !self.has_conversation(id)? => {
+                    self.update(id, |s| s.provider_id.clear())?;
+                    (process.request("thread/start", params).await?, false)
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        *process.reported.lock().unwrap() = (
+            reply["model"].as_str().unwrap_or_default().to_owned(),
+            reply["reasoningEffort"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        );
+        let thread = string(&reply["thread"], "id")?;
+        if resumed && thread != s.provider_id {
+            return Err(Error::Conflict("Codex resumed a different thread".into()));
+        }
+        // What the turns of this thread are priced at.
+        let (model, tier) = (
+            reply["model"].as_str().unwrap_or_default().to_owned(),
+            reply["serviceTier"].as_str().unwrap_or_default().to_owned(),
+        );
+        self.update(id, |s| {
+            s.provider_id = thread;
+            s.usage_model = model;
+            s.usage_tier = tier;
+        })?;
+        Ok(())
+    }
+    /// Whether the CLI ever ran a turn of this session: a turn, or any
+    /// message but the user's own, which is journaled before the turn is.
+    fn has_conversation(&self, id: &str) -> Result<bool, Error> {
+        Ok(self.items(id)?.iter().any(|item| {
+            let body = &item["body"];
+            match body["kind"].as_str() {
+                Some("turn") => true,
+                Some("message") => body["role"] != "user",
+                _ => false,
+            }
+        }))
     }
     /// Drop every session environment. A session can be prompted again, and
     /// its child respawned, for as long as this runtime lives, so entries are
@@ -895,6 +1015,9 @@ impl NativeRuntime {
             ));
         }
         let process = self.process(id).await?;
+        if self.session(id)?.agent == "codex" {
+            self.thread(id, &process).await?;
+        }
         let s = self.session(id)?;
         self.item(
             id,
@@ -903,11 +1026,24 @@ impl NativeRuntime {
         )?;
         self.update(id, |s| s.state = "running".into())?;
         let sent = if s.agent == "codex" {
+            let mut params =
+                json!({"threadId":s.provider_id,"input":[{"type":"text","text":text}]});
+            // Codex keeps a turn's model and effort for later turns too;
+            // sending the journaled choice each time also covers a thread
+            // resumed after a restart (ADR 0377).
+            if s.catboss_model.is_empty() {
+                if !s.model.is_empty() {
+                    params["model"] = json!(s.model);
+                    // Price this turn at the model it runs on (ADR 0375).
+                    let model = s.model.clone();
+                    self.update(id, |s| s.usage_model = model)?;
+                }
+                if !s.effort.is_empty() {
+                    params["effort"] = json!(s.effort);
+                }
+            }
             process
-                .request(
-                    "turn/start",
-                    json!({"threadId":s.provider_id,"input":[{"type":"text","text":text}]}),
-                )
+                .request("turn/start", params)
                 .await
                 .map(|r| r["turn"]["id"].as_str().is_some())
         } else {
@@ -931,6 +1067,177 @@ impl NativeRuntime {
             };
         }
         Ok(())
+    }
+    /// The session's model and effort choices, after choosing `set` (a model
+    /// and/or an effort by name; empty keeps it). Starts the child when it
+    /// is not running, since the catalog is the CLI's own, but never a Codex
+    /// thread. A CatBoss session's model is fixed and refuses a choice.
+    pub(super) async fn options(
+        &self,
+        id: &str,
+        key: &str,
+        set: Option<(&str, &str)>,
+    ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
+        let _guard = self.mutations.lock().await;
+        self.ensure_active()?;
+        let s = self.session(id)?;
+        if !s.catboss_model.is_empty() {
+            if set.is_some_and(|(model, effort)| !model.is_empty() || !effort.is_empty()) {
+                return Err(Error::Invalid(
+                    "A CatBoss session keeps the model chosen when it was created".into(),
+                ));
+            }
+            return Ok(options::fixed(key, &s.catboss_model));
+        }
+        let process = self.process(id).await?;
+        let mut models = self.model_catalog(&s, &process).await?;
+        let (reported_model, reported_effort) = self.reported(&s, &process).await?;
+        let catalog = models.len();
+        options::include_running(&mut models, &s.model, &reported_model);
+        let mut model = options::selected(&models, &s.model, &reported_model);
+        let mut effort = if s.effort.is_empty() {
+            reported_effort
+        } else {
+            s.effort.clone()
+        };
+        if let Some((model_name, effort_name)) = set {
+            // Every name is checked before anything is written.
+            let picked = if model_name.is_empty() {
+                None
+            } else {
+                Some(options::pick(&models, model_name)?)
+            };
+            let target = picked.or(model);
+            let effort_value = if effort_name.is_empty() {
+                None
+            } else {
+                let current = target
+                    .ok_or_else(|| Error::Invalid("Choose a model before its effort".into()))?;
+                Some(options::pick_effort(current, effort_name)?)
+            };
+            if let Some(picked) = picked {
+                // The effort carries over where the new model offers it.
+                // Otherwise it is replaced in the journal and in the CLI
+                // alike, since both CLIs keep an effort across a model
+                // change, so the next turn runs the effort that is shown.
+                let carried = options::carried_effort(picked, &effort);
+                let replaced = carried != effort;
+                if s.agent == "claude" {
+                    process
+                        .request(
+                            "set_model",
+                            json!({"subtype":"set_model","model":picked.value}),
+                        )
+                        .await?;
+                    if replaced && effort_value.is_none() && !carried.is_empty() {
+                        process
+                            .request(
+                                "apply_flag_settings",
+                                json!({"subtype":"apply_flag_settings","settings":{"effortLevel":carried}}),
+                            )
+                            .await?;
+                    }
+                }
+                self.update(id, |s| {
+                    s.model = picked.value.clone();
+                    if replaced {
+                        s.effort = carried.clone();
+                    }
+                })?;
+                effort = carried;
+                model = Some(picked);
+            }
+            if let Some(value) = effort_value {
+                if s.agent == "claude" {
+                    process
+                        .request(
+                            "apply_flag_settings",
+                            json!({"subtype":"apply_flag_settings","settings":{"effortLevel":value}}),
+                        )
+                        .await?;
+                }
+                self.update(id, |s| s.effort = value.clone())?;
+                effort = value;
+            }
+        }
+        // A row listed only for the model the session ran (`include_running`)
+        // goes once another is chosen: it could no longer be picked.
+        let value = model.map(|m| m.value.clone());
+        if models.len() > catalog && value.as_deref() != Some(models[catalog].value.as_str()) {
+            models.truncate(catalog);
+        }
+        let model = value.and_then(|v| models.iter().find(|m| m.value == v));
+        Ok(options::shown(key, &models, model, &effort))
+    }
+    /// The model and effort the CLI says it runs: Claude's applied settings;
+    /// Codex's thread, or, before the first send starts one, the
+    /// configuration a thread would start with.
+    async fn reported(&self, s: &Session, process: &Process) -> Result<(String, String), Error> {
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        if s.agent == "claude" {
+            let reply = process
+                .request("get_settings", json!({"subtype":"get_settings"}))
+                .await?;
+            return Ok((
+                text(&reply["applied"]["model"]),
+                text(&reply["applied"]["effort"]),
+            ));
+        }
+        if process.thread.load(Ordering::Acquire) {
+            return Ok(process.reported.lock().unwrap().clone());
+        }
+        // An app-server without `config/read` leaves the CLI's default row.
+        let config = process
+            .request("config/read", json!({"cwd": s.cwd}))
+            .await
+            .map(|reply| reply["config"].clone())
+            .unwrap_or(Value::Null);
+        Ok((
+            text(&config["model"]),
+            text(&config["model_reasoning_effort"]),
+        ))
+    }
+    /// The CLI's model catalog, read once per child.
+    async fn model_catalog(
+        &self,
+        s: &Session,
+        process: &Process,
+    ) -> Result<Vec<options::Model>, Error> {
+        let known = process.models.lock().unwrap().clone();
+        let raw = match known {
+            Some(raw) => raw,
+            None if s.agent == "codex" => {
+                let mut data = Vec::new();
+                let mut cursor = Value::Null;
+                // A handful of pages; the catalog is a picker, not an archive.
+                for _ in 0..8 {
+                    let reply = process
+                        .request("model/list", json!({"cursor":cursor,"includeHidden":false}))
+                        .await?;
+                    data.extend(reply["data"].as_array().cloned().unwrap_or_default());
+                    cursor = reply["nextCursor"].clone();
+                    if !cursor.is_string() {
+                        break;
+                    }
+                }
+                *process.models.lock().unwrap() = Some(data.clone());
+                data
+            }
+            None => {
+                return Err(unavailable(
+                    "This Claude Code CLI did not list its models; update it",
+                ));
+            }
+        };
+        let models = if s.agent == "codex" {
+            options::codex_models(&raw)
+        } else {
+            options::claude_models(&raw)
+        };
+        if models.is_empty() {
+            return Err(unavailable("The CLI offered no models"));
+        }
+        Ok(models)
     }
     async fn interrupt(&self, id: &str) -> Result<(), Error> {
         let process = self
@@ -1042,6 +1349,157 @@ impl NativeRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR 0377: a Codex thread journaled without a turn (as an options read
+    /// once left one) was never saved, so Codex cannot resume it. With no
+    /// conversation journaled the next send starts a new thread; once the
+    /// session has one, a refused resume is still an error.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unsaved_codex_thread_is_replaced_only_before_a_conversation() {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+        for conversation in [false, true] {
+            let journal = tempfile::tempdir().unwrap();
+            let cwd = tempfile::tempdir().unwrap();
+            let programs = HashMap::from([("codex".into(), fixture.clone())]);
+            let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+            let id = runtime
+                .create(
+                    cwd.path().to_str().unwrap(),
+                    "codex",
+                    "create",
+                    &HashMap::new(),
+                    &CreateOptions::default(),
+                )
+                .unwrap();
+            runtime
+                .update(&id, |s| s.provider_id = "thread-1".into())
+                .unwrap();
+            // The user's own message of a first turn that never ran is not
+            // a conversation; an answer is.
+            runtime
+                .item(
+                    &id,
+                    "user:earlier",
+                    json!({"kind":"message","role":"user","blocks":[]}),
+                )
+                .unwrap();
+            if conversation {
+                runtime
+                    .item(
+                        &id,
+                        "earlier",
+                        json!({"kind":"message","role":"assistant","blocks":[]}),
+                    )
+                    .unwrap();
+            }
+            let sent = runtime
+                .apply(&id, "send", Action::Send("hello".into()))
+                .await;
+            let methods: Vec<String> =
+                std::fs::read_to_string(cwd.path().join("provider-requests.jsonl"))
+                    .unwrap()
+                    .lines()
+                    .filter_map(|line| {
+                        serde_json::from_str::<Value>(line).unwrap()["method"]
+                            .as_str()
+                            .map(str::to_owned)
+                    })
+                    .filter(|m| m.starts_with("thread/") || m == "turn/start")
+                    .collect();
+            if conversation {
+                assert!(sent.is_err());
+                assert_eq!(methods, ["thread/resume"]);
+                assert_eq!(runtime.session(&id).unwrap().provider_id, "thread-1");
+            } else {
+                sent.unwrap();
+                assert_eq!(methods, ["thread/resume", "thread/start", "turn/start"]);
+            }
+            drop(runtime);
+        }
+    }
+
+    /// ADR 0375 with ADR 0377: a Codex turn run on a chosen model is priced
+    /// at that model, not at the one the thread reported when it opened.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_codex_turn_is_priced_at_its_chosen_model() {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let programs = HashMap::from([("codex".into(), fixture)]);
+        let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "codex",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        runtime.update(&id, |s| s.model = "model-b".into()).unwrap();
+        runtime
+            .apply(&id, "send", Action::Send("hello".into()))
+            .await
+            .unwrap();
+        assert_eq!(runtime.session(&id).unwrap().usage_model, "model-b");
+        drop(runtime);
+    }
+
+    /// ADR 0377: a choice the catalog dropped is listed while it is the
+    /// session's model, and no longer once another is chosen.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_dropped_choice_is_listed_until_another_is_chosen() {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let programs = HashMap::from([("codex".into(), fixture)]);
+        let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "codex",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        runtime.update(&id, |s| s.model = "model-x".into()).unwrap();
+        let names = |shown: &muster_proto::v1::AgentChatOptions| {
+            shown
+                .models
+                .iter()
+                .map(|m| (m.name.clone(), m.selected))
+                .collect::<Vec<_>>()
+        };
+        let shown = runtime.options(&id, "k", None).await.unwrap();
+        assert_eq!(
+            names(&shown),
+            [
+                ("Model A".to_string(), false),
+                ("Model B".to_string(), false),
+                ("model-x".to_string(), true)
+            ]
+        );
+        let chosen = runtime
+            .options(&id, "k", Some(("Model A", "")))
+            .await
+            .unwrap();
+        assert_eq!(
+            names(&chosen),
+            [
+                ("Model A".to_string(), true),
+                ("Model B".to_string(), false)
+            ]
+        );
+        drop(runtime);
+    }
+
     #[test]
     fn one_owner_per_store() {
         let dir = tempfile::tempdir().unwrap();

@@ -39,5 +39,7 @@
 	<string>Muster signs presence proofs for sensitive actions with Touch ID.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Muster reaches your other devices directly on the local network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Muster records your voice only after you tap the microphone in the composer, and sends it to the speech-to-text service you set up in Settings.</string>
 </dict>
 </plist>

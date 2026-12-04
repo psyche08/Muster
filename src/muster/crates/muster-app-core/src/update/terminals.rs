@@ -106,6 +106,8 @@ pub(super) fn open_terminal(state: &mut State, ctx: &Ctx, session: String) {
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     });
     state.go(Screen::Terminal);
     attach(state, ctx, device, session, token);
@@ -587,6 +589,8 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     });
     state.go(Screen::Terminal);
     let backend = ctx.backend.clone();
@@ -655,6 +659,9 @@ pub(super) fn apply_frame(terminal: &mut Terminal, frame: v1::TerminalFrame) {
         terminal.desktop_attach_command = frame.desktop_attach_command;
         terminal.iterm2_attach_command = frame.iterm2_attach_command;
         terminal.native_sources = frame.native_sources;
+        if frame.theme.is_some() {
+            terminal.theme = frame.theme;
+        }
         terminal.lines = frame.lines;
         terminal.lines.sort_by_key(|l| l.index);
     } else {
@@ -676,6 +683,9 @@ pub(super) fn apply_frame(terminal: &mut Terminal, frame: v1::TerminalFrame) {
         terminal.lines.retain(|l| l.index < frame.rows);
     }
     terminal.cursor = (frame.cursor_x, frame.cursor_y);
+    if !frame.ended {
+        terminal.cursor_hidden = frame.cursor_hidden;
+    }
     terminal.rev = frame.rev;
     if frame.ended {
         terminal.ended = true;
@@ -1214,6 +1224,8 @@ pub(super) fn session_terminal_ready(
                 desktop_attach_command: String::new(),
                 iterm2_attach_command: String::new(),
                 native_sources: Vec::new(),
+                theme: None,
+                cursor_hidden: false,
             });
             state.session_terminal.active = true;
             attach(state, ctx, device, session, token);

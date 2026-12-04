@@ -21,6 +21,7 @@ serde_json.workspace = true
 libc.workspace = true
 russh = { version = "0.63", default-features = false, features = ["ring"] }
 vte = "0.15"
+unicode-width = "0.2"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

@@ -163,6 +163,9 @@ async fn runtime_overrides_stale_transcript_and_late_exit_cannot_detach_new_laun
     );
     service.rescan().await;
     assert_eq!(service.session(SESSION).unwrap().state, "ended");
+    // Only a side chat ends (ADR 0383): an exited app process leaves the
+    // conversation open to a send, which the delivery path resumes.
+    service.check_send_target(SESSION).unwrap();
     let replacement = Arc::new(Observed {
         identity: ProcessIdentity { pid: 42, start: 11 },
         process: Mutex::new(ProcessState::Running),

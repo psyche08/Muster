@@ -12,6 +12,17 @@ pub(super) struct Process {
     pub dead: AtomicBool,
     pub generation: String,
     claude: bool,
+    /// The CLI's model catalog as it answered (Claude's `initialize`
+    /// `models`, Codex's `model/list` pages), once read (ADR 0377).
+    pub models: Mutex<Option<Vec<Value>>>,
+    /// The model and effort the CLI reports running (Codex's thread).
+    pub reported: Mutex<(String, String)>,
+    /// Codex: this child has started or resumed the session's thread. A
+    /// child that only read options has none (ADR 0377).
+    pub thread: AtomicBool,
+    /// Held while the thread is started or resumed, so two sends racing on
+    /// a new child open one thread.
+    pub opening: tokio::sync::Mutex<()>,
 }
 impl Process {
     #[allow(clippy::too_many_arguments)]
@@ -75,6 +86,10 @@ impl Process {
             dead: AtomicBool::new(false),
             generation: random(),
             claude,
+            models: Mutex::new(None),
+            reported: Mutex::new(Default::default()),
+            thread: AtomicBool::new(false),
+            opening: tokio::sync::Mutex::new(()),
         });
         let weak = Arc::downgrade(&process);
         tokio::spawn(async move {

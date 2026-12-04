@@ -24,6 +24,9 @@ ALLOWED = {
     "muster-proto": set(),
     "muster-paths": set(),
     "muster-local": set(),
+    # File protection's rule model and decision (ADR 0378): pure, like the
+    # trust model, so the app core and the extension's ABI share it.
+    "muster-fileguard": set(),
     "muster-windows-tpm": {"muster-core"},
     # Infrastructure: storage, transport, relay, push.
     "muster-store": {"muster-core"},
@@ -76,8 +79,12 @@ ALLOWED = {
         "muster-terminal",
         "muster-core",
         "muster-net",
+        "muster-fileguard",  # Validates the file protection draft (ADR 0378).
     },
     "muster-ffi": {"muster-paths", "muster-app-core", "muster-terminal"},
+    # The C ABI of the Endpoint Security system extension, a separate root
+    # process (ADR 0378): its storage and the decision, nothing else.
+    "muster-fileguard-ffi": {"muster-fileguard"},
 }
 
 SECTION = re.compile(r"^\[(?P<name>[^\]]+)\]\s*$")

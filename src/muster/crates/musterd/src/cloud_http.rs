@@ -32,17 +32,30 @@ pub(crate) fn with_platform_trust(
     builder: reqwest::ClientBuilder,
 ) -> anyhow::Result<reqwest::ClientBuilder> {
     #[cfg(target_os = "macos")]
-    let builder = {
-        use rustls_platform_verifier::BuilderVerifierExt;
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()?
-        .with_platform_verifier()?
-        .with_no_client_auth();
-        builder.use_preconfigured_tls(tls)
-    };
+    let builder = builder.use_preconfigured_tls(os_tls()?);
     Ok(builder)
+}
+
+/// OS trust on a Mac and on an iPhone or iPad, whose core embeds this
+/// daemon. Scoped to voice input (ADR 0377): the owner's speech-to-text
+/// service may sit behind a CA they trust on the device.
+pub(crate) fn with_device_trust(
+    builder: reqwest::ClientBuilder,
+) -> anyhow::Result<reqwest::ClientBuilder> {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let builder = builder.use_preconfigured_tls(os_tls()?);
+    Ok(builder)
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn os_tls() -> anyhow::Result<rustls::ClientConfig> {
+    use rustls_platform_verifier::BuilderVerifierExt;
+    Ok(rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()?
+    .with_platform_verifier()?
+    .with_no_client_auth())
 }
 
 fn client_builder() -> reqwest::ClientBuilder {

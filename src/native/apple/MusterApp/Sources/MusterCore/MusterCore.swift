@@ -295,6 +295,22 @@ public final class MusterCore: MusterShell {
 
     public func multica(_ request: Muster_V1_MulticaRequest) { send(.multica(request)) }
     public func vision(_ request: Muster_V1_VisionRequest) { send(.vision(request)) }
+    /// macOS file protection (ADR 0378): Shared Rust validates `rule`.
+    public func fileGuard(_ action: Muster_App_FileGuardAction.Action, ruleID: String = "",
+                          rule: Muster_App_FileGuardRuleView? = nil) {
+        send(.fileGuard(.with {
+            $0.action = action
+            $0.ruleID = ruleID
+            if let rule { $0.rule = rule }
+        }))
+    }
+
+    /// Voice input's settings (ADR 0377); the API key goes out once and never comes back.
+    public func voiceInput(_ request: Muster_V1_VoiceInputRequest) { send(.voiceInput(request)) }
+    /// One composer recording; the open chat's `voice` answers with the text for `id`.
+    public func voiceTranscribe(id: String, audio: Data, mediaType: String) {
+        send(.voiceTranscribe(.with { $0.id = id; $0.audio = audio; $0.mediaType = mediaType }))
+    }
 
     public func desktopUpdate(_ action: Muster_App_DesktopUpdateAction.Action) { send(.desktopUpdateAction(.with { $0.action = action })) }
     public func desktopSetup(_ action: Muster_App_DesktopSetupAction.Action) { send(.desktopSetupAction(.with { $0.action = action })) }

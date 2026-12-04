@@ -454,6 +454,9 @@ async fn opens_a_pre_cutover_session_and_expires_its_old_prompt() {
         .unwrap();
     }
     drop(db);
+    // The prior turn saved its thread (the fixture refuses to resume one
+    // that never had a turn, as Codex does).
+    std::fs::write(cwd.path().join("codex-thread-saved"), "").unwrap();
 
     let runtime = NativeRuntime::with_programs(dir.path(), programs()).unwrap();
     let (events, _) = tokio::sync::broadcast::channel(32);
@@ -809,5 +812,284 @@ async fn catboss_children_keep_their_profiles_and_model_after_restart() {
             tokio::time::sleep(Duration::from_millis(150)).await;
             std::fs::remove_file(log).unwrap();
         }
+    }
+}
+
+fn frames(cwd: &std::path::Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(cwd.join("provider-requests.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// ADR 0377: a CLI session lists its CLI's own models, journals a choice
+/// by name, and runs the next turn — also after a restart — with it.
+#[tokio::test]
+async fn cli_model_and_effort_are_chosen_journaled_and_applied() {
+    for agent in ["codex", "claude"] {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let directory = cwd.path().to_str().unwrap();
+        let mut id = String::new();
+        for restart in [false, true] {
+            let runtime = NativeRuntime::with_programs(journal.path(), programs()).unwrap();
+            let (events, _) = tokio::sync::broadcast::channel(64);
+            let source = Source::new(runtime, events);
+            if restart {
+                source.discover().await.unwrap();
+            } else {
+                id = source
+                    .create(directory, agent, "create", &HashMap::new())
+                    .await
+                    .unwrap();
+                let shown = source.model_options(&id, None).await.unwrap();
+                assert_eq!(shown.session, id);
+                let names: Vec<_> = shown.models.iter().map(|m| m.name.as_str()).collect();
+                let default = if agent == "codex" {
+                    "Model A"
+                } else {
+                    "Default (recommended)"
+                };
+                assert_eq!(names, [default, "Model B"], "{agent}");
+                assert!(shown.models[0].selected && !shown.models[1].selected);
+                assert!(!shown.model_fixed);
+                assert!(
+                    source
+                        .model_options(&id, Some(("Model Z", "")))
+                        .await
+                        .is_err()
+                );
+                // An effort the chosen model does not offer is refused
+                // before anything is written.
+                assert!(
+                    source
+                        .model_options(&id, Some(("Model B", "Low")))
+                        .await
+                        .is_err()
+                );
+                let chosen = source
+                    .model_options(&id, Some(("Model B", "High")))
+                    .await
+                    .unwrap();
+                assert!(chosen.models[1].selected, "{agent}");
+                assert_eq!(chosen.effort, "High");
+                assert_eq!(
+                    chosen
+                        .efforts
+                        .iter()
+                        .map(|e| e.name.as_str())
+                        .collect::<Vec<_>>(),
+                    ["Medium", "High"]
+                );
+            }
+            // After a restart the journal still names the choice.
+            let shown = source.model_options(&id, None).await.unwrap();
+            assert!(shown.models[1].selected, "{agent} restart={restart}");
+            assert_eq!(shown.effort, "High", "{agent} restart={restart}");
+            source
+                .operation(
+                    &id,
+                    if restart { "second" } else { "first" },
+                    Action::Send("hello".into()),
+                )
+                .await
+                .unwrap();
+            wait_prompt(&source, &id).await;
+            let frames = frames(cwd.path());
+            if agent == "codex" {
+                let turn = frames
+                    .iter()
+                    .rev()
+                    .find(|f| f["method"] == "turn/start")
+                    .unwrap();
+                assert_eq!(turn["params"]["model"], "model-b");
+                assert_eq!(turn["params"]["effort"], "high");
+            } else if restart {
+                let argv = frames.iter().find_map(|f| f["argv"].as_array()).unwrap();
+                assert!(
+                    argv.windows(2)
+                        .any(|s| s[0] == "--model" && s[1] == "model-b")
+                );
+                assert!(
+                    argv.windows(2)
+                        .any(|s| s[0] == "--effort" && s[1] == "high")
+                );
+            } else {
+                let request = |subtype: &str| {
+                    frames
+                        .iter()
+                        .find(|f| f["request"]["subtype"] == subtype)
+                        .cloned()
+                        .unwrap()
+                };
+                assert_eq!(request("set_model")["request"]["model"], "model-b");
+                assert_eq!(
+                    request("apply_flag_settings")["request"]["settings"]["effortLevel"],
+                    "high"
+                );
+            }
+            source.shutdown();
+            drop(source);
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let _ = std::fs::remove_file(cwd.path().join("provider-requests.jsonl"));
+        }
+    }
+}
+
+/// A CatBoss session's model is fixed at creation (ADR 0336): it is shown
+/// read-only and a choice is refused without starting the child.
+#[tokio::test]
+async fn a_catboss_sessions_model_is_shown_fixed() {
+    let journal = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let runtime = NativeRuntime::with_programs(journal.path(), programs()).unwrap();
+    let (events, _) = tokio::sync::broadcast::channel(64);
+    let source = Source::new(runtime, events);
+    let options = CreateOptions {
+        catboss_model: "example/coding".into(),
+        ..Default::default()
+    };
+    let id = source
+        .create_with(
+            cwd.path().to_str().unwrap(),
+            "codex",
+            "create",
+            &HashMap::new(),
+            &options,
+        )
+        .await
+        .unwrap();
+    let shown = source.model_options(&id, None).await.unwrap();
+    assert!(shown.model_fixed);
+    assert_eq!(shown.models.len(), 1);
+    assert_eq!(shown.models[0].name, "example/coding");
+    assert!(shown.models[0].selected);
+    assert!(
+        source
+            .model_options(&id, Some(("Model B", "")))
+            .await
+            .is_err()
+    );
+    assert!(frames(cwd.path()).is_empty(), "no child was started");
+    source.shutdown();
+}
+
+/// ADR 0377: Codex saves a thread only with its first turn, so reading a
+/// new session's options must not start one that a restart could never
+/// resume. Before the first send the configuration names the model.
+#[tokio::test]
+async fn reading_options_never_starts_a_codex_thread() {
+    let journal = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let mut id = String::new();
+    for restart in [false, true] {
+        let runtime = NativeRuntime::with_programs(journal.path(), programs()).unwrap();
+        let (events, _) = tokio::sync::broadcast::channel(64);
+        let source = Source::new(runtime, events);
+        if restart {
+            source.discover().await.unwrap();
+            source
+                .operation(&id, "first", Action::Send("hello".into()))
+                .await
+                .unwrap();
+            wait_prompt(&source, &id).await;
+        } else {
+            id = source
+                .create(
+                    cwd.path().to_str().unwrap(),
+                    "codex",
+                    "create",
+                    &HashMap::new(),
+                )
+                .await
+                .unwrap();
+            let shown = source.model_options(&id, None).await.unwrap();
+            assert!(shown.models[0].selected);
+            assert_eq!(shown.effort, "Low");
+        }
+        let methods: Vec<String> = frames(cwd.path())
+            .iter()
+            .filter_map(|f| f["method"].as_str().map(str::to_owned))
+            .collect();
+        if restart {
+            assert!(methods.contains(&"thread/start".to_owned()), "{methods:?}");
+            assert!(
+                !methods.contains(&"thread/resume".to_owned()),
+                "{methods:?}"
+            );
+        } else {
+            assert!(methods.contains(&"config/read".to_owned()), "{methods:?}");
+            assert!(
+                !methods.iter().any(|m| m.starts_with("thread/")),
+                "{methods:?}"
+            );
+        }
+        source.shutdown();
+        drop(source);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let _ = std::fs::remove_file(cwd.path().join("provider-requests.jsonl"));
+    }
+}
+
+/// ADR 0377: switching to a model that lacks the current effort replaces
+/// the effort in the journal and in the CLI, so the next turn runs the one
+/// shown: Codex's default for the model, else the nearest lower level.
+#[tokio::test]
+async fn a_model_change_replaces_an_effort_the_new_model_lacks() {
+    for agent in ["codex", "claude"] {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let runtime = NativeRuntime::with_programs(journal.path(), programs()).unwrap();
+        let (events, _) = tokio::sync::broadcast::channel(64);
+        let source = Source::new(runtime, events);
+        let id = source
+            .create(
+                cwd.path().to_str().unwrap(),
+                agent,
+                "create",
+                &HashMap::new(),
+            )
+            .await
+            .unwrap();
+        let first = if agent == "codex" {
+            "Model A"
+        } else {
+            "Default (recommended)"
+        };
+        let low = source
+            .model_options(&id, Some((first, "Low")))
+            .await
+            .unwrap();
+        assert_eq!(low.effort, "Low", "{agent}");
+        // Model B offers medium and high only.
+        let switched = source
+            .model_options(&id, Some(("Model B", "")))
+            .await
+            .unwrap();
+        assert!(switched.models[1].selected, "{agent}");
+        assert_eq!(switched.effort, "Medium", "{agent}");
+        source
+            .operation(&id, "first", Action::Send("hello".into()))
+            .await
+            .unwrap();
+        wait_prompt(&source, &id).await;
+        let frames = frames(cwd.path());
+        if agent == "codex" {
+            let turn = frames.iter().find(|f| f["method"] == "turn/start").unwrap();
+            assert_eq!(turn["params"]["model"], "model-b");
+            assert_eq!(turn["params"]["effort"], "medium");
+        } else {
+            let applied: Vec<_> = frames
+                .iter()
+                .filter(|f| f["request"]["subtype"] == "apply_flag_settings")
+                .map(|f| f["request"]["settings"]["effortLevel"].clone())
+                .collect();
+            assert_eq!(applied, ["low", "medium"]);
+        }
+        // The journal agrees: read again, the same effort is shown.
+        let again = source.model_options(&id, None).await.unwrap();
+        assert_eq!(again.effort, "Medium", "{agent}");
+        source.shutdown();
     }
 }

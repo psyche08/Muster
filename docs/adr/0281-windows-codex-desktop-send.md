@@ -1,8 +1,8 @@
 # ADR 0281: Verify the Windows Codex thread before sending
 
 - Date: 2026-11-22
-- Status: Proposed
-- Related: ADR 0045, ADR 0095, ADR 0234
+- Status: Proposed; continued in [ADR 0384](0384-windows-codex-desktop-diagnosable-and-send-only.md)
+- Related: ADR 0045, ADR 0095, ADR 0234, ADR 0384
 
 ## Context
 
@@ -35,3 +35,18 @@ denied permission to create one. The live desktop exposed one header action and
 two editor candidates during an active turn. The Copy menu was observed, but
 a live deeplink, an ordinary idle send, and a provider-written receipt remain
 device acceptance items.
+
+### Continued in ADR 0384
+
+On 2026-12-03 a paired send to a current Codex build stopped inside this
+adapter and reported only "Codex desktop does not expose the required thread
+controls". [ADR 0384](0384-windows-codex-desktop-diagnosable-and-send-only.md)
+adds the following:
+
+- Each stage now reports a count-only failure reason, and the read-only
+  `muster debug ax-code` diagnostic shows the counts on the Windows host.
+- Clients and the Windows daemon now offer only a prompt for these threads.
+- It lists the remaining device acceptance: recalibrate the selectors, then
+  run AX-02 idle send.
+
+This adapter's flow, clipboard handling and receipt rules are unchanged.

@@ -427,12 +427,14 @@ pub(crate) async fn call_cancellable(
                 .ok_or(Error::NotFound(e)),
             other => other,
         },
+        // Boxed: each arm is a large state machine, and inline they
+        // overflow a 2 MiB stack in unoptimized builds.
         Action::Operate(o) if o.kind == "multica_create" => {
-            multica_create::start(daemon, o, cancel).await
+            Box::pin(multica_create::start(daemon, o, cancel)).await
         }
-        Action::Operate(o) => operate(daemon, o).await,
-        Action::Reconcile(o) => reconcile(daemon, o).await,
-        Action::Adopt(a) => adopt(daemon, a).await,
+        Action::Operate(o) => Box::pin(operate(daemon, o)).await,
+        Action::Reconcile(o) => Box::pin(reconcile(daemon, o)).await,
+        Action::Adopt(a) => Box::pin(adopt(daemon, a)).await,
     }
 }
 

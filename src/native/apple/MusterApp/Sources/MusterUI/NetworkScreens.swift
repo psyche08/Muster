@@ -572,35 +572,81 @@ struct SettingsView: View {
         case network = "Network"
         case device = "This device"
         case integrations = "Integrations"
+        case fileProtection = "文件保护"
 
         var icon: String {
             switch self {
-            case .general: "slider.horizontal.3"
-            case .members: "person.2"
-            case .sharing: "lock.shield"
+            case .general: "gearshape.fill"
+            case .members: "person.2.fill"
+            case .sharing: "lock.shield.fill"
             case .network: "network"
-            case .device: "info.circle"
-            case .integrations: "square.grid.2x2"
+            case .device: "desktopcomputer"
+            case .integrations: "square.grid.2x2.fill"
+            case .fileProtection: "lock.doc.fill"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .general: .gray
+            case .members: .blue
+            case .sharing: .green
+            case .network: .indigo
+            case .device: .orange
+            case .integrations: .purple
+            case .fileProtection: .red
             }
         }
     }
 
+    private var visibleCategories: [Category] {
+        Category.allCases.filter { group in
+            (group != .sharing || vm.localDeviceHasServices)
+                && (group != .integrations || ((vm.vision.supported || vm.multica.supported) && !vm.embedded))
+                && (group != .fileProtection || FileProtectionSettings.shows(vm))
+        }
+    }
+
+    private func categoryRow(_ group: Category) -> some View {
+        Label {
+            Text(group.rawValue)
+        } icon: {
+            SettingsIcon(systemImage: group.icon, tint: group.tint)
+        }
+        .accessibilityIdentifier("settings-category-\(group)")
+    }
+
     private var categoryList: some View {
+        #if os(macOS)
+        List(selection: Binding(get: { category ?? .general }, set: { category = $0 })) {
+            ForEach(visibleCategories, id: \.self) { group in
+                categoryRow(group).tag(group)
+            }
+        }
+        .listStyle(.sidebar)
+        #else
         List {
-            ForEach(Category.allCases, id: \.self) { group in
-                if group != .sharing || vm.localDeviceHasServices {
-                    if group != .integrations || ((vm.vision.supported || vm.multica.supported) && !vm.embedded) {
-                        Button { category = group } label: {
-                            HStack {
-                                Label(group.rawValue, systemImage: group.icon)
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                    }
+            Section {
+                Button { category = .general } label: {
+                    HStack {
+                        SettingsAppCard(device: vm.self_p)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+            Section {
+                ForEach(visibleCategories, id: \.self) { group in
+                    Button { category = group } label: {
+                        HStack {
+                            categoryRow(group)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
             }
         }
+        #endif
     }
 
     private func settingsDetail(_ group: Category) -> some View {
@@ -612,6 +658,7 @@ struct SettingsView: View {
             case .network: networkSettings
             case .device: deviceSettings
             case .integrations: integrationsSettings
+            case .fileProtection: FileProtectionSettings(core: core, view: vm.fileGuard)
             }
         }
         .groupedForm()
@@ -621,12 +668,19 @@ struct SettingsView: View {
     @ViewBuilder
     private var generalSettings: some View {
         Section {
+            SettingsAppCard(device: vm.self_p)
+        }
+        if vm.desktopUpdate.supported {
+            SettingsUpdateSection(core: core, update: vm.desktopUpdate)
+        }
+        Section {
             ConversationStylePicker()
         } header: {
             Text("Appearance")
         } footer: {
             Text("Conversation rendering style. It is a local display preference: it does not select an agent or change authorization.")
         }
+        VoiceInputSettings(core: core, status: vm.voiceInput)
         #if os(iOS)
         Section {
             LayoutPicker()
@@ -649,6 +703,17 @@ struct SettingsView: View {
             NavigationLink("性能监控") { PerformanceMonitorView(core: core, devices: vm.serviceDevices) }
         }
         #endif
+        Section {
+            LabeledContent("许可证", value: "Apache-2.0")
+            NavigationLink {
+                AcknowledgementsView()
+            } label: {
+                Label("开源致谢", systemImage: "heart.text.square")
+            }
+            .accessibilityIdentifier("settings-open-acknowledgements")
+        } header: {
+            Text("关于")
+        }
     }
 
     @ViewBuilder
@@ -869,34 +934,6 @@ struct SettingsView: View {
                     Button("Copy") { copyToPasteboard(line) }
                 }
             }
-            LabeledContent("Version", value: vm.self_p.version.isEmpty ? "not reported" : vm.self_p.version)
-            LabeledContent("Commit") {
-                Text(vm.self_p.commit.isEmpty ? "not reported" : vm.self_p.commit)
-                    .font(.system(.body, design: .monospaced)).textSelection(.enabled)
-            }
-        }
-        if vm.desktopUpdate.supported {
-            Section {
-                Toggle("自动更新", isOn: Binding(
-                    get: { vm.desktopUpdate.automatic },
-                    set: { on in
-                        UserDefaults.standard.set(on, forKey: AutoUpdatePreference.key)
-                        core.desktopUpdate(on ? .autoOn : .autoOff)
-                    }
-                ))
-                Text(updateStatus(vm.desktopUpdate.status))
-                if !vm.desktopUpdate.version.isEmpty { Text("新版本：\(vm.desktopUpdate.version)") }
-                if !vm.desktopUpdate.error.isEmpty { Text(vm.desktopUpdate.error).foregroundStyle(.red).textSelection(.enabled) }
-                if vm.desktopUpdate.canCheck { Button("检查更新") { core.desktopUpdate(.check) } }
-                if vm.desktopUpdate.canDownload { Button("下载更新") { core.desktopUpdate(.download) } }
-                if vm.desktopUpdate.canInstall { Button("安装并重启 Muster") { core.desktopUpdate(.install) } }
-            } header: {
-                Text("Muster 更新")
-            } footer: {
-                if vm.desktopUpdate.automatic {
-                    Text("每 6 小时检查一次签名更新并自动下载；这台 Mac 15 分钟无人操作、没有发送、终端连接或 Locked Use 时自动安装并重启 Muster，锁屏时也会进行。")
-                }
-            }
         }
     }
 
@@ -955,20 +992,6 @@ struct SettingsView: View {
     }
 }
 #endif
-
-private func updateStatus(_ status: String) -> String {
-    switch status {
-    case "checking": "正在检查更新…"
-    case "available": "有新版本可用"
-    case "downloading": "正在下载并验证更新…"
-    case "ready": "更新已就绪，安装将短暂中断远程连接"
-    case "waiting": "正在等待保护事务结束，后台服务保持运行…"
-    case "installing": "正在安装并重启…"
-    case "current": "已是最新版本"
-    case "error": "更新未完成，可重试"
-    default: "从 linsheng.dev 获取签名更新"
-    }
-}
 
 #if canImport(SwiftUI)
 /// Locked Use and the forced mask side by side under a Mac (ADR 0212). Both

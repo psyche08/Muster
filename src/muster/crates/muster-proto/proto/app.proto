@@ -61,6 +61,8 @@ message Intent {
     muster.v1.MulticaMutation multica_mutation = 139;
     bool multica_mutation_acknowledge = 138;
     muster.v1.VisionRequest vision = 93;
+    muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0377)
+    VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
 
     OpenAgents open_agents = 30;
     AgentCatalogAction agent_catalog_action = 92;
@@ -107,7 +109,17 @@ message Intent {
     SessionViewApplied session_view_applied = 135;
     NativeCreate native_create = 136;
     AgentLoadWork agent_load_work = 137;
+
+    FileGuardAction file_guard = 320; // macOS file protection (ADR 0378)
   }
+}
+
+// One recording for the open chat's composer (ADR 0377). `id` is the
+// shell's nonce, echoed in ChatView.voice.transcript_id with the text.
+message VoiceTranscribe {
+  string id = 1;
+  bytes audio = 2;
+  string media_type = 3;
 }
 
 // Native timing acknowledgement only; never a business-state transition.
@@ -443,6 +455,89 @@ message SetPushToken {
   bytes token = 2;
 }
 
+// ------------------------------------------------------- file protection
+// macOS file protection (ADR 0378): an Endpoint Security system extension
+// enforces a rule set Shared Rust validated (muster-fileguard). The shell
+// renders FileGuardView, reports OS facts and carries opaque bytes; it
+// decides neither rule validity nor what a state means.
+
+message FileGuardAction {
+  enum Action {
+    REFRESH = 0;
+    INSTALL = 1;       // activate (or update) the system extension
+    UNINSTALL = 2;
+    EDIT = 3;          // open the editor on rule_id; empty: a new rule
+    SAVE_RULE = 4;     // the editor's fields in `rule`, as typed
+    CANCEL_EDIT = 5;
+    REMOVE = 6;        // rule_id
+    APPLY = 7;         // send the draft to the extension
+    DISCARD = 8;       // drop draft changes
+    OPEN_SETTINGS = 9; // the System Settings pane FileGuardView names
+  }
+  Action action = 1;
+  string rule_id = 2;
+  FileGuardRuleView rule = 3;
+}
+message FileGuardRuleView {
+  string id = 1;
+  string path = 2;
+  bool subtree = 3;                // the path and everything below it
+  repeated string operations = 4;  // FileGuardOperationView.key
+  bool audit = 5;                  // record only, never deny
+  // team:<ID>, signing:<ID|platform>:<signing id>, path:<executable>,
+  // cdhash:<40 hex>; Shared Rust parses them.
+  repeated string allowed = 6;
+  bool allow_platform_binaries = 7;
+  string summary = 8;              // projected; ignored in SAVE_RULE
+  string note = 9;
+}
+message FileGuardOperationView {
+  string key = 1;
+  string label = 2;
+  bool default_on = 3;
+}
+message FileGuardEventView {
+  string time = 1;
+  string path = 2;
+  string operation = 3;
+  string process = 4;
+  bool denied = 5;   // false: an audit-only record
+  string rule = 6;
+}
+message FileGuardView {
+  enum State {
+    CHECKING = 0;
+    UNAVAILABLE = 1;             // this build carries no extension
+    NOT_INSTALLED = 2;
+    AWAITING_APPROVAL = 3;       // allow it in System Settings
+    NEEDS_FULL_DISK_ACCESS = 4;
+    ACTIVE = 5;
+    REBOOT_REQUIRED = 6;
+    UNINSTALLING = 7;
+    ERROR = 8;
+  }
+  bool visible = 1;
+  State state = 2;
+  string status = 3;            // one line
+  string detail = 4;            // what to do next
+  bool busy = 5;
+  bool can_install = 6;
+  string install_label = 7;
+  bool can_uninstall = 8;
+  string settings_label = 9;    // non-empty: offer OPEN_SETTINGS
+  repeated FileGuardRuleView rules = 10;
+  bool dirty = 11;
+  bool can_apply = 12;
+  bool can_edit = 13;
+  string message = 14;
+  repeated FileGuardEventView events = 15; // newest first
+  repeated FileGuardOperationView operations = 16;
+  FileGuardRuleView editor = 17;  // present while a rule is being edited
+  string editor_error = 18;
+  string editor_field = 19;       // path | operations | allowed | note
+  string allowed_hint = 20;
+}
+
 // --------------------------------------------------------------- effects
 
 // The shell performs one and answers with EffectResult under the same id.
@@ -463,7 +558,49 @@ message Effect {
     FinishDesktopUpdate finish_desktop_update = 13;
     ActivateNetwork activate_network = 14;
     SendDiagnostic send_diagnostic = 15;
+
+    FileGuardEffect file_guard = 320; // macOS only; answered with FileGuardFacts
   }
+}
+
+// What the file protection adapter does with the OS. Every answer carries
+// FileGuardFacts in EffectResult.data.
+message FileGuardEffect {
+  enum Action {
+    STATUS = 0;     // properties request + the extension's own status
+    ACTIVATE = 1;   // OSSystemExtensionRequest activation
+    DEACTIVATE = 2;
+    APPLY = 3;      // hand `rules` to the extension's XPC service
+  }
+  Action action = 1;
+  bytes rules = 2; // APPLY: the canonical rule set Shared Rust validated
+}
+// Facts the adapter observed; Shared Rust decides what they mean.
+message FileGuardFacts {
+  message Installed {
+    string version = 1;
+    bool enabled = 2;
+    bool awaiting_approval = 3;
+    bool uninstalling = 4;
+  }
+  enum Outcome {
+    NONE = 0;
+    COMPLETED = 1;
+    AFTER_REBOOT = 2;
+    NEEDS_APPROVAL = 3;
+    FAILED = 4;
+  }
+  bool embedded = 1;              // this Muster.app carries the extension
+  string bundle_version = 2;      // the embedded extension's CFBundleVersion
+  bool properties_known = 3;      // the properties request answered
+  repeated Installed installed = 4;
+  Outcome outcome = 5;            // ACTIVATE / DEACTIVATE
+  int64 error_code = 6;           // OSSystemExtensionError code
+  string error = 7;
+  bool reachable = 8;             // the extension's XPC service answered
+  bytes status = 9;               // the extension's status, from Shared Rust inside it
+  bool applied = 10;              // APPLY: stored and active in the extension
+  int32 os_major = 11;
 }
 
 // Fire-and-forget, id=0: append this bounded content-free JSON record locally.
@@ -617,11 +754,13 @@ message ViewModel {
   muster.v1.MulticaStatus multica = 35;
   muster.v1.MulticaPage multica_page = 36;
   muster.v1.VisionStatus vision = 37;
+  muster.v1.VoiceInputStatus voice_input = 340; // Settings › Voice input (ADR 0377)
   repeated Screen navigation_path = 34; // visible root through current screen
   MulticaWorkspaceView multica_workspace = 39;
   bool require_locked_use_auth = 40;
   repeated DeviceBlackoutView device_blackout = 41; // same rows as device_locked_use
   SessionLoadMarker session_load = 38; // opaque, Rust-owned diagnostic marker
+  FileGuardView file_guard = 320; // macOS desktop only (ADR 0378)
 }
 
 // What the selected device's page offers, decided by Shared Rust from the
@@ -803,6 +942,23 @@ message ChatView {
   string code_error = 39;
   bool has_newer = 40;
   repeated string compact_wrap_up_ids = 41; // optional Claude wrap-ups with direct reply buttons
+  // The composer's model and effort (ADR 0377): the selected option, else
+  // the model the transcript last recorded; empty when unknown.
+  string current_model = 45;
+  string current_effort = 46;
+  // A choice can be made now (can_choose_model and the model is not fixed).
+  bool model_editable = 47;
+  ComposerVoiceView voice = 48;
+}
+
+// Voice input in the composer (ADR 0377). The shell records; Rust sends the
+// recording to the owner's speech-to-text service and answers here.
+message ComposerVoiceView {
+  bool available = 1;      // configured and on; the mic button is shown
+  bool transcribing = 2;
+  string transcript_id = 3; // the VoiceTranscribe.id this text answers
+  string text = 4;
+  string error = 5;         // for transcript_id, when it failed
 }
 
 // The shell offers to release the earlier send once the user has checked the
@@ -914,6 +1070,9 @@ message TerminalView {
   string desktop_attach_command = 13;
   string iterm2_attach_command = 14;
   repeated muster.v1.TerminalSource native_sources = 15;
+  // The source application's appearance (ADR 0376); absent = client default.
+  muster.v1.TerminalTheme theme = 16;
+  bool cursor_hidden = 17;
 }
 
 message FilesView {

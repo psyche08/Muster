@@ -177,14 +177,15 @@ fn update_loaded_work(chat: &mut Chat, ctx: &Ctx, message: &v1::AgentMessage) ->
     true
 }
 
-/// Apply the same visibility rule to cached catalogs and live peer responses.
-/// Ended sessions remain history; only explicitly archived sessions are hidden.
 /// Sessions listed per device, newest first: the list refreshes every few
 /// seconds while visible, and a phone does not need a device's whole history.
 const AGENT_LIST_LIMIT: u32 = muster_agent::catalog::PAGE_SIZE as u32;
 
+/// Apply the same visibility rule to cached catalogs and live peer responses.
+/// Ended sessions remain history; archived sessions are hidden, and side chats
+/// stay under their parent even when an older host still lists them (ADR 0383).
 pub(super) fn visible_agents(mut sessions: Vec<v1::AgentSession>) -> Vec<v1::AgentSession> {
-    sessions.retain(|session| !session.archived);
+    sessions.retain(muster_agent::catalog::listed);
     sessions
 }
 
@@ -437,6 +438,9 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
     // A new namespace avoids synchronously decoding legacy whole-session entries.
     let key = history_key(state, &device, &session_id);
     super::terminals::detach_session_terminal(state);
+    // A recording being transcribed belongs to the conversation, not to
+    // this view of it: reopening the same chat keeps it (ADR 0377).
+    let voice = super::voice::carried(state, &device, &session_id, &session.mode);
     state.chat = Some(Chat {
         load_trace: None,
         content_revision: crate::state::next_content_revision(),
@@ -470,6 +474,8 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
         options: None,
         options_busy: false,
         options_error: String::new(),
+        options_auto: false,
+        voice,
         completing: false,
         completion: None,
         completion_error: String::new(),
@@ -491,6 +497,7 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
     super::admitted::settle(state);
     watch_agent_traced(state, ctx, device, session_id, Some(entry_trace));
     super::send_recovery::restore(state, ctx);
+    super::desktop_chats::auto_options(state, ctx);
 }
 
 /// A fresh tail repairs holes in stream delivery without discarding older
@@ -1072,12 +1079,15 @@ pub(super) fn intent_open_agent(state: &mut State, ctx: &Ctx, o: app::OpenAgent)
 }
 
 pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentSend) {
-    if state
-        .chat
-        .as_ref()
-        .is_some_and(|c| muster_agent::side_chat::ended(&c.session))
-    {
-        state.toast("This session has ended; its history is read-only", true);
+    // Only an ended side chat or an archive refuses; an ordinary session
+    // whose process exited is resumed by the host (ADR 0383), unless that
+    // host is older and still refuses it.
+    if let Some(reason) = state.chat.as_ref().and_then(|c| {
+        muster_agent::side_chat::read_only_reason(&c.session)
+            .map(str::to_owned)
+            .or_else(|| crate::render::exited_on_older_host(state, &c.session))
+    }) {
+        state.toast(reason, true);
         return;
     }
     let child = state
@@ -1544,7 +1554,10 @@ pub(super) fn msg_agents(
                     g.device_id = device.clone();
                     g
                 }));
-            let sessions = visible_agents(page.sessions);
+            // An older host still lists side chats: let them refresh the open
+            // chat and its sub-sessions before the list drops them.
+            let mut sessions = page.sessions;
+            sessions.retain(|s| !s.archived);
             for fresh in &sessions {
                 for result in &mut state.agents_search_sessions {
                     crate::catalog::reconcile_session(result, fresh, true);
@@ -1561,6 +1574,7 @@ pub(super) fn msg_agents(
                     }
                 }
             }
+            let sessions = visible_agents(sessions);
             state
                 .agents
                 .native_sections
@@ -1968,6 +1982,8 @@ pub(super) fn msg_agent_event(
     super::approval_cards::schedule(state, ctx, token);
     // A new message or queue row can account for a send this client made.
     super::admitted::settle(state);
+    // The first snapshot names the provider the options depend on.
+    super::desktop_chats::auto_options(state, ctx);
     if let Some((title, body, session)) = notify {
         effect(
             state,

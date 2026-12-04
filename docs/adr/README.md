@@ -330,7 +330,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0212](0212-forced-mask-tiles-and-session-launch.md) | Accepted | Put the forced mask beside Locked Use, label session launch origin and archive CLI sessions in Muster |
 | [0213](0213-bare-sidebar-badges-and-quiet-speculative-card-reads.md) | Accepted | Recognize bare single-PR and fork sidebar badges, and keep failed speculative permission-card reads quiet |
 | [0214](0214-member-display-name.md) | Accepted | Rename an enrolled device using a signed roster update |
-| [0215](0215-side-questions.md) | Accepted | Show Codex and Claude side chats as independently addressable sub-sessions |
+| [0215](0215-side-questions.md) | Accepted; partly superseded by ADR 0383 | Show Codex and Claude side chats as independently addressable sub-sessions |
 | [0216](0216-background-approval-window.md) | Accepted | Resolve a background Claude window for approval inspection |
 | [0217](0217-transcript-view-initializers-internal.md) | Accepted; source verified, iOS simulator build passes | Keep the transcript views' memberwise initializers internal under Xcode 26.4 |
 | [0218](0218-removed-device-readd.md) | Accepted; source and tests verified, paired-device acceptance pending | Let a removed device rejoin through a fresh admin-approved Add |
@@ -396,7 +396,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0278](0278-sunshine-session-input.md) | Accepted | Start Sunshine with one session certificate |
 | [0279](0279-gamestream-session-bridge.md) | Accepted | Carry fixed GameStream engine channels within an admitted session |
 | [0280](0280-native-paired-desktop.md) | Proposed | Open a paired desktop from the native device view |
-| [0281](0281-windows-codex-desktop-send.md) | Proposed | Verify the Windows Codex thread before sending |
+| [0281](0281-windows-codex-desktop-send.md) | Proposed; continued in ADR 0384 | Verify the Windows Codex thread before sending |
 | [0282](0282-source-built-desktop-engines.md) | Implemented | Build the paired desktop engines from Muster source |
 | [0283](0283-muster-mac-capture-identity.md) | Accepted | Authorize Muster for paired desktop capture |
 | [0284](0284-basic-network-and-device-service-access.md) | Accepted; deployment pending | Basic network grants and device-owned service access |
@@ -487,4 +487,14 @@ superseding decisions get new numbers and bidirectional links.
 | [0370](0370-paired-agent-acceptance-harness.md) | Accepted | Keep paired Agent acceptance cases with the test harness |
 | [0371](0371-tabbed-codex-conversation-composer.md) | Accepted | Recognize the primary Codex conversation in a tabbed window |
 | [0372](0372-main-release-line.md) | Released | Continue the desktop release sequence on main |
+| [0373](0373-settings-general-about-and-acknowledgements.md) | Accepted | Put the build, updates and open-source acknowledgements in General settings |
+| [0374](0374-multica-runtime-routing.md) | Accepted; source and tests verified, live Multica tasks pending | Choose a runtime route for each Multica provider |
+| [0375](0375-turn-usage-for-new-conversations.md) | Accepted | Show per-turn usage for new conversations |
+| [0376](0376-terminal-source-appearance.md) | Accepted | Draw terminals with their source application's appearance |
+| [0377](0377-orca-style-composer-model-and-voice.md) | Accepted for implementation; device acceptance pending | Name the model in the composer and add voice input |
+| [0378](0378-endpoint-security-file-protection.md) | Proposed | Protect chosen files with an Endpoint Security system extension |
 | [0380](0380-pairing-under-load-and-flaky-tests.md) | Accepted | Make pairing robust to load and fix three flaky tests |
+| [0381](0381-box-large-daemon-futures.md) | Accepted | Box large daemon futures so tests do not overflow the stack |
+| [0382](0382-chatgpt-desktop-client-label.md) | Accepted | Name the ChatGPT app "ChatGPT Desktop" in session lists |
+| [0383](0383-only-side-chats-end.md) | Accepted; device acceptance pending | Only side chats end; side chats live under their parent |
+| [0384](0384-windows-codex-desktop-diagnosable-and-send-only.md) | Accepted for implementation; device acceptance pending | Make the Windows Codex desktop adapter diagnosable and offer only what it supports |

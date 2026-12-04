@@ -234,7 +234,7 @@ fn side_chat_end_confirmation_is_scoped_to_the_open_composer() {
 }
 
 #[tokio::test]
-async fn side_chat_command_never_enters_the_parent_send_queue_and_ended_hides_input() {
+async fn only_an_ended_side_chat_or_an_archive_refuses_input() {
     let dir = tempfile::tempdir().unwrap();
     let shell = Arc::new(QuietShell);
     let config = crate::AppConfig {
@@ -260,36 +260,109 @@ async fn side_chat_command_never_enters_the_parent_send_queue_and_ended_hides_in
         tx,
         cache: Arc::new(crate::cache::Cache::new(dir.path().join("cache"))),
     };
-    let mut state = running_chat();
-    let parent = "11111111-1111-4111-8111-111111111111";
-    state.chat.as_mut().unwrap().session.id = parent.into();
-    agents::intent_agent_send(
-        &mut state,
-        &ctx,
-        app::AgentSend {
-            text: "/btw Why?".into(),
-            ..Default::default()
-        },
-    );
-    assert!(state.chat.as_ref().unwrap().side_request.is_some());
-    assert!(!state.chat.as_ref().unwrap().sending && admitted_rows(&state).is_empty());
-    let chat = state.chat.as_mut().unwrap();
-    chat.side_request = None;
-    chat.session.state = "ended".into();
-    let view = crate::render::view_model(&state).chat.unwrap();
-    assert!(!view.composer_disabled_reason.is_empty() && !view.can_create_side_chat);
-    for text in ["An ordinary send", "/btw A late side question"] {
+    let send = |state: &mut State, text: &str| {
         agents::intent_agent_send(
-            &mut state,
+            state,
             &ctx,
             app::AgentSend {
                 text: text.into(),
                 ..Default::default()
             },
-        );
+        )
+    };
+    let parent = "11111111-1111-4111-8111-111111111111";
+    let voiced = |session: v1::AgentSession| {
+        let mut state = running_chat();
+        state.voice_input = v1::VoiceInputStatus {
+            supported: true,
+            enabled: true,
+            key_stored: true,
+            ..Default::default()
+        };
+        state.chat.as_mut().unwrap().session = session;
+        state
+    };
+    let ordinary = v1::AgentSession {
+        id: parent.into(),
+        provider: "claude".into(),
+        mode: "code".into(),
+        state: "running".into(),
+        ..Default::default()
+    };
+
+    // A side question never enters the parent's send queue.
+    let mut state = voiced(ordinary.clone());
+    send(&mut state, "/btw Why?");
+    assert!(state.chat.as_ref().unwrap().side_request.is_some());
+    assert!(!state.chat.as_ref().unwrap().sending && admitted_rows(&state).is_empty());
+
+    // The parent's app or worker process exited: the conversation is still
+    // resumable, shown idle, and both kinds of send are admitted. Each case
+    // is its own session, so no earlier send is awaiting confirmation.
+    for (i, (own, process)) in [("ended", "ended"), ("ended", ""), ("unknown", "ended")]
+        .into_iter()
+        .enumerate()
+    {
+        let mut state = voiced(v1::AgentSession {
+            id: format!("22222222-2222-4222-8222-22222222222{i}"),
+            state: own.into(),
+            process_state: process.into(),
+            ..ordinary.clone()
+        });
+        let view = crate::render::view_model(&state).chat.unwrap();
+        assert!(view.composer_disabled_reason.is_empty(), "{own}/{process}");
+        assert!(view.can_create_side_chat && view.voice.unwrap().available);
+        assert_ne!(view.session.unwrap().state, "ended");
+        send(&mut state, "/btw A side question");
+        assert!(state.chat.as_ref().unwrap().side_request.is_some());
+        state.chat.as_mut().unwrap().side_request = None;
+        send(&mut state, "An ordinary send");
+        assert!(state.chat.as_ref().unwrap().sending, "{own}/{process}");
+        assert_eq!(admitted_rows(&state).len(), 1);
+        assert!(state.toasts.is_empty(), "{:?}", state.toasts);
     }
+
+    // An ended side chat is history: its composer and both sends refuse.
+    let mut state = voiced(v1::AgentSession {
+        id: format!("btw:{parent}:{:032x}", 1),
+        mode: "sidechat".into(),
+        relationship: "sidechat".into(),
+        parent_session_id: parent.into(),
+        state: "ended".into(),
+        read_only: true,
+        ..ordinary.clone()
+    });
+    let view = crate::render::view_model(&state).chat.unwrap();
+    assert_eq!(view.composer_disabled_reason, "Side chat ended · Read only");
+    assert_eq!(view.session.unwrap().state, "ended");
+    assert!(!view.can_create_side_chat && !view.can_end_side_chat);
+    assert!(!view.voice.unwrap().available);
+    for text in ["A follow-up", "/btw A late side question"] {
+        send(&mut state, text);
+    }
+    let chat = state.chat.as_ref().unwrap();
+    assert!(chat.side_request.is_none() && !chat.sending && admitted_rows(&state).is_empty());
     assert!(
-        state.chat.as_ref().unwrap().side_request.is_none() && admitted_rows(&state).is_empty()
+        state
+            .toasts
+            .iter()
+            .all(|t| t.text == "This side chat has ended; its history is read-only")
+    );
+
+    // An archived session says so rather than claiming it ended.
+    let mut state = voiced(v1::AgentSession {
+        archived: true,
+        state: "ended".into(),
+        ..ordinary.clone()
+    });
+    let view = crate::render::view_model(&state).chat.unwrap();
+    assert_eq!(view.composer_disabled_reason, "Archived · Read only");
+    assert!(!view.can_create_side_chat && !view.voice.unwrap().available);
+    send(&mut state, "An ordinary send");
+    assert!(!state.chat.as_ref().unwrap().sending && admitted_rows(&state).is_empty());
+    assert_eq!(
+        state.toasts[0].text,
+        "This session is archived; its history is read-only"
     );
 }
 
@@ -763,6 +836,8 @@ fn change_preview_requires_a_loaded_summary_and_keeps_deleted_diff() {
         options: None,
         options_busy: false,
         options_error: String::new(),
+        options_auto: false,
+        voice: Default::default(),
         completing: false,
         completion: None,
         completion_error: String::new(),
@@ -947,6 +1022,8 @@ async fn pasted_text_reaches_ssh_bracketed_when_asked_and_oversized_pastes_do_no
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     });
     let paste = |text: &str| app::TerminalPaste { text: text.into() };
     let written =
@@ -1198,6 +1275,8 @@ fn remote_terminal() -> Terminal {
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     }
 }
 
@@ -1365,6 +1444,97 @@ async fn a_list_refresh_keeps_the_view_steady_until_it_completes() {
     );
     assert!(!state.agents.loading);
     assert!(state.agents.errors.is_empty());
+}
+
+/// Side chats live under their parent (ADR 0383). A page from an older host
+/// still refreshes the open chat's side chats, but neither the list, its
+/// sections nor the flat list a shell renders shows one; an ordinary session
+/// whose process exited is listed idle, never ended.
+#[tokio::test]
+async fn side_chats_refresh_their_parent_but_never_join_the_list() {
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const SUBSESSION: &str = "33333333-3333-4333-8333-333333333333";
+    let (_dir, ctx, mut state) = phone().await;
+    state.screen = Screen::Agents;
+    state.agents_epoch = 3;
+    state.agents_pending = ["mac".into()].into();
+    let side = format!("btw:{PARENT}:{:032x}", 1);
+    let row = |id: &str, relationship: &str, parent: &str, title: &str| v1::AgentSession {
+        id: id.into(),
+        provider: "claude".into(),
+        mode: "code".into(),
+        title: title.into(),
+        relationship: relationship.into(),
+        parent_session_id: parent.into(),
+        device_id: "mac".into(),
+        updated_unix: 10,
+        ..Default::default()
+    };
+    state.chat = Some(Chat {
+        device: "mac".into(),
+        session: v1::AgentSession {
+            subsessions: vec![row(&side, "sidechat", PARENT, "old")],
+            ..row(PARENT, "", "", "Parent")
+        },
+        ..Default::default()
+    });
+    let exited = v1::AgentSession {
+        state: "ended".into(),
+        process_state: "ended".into(),
+        ..row(PARENT, "", "", "Parent")
+    };
+    agents::msg_agents(
+        &mut state,
+        &ctx,
+        3,
+        "mac".into(),
+        Ok(v1::AgentSessionPage {
+            sessions: vec![
+                exited,
+                row(&side, "sidechat", PARENT, "new"),
+                row(
+                    &format!("btw:missing:{:032x}", 2),
+                    "sidechat",
+                    "missing",
+                    "orphan",
+                ),
+                row(
+                    "22222222-2222-4222-8222-222222222222",
+                    "sidechat",
+                    PARENT,
+                    "attached",
+                ),
+                row(SUBSESSION, "subsession", PARENT, "Subsession"),
+            ],
+            ..Default::default()
+        }),
+    );
+    let chat = state.chat.as_ref().unwrap();
+    assert_eq!(chat.session.subsessions[0].title, "new");
+    let mut listed: Vec<_> = state
+        .agents
+        .sessions
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect();
+    listed.sort();
+    assert_eq!(listed, [PARENT, SUBSESSION]);
+    let agents = crate::render::view_model(&state).agents.unwrap();
+    assert_eq!(agents.sessions.len(), 2);
+    assert!(agents.sessions.iter().all(|s| s.state != "ended"));
+    let rows: Vec<_> = agents.sections.iter().flat_map(|g| &g.rows).collect();
+    let mut shown: Vec<_> = rows
+        .iter()
+        .map(|r| r.session.as_ref().unwrap().id.as_str())
+        .collect();
+    shown.sort();
+    assert_eq!(shown, [PARENT, SUBSESSION]);
+    let parent = rows
+        .iter()
+        .find(|r| r.session.as_ref().unwrap().id == PARENT)
+        .unwrap();
+    assert_eq!(parent.activity, "idle");
+    assert!(parent.activity_hint.contains("not running"));
 }
 
 #[tokio::test]
@@ -1773,6 +1943,259 @@ async fn a_chat_names_its_offline_mac_and_rewatches_when_it_returns() {
     assert!(chat.watch.as_ref().is_some_and(|w| !w.token.is_cancelled()));
 }
 
+/// A Windows host's desktop threads stay limited to a prompt while its
+/// DeviceInfo poll fails or it reconnects, because its last report is
+/// kept; the limit goes with the member (ADR 0384).
+#[tokio::test]
+async fn a_windows_hosts_limit_outlasts_a_failed_poll_and_leaves_with_the_member() {
+    use muster_agent::route::{CapabilitySet, SEND_ONLY};
+    let (_dir, ctx, mut state) = phone().await;
+    network::msg_network(&mut state, &ctx, network_of(vec![mac("pc", "online")]));
+    let thread = v1::AgentSession {
+        id: "10000000-0000-4000-8000-000000000001".into(),
+        provider: "codex".into(),
+        mode: "code".into(),
+        device_id: "pc".into(),
+        ..Default::default()
+    };
+    let limit = |state: &State| crate::render::host_limit(state, &thread);
+    // Not heard from yet: not limited.
+    assert_eq!(limit(&state), CapabilitySet::ALL);
+    assert_eq!(crate::render::host_services(&state, "pc"), None);
+    let windows = v1::DeviceInfo {
+        platform: "windows".into(),
+        services: vec!["agent".into()],
+        ..Default::default()
+    };
+    msg(
+        &mut state,
+        &ctx,
+        Msg::ManualDevice("pc".into(), Ok(windows)),
+    );
+    assert_eq!(limit(&state), SEND_ONLY);
+    let services = ["agent".to_string()];
+    assert_eq!(
+        crate::render::host_services(&state, "pc"),
+        Some(("windows", &services[..]))
+    );
+    // A poll times out: the live report goes, the last one stays.
+    msg(
+        &mut state,
+        &ctx,
+        Msg::ManualDevice(
+            "pc".into(),
+            Err(Error::Unavailable("device status timed out".into())),
+        ),
+    );
+    assert!(!state.manual_devices.contains_key("pc"));
+    assert_eq!(limit(&state), SEND_ONLY);
+    assert_eq!(
+        crate::render::host_services(&state, "pc"),
+        Some(("windows", &services[..]))
+    );
+    // Reconnecting, and offline: still a member, still limited.
+    for presence in ["reconnecting", "offline"] {
+        network::msg_network(&mut state, &ctx, network_of(vec![mac("pc", presence)]));
+        assert_eq!(limit(&state), SEND_ONLY, "{presence}");
+    }
+    // Removed from the network: forgotten, and a late answer is not kept.
+    network::msg_network(&mut state, &ctx, network_of(vec![mac("mini", "online")]));
+    assert_eq!(crate::render::host_services(&state, "pc"), None);
+    assert_eq!(limit(&state), CapabilitySet::ALL);
+    msg(
+        &mut state,
+        &ctx,
+        Msg::ManualDevice(
+            "pc".into(),
+            Ok(v1::DeviceInfo {
+                platform: "windows".into(),
+                ..Default::default()
+            }),
+        ),
+    );
+    assert!(!state.known_hosts.contains_key("pc"));
+}
+
+/// A host before ADR 0383 refuses a send or a side chat on an ordinary
+/// session whose process exited. Against such a host the client keeps that
+/// rule and its list does not promise a resume. A host that advertises
+/// `AGENT_SEND_EXITED`, a host not heard from yet and this device's own
+/// daemon resume the session.
+#[tokio::test]
+async fn an_exited_session_is_resumed_only_where_its_host_says_so() {
+    let (_dir, ctx, mut state) = phone().await;
+    network::msg_network(&mut state, &ctx, network_of(vec![mac("mac", "online")]));
+    state.screen = Screen::Chat;
+    state.voice_input = v1::VoiceInputStatus {
+        supported: true,
+        enabled: true,
+        key_stored: true,
+        ..Default::default()
+    };
+    let exited = |n: u8, device: &str| v1::AgentSession {
+        id: format!("11111111-1111-4111-8111-11111111111{n}"),
+        provider: "claude".into(),
+        mode: "code".into(),
+        state: "ended".into(),
+        process_state: "ended".into(),
+        device_id: device.into(),
+        device_name: "Studio".into(),
+        ..Default::default()
+    };
+    let open = |state: &mut State, session: v1::AgentSession| {
+        state.agents.sessions = vec![session.clone()];
+        state.chat = Some(crate::state::Chat {
+            device: session.device_id.clone(),
+            session,
+            ..Default::default()
+        });
+        state.toasts.clear();
+    };
+    let hint = |state: &State| -> (String, String) {
+        let vm = crate::render::view_model(state);
+        let id = &state.chat.as_ref().unwrap().session.id;
+        vm.agents
+            .unwrap()
+            .sections
+            .iter()
+            .flat_map(|g| &g.rows)
+            .find(|r| r.session.as_ref().is_some_and(|s| &s.id == id))
+            .map(|r| (r.activity.clone(), r.activity_hint.clone()))
+            .unwrap()
+    };
+    let send = |state: &mut State, text: &str| {
+        agents::intent_agent_send(
+            state,
+            &ctx,
+            app::AgentSend {
+                text: text.into(),
+                ..Default::default()
+            },
+        )
+    };
+    let resumes = |state: &mut State, session: v1::AgentSession, what: &str| {
+        open(state, session);
+        let view = crate::render::view_model(state).chat.unwrap();
+        assert!(view.composer_disabled_reason.is_empty(), "{what}");
+        assert!(view.can_create_side_chat, "{what}");
+        assert!(view.voice.unwrap().available, "{what}");
+        assert_eq!(
+            hint(state).1,
+            "The session is not running; sending a message tries to resume it.",
+            "{what}"
+        );
+        send(state, "An ordinary send");
+        assert!(state.chat.as_ref().unwrap().sending, "{what}");
+        assert!(state.toasts.is_empty(), "{what}: {:?}", state.toasts);
+    };
+    let report = |services: Vec<String>| {
+        Msg::ManualDevice(
+            "mac".into(),
+            Ok(v1::DeviceInfo {
+                platform: "macos".into(),
+                services,
+                ..Default::default()
+            }),
+        )
+    };
+
+    // Not heard from yet: the host decides.
+    resumes(&mut state, exited(1, "mac"), "unknown host");
+
+    // An older host: read-only as before, without promising a resume.
+    msg(&mut state, &ctx, report(vec!["agent".into()]));
+    open(&mut state, exited(2, "mac"));
+    let reason = "Not running · Update Muster on Studio to resume it";
+    let view = crate::render::view_model(&state).chat.unwrap();
+    assert_eq!(view.composer_disabled_reason, reason);
+    assert!(!view.can_create_side_chat && !view.voice.unwrap().available);
+    assert_eq!(view.session.unwrap().state, "idle");
+    assert_eq!(
+        hint(&state),
+        (
+            "idle".into(),
+            "Update Muster on the host to resume this session.".into()
+        )
+    );
+    // A cloud turn the older host reports as ended (its worker still runs)
+    // keeps the same hint, although the row already reads idle.
+    open(
+        &mut state,
+        v1::AgentSession {
+            process_state: "running".into(),
+            ..exited(7, "mac")
+        },
+    );
+    assert_eq!(
+        hint(&state).1,
+        "Update Muster on the host to resume this session."
+    );
+    open(&mut state, exited(2, "mac"));
+    for text in ["An ordinary send", "/btw A side question"] {
+        send(&mut state, text);
+    }
+    side_chat::action(
+        &mut state,
+        &ctx,
+        v1::agent_side_question_request::Action::Create,
+        "",
+        "",
+        None,
+    );
+    let chat = state.chat.as_ref().unwrap();
+    assert!(!chat.sending && chat.side_request.is_none());
+    assert!(admitted_rows(&state).is_empty());
+    assert_eq!(state.toasts.len(), 3);
+    assert!(state.toasts.iter().all(|t| t.text == reason));
+    // Without a device name the host is named generically; a running
+    // session on the same host is unaffected.
+    open(
+        &mut state,
+        v1::AgentSession {
+            device_name: String::new(),
+            ..exited(3, "mac")
+        },
+    );
+    assert_eq!(
+        crate::render::view_model(&state)
+            .chat
+            .unwrap()
+            .composer_disabled_reason,
+        "Not running · Update Muster on the host to resume it"
+    );
+    open(
+        &mut state,
+        v1::AgentSession {
+            state: "running".into(),
+            process_state: "running".into(),
+            ..exited(4, "mac")
+        },
+    );
+    assert!(
+        crate::render::view_model(&state)
+            .chat
+            .unwrap()
+            .composer_disabled_reason
+            .is_empty()
+    );
+
+    // An updated host says it resumes exited sessions.
+    msg(
+        &mut state,
+        &ctx,
+        report(vec!["agent".into(), muster_proto::AGENT_SEND_EXITED.into()]),
+    );
+    resumes(&mut state, exited(5, "mac"), "updated host");
+
+    // This device's own daemon is this build, whatever it reported.
+    state.self_info = Some(v1::DeviceInfo {
+        services: vec!["agent".into()],
+        ..Default::default()
+    });
+    let local = state.self_id.clone();
+    resumes(&mut state, exited(6, &local), "this device");
+}
+
 /// A watch that ends before its first event reports the final response (a
 /// forwarding daemon's reason), not a generic timeout.
 #[tokio::test]
@@ -1965,6 +2388,8 @@ async fn session_terminal_rejects_late_results_and_detaches_without_closing_shel
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     });
     state.session_terminal.active = true;
     let vm = crate::render::view_model(&state);
@@ -2439,6 +2864,10 @@ fn native_frames_preserve_host_choices_across_cursor_deltas_and_clear_shrunken_r
             source: "ghostty".into(),
             label: "Ghostty".into(),
         }],
+        theme: Some(v1::TerminalTheme {
+            background: 0x0128_2c34,
+            ..Default::default()
+        }),
         ..Default::default()
     };
     terminals::msg_terminal_frame(&mut state, "other-device".into(), "s".into(), full.clone());
@@ -2459,11 +2888,14 @@ fn native_frames_preserve_host_choices_across_cursor_deltas_and_clear_shrunken_r
             rev: 2,
             cursor_x: 4,
             cursor_y: 1,
+            cursor_hidden: true,
             ..Default::default()
         },
     );
     let terminal = state.terminal.as_ref().unwrap();
     assert_eq!(terminal.cursor, (4, 1));
+    assert!(terminal.cursor_hidden);
+    assert_eq!(terminal.theme.as_ref().unwrap().background, 0x0128_2c34);
     assert_eq!(terminal.lines.len(), 2);
     assert_eq!(terminal.native_sources[0].source, "ghostty");
     terminals::msg_terminal_frame(
@@ -2484,6 +2916,10 @@ fn native_frames_preserve_host_choices_across_cursor_deltas_and_clear_shrunken_r
         },
     );
     assert_eq!(state.terminal.as_ref().unwrap().lines.len(), 1);
+    assert!(
+        state.terminal.as_ref().unwrap().theme.is_some(),
+        "a full frame without a theme keeps the one the source sent"
+    );
     terminals::msg_terminal_frame(
         &mut state,
         "mac".into(),

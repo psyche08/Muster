@@ -80,6 +80,10 @@ pub struct Chat {
     pub options: Option<v1::AgentChatOptions>,
     pub options_busy: bool,
     pub options_error: String,
+    /// The options were read once without being asked for (ADR 0377).
+    pub options_auto: bool,
+    /// The composer's last recording and its transcript (ADR 0377).
+    pub voice: app::ComposerVoiceView,
     pub side_request: Option<String>,
     pub completing: bool,
     pub completion: Option<(u64, String)>,
@@ -344,6 +348,10 @@ pub struct Terminal {
     pub desktop_attach_command: String,
     pub iterm2_attach_command: String,
     pub native_sources: Vec<v1::TerminalSource>,
+    /// The source application's appearance, from the latest full frame
+    /// that carried one (ADR 0376). Display only.
+    pub theme: Option<v1::TerminalTheme>,
+    pub cursor_hidden: bool,
 }
 
 /// An intent that waits for local authentication.
@@ -368,6 +376,8 @@ pub enum EffectKind {
     #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
     PrepareUpdate,
     ActivateNetwork,
+    /// macOS file protection (ADR 0378).
+    FileGuard(crate::update::file_guard::Step),
 }
 
 /// A desktop-chat request that met a busy Mac, retried on the next one.
@@ -380,6 +390,14 @@ pub enum ChatRetry {
         session: Box<v1::AgentSession>,
         from: String,
     },
+}
+
+/// The platform and services a member last reported in a DeviceInfo poll
+/// that succeeded (ADR 0384).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KnownHost {
+    pub platform: String,
+    pub services: Vec<String>,
 }
 
 pub struct State {
@@ -402,6 +420,10 @@ pub struct State {
     pub desktop_setup_error: String,
     pub browser: app::BrowserView,
     pub manual_devices: HashMap<String, v1::DeviceInfo>,
+    /// What each member last reported of itself. Unlike `manual_devices`,
+    /// a failed poll or a reconnect keeps it; it goes only when the member
+    /// leaves the network (`crate::render::host_services`).
+    pub known_hosts: HashMap<String, KnownHost>,
     pub manual_busy: std::collections::HashSet<String>,
     /// Forced-mask requests the Mac has not reported yet: desired, sent at.
     pub blackout_pending: HashMap<String, (bool, std::time::Instant)>,
@@ -455,6 +477,8 @@ pub struct State {
     pub multica_mutation_applied: bool,
     pub multica_mutation_uncertain: bool,
     pub vision: v1::VisionStatus,
+    pub file_guard: crate::update::file_guard::FileGuard,
+    pub voice_input: v1::VoiceInputStatus,
     /// Latest catalog failure per device, kept across sibling updates and retries.
     pub agents_errors: BTreeMap<String, String>,
     pub chat: Option<Chat>,
@@ -547,6 +571,7 @@ impl State {
             desktop_setup_error: String::new(),
             browser: app::BrowserView::default(),
             manual_devices: HashMap::new(),
+            known_hosts: HashMap::new(),
             manual_busy: Default::default(),
             blackout_pending: HashMap::new(),
             manual_watches: HashMap::new(),
@@ -601,6 +626,8 @@ impl State {
             multica_mutation_applied: false,
             multica_mutation_uncertain: false,
             vision: v1::VisionStatus::default(),
+            file_guard: Default::default(),
+            voice_input: v1::VoiceInputStatus::default(),
             agents_errors: BTreeMap::new(),
             chat: None,
             desktop_chats: app::DesktopChatsView::default(),

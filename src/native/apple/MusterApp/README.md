@@ -119,6 +119,26 @@ with software keys. Only the copy in `/Applications` touches launchd: a
 build run from DerivedData waits for a musterd you start yourself and says
 so before its main page.
 
+File protection (Settings › 文件保护, [ADR 0378](../../../../docs/adr/0378-endpoint-security-file-protection.md))
+is off unless you build it in. It needs Apple's Endpoint Security
+entitlement and provisioning profiles that carry it, so plain builds leave it
+out and keep their signature:
+
+```sh
+scripts/build-ffi.sh       # also builds libmuster_fileguard_ffi.a
+xcodebuild -project Muster.xcodeproj -scheme MusterMacFileGuard -configuration Release \
+  MUSTER_FILEGUARD=YES MUSTER_FILEGUARD_PROFILE="<extension profile>" \
+  MUSTER_MAC_PROFILE="<app profile with system-extension.install>" ... build
+```
+
+The scheme builds the `MusterFileGuard` system extension first; Muster.app
+embeds it in `Contents/Library/SystemExtensions` and signs with
+`Apps/macOS/MusterFileGuardHost.entitlements`. To check that it compiles
+without any signing: `xcodebuild -project Muster.xcodeproj -target
+MusterFileGuard CODE_SIGNING_ALLOWED=NO build`. Installing it is done from
+the settings page; macOS then asks for approval in System Settings and the
+extension needs Full Disk Access.
+
 ## Installing on this Mac
 
 ```sh

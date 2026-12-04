@@ -340,6 +340,7 @@ impl Daemon {
             if self.agent().is_some_and(|a| a.cli_source().is_ok()) {
                 services.push("agent.orca.v1".to_string());
                 services.push(muster_proto::CLI_CATBOSS.to_string());
+                services.push(muster_proto::CLI_MODEL_OPTIONS.to_string());
                 services.extend(
                     muster_core::apps::NATIVE_CLIS
                         .iter()
@@ -359,6 +360,9 @@ impl Daemon {
             services.push("agent.send.status.v1".to_string());
             services.push("agent.send.confirm.v1".to_string());
             services.push("agent.questions.v1".to_string());
+            // A send or side chat on a session whose process exited is
+            // resumed, not refused as ended (ADR 0383).
+            services.push(muster_proto::AGENT_SEND_EXITED.to_string());
             if crate::agent_bridge::drives_desktop(self.platform().as_ref()) {
                 // Desktop Chat mode (Claude / ChatGPT apps through Accessibility).
                 services.push("agent.chat".to_string());
@@ -366,6 +370,11 @@ impl Daemon {
                 services.push("agent.chat.options".to_string());
                 #[cfg(windows)]
                 services.push("agent.chat.interactive.v1".to_string());
+            }
+            if crate::handler::APP_CONTROL {
+                // Desktop agent sessions take more than a prompt here (ADR
+                // 0384); a Windows host's Codex adapter only sends.
+                services.push(muster_proto::APP_CONTROL.to_string());
             }
             if cfg!(target_os = "macos") {
                 services.push("agent.options.v1".to_string());

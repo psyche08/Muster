@@ -390,8 +390,15 @@ fun ChatScreen(core: MusterCore, vm: ViewModel) {
                     if (chat.canCancelLockedUse) TextButton(onClick = { core.cancelLockedUse() }) { Text("Cancel") }
                 }
             }
-            // One composer per conversation: a new key starts an empty draft.
-            key(sessionKey) { ChatComposer(core, chat, stacked = layout.flex) }
+            // Rust names why this conversation takes no new message; the reason
+            // replaces the composer. One composer per conversation: a new key
+            // starts an empty draft.
+            if (chat.composerDisabledReason.isNotEmpty()) {
+                Text(chat.composerDisabledReason, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                key(sessionKey) { ChatComposer(core, chat, stacked = layout.flex) }
+            }
             if (layout.flex) {
                 chat.interactionsList.forEach { interaction ->
                     key(interaction.id) {

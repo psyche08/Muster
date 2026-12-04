@@ -1,0 +1,358 @@
+//! Voice input (ADR 0377): the composer's recording, transcribed by the
+//! owner's own speech-to-text service. The configuration is local-owner
+//! only; the API key is write-only and lives in this platform's keychain:
+//! musterd's own login-keychain item on a Mac, the app's keychain on a
+//! phone whose core embeds this daemon. The rules (formats, endpoints,
+//! bounds, what an error says) are `muster_agent::voice`. Neither the audio
+//! nor the key is stored or logged.
+
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use muster_agent::voice::{self as rules, Config, Format};
+use muster_proto::v1;
+
+use crate::{Daemon, Error};
+
+const CONFIG_KEY: &str = "voice.config";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest reply body kept; a transcript of two minutes is far smaller.
+const MAX_BODY: usize = 1024 * 1024;
+const MAX_KEY: usize = 4096;
+
+pub fn config(daemon: &Daemon) -> Config {
+    daemon
+        .store()
+        .kv_get(CONFIG_KEY)
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn save_config(daemon: &Daemon, config: &Config) -> Result<(), Error> {
+    let bytes = serde_json::to_vec(config).map_err(|e| Error::Invalid(e.to_string()))?;
+    daemon.store().kv_set(CONFIG_KEY, &bytes)?;
+    Ok(())
+}
+
+/// The local owner's request: get, save, test, clear the key.
+pub async fn request(
+    daemon: &Daemon,
+    r: v1::VoiceInputRequest,
+) -> Result<v1::VoiceInputStatus, Error> {
+    use v1::voice_input_request::Action;
+    let action = Action::try_from(r.action)
+        .map_err(|_| Error::Invalid("unknown voice input action".into()))?;
+    if !key::SUPPORTED {
+        return Ok(v1::VoiceInputStatus {
+            message: "Voice input keeps its API key in the keychain of a Mac or an iPhone".into(),
+            presets: presets(),
+            ..Default::default()
+        });
+    }
+    let message = match action {
+        Action::Get => String::new(),
+        Action::Save => save(daemon, r).await?,
+        Action::Test => test(daemon).await,
+        Action::ClearKey => {
+            blocking(key::delete).await?;
+            let mut config = config(daemon);
+            config.enabled = false;
+            save_config(daemon, &config)?;
+            "API key removed; voice input is off".into()
+        }
+    };
+    Ok(status(daemon, message).await)
+}
+
+fn presets() -> Vec<v1::VoiceInputPreset> {
+    rules::PRESETS
+        .iter()
+        .map(|p| v1::VoiceInputPreset {
+            id: p.id.into(),
+            label: p.label.into(),
+            api_format: p.format.name().into(),
+            base_url: p.base_url.into(),
+            model: p.model.into(),
+            hint: p.hint.into(),
+        })
+        .collect()
+}
+
+async fn status(daemon: &Daemon, message: String) -> v1::VoiceInputStatus {
+    let config = config(daemon);
+    v1::VoiceInputStatus {
+        supported: true,
+        enabled: config.enabled,
+        api_format: config.format.name().into(),
+        base_url: config.base_url,
+        model: config.model,
+        language: config.language,
+        key_stored: blocking(|| Ok(key::exists())).await.unwrap_or(false),
+        message,
+        busy: false,
+        presets: presets(),
+    }
+}
+
+async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<String, Error> {
+    let format = Format::parse(&r.api_format).map_err(Error::Invalid)?;
+    let config = Config {
+        enabled: r.enabled,
+        format,
+        base_url: r.base_url.trim().into(),
+        // DeepSeek's tool takes neither; keep what is stored honest.
+        model: if format == Format::DeepSeek {
+            String::new()
+        } else {
+            r.model.trim().into()
+        },
+        language: if format == Format::DeepSeek {
+            String::new()
+        } else {
+            r.language.trim().into()
+        },
+    };
+    let new_key = r.api_key.trim().to_owned();
+    if !new_key.is_empty()
+        && (new_key.len() > MAX_KEY || new_key.chars().any(|c| c.is_control() || c.is_whitespace()))
+    {
+        return Err(Error::Invalid("the API key is not valid".into()));
+    }
+    let stored = blocking(|| Ok(key::exists())).await?;
+    config
+        .validate(!new_key.is_empty() || stored)
+        .map_err(Error::Invalid)?;
+    if !new_key.is_empty() {
+        blocking(move || key::set(&new_key)).await?;
+    }
+    save_config(daemon, &config)?;
+    Ok(if config.enabled {
+        "Saved; the composer offers voice input".into()
+    } else {
+        "Saved; voice input is off".into()
+    })
+}
+
+async fn test(daemon: &Daemon) -> String {
+    let config = Config {
+        enabled: true,
+        ..config(daemon)
+    };
+    let result = async {
+        let key = stored_key(&config).await?;
+        let upload = rules::test_request(&config, &key, &boundary())?;
+        let (status, body) = send(upload).await?;
+        rules::reply(
+            &key,
+            &rules::Reply {
+                status,
+                body: &body,
+            },
+        )
+    }
+    .await;
+    match result {
+        Ok(text) if text.is_empty() => {
+            "The service answered (silence transcribes as nothing)".into()
+        }
+        Ok(text) => format!(
+            "The service answered: {}",
+            text.chars().take(80).collect::<String>()
+        ),
+        Err(error) => format!("Test failed: {error}"),
+    }
+}
+
+/// One recording from the composer, as text.
+pub async fn transcribe(
+    daemon: &Daemon,
+    r: v1::TranscribeRequest,
+) -> Result<v1::Transcript, Error> {
+    if !key::SUPPORTED {
+        return Err(Error::Unavailable(
+            "voice input is not available on this device".into(),
+        ));
+    }
+    let config = config(daemon);
+    if !config.enabled {
+        return Err(Error::Unavailable(
+            "turn voice input on in Settings first".into(),
+        ));
+    }
+    let key = stored_key(&config).await.map_err(Error::Unavailable)?;
+    let upload = rules::request(
+        &config,
+        &key,
+        &rules::Audio {
+            bytes: &r.audio,
+            media_type: &r.media_type,
+        },
+        &boundary(),
+    )
+    .map_err(Error::Invalid)?;
+    let (status, body) = tokio::time::timeout(rules::BUDGET, send(upload))
+        .await
+        .map_err(|_| Error::Unavailable("the speech-to-text service took too long".into()))?
+        .map_err(Error::Unavailable)?;
+    let text = rules::reply(
+        &key,
+        &rules::Reply {
+            status,
+            body: &body,
+        },
+    )
+    .map_err(Error::Unavailable)?;
+    Ok(v1::Transcript { text })
+}
+
+async fn stored_key(config: &Config) -> Result<String, String> {
+    config.validate(true)?;
+    blocking(key::get)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "enter an API key".to_owned())
+}
+
+/// A multipart boundary no recording is likely to contain; the rules
+/// refuse one that it does.
+fn boundary() -> String {
+    format!("muster{}", hex::encode(rand::random::<[u8; 16]>()))
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, Error> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| Error::Unavailable(e.to_string()))?
+        .map_err(Error::Unavailable)
+}
+
+fn client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            // Plain HTTP only reaches a loopback endpoint: Shared Rust
+            // checks every URL before a request is built.
+            let builder = reqwest::Client::builder()
+                .connect_timeout(CONNECT_TIMEOUT)
+                .timeout(rules::BUDGET)
+                .redirect(reqwest::redirect::Policy::none());
+            crate::cloud_http::with_device_trust(builder)
+                .and_then(|b| Ok(b.build()?))
+                .map_err(|_| "the HTTPS client could not be set up".to_owned())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// Never formats a reqwest error: the URL or a header could carry a secret.
+async fn send(upload: rules::Upload) -> Result<(u16, String), String> {
+    let mut builder = client()?.post(&upload.url);
+    for (name, value) in &upload.headers {
+        builder = builder.header(name, value);
+    }
+    let failed = |phase: &str, e: &reqwest::Error| {
+        format!(
+            "the speech-to-text {phase} failed: {}",
+            crate::cloud_http::transport_cause(e)
+        )
+    };
+    let response = builder
+        .body(upload.body)
+        .send()
+        .await
+        .map_err(|e| failed("request", &e))?;
+    let status = response.status().as_u16();
+    let bytes = response.bytes().await.map_err(|e| failed("reply", &e))?;
+    if bytes.len() > MAX_BODY {
+        return Err(format!(
+            "the speech-to-text reply of {} bytes is too large",
+            bytes.len()
+        ));
+    }
+    Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+/// musterd's own login-keychain item, as for the vision key (ADR 0116).
+#[cfg(target_os = "macos")]
+mod key {
+    use muster_platform::macos::vision::Secret;
+
+    pub const SUPPORTED: bool = true;
+
+    fn secret() -> Secret {
+        Secret::new("dev.linsheng.musterd.voice", "api-key")
+    }
+    pub fn exists() -> bool {
+        secret().exists()
+    }
+    /// Transcription runs while the owner is at the composer, so a read
+    /// that needs their consent may ask.
+    pub fn get() -> Result<Option<String>, String> {
+        secret().get(true)
+    }
+    pub fn set(key: &str) -> Result<(), String> {
+        secret().set(key)
+    }
+    pub fn delete() -> Result<(), String> {
+        secret().delete()
+    }
+}
+
+/// The app's own keychain on an iPhone or iPad, whose core embeds this
+/// daemon: a generic password readable only by this app.
+#[cfg(target_os = "ios")]
+mod key {
+    use security_framework::passwords;
+
+    pub const SUPPORTED: bool = true;
+    const SERVICE: &str = "dev.linsheng.muster.voice";
+    const ACCOUNT: &str = "api-key";
+    /// errSecItemNotFound.
+    const NOT_FOUND: i32 = -25300;
+
+    pub fn exists() -> bool {
+        passwords::get_generic_password(SERVICE, ACCOUNT).is_ok()
+    }
+    pub fn get() -> Result<Option<String>, String> {
+        match passwords::get_generic_password(SERVICE, ACCOUNT) {
+            Ok(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| "the stored API key is not valid".into()),
+            Err(e) if e.code() == NOT_FOUND => Ok(None),
+            Err(e) => Err(format!("the keychain refused the read ({})", e.code())),
+        }
+    }
+    pub fn set(key: &str) -> Result<(), String> {
+        passwords::set_generic_password(SERVICE, ACCOUNT, key.as_bytes())
+            .map_err(|e| format!("the keychain refused the key ({})", e.code()))
+    }
+    pub fn delete() -> Result<(), String> {
+        match passwords::delete_generic_password(SERVICE, ACCOUNT) {
+            Ok(()) => Ok(()),
+            Err(e) if e.code() == NOT_FOUND => Ok(()),
+            Err(e) => Err(format!("the keychain refused the removal ({})", e.code())),
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+mod key {
+    pub const SUPPORTED: bool = false;
+
+    pub fn exists() -> bool {
+        false
+    }
+    pub fn get() -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    pub fn set(_key: &str) -> Result<(), String> {
+        Err("not supported on this platform".into())
+    }
+    pub fn delete() -> Result<(), String> {
+        Ok(())
+    }
+}

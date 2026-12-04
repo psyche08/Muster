@@ -6,7 +6,268 @@ use std::path::{Path, PathBuf};
 pub enum Destination {
     Desktop,
     Cli(PathBuf),
+    /// The provider CLI with its model traffic sent to the host's local
+    /// CatBoss gateway and a private CLI profile (ADRs 0336 and 0374).
+    Gateway {
+        program: PathBuf,
+        model: String,
+    },
     Unavailable,
+}
+
+/// How new Multica tasks for one provider reach a runtime (ADR 0374).
+/// `Auto` is the desktop-first policy of [`destination`]; every other kind is
+/// an explicit choice that never falls back to another one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RouteKind {
+    #[default]
+    Auto,
+    /// The subscription desktop application.
+    Desktop,
+    /// The CLI [`cli`] resolves, preferring a desktop app's bundled copy.
+    Cli,
+    /// The standalone `codex` Orca's terminal runs; Codex only.
+    Orca,
+    /// The CLI [`cli`] resolves, through the local CatBoss gateway.
+    Catboss,
+    /// A native executable the owner chose.
+    Custom,
+}
+
+impl RouteKind {
+    pub const ALL: [Self; 6] = [
+        Self::Auto,
+        Self::Desktop,
+        Self::Cli,
+        Self::Orca,
+        Self::Catboss,
+        Self::Custom,
+    ];
+
+    /// The stored name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Desktop => "desktop",
+            Self::Cli => "cli",
+            Self::Orca => "orca",
+            Self::Catboss => "catboss",
+            Self::Custom => "custom",
+        }
+    }
+
+    /// A stored name; empty is `Auto`. `None` for a name this build does not
+    /// know, which the caller must treat as unavailable, never as `Auto`.
+    pub fn parse(name: &str) -> Option<Self> {
+        if name.is_empty() {
+            return Some(Self::Auto);
+        }
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+}
+
+/// One provider's configured route and the fields its kind uses.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Route {
+    pub kind: RouteKind,
+    pub catboss_model: String,
+    pub custom_path: PathBuf,
+}
+
+/// What this host offers one provider right now. Validation, destinations
+/// and the Settings projection all read this one value.
+#[derive(Clone, Debug)]
+pub struct Inventory {
+    /// Whether the desktop application is installed; `None` when the
+    /// application inventory cannot be read.
+    pub desktop: Option<bool>,
+    /// The provider's native CLI. Every route that runs a CLI, `Auto`
+    /// included, needs a native executable (ADR 0374).
+    pub cli: Option<PathBuf>,
+    pub orca: Option<PathBuf>,
+    /// The local CatBoss gateway port, or why the configured one is invalid.
+    pub catboss_port: Result<u16, String>,
+}
+
+impl Inventory {
+    pub fn probe(provider: &str, desktop: Option<bool>, orca_installed: Option<bool>) -> Self {
+        use crate::cli::runtime::catboss;
+        Self {
+            desktop,
+            cli: cli(provider).filter(|path| native_executable(path)),
+            orca: orca_cli(provider, orca_installed),
+            catboss_port: catboss::port().map_err(|error| match error {
+                Error::Invalid(message) => message,
+                other => other.to_string(),
+            }),
+        }
+    }
+
+    /// The native CLI, if there is one.
+    fn native_cli(&self) -> Option<&PathBuf> {
+        self.cli.as_ref().filter(|path| native_executable(path))
+    }
+
+    /// The program and port a CatBoss route uses: a native CLI and a valid
+    /// gateway port, or the reason it cannot be used (`None` for a missing
+    /// native CLI, `Some` with the port error).
+    pub fn catboss(&self) -> Result<(&Path, u16), Option<&str>> {
+        let program = self.native_cli().ok_or(None)?;
+        let port = self.catboss_port.as_ref().map_err(|e| Some(e.as_str()))?;
+        Ok((program, *port))
+    }
+}
+
+/// The `codex` Orca runs. Orca bundles no Codex CLI; its terminal runs the
+/// `codex` the user's shell finds, so this is the standalone native CLI in the
+/// user's directories, not a desktop app's bundled copy. Only while Orca is
+/// installed.
+pub fn orca_cli(provider: &str, orca_installed: Option<bool>) -> Option<PathBuf> {
+    if provider != "codex" || orca_installed != Some(true) {
+        return None;
+    }
+    crate::cli::runtime::program::resolve_standalone(provider)
+}
+
+/// A native executable file: scripts and Node wrappers are refused.
+pub fn native_executable(path: &Path) -> bool {
+    crate::cli::runtime::program::native_executable(path)
+}
+
+fn custom_program(path: &Path) -> Result<(), Error> {
+    let text = path.to_str().unwrap_or_default();
+    if text.is_empty()
+        || text.len() > 4096
+        || !path.is_absolute()
+        || text.chars().any(char::is_control)
+    {
+        return Err(Error::Invalid(
+            "Enter the absolute path of a native executable".into(),
+        ));
+    }
+    if !native_executable(path) {
+        return Err(Error::Invalid(
+            "The custom runtime must be an executable Mach-O or ELF file, not a script".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Check a requested route against this host before it is stored, and return
+/// its stored form: fields the kind does not use are cleared. A choice the
+/// host cannot serve now is refused rather than stored.
+pub fn validate_route(provider: &str, route: Route, inventory: &Inventory) -> Result<Route, Error> {
+    if !matches!(provider, "codex" | "claude") {
+        return Err(Error::Invalid("Choose the Codex or Claude runtime".into()));
+    }
+    let kind = route.kind;
+    let label = if provider == "codex" {
+        "Codex"
+    } else {
+        "Claude"
+    };
+    match kind {
+        RouteKind::Auto => {}
+        RouteKind::Desktop => match inventory.desktop {
+            Some(true) => {}
+            Some(false) => {
+                return Err(Error::Invalid(format!(
+                    "The {label} desktop application is not installed"
+                )));
+            }
+            None => {
+                return Err(Error::Unavailable(
+                    "Desktop application inventory is unavailable".into(),
+                ));
+            }
+        },
+        RouteKind::Cli | RouteKind::Catboss if inventory.native_cli().is_none() => {
+            return Err(Error::Invalid(format!(
+                "No native {label} CLI was found on this Mac"
+            )));
+        }
+        RouteKind::Cli => {}
+        RouteKind::Orca if provider != "codex" => {
+            return Err(Error::Invalid("The Orca route is for Codex only".into()));
+        }
+        RouteKind::Orca if !inventory.orca.as_deref().is_some_and(native_executable) => {
+            return Err(Error::Invalid(
+                "Orca is not installed, or no standalone native codex CLI was found for it".into(),
+            ));
+        }
+        RouteKind::Orca => {}
+        RouteKind::Catboss => {
+            crate::cli::runtime::catboss::model_id(&route.catboss_model)?;
+            if let Err(Some(port)) = inventory.catboss() {
+                return Err(Error::Invalid(port.to_owned()));
+            }
+        }
+        RouteKind::Custom => custom_program(&route.custom_path)?,
+    }
+    Ok(Route {
+        kind,
+        catboss_model: if kind == RouteKind::Catboss {
+            route.catboss_model
+        } else {
+            String::new()
+        },
+        custom_path: if kind == RouteKind::Custom {
+            route.custom_path
+        } else {
+            PathBuf::new()
+        },
+    })
+}
+
+/// The destination a new task takes under `route`. `Auto` is the
+/// [`destination`] policy over the native CLI. An explicit route whose
+/// runtime is missing now is `Unavailable`: the task is refused, never sent
+/// to another runtime. Every CLI destination is a native executable, the
+/// same rule a pinned task is resumed under.
+pub fn route_destination(route: &Route, inventory: &Inventory) -> Result<Destination, Error> {
+    let cli = inventory.native_cli().cloned();
+    let selected = match route.kind {
+        RouteKind::Auto => destination(inventory.desktop, cli)?,
+        RouteKind::Desktop => match inventory.desktop {
+            Some(true) => Destination::Desktop,
+            Some(false) => Destination::Unavailable,
+            None => {
+                return Err(Error::Unavailable(
+                    "Desktop application inventory is unavailable".into(),
+                ));
+            }
+        },
+        RouteKind::Cli => cli.map_or(Destination::Unavailable, Destination::Cli),
+        RouteKind::Orca => inventory
+            .orca
+            .clone()
+            .map_or(Destination::Unavailable, Destination::Cli),
+        RouteKind::Catboss => match (inventory.catboss(), catboss_model(&route.catboss_model)) {
+            (Ok((program, _)), Some(model)) => Destination::Gateway {
+                program: program.to_path_buf(),
+                model,
+            },
+            _ => Destination::Unavailable,
+        },
+        RouteKind::Custom => match custom_program(&route.custom_path) {
+            Ok(()) => Destination::Cli(route.custom_path.clone()),
+            Err(_) => Destination::Unavailable,
+        },
+    };
+    Ok(match selected {
+        Destination::Cli(program) | Destination::Gateway { program, .. }
+            if !native_executable(&program) =>
+        {
+            Destination::Unavailable
+        }
+        selected => selected,
+    })
+}
+
+fn catboss_model(model: &str) -> Option<String> {
+    crate::cli::runtime::catboss::model_id(model)
+        .ok()
+        .map(|()| model.to_owned())
 }
 
 /// The console owner observed before choosing a window. Foreground actions
@@ -836,6 +1097,285 @@ mod tests {
             Destination::Cli("/bin/cli".into())
         );
     }
+    #[test]
+    fn route_names_round_trip_and_unknown_names_are_not_auto() {
+        for kind in RouteKind::ALL {
+            assert_eq!(RouteKind::parse(kind.name()), Some(kind));
+        }
+        assert_eq!(RouteKind::parse(""), Some(RouteKind::Auto));
+        assert_eq!(RouteKind::parse("future-route"), None);
+        assert_eq!(RouteKind::parse("Desktop"), None);
+    }
+
+    /// Native and script executables in a temporary directory.
+    #[cfg(unix)]
+    struct Fixtures {
+        dir: tempfile::TempDir,
+        cli: PathBuf,
+        orca: PathBuf,
+        script: PathBuf,
+    }
+
+    #[cfg(unix)]
+    fn fixtures() -> Fixtures {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let cli = file("fixture-cli", b"\xcf\xfa\xed\xfe");
+        let orca = file("fixture-orca-codex", b"\xcf\xfa\xed\xfe");
+        let script = file("fixture-script", b"#!/bin/sh\n");
+        Fixtures {
+            dir,
+            cli,
+            orca,
+            script,
+        }
+    }
+
+    #[cfg(unix)]
+    fn inventory(desktop: Option<bool>, cli: Option<&Path>, orca: Option<&Path>) -> Inventory {
+        Inventory {
+            desktop,
+            cli: cli.map(Path::to_path_buf),
+            orca: orca.map(Path::to_path_buf),
+            catboss_port: Ok(3425),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_auto_route_is_the_desktop_first_policy_over_a_native_cli() {
+        let f = fixtures();
+        for desktop in [Some(true), Some(false), None] {
+            for cli in [None, Some(f.cli.as_path())] {
+                let host = inventory(desktop, cli, Some(&f.orca));
+                let auto = route_destination(&Route::default(), &host);
+                let policy = destination(desktop, cli.map(Path::to_path_buf));
+                assert_eq!(auto.is_ok(), policy.is_ok());
+                if let (Ok(auto), Ok(policy)) = (auto, policy) {
+                    assert_eq!(auto, policy);
+                }
+            }
+        }
+        // A script CLI cannot be pinned, so no route selects it.
+        let script = inventory(Some(false), Some(&f.script), None);
+        assert_eq!(
+            route_destination(&Route::default(), &script).unwrap(),
+            Destination::Unavailable
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_explicit_route_never_falls_back_to_another_runtime() {
+        let f = fixtures();
+        let route = |kind| Route {
+            kind,
+            catboss_model: "example/coding".into(),
+            ..Default::default()
+        };
+        let installed = inventory(Some(true), Some(&f.cli), Some(&f.orca));
+        assert_eq!(
+            route_destination(&route(RouteKind::Cli), &installed).unwrap(),
+            Destination::Cli(f.cli.clone())
+        );
+        assert_eq!(
+            route_destination(&route(RouteKind::Orca), &installed).unwrap(),
+            Destination::Cli(f.orca.clone())
+        );
+        assert_eq!(
+            route_destination(&route(RouteKind::Catboss), &installed).unwrap(),
+            Destination::Gateway {
+                program: f.cli.clone(),
+                model: "example/coding".into()
+            }
+        );
+        let bare = inventory(Some(false), None, None);
+        for kind in [
+            RouteKind::Desktop,
+            RouteKind::Cli,
+            RouteKind::Orca,
+            RouteKind::Catboss,
+            RouteKind::Custom,
+        ] {
+            assert_eq!(
+                route_destination(&route(kind), &bare).unwrap(),
+                Destination::Unavailable,
+                "{kind:?}"
+            );
+        }
+        // An app-only host does not send a CLI route to the app.
+        let app_only = inventory(Some(true), None, None);
+        assert_eq!(
+            route_destination(&route(RouteKind::Cli), &app_only).unwrap(),
+            Destination::Unavailable
+        );
+        // A stored CatBoss route whose model is no longer acceptable is refused.
+        let mut stale = route(RouteKind::Catboss);
+        stale.catboss_model = "-x".into();
+        assert_eq!(
+            route_destination(&stale, &installed).unwrap(),
+            Destination::Unavailable
+        );
+        assert!(
+            route_destination(&route(RouteKind::Desktop), &inventory(None, None, None)).is_err()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn catboss_needs_a_native_cli_and_a_valid_gateway_port() {
+        let f = fixtures();
+        let catboss = Route {
+            kind: RouteKind::Catboss,
+            catboss_model: "example/coding".into(),
+            ..Default::default()
+        };
+        // A script CLI is neither accepted nor used: its pin could not be read.
+        for cli in [None, Some(f.script.as_path())] {
+            let host = inventory(Some(true), cli, None);
+            assert!(matches!(host.catboss(), Err(None)));
+            assert!(validate_route("claude", catboss.clone(), &host).is_err());
+            assert_eq!(
+                route_destination(&catboss, &host).unwrap(),
+                Destination::Unavailable
+            );
+            for kind in [RouteKind::Cli, RouteKind::Auto] {
+                let route = Route {
+                    kind,
+                    ..Default::default()
+                };
+                assert_ne!(
+                    route_destination(&route, &host).unwrap(),
+                    Destination::Cli(f.script.clone())
+                );
+            }
+            assert!(
+                validate_route(
+                    "claude",
+                    Route {
+                        kind: RouteKind::Cli,
+                        ..Default::default()
+                    },
+                    &host
+                )
+                .is_err()
+            );
+        }
+        // An invalid gateway port refuses the route and every new task on it.
+        let mut host = inventory(Some(true), Some(&f.cli), None);
+        host.catboss_port = Err("MUSTER_CATBOSS_PORT must be a port from 1 to 65535".into());
+        assert_eq!(
+            host.catboss(),
+            Err(Some("MUSTER_CATBOSS_PORT must be a port from 1 to 65535"))
+        );
+        let refused = validate_route("codex", catboss.clone(), &host).unwrap_err();
+        assert!(format!("{refused:?}").contains("MUSTER_CATBOSS_PORT"));
+        assert_eq!(
+            route_destination(&catboss, &host).unwrap(),
+            Destination::Unavailable
+        );
+        host.catboss_port = Ok(3425);
+        assert_eq!(host.catboss(), Ok((f.cli.as_path(), 3425)));
+        assert!(validate_route("codex", catboss.clone(), &host).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn routes_are_validated_against_the_host_and_stored_without_unused_fields() {
+        let f = fixtures();
+        let native = f.cli.clone();
+        let host = inventory(Some(false), Some(&f.cli), None);
+        let request = |kind, model: &str, path: &Path| Route {
+            kind,
+            catboss_model: model.into(),
+            custom_path: path.to_path_buf(),
+        };
+
+        let stored = validate_route(
+            "codex",
+            request(RouteKind::Catboss, "example/coding", &native),
+            &host,
+        )
+        .unwrap();
+        assert_eq!(stored.catboss_model, "example/coding");
+        assert_eq!(stored.custom_path, PathBuf::new());
+        let stored = validate_route(
+            "claude",
+            request(RouteKind::Custom, "unused", &native),
+            &host,
+        )
+        .unwrap();
+        assert_eq!(stored.custom_path, native);
+        assert!(stored.catboss_model.is_empty());
+        assert_eq!(
+            validate_route("codex", request(RouteKind::Auto, "x", &native), &host).unwrap(),
+            Route::default()
+        );
+
+        for (provider, route) in [
+            ("kiro", request(RouteKind::Auto, "", Path::new(""))),
+            ("codex", request(RouteKind::Desktop, "", Path::new(""))),
+            ("codex", request(RouteKind::Orca, "", Path::new(""))),
+            ("claude", request(RouteKind::Orca, "", Path::new(""))),
+            ("codex", request(RouteKind::Catboss, "", Path::new(""))),
+            (
+                "codex",
+                request(RouteKind::Catboss, "two words", Path::new("")),
+            ),
+            (
+                "codex",
+                request(RouteKind::Custom, "", Path::new("relative/codex")),
+            ),
+            ("codex", request(RouteKind::Custom, "", &f.script)),
+            (
+                "codex",
+                request(RouteKind::Custom, "", &f.dir.path().join("missing")),
+            ),
+            ("codex", request(RouteKind::Custom, "", f.dir.path())),
+        ] {
+            assert!(
+                validate_route(provider, route.clone(), &host).is_err(),
+                "{provider} {route:?}"
+            );
+        }
+        let no_cli = inventory(Some(true), None, Some(&f.orca));
+        for kind in [RouteKind::Cli, RouteKind::Catboss] {
+            assert!(
+                validate_route("codex", request(kind, "example/coding", &native), &no_cli).is_err()
+            );
+        }
+        assert!(validate_route("codex", request(RouteKind::Orca, "", &native), &no_cli).is_ok());
+        assert!(validate_route("codex", request(RouteKind::Desktop, "", &native), &no_cli).is_ok());
+        // A custom executable that later becomes a script is not launched.
+        let custom = request(RouteKind::Custom, "", &native);
+        assert_eq!(
+            route_destination(&custom, &host).unwrap(),
+            Destination::Cli(native.clone())
+        );
+        std::fs::write(&native, "#!/bin/sh\n").unwrap();
+        assert_eq!(
+            route_destination(&custom, &host).unwrap(),
+            Destination::Unavailable
+        );
+    }
+
+    #[test]
+    fn orca_offers_only_codex_and_only_while_installed() {
+        for (provider, installed) in [
+            ("claude", Some(true)),
+            ("codex", Some(false)),
+            ("codex", None),
+        ] {
+            assert_eq!(orca_cli(provider, installed), None, "{provider}");
+        }
+    }
+
     #[test]
     fn owner_scoped_project_needs_one_consistent_record_and_exact_path() {
         let mut state = serde_json::json!({

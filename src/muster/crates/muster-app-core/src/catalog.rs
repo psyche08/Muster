@@ -226,7 +226,23 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
             };
             row.source_label = device.clone();
             row.launch_label = client_label(s).into();
-            let (activity, hint) = list_activity(s, state.offline(&s.device_id));
+            // The row's state is what shells print, where an exited ordinary
+            // session already reads idle; the hint needs the host's own word.
+            let restored;
+            let s = if s.state == "idle" && raw_state(state, s) == Some("ended") {
+                restored = AgentSession {
+                    state: "ended".into(),
+                    ..s.clone()
+                };
+                &restored
+            } else {
+                s
+            };
+            let (activity, hint) = list_activity(
+                s,
+                state.offline(&s.device_id),
+                crate::render::host_resumes_exited(state, &s.device_id),
+            );
             row.activity = activity.into();
             row.activity_hint = hint.into();
             row.can_organize = can_organize(state, s);
@@ -256,10 +272,13 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
 pub(crate) fn launch_labels(sessions: &[AgentSession]) -> Vec<String> {
     sessions.iter().map(|s| client_label(s).into()).collect()
 }
+/// The client a session runs in, named the same on every platform: the
+/// ChatGPT and Claude desktop apps are "Desktop", not a macOS bundle name
+/// (ADR 0382).
 fn client_label(s: &AgentSession) -> &str {
     match (s.provider.as_str(), s.launch.as_str()) {
-        ("chatgpt", _) | ("codex", "desktop") => "ChatGPT.app",
-        ("codex", _) if s.mode == "chat" => "ChatGPT.app",
+        ("chatgpt", _) | ("codex", "desktop") => "ChatGPT Desktop",
+        ("codex", _) if s.mode == "chat" => "ChatGPT Desktop",
         ("claude", "desktop") => "Claude Desktop",
         ("claude", _) if s.mode == "chat" => "Claude Desktop",
         ("codex-cli", _) | ("codex", "cli" | "exec") => "Codex CLI",
@@ -276,7 +295,21 @@ fn client_label(s: &AgentSession) -> &str {
     }
 }
 
-fn list_activity(s: &AgentSession, offline: bool) -> (&'static str, &'static str) {
+/// The row's activity token and hint. `resumes` says whether the session's
+/// host resumes an exited session (`render::host_resumes_exited`); an older
+/// host refuses that send, so the hint does not promise it.
+/// The state the host reported for a listed session, before display.
+fn raw_state<'a>(state: &'a State, s: &AgentSession) -> Option<&'a str> {
+    state
+        .agents
+        .sessions
+        .iter()
+        .chain(&state.agents_search_sessions)
+        .find(|r| r.id == s.id && r.device_id == s.device_id && r.provider == s.provider)
+        .map(|r| r.state.as_str())
+}
+
+fn list_activity(s: &AgentSession, offline: bool, resumes: bool) -> (&'static str, &'static str) {
     if offline {
         return (
             "unconfirmed",
@@ -300,8 +333,19 @@ fn list_activity(s: &AgentSession, offline: bool) -> (&'static str, &'static str
         _ => {}
     }
     match (s.state.as_str(), s.process_state.as_str()) {
+        // Only a side chat ends (ADR 0383). An ordinary session whose process
+        // exited is idle: the next message resumes it where its provider can.
+        ("ended", _) | (_, "ended") if muster_agent::side_chat::is_child(&s.id) => {
+            ("ended", "This side chat has ended.")
+        }
+        ("ended", _) | (_, "ended") if resumes => (
+            "idle",
+            "The session is not running; sending a message tries to resume it.",
+        ),
+        ("ended", _) | (_, "ended") => {
+            ("idle", "Update Muster on the host to resume this session.")
+        }
         ("idle", _) => ("idle", "The session is idle."),
-        ("ended", _) | (_, "ended") => ("ended", "The session process has ended."),
         (_, "running") => (
             "active",
             "The session process is running. Turn activity is unconfirmed.",
@@ -548,20 +592,49 @@ mod projection_tests {
     #[test]
     fn list_activity_distinguishes_turn_evidence_within_one_indicator() {
         let mut s = AgentSession::default();
-        assert_eq!(list_activity(&s, false).0, "unconfirmed");
+        assert_eq!(list_activity(&s, false, true).0, "unconfirmed");
         s.process_state = "running".into();
-        let process = list_activity(&s, false);
-        assert_eq!(list_activity(&s, true).0, "unconfirmed");
+        let process = list_activity(&s, false, true);
+        assert_eq!(list_activity(&s, true, true).0, "unconfirmed");
         assert_eq!(process.0, "active");
         s.last_turn_outcome = "completed".into();
-        assert_eq!(list_activity(&s, false).0, "completed");
+        assert_eq!(list_activity(&s, false, true).0, "completed");
         s.state = "running".into();
-        assert_eq!(list_activity(&s, false).0, process.0);
-        assert_ne!(list_activity(&s, false).1, process.1);
+        assert_eq!(list_activity(&s, false, true).0, process.0);
+        assert_ne!(list_activity(&s, false, true).1, process.1);
         s.state = "waiting_approval".into();
-        assert_eq!(list_activity(&s, false).0, "waiting_approval");
+        assert_eq!(list_activity(&s, false, true).0, "waiting_approval");
+        // An exited process: idle either way, but only a host that resumes
+        // the session is promised a resume (ADR 0383).
+        let exited = AgentSession {
+            state: "idle".into(),
+            process_state: "ended".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            list_activity(&exited, false, true),
+            (
+                "idle",
+                "The session is not running; sending a message tries to resume it."
+            )
+        );
+        assert_eq!(
+            list_activity(&exited, false, false),
+            ("idle", "Update Muster on the host to resume this session.")
+        );
+        // A cloud turn that failed or was stopped says so, not "idle".
+        let cloud = AgentSession {
+            mode: "cloud".into(),
+            state: "idle".into(),
+            process_state: "running".into(),
+            last_turn_outcome: "failed".into(),
+            ..Default::default()
+        };
+        assert_eq!(list_activity(&cloud, false, true).0, "failed");
         for (provider, launch, want) in [
-            ("codex", "desktop", "ChatGPT.app"),
+            ("codex", "desktop", "ChatGPT Desktop"),
+            ("chatgpt", "", "ChatGPT Desktop"),
+            ("claude", "desktop", "Claude Desktop"),
             ("codex-cli", "muster", "Codex CLI"),
             ("deepseek", "", "DSH"),
             ("orca-ide", "orca-codex", "Orca codex"),
@@ -573,6 +646,11 @@ mod projection_tests {
             s.launch = launch.into();
             assert_eq!(client_label(&s), want);
         }
+        // A ChatGPT-mode chat, whatever its launch.
+        s.provider = "codex".into();
+        s.launch = String::new();
+        s.mode = "chat".into();
+        assert_eq!(client_label(&s), "ChatGPT Desktop");
     }
     #[test]
     fn ten_roots_are_shown_with_all_children_and_load_more_advances_ten() {
@@ -734,6 +812,7 @@ pub(crate) fn can_organize(state: &State, s: &AgentSession) -> bool {
         && muster_agent::viewer::is_uuid(&s.id)
         && muster_agent::route::capabilities(&s.provider, Domain::App)
             .is_some_and(|offered| offered.offers(Capability::Organize))
+        && crate::render::host_limit(state, s).offers(Capability::Organize)
         && !state.offline(&s.device_id)
 }
 

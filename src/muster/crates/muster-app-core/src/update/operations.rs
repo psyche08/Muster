@@ -147,7 +147,7 @@ pub(super) fn op_request_from(
                 };
                 if !info.services.iter().any(|s| s == "agent.native_create.v1") {
                     return Err(Error::Unavailable(
-                        "Update Muster on this Mac to create desktop sessions from here".into(),
+                        native_create_unavailable(&info.platform).into(),
                     ));
                 }
             }
@@ -917,6 +917,32 @@ pub(super) fn msg_presence_needed(
         request: *request,
         effect_id,
     });
+}
+
+/// Why a host that does not advertise desktop session creation refuses
+/// one: an older Mac needs an update, while creation exists only on Mac
+/// hosts (ADR 0150, ADR 0384). An empty platform is an older Mac's.
+fn native_create_unavailable(platform: &str) -> &'static str {
+    if matches!(platform, "" | "macos") {
+        "Update Muster on this Mac to create desktop sessions from here"
+    } else {
+        "Desktop sessions can be created only on Mac hosts"
+    }
+}
+
+#[cfg(test)]
+mod native_create_tests {
+    #[test]
+    fn only_a_mac_is_told_to_update_for_desktop_session_creation() {
+        assert!(super::native_create_unavailable("macos").starts_with("Update Muster on this Mac"));
+        assert!(super::native_create_unavailable("").starts_with("Update Muster on this Mac"));
+        for platform in ["windows", "linux"] {
+            assert_eq!(
+                super::native_create_unavailable(platform),
+                "Desktop sessions can be created only on Mac hosts"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

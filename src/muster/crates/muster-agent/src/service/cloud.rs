@@ -163,13 +163,18 @@ impl AgentService {
                             // A read knows the state and title better than
                             // the listing while it follows the session.
                             let followed = entry.opened;
-                            let (state, title) = if followed {
-                                (entry.remote.state, entry.remote.title.clone())
+                            let (state, outcome, title) = if followed {
+                                (
+                                    entry.remote.state,
+                                    entry.remote.outcome,
+                                    entry.remote.title.clone(),
+                                )
                             } else {
-                                (remote.state, remote.title.clone())
+                                (remote.state, remote.outcome, remote.title.clone())
                             };
                             entry.remote = cloud::RemoteSession {
                                 state,
+                                outcome,
                                 title,
                                 ..remote
                             };
@@ -291,6 +296,13 @@ impl AgentService {
                 entry.remote.state = state;
                 touched = true;
             }
+            if let Some(outcome) = fetched.outcome
+                && entry.remote.outcome != outcome
+                && !entry.remote.archived
+            {
+                entry.remote.outcome = outcome;
+                touched = true;
+            }
             if let Some(title) = fetched.title
                 && !title.is_empty()
                 && entry.remote.title != title
@@ -320,6 +332,14 @@ impl AgentService {
             // Shown where a local session shows its directory.
             cwd: entry.remote.repo.clone(),
             state: entry.remote.state.as_str().into(),
+            // A failed or stopped cloud turn ends that turn, not the
+            // conversation: the list shows it as the last turn's outcome
+            // (ADR 0383).
+            last_turn_outcome: if entry.remote.state == SessionState::Ended {
+                entry.remote.outcome.into()
+            } else {
+                String::new()
+            },
             process_state: if entry.remote.archived {
                 ProcessState::Ended
             } else {

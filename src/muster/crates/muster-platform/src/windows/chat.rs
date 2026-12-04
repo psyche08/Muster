@@ -238,7 +238,36 @@ fn cached_string(n: &IUIAutomationElement, id: UIA_PROPERTY_ID) -> String {
         .map(|s| s.to_string())
         .unwrap_or_default()
 }
-fn read(root: &Element) -> WinResult<(AxTree, Vec<Element>)> {
+/// The most nodes and the longest time one snapshot reads before it gives
+/// up as incomplete.
+const NODE_CAP: usize = 12000;
+const TIME_CAP: Duration = Duration::from_secs(4);
+
+/// How a snapshot read went, in counts only (ADR 0384).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Read {
+    /// Nodes read, including those of an incomplete read.
+    pub(crate) nodes: usize,
+    pub(crate) elapsed_ms: u128,
+    /// Why the read stopped early; `None` when it completed.
+    pub(crate) stopped: Option<&'static str>,
+    /// The HRESULT of a refused UI Automation call.
+    pub(crate) hresult: Option<u32>,
+}
+impl std::fmt::Display for Read {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} nodes in {} ms", self.nodes, self.elapsed_ms)?;
+        if let Some(stopped) = self.stopped {
+            write!(f, ", stopped by the {stopped}")?;
+        }
+        if let Some(code) = self.hresult {
+            write!(f, " {code:#010x}")?;
+        }
+        Ok(())
+    }
+}
+
+fn read(root: &Element, stats: &mut Read) -> WinResult<(AxTree, Vec<Element>)> {
     let c = client()?;
     let started = Instant::now();
     unsafe {
@@ -269,7 +298,13 @@ fn read(root: &Element) -> WinResult<(AxTree, Vec<Element>)> {
         let mut elements = Vec::new();
         let mut stack = vec![(top, None::<usize>)];
         while let Some((n, parent)) = stack.pop() {
-            if tree.nodes.len() >= 12000 || started.elapsed() > Duration::from_secs(4) {
+            stats.nodes = tree.nodes.len();
+            if tree.nodes.len() >= NODE_CAP {
+                stats.stopped = Some("node cap");
+                return Err(unavailable());
+            }
+            if started.elapsed() > TIME_CAP {
+                stats.stopped = Some("time cap");
                 return Err(unavailable());
             }
             let properties = n.CachedAriaProperties()?.to_string();
@@ -351,8 +386,30 @@ fn read(root: &Element) -> WinResult<(AxTree, Vec<Element>)> {
         Ok((tree, elements))
     }
 }
+/// A snapshot and how its read went: an incomplete read returns an empty,
+/// incomplete tree, as [`snapshot`] does, with the counts that say why.
+pub(crate) fn measured(root: &Element) -> (AxTree, Vec<Element>, Read) {
+    let started = Instant::now();
+    let mut stats = Read::default();
+    let result = read(root, &mut stats);
+    stats.elapsed_ms = started.elapsed().as_millis();
+    match result {
+        Ok((tree, elements)) => {
+            stats.nodes = tree.nodes.len();
+            (tree, elements, stats)
+        }
+        Err(error) => {
+            if stats.stopped.is_none() {
+                stats.stopped = Some("UI Automation");
+                stats.hresult = Some(error.code().0 as u32);
+            }
+            (AxTree::default(), Vec::new(), stats)
+        }
+    }
+}
 pub(crate) fn snapshot(root: &Element, _: bool) -> (AxTree, Vec<Element>) {
-    read(root).unwrap_or_default()
+    let (tree, elements, _) = measured(root);
+    (tree, elements)
 }
 
 #[cfg(test)]

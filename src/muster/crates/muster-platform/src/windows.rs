@@ -108,6 +108,8 @@ impl crate::Platform for Windows {
     fn debug(&self, what: &str, arg: &str) -> Result<String, String> {
         match what {
             "ax-chat" => crate::native_chat::diagnostic(arg),
+            // Counts and flags only (ADR 0384).
+            "ax-code" => code::diagnostic(),
             _ => Err(format!("no Windows diagnostic {what:?}")),
         }
     }

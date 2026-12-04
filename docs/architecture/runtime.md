@@ -74,6 +74,29 @@ The App-managed service is `dev.linsheng.muster.helper`, registered with `SMAppS
 
 It then passes the utun fd to `musterd` through XPC and **never reads or writes packets itself**. Caller verification reuses the existing implementation (audit token + SecRequirement for the fixed team ID and `musterd` identifier). `musterd` calls it directly through the libxpc C API (as the existing backend already calls tls-broker), eliminating `muster-net-bridge`.
 
+**File protection (optional, macOS)**: builds made with
+`MUSTER_FILEGUARD=YES` embed the Endpoint Security system extension
+`dev.linsheng.muster.fileguard` in `Contents/Library/SystemExtensions`. Once
+the owner approves it and grants it Full Disk Access it runs as root, answers
+AUTH file events under the protected paths with verdicts from Shared Rust
+(`muster-fileguard-ffi`), stores its rules in a root-owned directory, and
+serves only the team's `Muster.app` over XPC. Because the rules bind every
+account on the Mac, Rust also authorizes each XPC caller by account: the
+first administrator to apply rules manages them (recorded by user id and
+GeneratedUID, and only while it stays an administrator), and other accounts
+see the rules but neither change them nor read the event records. Rust
+matches paths as case-insensitive APFS compares names (Unicode
+normalization and full case folding), and refuses mounting a volume over a
+protected path or any folder above it. The app's Swift adapter only submits
+`OSSystemExtensionRequest`s and relays status and rules (also to an
+extension another build installed); `muster-app-core` owns the settings
+state machine and validates every rule. Block rules are refused on volumes
+other than the startup disk and over folder trees that contain another
+volume's mount point, because such a volume can be unmounted and mounted
+elsewhere; rules there can only audit. It fails open on deadlines and
+errors. See
+[ADR 0378](../adr/0378-endpoint-security-file-protection.md).
+
 **SEP signing**: CryptoKit SEP blobs are accessible only from Swift, so use an approximately 200-line Swift static library (`@_cdecl` exports `create` / `sign` / `public_key`) linked into `musterd` for in-process signing. Same-UID attackers are explicitly outside the threat model, so broker isolation is unnecessary.
 
 ## 3.7 Rust ↔ Native Boundary: Message-Based ABI + ViewModel

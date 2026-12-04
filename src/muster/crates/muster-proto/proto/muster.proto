@@ -171,6 +171,10 @@ message Request {
     DesktopSessionRequest desktop_session = 153; // local streaming lease, canceled on disconnect
     NetworkRetryVnetRequest network_retry_vnet = 152; // local only
     NetworkSetAccessModeRequest network_set_access_mode = 154;
+    // Local owner only: voice input's speech-to-text service (ADR 0377).
+    VoiceInputRequest voice_input = 340;
+    // Local owner only: one recording, transcribed by that service.
+    TranscribeRequest transcribe = 341;
   }
 }
 
@@ -243,6 +247,8 @@ message Response {
     MulticaPage multica_page = 71;
     MulticaService multica_service = 78;
     VisionStatus vision = 74;
+    VoiceInputStatus voice_input = 340;
+    Transcript transcript = 341;
     AgentSchedulerStatus agent_scheduler = 76;
     AgentDispatchStatus agent_dispatch = 81;
   }
@@ -758,10 +764,17 @@ message TerminalAttachRequest {
   uint64 since_rev = 2;  // 0 = full snapshot
 }
 
+// `text`, the style runs and a frame's `cursor_x` count characters (Unicode
+// scalars), one per character of `text`; units past the text are blank cells
+// (ADR 0376). The right half of a wide character is not a character.
 message TerminalLine {
   uint32 index = 1;
   string text = 2;
-  bytes styles = 3;  // per-cell style runs, encoding owned by muster-terminal
+  bytes styles = 3;  // style runs per character, encoding owned by muster-terminal
+  // How many cells each character of `text` takes, one byte each: 0 (it
+  // combines with the one before), 1 or 2. Empty: every character takes one.
+  // Display only; `TerminalFrame.cols` counts cells.
+  bytes cell_widths = 4;
 }
 
 // A full snapshot (all rows) or the rows that changed since the last frame.
@@ -779,6 +792,30 @@ message TerminalFrame {
   string desktop_attach_command = 10;
   string iterm2_attach_command = 11;
   repeated TerminalSource native_sources = 12;
+  // How the terminal looks on its own device, on full snapshots when the
+  // source can tell (an iTerm2 profile, a Ghostty configuration). Absent:
+  // the client keeps the theme it has, or its default (ADR 0376).
+  TerminalTheme theme = 13;
+  // The program hid the cursor (DECTCEM). Display only.
+  bool cursor_hidden = 14;
+}
+
+// A terminal's appearance as its own application draws it. Display only:
+// never an authorization or session input. Colours use the TerminalLine style
+// encoding (0x01RRGGBB; 0 = the client's default).
+message TerminalTheme {
+  uint32 foreground = 1;
+  uint32 background = 2;
+  uint32 cursor = 3;
+  uint32 cursor_text = 4;
+  uint32 selection = 5;
+  repeated uint32 palette = 6;  // ANSI colours 0-15; fewer = client defaults for the rest
+  string font_family = 7;       // PostScript or family name; empty = the system monospaced font
+  float font_size = 8;          // points; 0 = the client's default
+  string cursor_shape = 9;      // "block" | "bar" | "underline"; empty = block
+  bool cursor_blink = 10;
+  bool bold_is_bright = 11;     // bold text in ANSI 0-7 uses the bright colour
+  uint32 bold = 12;             // the profile's own bold colour, 0 = none
 }
 
 message TerminalInputRequest {
@@ -1204,6 +1241,9 @@ message AgentChatOptions {
   repeated AgentChatOption efforts = 3; // empty when the effort cannot be set through Accessibility
   string effort = 4;                    // the current effort as the app states it
   string note = 5;                      // why efforts cannot be set, when so
+  // The model is fixed for this session (a CatBoss CLI session, ADR 0336):
+  // `models` names it, selected, and a choice is refused (ADR 0377).
+  bool model_fixed = 6;
 }
 
 // Shows the conversation, opens the pickers next to its prompt and closes
@@ -1332,7 +1372,8 @@ message MulticaService {
 }
 
 message MulticaRequest {
-  enum Action { CHECK = 0; SAVE = 1; INSTALL = 2; PROGRESS = 3; }
+  // ROUTE stores `route` for one provider and nothing else (ADR 0374).
+  enum Action { CHECK = 0; SAVE = 1; INSTALL = 2; PROGRESS = 3; ROUTE = 4; }
   Action action = 1;
   string data_dir = 2;
   string installer_url = 3;
@@ -1340,6 +1381,38 @@ message MulticaRequest {
   string app_url = 5;
   bool keep_alive = 6;
   string container_name = 7;
+  // Read only by ROUTE; SAVE and INSTALL keep the stored routes.
+  MulticaRoute route = 8;
+}
+// How new Multica tasks for one provider reach a runtime on this Mac (ADR 0374).
+message MulticaRoute {
+  // AUTO is the desktop-first policy of ADR 0064. ORCA is Codex only.
+  enum Kind { AUTO = 0; DESKTOP = 1; CLI = 2; ORCA = 3; CATBOSS = 4; CUSTOM = 5; }
+  string provider = 1;
+  Kind kind = 2;
+  // CATBOSS only: a model ID from the local gateway's catalog.
+  string catboss_model = 3;
+  // CUSTOM only: an absolute path to a native executable.
+  string custom_path = 4;
+}
+// One route a provider can take, as Rust observed it on this Mac.
+message MulticaRouteChoice {
+  MulticaRoute.Kind kind = 1;
+  string title = 2;
+  bool available = 3;
+  // The resolved executable, or why the route is unavailable.
+  string detail = 4;
+}
+// Read-only route projection for one provider; the shell renders it as is.
+message MulticaRouteStatus {
+  string provider = 1;
+  string title = 2;
+  MulticaRoute route = 3;
+  repeated MulticaRouteChoice choices = 4;
+  // What a new task would use now; tasks already started keep their own.
+  string effective = 5;
+  // Why the stored route cannot take new tasks now; empty when it can.
+  string message = 6;
 }
 message MulticaStatus {
   bool supported = 1;
@@ -1361,6 +1434,8 @@ message MulticaStatus {
   // Guest Multica CLI version, read-only (`multica --version`); empty when unknown.
   // Muster never upgrades Multica in place; see ADR 0077.
   string version = 15;
+  // Per-provider runtime routes, Codex then Claude (ADR 0374).
+  repeated MulticaRouteStatus routes = 16;
 }
 // Transient local-owner installation diagnostics; never an authorization receipt.
 message MulticaInstallation {
@@ -1465,6 +1540,55 @@ message VisionStatus {
   // The result of the last SAVE or TEST, or why the feature is unavailable.
   string message = 8;
   bool busy = 9; // projected by the app while a request is outstanding
+}
+
+// Voice input (ADR 0377): the owner's own speech-to-text service. Local
+// owner only: a desktop configures its own musterd, a phone its embedded
+// core. The API key is write-only: it is kept in that platform's keychain
+// and never returned.
+message VoiceInputRequest {
+  enum Action { GET = 0; SAVE = 1; TEST = 2; CLEAR_KEY = 3; }
+  Action action = 1;
+  bool enabled = 2;
+  // openai: {base_url}/audio/transcriptions (OpenAI-compatible, multipart
+  //   file + model + optional language).
+  // deepseek: {base_url}/v1/tools/asr (DeepSeek's ASR tool: multipart file
+  //   only, 16-bit PCM WAV or Ogg Opus, at most 120 s).
+  string api_format = 3;
+  string base_url = 4;
+  string model = 5;    // openai only, e.g. gpt-4o-mini-transcribe
+  string language = 6; // openai only: optional ISO-639-1 hint, e.g. zh
+  string api_key = 7;  // SAVE only; empty keeps the stored key
+}
+// A starting point the settings screen offers; Rust owns the values.
+message VoiceInputPreset {
+  string id = 1;     // openai | deepseek | custom
+  string label = 2;
+  string api_format = 3;
+  string base_url = 4;
+  string model = 5;
+  string hint = 6;
+}
+message VoiceInputStatus {
+  bool supported = 1;
+  bool enabled = 2;
+  string api_format = 3;
+  string base_url = 4;
+  string model = 5;
+  string language = 6;
+  bool key_stored = 7;
+  // The result of the last SAVE or TEST, or why the feature is unavailable.
+  string message = 8;
+  bool busy = 9; // projected by the app while a request is outstanding
+  repeated VoiceInputPreset presets = 10;
+}
+// One bounded recording the shell made; never stored or logged.
+message TranscribeRequest {
+  bytes audio = 1;
+  string media_type = 2; // audio/wav (what the Apple shells record), audio/ogg, audio/mp4, …
+}
+message Transcript {
+  string text = 1;
 }
 
 // Local owner only (ADR 0097). One task's scheduler grant: at most a producer

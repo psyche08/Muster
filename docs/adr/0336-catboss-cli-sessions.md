@@ -28,3 +28,23 @@ Both installed CLIs reached a temporary HTTP gateway using isolated profiles.
 The gateway observed the requested synthetic model, application identifier
 and tool definitions on Responses and Messages. The probe stopped at that
 request. It did not call a live model or exercise billing.
+
+Live gateway inference, 2026-12-04: `muster-agent/tests/catboss_live.rs`
+holds ignored tests that run only with `MUSTER_LIVE_CATBOSS=1`. Each opens
+`NativeRuntime` with real program discovery (no injected programs), creates a
+CatBoss session in a temporary directory with a temporary journal, sends the
+one prompt "Reply with exactly the word OK and nothing else." and waits up to
+120 s for the turn. They ran on a Mac with the CatBoss gateway on the default
+loopback port 3425, whose `/v1/models` listed both models:
+
+- Claude Code 2.1.335 on `claude/claude-haiku-5-5`: the turn completed with
+  the reply `OK`, and the turn usage named `claude/claude-haiku-5-5`.
+- The Codex CLI 0.173.0-alpha.4.1 that discovery chose, the copy bundled with
+  the ChatGPT desktop app, on `codex/gpt-5.6-luna`: the turn completed with
+  the reply `OK`, and the turn usage named `codex/gpt-5.6-luna`.
+
+Neither session raised an approval or question, and each private CLI profile
+lay under its temporary journal. No Muster change was needed. Not covered: a
+session resumed after a restart against the live gateway, tool calls through
+the gateway, the standalone Codex CLI (discovery prefers the desktop app's
+bundled copy on this Mac), billing, and installed clients.

@@ -126,7 +126,7 @@ where
             if method=="initialize"{if !launch_supported{return Err("Native app keeps its own settings; unsupported launch options".into())}initialized=true;return Ok(json!({"userAgent":"Muster native runtime","platformFamily":"unix","platformOs":"macos"}))}
             if !initialized{return Err("Initialize first".into())}
             match method {
-                "model/list"=>Ok(json!({"data":[{"id":"native-app","model":"native-app","displayName":"ChatGPT.app settings","description":"Uses the native application model and permissions","isDefault":true,"defaultReasoningEffort":"none","supportedReasoningEfforts":[]}],"nextCursor":null})),
+                "model/list"=>Ok(json!({"data":[{"id":"native-app","model":"native-app","displayName":"ChatGPT Desktop settings","description":"Uses the native application model and permissions","isDefault":true,"defaultReasoningEffort":"none","supportedReasoningEfforts":[]}],"nextCursor":null})),
                 "thread/start"=>{
                     if resume_failed{return Err("Resume failed; refusing a replacement conversation".into())}
                     explicit_options(p)?;

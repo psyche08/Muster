@@ -74,7 +74,7 @@ impl Store {
     ) -> Result<(String, Option<(i64, Question)>), Error> {
         if !super::available(parent) {
             return Err(Error::Conflict(
-                "Source session is unavailable or ended".into(),
+                "Source session is unavailable or archived".into(),
             ));
         }
         if question.len() > super::MAX_QUESTION || (child.is_some() && question.trim().is_empty()) {
@@ -312,12 +312,9 @@ mod tests {
                     .finish(&child, first.unwrap().0, Ok("because".into()))
                     .unwrap()
             );
+            // A side chat lives under its parent, never in the catalog.
             let row = store.rows[&child].clone();
-            let roots = crate::catalog::family_roots(&[parent.clone(), row.clone()]);
-            assert_eq!(
-                roots[&crate::catalog::session_key(&row)],
-                crate::catalog::session_key(&parent)
-            );
+            assert!(!crate::catalog::listed(&row) && crate::catalog::listed(&parent));
             let (_, second) = store.admit(&parent, Some(&child), "more?").unwrap();
             let (turn, context) = second.unwrap();
             assert_eq!(context.previous[0].answer, "because");
@@ -336,11 +333,19 @@ mod tests {
                 .unwrap();
             assert!(page.messages.iter().any(|m| m.text == "because"));
             assert!(!page.messages.iter().any(|m| m.text == "late reply"));
-            let ended = AgentSession {
+            // A parent whose app process exited still forks through its CLI;
+            // an archived one is history.
+            let exited = AgentSession {
                 state: "ended".into(),
+                process_state: "ended".into(),
                 ..parent.clone()
             };
-            assert!(store.admit(&ended, None, "new side").is_err());
+            assert!(store.admit(&exited, None, "new side").is_ok());
+            let archived = AgentSession {
+                archived: true,
+                ..parent.clone()
+            };
+            assert!(store.admit(&archived, None, "another side").is_err());
         }
     }
 }

@@ -65,6 +65,12 @@ tempfile = "3"
 [target.'cfg(target_os = "macos")'.dependencies]
 rustls-platform-verifier = "0.7.1"
 
+# Voice input on a phone (ADR 0377): the API key in the app's own keychain,
+# and the device's own trust for the speech-to-text service.
+[target.'cfg(target_os = "ios")'.dependencies]
+security-framework = "3"
+rustls-platform-verifier = "0.7.1"
+
 [target.'cfg(windows)'.dependencies]
 winreg = "0.10"
 windows-sys = { version = "0.61", features = ["Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging", "Win32_Security"] }
