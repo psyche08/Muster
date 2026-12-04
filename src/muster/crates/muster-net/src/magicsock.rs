@@ -48,6 +48,28 @@ fn direct_cooldown(failures: u32) -> Duration {
 }
 const CANDIDATE_INTERVAL: Duration = Duration::from_secs(2);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+/// The driver ticks every 200 ms. A gap between ticks longer than this means
+/// the process was not scheduled: a sleeping laptop, App Nap, a debugger or a
+/// CPU-starved test run.
+const STALL: Duration = Duration::from_secs(1);
+
+/// Detects ticks that come after a stall (ADR 0385).
+struct Pace {
+    last: Instant,
+}
+
+impl Pace {
+    fn new(now: Instant) -> Self {
+        Self { last: now }
+    }
+
+    /// The time since the previous tick, when it is long enough to be a stall.
+    fn stall(&mut self, now: Instant) -> Option<Duration> {
+        let gap = now.saturating_duration_since(self.last);
+        self.last = now;
+        (gap > STALL).then_some(gap)
+    }
+}
 
 // ------------------------------------------------------------ plain socket
 
@@ -407,6 +429,9 @@ pub struct MagicSock {
     fail_receive: AtomicBool,
     #[cfg(test)]
     stall_receive: AtomicBool,
+    /// Driver ticks that got past the stall check and the deadlines.
+    #[cfg(test)]
+    driver_ticks: std::sync::atomic::AtomicUsize,
     // A local-only challenge proves this endpoint's receive pump still runs.
     // It never uses a peer or relay response as global health evidence.
     local_probe: Mutex<Option<(Vec<u8>, Instant)>>,
@@ -448,6 +473,8 @@ impl MagicSock {
             fail_receive: AtomicBool::new(false),
             #[cfg(test)]
             stall_receive: AtomicBool::new(false),
+            #[cfg(test)]
+            driver_ticks: Default::default(),
             local_probe: Mutex::new(None),
             closed: AtomicBool::new(false),
             inner,
@@ -816,16 +843,48 @@ impl MagicSock {
             .map_err(|_| Error::Io("mailbox waiter dropped".into()))
     }
 
+    /// Restarts every deadline that waits for an answer, after `gap` in which
+    /// this driver did not run. The answers it waits for (a relay reflection,
+    /// a peer's pong, its own loopback probe) are read by quinn's receive
+    /// task, which was not scheduled either: after the stall they may be
+    /// sitting unread in the socket buffer. Time the process could not run
+    /// is not held against the relay, the peer or the socket (ADR 0385).
+    fn forgive_stall(&self, gap: Duration, now: Instant) {
+        let later = |at: &mut Instant| *at = (*at + gap).min(now);
+        if let Some((_, sent)) = self.local_probe.lock().unwrap().as_mut() {
+            later(sent);
+        }
+        let mut state = self.state.lock().unwrap();
+        if let Some(at) = state.keepalive_pending.as_mut() {
+            later(at);
+        }
+        state.registration.postpone(gap, now);
+        for peer in state.peers.values_mut() {
+            if let Some(at) = peer.last_pong.as_mut() {
+                later(at);
+            }
+        }
+    }
+
     async fn driver(self: Arc<Self>) {
         let mut next_probe = Instant::now() + Duration::from_secs(5);
         let mut missed_probes = 0;
         let mut tick = tokio::time::interval(Duration::from_millis(200));
+        let mut pace = Pace::new(Instant::now());
         loop {
             tick.tick().await;
             if self.closed.load(Ordering::Relaxed) {
                 return;
             }
             let now = Instant::now();
+            if let Some(gap) = pace.stall(now) {
+                log::info!(
+                    "magicsock driver resumed after {} ms without running; answer deadlines restart",
+                    gap.as_millis()
+                );
+                self.forgive_stall(gap, now);
+                next_probe += gap;
+            }
             if now >= next_probe {
                 let pending = self.local_probe.lock().unwrap().take();
                 if let Some((_, sent)) = pending {
@@ -944,6 +1003,8 @@ impl MagicSock {
                     }
                 }
             }
+            #[cfg(test)]
+            self.driver_ticks.fetch_add(1, Ordering::SeqCst);
             for frame in relay_frames {
                 if let Err(error) = self.send_to_relay(&frame) {
                     log::warn!("relay control send failed: {error}");
@@ -1420,6 +1481,143 @@ mod tests {
         sock.network_changed();
         sock.handle_direct_control(addr, &pong);
         assert_eq!(sock.path(&peer).unwrap().direct, Some(addr));
+        sock.shutdown();
+    }
+
+    #[test]
+    fn only_a_gap_longer_than_a_stall_is_one() {
+        let start = Instant::now();
+        let mut pace = Pace::new(start);
+        assert_eq!(pace.stall(start + Duration::from_millis(200)), None);
+        assert_eq!(pace.stall(start + STALL), None);
+        let late = start + STALL + Duration::from_secs(4);
+        assert_eq!(pace.stall(late), Some(Duration::from_secs(4)));
+        assert_eq!(pace.stall(late + Duration::from_millis(200)), None);
+    }
+
+    /// ADR 0385: the relay answers a keepalive, and the process then stops
+    /// running for longer than the keepalive deadline before quinn's receive
+    /// task reads the answer. The driver that resumes first must not drop the
+    /// registration over an answer that is waiting in the socket buffer.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_stall_does_not_expire_an_answered_keepalive() {
+        let relay = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        relay
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
+        let relay_addr = relay.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (answered, answers) = std::sync::mpsc::channel();
+        let fake = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 2048];
+                while !stop.load(Ordering::SeqCst) {
+                    let Ok((n, from)) = relay.recv_from(&mut buf) else {
+                        continue;
+                    };
+                    if let Ok(Frame::Keepalive { .. }) = Frame::decode(&buf[..n]) {
+                        relay
+                            .send_to(&Frame::Reflect { addr: from }.encode(), from)
+                            .unwrap();
+                        answered.send(()).unwrap();
+                    }
+                }
+            })
+        };
+        let sock = MagicSock::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            RelayLink::Udp(relay_addr),
+            Arc::new(SoftSigner::generate()),
+            MagicOptions::default(),
+        )
+        .unwrap();
+        {
+            // Registered, with a keepalive due at the driver's first tick. No
+            // task reads the socket yet, as if quinn's were not scheduled.
+            let mut state = sock.state.lock().unwrap();
+            state.registered = true;
+            state.last_keepalive = None;
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while sock.state.lock().unwrap().keepalive_pending.is_none() {
+            assert!(Instant::now() < deadline, "no keepalive sent");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        answers
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the relay answered");
+        // The stall: this runtime's only thread does not run.
+        std::thread::sleep(CONNECT_TIMEOUT + Duration::from_millis(500));
+        let ticks = sock.driver_ticks.load(Ordering::SeqCst);
+        while sock.driver_ticks.load(Ordering::SeqCst) == ticks {
+            assert!(Instant::now() < deadline + CONNECT_TIMEOUT, "no tick");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(sock.relay_state(), RelayState::Registered);
+        // Quinn's receive task resumes and reads the answer.
+        let reader = {
+            let sock = sock.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 2048];
+                let mut bufs = [IoSliceMut::new(&mut buf)];
+                let mut meta = [RecvMeta::default()];
+                let _ = std::future::poll_fn(|cx| sock.poll_recv(cx, &mut bufs, &mut meta)).await;
+            })
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while sock.state.lock().unwrap().keepalive_pending.is_some() {
+            assert!(Instant::now() < deadline, "answer never read");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(sock.relay_state(), RelayState::Registered);
+        reader.abort();
+        sock.shutdown();
+        stop.store(true, Ordering::SeqCst);
+        fake.join().unwrap();
+    }
+
+    #[test]
+    fn a_stall_moves_answer_deadlines_by_the_time_not_running() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _guard = rt.enter();
+        let sock = MagicSock::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            RelayLink::None,
+            Arc::new(SoftSigner::generate()),
+            MagicOptions::default(),
+        )
+        .unwrap();
+        let peer = SoftSigner::generate().public_key().device_id();
+        sock.add_peer(peer);
+        let now = Instant::now() + Duration::from_secs(20);
+        let ago = |secs| now - Duration::from_secs(secs);
+        *sock.local_probe.lock().unwrap() = Some((Vec::new(), ago(4)));
+        {
+            let mut state = sock.state.lock().unwrap();
+            state.keepalive_pending = Some(ago(4));
+            state.registration.begin(ago(4));
+            state.peers.get_mut(&peer).unwrap().last_pong = Some(ago(7));
+        }
+        // Two seconds of a stall leave two seconds of the waits counted.
+        sock.forgive_stall(Duration::from_secs(2), now);
+        assert_eq!(sock.local_probe.lock().unwrap().as_ref().unwrap().1, ago(2));
+        {
+            let state = sock.state.lock().unwrap();
+            assert_eq!(state.keepalive_pending, Some(ago(2)));
+            assert!(!state.registration.expired(now));
+            assert_eq!(state.peers[&peer].last_pong, Some(ago(5)));
+        }
+        // A stall longer than the wait restarts it, but never in the future.
+        sock.forgive_stall(Duration::from_secs(10), now);
+        assert_eq!(sock.local_probe.lock().unwrap().as_ref().unwrap().1, now);
+        let state = sock.state.lock().unwrap();
+        assert_eq!(state.keepalive_pending, Some(now));
+        assert_eq!(state.peers[&peer].last_pong, Some(now));
+        drop(state);
         sock.shutdown();
     }
 

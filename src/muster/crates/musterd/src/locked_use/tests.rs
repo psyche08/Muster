@@ -507,7 +507,10 @@ async fn execute(
         tokio::spawn(async move { owner.execute(peer, request, CancellationToken::new()).await });
     let deadline = Instant::now() + SETTLE;
     while os.guards.load(Ordering::SeqCst) == armed {
-        assert!(Instant::now() < deadline, "the owner never armed the request");
+        assert!(
+            Instant::now() < deadline,
+            "the owner never armed the request"
+        );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     job

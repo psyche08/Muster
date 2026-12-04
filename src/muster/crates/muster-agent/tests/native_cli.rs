@@ -21,7 +21,10 @@ async fn wait_prompt(source: &Source, id: &str) -> muster_proto::v1::PendingInte
         if let Some(p) = source.pending(id).first() {
             return p.clone();
         }
-        assert!(std::time::Instant::now() < deadline, "prompt did not arrive");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "prompt did not arrive"
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
