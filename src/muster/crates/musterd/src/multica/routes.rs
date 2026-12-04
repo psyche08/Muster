@@ -458,6 +458,80 @@ mod tests {
         assert!(claude.message.contains("无法识别"));
     }
 
+    /// ADR 0374, live: on a Mac with the CatBoss gateway and native CLIs, the
+    /// inventory the daemon builds offers CatBoss for both providers, a
+    /// CatBoss route is accepted, and it is the effective route. Run with
+    /// `MUSTER_LIVE_CATBOSS=1 cargo test -p musterd catboss_live -- --ignored`.
+    #[test]
+    #[ignore = "requires the CatBoss gateway and native CLIs on this Mac"]
+    fn catboss_live_inventory_offers_and_resolves_the_gateway_route() {
+        if std::env::var("MUSTER_LIVE_CATBOSS").as_deref() != Ok("1") {
+            eprintln!("MUSTER_LIVE_CATBOSS is not 1; skipping the live CatBoss check");
+            return;
+        }
+        let data = tempfile::tempdir().unwrap();
+        let mut c = Config {
+            data_dir: data.path().to_string_lossy().into_owned(),
+            managed: true,
+            ..Default::default()
+        };
+        let models = [
+            ("codex", "codex/gpt-5.6-luna"),
+            ("claude", "claude/claude-haiku-5-5"),
+        ];
+        for (provider, model) in models {
+            let route = Route {
+                kind: RouteKind::Catboss,
+                catboss_model: model.into(),
+                ..Default::default()
+            };
+            let stored =
+                native_runtime::validate_route(provider, route.clone(), &inventory(provider))
+                    .unwrap_or_else(|e| panic!("{provider}: CatBoss route refused: {e}"));
+            assert_eq!(stored, route);
+            c.set_route(provider, &stored);
+        }
+        let roots = mounted_roots(&c);
+        // The projection Settings reads, built the way the daemon builds it.
+        let shown = statuses(&c);
+        assert_eq!(shown.len(), models.len());
+        for ((provider, model), status) in models.into_iter().zip(&shown) {
+            assert_eq!(status.provider, provider);
+            let inventory = inventory(provider);
+            let (program, port) = inventory
+                .catboss()
+                .unwrap_or_else(|e| panic!("{provider}: CatBoss unavailable: {e:?}"));
+            assert!(
+                kinds(status).contains(&(Kind::Catboss, true)),
+                "{provider}: {status:?}"
+            );
+            let detail = detail(status, Kind::Catboss);
+            assert!(detail.contains(&format!("127.0.0.1:{port}")), "{detail}");
+            assert!(detail.contains(&program.display().to_string()), "{detail}");
+            let route = status.route.as_ref().unwrap();
+            assert_eq!(
+                (route.kind, route.catboss_model.as_str()),
+                (Kind::Catboss as i32, model)
+            );
+            assert_eq!(
+                status.effective,
+                format!("CatBoss 模型 {model} · CLI：{}", program.display())
+            );
+            assert!(status.message.is_empty(), "{status:?}");
+            assert_eq!(
+                resolve(&c.route(provider).unwrap(), &inventory, &roots).unwrap(),
+                Destination::Gateway {
+                    program: program.to_path_buf(),
+                    model: model.into(),
+                }
+            );
+            eprintln!(
+                "{provider}: CatBoss available; effective {}",
+                status.effective
+            );
+        }
+    }
+
     #[test]
     fn programs_the_container_can_write_are_never_offered_or_run() {
         use std::os::unix::fs::symlink;

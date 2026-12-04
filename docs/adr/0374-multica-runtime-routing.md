@@ -173,3 +173,31 @@ Not verified: a live Multica task on any route, a running CatBoss gateway,
 Codex app-server and Claude stream-json through the CatBoss relay inside
 Multica, the Settings section on an installed app, and signed release or
 installation.
+
+Live CatBoss routing, 2026-12-04, on a Mac with the CatBoss gateway on the
+default loopback port 3425 and native Claude Code and Codex CLIs. The tests
+are ignored and run only with `MUSTER_LIVE_CATBOSS=1`; none of them sends a
+model request:
+
+- `muster-agent/tests/catboss_live.rs`: for both providers,
+  `Inventory::probe` finds a native CLI and port 3425; a CatBoss route on
+  `claude/claude-haiku-5-5` or `codex/gpt-5.6-luna` validates unchanged;
+  `route_destination` gives `Destination::Gateway` with the discovered CLI
+  and the route's model; and the gateway on that port lists the model.
+- `musterd` `catboss_live_inventory_offers_and_resolves_the_gateway_route`:
+  over the daemon's own inventory, `statuses` reports the CatBoss choice
+  available for both providers with the gateway port and CLI in its detail;
+  a stored CatBoss route is effective with no message; `resolve` gives the
+  gateway destination.
+- `musterd` `catboss_live_relay_starts_the_native_clis_on_the_route_model`:
+  a CatBoss route resolved by the bridge's `destination` and relayed by
+  `forward_cli` with a temporary profile. Codex app-server (the copy bundled
+  with the ChatGPT desktop app, 0.173.0-alpha.4.1) answered `thread/start`,
+  which named no model, with model `codex/gpt-5.6-luna` and provider
+  `catboss`. Claude Code 2.1.335 answered `initialize` with the relayed argv,
+  its own `--model` replaced by the route's.
+
+ADR 0336 records model turns through the same gateway for both CLIs. No
+Muster change was needed. Still not verified: a Multica task inside the
+container on any route, a model turn through the relay, the Settings section
+on an installed app, and signed release or installation.
