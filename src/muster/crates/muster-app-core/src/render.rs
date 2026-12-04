@@ -1637,20 +1637,45 @@ fn host_of<'a>(
     }
 }
 
+/// The platform and services `device` last reported: this device's own,
+/// or a member's from its latest DeviceInfo poll that succeeded. A failed
+/// poll or a reconnect does not forget them; they go when the member leaves
+/// the network (`State::known_hosts`, ADR 0384). `None` for a host this
+/// client has not heard from.
+pub(crate) fn host_services<'a>(state: &'a State, device: &str) -> Option<(&'a str, &'a [String])> {
+    if state.is_self(device) {
+        return state
+            .self_info
+            .as_ref()
+            .map(|info| (info.platform.as_str(), info.services.as_slice()));
+    }
+    state
+        .manual_devices
+        .get(device)
+        .map(|info| (info.platform.as_str(), info.services.as_slice()))
+        .or_else(|| {
+            state
+                .known_hosts
+                .get(device)
+                .map(|host| (host.platform.as_str(), host.services.as_slice()))
+        })
+}
+
 /// What the adapter of the session's host implements, apart from what the
 /// provider's profile declares: a Windows host's desktop agent sessions
-/// take prompts only (ADR 0384). A host this client knows nothing of is
-/// not limited.
+/// take prompts only (ADR 0384). The host is judged by what it last
+/// reported, so the limit holds while it reconnects. A host this client
+/// has never heard from is not limited.
 pub(crate) fn host_limit(
     state: &State,
     session: &muster_proto::v1::AgentSession,
 ) -> muster_agent::route::CapabilitySet {
-    let host = host_of(state, session);
+    let (platform, services) = host_services(state, &session.device_id).unwrap_or(("", &[]));
     muster_agent::route::host_limit(
         &session.provider,
         Domain::of(&session.id),
-        host.map_or("", |info| info.platform.as_str()),
-        host.map_or(&[][..], |info| info.services.as_slice()),
+        platform,
+        services,
     )
 }
 

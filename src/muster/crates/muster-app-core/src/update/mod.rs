@@ -732,8 +732,25 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::ManualDevice(id, result) => {
             match result {
                 Ok(info) => {
+                    // A late answer for a member that has left is not kept.
+                    let member = state
+                        .network
+                        .iter()
+                        .flat_map(|n| &n.members)
+                        .any(|m| !m.is_self && m.device_id == id);
+                    if member {
+                        state.known_hosts.insert(
+                            id.clone(),
+                            crate::state::KnownHost {
+                                platform: info.platform.clone(),
+                                services: info.services.clone(),
+                            },
+                        );
+                    }
                     state.manual_devices.insert(id.clone(), info);
                 }
+                // What the host last said of itself stays known
+                // (`known_hosts`): a reconnect does not change its platform.
                 Err(_) => {
                     state.manual_devices.remove(&id);
                 }

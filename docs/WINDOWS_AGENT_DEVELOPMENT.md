@@ -625,16 +625,51 @@ cargo test --locked --manifest-path src/muster/Cargo.toml -p musterd --test desk
 ID 读回的两条合成消息。实机 ChatGPT 的归档状态和历史仍按上面的只读步骤验收。
 
 
-## 验收 Agents 向 Codex 桌面会话发送
+## Accept Agents sends to a Codex desktop thread
 
-在 **Agents** 选择操作员指定的空闲 Codex 桌面测试会话。记录会话 ID，并确认该会话输入框为空。窗口
-标题可能重复，普通客户端的文档 URL 也可能只指向应用首页。Windows 会核对已注册的 Codex 包和
-会话链接。使用标题栏 **Chat actions → Copy → Copy deeplink** 时，适配器仅支持备份普通文本
-剪贴板格式。含图片、文件或自定义格式时会拒绝该操作。
+Before sending, run the read-only diagnostic on the Windows PC as the user
+whose console runs Codex, with the screen unlocked and Codex open in one
+window:
 
-发送获准的测试文本一次，从同一会话重新读取历史，核对新增的用户消息。将送达回执和后续模型回复
-分别记录。若结果未确认，先查询原操作并检查提供方历史及草稿，再决定是否重发。实机报告写明
-正在运行的 musterd 版本，快捷方式指向的版本可能更新得更早。
+```powershell
+& "C:\Program Files\Muster\versions\<version>\cli\muster.exe" debug ax-code
+```
+
+`ax-code` prints counts and flags only: the verified Codex processes and
+top-level windows, the snapshot and whether it is complete, open dialogs,
+the kinds of the page addresses, the editors and the composer verdict, the
+Chat actions buttons (in a toolbar, in all, and those named only in help
+text), and the enabled Send and Stop, Steer or Queue buttons. It clicks,
+focuses, launches and copies nothing. A paired Mac cannot run it with
+`--target`, and running it from a remote shell is unverified (ADR 0384).
+Record its output with the device report.
+
+In **Agents**, choose the idle Codex desktop test thread the operator named.
+Record the session ID and confirm that its composer is empty. Window titles
+may repeat, and an ordinary client's document URL may point only to the
+app's home page. Windows checks the registered Codex package and the thread
+link. When the adapter uses the title bar's **Chat actions → Copy → Copy
+deeplink**, it backs up only the plain-text clipboard format, and it refuses
+the operation when the clipboard holds an image, files or a custom format.
+
+Send the approved test text once, read the same thread's history again, and
+check the new user message. Record the delivery receipt and the later model
+reply separately. If the result is not confirmed, query the original
+operation and check the provider's history and draft before deciding to
+send again. A failed send names its stage in the error the client shows and
+in one WARN line of `musterd.log`,
+`codex desktop stopped stage=<Stage> ambiguous=<bool> <detail>`; record both.
+The device report names the version of the running musterd; the version
+the shortcut points to may have been updated earlier.
+
+A Windows host's Codex desktop threads take a prompt and files only (ADR
+0384). On the paired Mac or phone, confirm that the thread shows the
+composer and files, and no Stop, approval, question or queued cards, model
+choice, organization or completion, also while the Windows host shows
+Reconnecting. An older client that still asks for one of those gets
+"Codex desktop sessions on this Windows PC take prompts only; Muster does
+not offer <operation> here" from the Windows daemon, before any queue or
+ledger entry.
 
 ## 配对桌面验收
 

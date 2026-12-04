@@ -525,11 +525,17 @@ pub(crate) fn diagnostic() -> Result<String, String> {
     let buttons = |roles: &[&str], labels: &[&str]| {
         count(&|n| n.enabled && roles.contains(&n.role.as_str()) && labels.contains(&n.label()))
     };
+    // Matched by title, as the adapter matches them; a button named only
+    // in its help text is counted apart, since the adapter would miss it.
     out.push_str(&format!(
-        "Chat actions buttons: {} in a toolbar, {} in all\n",
+        "Chat actions buttons: {} in a toolbar, {} in all; {} more named only in help text\n",
         tree.find(&BUTTONS, &CHAT_ACTIONS, |n| n.role == "AXToolbar")
             .len(),
-        buttons(&BUTTONS, &CHAT_ACTIONS)
+        tree.find(&BUTTONS, &CHAT_ACTIONS, |_| true).len(),
+        count(&|n| n.enabled
+            && n.title.is_empty()
+            && BUTTONS.contains(&n.role.as_str())
+            && CHAT_ACTIONS.contains(&n.label()))
     ));
     out.push_str(&format!(
         "enabled Send buttons: {}; enabled Stop, Steer or Queue buttons: {}\n",

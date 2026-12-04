@@ -1,6 +1,8 @@
-//! Prefer the native CLI shipped with the installed desktop app, which tracks
-//! its model support, before potentially stale standalone installations.
-//! Also the PATH a CLI child starts with (ADR 0329).
+//! On a Mac, prefer the native CLI shipped with the installed desktop app,
+//! which tracks its model support, before potentially stale standalone
+//! installations. On Windows a standalone install the user put on PATH or
+//! in `~/.local/bin` wins, and the Codex package's copy is the fallback
+//! (ADR 0384). Also the PATH a CLI child starts with (ADR 0329).
 use std::path::{Path, PathBuf};
 
 pub(crate) fn resolve(agent: &str) -> Option<PathBuf> {
@@ -28,15 +30,25 @@ fn candidates(agent: &str, bundled: bool) -> Vec<PathBuf> {
         })
         .unwrap_or_default();
     dirs.extend(user_dirs(home.as_deref(), None));
-    ordered(apps, dirs, &executable(agent))
+    ordered(apps, dirs, &executable(agent), APP_COPY_FIRST)
 }
 
-/// The desktop app's own copies first, then `name` in each directory, in
-/// order.
-fn ordered(apps: Vec<PathBuf>, dirs: Vec<PathBuf>, name: &str) -> Vec<PathBuf> {
-    apps.into_iter()
-        .chain(dirs.into_iter().map(|dir| dir.join(name)))
-        .collect()
+/// Whether the desktop app's own copy outranks the user's directories. A
+/// Mac's ChatGPT app ships the CLI that tracks its model support, so it
+/// comes first. The Windows package's copy comes last: a `codex.exe` the
+/// user installed on PATH or in `~/.local/bin` is their explicit choice,
+/// and the package's copy is trusted no more than those (ADR 0384).
+const APP_COPY_FIRST: bool = !cfg!(windows);
+
+/// `name` in each directory, in order, with the desktop app's own copies
+/// before them when `apps_first`, else after them.
+fn ordered(apps: Vec<PathBuf>, dirs: Vec<PathBuf>, name: &str, apps_first: bool) -> Vec<PathBuf> {
+    let dirs = dirs.into_iter().map(|dir| dir.join(name));
+    if apps_first {
+        apps.into_iter().chain(dirs).collect()
+    } else {
+        dirs.chain(apps).collect()
+    }
 }
 
 fn executable(agent: &str) -> String {
@@ -48,16 +60,23 @@ fn executable(agent: &str) -> String {
 }
 
 /// The package family of the official Codex desktop app on Windows, the one
-/// muster-platform's provider check accepts for it: the publisher hash binds
-/// the family to OpenAI's signing certificate.
+/// muster-platform's provider check accepts for it. The family names a
+/// package, not a signature: its publisher id is a hash of the manifest's
+/// Publisher string, not of a certificate, so a sideloaded or Developer
+/// Mode package registered by the user could carry it. Its install
+/// directory is therefore trusted as much as PATH and `~/.local/bin`, which
+/// a process running as the user can also change, and no more
+/// ([`APP_COPY_FIRST`]).
 #[cfg_attr(not(windows), allow(dead_code))]
 const CODEX_PACKAGE_FAMILY: &str = "OpenAI.Codex_2p2nqsd0c76g0";
 
 /// The Codex CLI the installed desktop app ships, where this platform has
-/// one. On Windows the Store package carries `codex.exe` but registers no
+/// one. On Windows the Codex package carries `codex.exe` but registers no
 /// `codex` execution alias, and an alias is a reparse point whose PE header
 /// [`native_executable`] cannot read anyway, so the package's own copy is
-/// found through the package API (ADR 0384).
+/// found through the package API (ADR 0384). Every caller of [`resolve`]
+/// gets it when no other `codex.exe` is found: Muster-run CLI sessions, side
+/// chat and composer predictions.
 fn app_bundled(agent: &str, home: Option<&Path>) -> Vec<PathBuf> {
     if agent != "codex" {
         return Vec::new();
@@ -330,30 +349,39 @@ pub(crate) fn native_executable(path: &Path) -> bool {
 mod candidate_tests {
     use super::*;
 
-    /// The desktop app's own copy is tried first, then each PATH and user
-    /// directory in order; the standalone lookup skips the app's copy.
+    /// On a Mac the desktop app's own copy is tried first, then each PATH
+    /// and user directory in order. On Windows the package's copy is tried
+    /// last, so a standalone install on PATH or in `~/.local/bin` wins. The
+    /// standalone lookup skips the app's copy.
     #[test]
-    fn the_desktop_apps_copy_comes_before_path_and_user_directories() {
+    fn the_desktop_apps_copy_comes_first_on_a_mac_and_last_on_windows() {
         let app = PathBuf::from("/packages/example/app/resources/codex");
-        assert_eq!(
-            ordered(
-                vec![app.clone()],
-                vec![PathBuf::from("/first"), PathBuf::from("/second")],
-                "codex"
-            ),
-            [
-                app,
-                PathBuf::from("/first/codex"),
-                PathBuf::from("/second/codex")
-            ]
+        let dirs = vec![PathBuf::from("/first"), PathBuf::from("/second")];
+        let (first, second) = (
+            PathBuf::from("/first/codex"),
+            PathBuf::from("/second/codex"),
         );
+        assert_eq!(
+            ordered(vec![app.clone()], dirs.clone(), "codex", true),
+            [app.clone(), first.clone(), second.clone()]
+        );
+        assert_eq!(
+            ordered(vec![app.clone()], dirs, "codex", false),
+            [first, second, app]
+        );
+        assert_eq!(APP_COPY_FIRST, !cfg!(windows));
         assert!(app_bundled("claude", None).is_empty());
         let home = std::env::home_dir();
         let bundled = app_bundled("codex", home.as_deref());
         let all = candidates("codex", true);
-        assert_eq!(all[..bundled.len()], bundled[..]);
         let standalone = candidates("codex", false);
-        assert_eq!(all[bundled.len()..], standalone[..]);
+        if APP_COPY_FIRST {
+            assert_eq!(all[..bundled.len()], bundled[..]);
+            assert_eq!(all[bundled.len()..], standalone[..]);
+        } else {
+            assert_eq!(all[..standalone.len()], standalone[..]);
+            assert_eq!(all[standalone.len()..], bundled[..]);
+        }
         assert!(
             standalone
                 .iter()
@@ -374,7 +402,7 @@ mod candidate_tests {
         std::fs::write(&copy, b"MZ\x90\x00").unwrap();
         assert_eq!(
             packaged_codex(std::slice::from_ref(&package)),
-            [copy.clone()]
+            std::slice::from_ref(&copy)
         );
         let empty = root.path().join("OpenAI.Codex_2.0.0.0_x64__2p2nqsd0c76g0");
         std::fs::create_dir_all(&empty).unwrap();

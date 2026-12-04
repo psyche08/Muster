@@ -392,6 +392,14 @@ pub enum ChatRetry {
     },
 }
 
+/// The platform and services a member last reported in a DeviceInfo poll
+/// that succeeded (ADR 0384).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KnownHost {
+    pub platform: String,
+    pub services: Vec<String>,
+}
+
 pub struct State {
     pub desktop_update: app::DesktopUpdateView,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -412,6 +420,10 @@ pub struct State {
     pub desktop_setup_error: String,
     pub browser: app::BrowserView,
     pub manual_devices: HashMap<String, v1::DeviceInfo>,
+    /// What each member last reported of itself. Unlike `manual_devices`,
+    /// a failed poll or a reconnect keeps it; it goes only when the member
+    /// leaves the network (`crate::render::host_services`).
+    pub known_hosts: HashMap<String, KnownHost>,
     pub manual_busy: std::collections::HashSet<String>,
     /// Forced-mask requests the Mac has not reported yet: desired, sent at.
     pub blackout_pending: HashMap<String, (bool, std::time::Instant)>,
@@ -559,6 +571,7 @@ impl State {
             desktop_setup_error: String::new(),
             browser: app::BrowserView::default(),
             manual_devices: HashMap::new(),
+            known_hosts: HashMap::new(),
             manual_busy: Default::default(),
             blackout_pending: HashMap::new(),
             manual_watches: HashMap::new(),

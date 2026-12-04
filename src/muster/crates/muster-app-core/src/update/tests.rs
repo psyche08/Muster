@@ -1943,6 +1943,79 @@ async fn a_chat_names_its_offline_mac_and_rewatches_when_it_returns() {
     assert!(chat.watch.as_ref().is_some_and(|w| !w.token.is_cancelled()));
 }
 
+/// A Windows host's desktop threads stay limited to a prompt while its
+/// DeviceInfo poll fails or it reconnects, because its last report is
+/// kept; the limit goes with the member (ADR 0384).
+#[tokio::test]
+async fn a_windows_hosts_limit_outlasts_a_failed_poll_and_leaves_with_the_member() {
+    use muster_agent::route::{CapabilitySet, SEND_ONLY};
+    let (_dir, ctx, mut state) = phone().await;
+    network::msg_network(&mut state, &ctx, network_of(vec![mac("pc", "online")]));
+    let thread = v1::AgentSession {
+        id: "10000000-0000-4000-8000-000000000001".into(),
+        provider: "codex".into(),
+        mode: "code".into(),
+        device_id: "pc".into(),
+        ..Default::default()
+    };
+    let limit = |state: &State| crate::render::host_limit(state, &thread);
+    // Not heard from yet: not limited.
+    assert_eq!(limit(&state), CapabilitySet::ALL);
+    assert_eq!(crate::render::host_services(&state, "pc"), None);
+    let windows = v1::DeviceInfo {
+        platform: "windows".into(),
+        services: vec!["agent".into()],
+        ..Default::default()
+    };
+    msg(
+        &mut state,
+        &ctx,
+        Msg::ManualDevice("pc".into(), Ok(windows)),
+    );
+    assert_eq!(limit(&state), SEND_ONLY);
+    let services = ["agent".to_string()];
+    assert_eq!(
+        crate::render::host_services(&state, "pc"),
+        Some(("windows", &services[..]))
+    );
+    // A poll times out: the live report goes, the last one stays.
+    msg(
+        &mut state,
+        &ctx,
+        Msg::ManualDevice(
+            "pc".into(),
+            Err(Error::Unavailable("device status timed out".into())),
+        ),
+    );
+    assert!(!state.manual_devices.contains_key("pc"));
+    assert_eq!(limit(&state), SEND_ONLY);
+    assert_eq!(
+        crate::render::host_services(&state, "pc"),
+        Some(("windows", &services[..]))
+    );
+    // Reconnecting, and offline: still a member, still limited.
+    for presence in ["reconnecting", "offline"] {
+        network::msg_network(&mut state, &ctx, network_of(vec![mac("pc", presence)]));
+        assert_eq!(limit(&state), SEND_ONLY, "{presence}");
+    }
+    // Removed from the network: forgotten, and a late answer is not kept.
+    network::msg_network(&mut state, &ctx, network_of(vec![mac("mini", "online")]));
+    assert_eq!(crate::render::host_services(&state, "pc"), None);
+    assert_eq!(limit(&state), CapabilitySet::ALL);
+    msg(
+        &mut state,
+        &ctx,
+        Msg::ManualDevice(
+            "pc".into(),
+            Ok(v1::DeviceInfo {
+                platform: "windows".into(),
+                ..Default::default()
+            }),
+        ),
+    );
+    assert!(!state.known_hosts.contains_key("pc"));
+}
+
 /// A watch that ends before its first event reports the final response (a
 /// forwarding daemon's reason), not a generic timeout.
 #[tokio::test]

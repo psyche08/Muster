@@ -324,6 +324,16 @@ MUSTER_AX_APP=claude|codex cargo test -p muster-agent dump_file -- --ignored
 --nocapture`. `muster chats`, `chat-open`, `chat-options` and `chat-set`
 exercise the RPCs.
 
+On Windows: `muster debug ax-code` is a read-only report, in counts and
+flags only, of what the Codex desktop thread adapter sees (Codex processes
+and windows, the snapshot, dialogs, page address kinds, the composer
+verdict, Chat actions buttons, and Send and Stop buttons). It presses,
+focuses and copies nothing, and only the PC's own user can run it (ADR
+0384). On a Windows host Muster only sends prompts to Codex desktop
+threads: clients offer no Stop, cards, model choice, organization or
+completion there, and the Windows daemon refuses them. Chat-mode
+conversations are not limited this way.
+
 Verification (2026-09-29): Rust unit and integration tests cover the parser
 on fixtures modelled on the observed trees (including ChatGPT's mode menu,
 project rows and Chat/Work page, and the Claude app's sidebar), session ids,
