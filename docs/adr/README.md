@@ -493,6 +493,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0376](0376-terminal-source-appearance.md) | Accepted | Draw terminals with their source application's appearance |
 | [0377](0377-orca-style-composer-model-and-voice.md) | Accepted for implementation; device acceptance pending | Name the model in the composer and add voice input |
 | [0378](0378-endpoint-security-file-protection.md) | Proposed | Protect chosen files with an Endpoint Security system extension |
+| [0380](0380-pairing-under-load-and-flaky-tests.md) | Accepted | Make pairing robust to load and fix three flaky tests |
 | [0381](0381-box-large-daemon-futures.md) | Accepted | Box large daemon futures so tests do not overflow the stack |
 | [0382](0382-chatgpt-desktop-client-label.md) | Accepted | Name the ChatGPT app "ChatGPT Desktop" in session lists |
 | [0383](0383-only-side-chats-end.md) | Accepted; device acceptance pending | Only side chats end; side chats live under their parent |

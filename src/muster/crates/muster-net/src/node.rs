@@ -427,6 +427,20 @@ impl Node {
         self.sock()
             .map_or(RelayState::Failed, |sock| sock.relay_state())
     }
+
+    /// Returns once the relay registration under way has settled, registered
+    /// or failed, and at once without a relay. An attempt fails after
+    /// `CONNECT_TIMEOUT`, which bounds the wait; the cap only guards against
+    /// a transport that never starts one.
+    async fn relay_settled(&self) {
+        let cap = tokio::time::Instant::now() + 2 * CONNECT_TIMEOUT;
+        while self.relay_state() == RelayState::Connecting
+            && !self.closed.load(Ordering::Relaxed)
+            && tokio::time::Instant::now() < cap
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
     pub fn reflected(&self) -> Option<SocketAddr> {
         self.sock().and_then(|sock| sock.reflected())
     }
@@ -909,6 +923,33 @@ impl Node {
         invite: &muster_core::Invite,
         record: DeviceRecord,
     ) -> Result<(), Error> {
+        // Held until the admin's roster is installed: until then the admin is
+        // not a member here, and membership enforcement (for example the one
+        // a just-received removal scheduled) must not close the pairing link.
+        let (_joining, first) = self.pairing.begin_join(invite.admin_id);
+        if first && !self.trust.is_member(&self.device_id()) {
+            // A link or direct path left from a membership this device lost
+            // cannot carry the request: applying the removal, the admin closed
+            // that link and forgot this device's path, so it drops packets on
+            // either. Start from the relay, as a new device does.
+            let stale = self.connections.lock().unwrap().remove(&invite.admin_id);
+            if let Some(stale) = stale {
+                log::info!(
+                    "retiring the link to {} before joining",
+                    invite.admin_id.short()
+                );
+                stale.close(1u32.into(), b"not a member");
+            }
+            if let Some(sock) = self.sock() {
+                sock.forget_peer(&invite.admin_id);
+            }
+        }
+        // The pairing dial goes through the relay, which drops frames from a
+        // device it has not registered. A joiner that just adopted the
+        // invite's relay is still registering: dialing at once loses the
+        // first handshake packet and spends a retransmission of the connect
+        // deadline, which a loaded host cannot afford.
+        self.relay_settled().await;
         let roster = pair::join(self, invite, record).await?;
         let entries: Vec<Entry> = roster.entries().cloned().collect();
         *self.trust.roster.write().unwrap() = roster;
@@ -1205,13 +1246,14 @@ impl Node {
         });
     }
 
-    /// Closes every connection whose peer is no longer an active member.
+    /// Closes every connection whose peer is no longer an active member,
+    /// except the link to an admin this device is joining through.
     pub fn enforce_membership(&self) {
         let sock = self.sock();
         let mut connections = self.connections.lock().unwrap();
         let roster = self.trust.roster.read().unwrap();
         connections.retain(|id, connection| {
-            if roster.state().active(id).is_some() {
+            if roster.state().active(id).is_some() || self.pairing.is_joining(id) {
                 true
             } else {
                 log::info!("closing link to {}: no longer a member", id.short());
@@ -1933,6 +1975,48 @@ mod recovery_tests {
         })
         .await;
         (a, b, server)
+    }
+
+    /// A join dials only after the relay registration under way settles: a
+    /// relay that answers registers, one that never answers fails its attempt.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn relay_settled_waits_for_the_registration_outcome() {
+        let server = muster_relay::RelayServer::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            muster_relay::RelayOptions::default(),
+        )
+        .await
+        .unwrap();
+        let relay = server.udp_addr().unwrap();
+        let server = tokio::spawn(server.serve());
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        for (target, settled) in [
+            (relay, RelayState::Registered),
+            (silent.local_addr().unwrap(), RelayState::Failed),
+        ] {
+            let node = Node::start(
+                NodeConfig {
+                    bind: "127.0.0.1:0".parse().unwrap(),
+                    relay: RelayConfig::Udp(target),
+                    options: MagicOptions {
+                        relay_only: true,
+                        mobile: false,
+                        ..Default::default()
+                    },
+                    datagrams: false,
+                    build: Default::default(),
+                },
+                Arc::new(SoftSigner::generate()),
+                Arc::new(RwLock::new(Roster::new())),
+                Arc::new(RwLock::new(LocalPolicy::default())),
+            )
+            .await
+            .unwrap();
+            node.relay_settled().await;
+            assert_eq!(node.relay_state(), settled, "relay {target}");
+            node.shutdown().await;
+        }
+        server.abort();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

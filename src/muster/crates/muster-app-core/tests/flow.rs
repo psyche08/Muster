@@ -481,6 +481,9 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
     // The desktop sees the request and approves it.
     let vm = shell_a
         .wait("pending join", |vm| {
+            // A join that fails never reaches the desktop: report it at once.
+            let join = shell_b.latest().join.unwrap_or_default();
+            assert_ne!(join.phase, "failed", "phone join failed: {}", join.message);
             vm.pending.iter().any(|p| p.device_id == phone_id)
         })
         .await;
