@@ -9,6 +9,7 @@ use std::{
 };
 mod bridge;
 mod browse;
+mod host_state;
 mod image;
 mod installation;
 pub(crate) mod operations;
@@ -433,7 +434,7 @@ impl Manager {
                     "set -eu; command -v git >/dev/null && command -v ssh >/dev/null && command -v socat >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git openssh-client socat; }"], 300).await?;
             }
             if action == v1::multica_request::Action::Install
-                && !Path::new(&c.data_dir).join("bin/multica").is_file()
+                && !host_state::host_cli(&self.path, &routes::mounted_roots(&c))?.is_file()
             {
                 install_host(self, &c).await?;
             }
@@ -550,7 +551,7 @@ impl Manager {
         if c.data_dir.is_empty() || (!c.keep_alive && !c.runtime_bridge) {
             return;
         }
-        if let Err(error) = bridge::revoke_stale(&c) {
+        if let Err(error) = bridge::revoke_stale(&self.path, &c) {
             log::warn!("Multica task credential cleanup failed: {error}");
         }
     }
@@ -629,6 +630,7 @@ impl Manager {
         })?;
         if row["status"]["state"] != "running" {
             image::prepare(self, c).await?;
+            host_state::plain_mount_sources(&shared_roots(c), mount_sources(&row))?;
             self.command(&["start", &c.container_name], 60).await?;
         }
         if c.managed || c.runtime_bridge {
@@ -818,6 +820,23 @@ fn mounts_match(c: &Config, row: &serde_json::Value) -> bool {
         mounted(data, data)
     }
 }
+/// The bind-mount sources Apple `container` records for a container.
+fn mount_sources(row: &serde_json::Value) -> impl Iterator<Item = &Path> {
+    row["configuration"]["mounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|mount| mount["source"].as_str().map(Path::new))
+}
+/// The data root and the shared path it is mounted at: the roots below which
+/// every bind-mount source must be a plain directory (ADR 0379).
+fn shared_roots(c: &Config) -> Vec<PathBuf> {
+    [&c.data_dir, &c.mount_dir]
+        .into_iter()
+        .filter(|root| !root.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
 /// The first line of a guest `multica --version` probe, bounded and printable.
 fn version_text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)
@@ -831,16 +850,39 @@ fn version_text(bytes: &[u8]) -> String {
         .trim()
         .to_owned()
 }
+/// Replace `path` with a private file holding `bytes`. The container can
+/// write the data root and could leave a link where a host write lands, so
+/// the bytes go to a new randomly named file, created exclusively (a link
+/// there refuses it), which is then renamed over `path`: a rename replaces a
+/// link at `path` instead of writing through it (ADR 0379).
 fn private_write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     use std::io::Write;
+    let name = path
+        .file_name()
+        .ok_or_else(|| Error::Invalid("A private file needs a name".into()))?;
+    let temp = path.with_file_name(format!(
+        ".{}.{}.tmp",
+        name.to_string_lossy(),
+        hex::encode(rand::random::<[u8; 8]>())
+    ));
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(path).map_err(io)?.write_all(bytes).map_err(io)
+    let written = options
+        .open(&temp)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written.map_err(io)
 }
 async fn run(executable: &Path, args: &[&str], seconds: u64) -> Result<Vec<u8>, Error> {
     let mut command = tokio::process::Command::new(executable);
@@ -914,7 +956,7 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
     }
     std::fs::create_dir_all(root).map_err(io)?;
     private_write(&marker, b"muster-multica-v1")?;
-    for child in ["config", "workspaces", "bin"] {
+    for child in ["config", "workspaces"] {
         std::fs::create_dir_all(root.join(child)).map_err(io)?;
     }
     #[cfg(unix)]
@@ -927,6 +969,11 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
         include_bytes!("../../../deploy/multica/runtime-command"),
     )?;
     if create {
+        let shared = PathBuf::from(workspaces(c));
+        host_state::plain_mount_sources(
+            &shared_roots(c),
+            [root, root.join("config").as_path(), shared.as_path()],
+        )?;
         manager
             .installation
             .stage("下载容器镜像并创建容器（可能需要几分钟）");
@@ -984,9 +1031,10 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
     install_host(manager, c).await
 }
 
-async fn install_host(manager: &Manager, c: &Config) -> Result<(), Error> {
-    let root = Path::new(&c.data_dir);
-    manager.installation.stage("安装本机 Multica CLI");
+/// Copy a host Multica CLI already installed on this Mac into the host-only
+/// store (ADR 0379); `false` when none answers as Multica. Nothing is
+/// downloaded, so maintenance may call it.
+async fn provision_local_host_cli(manager: &Manager, c: &Config) -> Result<bool, Error> {
     #[cfg(test)]
     let mut candidates = manager.host_cli_candidates.clone().unwrap_or_default();
     #[cfg(not(test))]
@@ -1000,59 +1048,82 @@ async fn install_host(manager: &Manager, c: &Config) -> Result<(), Error> {
             PathBuf::from("/usr/local/bin/multica"),
         ]);
     }
+    let roots = routes::mounted_roots(c);
     for candidate in candidates {
+        // A copy the container could have written is never a source.
+        if !candidate.is_absolute() || host_state::inside(&candidate, &roots) {
+            continue;
+        }
         if let Ok(version) = run(&candidate, &["--version"], 5).await
             && String::from_utf8_lossy(&version)
                 .trim_start()
                 .starts_with("multica ")
         {
-            std::fs::create_dir_all(root.join("bin")).map_err(io)?;
-            std::fs::copy(&candidate, root.join("bin/multica")).map_err(io)?;
+            let target = host_state::host_cli(&manager.path, &roots)?;
+            let temp = target.with_file_name(".multica.tmp");
+            let _ = std::fs::remove_file(&temp);
+            std::fs::copy(&candidate, &temp).map_err(io)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(
-                    root.join("bin/multica"),
-                    std::fs::Permissions::from_mode(0o755),
-                )
-                .map_err(io)?;
+                std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o755))
+                    .map_err(io)?;
             }
-            return Ok(());
+            std::fs::rename(&temp, &target).map_err(io)?;
+            return Ok(true);
         }
+    }
+    Ok(false)
+}
+
+/// Install the host Multica CLI into the host-only store beside the
+/// configuration, never into the data root the container mounts (ADR 0379).
+async fn install_host(manager: &Manager, c: &Config) -> Result<(), Error> {
+    manager.installation.stage("安装本机 Multica CLI");
+    if provision_local_host_cli(manager, c).await? {
+        return Ok(());
     }
     if c.installer_url.is_empty() {
         return Err(Error::Invalid(
             "Enter the trusted HTTPS Multica installer URL".into(),
         ));
     }
-    let installer = root.join("install.sh");
-    manager
-        .installation
-        .run(
-            tokio::process::Command::new("/usr/bin/curl")
-                .args([
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "-fsSL",
-                    &c.installer_url,
-                    "-o",
-                ])
-                .arg(&installer),
-            60,
-        )
-        .await?;
-    manager
-        .installation
-        .run(
-            tokio::process::Command::new("/bin/bash")
-                .arg(&installer)
-                .env("MULTICA_BIN_DIR", root.join("bin")),
-            120,
-        )
-        .await?;
-    if !root.join("bin/multica").is_file() {
+    let roots = routes::mounted_roots(c);
+    let bin = host_state::host_bin(&manager.path, &roots)?;
+    let installer = host_state::installer(&manager.path, &roots)?;
+    let _ = std::fs::remove_file(&installer);
+    let result = async {
+        manager
+            .installation
+            .run(
+                tokio::process::Command::new("/usr/bin/curl")
+                    .args([
+                        "--proto",
+                        "=https",
+                        "--proto-redir",
+                        "=https",
+                        "-fsSL",
+                        &c.installer_url,
+                        "-o",
+                    ])
+                    .arg(&installer),
+                60,
+            )
+            .await?;
+        manager
+            .installation
+            .run(
+                tokio::process::Command::new("/bin/bash")
+                    .arg(&installer)
+                    .env("MULTICA_BIN_DIR", &bin),
+                120,
+            )
+            .await
+    }
+    .await;
+    let _ = std::fs::remove_file(&installer);
+    result?;
+    if !bin.join("multica").is_file() {
         return Err(Error::Unavailable(
             "Host Multica CLI installation failed".into(),
         ));
@@ -1482,6 +1553,91 @@ esac
         }
     }
 
+    /// A stopped installed container whose recorded bind mounts are the data
+    /// root, its `config` and its `workspaces`, as `install` creates them.
+    #[cfg(unix)]
+    fn mounted_container(dir: &Path, data: &Path) -> PathBuf {
+        let script = dir.join("container-fixture");
+        let mounts = serde_json::json!([
+            {"source": data, "destination": "/muster"},
+            {"source": data.join("config"), "destination": "/root/.multica"},
+            {"source": data.join("workspaces"), "destination": data.join("workspaces")},
+        ]);
+        std::fs::write(
+            &script,
+            format!(
+                r#"#!/bin/sh
+set -eu
+root=$(dirname "$0")
+printf '%s\n' "$*" >> "$root/calls"
+case "$1" in
+list) printf '%s' '[{{"id":"mlt","status":{{"state":"stopped"}},"configuration":{{"mounts":{mounts}}}}}]' ;;
+*) exit 0 ;;
+esac
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        script
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_container_never_starts_or_is_created_over_a_linked_mount_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("Multica");
+        let victim = dir.path().join("victim");
+        for path in [data.join("config"), data.join("workspaces"), victim.clone()] {
+            std::fs::create_dir_all(&path).unwrap();
+        }
+        let mut manager = Manager::new(dir.path());
+        manager.executable = Some(mounted_container(dir.path(), &data));
+        let c = Config {
+            container_name: "mlt".into(),
+            data_dir: data.to_string_lossy().into_owned(),
+            managed: true,
+            keep_alive: true,
+            ..Default::default()
+        };
+        manager.save(&c).unwrap();
+        let calls = || std::fs::read_to_string(dir.path().join("calls")).unwrap_or_default();
+
+        // A task replaced `config` with a link to a host directory: Apple
+        // `container` would mount the link's target at the next start.
+        std::fs::rename(data.join("config"), data.join("config-moved")).unwrap();
+        std::os::unix::fs::symlink(&victim, data.join("config")).unwrap();
+        manager.maintain(Path::new("unused.sock")).await;
+        assert!(
+            !calls().lines().any(|line| line.starts_with("start ")),
+            "{}",
+            calls()
+        );
+        let error = manager.last_error.lock().unwrap().clone();
+        assert!(error.contains("not a plain directory"), "{error}");
+
+        // Install never creates a container over the link either.
+        std::fs::write(data.join(".muster-owned"), b"muster-multica-v1").unwrap();
+        manager.host_cli_candidates = Some(vec![fake_host_cli(dir.path())]);
+        assert!(install(&manager, &c, true).await.is_err());
+        assert!(
+            !calls().lines().any(|line| line.starts_with("run ")),
+            "{}",
+            calls()
+        );
+        assert!(std::fs::read_dir(&victim).unwrap().next().is_none());
+
+        // Restored as a directory, the container starts again.
+        std::fs::remove_file(data.join("config")).unwrap();
+        std::fs::rename(data.join("config-moved"), data.join("config")).unwrap();
+        manager.maintain(Path::new("unused.sock")).await;
+        assert!(
+            calls().lines().any(|line| line == "start mlt"),
+            "{}",
+            calls()
+        );
+    }
+
     fn fake_container(root: &Path, fail_run: bool) -> PathBuf {
         let script = root.join("container");
         std::fs::write(
@@ -1536,11 +1692,14 @@ esac
             std::fs::read(data.join(".muster-owned")).unwrap(),
             b"muster-multica-v1"
         );
-        for child in ["config", "workspaces", "bin"] {
+        for child in ["config", "workspaces"] {
             assert!(data.join(child).is_dir(), "{child}");
         }
         assert!(data.join("runtime-command").is_file());
-        let host_cli = data.join("bin/multica");
+        // The host CLI is kept beside the configuration, never in the data
+        // root the container mounts (ADR 0379).
+        assert!(!data.join("bin").exists());
+        let host_cli = dir.path().join("multica-bin/multica");
         assert!(host_cli.is_file());
         #[cfg(unix)]
         {
@@ -1564,6 +1723,30 @@ esac
         ] {
             assert!(log.contains(stage), "{stage}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_host_cli_is_copied_only_from_outside_the_data_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut manager = Manager::new(dir.path());
+        let data = dir.path().join("Multica");
+        std::fs::create_dir_all(data.join("bin")).unwrap();
+        let planted = fake_host_cli(&data.join("bin"));
+        let c = Config {
+            data_dir: data.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let target = dir.path().join("multica-bin/multica");
+        manager.host_cli_candidates = Some(vec![planted.clone(), "relative/multica".into()]);
+        assert!(!provision_local_host_cli(&manager, &c).await.unwrap());
+        assert!(!target.exists());
+        let host = fake_host_cli(dir.path());
+        manager.host_cli_candidates = Some(vec![planted, host.clone()]);
+        assert!(provision_local_host_cli(&manager, &c).await.unwrap());
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            std::fs::read(&host).unwrap()
+        );
     }
 
     #[tokio::test]
