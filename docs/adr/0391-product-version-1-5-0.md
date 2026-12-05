@@ -32,3 +32,21 @@ Run the desktop stamp check at the integration commit. Check the resolved
 macOS and iOS marketing versions, the Windows project version, and the two
 mobile package manifests. Distribution and installed versions require a
 separate release.
+
+## Release evidence
+
+The release used integration commit `bd01249eedb781eff73153b55e63ab41a03c5837`.
+Apple accepted macOS build 176 for notarization. Stapler validated the
+ticket and Gatekeeper accepted the Developer ID application. The SHA-256
+of the distributed Apple silicon portable ZIP is
+`9b07b51d56402405f143a363e65261bfaa53b511b6813cf2523f61c4417ba25b`.
+
+The public iOS OTA manifest references build 176. Its registered-device IPA
+has SHA-256 `a60c5d4cf969b969a0a30c1fcead9edf4b8decc32928a68edb02138665fb9467`.
+App Store Connect processed version 1.5.0 build 176 as valid and reported
+internal beta testing in one group. Physical iPhone installation remains untested.
+
+The Windows x64 portable was built on Windows. The installed GUI and daemon
+ran in the original user's session, and a paired client read back the release
+version, source commit and existing device identity. The GUI executable has
+no Authenticode signature.
