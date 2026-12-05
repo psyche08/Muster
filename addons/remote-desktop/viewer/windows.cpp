@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 #include <windowsx.h>
+#include <imm.h>
 
 namespace
 {
@@ -64,6 +65,12 @@ void pointer(HWND hwnd, LPARAM pos)
         LiSendMousePositionEvent(x, y, video::width, video::height);
 }
 
+bool keyboardActive(HWND hwnd)
+{
+    return access.keyboard && connected && receivedFrame && GetFocus() == hwnd
+        && GetForegroundWindow() == GetAncestor(hwnd, GA_ROOT);
+}
+
 LRESULT CALLBACK message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     static unsigned pressed;
@@ -84,12 +91,18 @@ LRESULT CALLBACK message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CLOSE:
         DestroyWindow(hwnd);
         return 0;
+    case WM_KILLFOCUS:
+        keyboard.release(LiSendKeyboardEvent);
+        break;
     case WM_DESTROY:
+        keyboard.release(LiSendKeyboardEvent);
         stopping = true;
         LiInterruptConnection();
         PostQuitMessage(0);
         return 0;
     case WM_TIMER: {
+        if (!keyboardActive(hwnd))
+            keyboard.release(LiSendKeyboardEvent);
         RECT r{}, own{};
         if (!GetClientRect(parent, &r))
         {
@@ -102,19 +115,9 @@ LRESULT CALLBACK message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     }
-    if (msg == WM_CHAR || msg == WM_KEYDOWN || msg == WM_KILLFOCUS)
-    {
-        const bool active = access.keyboard && connected && receivedFrame && GetFocus() == hwnd
-            && GetForegroundWindow() == GetAncestor(hwnd, GA_ROOT);
-        const bool shortcut = (GetKeyState(VK_CONTROL) | GetKeyState(VK_MENU)) & 0x8000;
-        if (keyboard.handle(msg, wp, active, shortcut,
-            [](const char *text, int len) { LiSendUtf8TextEvent(text, len); },
-            [](short key) {
-                LiSendKeyboardEvent(key, KEY_ACTION_DOWN, 0);
-                LiSendKeyboardEvent(key, KEY_ACTION_UP, 0);
-            }))
+    if (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP)
+        if (keyboard.handle(msg, wp, lp, keyboardActive(hwnd), LiSendKeyboardEvent))
             return 0;
-    }
     if (access.mouse && connected && receivedFrame)
     {
         switch (msg)
@@ -212,6 +215,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
                              parent, nullptr, instance, nullptr);
     if (!window)
         return 1;
+    // Composition and candidate selection belong to the paired host.
+    if (access.keyboard)
+        ImmAssociateContext(window, nullptr);
     SetTimer(window, 1, 150, nullptr);
     std::thread([input] {
         // A blocked CRT stream read holds stdin's lock during process exit.
@@ -270,7 +276,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     MSG m{};
     while (GetMessage(&m, nullptr, 0, 0) > 0)
     {
-        TranslateMessage(&m);
+        if (m.hwnd != window || !access.keyboard)
+            TranslateMessage(&m);
         DispatchMessage(&m);
     }
     stream.join();
