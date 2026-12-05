@@ -8,67 +8,80 @@
 
 bool keyboard_input()
 {
-    viewer_input::Keyboard keyboard;
-    std::string text;
-    std::vector<short> keys;
-    auto send = [&](UINT msg, WPARAM value, bool active, bool shortcut = false) {
-        return keyboard.handle(msg, value, active, shortcut,
-            [&](const char *s, int n) { text.append(s, n); },
-            [&](short key) { keys.push_back(key); });
-    };
+    using namespace viewer_input;
     unsigned char record[8] = {'M','V','W','1',1,1,0xc9,0x01};
-    viewer_input::Bootstrap access;
-    if (!viewer_input::decode(record, access) || access.keyboard || access.rtsp != 51478) return false;
+    Bootstrap access;
+    if (!decode(record, access) || access.keyboard || access.rtsp != 51478) return false;
     record[4] = 2;
-    if (viewer_input::decode(record, access)) return false;
+    if (decode(record, access)) return false;
     record[3] = '2';
+    Keyboard keyboard;
+    struct Stroke {
+        unsigned short code;
+        int action, mask;
+        bool operator==(const Stroke &) const = default;
+    };
+    std::vector<Stroke> strokes;
+    auto emit = [&](short wireCode, int action, int mask) {
+        strokes.push_back({static_cast<unsigned short>(wireCode), action, mask});
+    };
+    auto send = [&](UINT msg, WPARAM code, WORD flags = 0) {
+        keyboard.handle(msg, code, MAKELPARAM(1, flags), access.keyboard, emit);
+    };
     for (int mode = 0; mode < 3; ++mode) {
         record[4] = static_cast<unsigned char>(mode);
-        if (!viewer_input::decode(record, access) || access.rtsp != 51457 || access.keyboard != (mode == 2)) return false;
-        send(WM_CHAR, 'R', access.keyboard);
+        if (!decode(record, access) || access.rtsp != 51457 || access.keyboard != (mode == 2)) return false;
+        if (!access.keyboard) {
+            send(WM_KEYDOWN, 'N', 0x31);
+            send(WM_KEYUP, 'N', 0x31);
+        }
     }
-    send(WM_CHAR, 0xd83d, true);
-    send(WM_KILLFOCUS, 0, true);
-    send(WM_CHAR, 0xde00, true);
-    send(WM_CHAR, 'x', false);
-    send(WM_CHAR, 0xd83d, true);
-    send(WM_CHAR, 0xde00, true);
-    send(WM_KEYDOWN, VK_BACK, true);
-    send(WM_CHAR, 8, true);
-    send(WM_KEYDOWN, VK_RETURN, true);
-    send(WM_CHAR, 13, true);
-    send(WM_KEYDOWN, VK_RETURN, true, true);
-    send(WM_KEYDOWN, VK_BACK, false);
-    return text == "R\xf0\x9f\x98\x80" && keys == std::vector<short>{VK_BACK, VK_RETURN};
-}
+    // Pinyin "ni": even a remapped logical letter sends its physical position.
+    send(WM_KEYDOWN, 'X', 0x31);
+    send(WM_KEYDOWN, 'X', 0x31 | KF_REPEAT);
+    send(WM_KEYUP, 'X', 0x31);
+    send(WM_KEYDOWN, 'I', 0x17);
+    send(WM_KEYUP, 'I', 0x17);
+    for (int key : {VK_DOWN, int('2'), VK_SPACE, VK_RETURN, VK_BACK, VK_ESCAPE}) {
+        WORD flags = key == VK_DOWN ? KF_EXTENDED : 0;
+        send(WM_KEYDOWN, key, flags);
+        send(WM_KEYUP, key, flags);
+    }
+    send(WM_CHAR, 0x4f60);
+    send(WM_KEYDOWN, VK_PROCESSKEY);
+    send(WM_KEYDOWN, VK_LWIN);
+    std::vector<Stroke> expected;
+    for (int key : {int('N'), int('I'), VK_DOWN, int('2'), VK_SPACE, VK_RETURN, VK_BACK, VK_ESCAPE}) {
+        const auto code = static_cast<unsigned short>(0x8000 | key);
+        const int mask = key == VK_DOWN ? MODIFIER_EXTENDED : 0;
+        expected.push_back({code, KEY_ACTION_DOWN, mask});
+        expected.push_back({code, KEY_ACTION_UP, mask});
+    }
+    if (strokes != expected) return false;
+    strokes.clear();
 
-// A private, unshown standard edit control is a local input sink. Read its
-// actual buffer after delivery. This test never focuses another application.
-bool edit_round_trip()
-{
-    HWND edit = CreateWindowExW(0, L"EDIT", L"", WS_POPUP | ES_MULTILINE | ES_WANTRETURN,
-                                0, 0, 200, 80, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-    if (!edit) return false;
-    viewer_input::Keyboard keyboard;
-    auto deliver = [&](UINT msg, WPARAM value, bool enabled) {
-        keyboard.handle(msg, value, enabled, false, [&](const char *text, int size) {
-            wchar_t wide[3]{};
-            int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, size, wide, 2);
-            if (n > 0) SendMessageW(edit, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(wide));
-        }, [&](short key) { SendMessageW(edit, WM_CHAR, key, 0); });
+    send(WM_KEYDOWN, VK_SHIFT, 0x36);
+    send(WM_KEYUP, VK_SHIFT, 0x36);
+    send(WM_SYSKEYDOWN, VK_MENU, KF_EXTENDED | 0x38);
+    send(WM_SYSKEYUP, VK_MENU, KF_EXTENDED | 0x38);
+    send(WM_KEYDOWN, VK_CONTROL, 0x1d);
+    send(WM_KEYDOWN, VK_SPACE, 0x39);
+    send(WM_KEYUP, VK_SPACE, 0x39);
+    send(WM_KEYUP, VK_CONTROL, 0x1d);
+    send(WM_KEYDOWN, VK_RETURN, 0x1c);
+    send(WM_KEYDOWN, VK_RETURN, KF_EXTENDED | 0x1c);
+    keyboard.release(emit);
+    send(WM_KEYUP, VK_RETURN, 0x1c);
+    send(WM_KEYDOWN, VK_RETURN, 0x1c | KF_REPEAT);
+    return strokes == std::vector<Stroke>{
+        {0x80a1, KEY_ACTION_DOWN, MODIFIER_SHIFT}, {0x80a1, KEY_ACTION_UP, 0},
+        {0x80a5, KEY_ACTION_DOWN, MODIFIER_ALT | MODIFIER_EXTENDED},
+        {0x80a5, KEY_ACTION_UP, MODIFIER_EXTENDED},
+        {0x80a2, KEY_ACTION_DOWN, MODIFIER_CTRL}, {0x8020, KEY_ACTION_DOWN, MODIFIER_CTRL},
+        {0x8020, KEY_ACTION_UP, MODIFIER_CTRL}, {0x80a2, KEY_ACTION_UP, 0},
+        {0x800d, KEY_ACTION_DOWN, 0}, {0x800d, KEY_ACTION_DOWN, MODIFIER_EXTENDED},
+        {0x800d, KEY_ACTION_UP, 0}, {0x800d, KEY_ACTION_UP, MODIFIER_EXTENDED}
     };
-    deliver(WM_CHAR, 'R', true);
-    deliver(WM_CHAR, 'x', true);
-    deliver(WM_KEYDOWN, VK_BACK, true);
-    deliver(WM_CHAR, '7', true);
-    deliver(WM_CHAR, 'M', true);
-    deliver(WM_KEYDOWN, VK_RETURN, true);
-    deliver(WM_CHAR, 0x6d4b, true);
-    deliver(WM_CHAR, 'x', false);
-    wchar_t actual[32]{};
-    GetWindowTextW(edit, actual, 32);
-    DestroyWindow(edit);
-    return std::wstring(actual) == L"R7M\r\n\u6d4b";
 }
 
 bool repaint(HDC dc, RECT client)
@@ -107,7 +120,7 @@ bool repaint(HDC dc, RECT client)
 
 int main(int argc, char **argv)
 {
-    if (!keyboard_input() || !edit_round_trip()) return 6;
+    if (!keyboard_input()) return 6;
     if (argc != 2 || video::setup(VIDEO_FORMAT_H264, 1280, 720, 30, nullptr, 0) != 0)
         return 1;
     std::ifstream in(argv[1], std::ios::binary);
