@@ -14,4 +14,5 @@ int setup(int format, int w, int h, int rate, void *context, int flags);
 void cleanup();
 int decode(PDECODE_UNIT unit);
 bool draw(HDC dc, RECT client);
+void drawBackground(HDC dc, RECT client, bool hasFrame);
 } // namespace video

@@ -71,6 +71,40 @@ bool edit_round_trip()
     return std::wstring(actual) == L"R7M\r\n\u6d4b";
 }
 
+bool repaint(HDC dc, RECT client)
+{
+    const RECT area = video::viewport(client);
+    const auto white = static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH));
+    FillRect(dc, &client, white);
+    video::drawBackground(dc, client, false);
+    if (GetPixel(dc, client.right / 2, client.bottom / 2) != RGB(0, 0, 0))
+        return false;
+
+    // A contrasting old picture makes an intermediate background clear observable.
+    FillRect(dc, &client, white);
+    video::drawBackground(dc, client, true);
+    if (GetPixel(dc, area.left, area.top) != RGB(255, 255, 255) ||
+        GetPixel(dc, area.right - 1, area.bottom - 1) != RGB(255, 255, 255))
+        return false;
+
+    for (int i = 0; i < 2; ++i)
+    {
+        if (!video::draw(dc, client))
+            return false;
+        video::drawBackground(dc, client, true);
+        auto center = GetPixel(dc, client.right / 2, client.bottom / 2);
+        if (GetBValue(center) < 240 || GetRValue(center) > 10 || GetGValue(center) > 10)
+            return false;
+    }
+    if (area.top > 0 && (GetPixel(dc, 0, area.top - 1) != RGB(0, 0, 0) ||
+                         GetPixel(dc, 0, area.bottom) != RGB(0, 0, 0)))
+        return false;
+    if (area.left > 0 && (GetPixel(dc, area.left - 1, 0) != RGB(0, 0, 0) ||
+                          GetPixel(dc, area.right, 0) != RGB(0, 0, 0)))
+        return false;
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     if (!keyboard_input() || !edit_round_trip()) return 6;
@@ -101,15 +135,12 @@ int main(int argc, char **argv)
         return 3;
     auto old = SelectObject(dc, bitmap);
     RECT client{0, 0, 640, 480};
-    bool painted = video::draw(dc, client);
-    auto center = GetPixel(dc, 320, 240);
-    auto border = GetPixel(dc, 320, 10);
+    bool painted = repaint(dc, client) && repaint(dc, {0, 0, 640, 241}) && repaint(dc, {0, 0, 640, 360});
     SelectObject(dc, old);
     DeleteObject(bitmap);
     DeleteDC(dc);
     video::cleanup();
-    if (!painted || GetBValue(center) < 240 || GetRValue(center) > 10 || GetGValue(center) > 10 ||
-        border != RGB(0, 0, 0))
+    if (!painted)
         return 4;
     auto area = video::viewport(client);
     short x, y;
