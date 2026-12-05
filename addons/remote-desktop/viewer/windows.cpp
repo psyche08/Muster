@@ -44,10 +44,11 @@ void paint(HWND hwnd)
 {
     PAINTSTRUCT ps{};
     HDC dc = BeginPaint(hwnd, &ps);
-    FillRect(dc, &ps.rcPaint, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
     RECT client{};
     GetClientRect(hwnd, &client);
-    if (video::draw(dc, client) && !receivedFrame)
+    const bool drawn = video::draw(dc, client);
+    video::drawBackground(dc, client, drawn || receivedFrame);
+    if (drawn && !receivedFrame)
     {
         receivedFrame = true;
         std::lock_guard lock(statusLock);
@@ -70,6 +71,9 @@ LRESULT CALLBACK message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
     case WM_PAINT:
         paint(hwnd);
+        return 0;
+    case WM_SIZE:
+        InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     case WM_ERASEBKGND:
         return 1;

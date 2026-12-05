@@ -117,6 +117,27 @@ bool position(RECT area, POINT mouse, short &x, short &y)
     return true;
 }
 
+void drawBackground(HDC dc, RECT client, bool hasFrame)
+{
+    auto black = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    if (!hasFrame)
+    {
+        FillRect(dc, &client, black);
+        return;
+    }
+
+    const RECT picture = viewport(client);
+    const RECT margins[] = {
+        {client.left, client.top, client.right, picture.top},
+        {client.left, picture.bottom, client.right, client.bottom},
+        {client.left, picture.top, picture.left, picture.bottom},
+        {picture.right, picture.top, client.right, picture.bottom},
+    };
+    for (const RECT &margin : margins)
+        if (!IsRectEmpty(&margin))
+            FillRect(dc, &margin, black);
+}
+
 bool draw(HDC dc, RECT client)
 {
     {
