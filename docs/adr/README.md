@@ -505,3 +505,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0388](0388-apple-events-permission-checks-off-the-runtime.md) | Accepted | Ask Apple Events permission off the daemon's runtime |
 | [0389](0389-paired-host-path-validation.md) | Accepted | Validate paired test directories on the host platform |
 | [0390](0390-promote-pairing-with-one-reader.md) | Accepted | Keep the existing reader when promoting a pairing connection |
+| [0391](0391-product-version-1-5-0.md) | Accepted | Set the native product version to 1.5.0 |
