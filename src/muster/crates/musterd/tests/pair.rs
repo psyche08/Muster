@@ -674,8 +674,20 @@ async fn create_invite_join_approve_call_and_remove() {
         }))
         .await
         .unwrap();
-    // The authorized_keys view lists B (it holds net:tcp/22 via the widened scopes below? not yet).
-    assert!(!musterd::authorized_keys::render(&a).contains("bravo"));
+    let key = muster_terminal::ssh::authorized_key_line(&b.signer().public_key(), "").unwrap();
+    let lookup = Req::AuthorizeLoginKey(v1::AuthorizeLoginKeyRequest {
+        blob: key.split_ascii_whitespace().nth(1).unwrap().into(),
+    });
+    let denied_key = |result| {
+        assert!(matches!(
+            result,
+            Err(muster_rpc::Error::Remote {
+                code: v1::error::Code::Unauthorized,
+                ..
+            })
+        ))
+    };
+    denied_key(ca.call(lookup.clone()).await);
 
     // A widens B's scopes; B sees the update through gossip.
     let Resp::NetworkStatus(_) = ca
@@ -704,11 +716,11 @@ async fn create_invite_join_approve_call_and_remove() {
             .is_some_and(|m| m.record.scopes.contains(&muster_core::Scope::AgentControl))
     })
     .await;
-    assert!(
-        musterd::authorized_keys::render(&a).contains("ecdsa-sha2-nistp256"),
-        "{}",
-        musterd::authorized_keys::render(&a)
-    );
+    assert!(matches!(
+        ca.call(lookup.clone()).await.unwrap(),
+        Resp::Ack(_)
+    ));
+    denied_key(remote.call(lookup.clone()).await);
     // Native sends also require the local Locked Use switch.
     a.policy().write().unwrap().allow_locked_control = true;
     // Now the same call reaches the agent service (and fails there, not at the door).
@@ -809,6 +821,7 @@ async fn create_invite_join_approve_call_and_remove() {
         panic!()
     };
     assert_eq!(status.members.len(), 1);
+    denied_key(ca.call(lookup).await);
     wait_for("removal at B", Duration::from_secs(5), || {
         b_roster.read().unwrap().state().active(&b_id).is_none()
     })

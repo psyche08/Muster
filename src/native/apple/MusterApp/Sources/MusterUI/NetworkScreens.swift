@@ -529,7 +529,7 @@ struct SshSheet: View {
                 TextField("User", text: $user).autocorrectionDisabled()
                 TextField("Port", text: $port)
                 #endif
-                Text("Signs in with this phone's own key: put its public key line (Settings) in the target's authorized_keys.")
+                Text("Signs in with this phone's device key. Configure the Muster SSH login command on the target and grant this phone access to TCP 22.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .groupedForm()

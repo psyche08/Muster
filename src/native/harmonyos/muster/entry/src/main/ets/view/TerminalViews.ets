@@ -116,7 +116,7 @@ export struct SshSheet {
     Column({ space: 12 }) {
       MusterTextInput({ text: this.user, placeholder: 'User', onChange: (v: string): void => { this.user = v; } })
       MusterTextInput({ text: this.port, placeholder: 'Port', onChange: (v: string): void => { this.port = v; } })
-      Text("Signs in with this phone's own key: put its public key line (Settings) in the target's authorized_keys.").fontSize(12).opacity(0.7)
+      Text("Signs in with this phone's device key. Configure the Muster SSH login command on the target and grant this phone access to TCP 22.").fontSize(12).opacity(0.7)
       Button('Connect').width('100%').enabled(this.user.trim() !== '')
         .onClick((): void => { this.core.openSsh(Number(this.port) || 22, this.user.trim(), 80, 24); this.close(); })
     }

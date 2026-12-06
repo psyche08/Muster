@@ -502,3 +502,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0385](0385-tests-and-transport-under-starvation.md) | Accepted | Synchronize flaky tests on events and forgive local stalls in the transport |
 | [0386](0386-windows-remote-frame-paint.md) | Accepted | Preserve the Windows remote picture between frames |
 | [0387](0387-windows-remote-host-input-method.md) | Accepted | Compose with the remote host's input method from Windows |
+| [0388](0388-live-openssh-device-authorization.md) | Accepted; physical Mac login pending | Check device authorization at OpenSSH login |

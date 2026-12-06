@@ -216,3 +216,16 @@ async fn hardware_key_auth_shell_and_grid() {
     assert!(rows.iter().any(|r| r.contains("bye")), "{rows:?}");
     session.close().await;
 }
+
+#[test]
+fn login_key_requires_one_canonical_device_key_blob() {
+    use muster_core::{HwSigner, SoftSigner};
+    use muster_terminal::ssh::{authorized_key_line, login_device_id};
+    let key = SoftSigner::generate().public_key();
+    let line = authorized_key_line(&key, "fixture").unwrap();
+    let blob = line.split_ascii_whitespace().nth(1).unwrap();
+    assert_eq!(login_device_id(blob), Some(key.device_id()));
+    assert_eq!(login_device_id(&line), None);
+    assert_eq!(login_device_id(&format!("{blob}\n")), None);
+    assert_eq!(login_device_id(""), None);
+}

@@ -175,6 +175,7 @@ message Request {
     VoiceInputRequest voice_input = 340;
     // Local owner only: one recording, transcribed by that service.
     TranscribeRequest transcribe = 341;
+    AuthorizeLoginKeyRequest authorize_login_key = 342; // local sshd lookup, returns Ack on allow
   }
 }
 
@@ -656,6 +657,10 @@ message NetworkSetScopesRequest {
 
 message NetworkSetAccessModeRequest {
   string mode = 1; // basic | advanced
+}
+
+message AuthorizeLoginKeyRequest {
+  string blob = 1; // OpenSSH %k, the offered public key blob in base64
 }
 
 message PolicyGetRequest {}

@@ -40,6 +40,10 @@ enum Command {
     /// Print the authoritative shared RPC schema without connecting to a daemon.
     Schema,
 
+    /// OpenSSH AuthorizedKeysCommand. Pass %k for the offered public key.
+    SshAuthorizedKey {
+        blob: String,
+    },
     /// This device
     Info,
     /// Network, members, link state
@@ -711,6 +715,9 @@ async fn main() -> anyhow::Result<()> {
             return Ok(());
         }
     }
+    if matches!(&args.command, Command::SshAuthorizedKey { .. }) && args.target.is_some() {
+        anyhow::bail!("SSH key authorization requires the local daemon");
+    }
     let path = socket_path(&args);
     let stream = muster_local::connect(&path)
         .await
@@ -722,6 +729,13 @@ async fn main() -> anyhow::Result<()> {
     };
     match args.command {
         Command::Schema => unreachable!(),
+        Command::SshAuthorizedKey { blob } => {
+            let req = Req::AuthorizeLoginKey(v1::AuthorizeLoginKeyRequest { blob: blob.clone() });
+            if !matches!(client.call(req).await?, Resp::Ack(_)) {
+                anyhow::bail!("unexpected SSH authorization response");
+            }
+            println!("ecdsa-sha2-nistp256 {blob}");
+        }
         Command::Rpc { request, timeout } => json_rpc(&client, &request, timeout).await?,
         Command::Inspect { session } => {
             let target = args
