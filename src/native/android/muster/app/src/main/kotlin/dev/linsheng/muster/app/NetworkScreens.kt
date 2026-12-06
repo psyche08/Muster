@@ -476,7 +476,7 @@ fun SshDialog(onDismiss: () -> Unit, onConnect: (String, Int) -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MusterTextField(user, { user = it }, label = "User", singleLine = true, monospace = true)
                 MusterTextField(port, { port = it }, label = "Port", singleLine = true, monospace = true)
-                Text("Signs in with this phone's own key: put its public key line (Settings) in the target's authorized_keys.",
+                Text("Signs in with this phone's device key. Configure the Muster SSH login command on the target and grant this phone access to TCP 22.",
                     style = MaterialTheme.typography.bodySmall)
             }
         },

@@ -89,7 +89,7 @@ Accessibility shows no windows while the console is locked, so on a locked Mac a
 **Phone SSH (in-App over forwarding streams; decided: Rust, hardware keys)**:
 
 - `app-core` embeds an SSH client (`russh`), using forwarding streams directly as transport without local ports.
-- The client key is the phone's Device Key (P-256, `ecdsa-sha2-nistp256`); private keys remain in SEP / StrongBox / HUKS, with signing through `hw_sign`. Depending on local policy, `musterd` can write roster public keys to an `authorized_keys` include file (optional, P6); otherwise users add them manually once.
+- The client signs with its hardware Device Key (P-256, `ecdsa-sha2-nistp256`). For managed SSH logins, OpenSSH asks the target daemon to authorize the offered key for TCP 22 at each authentication. See [OpenSSH account setup and migration](../OPENSSH.md).
 - `muster-terminal`'s VT state machine parses SSH bytes into the same row grid, reusing iTerm2 terminal ViewModels and the custom grid. To users, iTerm2 and SSH sessions are simply two sources in the terminal list.
 - This replaces unused swift-nio-ssh and SwiftTerm in `ios/Deps/MusterDeps`; Rust implements SSH once for all four platforms.
 

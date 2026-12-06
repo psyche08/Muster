@@ -2,7 +2,7 @@
 # Installs musterd, muster and (optionally) the relay on a Linux server.
 #   sudo MUSTER_RELAY=relay.example.com:9443 MUSTER_NAME=box scripts/install-linux.sh
 # Then: muster --socket /var/lib/muster/musterd.sock join "<invite>"   (or create)
-# sshd: add "AuthorizedKeysFile .ssh/authorized_keys /etc/muster/authorized_keys"
+# Configure the per-account OpenSSH login command as described in docs/OPENSSH.md.
 set -eu
 cd "$(dirname "$0")/.."
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 2; }

@@ -5,7 +5,7 @@
 //! authorization step; the platform layer never decides.
 
 pub mod agent_bridge;
-pub mod authorized_keys;
+mod authorized_keys;
 mod blackout;
 pub mod browser;
 pub mod build_info;
@@ -128,8 +128,7 @@ pub struct DaemonConfig {
     /// This device's presence key (raw P-256 point), recorded in its roster
     /// entry so targets can verify presence proofs.
     pub presence_key: Option<muster_core::PublicKey>,
-    /// Keep this file in step with the roster: one OpenSSH public key line
-    /// per member that may reach tcp/22 here (sshd `AuthorizedKeysFile`).
+    /// Legacy managed key export to retire before serving requests.
     pub authorized_keys: Option<PathBuf>,
     /// How the identity is obtained; `None` uses muster-platform's choice for
     /// this machine (Secure Enclave on macOS, a stored software key elsewhere).
@@ -325,6 +324,9 @@ impl Daemon {
         signer: Option<SharedSigner>,
     ) -> anyhow::Result<Arc<Self>> {
         let mut config = config;
+        if let Some(path) = &config.authorized_keys {
+            authorized_keys::retire_export(path)?;
+        }
         if config.version.trim().is_empty() {
             config.version = build_info::installed_version();
         }
@@ -640,10 +642,6 @@ impl Daemon {
         // port it can no longer bind is logged, not fatal.
         if let Err(error) = daemon.sync_web_window().await {
             log::warn!("web window: {error}");
-        }
-        if let Some(path) = daemon.config.authorized_keys.clone() {
-            let task = tokio::spawn(authorized_keys::run(Arc::downgrade(&daemon), path));
-            daemon.tasks.lock().unwrap().push(task);
         }
         // Only a platform that drives desktop apps discovers their sessions.
         #[cfg(target_os = "macos")]

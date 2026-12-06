@@ -51,7 +51,7 @@ struct Args {
     /// Offer terminals: "auto" (on macOS all installed iTerm2/Ghostty sources; a PTY shell elsewhere), "iterm2", "ghostty", "pty" or "off"
     #[arg(long, default_value = "auto")]
     terminal: String,
-    /// Keep this file in step with the roster (sshd AuthorizedKeysFile)
+    /// Retire a legacy Muster-managed SSH key file (use ssh-authorized-key for new logins)
     #[arg(long)]
     authorized_keys: Option<PathBuf>,
     /// Accept loopback candidates (two daemons on one host)

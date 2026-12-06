@@ -97,6 +97,7 @@ fn access_for(req: &Req) -> Access {
         | Req::DeviceRequestScreenRecording(_)
         | Req::DeviceDebug(_)
         | Req::DesktopSession(_)
+        | Req::AuthorizeLoginKey(_)
         | Req::NetworkRetryVnet(_)
         | Req::PolicySet(_)
         | Req::NetworkRefresh(_)
@@ -1532,6 +1533,10 @@ async fn dispatch(
         Req::DeviceSetCover(r) => {
             daemon.set_cover(r.on);
             Resp::DeviceInfo(daemon.device_info())
+        }
+        Req::AuthorizeLoginKey(r) => {
+            crate::authorized_keys::authorize(daemon, &r.blob)?;
+            Resp::Ack(v1::Ack {})
         }
         Req::DeviceDebug(r) => {
             let text = match r.what.as_str() {
