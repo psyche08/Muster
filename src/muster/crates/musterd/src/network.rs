@@ -341,6 +341,7 @@ impl Daemon {
                 services.push("agent.orca.v1".to_string());
                 services.push(muster_proto::CLI_CATBOSS.to_string());
                 services.push(muster_proto::CLI_MODEL_OPTIONS.to_string());
+                services.push(muster_proto::CLI_CREATE_MODEL.to_string());
                 services.extend(
                     muster_core::apps::NATIVE_CLIS
                         .iter()
@@ -355,6 +356,8 @@ impl Daemon {
                     .filter(|app| self.control_allowed(app))
                     .filter_map(|app| app.runtime?.switch.map(str::to_string)),
             );
+            // Folder names for a new session's directory (ADR 0389).
+            services.push(muster_proto::AGENT_DIRECTORIES.to_string());
             services.push("agent.side_chat.v1".to_string());
             services.push("agent.attachments".to_string());
             services.push("agent.send.status.v1".to_string());

@@ -8,15 +8,14 @@ import MarkdownUI
 struct AgentsView: View {
     let core: MusterCore
     let agents: Muster_App_AgentsView
-    let devices: [Muster_V1_MemberView]
+    let picker: Muster_App_DevicePickerView
     let shown: String
     @State private var creating = false
-    @State private var creatingDesktop = false
 
     init(core: MusterCore, vm: ViewModel) {
         self.core = core
         agents = vm.agents
-        devices = vm.serviceDevices
+        picker = vm.devicePicker
         shown = vm.screen == .chat ? "\(vm.chat.deviceID):\(vm.chat.session.id)" : ""
     }
 
@@ -24,15 +23,10 @@ struct AgentsView: View {
         // Row actions/highlights must not capture this view's entire catalog.
         let core = core, shown = shown
         List {
-            if !agents.createHosts.isEmpty {
+            if !agents.newSession.devices.isEmpty {
                 Button { creating = true } label: {
-                    Label(agents.creating ? "Creating CLI session…" : "New CLI session", systemImage: "plus.bubble")
-                }.disabled(agents.creating)
-            }
-            if !agents.nativeCreateHosts.isEmpty {
-                Button { creatingDesktop = true } label: {
-                    Label(agents.nativeCreating ? "Creating desktop session…" : "New desktop session", systemImage: "macwindow.badge.plus")
-                }.disabled(agents.nativeCreating)
+                    Label(agents.newSession.creating ? "Creating session…" : "New session", systemImage: "plus.bubble")
+                }.disabled(agents.newSession.creating)
             }
             if agents.loading || agents.searching {
                 HStack { ProgressView(); Text(agents.searching ? "Searching conversations…" : "Loading sessions…").foregroundStyle(.secondary) }
@@ -54,7 +48,7 @@ struct AgentsView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
-                DeviceTabs(devices: devices, selected: agents.deviceID, select: { core.openAgents(device: $0) }, details: { core.selectDevice($0) })
+                DeviceTabs(picker: picker, selected: agents.deviceID, select: { core.openAgents(device: $0) }, details: { core.selectDevice($0) })
             }
             .background(.bar)
         }
@@ -65,11 +59,8 @@ struct AgentsView: View {
         #endif
         .refreshable { core.openAgents(device: agents.deviceID) }
         .sheet(isPresented: $creating) {
-            OrcaCreateSheet(core: core, hosts: agents.createHosts, agents: agents.createAgents, labels: agents.createAgentLabels)
-        }
-        .sheet(isPresented: $creatingDesktop) {
-            NativeCreateSheet(core: core, hosts: agents.nativeCreateHosts, apps: agents.nativeCreateApps,
-                              draft: agents.hasNativeCreateDraft ? agents.nativeCreateDraft : nil)
+            NewSessionSheet(core: core, form: agents.newSession,
+                            draft: agents.hasNativeCreateDraft ? agents.nativeCreateDraft : nil)
         }
     }
 
@@ -180,139 +171,156 @@ struct CatalogSessionRow: View, Equatable {
     }
 }
 
-private struct OrcaCreateSheet: View {
-    let core: MusterCore
-    let hosts: [Muster_V1_MemberView]
-    let agents: [String]
-    let labels: [String: String]
-    @Environment(\.dismiss) private var dismiss
-    @State private var device = ""
-    @State private var agent = ""
-    @State private var directory = ""
-    @State private var catbossModel = ""
-    var body: some View {
-        NavigationStack {
-            Form {
-                Picker("Device", selection: $device) {
-                    ForEach(hosts, id: \.deviceID) { Text($0.name).tag($0.deviceID) }
-                }
-                Picker("CLI agent", selection: $agent) {
-                    ForEach(agents, id: \.self) { Text(labels[$0] ?? $0).tag($0) }
-                }
-                TextField("Absolute directory on this device", text: $directory)
-                    .autocorrectionDisabled()
-                TextField("CatBoss model ID (optional)", text: $catbossModel)
-                    .autocorrectionDisabled()
-                Text("Leave the model empty to use the CLI’s usual account. A CatBoss session uses the gateway on the selected device.")
-                    .chatFont(.caption).foregroundStyle(.secondary)
-            }
-            .navigationTitle("New CLI session")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        core.createOrcaSession(device: device, directory: directory, agent: agent, catbossModel: catbossModel)
-                        dismiss()
-                    }
-                }
-            }
-            .onAppear { device = hosts.first?.deviceID ?? ""; agent = agents.first ?? "" }
-        }.frame(minWidth: 350, minHeight: 270)
-    }
-}
-
-/// A Code mode session in Claude or Codex on a Mac, started by its first
-/// message. A locked Mac asks for authentication first (ADR 0150).
-private struct NativeCreateSheet: View {
-    let core: MusterCore
-    let hosts: [Muster_V1_MemberView]
-    let apps: [String]
-    let draft: Muster_App_NativeCreate?
-    @Environment(\.dismiss) private var dismiss
-    @State private var device = ""
-    @State private var provider = ""
-    @State private var directory = ""
-    @State private var prompt = ""
-    private var ready: Bool {
-        hosts.contains { $0.deviceID == device } && apps.contains(provider)
-            && directory.trimmingCharacters(in: .whitespaces).hasPrefix("/")
-            && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-    var body: some View {
-        NavigationStack {
-            Form {
-                Picker("Mac", selection: $device) {
-                    ForEach(hosts, id: \.deviceID) { Text($0.name).tag($0.deviceID) }
-                }
-                Picker("App", selection: $provider) {
-                    ForEach(apps, id: \.self) { Text($0.capitalized).tag($0) }
-                }
-                TextField("Absolute directory on that Mac", text: $directory)
-                    .autocorrectionDisabled()
-                Section("First message") {
-                    TextEditor(text: $prompt).frame(minHeight: 100)
-                }
-                Text("Opens a new Code session in the app on that Mac and sends the first message. The app must be installed and signed in there, and the directory must exist. Muster checks your Locked Use permission when that Mac is locked.")
-                    .chatFont(.caption).foregroundStyle(.secondary)
-            }
-            .navigationTitle("New desktop session")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        core.createDesktopSession(device: device, provider: provider, directory: directory, prompt: prompt)
-                        dismiss()
-                    }.disabled(!ready)
-                }
-            }
-            .onAppear {
-                device = hosts.first(where: { $0.deviceID == draft?.deviceID })?.deviceID ?? hosts.first?.deviceID ?? ""
-                provider = apps.first(where: { $0 == draft?.provider }) ?? apps.first ?? ""
-                directory = draft?.directory ?? ""
-                prompt = draft?.prompt ?? ""
-            }
-        }.frame(minWidth: 380, minHeight: 360)
-    }
-}
-
 extension Muster_V1_AgentSession {
     var sourceKey: String { "\(deviceID):\(id)" }
 }
 
+/// The device switcher above Agents and Terminals (ADR 0389). Rust orders
+/// the devices; a few show as chips, more as the current choice and a
+/// searchable list grouped by presence.
 struct DeviceTabs: View {
-    let devices: [Muster_V1_MemberView]
+    let picker: Muster_App_DevicePickerView
     let selected: String
     let select: (String) -> Void
     let details: (String) -> Void
+    @State private var listing = false
+
+    private var current: Muster_App_DeviceChoice? { picker.devices.first { $0.deviceID == selected } }
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                tab("All devices", id: "*", symbol: "square.grid.2x2", connected: true)
-                ForEach(devices, id: \.deviceID) { member in
-                    tab(member.name, id: member.deviceID,
-                        symbol: member.kind == "phone" ? "iphone" : "desktopcomputer",
-                        connected: member.connected || member.isSelf)
-                    .contextMenu {
-                        Button("Device details") { details(member.deviceID) }
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    // With many devices and one chosen, "All devices" shrinks to its
+                    // icon so the chosen device and the list button both fit.
+                    chip("All devices", id: "*", symbol: "square.grid.2x2", online: nil,
+                         compact: picker.overflow && current != nil)
+                    if picker.overflow {
+                        if let current { device(current) }
+                    } else {
+                        ForEach(picker.devices, id: \.deviceID) { device($0) }
                     }
                 }
-            }.padding(.horizontal).padding(.vertical, 10)
+                .padding(.leading).padding(.vertical, 10)
+                .padding(.trailing, picker.overflow ? 0 : 16)
+            }
+            if picker.overflow {
+                Button { listing = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "list.bullet")
+                        Text("\(picker.online)/\(picker.devices.count)").monospacedDigit()
+                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                    }
+                    .chatFont(.control.weight(.medium))
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(Color.secondary.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Choose a device, \(picker.online) of \(picker.devices.count) online")
+                .padding(.trailing)
+                #if os(iOS)
+                .sheet(isPresented: $listing) { list.presentationDetents([.medium, .large]) }
+                #else
+                .popover(isPresented: $listing, arrowEdge: .bottom) { list.frame(width: 320, height: 420) }
+                #endif
+            }
         }
         .frame(height: 58)
         .background(.bar)
     }
-    private func tab(_ name: String, id: String, symbol: String, connected: Bool) -> some View {
+
+    private var list: some View {
+        DevicePickerList(picker: picker, selected: selected, select: { id in
+            listing = false
+            select(id)
+        }, details: { id in
+            listing = false
+            details(id)
+        })
+    }
+
+    private func device(_ choice: Muster_App_DeviceChoice) -> some View {
+        chip(choice.name, id: choice.deviceID, symbol: "desktopcomputer", online: choice.online)
+            .contextMenu { Button("Device details") { details(choice.deviceID) } }
+    }
+
+    private func chip(_ name: String, id: String, symbol: String, online: Bool?, compact: Bool = false) -> some View {
         Button { select(id) } label: {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                Text(name).lineLimit(1)
-                if id != "*" { Circle().fill(connected ? Color.green : Color.secondary).frame(width: 5, height: 5) }
+                if !compact { Text(name).lineLimit(1) }
+                if let online { Circle().fill(online ? Color.green : Color.secondary).frame(width: 5, height: 5) }
             }
             .chatFont(.control.weight(.medium))
             .padding(.horizontal, 12).padding(.vertical, 8)
             .foregroundStyle(selected == id ? Color.white : Color.primary)
             .background(selected == id ? Color.accentColor : Color.secondary.opacity(0.1), in: Capsule())
         }.buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected == id ? .isSelected : [])
+    }
+}
+
+/// Every device, searchable, online ones first (Rust's order).
+struct DevicePickerList: View {
+    let picker: Muster_App_DevicePickerView
+    let selected: String
+    let select: (String) -> Void
+    let details: (String) -> Void
+    @State private var query = ""
+
+    private var matches: [Muster_App_DeviceChoice] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return picker.devices }
+        return picker.devices.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.detail.localizedCaseInsensitiveContains(q) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if query.isEmpty {
+                    row(name: "All devices", detail: "Sessions from every device", id: "*", symbol: "square.grid.2x2", online: nil)
+                }
+                let online = matches.filter(\.online), offline = matches.filter { !$0.online }
+                if !online.isEmpty {
+                    Section("Online · \(online.count)") { ForEach(online, id: \.deviceID) { device($0) } }
+                }
+                if !offline.isEmpty {
+                    Section("Offline · \(offline.count)") { ForEach(offline, id: \.deviceID) { device($0) } }
+                }
+                if matches.isEmpty {
+                    Text("No device matches “\(query)”").foregroundStyle(.secondary)
+                }
+            }
+            .searchable(text: $query, prompt: "Search devices")
+            .navigationTitle("Devices")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+        }
+    }
+
+    private func device(_ choice: Muster_App_DeviceChoice) -> some View {
+        row(name: choice.name, detail: choice.detail, id: choice.deviceID, symbol: "desktopcomputer", online: choice.online)
+            .contextMenu { Button("Device details") { details(choice.deviceID) } }
+            .swipeActions { Button("Details") { details(choice.deviceID) }.tint(.gray) }
+    }
+
+    private func row(name: String, detail: String, id: String, symbol: String, online: Bool?) -> some View {
+        Button { select(id) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 22)
+                    .foregroundStyle(online == false ? Color.secondary : Color.primary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).lineLimit(1)
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                if selected == id { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .accessibilityAddTraits(selected == id ? .isSelected : [])
     }
 }
@@ -460,6 +468,7 @@ struct ChatView: View {
     let core: MusterCore
     let terminal: Muster_App_TerminalView
     let chat: Muster_App_ChatView
+    let voiceInput: Muster_V1_VoiceInputStatus
     @State private var showChatOptions = false
     @State private var contentTab = "Conversation"
     @State private var atLatest = true
@@ -471,6 +480,7 @@ struct ChatView: View {
         self.core = core
         chat = vm.chat
         terminal = vm.terminal
+        voiceInput = vm.voiceInput
     }
 
     var body: some View {
@@ -750,7 +760,7 @@ struct ChatView: View {
         if !chat.composerDisabledReason.isEmpty {
             Label(chat.composerDisabledReason, systemImage: "eye").chatFont(.caption).foregroundStyle(.secondary).padding(12)
         } else {
-            ChatComposer(core: core, chat: chat)
+            ChatComposer(core: core, chat: chat, voiceInput: voiceInput)
                 .id(chat.session.mode == "chat" ? chat.session.id : "\(chat.deviceID):\(chat.session.id)")
                 .frame(maxWidth: style.columnWidth)
                 .padding(.horizontal, composerInset)

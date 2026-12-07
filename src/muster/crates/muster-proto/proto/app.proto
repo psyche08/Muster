@@ -53,6 +53,7 @@ message Intent {
     muster.v1.DesktopStreamSettings set_desktop_stream_settings = 180;
     SelectDevice open_remote = 156; // optional paired desktop to preselect
     string end_desktop_session = 154; // device of the local session being closed
+    RemoteType remote_type = 342;     // a key typed on a phone's Remote keyboard
     DesktopUpdateAction desktop_update_action = 24;
     muster.v1.MulticaRequest multica = 89;
     muster.v1.MulticaBrowseRequest multica_browse = 90;
@@ -63,6 +64,10 @@ message Intent {
     muster.v1.VisionRequest vision = 93;
     muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0377)
     VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
+    // The one new-session form (ADR 0389); 342 is the Remote keyboard's.
+    NewSessionSelect new_session_select = 343;
+    NewSessionBrowse new_session_browse = 344;
+    NewSessionCreate new_session_create = 345;
 
     OpenAgents open_agents = 30;
     AgentCatalogAction agent_catalog_action = 92;
@@ -258,7 +263,33 @@ message SelectDevice {
   string device_id = 1;
 }
 
-message OrcaCreate { string device_id = 1; string directory = 2; string agent = 3; string catboss_model = 4; }
+// Typing into the open Remote session from a phone's keyboard, as it is
+// typed. The core turns it into the session's key transitions or text, so
+// the host's input method composes typed keys as it does for a desktop
+// viewer.
+message RemoteType {
+  string device = 1;
+  uint64 session = 2; // RemoteWorkspaceView.native_session
+  oneof input {
+    // What the keyboard inserted: one typed character, or text composed on
+    // the phone (pinyin candidates, dictation).
+    string text = 3;
+    // A named key with optional ctrl-, alt-, shift-, meta- prefixes
+    // ("enter", "meta-shift-z", "f5"), or a host command: copy, cut,
+    // paste-host, select-all, undo, redo.
+    string key = 4;
+    // The phone's clipboard text, typed out.
+    string paste = 5;
+  }
+}
+
+message OrcaCreate {
+  string device_id = 1;
+  string directory = 2;
+  string agent = 3;
+  string catboss_model = 4;
+  string model = 5; // the CLI's own model; empty keeps its default (ADR 0389)
+}
 // A new desktop (Code mode) session in the provider's own app on a Mac,
 // started by its first message (ADR 0150). It starts no CLI.
 message NativeCreate {
@@ -266,6 +297,58 @@ message NativeCreate {
   string provider = 2;  // codex | claude
   string directory = 3; // absolute, on that Mac
   string prompt = 4;    // the session's first message
+  string model = 5;     // as the app's picker names it; empty keeps its choice (ADR 0389)
+}
+
+// One form for every new agent session (ADR 0389): the device, then any
+// provider it can start a session in, then where and with which model.
+message NewSessionProvider {
+  string id = 1;          // codex-cli | claude-cli | claude | codex …
+  string label = 2;
+  string kind = 3;        // cli | app
+  bool needs_prompt = 4;  // an app session starts from its first message
+}
+message NewSessionDevice {
+  string device_id = 1;
+  string name = 2;
+  bool is_self = 3;
+  repeated NewSessionProvider providers = 4;
+}
+message NewSessionPlace {
+  string kind = 1;   // recent | project | environment
+  string name = 2;
+  string path = 3;
+  string detail = 4; // e.g. "Codex project", "Claude environment", "Recent"
+}
+message NewSessionBrowser {
+  string device_id = 1;
+  string path = 2;
+  string parent = 3;  // "" at the top
+  string home = 4;
+  repeated muster.v1.DirectoryEntry entries = 5;
+  bool truncated = 6;
+  bool loading = 7;
+  string error = 8;
+}
+message NewSessionView {
+  repeated NewSessionDevice devices = 1;
+  string device_id = 2;  // the device chosen, else Rust's default
+  string provider = 3;   // the provider chosen, else the device's first
+  repeated NewSessionPlace places = 4; // on device_id
+  repeated string models = 5;          // suggestions for the provider; any name may be typed
+  bool can_browse = 6;   // device_id lists its folders
+  NewSessionBrowser browser = 7;
+  bool creating = 8;
+}
+message NewSessionSelect { string device_id = 1; string provider = 2; }
+message NewSessionBrowse { string device_id = 1; string path = 2; } // "" = home
+message NewSessionCreate {
+  string device_id = 1;
+  string provider = 2;
+  string directory = 3; // absolute, on that device
+  string model = 4;     // empty keeps the provider's default
+  string prompt = 5;    // the first message; required for an app session
+  bool catboss = 6;     // CLI only: `model` is a CatBoss gateway model ID (ADR 0336)
 }
 message AgentCatalogAction {
   enum Kind { SEARCH = 0; TOGGLE_SECTION = 1; TOGGLE_FAMILY = 2; SEARCH_MORE = 3; LOAD_MORE = 4; }
@@ -676,6 +759,24 @@ enum Screen {
   REMOTE = 16;
 }
 
+// One service device in the switcher (ADR 0389).
+message DeviceChoice {
+  string device_id = 1;
+  string name = 2;
+  string kind = 3;   // desktop | server
+  bool online = 4;   // this device, or not known to be offline
+  bool is_self = 5;
+  string detail = 6; // "This device", "Online · 1.5.0", "Offline"…; display only
+}
+// Ordered by Rust: this device, then the others online, then the offline
+// ones, each by name. With more devices than fit as chips (`overflow`), the
+// shell shows the current choice and a searchable list instead.
+message DevicePickerView {
+  repeated DeviceChoice devices = 1;
+  uint32 online = 2;
+  bool overflow = 3;
+}
+
 message RemoteDevice { string device_id = 1; string name = 2; bool connected = 3; }
 message RemoteWorkspaceView {
   repeated RemoteDevice devices = 1;
@@ -735,6 +836,8 @@ message ViewModel {
   GitView git = 19;
   // Rust-selected desktop/server targets; the network roster remains complete.
   repeated muster.v1.MemberView service_devices = 20;
+  // The device switcher above Agents and Terminals (ADR 0389).
+  DevicePickerView device_picker = 341;
   bool selected_device_has_services = 21;
   bool local_device_has_services = 22;
   BrowserView browser = 23;
@@ -882,6 +985,7 @@ message AgentsView {
   repeated string native_create_apps = 15;
   bool native_creating = 16;
   NativeCreate native_create_draft = 17;
+  NewSessionView new_session = 20; // the one creation form (ADR 0389)
   repeated string errors = 4;
   string device_id = 1;
   repeated muster.v1.AgentSession sessions = 2;
@@ -959,6 +1063,9 @@ message ComposerVoiceView {
   string transcript_id = 3; // the VoiceTranscribe.id this text answers
   string text = 4;
   string error = 5;         // for transcript_id, when it failed
+  // Voice input is possible here but not yet set up: the mic is shown and
+  // opens the voice settings instead of recording (ADR 0389).
+  bool setup = 6;
 }
 
 // The shell offers to release the earlier send once the user has checked the

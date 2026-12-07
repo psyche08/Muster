@@ -205,6 +205,12 @@ public final class MusterCore: MusterShell {
         send(.endDesktopSession(device))
     }
 
+    /// A key typed on the phone's Remote keyboard; the core turns it into
+    /// the session's key transitions or text.
+    public func remoteType(device: String, session: UInt64, _ input: Muster_App_RemoteType.OneOf_Input) {
+        send(.remoteType(Muster_App_RemoteType.with { $0.device = device; $0.session = session; $0.input = input }))
+    }
+
     public func setRelay(_ relay: String) {
         send(.setRelay(Muster_App_SetRelay.with { $0.relay = relay }))
     }
@@ -239,6 +245,20 @@ public final class MusterCore: MusterShell {
     /// A new Code mode session in the provider's own desktop app on that Mac, started by its first message.
     public func createDesktopSession(device: String, provider: String, directory: String, prompt: String) {
         send(.nativeCreate(Muster_App_NativeCreate.with { $0.deviceID = device; $0.provider = provider; $0.directory = directory; $0.prompt = prompt }))
+    }
+    /// The new-session form (ADR 0389): a device or provider was chosen
+    /// (empty keeps Rust's choice), a folder opened, or the session asked for.
+    public func newSessionSelect(device: String = "", provider: String = "") {
+        send(.newSessionSelect(Muster_App_NewSessionSelect.with { $0.deviceID = device; $0.provider = provider }))
+    }
+    public func newSessionBrowse(device: String, path: String) {
+        send(.newSessionBrowse(Muster_App_NewSessionBrowse.with { $0.deviceID = device; $0.path = path }))
+    }
+    public func createSession(device: String, provider: String, directory: String, model: String, prompt: String, catboss: Bool) {
+        send(.newSessionCreate(Muster_App_NewSessionCreate.with {
+            $0.deviceID = device; $0.provider = provider; $0.directory = directory
+            $0.model = model; $0.prompt = prompt; $0.catboss = catboss
+        }))
     }
     public func openAgent(_ session: String, device: String = "") {
         send(.openAgent(Muster_App_OpenAgent.with { $0.session = session; $0.deviceID = device }))

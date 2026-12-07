@@ -691,11 +691,11 @@ struct SettingsView: View {
         }
         Section {
             Toggle("Muster 内置键盘", isOn: Binding(get: { !keyboardPrefs.systemKeyboard }, set: { keyboardPrefs.systemKeyboard = !$0 }))
-            Toggle("终端使用内置键盘", isOn: Binding(get: { !keyboardPrefs.terminalSystemKeyboard }, set: { keyboardPrefs.terminalSystemKeyboard = !$0 }))
+            Toggle("终端和远程桌面使用内置键盘", isOn: Binding(get: { !keyboardPrefs.terminalSystemKeyboard }, set: { keyboardPrefs.terminalSystemKeyboard = !$0 }))
         } header: {
             Text("Keyboard")
         } footer: {
-            Text("支持拼音、英文、数字和符号。会话输入框旁的键盘按钮也可以直接切换并打开键盘。普通输入默认使用系统键盘；终端默认使用内置键盘，提供 Esc、功能键、Ctrl 和 Alt。宽屏显示 MacBook 布局。")
+            Text("支持拼音、英文、数字和符号。会话输入框旁的键盘按钮也可以直接切换并打开键盘。普通输入默认使用系统键盘；终端和远程桌面默认使用内置键盘，提供 Esc、功能键、Ctrl、Alt、复制粘贴和方向键。宽屏显示 MacBook 布局。")
         }
         #endif
         #if os(iOS)

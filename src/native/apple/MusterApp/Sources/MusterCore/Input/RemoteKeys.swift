@@ -1,7 +1,8 @@
 import Foundation
 
-/// Translation of macOS key events into the key transitions a Remote session
-/// carries: Windows virtual-key codes and the GameStream modifier mask.
+/// Translation of macOS key events, and of an iOS hardware keyboard's keys,
+/// into the key transitions a Remote session carries: Windows virtual-key
+/// codes and the GameStream modifier mask.
 public enum RemoteKeys {
     /// Device-independent modifier bits, shared by `NSEvent.ModifierFlags` and `CGEventFlags`.
     public static let shift: UInt = 1 << 17
@@ -43,6 +44,50 @@ public enum RemoteKeys {
     /// Windows virtual-key code for a macOS virtual key code; nil for keys with
     /// no counterpart (Fn, media keys).
     public static func virtualKey(macKeyCode: UInt16) -> UInt32? { table[macKeyCode] }
+
+    /// Windows virtual-key code for a USB HID keyboard usage, which is what
+    /// iOS reports for a hardware keyboard (`UIKey.keyCode`); nil for keys
+    /// with no counterpart.
+    public static func virtualKey(hidUsage usage: Int) -> UInt32? {
+        switch usage {
+        case 0x04...0x1D: return UInt32(0x41 + usage - 0x04) // A–Z
+        case 0x1E...0x26: return UInt32(0x31 + usage - 0x1E) // 1–9
+        case 0x27: return 0x30
+        case 0x3A...0x45: return UInt32(0x70 + usage - 0x3A) // F1–F12
+        case 0x59...0x61: return UInt32(0x61 + usage - 0x59) // keypad 1–9
+        case 0x68...0x73: return UInt32(0x7C + usage - 0x68) // F13–F24
+        default: return hidTable[usage]
+        }
+    }
+
+    /// The modifier mask while `held` (virtual keys) are down.
+    public static func modifiers(held: Set<UInt32>) -> UInt32 {
+        held.reduce(0) { mask, key in
+            switch key {
+            case 0xA0, 0xA1: mask | 1
+            case 0xA2, 0xA3: mask | 2
+            case 0xA4, 0xA5: mask | 4
+            case 0x5B, 0x5C: mask | 8
+            default: mask
+            }
+        }
+    }
+
+    private static let hidTable: [Int: UInt32] = [
+        // Editing and whitespace
+        0x28: 0x0D, 0x29: 0x1B, 0x2A: 0x08, 0x2B: 0x09, 0x2C: 0x20, 0x49: 0x2D, 0x4C: 0x2E,
+        // Punctuation, US positions; 0x64 is the ISO key beside left Shift.
+        0x2D: 0xBD, 0x2E: 0xBB, 0x2F: 0xDB, 0x30: 0xDD, 0x31: 0xDC, 0x32: 0xDC, 0x33: 0xBA,
+        0x34: 0xDE, 0x35: 0xC0, 0x36: 0xBC, 0x37: 0xBE, 0x38: 0xBF, 0x64: 0xE2,
+        // Locks, system keys and the application (menu) key
+        0x39: 0x14, 0x46: 0x2C, 0x47: 0x91, 0x48: 0x13, 0x53: 0x90, 0x65: 0x5D,
+        // Navigation
+        0x4A: 0x24, 0x4B: 0x21, 0x4D: 0x23, 0x4E: 0x22, 0x4F: 0x27, 0x50: 0x25, 0x51: 0x28, 0x52: 0x26,
+        // Keypad operators, Enter and decimal point
+        0x54: 0x6F, 0x55: 0x6A, 0x56: 0x6D, 0x57: 0x6B, 0x58: 0x0D, 0x62: 0x60, 0x63: 0x6E,
+        // Modifiers: GUI (Command) is the Windows/Meta key, Option is Alt.
+        0xE0: 0xA2, 0xE1: 0xA0, 0xE2: 0xA4, 0xE3: 0x5B, 0xE4: 0xA3, 0xE5: 0xA1, 0xE6: 0xA5, 0xE7: 0x5C,
+    ]
 
     private static let table: [UInt16: UInt32] = [
         // Letters

@@ -30,6 +30,7 @@ mod desktop_session;
 #[cfg(windows)]
 pub use desktop_session::console_worker::run_console_worker;
 mod diagnostics;
+mod directories;
 mod idle_compact;
 mod inspection;
 #[cfg(target_os = "macos")]

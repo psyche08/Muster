@@ -37,6 +37,13 @@ pub(crate) fn available(state: &State) -> bool {
     status.supported && status.enabled && status.key_stored
 }
 
+/// Whether this device could record but has no service set up yet: the
+/// composer still shows the microphone, as the way into the voice settings
+/// (ADR 0389), rather than hiding it until someone finds Settings.
+pub(crate) fn needs_setup(state: &State) -> bool {
+    state.voice_input.supported && !available(state)
+}
+
 /// One recording from the open chat's composer. The answer is kept only
 /// for the chat (and draft) it was recorded in.
 pub(super) fn transcribe(state: &mut State, ctx: &Ctx, t: app::VoiceTranscribe) {

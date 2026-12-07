@@ -447,6 +447,8 @@ pub struct State {
     pub invite: Option<app::InviteView>,
     pub join: app::JoinView,
     pub agents: app::AgentsView,
+    /// The one new-session form (ADR 0389).
+    pub new_session: crate::update::new_session::NewSessionState,
     pub agents_epoch: u64,
     pub agents_search_epoch: u64,
     pub agents_search: Option<Watch>,
@@ -596,6 +598,7 @@ impl State {
                 message: String::new(),
             },
             agents: app::AgentsView::default(),
+            new_session: Default::default(),
             agents_epoch: 0,
             agents_search_epoch: 0,
             agents_search: None,

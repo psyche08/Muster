@@ -41,7 +41,9 @@ pub(crate) mod manual_locked_use;
 pub(crate) mod multica;
 pub(crate) mod native_create;
 mod network;
+pub(crate) mod new_session;
 mod operations;
+mod remote_type;
 mod send_recovery;
 mod shell;
 mod side_chat;
@@ -97,6 +99,12 @@ pub enum Msg {
     Done {
         what: &'static str,
         result: Result<Option<v1::NetworkStatus>, Error>,
+    },
+    /// A folder listing for the new-session form (ADR 0389).
+    NewSessionListed {
+        seq: u64,
+        device: String,
+        result: Result<v1::DirectoryList, Error>,
     },
     OrcaCreated {
         network: Option<String>,
@@ -511,6 +519,9 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         }
         It::OrcaCreate(o) => cli::create(state, ctx, o),
         It::NativeCreate(c) => native_create::create(state, ctx, c),
+        It::NewSessionSelect(s) => new_session::select(state, ctx, s),
+        It::NewSessionBrowse(b) => new_session::browse(state, ctx, b),
+        It::NewSessionCreate(c) => new_session::create(state, ctx, c),
         It::AgentCatalogAction(a) => catalog::intent(state, ctx, a),
         It::AgentOrganize(a) => catalog::organize(state, ctx, a),
         It::OpenAgents(o) => agents::intent_open_agents(state, ctx, o),
@@ -594,6 +605,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
             );
         }
         It::DesktopSession(request) => desktop_session::start(state, ctx, request),
+        It::RemoteType(request) => remote_type::intent(state, request),
         It::EndDesktopSession(device) => {
             if state
                 .desktop_session
@@ -1027,6 +1039,11 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             device,
             result,
         } => terminals::msg_terminals(state, epoch, device, result),
+        Msg::NewSessionListed {
+            seq,
+            device,
+            result,
+        } => new_session::listed(state, seq, device, result),
         Msg::OrcaCreated {
             network,
             device,

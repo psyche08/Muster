@@ -3903,6 +3903,7 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
         provider: "codex".into(),
         directory: " /srv/example ".into(),
         prompt: "Synthetic first message".into(),
+        model: String::new(),
     };
     for invalid in [
         app::NativeCreate {
@@ -4536,4 +4537,239 @@ async fn worktree_only_applies_latest_read_of_each_kind() {
     assert!(!state.files.as_ref().unwrap().loading);
     assert_eq!(state.file.as_ref().unwrap().content, b"latest");
     assert_eq!(state.git.as_ref().unwrap().diff, "+latest");
+}
+
+/// ADR 0389: one form lists each reachable device with every provider it
+/// can start a session in, remembers the choice, suggests places and
+/// models, and routes the creation to the CLI or the app path.
+#[tokio::test]
+async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
+    let (_dir, ctx, mut state) = phone().await;
+    state.network = Some(network_of(vec![
+        mac("mini", "online"),
+        mac("pro", "offline"),
+        mac("peer", "online"),
+    ]));
+    let windows = v1::DeviceInfo {
+        platform: "windows".into(),
+        services: vec!["agent.orca.v1".into()],
+        ..Default::default()
+    };
+    state.manual_devices.insert("peer".into(), windows);
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    let devices: Vec<_> = form
+        .devices
+        .iter()
+        .map(|d| {
+            (
+                d.device_id.as_str(),
+                d.providers
+                    .iter()
+                    .map(|p| p.id.as_str())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        devices,
+        [
+            ("mini", vec!["codex-cli", "claude-cli", "claude", "codex"]),
+            ("peer", vec!["codex-cli", "claude-cli"]),
+        ],
+        "offline devices are left out; only a Mac offers the apps"
+    );
+    assert_eq!(form.device_id, "mini");
+    assert_eq!(form.provider, "codex-cli");
+    assert!(
+        form.can_browse,
+        "a host not yet heard from may list folders"
+    );
+    assert!(form.models.is_empty());
+
+    // The choice is kept; Claude Code's aliases stand in for a catalog.
+    new_session::select(
+        &mut state,
+        &ctx,
+        app::NewSessionSelect {
+            device_id: "peer".into(),
+            provider: "claude-cli".into(),
+        },
+    );
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    assert_eq!(
+        (form.device_id.as_str(), form.provider.as_str()),
+        ("peer", "claude-cli")
+    );
+    assert_eq!(form.models, ["opus", "sonnet", "haiku"]);
+    assert!(
+        !form.can_browse,
+        "a known host without the service lists nothing"
+    );
+
+    // A read catalog replaces the aliases for that provider.
+    new_session::remember_models(
+        &mut state,
+        "mini",
+        "claude-cli",
+        &v1::AgentChatOptions {
+            models: vec![v1::AgentChatOption {
+                name: "Model A".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    );
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    assert_eq!(form.models, ["Model A"]);
+
+    // Places: recent folders on the device, then its projects and environments.
+    state.agents.sessions = vec![
+        v1::AgentSession {
+            device_id: "mini".into(),
+            cwd: "/srv/old".into(),
+            updated_unix: 1,
+            ..Default::default()
+        },
+        v1::AgentSession {
+            device_id: "mini".into(),
+            cwd: "/srv/new/".into(),
+            updated_unix: 2,
+            ..Default::default()
+        },
+        v1::AgentSession {
+            device_id: "peer".into(),
+            cwd: "/srv/elsewhere".into(),
+            ..Default::default()
+        },
+    ];
+    state.new_session.device_id = "mini".into();
+    state.new_session.browse_seq = 7;
+    state.new_session.browser.device_id = "mini".into();
+    new_session::listed(
+        &mut state,
+        7,
+        "mini".into(),
+        Ok(v1::DirectoryList {
+            path: "/home/example".into(),
+            entries: vec![v1::DirectoryEntry {
+                name: "repo".into(),
+                repository: true,
+                path: "/home/example/repo".into(),
+            }],
+            places: vec![v1::DirectoryPlace {
+                kind: "project".into(),
+                provider: "codex".into(),
+                name: "Work".into(),
+                path: "/srv/work".into(),
+            }],
+            ..Default::default()
+        }),
+    );
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    let places: Vec<_> = form
+        .places
+        .iter()
+        .map(|p| (p.kind.as_str(), p.name.as_str(), p.path.as_str()))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            ("recent", "new", "/srv/new/"),
+            ("recent", "old", "/srv/old"),
+            ("project", "Work", "/srv/work"),
+        ]
+    );
+    let browser = form.browser.unwrap();
+    assert_eq!(browser.path, "/home/example");
+    assert!(!browser.loading && browser.entries[0].repository);
+    // A stale answer is dropped.
+    new_session::listed(&mut state, 6, "mini".into(), Err(Error::Rpc("late".into())));
+    assert!(state.new_session.browser.error.is_empty());
+
+    // An app provider takes the desktop path, a CLI the CLI path.
+    new_session::create(
+        &mut state,
+        &ctx,
+        app::NewSessionCreate {
+            device_id: "mini".into(),
+            provider: "claude".into(),
+            directory: "/srv/work".into(),
+            prompt: "Synthetic first message".into(),
+            ..Default::default()
+        },
+    );
+    assert!(state.agents.native_creating && !state.agents.creating);
+    assert_eq!(
+        state.agents.native_create_draft.as_ref().unwrap().provider,
+        "claude"
+    );
+    new_session::create(
+        &mut state,
+        &ctx,
+        app::NewSessionCreate {
+            device_id: "peer".into(),
+            provider: "codex-cli".into(),
+            directory: "C:\\work".into(),
+            model: "model-x".into(),
+            ..Default::default()
+        },
+    );
+    assert!(state.agents.creating);
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    assert!(form.creating);
+    assert_eq!(
+        (form.device_id.as_str(), form.provider.as_str()),
+        ("peer", "codex-cli")
+    );
+
+    // A provider the device does not offer is refused.
+    state.agents.creating = false;
+    new_session::create(
+        &mut state,
+        &ctx,
+        app::NewSessionCreate {
+            device_id: "peer".into(),
+            provider: "claude".into(),
+            directory: "/srv".into(),
+            prompt: "x".into(),
+            ..Default::default()
+        },
+    );
+    assert!(!state.agents.creating);
+
+    // Opening the form follows the device the Agents screen shows; All
+    // devices keeps the last choice.
+    let opened = |state: &mut State| {
+        new_session::select(state, &ctx, app::NewSessionSelect::default());
+        crate::render::view_model(state)
+            .agents
+            .unwrap()
+            .new_session
+            .unwrap()
+            .device_id
+    };
+    state.agents.device_id = "mini".into();
+    assert_eq!(opened(&mut state), "mini");
+    state.agents.device_id = "*".into();
+    assert_eq!(opened(&mut state), "mini");
 }

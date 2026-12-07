@@ -128,3 +128,34 @@ struct VoiceInputSettings: View {
         })
     }
 }
+
+/// The composer's mic before voice input is set up (ADR 0389): the same
+/// settings as Settings › General, in a sheet that closes once Rust reports
+/// the microphone available.
+struct VoiceSetupSheet: View {
+    let core: MusterCore
+    let status: Muster_V1_VoiceInputStatus
+    let ready: Bool
+    let done: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                VoiceInputSettings(core: core, status: status)
+            }
+            .groupedForm()
+            .navigationTitle("语音输入")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("完成", action: done) }
+            }
+        }
+        .onAppear { core.voiceInput(.with { $0.action = .get }) }
+        .onChange(of: ready) { _, now in if now { done() } }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 360)
+        #endif
+    }
+}

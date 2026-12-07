@@ -176,6 +176,9 @@ message Request {
     // Local owner only: one recording, transcribed by that service.
     TranscribeRequest transcribe = 341;
     AuthorizeLoginKeyRequest authorize_login_key = 342; // local sshd lookup, returns Ack on allow
+    // A member who may create agent sessions here browses for the folder
+    // (ADR 0389).
+    DirectoryListRequest directory_list = 343;
   }
 }
 
@@ -212,6 +215,39 @@ message OrcaCreateRequest {
   bool trust = 7;
   // Optional model ID for the host-local gateway; requires CLI_CATBOSS support.
   string catboss_model = 8;
+  // The CLI's own model for the new session, as the CLI names it (an alias
+  // or an ID); empty keeps the CLI's default. Kept with the session like a
+  // model chosen later (ADR 0377); not with catboss_model. A host without
+  // CLI_CREATE_MODEL ignores it (ADR 0389).
+  string model = 9;
+}
+
+// The sub-folders of one folder on the device, for choosing where a new
+// agent session runs (ADR 0389). Names only: no file is listed or read.
+message DirectoryListRequest {
+  string path = 1;   // absolute; "" is the user's home folder
+  bool places = 2;   // also list the device's projects and environments
+}
+message DirectoryEntry {
+  string name = 1;
+  bool repository = 2; // holds a .git
+  string path = 3;     // the folder's full path, in the device's own form
+}
+// A named folder the device's own apps know: a Codex project's root or a
+// Claude environment's main folder.
+message DirectoryPlace {
+  string kind = 1;     // project | environment
+  string provider = 2; // codex | claude
+  string name = 3;
+  string path = 4;
+}
+message DirectoryList {
+  string path = 1;   // the folder listed, resolved
+  string parent = 2; // "" at the top of its volume
+  string home = 3;
+  repeated DirectoryEntry entries = 4; // folders only, by name; hidden ones left out
+  bool truncated = 5;
+  repeated DirectoryPlace places = 6;  // when asked for
 }
 
 message Response {
@@ -250,6 +286,7 @@ message Response {
     VisionStatus vision = 74;
     VoiceInputStatus voice_input = 340;
     Transcript transcript = 341;
+    DirectoryList directory_list = 342;
     AgentSchedulerStatus agent_scheduler = 76;
     AgentDispatchStatus agent_dispatch = 81;
   }

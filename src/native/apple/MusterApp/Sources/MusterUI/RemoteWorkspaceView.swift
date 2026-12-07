@@ -32,9 +32,8 @@ struct RemoteWorkspaceView: View {
             }
             #if os(iOS)
             if workspace.keyboard {
-                RemoteKeyboard { input in
-                    send(.keyboard(.with { $0.session = workspace.nativeSession; $0.input = input }))
-                }.id(workspace.nativeSession)
+                RemoteKeyboard(core: core, device: workspace.selectedDevice, session: workspace.nativeSession)
+                    .id(workspace.nativeSession)
             }
             #endif
             if workspace.hasTakeover {
@@ -85,48 +84,202 @@ struct RemoteWorkspaceView: View {
 }
 
 #if os(iOS)
+/// The phone's keyboard on the Remote desktop. There is no field to send
+/// from: every key goes to the host as it is typed, as from a desktop viewer,
+/// and the core turns it into the host's key transitions (ADR 0389).
 private struct RemoteKeyboard: View {
-    let send: (Muster_V1_DesktopKeyboard.OneOf_Input) -> Void
-    @State private var editing = false
-    @State private var text = ""
-    @FocusState private var focused: Bool
-
-    private var canSend: Bool {
-        !text.isEmpty && text.utf8.count <= 512 &&
-            text.rangeOfCharacter(from: .controlCharacters) == nil
-    }
+    let core: MusterCore
+    let device: String
+    let session: UInt64
+    @State private var typing = false
 
     var body: some View {
-        if editing {
-            VStack(alignment: .leading) {
-                HStack {
-                    TextField("Text to type", text: $text)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($focused)
-                        .submitLabel(.send)
-                        .onSubmit(sendText)
-                    Button("Send", action: sendText).disabled(!canSend)
-                }
-                HStack {
-                    Button("Backspace") { send(.key(.backspace)) }
-                    Button("Return") { send(.key(.return)) }
-                    Spacer()
-                    Button("Done") { text = ""; editing = false }
-                }
-            }
-            .onAppear { focused = true }
-        } else {
-            Button { editing = true } label: {
-                Label("Keyboard", systemImage: "keyboard")
-            }
+        Button { typing.toggle() } label: {
+            Label(typing ? "Hide keyboard" : "Keyboard", systemImage: typing ? "keyboard.chevron.compact.down" : "keyboard")
         }
+        .background(RemoteKeyCatcher(core: core, device: device, session: session, typing: $typing)
+            .frame(width: 1, height: 1)
+            .allowsHitTesting(false))
+    }
+}
+
+/// Holds the keyboard while typing is on: the in-app keyboard (or the
+/// system one, as Settings chooses for terminals) as its input view, and a
+/// hardware keyboard's keys, which go down and up as pressed.
+private struct RemoteKeyCatcher: UIViewRepresentable {
+    let core: MusterCore
+    let device: String
+    let session: UInt64
+    @Binding var typing: Bool
+    @ObservedObject private var prefs = KeyboardPrefs.shared
+
+    func makeUIView(context: Context) -> Catcher { Catcher() }
+
+    func updateUIView(_ view: Catcher, context: Context) {
+        let (core, device, session, typing) = (core, device, session, $typing)
+        view.type = { input in core.remoteType(device: device, session: session, input) }
+        view.stroke = { code, down, modifiers in
+            core.send(.desktopSession(.with {
+                $0.device = device
+                $0.action = .keyboard(.with {
+                    $0.session = session
+                    $0.input = .stroke(.with { $0.code = code; $0.down = down; $0.modifiers = modifiers })
+                })
+            }))
+        }
+        view.ended = { if typing.wrappedValue { typing.wrappedValue = false } }
+        view.attachKeyboard(systemKeyboard: prefs.terminalSystemKeyboard)
+        view.focus(typing.wrappedValue)
     }
 
-    private func sendText() {
-        guard canSend else { return }
-        send(.text(text))
-        text = ""
-        focused = true
+    static func dismantleUIView(_ view: Catcher, coordinator: ()) { view.close() }
+
+    final class Catcher: UIView, UIKeyInput {
+        var type: ((Muster_App_RemoteType.OneOf_Input) -> Void)?
+        /// A hardware key's transition: virtual key, down, modifiers held after it.
+        var stroke: ((UInt32, Bool, UInt32) -> Void)?
+        /// Typing stopped without the toggle: the keyboard was hidden or another view took it.
+        var ended: (() -> Void)?
+        private var keyboard: KeyboardInputView?
+        private var customInputView: UIView?
+        private var wantsFocus = false
+        /// Hardware keys sent down and not yet released.
+        private var held = Set<UInt32>()
+
+        override var inputView: UIView? { customInputView }
+        override var canBecomeFirstResponder: Bool { true }
+        var hasText: Bool { true }
+        var autocorrectionType: UITextAutocorrectionType = .no
+        var autocapitalizationType: UITextAutocapitalizationType = .none
+        var smartQuotesType: UITextSmartQuotesType = .no
+        var smartDashesType: UITextSmartDashesType = .no
+        var smartInsertDeleteType: UITextSmartInsertDeleteType = .no
+        var spellCheckingType: UITextSpellCheckingType = .no
+
+        func attachKeyboard(systemKeyboard: Bool) {
+            let wanted: UIView?
+            if systemKeyboard {
+                wanted = nil
+            } else {
+                if keyboard == nil {
+                    keyboard = KeyboardInputView(target: KeyboardTarget(
+                        insert: { [weak self] text in self?.insertText(text) },
+                        backspace: { [weak self] in self?.deleteBackward() },
+                        enter: { [weak self] in self?.type?(.key("enter")) },
+                        hide: { [weak self] in _ = self?.resignFirstResponder() },
+                        key: { [weak self] name in self?.type?(.key(name)) },
+                        edit: nil,
+                        chords: true,
+                        copy: { [weak self] in self?.type?(.key("copy")) },
+                        paste: { [weak self] in self?.pasteClipboard() }
+                    ), enterLabel: "回车", compact: false)
+                }
+                wanted = keyboard
+            }
+            if customInputView !== wanted {
+                customInputView = wanted
+                if isFirstResponder { reloadInputViews() }
+            }
+        }
+
+        /// Takes the keyboard while typing is on and gives it back when it is off.
+        func focus(_ on: Bool) {
+            wantsFocus = on
+            if !on {
+                if isFirstResponder { _ = resignFirstResponder() }
+                return
+            }
+            // Not inside SwiftUI's update, and only once the view is in a window.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.wantsFocus, self.window != nil, !self.isFirstResponder else { return }
+                self.becomeFirstResponder()
+            }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil && wantsFocus { focus(true) }
+        }
+
+        override func resignFirstResponder() -> Bool {
+            let resigned = super.resignFirstResponder()
+            if resigned {
+                releaseHeld()
+                if wantsFocus {
+                    wantsFocus = false
+                    let ended = ended
+                    DispatchQueue.main.async { ended?() }
+                }
+            }
+            return resigned
+        }
+
+        /// The session or its keyboard is gone.
+        func close() {
+            releaseHeld()
+            wantsFocus = false
+            type = nil
+            stroke = nil
+            ended = nil
+            if isFirstResponder { _ = super.resignFirstResponder() }
+        }
+
+        func insertText(_ text: String) {
+            type?(text == "\n" ? .key("enter") : .text(text))
+        }
+
+        func deleteBackward() { type?(.key("backspace")) }
+
+        private func pasteClipboard() {
+            guard UIPasteboard.general.hasStrings, let text = UIPasteboard.general.string, !text.isEmpty else { return }
+            type?(.paste(text))
+        }
+
+        // MARK: Hardware keyboard: each key down and up, so the host's input
+        // method composes and a held key repeats there.
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            var rest = Set<UIPress>()
+            for press in presses {
+                guard let stroke, let code = virtualKey(press) else { rest.insert(press); continue }
+                held.insert(code)
+                stroke(code, true, RemoteKeys.modifiers(held: held))
+            }
+            if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+        }
+
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            let rest = release(presses)
+            if !rest.isEmpty { super.pressesEnded(rest, with: event) }
+        }
+
+        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            let rest = release(presses)
+            if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
+        }
+
+        private func virtualKey(_ press: UIPress) -> UInt32? {
+            press.key.flatMap { RemoteKeys.virtualKey(hidUsage: $0.keyCode.rawValue) }
+        }
+
+        /// Releases the keys among `presses` that were sent down; returns the others.
+        private func release(_ presses: Set<UIPress>) -> Set<UIPress> {
+            var rest = Set<UIPress>()
+            for press in presses {
+                guard let code = virtualKey(press) else { rest.insert(press); continue }
+                if held.remove(code) != nil { stroke?(code, false, RemoteKeys.modifiers(held: held)) }
+            }
+            return rest
+        }
+
+        /// No key stays down on the host once this view stops typing: other keys first, then modifiers.
+        private func releaseHeld() {
+            let keys = held.sorted { RemoteKeys.modifiers(held: [$0]) < RemoteKeys.modifiers(held: [$1]) }
+            for code in keys {
+                held.remove(code)
+                stroke?(code, false, RemoteKeys.modifiers(held: held))
+            }
+        }
     }
 }
 #endif

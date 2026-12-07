@@ -119,7 +119,7 @@ struct TerminalsView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            DeviceTabs(devices: vm.serviceDevices, selected: vm.terminals.deviceID, select: { core.openTerminals(device: $0) }, details: { core.selectDevice($0) })
+            DeviceTabs(picker: vm.devicePicker, selected: vm.terminals.deviceID, select: { core.openTerminals(device: $0) }, details: { core.selectDevice($0) })
         }
         .navigationTitle("")
         #if os(iOS)
@@ -851,7 +851,10 @@ struct TerminalInputView: UIViewRepresentable {
                     enter: { [weak self] in self?.core?.terminalKey(.enter) },
                     hide: { [weak self] in self?.resignFirstResponder() },
                     key: { [weak self] name in self?.core?.terminalKey(TerminalKey(rawValue: name)) },
-                    edit: nil
+                    edit: nil,
+                    // The edit row's copy and paste: the selection, and the core's paste path.
+                    copy: { [weak self] in self?.copy(nil) },
+                    paste: { [weak self] in self?.paste(nil) }
                 ), enterLabel: "回车", compact: compact)
             }
             if customInputView !== keyboard {

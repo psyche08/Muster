@@ -29,6 +29,10 @@ func rasterThumbnail(_ data: Data, size: Int) -> CGImage? {
 struct ChatComposer: View {
     let core: MusterCore
     let chat: Muster_App_ChatView
+    /// The device's voice settings, for the setup sheet the mic opens
+    /// before a service is configured (ADR 0389).
+    var voiceInput = Muster_V1_VoiceInputStatus()
+    @State private var voiceSetup = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
     @Environment(\.workspaceLayout) private var layout
@@ -405,6 +409,19 @@ struct ChatComposer: View {
             }
             .buttonStyle(.plain).foregroundStyle(palette.text).disabled(busy)
             .accessibilityLabel("Voice input").help("Voice input")
+        } else if chat.voice.setup {
+            // Not set up yet: the same mic opens the voice settings.
+            Button { voiceSetup = true } label: {
+                Image(systemName: "mic.badge.plus").font(.system(size: 16))
+                    .frame(width: side, height: side).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(palette.text.opacity(0.7))
+            .accessibilityLabel("Set up voice input").help("Set up voice input")
+            .sheet(isPresented: $voiceSetup) {
+                VoiceSetupSheet(core: core, status: voiceInput, ready: chat.voice.available) {
+                    voiceSetup = false
+                }
+            }
         }
     }
 

@@ -50,6 +50,7 @@ pub mod native_step;
 pub mod native_tree;
 pub mod orca_ide;
 pub mod organization;
+pub mod places;
 pub mod plugin_control;
 pub mod prediction;
 pub mod profile;
