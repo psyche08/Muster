@@ -4756,4 +4756,20 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
         },
     );
     assert!(!state.agents.creating);
+
+    // Opening the form follows the device the Agents screen shows; All
+    // devices keeps the last choice.
+    let opened = |state: &mut State| {
+        new_session::select(state, &ctx, app::NewSessionSelect::default());
+        crate::render::view_model(state)
+            .agents
+            .unwrap()
+            .new_session
+            .unwrap()
+            .device_id
+    };
+    state.agents.device_id = "mini".into();
+    assert_eq!(opened(&mut state), "mini");
+    state.agents.device_id = "*".into();
+    assert_eq!(opened(&mut state), "mini");
 }

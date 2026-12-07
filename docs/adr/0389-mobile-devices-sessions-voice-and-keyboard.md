@@ -18,13 +18,13 @@ Five problems showed up in daily use on the phone:
 
 ### Device picker
 
-Shared Rust renders `ViewModel.device_picker` from the reachable service devices: this device first, then online devices, then offline ones, each by name, with a status detail ("This device", "Online · version", "Reconnecting", "Offline") and an online count. When there are more than four devices it sets `overflow`. Shells show every device as a chip without overflow. With overflow they show "All devices", the selected device and a button labelled with the online count that opens a searchable list (a sheet on iOS, a popover on macOS). Both the Agents and Terminal screens use it.
+Shared Rust renders `ViewModel.device_picker` from the reachable service devices: this device first, then online devices, then offline ones, each by name, with a status detail ("This device", "Online · version", "Reconnecting", "Offline") and an online count. When there are more than four devices it sets `overflow`. Shells show every device as a chip without overflow. With overflow they show "All devices", the selected device and a button labelled with the online count that opens a searchable list (a sheet on iOS, a popover on macOS). While one device is selected, "All devices" shrinks to its icon so the selected device's name fits on a phone. Both the Agents and Terminal screens use it.
 
 ### One new-session form
 
 `AgentsView.new_session` replaces both entries. Shared Rust owns the form:
 
-- Devices: this device and every reachable device that offers a CLI provider or, on a Mac, a desktop app it can create in.
+- Devices: this device and every reachable device that offers a CLI provider or, on a Mac, a desktop app it can create in. Opening the form starts on the device the Agents screen shows; with "All devices" it keeps the last choice.
 - Providers: the CLI providers the host advertises and, on Mac hosts, the desktop apps `native_create` already lists. Each says whether it needs a first message.
 - Places: the device's recent session folders, then its Codex projects (`local-projects` in Codex's global state) and its local Claude environments (ADR 0230). Muster gets these from the device itself.
 - Folder browsing: a new member RPC, `DirectoryList`, returns the folder names in one absolute folder of the target (or its home), marks Git repositories, gives each entry's full path, and returns at most 500 entries. Hidden folders and files are never listed. It requires agent control for some provider, the same grant that lets a member start a session there, and it is advertised as `agent.directories.v1`. Answers carry a sequence number so a slow listing cannot overwrite a newer one.
@@ -84,6 +84,7 @@ Builds:
 
 Runtime:
 
+- A temporary, uncommitted fixture core ran the iOS Simulator app against seven synthetic devices (2026-12-07). It checked the overflow row and the searchable device sheet, that the offline device stays out of the form, the providers per device, the recent, project and environment places, the model suggestions, the remote folder browser (Up, Home, repository badges, "Use this folder"), that a host without `agent.directories.v1` hides browsing and places, the Claude app's first-message field, and the routing of a CLI create and an app create. It found two bugs, both fixed above: the form ignored the device the Agents screen showed, and in overflow the selected device's chip was clipped.
 - DeepSeek's `POST /v1/tools/asr` transcribed a synthetic 16 kHz mono WAV sent in the multipart shape Muster uses (2026-12-07).
 
 Pending device acceptance: creating sessions from the new form on an installed phone against a Mac and a Linux host, browsing a remote home, picking a model, recording through DeepSeek from the phone, and typing into a Remote desktop from the phone.

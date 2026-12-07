@@ -191,7 +191,10 @@ struct DeviceTabs: View {
         HStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    chip("All devices", id: "*", symbol: "square.grid.2x2", online: nil)
+                    // With many devices and one chosen, "All devices" shrinks to its
+                    // icon so the chosen device and the list button both fit.
+                    chip("All devices", id: "*", symbol: "square.grid.2x2", online: nil,
+                         compact: picker.overflow && current != nil)
                     if picker.overflow {
                         if let current { device(current) }
                     } else {
@@ -241,11 +244,11 @@ struct DeviceTabs: View {
             .contextMenu { Button("Device details") { details(choice.deviceID) } }
     }
 
-    private func chip(_ name: String, id: String, symbol: String, online: Bool?) -> some View {
+    private func chip(_ name: String, id: String, symbol: String, online: Bool?, compact: Bool = false) -> some View {
         Button { select(id) } label: {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                Text(name).lineLimit(1)
+                if !compact { Text(name).lineLimit(1) }
                 if let online { Circle().fill(online ? Color.green : Color.secondary).frame(width: 5, height: 5) }
             }
             .chatFont(.control.weight(.medium))
@@ -253,6 +256,7 @@ struct DeviceTabs: View {
             .foregroundStyle(selected == id ? Color.white : Color.primary)
             .background(selected == id ? Color.accentColor : Color.secondary.opacity(0.1), in: Capsule())
         }.buttonStyle(.plain)
+        .accessibilityLabel(name)
         .accessibilityAddTraits(selected == id ? .isSelected : [])
     }
 }

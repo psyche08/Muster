@@ -227,6 +227,9 @@ pub(crate) fn view(state: &State) -> app::NewSessionView {
 pub(super) fn select(state: &mut State, ctx: &Ctx, s: app::NewSessionSelect) {
     if !s.device_id.is_empty() {
         state.new_session.device_id = s.device_id;
+    } else if s.provider.is_empty() && !matches!(state.agents.device_id.as_str(), "" | "*") {
+        // Opening the form starts on the device the Agents screen shows.
+        state.new_session.device_id = state.agents.device_id.clone();
     }
     if !s.provider.is_empty() {
         state.new_session.provider = s.provider;
