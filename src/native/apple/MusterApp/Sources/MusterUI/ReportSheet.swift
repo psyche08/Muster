@@ -127,11 +127,12 @@ struct ReportSheet: View {
         Section("Files to publish") {
             ForEach(report.files, id: \.name) { file in
                 DisclosureGroup {
-                    ScrollView(.horizontal) {
+                    // Up to 4,000 characters of long log lines: scroll both ways.
+                    ScrollView([.horizontal, .vertical]) {
                         Text(file.excerpt)
                             .font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize()
                     }
                     .frame(maxHeight: 240)
                 } label: {
