@@ -31,8 +31,8 @@ pub const MAGIC: &[u8; 4] = b"MRPT";
 pub const CONTENT_TYPE: &str = "application/x-muster-report";
 /// Where the collector takes reports.
 pub const PATH: &str = "/v1/reports";
-/// The production collector's report endpoint (ADR 0229).
-pub const DEFAULT_URL: &str = "https://muster-logs.linsheng.dev:8443/v1/reports";
+/// The production collector's report endpoint (ADR 0394).
+pub const DEFAULT_URL: &str = "https://muster-logs-cdn.linsheng.dev/v1/reports";
 
 /// Files in one report at most: the logs and a handful of sessions.
 pub const MAX_FILES: usize = 16;
@@ -273,7 +273,7 @@ pub async fn submit(url: &str, body: Vec<u8>) -> Result<Filed, String> {
     crate::upload::check_url(url)?;
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(180))
+        .timeout(Duration::from_secs(120))
         .user_agent(concat!("muster-logs/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| e.to_string())?;

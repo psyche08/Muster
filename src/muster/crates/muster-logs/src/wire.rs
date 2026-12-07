@@ -24,8 +24,9 @@ pub const VERSION: u8 = 1;
 pub const CONTENT_TYPE: &str = "application/x-muster-logs";
 /// Where the collector takes uploads.
 pub const PATH: &str = "/v1/logs";
-/// The production collector, behind nginx on the public 8443 (ADR 0229).
-pub const DEFAULT_URL: &str = "https://muster-logs.linsheng.dev:8443/v1/logs";
+/// The production collector: nginx on v.linsheng.dev behind Cloudflare
+/// (ADR 0394).
+pub const DEFAULT_URL: &str = "https://muster-logs-cdn.linsheng.dev/v1/logs";
 
 /// The longest manifest accepted.
 pub const MAX_MANIFEST: usize = 64 * 1024;

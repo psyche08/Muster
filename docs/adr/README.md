@@ -344,7 +344,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0226](0226-task-local-scopes-are-plain-functions.md) | Accepted; source and tests verified | Make task-local scopes plain functions so they stop doubling futures |
 | [0227](0227-system-launchagent-startup-gate-and-full-restart.md) | Accepted; installed and verified on the owner's Mac, except the next login, an update, and the restart button itself | musterd runs from a system LaunchAgent, the app starts it before its main page, and a restart restarts every Muster process |
 | [0228](0228-hourly-redacted-log-upload.md) | Accepted; source and tests verified; endpoint and deployment superseded by 0229 | Desktops upload redacted log increments hourly, grouped by network |
-| [0229](0229-log-collector-behind-nginx-on-8443.md) | Accepted; source and tests verified, collector deployment pending | Put the log collector behind nginx as muster-logs.linsheng.dev:8443 |
+| [0229](0229-log-collector-behind-nginx-on-8443.md) | Superseded by 0394 | Put the log collector behind nginx as muster-logs.linsheng.dev:8443 |
 | [0230](0230-claude-environment-by-main-folder.md) | Accepted; source and tests verified, device acceptance pending | Pick a Claude environment by its main folder, extra folders included |
 | [0231](0231-release-apple-1-1-47.md) | Accepted; versions prepared, build and publication pending | Publish Apple 1.1.47 with Claude environments by main folder |
 | [0232](0232-windows-vnet-node.md) | Accepted for development | Run a network-only node on Windows |
@@ -508,3 +508,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0391](0391-problem-reports-to-a-private-repository.md) | Accepted; source and tests verified, collector deployment and the private repository pending | File redacted problem reports as issues in a private repository |
 | [0392](0392-mermaid-diagrams-and-raw-text.md) | Accepted; source, tests and Apple builds verified, iOS rendering on a device pending | Render Mermaid diagrams and offer raw message text |
 | [0393](0393-transcript-records-from-two-weeks-of-sessions.md) | Accepted; source and tests verified, desktop diff view for Codex file changes pending | Read the transcript records found in two weeks of real sessions |
+| [0394](0394-log-collector-on-v-behind-cloudflare.md) | Accepted; collector deployed on v and checked through Cloudflare, report token and desktop release pending | Run the log collector on v.linsheng.dev behind Cloudflare |

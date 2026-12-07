@@ -1,6 +1,6 @@
 //! The collector: `POST /v1/logs`, `POST /v1/reports` ([`reports`], ADR
 //! 0391) and `GET /healthz`, behind nginx as
-//! `muster-logs.linsheng.dev:8443` (ADR 0229) or on its own TLS listener.
+//! `muster-logs-cdn.linsheng.dev` (ADR 0394) or on its own TLS listener.
 //! Each upload is verified (signature, digest, limits,
 //! clock), ranges already held are dropped, and every new chunk's gzip
 //! member is appended to its stream's file for the day:
