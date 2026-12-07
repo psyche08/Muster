@@ -23,7 +23,8 @@ internal sealed class AgentSidebar : UserControl
     readonly Button create, device, clear, more;
     readonly ContextMenuStrip menu = new();
     AgentsView? view;
-    IEnumerable<MemberView> devices = [];
+    DevicePickerView? devices;
+    NewSessionDialog? newSession;
     Entry? pressed;
     (string Device, string Session)? shown;
 
@@ -96,7 +97,7 @@ internal sealed class AgentSidebar : UserControl
         clear = Add("Clear search", () => { query.Clear(); Search(""); });
         more = Add("More results", () => Intent?.Invoke(Catalog(Kind.SearchMore)));
         device = Add("Device", ChooseDevice);
-        create = Add("New session ▾", ShowCreateMenu);
+        create = Add("New session", CreateSession);
         query.KeyDown += (_, e) =>
         {
             if (e.KeyData != Keys.Enter) return;
@@ -156,27 +157,19 @@ internal sealed class AgentSidebar : UserControl
 
     void ChooseDevice()
     {
-        if (view == null) return;
-        DeviceMenu.Create(devices, view.DeviceId, id => Intent?.Invoke(new() { OpenAgents = new() { DeviceId = id } }))
-            .ShowBelow(device);
+        if (view == null || devices == null) return;
+        DeviceMenu.Show(device, devices, view.DeviceId, id => Intent?.Invoke(new() { OpenAgents = new() { DeviceId = id } }));
     }
 
-    void ShowCreateMenu()
+    // The form re-renders from each view while it is open: Rust answers its
+    // selections and folder listings asynchronously.
+    void CreateSession()
     {
-        if (view == null) return;
-        var choices = new ContextMenuStrip();
-        if (view.CreateHosts.Count > 0)
-            choices.Items.Add("New CLI session", null, (_, _) => CreateSession(false)).Enabled = !view.Creating;
-        if (view.NativeCreateHosts.Count > 0)
-            choices.Items.Add("New desktop session", null, (_, _) => CreateSession(true)).Enabled = !view.NativeCreating;
-        choices.ShowBelow(create);
-    }
-
-    void CreateSession(bool native)
-    {
-        if (view == null) return;
-        using var dialog = new AgentSessionDialog(view, native);
-        if (dialog.ShowDialog(FindForm()) == DialogResult.OK) Intent?.Invoke(dialog.Request());
+        if (view?.NewSession is not { Devices.Count: > 0 } form || newSession != null) return;
+        using var dialog = new NewSessionDialog(form, view.NativeCreateDraft, intent => Intent?.Invoke(intent));
+        newSession = dialog;
+        try { dialog.ShowDialog(FindForm()); }
+        finally { newSession = null; }
     }
 
     static IEnumerable<Entry> Entries(AgentsView agents)
@@ -210,11 +203,12 @@ internal sealed class AgentSidebar : UserControl
         return -1;
     }
 
-    public void Display(AgentsView? next, IEnumerable<MemberView> hosts, (string Device, string Session)? active)
+    public void Display(AgentsView? next, DevicePickerView? picker, (string Device, string Session)? active)
     {
         var old = view;
         view = next;
-        devices = hosts;
+        devices = picker;
+        newSession?.Display(next?.NewSession);
         if (next == null)
         {
             if (old != null) { list.Items.Clear(); query.Clear(); status.Clear(); status.Visible = false; }
@@ -225,10 +219,12 @@ internal sealed class AgentSidebar : UserControl
         if (old?.Query != next.Query) query.Text = next.Query;
         clear.Visible = next.Query.Length > 0;
         more.Visible = next.SearchHasMore && !next.Searching;
-        device.Visible = devices.Any();
-        device.Text = "Device: " + DeviceMenu.Label(devices, next.DeviceId);
-        create.Visible = next.CreateHosts.Count > 0 || next.NativeCreateHosts.Count > 0;
-        create.Enabled = next.CreateHosts.Count > 0 && !next.Creating || next.NativeCreateHosts.Count > 0 && !next.NativeCreating;
+        device.Visible = devices is { Devices.Count: > 0 };
+        device.Text = DeviceMenu.Label(devices, next.DeviceId);
+        bool creating = next.NewSession?.Creating == true;
+        create.Visible = next.NewSession is { Devices.Count: > 0 };
+        create.Enabled = !creating;
+        create.Text = creating ? "Creating session…" : "New session";
         var notices = next.SearchNotices.Concat(next.Errors).ToList();
         if (next.Searching) notices.Add("Searching conversations…");
         else if (next.Loading) notices.Add("Loading sessions…");

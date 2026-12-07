@@ -1,6 +1,7 @@
 package dev.linsheng.muster.app
 
 import dev.linsheng.muster.app.input.ChinesePunctuation
+import dev.linsheng.muster.app.input.MAC_EDIT_ROW
 import dev.linsheng.muster.app.input.MAC_FUNCTION_ROW
 import dev.linsheng.muster.app.input.MAC_ROWS
 import dev.linsheng.muster.app.input.MAC_ROW_UNITS
@@ -16,7 +17,7 @@ class KeyboardLayoutTest {
     private fun ids(row: List<MacKey>) = row.joinToString(" ") { it.id }
 
     @Test fun everyRowSpansAMacBookRowSoTheColumnsLineUp() {
-        for (row in listOf(MAC_FUNCTION_ROW) + MAC_ROWS) assertEquals(ids(row), MAC_ROW_UNITS, units(row), 1e-9)
+        for (row in listOf(MAC_EDIT_ROW, MAC_FUNCTION_ROW) + MAC_ROWS) assertEquals(ids(row), MAC_ROW_UNITS, units(row), 1e-9)
     }
 
     @Test fun theRowsHoldTheMacBookKeysInOrder() {
@@ -24,8 +25,14 @@ class KeyboardLayoutTest {
         assertEquals("tab q w e r t y u i o p [ ] \\", ids(MAC_ROWS[1]))
         assertEquals("caps a s d f g h j k l ; ' return", ids(MAC_ROWS[2]))
         assertEquals("shift z x c v b n m , . / shift", ids(MAC_ROWS[3]))
-        assertEquals("fn control option command space command option arrows", ids(MAC_ROWS[4]))
+        assertEquals("fn control option command space command option control", ids(MAC_ROWS[4]))
         assertEquals("escape f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12", ids(MAC_FUNCTION_ROW))
+    }
+
+    @Test fun theEditRowHoldsTheClipboardThePageKeysAndTheArrows() {
+        assertEquals("copy paste gap home end pageup pagedown gap left up down right", ids(MAC_EDIT_ROW))
+        assertEquals(MacKeyKind.GAP, MAC_EDIT_ROW[2].kind)
+        assertEquals(false, MAC_ROWS.flatten().any { it.id in setOf("left", "right", "up", "down") })
     }
 
     @Test fun symbolKeysCarryTheirShiftedCharacter() {

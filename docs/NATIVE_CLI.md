@@ -7,8 +7,9 @@ journal and parts of the presentation originated in an Orca port. Its
 
 ## Use
 
-In Muster's Agents view, choose **New CLI session**, a device, Codex CLI or Claude Code CLI,
-and an existing absolute directory on that device. The session works in that
+In Muster's Agents view, choose **New session**, a device, Codex CLI or Claude Code CLI,
+and an existing absolute directory on that device (type it, pick a recent or
+project place, or browse the device's folders). The session works in that
 directory; creation from the app does not create a Git branch/worktree or run
 setup scripts.
 Open it and send a message using Muster's normal composer. The CLI is started
@@ -45,7 +46,7 @@ worktree, folder trust and Claude's auto mode
 
 ## Coding with a CatBoss model
 
-In **New CLI session**, choose the host and CLI, then enter a **CatBoss model ID**.
+In **New session**, choose the host and CLI, then enter a **CatBoss model ID**.
 Use the exact ID of a tool-capable model from the gateway on that host
 (`GET /v1/models`). Leave the field empty for the usual CLI account.
 The CLI, workspace and gateway all run on the selected host, including when the

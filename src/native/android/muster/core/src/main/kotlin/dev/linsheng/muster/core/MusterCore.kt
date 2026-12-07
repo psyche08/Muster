@@ -28,6 +28,9 @@ import muster.app.effectResult
 import muster.app.intent
 import muster.app.joinNetwork
 import muster.app.navigate
+import muster.app.newSessionBrowse
+import muster.app.newSessionCreate
+import muster.app.newSessionSelect
 import muster.app.openAgent
 import muster.app.openAgents
 import muster.app.openBrowser
@@ -59,6 +62,7 @@ import muster.app.uploadDiagnostics
 import muster.v1.AgentAttachment
 import muster.v1.Policy
 import muster.v1.QuestionAnswer
+import muster.v1.VoiceInputRequest
 import org.json.JSONObject
 import java.util.UUID
 
@@ -250,6 +254,25 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
 
     /** device "*" for every device, "" for the current target. */
     fun openAgents(device: String = "") = send(intent { openAgents = openAgents { deviceId = device } })
+    /**
+     * The new-session form (ADR 0389): a device or provider was chosen (empty
+     * keeps Rust's choice, and an empty select on opening starts on the
+     * device the Agents screen shows), a folder opened ("" is home), or the
+     * session asked for.
+     */
+    fun newSessionSelect(device: String = "", provider: String = "") =
+        send(intent { newSessionSelect = newSessionSelect { deviceId = device; this.provider = provider } })
+    fun newSessionBrowse(device: String, path: String) =
+        send(intent { newSessionBrowse = newSessionBrowse { deviceId = device; this.path = path } })
+    fun createSession(device: String, provider: String, directory: String, model: String, prompt: String, catboss: Boolean) =
+        send(intent {
+            newSessionCreate = newSessionCreate {
+                deviceId = device; this.provider = provider; this.directory = directory
+                this.model = model; this.prompt = prompt; this.catboss = catboss
+            }
+        })
+    /** Settings › Voice input (ADR 0377): get, save, test or clear the key. */
+    fun voiceInput(request: VoiceInputRequest) = send(intent { voiceInput = request })
     fun openAgent(session: String, device: String = "") =
         send(intent { openAgent = openAgent { this.session = session; deviceId = device } })
     /** The Chat tab: provider "claude" (the Claude app) or "codex" (the ChatGPT app), "" for the last one. */

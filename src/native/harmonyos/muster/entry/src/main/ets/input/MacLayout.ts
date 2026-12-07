@@ -1,6 +1,8 @@
 // The keyboard's wide layout follows a MacBook (US ANSI): the same keys in
 // the same rows with the same relative widths, so every row spans 14.5 key
-// units and the columns line up. Pure data, so the host tests check it.
+// units and the columns line up. An edit row above the F-keys holds the
+// clipboard, the page keys and the arrows. Pure data, so the host tests
+// check it.
 
 export enum KeyKind {
   /** Types its letter; the cap shows it in upper case, as a MacBook's does. */
@@ -11,8 +13,11 @@ export enum KeyKind {
   Named,
   /** Modifiers, editing keys and the space bar: small corner legends. */
   Action,
-  /** The inverted-T arrow cluster, three units wide. */
-  Arrows,
+  /** The row above the F-keys: the clipboard, Home/End/Page Up/Page Down
+   *  and the arrows, each a centred symbol or short label. */
+  Edit,
+  /** Space between groups of keys in the edit row. */
+  Gap,
 }
 
 export class MacKey {
@@ -56,6 +61,26 @@ function action(id: string, weight: number, top: string, bottom: string, end: bo
   return key(id, KeyKind.Action, weight, top, bottom, end);
 }
 
+/**
+ * Above the F-keys, for editing and moving without a trackpad: copy and
+ * paste, then Home, End, Page Up and Page Down, then the four arrows, which
+ * are the widest keys of the row.
+ */
+export const EDIT_ROW: MacKey[] = [
+  key('copy', KeyKind.Edit, 1.5, '', 'copy', false),
+  key('paste', KeyKind.Edit, 1.5, '', 'paste', false),
+  key('gap', KeyKind.Gap, 0.25, '', '', false),
+  key('home', KeyKind.Edit, 1.25, '', 'home', false),
+  key('end', KeyKind.Edit, 1.25, '', 'end', false),
+  key('pageup', KeyKind.Edit, 1.25, '', 'pg up', false),
+  key('pagedown', KeyKind.Edit, 1.25, '', 'pg dn', false),
+  key('gap', KeyKind.Gap, 0.25, '', '', false),
+  key('left', KeyKind.Edit, 1.5, '', '←', false),
+  key('up', KeyKind.Edit, 1.5, '', '↑', false),
+  key('down', KeyKind.Edit, 1.5, '', '↓', false),
+  key('right', KeyKind.Edit, 1.5, '', '→', false),
+];
+
 /** Esc and F1–F12; a MacBook's Touch ID slot is shared out among the F-keys. */
 export const FUNCTION_ROW: MacKey[] = [action('escape', 1.5, '', 'esc', false)].concat(
   [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n: number): MacKey => key(`f${n}`, KeyKind.Named, 13 / 12, '', `F${n}`, false)));
@@ -67,15 +92,18 @@ export const MAC_ROWS: MacKey[][] = [
     [action('return', 1.75, '', 'return', true)]),
   [action('shift', 2.25, '⇧', 'shift', false)].concat(letters('zxcvbnm'), symbols(',<.>/?'),
     [action('shift', 2.25, '⇧', 'shift', true)]),
+  // The arrows moved to the edit row: the modifiers either side of the
+  // space bar are wider and Control has a right-hand key, as on a desktop
+  // keyboard.
   [
     action('fn', 1, 'fn', '', false),
-    action('control', 1, '⌃', 'control', true),
-    action('option', 1, '⌥', 'option', true),
-    action('command', 1.25, '⌘', 'command', true),
-    action('space', 5, '', '', false),
-    action('command', 1.25, '⌘', 'command', false),
-    action('option', 1, '⌥', 'option', false),
-    key('arrows', KeyKind.Arrows, 3, '', '', false),
+    action('control', 1.25, '⌃', 'control', true),
+    action('option', 1.25, '⌥', 'option', true),
+    action('command', 1.5, '⌘', 'command', true),
+    action('space', 5.5, '', '', false),
+    action('command', 1.5, '⌘', 'command', false),
+    action('option', 1.25, '⌥', 'option', false),
+    action('control', 1.25, '⌃', 'control', false),
   ],
 ];
 

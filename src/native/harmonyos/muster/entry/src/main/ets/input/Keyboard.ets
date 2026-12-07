@@ -1,25 +1,27 @@
 // The in-app keyboard: QWERTY with pinyin Chinese and English, bound to text
 // fields with customKeyboard() instead of the system IME. Wide windows get a
-// MacBook's layout (MacLayout.ts); narrow ones a phone layout with number and
+// MacBook's layout (MacLayout.ts) under an edit row of copy, paste,
+// Home/End/Page keys and arrows; narrow ones a phone layout with number and
 // symbol pages. Fields hand it a KeyboardTarget; it never reads their contents.
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { preferences } from '@kit.ArkData';
 import { display } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { ChinesePunctuation, FUNCTION_ROW, KeyKind, MAC_ROWS, MacKey } from './MacLayout';
+import { ChinesePunctuation, EDIT_ROW, FUNCTION_ROW, KeyKind, MAC_ROWS, MacKey } from './MacLayout';
 import { Candidate, PinyinComposer, PinyinDict } from './PinyinEngine';
 import { charLeft, charRight, lineDown, lineEnd, lineStart, lineUp, wordLeft, wordRight } from './TextEdits';
 
 /**
  * Keyboard choices shared by every field: the system IME instead, the same
- * choice for terminals, and the last language. A terminal uses the in-app
- * keyboard by default, since the IME has no Esc, F-keys, Ctrl or Alt.
+ * choice for terminals and Remote desktops, and the last language. A
+ * terminal or a Remote desktop uses the in-app keyboard by default, since
+ * the IME has no Esc, F-keys, Ctrl or Alt.
  */
 @ObservedV2
 export class KeyboardPrefs {
   @Trace systemKeyboard: boolean = false;
-  /** The system IME in a terminal instead of the in-app keyboard. */
+  /** The system IME in a terminal and on a Remote desktop instead of the in-app keyboard. */
   @Trace terminalSystemKeyboard: boolean = false;
   @Trace chinese: boolean = true;
   /** Height (vp) of the in-app keyboard while it is up: the half-fold layout keeps the hinge clear of it. */
@@ -97,6 +99,13 @@ export interface KeyboardTarget {
   key?: (name: string) => void;
   /** Text fields: arrows, word and line moves, deletions and the clipboard; `extend` (Shift) moves only the selection's head. */
   edit?: (edit: Edit, extend: boolean) => void;
+  /** A remote desktop: held modifiers go to `key` as real chords (⌘ meta-, ⌥ alt-, ⌃ ctrl-,
+   *  ⇧ shift-) instead of a terminal's rewrites, so the host sees the keys as pressed. */
+  chords?: boolean;
+  /** The copy key, for a target that copies by itself; text fields copy through `edit`. */
+  copy?: () => void;
+  /** The paste key with the clipboard's text, for a target that pastes by itself; text fields get it through `insert`. */
+  paste?: (text: string) => void;
 }
 
 const PLACE_SETTLE_MS = 250;
@@ -107,6 +116,17 @@ export function copyText(text: string): void {
     pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text))
       .catch((): void => {});
   } catch (_) {}
+}
+
+/** The pasteboard's plain text for the paste key; '' when it is empty or the read is refused (the system may ask the user). */
+export function readClipboard(): Promise<string> {
+  try {
+    return pasteboard.getSystemPasteboard().getData()
+      .then((data: pasteboard.PasteData): string => data.getPrimaryText() ?? '')
+      .catch((): string => '');
+  } catch (_) {
+    return Promise.resolve('');
+  }
 }
 
 /**
@@ -276,6 +296,7 @@ const TERMINAL_KEYS: NamedKey[] = [
   new NamedKey('↑', 'up'), new NamedKey('→', 'right'), new NamedKey('home', 'home'), new NamedKey('end', 'end'),
   new NamedKey('pgup', 'pageup'), new NamedKey('pgdn', 'pagedown'),
 ].concat(FUNCTION_KEYS.map((label: string): NamedKey => new NamedKey(label, label.toLowerCase())));
+const CLIPBOARD_KEYS: NamedKey[] = [new NamedKey('copy', 'copy'), new NamedKey('paste', 'paste')];
 const ZH_NUMBER_SYMBOLS: string[][] = [['-', '/', '：', '；', '（', '）', '¥', '@', '“', '”'], ['。', '，', '、', '？', '！', '.', '‘', '’']];
 const EN_NUMBER_SYMBOLS: string[][] = [['-', '/', ':', ';', '(', ')', '$', '&', '@', '"'], ['.', ',', '?', '!', "'", '%', '*', '#']];
 const ZH_MORE_SYMBOLS: string[][] = [['【', '】', '{', '}', '#', '%', '^', '*', '+', '='], ['—', '…', '《', '》', '~', '·', '|', '\\']];
@@ -288,6 +309,16 @@ const MAC_MIN_WIDTH = 560;
 const FN_ARROWS: Map<string, string> = new Map<string, string>([
   ['left', 'home'], ['right', 'end'], ['up', 'pageup'], ['down', 'pagedown'],
 ]);
+/** Edit-row arrows: the left-pointing triangle turned to face each key's way. */
+const EDIT_ARROWS: Map<string, number> = new Map<string, number>([
+  ['left', 0], ['up', 90], ['right', 180], ['down', 270],
+]);
+const EDIT_NAMES: Map<string, string> = new Map<string, string>([
+  ['copy', 'Copy'], ['paste', 'Paste'], ['home', 'Home'], ['end', 'End'], ['pageup', 'Page up'], ['pagedown', 'Page down'],
+  ['left', 'Left arrow'], ['up', 'Up arrow'], ['down', 'Down arrow'], ['right', 'Right arrow'],
+]);
+/** Edit-row keys that repeat while held. */
+const REPEATING_EDITS: Set<string> = new Set<string>(['left', 'up', 'down', 'right', 'pageup', 'pagedown']);
 /** Control with a letter in a text field: the macOS (Emacs) text bindings. */
 const CONTROL_EDITS: Map<string, Edit> = new Map<string, Edit>([
   ['a', Edit.LineStart], ['e', Edit.LineEnd], ['b', Edit.Left], ['f', Edit.Right], ['p', Edit.Up], ['n', Edit.Down],
@@ -498,6 +529,12 @@ export struct MusterKeyboard {
     const upper = held.shift || (letter && this.capsLock);
     const char = upper ? shifted : plain;
     const send = this.target.key;
+    // A remote desktop takes the chord itself: ⌘C there is the host's copy.
+    if (this.target.chords === true && send !== undefined && (held.cmd || held.ctrl || held.alt)) {
+      this.flush();
+      send(this.chordPrefix(held) + plain);
+      return;
+    }
     if (held.cmd) {
       if (letter) this.command(plain);
       return;
@@ -561,7 +598,55 @@ export struct MusterKeyboard {
       return;
     }
     const send = this.target.key;
-    if (send !== undefined) this.terminalAction(id, held, send); else this.fieldAction(id, held);
+    if (send === undefined) this.fieldAction(id, held);
+    else if (this.target.chords === true) this.remoteAction(id, held, send);
+    else this.terminalAction(id, held, send);
+  }
+
+  /** Held modifiers as a remote chord's prefixes. */
+  private chordPrefix(held: Held): string {
+    return `${held.ctrl ? 'ctrl-' : ''}${held.alt ? 'alt-' : ''}${held.shift ? 'shift-' : ''}${held.cmd ? 'meta-' : ''}`;
+  }
+
+  /**
+   * A remote desktop gets every key with the modifiers as held, no terminal
+   * rewrites; fn turns the arrows into Home/End/Page Up/Down and delete into
+   * forward delete, as on a MacBook.
+   */
+  private remoteAction(id: string, held: Held, send: (name: string) => void): void {
+    const chorded = held.ctrl || held.alt || held.shift || held.cmd;
+    if (id === 'delete' && !held.fn && !chorded) { this.backspace(); return; }
+    if (id === 'return' && !chorded) { this.enter(); return; }
+    if (id === 'space' && !chorded) { this.space(); return; }
+    this.flush();
+    if (id === 'delete') send(this.chordPrefix(held) + (held.fn ? 'delete' : 'backspace'));
+    else if (id === 'return') send(this.chordPrefix(held) + 'enter');
+    else send(this.chordPrefix(held) + (held.fn ? (FN_ARROWS.get(id) ?? id) : id));
+  }
+
+  /**
+   * The edit row: the clipboard, then Home/End/Page Up/Page Down and the
+   * arrows, which take the held modifiers as any other named key does.
+   */
+  private editAction(id: string): void {
+    if (id !== 'copy' && id !== 'paste') { this.macAction(id); return; }
+    this.take();
+    this.flush();
+    if (id === 'copy') {
+      const copy = this.target.copy;
+      if (copy !== undefined) copy(); else this.target.edit?.(Edit.Copy, false);
+      return;
+    }
+    readClipboard().then((text: string): void => {
+      if (text === '') return;
+      const paste = this.target.paste;
+      if (paste !== undefined) paste(text); else this.target.insert(text);
+    });
+  }
+
+  /** Copy needs a target that copies; the other edit keys work everywhere. */
+  private editEnabled(id: string): boolean {
+    return id !== 'copy' || this.target.copy !== undefined || this.target.edit !== undefined;
   }
 
   private macLongPress(id: string, repeat: boolean): void {
@@ -611,8 +696,17 @@ export struct MusterKeyboard {
     if (edit === undefined) return;
     this.flush();
     if (id === 'tab') { edit(Edit.Tab, false); return; }
-    const move = this.fieldArrow(id, held);
+    const move = this.fieldMove(id, held);
     if (move !== null) edit(move, held.shift);
+  }
+
+  /** Home and End move within the line, Page Up and Down to the text's ends. */
+  private fieldMove(id: string, held: Held): Edit | null {
+    if (id === 'home') return Edit.LineStart;
+    if (id === 'end') return Edit.LineEnd;
+    if (id === 'pageup') return Edit.Start;
+    if (id === 'pagedown') return Edit.End;
+    return this.fieldArrow(id, held);
   }
 
   private fieldArrow(id: string, held: Held): Edit | null {
@@ -709,9 +803,11 @@ export struct MusterKeyboard {
 
   // MacBook layout: rows of MacKeys whose widths are shares of the row, so
   // the columns line up as on the real keyboard. Each key's slot carries the
-  // gap as padding; a Row space would skew rows with more keys.
+  // gap as padding; a Row space would skew rows with more keys. The edit row
+  // and the F-keys are short rows.
   @Builder
   macLayout() {
+    this.macRow(EDIT_ROW, true)
     if (this.raw()) { this.macRow(FUNCTION_ROW, true) }
     this.macRow(MAC_ROWS[0], false)
     this.macRow(MAC_ROWS[1], false)
@@ -723,15 +819,16 @@ export struct MusterKeyboard {
   @Builder
   macRow(keys: MacKey[], short: boolean) {
     Row() {
-      ForEach(keys, (key: MacKey): void => { this.macKey(key) }, (key: MacKey): string => `${key.id}-${key.end}`)
+      ForEach(keys, (key: MacKey): void => { this.macKey(key) },
+        (key: MacKey, index: number): string => `${index}-${key.id}-${key.end}`)
     }
     .width('100%').height(short ? Math.round(this.keyHeight() * 0.7) : this.keyHeight())
   }
 
   @Builder
   macKey(key: MacKey) {
-    if (key.kind === KeyKind.Arrows) {
-      this.arrowCluster(key.weight)
+    if (key.kind === KeyKind.Gap) {
+      Row().layoutWeight(key.weight).height('100%')
     } else {
       Stack() {
         if (key.kind === KeyKind.Letter) {
@@ -740,6 +837,8 @@ export struct MusterKeyboard {
           this.symbolCap(key)
         } else if (key.kind === KeyKind.Named) {
           this.namedCap(key)
+        } else if (key.kind === KeyKind.Edit) {
+          this.editCap(key)
         } else {
           this.actionCap(key)
         }
@@ -834,45 +933,30 @@ export struct MusterKeyboard {
     .width(13).height(13)
   }
 
-  /** Inverted T: full-height ← and →, half-height ↑ over ↓, as on current MacBooks. */
+  /**
+   * The edit row: short labels for the clipboard and the page keys, and the
+   * arrows as a left-pointing triangle turned to face the key's way (the
+   * symbol set has no right-pointing one). Arrows and page keys repeat.
+   */
   @Builder
-  arrowCluster(weight: number) {
-    Row() {
-      this.arrowKey('left', 0, true)
-      Column() {
-        this.arrowKey('up', 90, false)
-        this.arrowKey('down', 270, false)
-      }
-      .layoutWeight(1).height('100%')
-      this.arrowKey('right', 180, true)
-    }
-    .layoutWeight(weight).height('100%')
-  }
-
-  @Builder
-  arrowKey(id: string, angle: number, full: boolean) {
-    if (full) {
-      Stack() { this.arrowCap(id, angle, 11) }
-      .layoutWeight(1).height('100%').padding({ left: this.gap() / 2, right: this.gap() / 2 })
-    } else {
-      Stack() { this.arrowCap(id, angle, 9) }
-      .layoutWeight(1).width('100%')
-      .padding({ left: this.gap() / 2, right: this.gap() / 2, top: id === 'down' ? 1 : 0, bottom: id === 'up' ? 1 : 0 })
-    }
-  }
-
-  /** A left-pointing triangle turned to face the key's way; the symbol set has no right-pointing one. */
-  @Builder
-  arrowCap(id: string, angle: number, size: number) {
+  editCap(key: MacKey) {
     Stack() {
-      SymbolGlyph($r('sys.symbol.arrowtriangle_left_fill')).fontSize(size).fontColor([$r('sys.color.font_primary')])
-        .rotate({ angle: angle })
+      if (EDIT_ARROWS.has(key.id)) {
+        SymbolGlyph($r('sys.symbol.arrowtriangle_left_fill')).fontSize(this.compact ? 9 : 11)
+          .fontColor([$r('sys.color.font_primary')]).rotate({ angle: EDIT_ARROWS.get(key.id) ?? 0 })
+      } else {
+        Text(key.bottom).fontSize(this.compact ? 10 : 11).maxLines(1).fontColor($r('sys.color.font_primary'))
+      }
     }
     .width('100%').height('100%').borderRadius(5).backgroundColor($r('sys.color.comp_background_tertiary'))
-    .accessibilityText(id)
-      .stateStyles({ pressed: { .opacity(0.7) } })
-      .onClick((): void => { this.macAction(id); })
-      .gesture(LongPressGesture({ repeat: true, duration: 400 }).onAction((): void => { this.macAction(id); }))
+    .enabled(this.editEnabled(key.id)).opacity(this.editEnabled(key.id) ? 1 : 0.4)
+    .accessibilityText(EDIT_NAMES.get(key.id) ?? key.id)
+    .stateStyles({ pressed: { .opacity(0.7) } })
+    .onClick((): void => { this.editAction(key.id); })
+    .gesture(LongPressGesture({ repeat: REPEATING_EDITS.has(key.id), duration: 400 })
+      .onAction((event: GestureEvent): void => {
+        if (!event.repeat || REPEATING_EDITS.has(key.id)) this.editAction(key.id);
+      }))
   }
 
   @Builder
@@ -914,17 +998,24 @@ export struct MusterKeyboard {
     .width('100%').height(this.compact ? 36 : 46).alignItems(VerticalAlign.Center)
   }
 
+  /** The strip's keys; a remote desktop also gets copy and paste, which it has no other way to reach. */
+  private stripKeys(): NamedKey[] {
+    return this.target.chords === true ? CLIPBOARD_KEYS.concat(TERMINAL_KEYS) : TERMINAL_KEYS;
+  }
+
   @Builder
   functionRow() {
     Scroll() {
       Row({ space: 4 }) {
-        ForEach(TERMINAL_KEYS, (key: NamedKey): void => {
+        ForEach(this.stripKeys(), (key: NamedKey): void => {
           Text(key.label)
             .fontSize(12).textAlign(TextAlign.Center).height(this.compact ? 28 : 32).borderRadius(6)
             .constraintSize({ minWidth: 44 }).padding({ left: 6, right: 6 })
             .fontColor($r('sys.color.font_primary')).backgroundColor($r('sys.color.comp_background_tertiary'))
             .stateStyles({ pressed: { .opacity(0.7) } })
-            .onClick((): void => { this.named(key.name); })
+            .onClick((): void => {
+              if (key.name === 'copy' || key.name === 'paste') this.editAction(key.name); else this.named(key.name);
+            })
         }, (key: NamedKey): string => key.name)
       }
     }

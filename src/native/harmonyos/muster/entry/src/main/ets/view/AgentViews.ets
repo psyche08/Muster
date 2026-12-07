@@ -1,7 +1,7 @@
 // The catalog, capabilities and action keys are projected by the shared core.
 import { MusterCore, ViewModel, uint64 } from '../core/MusterCore';
 import { DeviceTabs, ErrorLine } from './Workspace';
-import { AgentCreate } from './AgentCreate';
+import { NewSessionForm } from './NewSessionForm';
 import { muster as pb } from '../proto/muster';
 
 @ComponentV2
@@ -9,8 +9,8 @@ export struct AgentsView {
   @Param @Require core: MusterCore;
   @Param @Require vm: ViewModel;
   @Local refreshing: boolean = false;
-  @Local createSheet: boolean = false;
-  @Local desktop: boolean = false;
+  /** The new-session form is open (ADR 0389). */
+  @Local creating: boolean = false;
 
   // ListItem builds its content lazily. Look up the current projection by key so a
   // reused list item observes the new snapshot after a disclosure or host update.
@@ -36,36 +36,27 @@ export struct AgentsView {
   @Builder
   form() {
     if (this.vm.agents) {
-      AgentCreate({ core: this.core, agents: this.vm.agents, desktop: this.desktop,
-        close: (): void => { this.createSheet = false; } })
-    }
-  }
-  @Builder
-  newSessionMenu() {
-    Menu() {
-      if (this.vm.agents?.createHosts?.length) {
-        MenuItem({ content: 'New CLI session' }).enabled(!this.vm.agents?.creating)
-          .onClick((): void => { this.desktop = false; this.createSheet = true; })
-      }
-      if (this.vm.agents?.nativeCreateHosts?.length) {
-        MenuItem({ content: 'New desktop session' }).enabled(!this.vm.agents?.nativeCreating)
-          .onClick((): void => { this.desktop = true; this.createSheet = true; })
-      }
+      NewSessionForm({ core: this.core, agents: this.vm.agents, close: (): void => { this.creating = false; } })
     }
   }
 
+  /** One entry for every provider a device offers, CLI or desktop app (ADR 0389). */
   @Builder
   header() {
     Row({ space: 8 }) {
       Text('Sessions').fontSize(28).fontWeight(FontWeight.Bold).layoutWeight(1)
-      if (this.vm.agents?.createHosts?.length || this.vm.agents?.nativeCreateHosts?.length) {
+      if ((this.vm.agents?.newSession?.devices ?? []).length > 0) {
         Button({ type: ButtonType.Normal }) {
           Row({ space: 6 }) {
             SymbolGlyph($r('sys.symbol.plus')).fontSize(15).fontColor([$r('sys.color.font_on_primary')])
-            Text('New session').fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_on_primary'))
+            Text(this.vm.agents?.newSession?.creating ? 'Creating session…' : 'New session')
+              .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_on_primary'))
           }
         }.height(44).padding({ left: 14, right: 14 }).borderRadius(12)
-          .backgroundColor($r('sys.color.font_primary')).accessibilityText('New session').bindMenu(this.newSessionMenu)
+          .backgroundColor($r('sys.color.font_primary'))
+          .accessibilityText(this.vm.agents?.newSession?.creating ? 'Creating session' : 'New session')
+          .enabled(!this.vm.agents?.newSession?.creating).opacity(this.vm.agents?.newSession?.creating ? 0.5 : 1)
+          .onClick((): void => { this.creating = true; })
       }
     }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 4 })
   }
@@ -126,7 +117,7 @@ export struct AgentsView {
           }, (key: string): string => key)
         }.width('100%').height('100%').padding({ left: 16, right: 16 })
       }.layoutWeight(1).onRefreshing((): void => { this.core.openAgents(this.vm.agents?.deviceId ?? ''); this.refreshing = false; })
-    }.width('100%').constraintSize({ maxWidth: 760 }).height('100%').bindSheet($$this.createSheet, this.form())
+    }.width('100%').constraintSize({ maxWidth: 760 }).height('100%').bindSheet($$this.creating, this.form())
   }
 }
 

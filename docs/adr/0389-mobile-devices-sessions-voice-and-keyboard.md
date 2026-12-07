@@ -1,7 +1,7 @@
 # ADR 0389: One device picker, one new-session form, a voice entry and a direct Remote keyboard on mobile
 
 - Date: 2026-12-07
-- Status: Accepted; source, tests and Apple builds verified, device acceptance pending
+- Status: Accepted; source, tests, Apple, Android and Windows builds verified, HarmonyOS not compiled, device acceptance pending
 - Related: [ADR 0150](0150-remote-desktop-session-creation.md), [ADR 0181](0181-native-create-model-and-effort.md), [ADR 0230](0230-claude-environment-by-main-folder.md), [ADR 0297](0297-codex-background-project-picker.md), [ADR 0314](0314-mobile-remote-keyboard.md), [ADR 0336](0336-catboss-cli-sessions.md), [ADR 0349](0349-remote-key-forwarding-and-input-capture.md), [ADR 0377](0377-orca-style-composer-model-and-voice.md), [ADR 0387](0387-windows-remote-host-input-method.md)
 
 ## Context
@@ -66,7 +66,7 @@ The built-in keyboard gets an edit row above the function keys: copy and paste, 
 - Choosing a model for a CLI session needs a daemon with this change; older daemons are told to update.
 - Typing on the phone reaches the host immediately, so a mistyped key is typed on the host too; there is no draft to review before sending.
 - The taller keyboard leaves about 279 pt above it on a small iPhone in portrait.
-- Android, HarmonyOS and Windows still have their previous device row, creation entries, voice entry and keyboard; they need their own shell work against the same view models. HarmonyOS's generated JavaScript protobuf code was not regenerated because its generator is not installed here; that shell sends none of the new intents.
+- Android, HarmonyOS and Windows still have their previous device row, creation entries, voice entry and keyboard; they need their own shell work against the same view models. HarmonyOS's generated JavaScript protobuf code was not regenerated because its generator is not installed here; that shell sends none of the new intents. (Superseded by the follow-up below.)
 
 ## Verification
 
@@ -88,3 +88,21 @@ Runtime:
 - DeepSeek's `POST /v1/tools/asr` transcribed a synthetic 16 kHz mono WAV sent in the multipart shape Muster uses (2026-12-07).
 
 Pending device acceptance: creating sessions from the new form on an installed phone against a Mac and a Linux host, browsing a remote home, picking a model, recording through DeepSeek from the phone, and typing into a Remote desktop from the phone.
+
+## Follow-up: Android, HarmonyOS and Windows (2026-12-07)
+
+The three other shells now draw the same view models and send the same intents. Shared Rust is unchanged; each shell only draws and sends.
+
+- **Device picker.** All three draw `ViewModel.device_picker` on Agents and Terminals. Android and HarmonyOS show chips, or with overflow the compact "All devices" icon, the selected device and an online-count button opening a searchable sheet grouped Online and Offline. Windows has no chip row: its device button opens a menu (separated by presence), or with overflow a searchable list below the button; its label adds "n/m online" with overflow.
+- **New-session form.** All three replace their previous entries with one form from `AgentsView.new_session` and send `NewSessionSelect` (empty on open, so it starts on the Agents device), `NewSessionBrowse` and `NewSessionCreate`, restoring `agents.native_create_draft` when present. Android had no creation entry before. Its form is drawn in place of the Agents list rather than in a dialog, because the in-app keyboard is the scaffold's bottom bar and a dialog would cover it. HarmonyOS opens it as a sheet and Windows as a modal dialog that follows the live view and closes when Rust lists no device.
+- **Voice.** None of these shells had voice settings. Each adds a minimal settings view (presets with DeepSeek first, URL, model and language for OpenAI, key, enabled, save, test and clear key) behind the setup button that `voice.setup` shows. Today musterd reports voice input as supported only on macOS and iOS, so on these platforms the setup button stays hidden until a daemon supports them. HarmonyOS and Windows label the button with text, since a microphone symbol name could not be verified for HarmonyOS without its SDK.
+- **Remote keyboard.** HarmonyOS's Remote screen sends each key as it is pressed through `RemoteType`, with a hidden key catcher and the built-in keyboard's chords, copy and paste sent as host commands. Android has no Remote screen, and Windows uses the physical keyboard as before.
+- **Edit row.** Android's and HarmonyOS's built-in Mac layout gets the edit row and the new bottom row described above; the arrows and page keys repeat while held. In fields they move the caret, in terminals they send key names and the terminal's copy and paste. HarmonyOS's phone layout adds copy and paste to its key strip on Remote.
+- HarmonyOS's JavaScript protobuf code was regenerated with `protobufjs-cli` 1.3.3 through `scripts/gen-protos.sh`.
+
+Verification of the follow-up:
+
+- Android: `:app:compileDebugKotlin` and the JVM unit tests pass, including the keyboard layout test for the edit row and bottom row.
+- Windows: `Muster.csproj` and `WindowsAgentCatalog.csproj` build on macOS with 0 warnings and 0 errors (the catalog with `EnableWindowsTargeting`). The catalog's new device picker, new-session form and voice dialog tests were not run, since they need Windows.
+- HarmonyOS: not compiled, because this Mac has no DevEco Studio or HarmonyOS SDK. Names were checked against the regenerated `muster.d.ts`, and the host tests (`node --test tests/`, keyboard layout and caret arithmetic included) pass.
+- Nothing ran on an Android, HarmonyOS or Windows device or emulator. Device acceptance for these shells is pending, as for iOS.
