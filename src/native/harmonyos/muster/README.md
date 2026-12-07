@@ -234,9 +234,10 @@ with `customKeyboard()`, with pinyin Chinese and English; the choice
 persists. From 560vp wide (the unfolded Mate X7, either way round) it has a
 MacBook's layout (`MacLayout.ts`, US ANSI): `` ` ``1–0 `-` `=` delete, tab
 Q–P `[` `]` `\`, caps lock A–L `;` `'` return, shift Z–M `,` `.` `/` shift,
-then fn/🌐, control, option, command, the space bar, command, option and the
-inverted-T arrows, with each key's width in proportion so the columns line
-up; a terminal adds esc and F1–F12 above. Letter caps show capitals, symbol
+then fn/🌐, control, option, command, the space bar, command, option and
+control, with each key's width in proportion so the columns line up. Above
+the number row an edit row (ADR 0389) holds copy, paste, Home, End, Page Up,
+Page Down and the four arrows; a terminal adds esc and F1–F12 above that. Letter caps show capitals, symbol
 caps both characters, and Shift types the upper one. As with macOS Pinyin, a
 tap on caps lock switches 中/英 and holding it locks capitals; in Chinese the
 punctuation keys type ，。、；：？！《》【】「」…… ￥ and alternating quotes, and an
@@ -266,7 +267,10 @@ syllables, a trailing partial syllable or bare initials (`zg` → 中国), ranks
 whole-word matches by frequency, composes a sentence greedily when no word
 covers the letters, lets a shorter word take only its own letters, and raises
 words the user picks. Space takes the first candidate; Enter types the
-letters. The terminal's keyboard types straight into the session. Settings →
+letters. The terminal's keyboard types straight into the session, and on
+the Remote screen each key goes to the remote computer as it is pressed
+(`RemoteType` text or named keys; copy and paste are the host's commands).
+Settings →
 Muster keyboard off returns every field to the system IME; a terminal has
 its own switch, Muster keyboard in terminals (`terminalSystemKeyboard`, on
 by default as well), since the IME has no Esc, F-keys, Ctrl or Alt.

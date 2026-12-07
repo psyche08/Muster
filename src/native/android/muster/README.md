@@ -92,8 +92,9 @@ keyboard (the same code structure, the same dictionary):
   windows get a phone layout (a number row over QWERTY with a 中/英 key, two
   symbol pages, shift and caps lock, a repeating delete); from 560 dp wide a
   MacBook's layout (`input/MacLayout.kt`: `` ` ``1–0 delete, tab Q–P, caps
-  lock A–L return, shift Z–M shift, fn ⌃ ⌥ ⌘ space ⌘ ⌥ and the inverted-T
-  arrows, with each key's width in proportion). Modifiers are sticky (tap:
+  lock A–L return, shift Z–M shift, fn ⌃ ⌥ ⌘ space ⌘ ⌥ ⌃, with each key's
+  width in proportion, under an edit row of copy, paste, Home, End, Page Up,
+  Page Down and the four arrows, ADR 0389). Modifiers are sticky (tap:
   the next key; double tap: locked); in a field the arrows move the caret
   with the same arithmetic as HarmonyOS (`input/TextEdits.kt`, UTF-16
   offsets), option by word, command and fn by line or to either end,
