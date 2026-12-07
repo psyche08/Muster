@@ -184,6 +184,43 @@ the keychain refuses an unsigned app (`-34018`) and the Secure Enclave
 device key then falls back to software. The simulator has no camera, so
 the join sheet shows the paste field; `muster invite` prints the text.
 
+## Remote screenshots and input (iOS)
+
+The `MusterRemoteDebug` scheme builds a UI-test runner that lets a Mac (or an
+agent on it) see and drive the Muster app on a phone or simulator without
+Xcode's Device Hub window (ADR 0396). It drives the app by its release bundle
+id, `dev.linsheng.muster`, so it works with whatever build is installed —
+TestFlight, App Store or a development build — and never installs or replaces
+the app. The runner itself is `dev.linsheng.muster.remotedebug.xctrunner`,
+signed with the team's wildcard development profile; no new App ID is needed.
+
+```sh
+# Once per change to Tests/MusterRemoteDebug (seconds; no Rust core needed)
+xcodebuild build-for-testing -project Muster.xcodeproj -scheme MusterRemoteDebug \
+  -destination generic/platform=iOS -derivedDataPath /tmp/remote-debug -allowProvisioningUpdates
+
+# The phone must be connected (cable, or Wi-Fi sync) and unlocked to start
+scripts/ios-remote-debug.py start --device <UDID> --products /tmp/remote-debug/Build/Products
+scripts/ios-remote-debug.py app activate           # bring Muster to the front
+scripts/ios-remote-debug.py screenshot shot.png    # the whole screen, keyboard and alerts included
+scripts/ios-remote-debug.py tree                   # labelled elements with frames in points
+scripts/ios-remote-debug.py tap --label Agents     # or: tap X Y (points), --hold 1, --double
+scripts/ios-remote-debug.py type '你好 hello'       # into the focused field
+scripts/ios-remote-debug.py swipe 200 700 200 250  # scroll; --hold 1 to drag after a long press
+scripts/ios-remote-debug.py tree --app springboard # system alerts; tap --app springboard --label Allow
+scripts/ios-remote-debug.py stop
+```
+
+The runner answers HTTP only on the phone's `127.0.0.1`, reached through
+usbmuxd; a simulator's runner is on the Mac's own loopback. `start` makes a
+new bearer token each time and keeps it in a 0600 file under
+`~/Library/Caches/muster-remote-debug/`, with the xcodebuild log. Points are
+screenshot pixels divided by the `scale` that `status` reports. For a
+simulator build use `-destination 'generic/platform=iOS Simulator'` and pass
+the simulator's UDID to `start`; `--app <bundle id>` drives another app.
+Nothing unlocks a phone that is locked with a passcode, and iOS may lock it
+while the runner waits, so set Auto-Lock to Never on a test phone.
+
 ## What is verified where
 
 - Linux CI: `MusterCore` (ABI wrapper, config, styles, keys' software path)

@@ -510,3 +510,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0393](0393-transcript-records-from-two-weeks-of-sessions.md) | Accepted; source and tests verified, desktop diff view for Codex file changes pending | Read the transcript records found in two weeks of real sessions |
 | [0394](0394-log-collector-on-v-behind-cloudflare.md) | Accepted; collector deployed on v and checked through Cloudflare, reports filed as a GitHub App (ADR 0395), desktop release pending | Run the log collector on v.linsheng.dev behind Cloudflare |
 | [0395](0395-file-reports-as-a-github-app.md) | Accepted; App set up and installed on v, first real report pending | File problem reports as a GitHub App |
+| [0396](0396-remote-debug-runner-for-ios.md) | Accepted; runner and client verified on the iOS simulator, physical iPhone pending | Drive the installed iOS app remotely with an XCUITest runner |
