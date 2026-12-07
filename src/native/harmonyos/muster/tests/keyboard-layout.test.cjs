@@ -21,15 +21,26 @@ const units = row => row.reduce((sum, key) => sum + key.weight, 0);
 const ids = row => row.map(key => key.id).join(' ');
 
 test('every row spans a MacBook row, so the columns line up', () => {
-  for (const row of [mac.FUNCTION_ROW, ...mac.MAC_ROWS]) assert.ok(Math.abs(units(row) - mac.ROW_UNITS) < 1e-9, ids(row));
+  for (const row of [mac.EDIT_ROW, mac.FUNCTION_ROW, ...mac.MAC_ROWS]) assert.ok(Math.abs(units(row) - mac.ROW_UNITS) < 1e-9, ids(row));
 });
 test('the rows hold the MacBook keys in order', () => {
   assert.equal(ids(mac.MAC_ROWS[0]), '` 1 2 3 4 5 6 7 8 9 0 - = delete');
   assert.equal(ids(mac.MAC_ROWS[1]), 'tab q w e r t y u i o p [ ] \\');
   assert.equal(ids(mac.MAC_ROWS[2]), "caps a s d f g h j k l ; ' return");
   assert.equal(ids(mac.MAC_ROWS[3]), 'shift z x c v b n m , . / shift');
-  assert.equal(ids(mac.MAC_ROWS[4]), 'fn control option command space command option arrows');
+  assert.equal(ids(mac.MAC_ROWS[4]), 'fn control option command space command option control');
   assert.equal(ids(mac.FUNCTION_ROW), 'escape f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12');
+});
+test('the edit row holds the clipboard, the page keys and the arrows, the arrows widest', () => {
+  assert.equal(ids(mac.EDIT_ROW), 'copy paste gap home end pageup pagedown gap left up down right');
+  const weight = id => mac.EDIT_ROW.find(k => k.id === id).weight;
+  assert.equal(['copy', 'paste', 'home', 'end', 'pageup', 'pagedown', 'left', 'up', 'down', 'right'].map(weight).join(' '),
+    '1.5 1.5 1.25 1.25 1.25 1.25 1.5 1.5 1.5 1.5');
+  assert.equal(mac.EDIT_ROW.filter(k => k.kind === mac.KeyKind.Gap).map(k => k.weight).join(' '), '0.25 0.25');
+  assert.ok(mac.EDIT_ROW.every(k => k.kind === mac.KeyKind.Edit || k.kind === mac.KeyKind.Gap));
+});
+test('the bottom row widens the modifiers around the space bar', () => {
+  assert.equal(mac.MAC_ROWS[4].map(k => k.weight).join(' '), '1 1.25 1.25 1.5 5.5 1.5 1.25 1.25');
 });
 test('symbol keys carry their shifted character', () => {
   const shifted = mac.MAC_ROWS[0].filter(k => k.kind === mac.KeyKind.Symbol).map(k => k.top).join('');
