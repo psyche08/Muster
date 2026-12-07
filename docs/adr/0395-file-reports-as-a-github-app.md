@@ -1,7 +1,7 @@
 # ADR 0395: File problem reports as a GitHub App
 
 - Date: 2026-12-07
-- Status: Accepted; source and tests verified, App setup on v pending
+- Status: Accepted; App set up and installed on v, first real report pending
 - Related: [ADR 0391](0391-problem-reports-to-a-private-repository.md), [ADR 0394](0394-log-collector-on-v-behind-cloudflare.md), [deploy/logs](../../src/muster/deploy/logs/README.md)
 
 ## Context
@@ -128,6 +128,16 @@ manifest, and GitHub gives its key to the collector directly.
     the tunnel's own port.
   - Through Cloudflare, `/setup/github` answers 404, `/healthz` 200, and
     `POST /v1/reports` 503.
-- **Pending:**
-  - the owner creates and installs the App;
-  - a real report is filed end to end.
+- **Owner's setup:** on 2026-12-07 the owner opened the setup page over the
+  tunnel and created the App, named `muster-reports` (id 6097669), under
+  their account. They installed it on `psyche08/muster-reports`.
+  - The collector logged `set up for psyche08/muster-reports` and then
+    `is installed on psyche08/muster-reports`.
+  - It saved `github-app.json` as `muster-logs:muster-logs 0600`, holding
+    only `id`, `pem` and `slug`.
+  - The installed page answered `Reports are filed in
+    psyche08/muster-reports by muster-reports[bot]`.
+  - After a restart, the journal shows `filed in psyche08/muster-reports via
+    https://api.github.com as GitHub App muster-reports`. Through
+    Cloudflare, an empty `POST /v1/reports` now answers 400 instead of 503.
+- **Pending:** a real report filed end to end from a desktop.
