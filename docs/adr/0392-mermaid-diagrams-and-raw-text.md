@@ -118,16 +118,29 @@ Both continue this decision.
   half opacity. After rendering, `mermaid-render.js` appends a
   `#<id> .edgeLabel rect{opacity:1}` style to the SVG, so labels sit on an
   opaque box as Mermaid's HTML labels do.
-- **Live switch on iOS.** Pushed iOS pages are `NavigationStack`
-  destinations. The root's environment values for `conversationStyle` and
-  `conversationRendering` did not reach a page already on screen. Each
-  `NativeNavigationPage` now reads both preferences from `@AppStorage`
-  itself and sets them on its content. The root still injects them for the
-  rest of the tree.
+- **Live switch.** Transcript rows are hosted outside the SwiftUI tree, in
+  UIKit and AppKit collection views, and each row receives the
+  representable's environment with `.environment(\.self, …)`. After a
+  display preference changed, the row was rebuilt with the new
+  environment, but views nested inside it, such as the `MessageBubble`
+  inside `ConversationBlock`, still saw the old value. Only a view at the
+  row's root saw the new one. Rows now also set the four values that make
+  up their appearance key (conversation style, rendering, color scheme and
+  text size) one by one, on iOS and macOS.
 
 Verification of the fixes:
 
 - Headless Chrome rendered a flowchart with labelled edges through the
   same renderer script, before and after the change, in light and dark.
   The labels now hide the edge behind them.
+- `MusterMobileTests` gains `testRawTextSwitchRedrawsTheOpenConversation`.
+  It shows a pushed conversation under a root that reads the preference,
+  switches it, and compares the row's height with a conversation opened
+  raw. On an iOS 27 simulator it failed before the fix (181.7 against
+  243.7 points) and passes after it. The rest of `RecycledConversationTests`
+  is unchanged by the fix: two scrolling-geometry tests fail on this
+  simulator both before and after it.
+- `MacConversationTests` gains the same test for the macOS
+  `RecycledConversation`. It failed before the fix (157 against 210
+  points) and passes after it. The other 17 tests in that class pass.
 

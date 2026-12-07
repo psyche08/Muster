@@ -52,6 +52,40 @@ final class RecycledConversationTests: XCTestCase {
     private func position(_ view: UICollectionView, _ index: Int) -> CGFloat {
         (view.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame.minY ?? -9999) - view.contentOffset.y
     }
+    /// The conversation menu's raw-text switch must redraw the conversation
+    /// that is open, as reopening it does (ADR 0392 device acceptance).
+    func testRawTextSwitchRedrawsTheOpenConversation() throws {
+        let defaults = UserDefaults.standard, key = ConversationRendering.preferenceKey
+        let saved = defaults.object(forKey: key)
+        defer { if let saved { defaults.set(saved, forKey: key) } else { defaults.removeObject(forKey: key) } }
+        var value = chat(0..<1)
+        value.timeline[0].message.text = "# Heading\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- one\n- two"
+        func height(_ host: UIViewController) throws -> CGFloat {
+            let view = try XCTUnwrap(collectionController(in: host)?.collection)
+            return try XCTUnwrap(view.layoutAttributesForItem(at: IndexPath(item: 1, section: 0))).frame.height
+        }
+        defaults.set(ConversationRendering.raw.rawValue, forKey: key)
+        let reopened = UIHostingController(rootView: RenderingSwitchFixture(chat: value))
+        var window = try show(reopened)
+        let raw = try height(reopened)
+        window.isHidden = true
+        defaults.set(ConversationRendering.rendered.rawValue, forKey: key)
+        let open = UIHostingController(rootView: RenderingSwitchFixture(chat: value))
+        window = try show(open)
+        defer { window.isHidden = true }
+        let rendered = try height(open)
+        XCTAssertGreaterThan(abs(rendered - raw), 4, "The fixture must look different raw")
+        defaults.set(ConversationRendering.raw.rawValue, forKey: key); settle(); settle()
+        XCTAssertEqual(try height(open), raw, accuracy: 1, "Raw text must reach the open conversation")
+        defaults.set(ConversationRendering.rendered.rawValue, forKey: key); settle(); settle()
+        XCTAssertEqual(try height(open), rendered, accuracy: 1)
+    }
+
+    private func collectionController(in controller: UIViewController) -> ConversationCollectionController? {
+        if let found = controller as? ConversationCollectionController { return found }
+        return controller.children.lazy.compactMap { self.collectionController(in: $0) }.first
+    }
+
     func testTopGestureLoadsOnlyOnceAndErrorsRequireManualRetry() throws {
         let controller = ConversationCollectionController()
         var value = chat(0..<50); value.hasEarlier_p = true
@@ -400,5 +434,24 @@ private struct CollectionFixture: UIViewControllerRepresentable {
         controller.update(chat: chat, showsInteractions: true, spacing: 14, columnWidth: 760,
             appearance: "fixture", jump: 0, header: AnyView(Text("Earlier history")),
             interactions: AnyView(DraftFixture()), content: { AnyView(ConversationBlock(block: $0)) })
+    }
+}
+
+/// The iOS shape: a pushed page under a root that reads the preference.
+private struct RenderingSwitchFixture: View {
+    @AppStorage(ConversationRendering.preferenceKey) private var rendering = ConversationRendering.rendered
+    let chat: Muster_App_ChatView
+    @State private var path = [1]
+    @State private var atLatest = true
+    var body: some View {
+        NavigationStack(path: $path) {
+            Text("Agents").navigationDestination(for: Int.self) { _ in
+                RecycledConversation(chat: chat, header: AnyView(Text("Earlier history")),
+                                     interactions: AnyView(EmptyView()), showsInteractions: false,
+                                     blockContent: { AnyView(ConversationBlock(block: $0)) },
+                                     jumpToLatest: 0, holdPosition: 0, atLatest: $atLatest)
+            }
+        }
+        .environment(\.conversationRendering, rendering)
     }
 }
