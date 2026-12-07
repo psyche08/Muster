@@ -1,22 +1,25 @@
 //! Files a stored problem report in the owner's private GitHub repository
 //! (ADR 0391). Each file is committed with the contents API under
 //! `reports/<YYYY-MM-DD>/<id>/<name>`, then one issue labelled `report`
-//! links them. The token lives only on the collector.
+//! links them. The collector authenticates as a GitHub App whose key only
+//! it holds (ADR 0395, [`super::github_app`]), or with a token from its
+//! environment.
 //!
 //! Everything in a report is the sender's. The title cannot mention anyone,
 //! the description is shown fenced inside a quote, the facts are reduced to
 //! plain characters, and no file's text goes into the issue.
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::StatusCode;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use serde::Deserialize;
 use serde_json::json;
 
+use super::github_app::{App, TOKEN_REUSE};
 use super::reports::Stored;
-use super::{UNJOINED, utc_day};
+use super::{UNJOINED, secs, utc_day};
 use crate::report::Manifest;
 
 /// Where the GitHub REST API answers.
@@ -33,12 +36,21 @@ pub const PUBLISH_TIMEOUT: Duration = Duration::from_secs(90);
 /// Characters of a fact shown in the issue at most.
 const MAX_FACT: usize = 64;
 
-/// The publisher: an API base URL, a repository and a client carrying the
-/// token. Its `Debug` never shows the token.
+/// How the publisher proves itself to GitHub.
+enum Auth {
+    /// A token from the environment (`MUSTER_LOGS_GITHUB_TOKEN`).
+    Token(HeaderValue),
+    /// A GitHub App: installation tokens minted as they are needed.
+    App(Box<App>),
+}
+
+/// The publisher: an API base URL, a repository, a client and its
+/// credentials. Its `Debug` never shows a token or key.
 pub struct GitHub {
     api: String,
     repo: String,
     client: reqwest::Client,
+    auth: Auth,
     /// One report at a time: concurrent commits to one branch conflict.
     turn: tokio::sync::Mutex<()>,
 }
@@ -48,6 +60,7 @@ impl fmt::Debug for GitHub {
         f.debug_struct("GitHub")
             .field("api", &self.api)
             .field("repo", &self.repo)
+            .field("app", &self.app().map(App::slug))
             .finish_non_exhaustive()
     }
 }
@@ -71,46 +84,73 @@ struct Issue {
     html_url: String,
 }
 
+#[derive(Deserialize)]
+struct Installation {
+    id: u64,
+}
+
+#[derive(Deserialize)]
+struct AccessToken {
+    token: String,
+}
+
+/// A client for GitHub's REST API, with no credentials of its own.
+pub(super) fn client() -> Result<reqwest::Client, String> {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        ACCEPT,
+        HeaderValue::from_static("application/vnd.github+json"),
+    );
+    headers.insert(
+        HeaderName::from_static("x-github-api-version"),
+        HeaderValue::from_static(API_VERSION),
+    );
+    reqwest::Client::builder()
+        .default_headers(headers)
+        .user_agent(concat!("muster-logs/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(REQUEST_TIMEOUT)
+        // A redirect could carry a token elsewhere; a moved repository is a
+        // configuration error, not something to follow.
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("GitHub client: {e}"))
+}
+
+/// `Bearer <secret>`, marked sensitive so no log or debug output shows it.
+fn bearer(secret: &str) -> Option<HeaderValue> {
+    let mut value = HeaderValue::from_str(&format!("Bearer {secret}")).ok()?;
+    value.set_sensitive(true);
+    Some(value)
+}
+
 impl GitHub {
-    /// `api` is https (http to loopback for tests); `repo` is `owner/name`.
+    /// Files with a token. `api` is https (http to loopback for tests);
+    /// `repo` is `owner/name`.
     pub fn new(api: &str, repo: &str, token: &str) -> Result<Self, String> {
-        let api = api.trim().trim_end_matches('/');
-        crate::upload::check_url(api)
-            .map_err(|_| format!("GitHub API {api:?}: https only (http to loopback for tests)"))?;
+        let token = token.trim();
+        let auth = bearer(token)
+            .filter(|_| !token.is_empty())
+            .ok_or("GitHub token: empty or not a header value")?;
+        Self::build(api, repo, Auth::Token(auth))
+    }
+
+    /// Files as a GitHub App installed on `repo`.
+    pub fn with_app(api: &str, repo: &str, app: App) -> Result<Self, String> {
+        Self::build(api, repo, Auth::App(Box::new(app)))
+    }
+
+    fn build(api: &str, repo: &str, auth: Auth) -> Result<Self, String> {
+        let api = check_api(api)?;
         let repo = repo.trim();
         if !valid_repo(repo) {
             return Err(format!("GitHub repository {repo:?}: expected owner/name"));
         }
-        let token = token.trim();
-        let mut auth = HeaderValue::from_str(&format!("Bearer {token}"))
-            .ok()
-            .filter(|_| !token.is_empty())
-            .ok_or("GitHub token: empty or not a header value")?;
-        auth.set_sensitive(true);
-        let mut headers = HeaderMap::new();
-        headers.insert(AUTHORIZATION, auth);
-        headers.insert(
-            ACCEPT,
-            HeaderValue::from_static("application/vnd.github+json"),
-        );
-        headers.insert(
-            HeaderName::from_static("x-github-api-version"),
-            HeaderValue::from_static(API_VERSION),
-        );
-        let client = reqwest::Client::builder()
-            .default_headers(headers)
-            .user_agent(concat!("muster-logs/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(REQUEST_TIMEOUT)
-            // A redirect could carry the token elsewhere; a moved repository
-            // is a configuration error, not something to follow.
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| format!("GitHub client: {e}"))?;
         Ok(Self {
-            api: api.to_owned(),
+            api,
             repo: repo.to_owned(),
-            client,
+            client: client()?,
+            auth,
             turn: tokio::sync::Mutex::new(()),
         })
     }
@@ -121,6 +161,95 @@ impl GitHub {
 
     pub fn repo(&self) -> &str {
         &self.repo
+    }
+
+    /// The App this publisher files as, if it is one.
+    pub fn app(&self) -> Option<&App> {
+        match &self.auth {
+            Auth::App(app) => Some(app),
+            Auth::Token(_) => None,
+        }
+    }
+
+    /// The App's installation on the repository: its id, or why there is
+    /// none. A token publisher has none.
+    pub async fn installation(&self) -> Result<u64, String> {
+        let app = self.app().ok_or("not a GitHub App")?;
+        let jwt = self.jwt(app).map_err(|(_, reason)| reason)?;
+        self.installation_id(app, &jwt)
+            .await
+            .map_err(|(_, reason)| reason)
+    }
+
+    /// The credential for one request: the token, or the App's
+    /// installation token, minted again when it is 50 minutes old.
+    async fn authorization(&self) -> Result<HeaderValue, Failure> {
+        let app = match &self.auth {
+            Auth::Token(token) => return Ok(token.clone()),
+            Auth::App(app) => app,
+        };
+        let mut held = app.token.lock().await;
+        if let Some((token, minted)) = held.as_ref()
+            && minted.elapsed() < TOKEN_REUSE
+        {
+            return Ok(token.clone());
+        }
+        let jwt = self.jwt(app)?;
+        let installation = self.installation_id(app, &jwt).await?;
+        let name = self.repo.split_once('/').map_or("", |(_, name)| name);
+        // The token covers this repository only, whatever else the App is
+        // installed on.
+        let answer = self
+            .call(
+                self.client.post(format!(
+                    "{}/app/installations/{installation}/access_tokens",
+                    self.api
+                )),
+                &jwt,
+                Some(&json!({ "repositories": [name] })),
+                "installation token",
+            )
+            .await?;
+        let token = serde_json::from_slice::<AccessToken>(&answer)
+            .ok()
+            .and_then(|t| bearer(&t.token).filter(|_| !t.token.is_empty()))
+            .ok_or((
+                None,
+                "GitHub installation token: no token in the answer".into(),
+            ))?;
+        *held = Some((token.clone(), Instant::now()));
+        Ok(token)
+    }
+
+    fn jwt(&self, app: &App) -> Result<HeaderValue, Failure> {
+        let now = secs(std::time::SystemTime::now());
+        app.jwt(now)
+            .ok()
+            .and_then(|jwt| bearer(&jwt))
+            .ok_or((None, "GitHub App key: signing failed".into()))
+    }
+
+    async fn installation_id(&self, app: &App, jwt: &HeaderValue) -> Result<u64, Failure> {
+        let url = format!("{}/repos/{}/installation", self.api, self.repo);
+        let answer = match self
+            .call(self.client.get(url), jwt, None, "installation")
+            .await
+        {
+            Err((Some(StatusCode::NOT_FOUND), _)) => {
+                return Err((
+                    Some(StatusCode::NOT_FOUND),
+                    format!(
+                        "GitHub App {} is not installed on {}",
+                        app.slug(),
+                        self.repo
+                    ),
+                ));
+            }
+            other => other?,
+        };
+        serde_json::from_slice::<Installation>(&answer)
+            .map(|i| i.id)
+            .map_err(|_| (None, "GitHub installation: no id in the answer".into()))
     }
 
     /// Commits the report's files, then opens its issue. Returns the
@@ -189,20 +318,39 @@ impl GitHub {
         body: &serde_json::Value,
         step: &str,
     ) -> Result<Vec<u8>, Failure> {
-        let response = request
-            .header(CONTENT_TYPE, "application/json")
-            .body(body.to_string())
-            .send()
-            .await
-            .map_err(|error| {
-                log::warn!("GitHub {step}: {error}");
-                let why = if error.is_timeout() {
-                    "timed out"
-                } else {
-                    "request failed"
-                };
-                (None, format!("GitHub {step}: {why}"))
-            })?;
+        let auth = self.authorization().await?;
+        let result = self.call(request, &auth, Some(body), step).await;
+        // A token GitHub no longer takes (the App was reinstalled, say) is
+        // minted again for the next report.
+        if let (Err((Some(StatusCode::UNAUTHORIZED), _)), Auth::App(app)) = (&result, &self.auth) {
+            *app.token.lock().await = None;
+        }
+        result
+    }
+
+    async fn call(
+        &self,
+        request: reqwest::RequestBuilder,
+        auth: &HeaderValue,
+        body: Option<&serde_json::Value>,
+        step: &str,
+    ) -> Result<Vec<u8>, Failure> {
+        let request = request.header(AUTHORIZATION, auth.clone());
+        let request = match body {
+            Some(body) => request
+                .header(CONTENT_TYPE, "application/json")
+                .body(body.to_string()),
+            None => request,
+        };
+        let response = request.send().await.map_err(|error| {
+            log::warn!("GitHub {step}: {error}");
+            let why = if error.is_timeout() {
+                "timed out"
+            } else {
+                "request failed"
+            };
+            (None, format!("GitHub {step}: {why}"))
+        })?;
         let status = response.status();
         let bytes = response.bytes().await.map_err(|error| {
             log::warn!("GitHub {step}: {status}: {error}");
@@ -217,8 +365,17 @@ impl GitHub {
     }
 }
 
+/// An API base URL without its trailing slash: https, or http to loopback
+/// for tests.
+pub(super) fn check_api(api: &str) -> Result<String, String> {
+    let api = api.trim().trim_end_matches('/');
+    crate::upload::check_url(api)
+        .map_err(|_| format!("GitHub API {api:?}: https only (http to loopback for tests)"))?;
+    Ok(api.to_owned())
+}
+
 /// GitHub's own explanation of a refusal, bounded and printable, for the log.
-fn message(bytes: &[u8]) -> String {
+pub(super) fn message(bytes: &[u8]) -> String {
     let text = serde_json::from_slice::<serde_json::Value>(bytes)
         .ok()
         .and_then(|v| v.get("message")?.as_str().map(str::to_owned))

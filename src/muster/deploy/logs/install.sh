@@ -33,10 +33,12 @@ if command -v curl >/dev/null 2>&1; then
   done
 fi
 systemctl --no-pager --lines=5 status muster-logs
-if grep -q '^MUSTER_LOGS_GITHUB_TOKEN=.' /etc/muster/logs.env &&
-  grep -q '^MUSTER_LOGS_GITHUB_REPO=.' /etc/muster/logs.env; then
-  echo "problem reports: configured; journalctl -u muster-logs shows the repository."
+if ! grep -q '^MUSTER_LOGS_GITHUB_REPO=.' /etc/muster/logs.env; then
+  echo "problem reports: off (503) until /etc/muster/logs.env sets MUSTER_LOGS_GITHUB_REPO (README)."
+elif [ -f /var/lib/muster-logs/github-app.json ] ||
+  grep -q '^MUSTER_LOGS_GITHUB_TOKEN=.' /etc/muster/logs.env; then
+  echo "problem reports: configured; journalctl -u muster-logs shows how they are filed."
 else
-  echo "problem reports: off (503) until /etc/muster/logs.env sets MUSTER_LOGS_GITHUB_TOKEN and MUSTER_LOGS_GITHUB_REPO (README)."
+  echo "problem reports: off (503) until the GitHub App is set up at http://$listen/setup/github over an SSH tunnel (README)."
 fi
 echo "log collector: http://$listen (loopback). Next: nginx-muster-logs.conf, see README."

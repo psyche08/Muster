@@ -207,7 +207,7 @@ fn private_dir(path: &Path, recursive: bool) -> io::Result<()> {
 }
 
 /// A new file readable by the collector alone.
-fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -236,7 +236,7 @@ pub(super) async fn handle(
     collector: Arc<Collector>,
     source: Option<IpAddr>,
 ) -> Response<Full<Bytes>> {
-    let Some(github) = collector.options.github.clone() else {
+    let Some(github) = collector.publisher() else {
         return reply(
             StatusCode::SERVICE_UNAVAILABLE,
             "reports are not configured\n",
@@ -309,103 +309,19 @@ pub(super) async fn handle(
 
 #[cfg(test)]
 mod tests {
-    use std::convert::Infallible;
-    use std::sync::Mutex;
-
-    use hyper_util::rt::TokioIo;
     use serde_json::{Value, json};
     use tokio::net::TcpListener;
 
+    use super::super::fake_github::{
+        APP_TOKEN, CODE, Fake, INSTALLATION, ISSUE_URL, REPO, TOKEN, fake_github,
+    };
     use super::super::github::{GitHub, base64};
+    use super::super::github_app::CREDENTIALS;
+    use super::super::setup::{self, Setup};
     use super::super::{Options, serve};
     use super::*;
     use crate::report::Draft;
     use crate::upload::Identity;
-
-    const REPO: &str = "example-owner/muster-reports";
-    const TOKEN: &str = "synthetic-token";
-    const ISSUE_URL: &str = "https://github.example.com/example-owner/muster-reports/issues/7";
-
-    /// One request the fake GitHub API took.
-    #[derive(Debug)]
-    struct Seen {
-        method: String,
-        path: String,
-        headers: hyper::HeaderMap,
-        body: Value,
-    }
-
-    #[derive(Clone, Copy, Default)]
-    struct Fake {
-        /// Answer 422 to an issue that names labels.
-        refuse_labels: bool,
-        /// Answer 500 to every issue.
-        fail_issues: bool,
-    }
-
-    type Log = Arc<Mutex<Vec<Seen>>>;
-
-    async fn fake_github(fake: Fake) -> (String, Log) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let log: Log = Arc::default();
-        let seen = log.clone();
-        tokio::spawn(async move {
-            loop {
-                let (stream, _) = listener.accept().await.unwrap();
-                let seen = seen.clone();
-                tokio::spawn(async move {
-                    let service = hyper::service::service_fn(move |request| {
-                        let seen = seen.clone();
-                        async move { Ok::<_, Infallible>(answer(request, &seen, fake).await) }
-                    });
-                    let _ = hyper::server::conn::http1::Builder::new()
-                        .serve_connection(TokioIo::new(stream), service)
-                        .await;
-                });
-            }
-        });
-        (base, log)
-    }
-
-    async fn answer(request: Request<Incoming>, seen: &Log, fake: Fake) -> Response<Full<Bytes>> {
-        let method = request.method().to_string();
-        let path = request.uri().path().to_owned();
-        let headers = request.headers().clone();
-        let bytes = request.into_body().collect().await.unwrap().to_bytes();
-        let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-        let labelled = body.get("labels").is_some();
-        seen.lock().unwrap().push(Seen {
-            method: method.clone(),
-            path: path.clone(),
-            headers,
-            body,
-        });
-        let rest = path.strip_prefix(&format!("/repos/{REPO}/")).unwrap_or("");
-        let (status, json) = match (method.as_str(), rest) {
-            ("PUT", rest) if rest.starts_with("contents/") => (
-                StatusCode::CREATED,
-                json!({ "content": { "html_url": format!(
-                    "https://github.example.com/{REPO}/blob/main/{}",
-                    &rest["contents/".len()..]
-                ) } }),
-            ),
-            ("POST", "issues") if fake.fail_issues => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({ "message": "Server Error" }),
-            ),
-            ("POST", "issues") if fake.refuse_labels && labelled => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                json!({ "message": "Validation Failed" }),
-            ),
-            ("POST", "issues") => (
-                StatusCode::CREATED,
-                json!({ "html_url": ISSUE_URL, "number": 7 }),
-            ),
-            _ => (StatusCode::NOT_FOUND, json!({ "message": "Not Found" })),
-        };
-        reply(status, json.to_string())
-    }
 
     fn options(root: &Path, api: Option<&str>) -> Options {
         let mut options = Options::new(root.into());
@@ -413,11 +329,43 @@ mod tests {
         options
     }
 
-    async fn collector(options: Options) -> String {
+    /// A plain collector on loopback: its base URL.
+    async fn serve_at(options: Options) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(serve(listener, None, Arc::new(Collector::new(options))));
-        format!("http://{addr}{}", report::PATH)
+        format!("http://{addr}")
+    }
+
+    /// A plain collector on loopback: its report URL.
+    async fn collector(options: Options) -> String {
+        format!("{}{}", serve_at(options).await, report::PATH)
+    }
+
+    /// Options with GitHub App setup and no publisher yet.
+    fn app_options(root: &Path, api: &str) -> Options {
+        let mut options = Options::new(root.into());
+        options.setup = Some(Arc::new(
+            Setup::new(api, "https://github.example.com", REPO).unwrap(),
+        ));
+        options
+    }
+
+    /// A browser over the tunnel: no redirects followed.
+    fn browser() -> reqwest::Client {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap()
+    }
+
+    /// The `state` in the setup page's first form.
+    fn state(page: &str) -> String {
+        let at = page.find("state=").expect("a state in the page") + "state=".len();
+        page[at..]
+            .chars()
+            .take_while(char::is_ascii_hexdigit)
+            .collect()
     }
 
     fn identity() -> Identity {
@@ -647,6 +595,211 @@ mod tests {
         report::submit(&url, seal(&draft(), &identity()))
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_github_app_set_up_over_the_tunnel_files_reports_with_installation_tokens() {
+        let root = tempfile::tempdir().unwrap();
+        let (api, seen) = fake_github(Fake::default()).await;
+        let base = serve_at(app_options(root.path(), &api)).await;
+        let browser = browser();
+        let get = |path: String| browser.get(format!("{base}{path}")).send();
+
+        let before = report::submit(
+            &format!("{base}{}", report::PATH),
+            seal(&draft(), &identity()),
+        )
+        .await
+        .unwrap_err();
+        assert!(before.contains("503"), "{before}");
+
+        let page = get(setup::PAGE.into()).await.unwrap();
+        assert_eq!(page.status(), 200);
+        let csp = page.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(csp.contains("default-src 'none'"), "{csp}");
+        let page = page.text().await.unwrap();
+        let state = state(&page);
+        assert_eq!(state.len(), 32, "{page}");
+        assert!(page.contains(&format!(
+            "action=\"https://github.example.com/settings/apps/new?state={state}\""
+        )));
+        let port = base.rsplit(':').next().unwrap();
+        assert!(
+            page.contains(&format!(
+                "&quot;redirect_url&quot;:&quot;http://127.0.0.1:{port}/setup/github/callback&quot;"
+            )),
+            "{page}"
+        );
+
+        let forged = get(format!(
+            "{}?code={CODE}&state={}",
+            setup::CALLBACK,
+            "0".repeat(32)
+        ))
+        .await
+        .unwrap();
+        assert_eq!(forged.status(), 403);
+        assert!(!root.path().join(CREDENTIALS).exists());
+
+        let created = get(format!("{}?code={CODE}&state={state}", setup::CALLBACK))
+            .await
+            .unwrap();
+        assert_eq!(created.status(), 303);
+        assert_eq!(
+            created.headers()["location"],
+            "https://github.example.com/apps/muster-reports-fixture/installations/new"
+        );
+        assert!(root.path().join(CREDENTIALS).is_file());
+        let replayed = get(format!("{}?code={CODE}&state={state}", setup::CALLBACK))
+            .await
+            .unwrap();
+        assert_eq!(replayed.status(), 403);
+
+        let installed = get(setup::INSTALLED.into()).await.unwrap();
+        assert_eq!(installed.status(), 200);
+        assert!(
+            installed
+                .text()
+                .await
+                .unwrap()
+                .contains("muster-reports-fixture[bot]")
+        );
+        let again = get(setup::PAGE.into()).await.unwrap().text().await.unwrap();
+        assert!(!again.contains("<form"), "{again}");
+
+        let url = format!("{base}{}", report::PATH);
+        for _ in 0..2 {
+            let filed = report::submit(&url, seal(&draft(), &identity()))
+                .await
+                .unwrap();
+            assert_eq!(filed.issue_url, ISSUE_URL);
+        }
+        let seen = seen.lock().unwrap();
+        let tokens: Vec<_> = seen
+            .iter()
+            .filter(|r| r.path == format!("/app/installations/{INSTALLATION}/access_tokens"))
+            .collect();
+        assert_eq!(tokens.len(), 1, "one token serves both reports");
+        assert_eq!(tokens[0].body["repositories"], json!(["muster-reports"]));
+        let filing: Vec<_> = seen
+            .iter()
+            .filter(|r| {
+                r.path.starts_with(&format!("/repos/{REPO}/")) && !r.path.ends_with("/installation")
+            })
+            .collect();
+        assert_eq!(filing.len(), 6, "{filing:#?}");
+        for request in filing {
+            assert_eq!(
+                request.header("authorization"),
+                format!("Bearer {APP_TOKEN}")
+            );
+        }
+        assert!(
+            seen.iter()
+                .all(|r| !r.header("authorization").contains(TOKEN))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_app_that_is_not_installed_is_shown_and_reports_answer_502() {
+        let root = tempfile::tempdir().unwrap();
+        let (api, _) = fake_github(Fake {
+            not_installed: true,
+            ..Fake::default()
+        })
+        .await;
+        let base = serve_at(app_options(root.path(), &api)).await;
+        let browser = browser();
+        let page = browser
+            .get(format!("{base}{}", setup::PAGE))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let created = browser
+            .get(format!(
+                "{base}{}?code={CODE}&state={}",
+                setup::CALLBACK,
+                state(&page)
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status(), 303);
+        let installed = browser
+            .get(format!("{base}{}", setup::INSTALLED))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(installed.status(), 409);
+        let text = installed.text().await.unwrap();
+        assert!(
+            text.contains(
+                "muster-reports-fixture is not installed on example-owner/muster-reports"
+            ) && text.contains(
+                "https://github.example.com/apps/muster-reports-fixture/installations/new"
+            ),
+            "{text}"
+        );
+        let error = report::submit(
+            &format!("{base}{}", report::PATH),
+            seal(&draft(), &identity()),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            error.contains("502") && error.contains("not installed"),
+            "{error}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_saved_app_is_never_replaced_by_a_second_setup() {
+        let root = tempfile::tempdir().unwrap();
+        let (api, _) = fake_github(Fake::default()).await;
+        std::fs::write(root.path().join(CREDENTIALS), "{").unwrap();
+        let base = serve_at(app_options(root.path(), &api)).await;
+        let page = browser()
+            .get(format!("{base}{}", setup::PAGE))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(page.status(), 409);
+        let text = page.text().await.unwrap();
+        assert!(
+            text.contains("did not load") && !text.contains("<form"),
+            "{text}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join(CREDENTIALS)).unwrap(),
+            "{"
+        );
+    }
+
+    #[tokio::test]
+    async fn setup_pages_refuse_requests_that_came_through_a_proxy() {
+        let root = tempfile::tempdir().unwrap();
+        let (api, _) = fake_github(Fake::default()).await;
+        let base = serve_at(app_options(root.path(), &api)).await;
+        let browser = browser();
+        for (name, value) in [
+            ("x-real-ip", "192.0.2.1"),
+            ("cf-connecting-ip", "192.0.2.1"),
+            ("host", "muster-logs-cdn.example.com"),
+        ] {
+            let answer = browser
+                .get(format!("{base}{}", setup::PAGE))
+                .header(name, value)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status(), 404, "{name}");
+        }
     }
 
     #[test]

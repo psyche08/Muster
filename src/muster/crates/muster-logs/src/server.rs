@@ -1,5 +1,6 @@
 //! The collector: `POST /v1/logs`, `POST /v1/reports` ([`reports`], ADR
-//! 0391) and `GET /healthz`, behind nginx as
+//! 0391), `GET /healthz` and, on loopback only, the GitHub App setup pages
+//! ([`setup`], ADR 0395), behind nginx as
 //! `muster-logs-cdn.linsheng.dev` (ADR 0394) or on its own TLS listener.
 //! Each upload is verified (signature, digest, limits,
 //! clock), ranges already held are dropped, and every new chunk's gzip
@@ -22,7 +23,7 @@ use std::convert::Infallible;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, ensure};
@@ -39,8 +40,12 @@ use tokio::sync::Semaphore;
 
 use crate::wire::{self, WireError};
 
+#[cfg(test)]
+mod fake_github;
 pub mod github;
+pub mod github_app;
 pub mod reports;
+pub mod setup;
 
 use github::GitHub;
 
@@ -63,8 +68,12 @@ pub struct Options {
     pub max_skew: Duration,
     /// Connections served at once.
     pub max_connections: usize,
-    /// Where problem reports are filed (ADR 0391); `None` answers 503.
+    /// Where problem reports are filed at start (ADR 0391); `None` answers
+    /// 503 until the GitHub App is set up.
     pub github: Option<Arc<GitHub>>,
+    /// The GitHub App setup pages, when a repository is configured
+    /// (ADR 0395).
+    pub setup: Option<Arc<setup::Setup>>,
     /// Reports one device may send per hour.
     pub device_reports_per_hour: u32,
     /// Reports one device may send per UTC day.
@@ -87,6 +96,7 @@ impl Options {
             max_skew: Duration::from_secs(24 * 3600),
             max_connections: 256,
             github: None,
+            setup: None,
             device_reports_per_hour: 3,
             device_reports_per_day: 20,
             source_reports_per_hour: Some(30),
@@ -178,6 +188,9 @@ pub struct Collector {
     report_sources: Mutex<HashMap<IpAddr, Bucket>>,
     /// One bucket for every report: the collector's share of the token.
     reports: Mutex<HashMap<(), Bucket>>,
+    /// Where reports are filed now: `options.github`, until setup installs
+    /// a GitHub App.
+    publisher: RwLock<Option<Arc<GitHub>>>,
 }
 
 fn secs(time: SystemTime) -> u64 {
@@ -187,18 +200,29 @@ fn secs(time: SystemTime) -> u64 {
 impl Collector {
     pub fn new(options: Options) -> Self {
         Self {
-            options,
             store: Mutex::new(()),
             devices: Mutex::new(HashMap::new()),
             sources: Mutex::new(HashMap::new()),
             report_devices: Mutex::new(HashMap::new()),
             report_sources: Mutex::new(HashMap::new()),
             reports: Mutex::new(HashMap::new()),
+            publisher: RwLock::new(options.github.clone()),
+            options,
         }
     }
 
     pub fn options(&self) -> &Options {
         &self.options
+    }
+
+    /// Where reports are filed now, if anywhere.
+    pub fn publisher(&self) -> Option<Arc<GitHub>> {
+        self.publisher.read().unwrap().clone()
+    }
+
+    /// Files reports with `github` from now on.
+    pub fn set_publisher(&self, github: Arc<GitHub>) {
+        *self.publisher.write().unwrap() = Some(github);
     }
 
     /// One upload, from `source` when the collector sees the client
@@ -577,6 +601,9 @@ async fn handle(
             }
         }
         (&Method::POST, crate::report::PATH) => reports::handle(request, collector, source).await,
+        (&Method::GET, path) if path == setup::PAGE || path.starts_with("/setup/github/") => {
+            setup::handle(request, collector, source).await
+        }
         _ => reply(StatusCode::NOT_FOUND, "not found\n"),
     }
 }

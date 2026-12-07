@@ -163,8 +163,9 @@ key. musterd posts it to `https://muster-logs-cdn.linsheng.dev/v1/reports`
 (`application/x-muster-report`).
 
 The collector files each report as an issue in the owner's **private** GitHub
-repository. The GitHub token lives only in the collector's environment;
-devices never hold one.
+repository, as a GitHub App whose key only the collector holds
+([ADR 0395](../../../../docs/adr/0395-file-reports-as-a-github-app.md)).
+Devices hold no GitHub credential.
 
 ```text
 desktop ──TLS──▶ nginx ─▶ 127.0.0.1:9180  POST /v1/reports
@@ -179,40 +180,80 @@ desktop ──TLS──▶ nginx ─▶ 127.0.0.1:9180  POST /v1/reports
    pattern, and free text can still hold personal data.
 2. Optionally create the label `report` in it. If GitHub refuses the issue
    for its label, the collector files it once more without labels.
-3. Create a fine-grained personal access token:
-   - Resource owner: the repository's owner.
-   - Repository access: *Only select repositories*, and only that one.
-   - Repository permissions: **Contents: Read and write** and **Issues: Read
-     and write**. GitHub adds Metadata: Read-only by itself.
-   - An expiry date, and a reminder to renew it.
-4. On the collector host, add both settings to `/etc/muster/logs.env`
-   (root, group `muster-logs`, mode 0640). Never put a token in
-   `deploy/logs/muster-logs.env` in the repository.
+3. Name the repository in `/etc/muster/logs.env` on the collector host, and
+   restart:
 
    ```bash
    MUSTER_LOGS_GITHUB_REPO=example-owner/muster-reports
-   MUSTER_LOGS_GITHUB_TOKEN=<fine-grained token>
    ```
-
-   The installer copies the template only when the file is missing, so a
-   host installed earlier needs these lines added by hand.
-   `MUSTER_LOGS_GITHUB_API` (default `https://api.github.com`) is only for a
-   GitHub Enterprise server or a test double. It must be https; plain http
-   is accepted only on loopback.
-5. Add the `/v1/reports` location from `nginx-muster-logs.conf`, run
-   `nginx -t` and reload nginx.
-6. Restart the collector:
 
    ```bash
    sudo systemctl restart muster-logs
    ```
 
-   The journal shows `problem reports: filed in example-owner/muster-reports
-   via https://api.github.com`. The token is never logged. Without both
-   settings, or with an invalid one, it logs `problem reports off: …`, keeps
-   taking log uploads, and answers reports with 503.
+   The installer copies the template only when the file is missing, so a
+   host installed earlier needs the line added by hand.
+4. From your own computer, forward a local port to the collector over SSH,
+   and keep the session open:
 
-To rotate the token, replace it in `/etc/muster/logs.env` and restart.
+   ```bash
+   ssh -N -L 9180:127.0.0.1:9180 collector-host
+   ```
+
+5. Open `http://127.0.0.1:9180/setup/github` in a browser signed in to
+   GitHub as the repository's owner. Press the button for your account (or
+   for the organization, if it owns the repository). GitHub shows the App it
+   is about to create:
+   - the name `muster-reports-<6 hex digits>`;
+   - private, with no webhook;
+   - permissions Contents and Issues, read and write, plus Metadata,
+     read-only.
+
+   Press **Create GitHub App**. GitHub sends the browser back through the
+   tunnel, and the collector exchanges GitHub's one-time code for the App's
+   id and private key. It saves them in
+   `/var/lib/muster-logs/github-app.json` (mode 0600). The client secret and
+   webhook secret GitHub also returns are not kept.
+6. The browser goes on to the App's installation page. Choose **Only select
+   repositories**, pick the reports repository, and press **Install**.
+   GitHub returns to the setup page, which says
+   `Reports are filed in … by muster-reports-…[bot]`. Close it and the SSH
+   session.
+
+The journal shows `problem reports: GitHub App … is installed on …`. From then
+on, before filing, the collector signs a nine-minute JWT with the App's key,
+looks up the installation, and takes an installation token for the
+reports repository alone. It reuses that token for 50 minutes; GitHub's last an
+hour. Nothing expires that the owner has to renew. Issues are opened by
+`muster-reports-…[bot]`, so GitHub notifies the owner of each one.
+
+nginx does not forward `/setup/…`. The collector also answers those paths
+only on its plain loopback listener, only to a request whose `Host` is
+`127.0.0.1`, `localhost` or `[::1]` and that carries no proxy header, and
+only while no App is saved. The button works once, for an hour. To replace
+the App, delete it on GitHub (Settings → Developer settings → GitHub Apps),
+remove `github-app.json`, restart, and set up again. To revoke it at once,
+uninstall or delete it on GitHub.
+
+`MUSTER_LOGS_GITHUB_API` (default `https://api.github.com`) and
+`MUSTER_LOGS_GITHUB_WEB` (default `https://github.com`) are only for a
+GitHub Enterprise server. They must be https; plain http is accepted only
+on loopback.
+
+#### A token instead
+
+Without a saved App, the collector files with `MUSTER_LOGS_GITHUB_TOKEN`
+from `/etc/muster/logs.env` if it is set. Use a fine-grained personal access
+token:
+
+- only that repository;
+- Contents and Issues, read and write;
+- an expiry date.
+
+Type it on the host yourself; never put it in `deploy/logs/muster-logs.env`
+in the repository. A saved App takes precedence over a token. Issues then
+appear under your own account, and GitHub does not notify you of your own
+issues.
 
 ### What happens to a report
 
@@ -255,7 +296,7 @@ To rotate the token, replace it in `/etc/muster/logs.env` and restart.
 | 413 | Larger than 12 MiB. |
 | 429 | Over a limit below. |
 | 502 `GitHub <step>: <status>` | Stored, but GitHub refused it or did not answer in time. The copy is kept; the journal has GitHub's message. |
-| 503 `reports are not configured` | No token and repository. |
+| 503 `reports are not configured` | No repository, or neither an App nor a token. |
 
 Limits, fixed in code:
 
@@ -263,8 +304,7 @@ Limits, fixed in code:
   `counts.json`, so a restart does not reset it.
 - 30 an hour per client address (`X-Real-IP`).
 - 20 an hour from all devices together. A report is up to 17 writes to
-  GitHub, and GitHub allows a token about 500 content-creating requests an
-  hour.
+  GitHub, and GitHub allows about 500 content-creating requests an hour.
 - 16 files, 2 MiB of text each, and a 12 MiB body.
 - One report at a time goes to GitHub, because concurrent commits to one
   branch conflict. Each report gets at most 90 s, and each request 20 s, which fits
