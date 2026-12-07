@@ -71,18 +71,11 @@ pub struct Preset {
     pub hint: &'static str,
 }
 
-/// The presets, in the order they are offered. DeepSeek's values are its
-/// published ASR tool (api-docs.deepseek.com, "Speech to Text"), read on
-/// 2026-12-03 and not yet called live from Muster.
+/// The presets, in the order they are offered; the first is the default
+/// for a device with nothing saved (ADR 0389). DeepSeek's values are its
+/// published ASR tool (api-docs.deepseek.com, "Speech to Text"); a 16 kHz
+/// mono WAV sent to it in this multipart shape was transcribed on 2026-12-07.
 pub const PRESETS: [Preset; 3] = [
-    Preset {
-        id: "openai",
-        label: "OpenAI",
-        format: Format::OpenAi,
-        base_url: "https://api.openai.com/v1",
-        model: "gpt-4o-mini-transcribe",
-        hint: "OpenAI's /audio/transcriptions; whisper-1 and gpt-4o-transcribe also work.",
-    },
     Preset {
         id: "deepseek",
         label: "DeepSeek",
@@ -90,6 +83,14 @@ pub const PRESETS: [Preset; 3] = [
         base_url: "https://api.deepseek.com",
         model: "",
         hint: "DeepSeek's ASR tool (POST /v1/tools/asr): no model or language to choose; recordings up to 120 s.",
+    },
+    Preset {
+        id: "openai",
+        label: "OpenAI",
+        format: Format::OpenAi,
+        base_url: "https://api.openai.com/v1",
+        model: "gpt-4o-mini-transcribe",
+        hint: "OpenAI's /audio/transcriptions; whisper-1 and gpt-4o-transcribe also work.",
     },
     Preset {
         id: "custom",
@@ -440,6 +441,8 @@ mod tests {
             };
             assert!(config.validate(true).is_ok(), "{}", preset.id);
         }
+        // A device with nothing saved starts from DeepSeek (ADR 0389).
+        assert_eq!(PRESETS[0].id, "deepseek");
     }
 
     #[test]

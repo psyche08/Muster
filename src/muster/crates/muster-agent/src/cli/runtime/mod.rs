@@ -84,6 +84,9 @@ pub struct CreateOptions {
     pub trust: bool,
     /// Empty selects the CLI's ordinary account and configuration.
     pub catboss_model: String,
+    /// The CLI's own model, as it names it; empty keeps its default. Kept
+    /// with the session like a model chosen later (ADR 0377, 0389).
+    pub model: String,
 }
 impl Session {
     fn cli(&self) -> &'static muster_core::apps::NativeCli {
@@ -306,6 +309,16 @@ impl NativeRuntime {
         }
         self.program(agent)?;
         catboss::validate(&options.catboss_model, options.trust)?;
+        if !options.model.is_empty() {
+            if !options::valid_value(&options.model) {
+                return Err(Error::Invalid("Choose a model the CLI names".into()));
+            }
+            if !options.catboss_model.is_empty() {
+                return Err(Error::Invalid(
+                    "A CatBoss session's model is its CatBoss model".into(),
+                ));
+            }
+        }
         let env = session_env(vars)?;
         let mode = workspace::permission_mode(agent, &options.permission_mode)?;
         if !options.worktree.is_empty() {
@@ -378,7 +391,7 @@ impl NativeRuntime {
             usage_model: String::new(),
             usage_tier: String::new(),
             usage_total: None,
-            model: String::new(),
+            model: options.model.clone(),
             effort: String::new(),
         };
         let tx = store.db.transaction().map_err(db_error)?;

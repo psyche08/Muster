@@ -38,6 +38,13 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
                     "Update Muster on this device to use CatBoss CLI sessions".into(),
                 ));
             }
+            if !input.model.is_empty()
+                && !info.services.iter().any(|s| s == muster_proto::CLI_CREATE_MODEL)
+            {
+                return Err(Error::Unavailable(
+                    "Update Muster on this device to choose a model when creating".into(),
+                ));
+            }
             let capability = format!("agent.{}.v1", cli.provider);
             let specific = info.services.contains(&capability);
             if !specific && !info.services.iter().any(|s| s == "agent.orca.v1") {
@@ -55,6 +62,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
                     // behind it, so there is no per-task environment to pass.
                     env: Default::default(),
                     catboss_model: input.catboss_model,
+                    model: input.model,
                     ..Default::default()
                 }),
             )

@@ -24,6 +24,12 @@ pub const CLI_CATBOSS: &str = "agent.cli.catboss.v1";
 /// DeviceInfo capability for a native CLI session's model and effort
 /// choices (ADR 0377).
 pub const CLI_MODEL_OPTIONS: &str = "agent.cli.options.v1";
+/// DeviceInfo capability: `DirectoryListRequest` lists a folder's
+/// sub-folders and the device's projects and environments (ADR 0389).
+pub const AGENT_DIRECTORIES: &str = "agent.directories.v1";
+/// DeviceInfo capability: `OrcaCreateRequest.model` opens the CLI session
+/// with that model (ADR 0389).
+pub const CLI_CREATE_MODEL: &str = "agent.cli.create.model.v1";
 /// DeviceInfo capability for reading recorded workspace command results.
 pub const TERMINAL_RUN_HISTORY: &str = "terminal.runs.v1";
 /// DeviceInfo capability: the host's Accessibility adapter controls a

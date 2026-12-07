@@ -43,6 +43,17 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
         );
         return;
     }
+    // A Mac that cannot choose would ignore the model and use its own.
+    if !input.model.trim().is_empty()
+        && crate::render::host_services(state, &input.device_id).is_some_and(|(_, services)| {
+            !services
+                .iter()
+                .any(|s| s == "agent.native_create.options.v1")
+        })
+    {
+        state.toast("Update Muster on this Mac to choose a model when creating", true);
+        return;
+    }
     state.agents.native_creating = true;
     // Kept until the Mac answers: a refusal leaves it to correct and resubmit.
     state.agents.native_create_draft = Some(app::NativeCreate {
@@ -54,7 +65,8 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
         provider: input.provider,
         directory,
         prompt: input.prompt,
-        // The apps' creation form keeps the Mac app's current choice.
+        // Empty keeps the Mac app's current choice (ADR 0181, 0389).
+        model: input.model,
         ..Default::default()
     };
     super::operations::op_request_from(

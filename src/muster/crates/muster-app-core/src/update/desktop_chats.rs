@@ -582,10 +582,15 @@ pub(super) fn msg_chat_options(
     session: String,
     result: Result<v1::AgentChatOptions, Error>,
 ) {
-    let Some(chat) = &mut state.chat else { return };
+    let Some(chat) = &state.chat else { return };
     if chat.device != device || chat.session.id != session {
         return;
     }
+    if let Ok(options) = &result {
+        let provider = chat.session.provider.clone();
+        super::new_session::remember_models(state, &device, &provider, options);
+    }
+    let Some(chat) = &mut state.chat else { return };
     chat.options_busy = false;
     match result {
         Ok(options) => {

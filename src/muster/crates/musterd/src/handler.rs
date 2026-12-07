@@ -138,6 +138,9 @@ fn access_for(req: &Req) -> Access {
                 control: true,
             }))
             .unwrap_or(Access::LocalOnly),
+        // Choosing where a new session runs: whoever may create one in some
+        // provider may see folder names, never their files (ADR 0389).
+        Req::DirectoryList(_) => agents(true),
         // A desktop session in the provider's own app (ADR 0150).
         Req::AgentNativeCreate(r) => Access::Need(Permission::Agent {
             provider: Some(r.provider.clone()),
@@ -1393,6 +1396,7 @@ async fn dispatch(
         }
         Req::Multica(r) => Resp::Multica(daemon.multica.request(r, &daemon.socket_path()).await?),
         Req::Vision(r) => Resp::Vision(crate::vision::request(daemon, r).await?),
+        Req::DirectoryList(r) => Resp::DirectoryList(crate::directories::list(r).await?),
         Req::VoiceInput(r) => Resp::VoiceInput(Box::pin(crate::voice::request(daemon, r)).await?),
         Req::Transcribe(r) => {
             Resp::Transcript(Box::pin(crate::voice::transcribe(daemon, r)).await?)
@@ -2099,6 +2103,7 @@ async fn dispatch(
                         worktree: r.worktree.clone(),
                         trust: r.trust,
                         catboss_model: r.catboss_model.clone(),
+                        model: r.model.clone(),
                     };
                     source
                         .create_with(&r.directory, &r.agent, &r.op_id, &r.env, &options)

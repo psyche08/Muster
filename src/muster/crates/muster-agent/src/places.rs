@@ -1,0 +1,237 @@
+//! Where a new agent session can run (ADR 0389): the sub-folders of one
+//! folder, and the folders the device's own apps already name — Codex
+//! projects and Claude environments. Folder names only; nothing inside a
+//! folder is read beyond whether it holds `.git`.
+use muster_proto::v1;
+use std::path::{Path, PathBuf};
+
+/// More sub-folders than any picker needs; the rest is reported as cut off.
+pub const MAX_ENTRIES: usize = 500;
+
+/// The sub-folders of `path` ("" is `home`), sorted by name without regard
+/// to case, hidden ones left out.
+pub fn list(path: &str, home: Option<&Path>) -> Result<v1::DirectoryList, String> {
+    let home_text = home.and_then(Path::to_str).unwrap_or_default().to_owned();
+    let requested = if path.trim().is_empty() {
+        home.map(Path::to_path_buf)
+            .ok_or_else(|| "this device has no home folder".to_owned())?
+    } else {
+        PathBuf::from(path.trim())
+    };
+    if !requested.is_absolute() {
+        return Err("choose an absolute folder".into());
+    }
+    let folder = std::fs::canonicalize(&requested).map_err(|_| "folder unavailable".to_owned())?;
+    if !folder.is_dir() {
+        return Err("not a folder".into());
+    }
+    let folder_text = folder
+        .to_str()
+        .ok_or_else(|| "folder names must be UTF-8".to_owned())?
+        .to_owned();
+    let mut entries = Vec::new();
+    let mut truncated = false;
+    let reader = std::fs::read_dir(&folder).map_err(|_| "folder cannot be read".to_owned())?;
+    for entry in reader.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let child = entry.path();
+        // Follows a symbolic link to a folder, as a picker would.
+        if !child.is_dir() {
+            continue;
+        }
+        if entries.len() == MAX_ENTRIES {
+            truncated = true;
+            break;
+        }
+        let Some(path) = child.to_str().map(str::to_owned) else {
+            continue;
+        };
+        entries.push(v1::DirectoryEntry {
+            repository: child.join(".git").exists(),
+            name,
+            path,
+        });
+    }
+    entries.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    Ok(v1::DirectoryList {
+        parent: folder
+            .parent()
+            .and_then(Path::to_str)
+            .unwrap_or_default()
+            .to_owned(),
+        path: folder_text,
+        home: home_text,
+        entries,
+        truncated,
+        places: Vec::new(),
+    })
+}
+
+/// Codex projects with one local root, from the app's
+/// `.codex-global-state.json` (`local-projects`, as in ADR 0066/0297).
+pub fn codex_projects(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
+    let Ok(state) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return Vec::new();
+    };
+    let Some(projects) = state["local-projects"].as_object() else {
+        return Vec::new();
+    };
+    let mut places: Vec<_> = projects
+        .values()
+        .filter_map(|project| {
+            let name = project["name"].as_str()?.trim();
+            let roots = project["rootPaths"].as_array()?;
+            let [root] = roots.as_slice() else {
+                return None;
+            };
+            let root = root.as_str()?;
+            (!name.is_empty() && Path::new(root).is_absolute()).then(|| v1::DirectoryPlace {
+                kind: "project".into(),
+                provider: "codex".into(),
+                name: name.into(),
+                path: root.into(),
+            })
+        })
+        .collect();
+    places.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    places
+}
+
+/// Local Claude environments, each named for its main folder (ADR 0230),
+/// from the app's `ccd-session-presets.json`. "This computer" names none.
+pub fn claude_environments(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
+    let Ok(state) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return Vec::new();
+    };
+    let Some(accounts) = state["byAccount"].as_object() else {
+        return Vec::new();
+    };
+    let mut places: Vec<v1::DirectoryPlace> = Vec::new();
+    for preset in accounts
+        .values()
+        .filter_map(|account| account["presets"].as_array())
+        .flatten()
+    {
+        let target = &preset["target"];
+        let (Some(name), Some(cwd)) = (preset["name"].as_str(), target["cwd"].as_str()) else {
+            continue;
+        };
+        let name = name.trim();
+        if target["kind"].as_str() != Some("local")
+            || name.is_empty()
+            || name == "This computer"
+            || !Path::new(cwd).is_absolute()
+            || places.iter().any(|p| p.name == name && p.path == cwd)
+        {
+            continue;
+        }
+        places.push(v1::DirectoryPlace {
+            kind: "environment".into(),
+            provider: "claude".into(),
+            name: name.into(),
+            path: cwd.into(),
+        });
+    }
+    places.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    places
+}
+
+/// The device's projects and environments, from the apps' own state files.
+pub fn known() -> Vec<v1::DirectoryPlace> {
+    let mut places = Vec::new();
+    if let Some(bytes) = crate::codex::home()
+        .and_then(|home| std::fs::read(home.join(".codex-global-state.json")).ok())
+    {
+        places.extend(codex_projects(&bytes));
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(bytes) = std::env::var_os("HOME").and_then(|home| {
+        std::fs::read(
+            PathBuf::from(home).join("Library/Application Support/Claude/ccd-session-presets.json"),
+        )
+        .ok()
+    }) {
+        places.extend(claude_environments(&bytes));
+    }
+    places
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_listing_names_visible_folders_and_marks_repositories() {
+        let root = std::env::temp_dir().join(format!("muster-places-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["beta", "Alpha/.git", ".hidden", "gamma"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("file.txt"), b"x").unwrap();
+        let list = list(root.to_str().unwrap(), None).unwrap();
+        let names: Vec<_> = list.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Alpha", "beta", "gamma"]);
+        assert!(list.entries[0].repository && !list.entries[1].repository);
+        assert_eq!(
+            list.entries[1].path,
+            std::fs::canonicalize(&root).unwrap().join("beta").to_str().unwrap()
+        );
+        assert!(!list.truncated);
+        assert_eq!(
+            list.path,
+            std::fs::canonicalize(&root).unwrap().to_str().unwrap()
+        );
+        assert!(!list.parent.is_empty());
+
+        // "" is the home folder; a relative or missing path is refused.
+        let home = list(
+            "",
+            Some(&std::fs::canonicalize(root.join("beta")).unwrap()),
+        )
+        .unwrap();
+        assert!(home.path.ends_with("beta") && home.home == home.path);
+        assert!(list("relative/path", None).is_err());
+        assert!(list(root.join("missing").to_str().unwrap(), None).is_err());
+        assert!(list(root.join("file.txt").to_str().unwrap(), None).is_err());
+        assert!(list("", None).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn codex_projects_need_one_absolute_root() {
+        let state = br#"{"local-projects":{
+            "1":{"name":"Work","rootPaths":["/srv/work"]},
+            "2":{"name":"Two","rootPaths":["/a","/b"]},
+            "3":{"name":"rel","rootPaths":["x"]},
+            "4":{"name":"alpha","rootPaths":["/srv/alpha"]}}}"#;
+        let places = codex_projects(state);
+        let names: Vec<_> = places.iter().map(|p| (p.name.as_str(), p.path.as_str())).collect();
+        assert_eq!(names, [("alpha", "/srv/alpha"), ("Work", "/srv/work")]);
+        assert!(places.iter().all(|p| p.kind == "project" && p.provider == "codex"));
+        assert!(codex_projects(b"not json").is_empty());
+    }
+
+    #[test]
+    fn claude_environments_are_local_named_main_folders() {
+        let state = br#"{"byAccount":{"a":{"presets":[
+            {"name":"WS","target":{"kind":"local","cwd":"/srv/ws","additionalFolders":["/srv/x"]}},
+            {"name":"This computer","target":{"kind":"local","cwd":"/srv/home"}},
+            {"name":"Remote","target":{"kind":"ssh","cwd":"/srv/remote"}},
+            {"name":"WS","target":{"kind":"local","cwd":"/srv/ws"}}]},
+            "b":{"presets":[{"name":"Docs","target":{"kind":"local","cwd":"/srv/docs"}}]}}}"#;
+        let places = claude_environments(state);
+        let names: Vec<_> = places.iter().map(|p| (p.name.as_str(), p.path.as_str())).collect();
+        assert_eq!(names, [("Docs", "/srv/docs"), ("WS", "/srv/ws")]);
+        assert!(places.iter().all(|p| p.kind == "environment" && p.provider == "claude"));
+    }
+}

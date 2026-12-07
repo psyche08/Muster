@@ -119,7 +119,7 @@ struct TerminalsView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            DeviceTabs(devices: vm.serviceDevices, selected: vm.terminals.deviceID, select: { core.openTerminals(device: $0) }, details: { core.selectDevice($0) })
+            DeviceTabs(picker: vm.devicePicker, selected: vm.terminals.deviceID, select: { core.openTerminals(device: $0) }, details: { core.selectDevice($0) })
         }
         .navigationTitle("")
         #if os(iOS)

@@ -181,6 +181,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             .iter()
             .any(|m| m.device_id == state.target()),
         local_device_has_services: service_devices.iter().any(|m| m.is_self),
+        device_picker: Some(device_picker(&service_devices)),
         service_devices,
         screen: state.screen as i32,
         can_go_back: state.can_go_back(),
@@ -233,6 +234,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 .into_iter()
                 .map(Into::into)
                 .collect(),
+            new_session: Some(crate::update::new_session::view(state)),
             device_id: state.agents.device_id.clone(),
             native_sections: state.agents.native_sections.clone(),
             errors: state.agents.errors.clone(),
@@ -439,6 +441,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 && !chat.options.as_ref().is_some_and(|o| o.model_fixed),
             voice: Some(app::ComposerVoiceView {
                 available: crate::update::voice::available(state) && disabled.is_empty(),
+                setup: crate::update::voice::needs_setup(state) && disabled.is_empty(),
                 ..chat.voice.clone()
             }),
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
@@ -801,6 +804,43 @@ mod tests {
             );
             assert_eq!(state.agents.sessions[0].state, own);
         }
+    }
+
+    /// ADR 0389: the switcher lists this device, then the online ones, then
+    /// the offline ones, and turns into a list past four devices.
+    #[test]
+    fn the_device_picker_orders_by_presence_and_overflows() {
+        let member = |id: &str, name: &str, presence: &str, is_self: bool| v1::MemberView {
+            device_id: id.into(),
+            name: name.into(),
+            kind: "desktop".into(),
+            presence: presence.into(),
+            version: "1.5.0".into(),
+            is_self,
+            ..Default::default()
+        };
+        let devices = vec![
+            member("d1", "zeta", "online", false),
+            member("d2", "Alpha", "offline", false),
+            member("d3", "mac", "", true),
+            member("d4", "beta", "reconnecting", false),
+        ];
+        let picker = device_picker(&devices);
+        let order: Vec<_> = picker.devices.iter().map(|d| d.device_id.as_str()).collect();
+        assert_eq!(order, ["d3", "d4", "d1", "d2"]);
+        assert_eq!(picker.online, 3);
+        assert!(!picker.overflow);
+        assert_eq!(picker.devices[0].detail, "This device · 1.5.0");
+        assert_eq!(picker.devices[1].detail, "Reconnecting · 1.5.0");
+        assert_eq!(picker.devices[3].detail, "Offline");
+        assert!(!picker.devices[3].online);
+
+        let mut more = devices.clone();
+        more.push(member("d5", "gamma", "unreachable", false));
+        let picker = device_picker(&more);
+        assert!(picker.overflow);
+        assert_eq!(picker.online, 3);
+        assert_eq!(picker.devices.last().unwrap().device_id, "d5");
     }
 
     #[test]
@@ -1557,6 +1597,8 @@ mod tests {
         assert_eq!(chat.current_model, "model-recorded");
         assert!(chat.current_effort.is_empty());
         assert!(!chat.voice.as_ref().unwrap().available);
+        // Nothing known about voice yet: no microphone at all.
+        assert!(!chat.voice.as_ref().unwrap().setup);
 
         state.chat.as_mut().unwrap().options = Some(v1::AgentChatOptions {
             models: vec![
@@ -1610,15 +1652,28 @@ mod tests {
         assert!(!view_model(&state).chat.unwrap().can_choose_model);
         state.chat.as_mut().unwrap().session.mode = "cli".into();
 
+        // ADR 0389: a device that can record but has no service yet still
+        // shows the microphone, as the way into the voice settings.
+        state.voice_input = v1::VoiceInputStatus {
+            supported: true,
+            ..Default::default()
+        };
+        let voice = view_model(&state).chat.unwrap().voice.unwrap();
+        assert!(voice.setup && !voice.available);
+        state.voice_input.enabled = true;
+        assert!(view_model(&state).chat.unwrap().voice.unwrap().setup);
+
         state.voice_input = v1::VoiceInputStatus {
             supported: true,
             enabled: true,
             key_stored: true,
             ..Default::default()
         };
-        assert!(view_model(&state).chat.unwrap().voice.unwrap().available);
+        let voice = view_model(&state).chat.unwrap().voice.unwrap();
+        assert!(voice.available && !voice.setup);
         state.chat.as_mut().unwrap().session.read_only = true;
-        assert!(!view_model(&state).chat.unwrap().voice.unwrap().available);
+        let voice = view_model(&state).chat.unwrap().voice.unwrap();
+        assert!(!voice.available && !voice.setup);
     }
 
     #[test]
@@ -1805,6 +1860,57 @@ fn composer_placeholder(session: &muster_proto::v1::AgentSession, has_messages: 
 
 /// What the selected device's page offers (ARCHITECTURE §3.7: decided here,
 /// rendered by the shells; the target still authorizes every call).
+/// Chips for up to this many devices; more get a searchable list (ADR 0389).
+const DEVICE_CHIPS: usize = 4;
+
+/// The device switcher above Agents and Terminals: this device first, then
+/// the others online, then the offline ones, each by name.
+fn device_picker(devices: &[muster_proto::v1::MemberView]) -> app::DevicePickerView {
+    let mut choices: Vec<app::DeviceChoice> = devices
+        .iter()
+        .map(|m| {
+            let online = m.is_self || !crate::state::member_offline(m);
+            let status = if m.is_self {
+                "This device"
+            } else if !online {
+                "Offline"
+            } else if m.presence == "reconnecting" {
+                "Reconnecting"
+            } else if m.presence == "connecting" {
+                "Connecting"
+            } else {
+                "Online"
+            };
+            let detail = if m.version.is_empty() || !online {
+                status.to_owned()
+            } else {
+                format!("{status} · {}", m.version)
+            };
+            app::DeviceChoice {
+                device_id: m.device_id.clone(),
+                name: m.name.clone(),
+                kind: m.kind.clone(),
+                online,
+                is_self: m.is_self,
+                detail,
+            }
+        })
+        .collect();
+    choices.sort_by(|a, b| {
+        (!a.is_self, !a.online, a.name.to_lowercase(), &a.device_id).cmp(&(
+            !b.is_self,
+            !b.online,
+            b.name.to_lowercase(),
+            &b.device_id,
+        ))
+    });
+    app::DevicePickerView {
+        online: choices.iter().filter(|c| c.online).count() as u32,
+        overflow: choices.len() > DEVICE_CHIPS,
+        devices: choices,
+    }
+}
+
 pub(crate) fn remote_workspace(state: &State) -> app::RemoteWorkspaceView {
     let session = state.desktop_session.as_ref();
     let devices: Vec<_> = state
