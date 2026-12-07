@@ -5,20 +5,25 @@
 //!   muster-logs serve --listen 0.0.0.0:9444 --cert fullchain.pem --key privkey.pem --root …
 //!   muster-logs check-config --cert fullchain.pem --key privkey.pem
 //!
-//! Problem reports (ADR 0391) are filed in a private GitHub repository when
-//! the environment names both `MUSTER_LOGS_GITHUB_TOKEN` and
-//! `MUSTER_LOGS_GITHUB_REPO` (`owner/name`). `MUSTER_LOGS_GITHUB_API`
-//! replaces `https://api.github.com`, for GitHub Enterprise or a test double.
-//! Otherwise `POST /v1/reports` answers 503.
+//! Problem reports (ADR 0391) are filed in the private GitHub repository
+//! that `MUSTER_LOGS_GITHUB_REPO` (`owner/name`) names, as the GitHub App
+//! saved in `<root>/github-app.json` (ADR 0395). Until the owner sets the
+//! App up at `/setup/github` (loopback only, over an SSH tunnel), a
+//! `MUSTER_LOGS_GITHUB_TOKEN` is used if there is one; otherwise
+//! `POST /v1/reports` answers 503. `MUSTER_LOGS_GITHUB_API` and
+//! `MUSTER_LOGS_GITHUB_WEB` replace `https://api.github.com` and
+//! `https://github.com`, for GitHub Enterprise.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use muster_logs::server::github::{self, GitHub};
+use muster_logs::server::github_app::{self, App};
+use muster_logs::server::setup::{self, Setup};
 use muster_logs::server::{self, Collector, Options};
 
 #[derive(Parser)]
@@ -86,7 +91,9 @@ async fn main() -> Result<()> {
             let mut options = Options::new(root);
             options.retention_days = retention_days.max(1);
             options.device_daily_bytes = device_daily_mib.max(1) << 20;
-            options.github = github_from_env().map(Arc::new);
+            let (github, setup) = github_from_env(&options.root, listen);
+            options.github = github.map(Arc::new);
+            options.setup = setup.map(Arc::new);
             let collector = Arc::new(Collector::new(options));
             let sweeper = collector.clone();
             tokio::spawn(async move {
@@ -120,49 +127,71 @@ async fn main() -> Result<()> {
     }
 }
 
-/// The report publisher, when the environment configures one. A missing or
-/// wrong setting turns reports off (503) and leaves log uploads running.
-fn github_from_env() -> Option<GitHub> {
-    let var = |name: &str| {
-        std::env::var(name)
-            .ok()
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty())
+fn var(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// The report publisher and the App setup, as the environment and the
+/// saved App configure them. A missing or wrong setting turns reports off
+/// (503) and leaves log uploads running.
+fn github_from_env(root: &Path, listen: SocketAddr) -> (Option<GitHub>, Option<Setup>) {
+    let token = var("MUSTER_LOGS_GITHUB_TOKEN");
+    let Some(repo) = var("MUSTER_LOGS_GITHUB_REPO") else {
+        if token.is_some() || root.join(github_app::CREDENTIALS).exists() {
+            log::warn!("problem reports off: MUSTER_LOGS_GITHUB_REPO is not set");
+        } else {
+            log::info!("problem reports off: no MUSTER_LOGS_GITHUB_REPO");
+        }
+        return (None, None);
     };
-    match (
-        var("MUSTER_LOGS_GITHUB_TOKEN"),
-        var("MUSTER_LOGS_GITHUB_REPO"),
-    ) {
-        (Some(token), Some(repo)) => {
-            let api = var("MUSTER_LOGS_GITHUB_API").unwrap_or_else(|| github::DEFAULT_API.into());
-            match GitHub::new(&api, &repo, &token) {
-                Ok(github) => {
-                    log::info!(
-                        "problem reports: filed in {} via {}",
-                        github.repo(),
-                        github.api()
-                    );
-                    Some(github)
-                }
+    let api = var("MUSTER_LOGS_GITHUB_API").unwrap_or_else(|| github::DEFAULT_API.into());
+    let web = var("MUSTER_LOGS_GITHUB_WEB").unwrap_or_else(|| setup::DEFAULT_WEB.into());
+    let setup = match Setup::new(&api, &web, &repo) {
+        Ok(setup) => setup,
+        Err(error) => {
+            log::error!("problem reports off: {error}");
+            return (None, None);
+        }
+    };
+    let app = match github_app::load(root) {
+        Ok(Some(credentials)) => {
+            match App::new(&credentials).and_then(|app| GitHub::with_app(&api, &repo, app)) {
+                Ok(github) => Some(github),
                 Err(error) => {
-                    log::error!("problem reports off: {error}");
+                    log::error!("problem reports: {}: {error}", github_app::CREDENTIALS);
                     None
                 }
             }
         }
-        (None, None) => {
-            log::info!(
-                "problem reports off: no MUSTER_LOGS_GITHUB_TOKEN or MUSTER_LOGS_GITHUB_REPO"
-            );
+        Ok(None) => None,
+        Err(error) => {
+            log::error!("problem reports: {}: {error}", github_app::CREDENTIALS);
             None
         }
-        (Some(_), None) => {
-            log::warn!("problem reports off: MUSTER_LOGS_GITHUB_REPO is not set");
-            None
-        }
-        (None, Some(_)) => {
-            log::warn!("problem reports off: MUSTER_LOGS_GITHUB_TOKEN is not set");
-            None
-        }
+    };
+    let github = app.or_else(|| match token {
+        Some(token) => GitHub::new(&api, &repo, &token)
+            .inspect_err(|error| log::error!("problem reports: token: {error}"))
+            .ok(),
+        None => None,
+    });
+    match &github {
+        Some(github) => log::info!(
+            "problem reports: filed in {} via {} {}",
+            github.repo(),
+            github.api(),
+            github.app().map_or_else(
+                || "with a token".to_owned(),
+                |app| format!("as GitHub App {}", app.slug())
+            )
+        ),
+        None => log::info!(
+            "problem reports off (503) until the GitHub App is set up: forward a port to {listen} \
+             over SSH and open /setup/github"
+        ),
     }
+    (github, Some(setup))
 }

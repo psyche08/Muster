@@ -1,7 +1,7 @@
 # ADR 0394: Run the log collector on v.linsheng.dev behind Cloudflare
 
 - Date: 2026-12-07
-- Status: Accepted; collector deployed on v and checked through Cloudflare, report token and desktop release pending
+- Status: Accepted; collector deployed on v and checked through Cloudflare, report setup (ADR 0395) and desktop release pending
 - Supersedes: [ADR 0229](0229-log-collector-behind-nginx-on-8443.md)
 - Related: [ADR 0228](0228-hourly-redacted-log-upload.md), [ADR 0391](0391-problem-reports-to-a-private-repository.md), [deploy/logs](../../src/muster/deploy/logs/README.md)
 

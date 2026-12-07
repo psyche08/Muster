@@ -508,4 +508,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0391](0391-problem-reports-to-a-private-repository.md) | Accepted; source and tests verified, collector deployment and the private repository pending | File redacted problem reports as issues in a private repository |
 | [0392](0392-mermaid-diagrams-and-raw-text.md) | Accepted; source, tests and Apple builds verified, iOS rendering on a device pending | Render Mermaid diagrams and offer raw message text |
 | [0393](0393-transcript-records-from-two-weeks-of-sessions.md) | Accepted; source and tests verified, desktop diff view for Codex file changes pending | Read the transcript records found in two weeks of real sessions |
-| [0394](0394-log-collector-on-v-behind-cloudflare.md) | Accepted; collector deployed on v and checked through Cloudflare, report token and desktop release pending | Run the log collector on v.linsheng.dev behind Cloudflare |
+| [0394](0394-log-collector-on-v-behind-cloudflare.md) | Accepted; collector deployed on v and checked through Cloudflare, report setup (ADR 0395) and desktop release pending | Run the log collector on v.linsheng.dev behind Cloudflare |
+| [0395](0395-file-reports-as-a-github-app.md) | Accepted; source and tests verified, App setup on v pending | File problem reports as a GitHub App |
