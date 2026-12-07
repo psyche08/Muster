@@ -297,10 +297,20 @@ def selector(args):
     return body
 
 
-def outline(node, depth=0, lines=None):
+ANONYMOUS = ('other', 'group', 'window')
+NAMES = ('identifier', 'label', 'title', 'value')
+
+
+def outline(node, depth=0, lines=None, everything=False):
+    """One line per element. Unnamed containers are left out, and their
+    children move up, unless everything is set."""
     lines = [] if lines is None else lines
+    if not everything and node['type'] in ANONYMOUS and not any(key in node for key in NAMES):
+        for child in node.get('children', []):
+            outline(child, depth, lines, everything)
+        return lines
     words = [node['type']]
-    for key in ('identifier', 'label', 'title', 'value'):
+    for key in NAMES:
         if key in node:
             words.append(f'{key}={json.dumps(node[key], ensure_ascii=False)}')
     for flag in ('focused', 'selected'):
@@ -312,7 +322,7 @@ def outline(node, depth=0, lines=None):
     words.append(f'[{x:g},{y:g} {w:g}x{h:g}]')
     lines.append('  ' * depth + ' '.join(words))
     for child in node.get('children', []):
-        outline(child, depth + 1, lines)
+        outline(child, depth + 1, lines, everything)
     return lines
 
 
@@ -329,7 +339,7 @@ def run(args, client):
         value = client.call('GET', '/tree' + ('?' + urllib.parse.urlencode(query) if query else ''))
         if args.json:
             return value
-        print('\n'.join(outline(value['tree'])))
+        print('\n'.join(outline(value['tree'], everything=args.all)))
         return None
     if args.command == 'tap':
         body = selector(args)
@@ -390,6 +400,7 @@ def parser():
     tree.add_argument('--app', help='bundle id, or springboard')
     tree.add_argument('--depth', type=int)
     tree.add_argument('--json', action='store_true')
+    tree.add_argument('--all', action='store_true', help='also list unnamed containers')
     tap = commands.add_parser('tap', help='tap a point or an element')
     tap.add_argument('x', type=float, nargs='?')
     tap.add_argument('y', type=float, nargs='?')

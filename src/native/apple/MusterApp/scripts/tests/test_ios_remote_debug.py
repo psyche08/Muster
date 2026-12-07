@@ -135,14 +135,21 @@ class UsbmuxTests(unittest.TestCase):
 class OutputTests(unittest.TestCase):
     def test_tree_outline_names_types_labels_and_frames(self):
         tree = {'type': 'application', 'label': 'Muster', 'frame': [0, 0, 440, 956], 'children': [
-            {'type': 'button', 'label': 'Agents', 'selected': True, 'frame': [12.5, 800, 80, 49]},
+            {'type': 'window', 'frame': [0, 0, 440, 956], 'children': [
+                {'type': 'other', 'frame': [0, 0, 440, 956], 'children': [
+                    {'type': 'button', 'label': 'Agents', 'selected': True, 'frame': [12.5, 800, 80, 49]},
+                ]},
+                {'type': 'other', 'identifier': 'composer', 'frame': [0, 700, 440, 80]},
+            ]},
             {'type': 'textField', 'value': '搜索', 'focused': True, 'enabled': False, 'frame': [16, 120, 408, 36]},
         ]}
         self.assertEqual(remote.outline(tree), [
             'application label="Muster" [0,0 440x956]',
             '  button label="Agents" selected [12.5,800 80x49]',
+            '  other identifier="composer" [0,700 440x80]',
             '  textField value="搜索" focused disabled [16,120 408x36]',
         ])
+        self.assertEqual(len(remote.outline(tree, everything=True)), 6)
 
     def test_commands_become_request_bodies(self):
         calls = []

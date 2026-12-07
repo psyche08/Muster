@@ -89,7 +89,10 @@ final class RemoteDebugSession {
         }
         let failures = issues.end()
         if !failures.isEmpty, response.contentType == "application/json" {
-            response = .json(["ok": false, "error": failures.joined(separator: "\n")], status: 409)
+            // XCTest appends the whole element tree to each message; the
+            // client can ask for /tree itself.
+            let summary = failures.map { $0.components(separatedBy: "\n").first ?? $0 }
+            response = .json(["ok": false, "error": summary.joined(separator: "\n")], status: 409)
         }
         return response
     }
@@ -169,6 +172,7 @@ final class RemoteDebugSession {
         let hold = Self.number(body["hold"]) ?? 0
         let double = body["double"] as? Bool ?? false
         if let element = try element(body, in: app) {
+            let frame = Self.frame(element.frame)
             if hold > 0 {
                 element.press(forDuration: hold)
             } else if double {
@@ -178,7 +182,7 @@ final class RemoteDebugSession {
             } else {
                 element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             }
-            return .json(["ok": true, "frame": Self.frame(element.frame)])
+            return .json(["ok": true, "frame": frame])
         }
         let point = try Self.point(body, app: app)
         if hold > 0 {
@@ -256,14 +260,14 @@ final class RemoteDebugSession {
         }
     }
 
-    /// The element a request names by label, identifier or label substring,
-    /// or nil when it gives coordinates instead.
+    /// The element a request names by label, identifier, label substring or
+    /// type, or nil when it gives coordinates instead.
     private func element(_ body: [String: Any], in app: XCUIApplication) throws -> XCUIElement? {
         var predicates: [NSPredicate] = []
         if let label = body["label"] as? String { predicates.append(NSPredicate(format: "label == %@", label)) }
         if let identifier = body["identifier"] as? String { predicates.append(NSPredicate(format: "identifier == %@", identifier)) }
         if let contains = body["contains"] as? String { predicates.append(NSPredicate(format: "label CONTAINS %@", contains)) }
-        if predicates.isEmpty { return nil }
+        if predicates.isEmpty, body["type"] == nil { return nil }
         var type = XCUIElement.ElementType.any
         if let name = body["type"] as? String {
             guard let found = Self.types.first(where: { Self.name($0) == name }) else {
@@ -271,7 +275,8 @@ final class RemoteDebugSession {
             }
             type = found
         }
-        let query = app.descendants(matching: type).matching(NSCompoundPredicate(andPredicateWithSubpredicates: predicates))
+        let query = predicates.isEmpty ? app.descendants(matching: type)
+            : app.descendants(matching: type).matching(NSCompoundPredicate(andPredicateWithSubpredicates: predicates))
         let element = query.element(boundBy: (body["index"] as? Int) ?? 0)
         guard element.waitForExistence(timeout: Self.number(body["timeout"]) ?? 5) else {
             throw HTTPError(status: 404, message: "no matching element (\(query.count) found)")
