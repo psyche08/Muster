@@ -43,6 +43,7 @@ pub(crate) mod native_create;
 pub(crate) mod new_session;
 mod network;
 mod operations;
+mod remote_type;
 mod send_recovery;
 mod shell;
 mod side_chat;
@@ -604,6 +605,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
             );
         }
         It::DesktopSession(request) => desktop_session::start(state, ctx, request),
+        It::RemoteType(request) => remote_type::intent(state, request),
         It::EndDesktopSession(device) => {
             if state
                 .desktop_session

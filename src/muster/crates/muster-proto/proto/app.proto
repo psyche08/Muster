@@ -53,6 +53,7 @@ message Intent {
     muster.v1.DesktopStreamSettings set_desktop_stream_settings = 180;
     SelectDevice open_remote = 156; // optional paired desktop to preselect
     string end_desktop_session = 154; // device of the local session being closed
+    RemoteType remote_type = 342;     // a key typed on a phone's Remote keyboard
     DesktopUpdateAction desktop_update_action = 24;
     muster.v1.MulticaRequest multica = 89;
     muster.v1.MulticaBrowseRequest multica_browse = 90;
@@ -260,6 +261,26 @@ message SetPolicy {
 // Which remote device the agent/terminal screens act on.
 message SelectDevice {
   string device_id = 1;
+}
+
+// Typing into the open Remote session from a phone's keyboard, as it is
+// typed. The core turns it into the session's key transitions or text, so
+// the host's input method composes typed keys as it does for a desktop
+// viewer.
+message RemoteType {
+  string device = 1;
+  uint64 session = 2; // RemoteWorkspaceView.native_session
+  oneof input {
+    // What the keyboard inserted: one typed character, or text composed on
+    // the phone (pinyin candidates, dictation).
+    string text = 3;
+    // A named key with optional ctrl-, alt-, shift-, meta- prefixes
+    // ("enter", "meta-shift-z", "f5"), or a host command: copy, cut,
+    // paste-host, select-all, undo, redo.
+    string key = 4;
+    // The phone's clipboard text, typed out.
+    string paste = 5;
+  }
 }
 
 message OrcaCreate {

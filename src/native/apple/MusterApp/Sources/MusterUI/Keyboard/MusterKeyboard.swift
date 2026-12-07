@@ -1,12 +1,25 @@
 // The in-app keyboard follows the MacBook's ANSI rows at every width,
-// including iPhone. It can be a UIKit input view or a persistent lower pane.
-// Fields supply a KeyboardTarget; this view never reads their contents.
+// including iPhone, under an edit row of copy, paste, Home/End/Page keys and
+// arrows. It can be a UIKit input view or a persistent lower pane. Fields
+// supply a KeyboardTarget; this view never reads their contents.
 #if canImport(SwiftUI) && os(iOS)
 import MusterCore
 import SwiftUI
 
 private let doubleTap: TimeInterval = 0.35
 private let fnArrows = ["left": "home", "right": "end", "up": "pageup", "down": "pagedown"]
+/// Edit-row keys drawn as symbols; the page keys show their short labels.
+private let editSymbols = [
+    "copy": "doc.on.doc", "paste": "doc.on.clipboard",
+    "left": "arrowtriangle.left.fill", "up": "arrowtriangle.up.fill",
+    "down": "arrowtriangle.down.fill", "right": "arrowtriangle.right.fill",
+]
+private let editNames = [
+    "copy": "Copy", "paste": "Paste", "home": "Home", "end": "End", "pageup": "Page up", "pagedown": "Page down",
+    "left": "Left arrow", "up": "Up arrow", "down": "Down arrow", "right": "Right arrow",
+]
+/// Edit-row keys that repeat while held.
+private let repeatingEdits: Set<String> = ["left", "up", "down", "right", "pageup", "pagedown"]
 /// Control with a letter in a text field: the macOS (Emacs) text bindings.
 private let controlEdits: [String: KeyboardEdit] = [
     "a": .lineStart, "e": .lineEnd, "b": .left, "f": .right, "p": .up, "n": .down, "d": .deleteForward, "k": .deleteToLineEnd,
@@ -175,6 +188,12 @@ struct MusterKeyboard: View {
         let held = take()
         let upper = held.shift || (letter && capsLock)
         let char = upper ? shifted : plain
+        // A remote desktop takes the chord itself: ⌘C there is the host's copy.
+        if target.chords, let send = target.key, held.cmd || held.ctrl || held.alt {
+            flush()
+            send(chordPrefix(held) + plain)
+            return
+        }
         if held.cmd {
             if letter { command(plain) }
             return
@@ -234,7 +253,47 @@ struct MusterKeyboard: View {
             refresh()
             return
         }
-        if let send = target.key { terminalAction(id, held, send) } else { fieldAction(id, held) }
+        if let send = target.key {
+            if target.chords { remoteAction(id, held, send) } else { terminalAction(id, held, send) }
+        } else {
+            fieldAction(id, held)
+        }
+    }
+
+    /// Held modifiers as a remote chord's prefixes.
+    private func chordPrefix(_ held: Held) -> String {
+        (held.ctrl ? "ctrl-" : "") + (held.alt ? "alt-" : "") + (held.shift ? "shift-" : "") + (held.cmd ? "meta-" : "")
+    }
+
+    /// A remote desktop gets every key with the modifiers as held, no
+    /// terminal rewrites; fn turns the arrows into Home/End/Page Up/Down and
+    /// delete into forward delete, as on a MacBook.
+    private func remoteAction(_ id: String, _ held: Held, _ send: (String) -> Void) {
+        let chorded = held.ctrl || held.alt || held.shift || held.cmd
+        if id == "delete" && !held.fn && !chorded { backspace(); return }
+        if id == "return" && !chorded { enter(); return }
+        if id == "space" && !chorded { space(); return }
+        flush()
+        switch id {
+        case "delete": send(chordPrefix(held) + (held.fn ? "delete" : "backspace"))
+        case "return": send(chordPrefix(held) + "enter")
+        default: send(chordPrefix(held) + (held.fn ? fnArrows[id] ?? id : id))
+        }
+    }
+
+    /// The edit row: the clipboard, then Home/End/Page Up/Page Down and the
+    /// arrows, which take the held modifiers as any other named key does.
+    private func editAction(_ id: String) {
+        guard id == "copy" || id == "paste" else { macAction(id); return }
+        _ = take()
+        flush()
+        if id == "copy" {
+            if let copy = target.copy { copy() } else { target.edit?(.copy, false) }
+        } else if let paste = target.paste {
+            paste()
+        } else if UIPasteboard.general.hasStrings, let text = UIPasteboard.general.string, !text.isEmpty {
+            target.insert(text)
+        }
     }
 
     private func terminalAction(_ id: String, _ held: Held, _ send: (String) -> Void) {
@@ -277,7 +336,18 @@ struct MusterKeyboard: View {
         guard let edit = target.edit else { return }
         flush()
         if id == "tab" { edit(.tab, false); return }
-        if let move = fieldArrow(id, held) { edit(move, held.shift) }
+        if let move = fieldMove(id, held) { edit(move, held.shift) }
+    }
+
+    /// Home and End move within the line, Page Up and Down to the text's ends.
+    private func fieldMove(_ id: String, _ held: Held) -> KeyboardEdit? {
+        switch id {
+        case "home": .lineStart
+        case "end": .lineEnd
+        case "pageup": .start
+        case "pagedown": .end
+        default: fieldArrow(id, held)
+        }
     }
 
     private func fieldArrow(_ id: String, _ held: Held) -> KeyboardEdit? {
@@ -325,6 +395,7 @@ struct MusterKeyboard: View {
     // Rows of MacKeys whose widths are shares of the row, so the columns line
     // up as on the real keyboard. Each key's slot carries the gap as padding.
     @ViewBuilder private var macLayout: some View {
+        macRow(macEditRow, short: true)
         macRow(macFunctionRow, short: true)
         ForEach(0..<macRows.count, id: \.self) { macRow(macRows[$0], short: false) }
     }
@@ -342,14 +413,15 @@ struct MusterKeyboard: View {
     }
 
     @ViewBuilder private func macKey(_ key: MacKey) -> some View {
-        if key.kind == .arrows {
-            arrowCluster
+        if key.kind == .gap {
+            Color.clear
         } else {
             Group {
                 switch key.kind {
                 case .letter: letterCap(key)
                 case .symbol: symbolCap(key)
                 case .named: namedCap(key)
+                case .edit: editCap(key)
                 default: actionCap(key)
                 }
             }
@@ -451,27 +523,31 @@ struct MusterKeyboard: View {
         }
     }
 
-    /// Inverted T: full-height ← and →, half-height ↑ over ↓, as on current MacBooks.
-    private var arrowCluster: some View {
-        HStack(spacing: 0) {
-            arrowKey("left", "arrowtriangle.left.fill", full: true)
-            VStack(spacing: 2) {
-                arrowKey("up", "arrowtriangle.up.fill", full: false)
-                arrowKey("down", "arrowtriangle.down.fill", full: false)
+    /// The edit row: symbols for the clipboard (with its name when wide) and
+    /// the arrows, short labels for the page keys. Arrows and page keys repeat.
+    private func editCap(_ key: MacKey) -> some View {
+        let symbol = editSymbols[key.id]
+        let clipboard = key.id == "copy" || key.id == "paste"
+        let label = HStack(spacing: 4) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .medium)) }
+            if symbol == nil || (wide && clipboard) {
+                Text(key.bottom).font(.system(size: compact ? 10 : 11)).lineLimit(1).minimumScaleFactor(0.7)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            arrowKey("right", "arrowtriangle.right.fill", full: true)
         }
-    }
-
-    private func arrowKey(_ id: String, _ symbol: String, full: Bool) -> some View {
-        RepeatKey(action: { macAction(id) }) {
-            Image(systemName: symbol).font(.system(size: full ? 11 : 9)).foregroundStyle(.primary)
+        .foregroundStyle(.primary)
+        let enabled = key.id == "paste" || target.key != nil || target.edit != nil
+        return Group {
+            if repeatingEdits.contains(key.id) {
+                RepeatKey(action: { editAction(key.id) }) { label }
+                    .background(actionFill, in: RoundedRectangle(cornerRadius: 5))
+            } else {
+                Button { editAction(key.id) } label: { label }
+                    .buttonStyle(KeyCapStyle(fill: actionFill, pressed: pressedFill, radius: 5, shadow: false))
+            }
         }
-        .background(actionFill, in: RoundedRectangle(cornerRadius: 5))
-        .padding(.horizontal, gap / 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityLabel(id)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+        .accessibilityLabel(editNames[key.id] ?? key.id)
     }
 
     // MARK: - Top bar

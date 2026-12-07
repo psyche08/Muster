@@ -205,6 +205,12 @@ public final class MusterCore: MusterShell {
         send(.endDesktopSession(device))
     }
 
+    /// A key typed on the phone's Remote keyboard; the core turns it into
+    /// the session's key transitions or text.
+    public func remoteType(device: String, session: UInt64, _ input: Muster_App_RemoteType.OneOf_Input) {
+        send(.remoteType(Muster_App_RemoteType.with { $0.device = device; $0.session = session; $0.input = input }))
+    }
+
     public func setRelay(_ relay: String) {
         send(.setRelay(Muster_App_SetRelay.with { $0.relay = relay }))
     }

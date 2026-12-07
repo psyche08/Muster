@@ -8,7 +8,7 @@ final class KeyboardLayoutTests: XCTestCase {
     private func ids(_ row: [MacKey]) -> String { row.map(\.id).joined(separator: " ") }
 
     func testEveryRowSpansAMacBookRowSoTheColumnsLineUp() {
-        for row in [macFunctionRow] + macRows {
+        for row in [macEditRow, macFunctionRow] + macRows {
             XCTAssertEqual(units(row), macRowUnits, accuracy: 1e-9, ids(row))
         }
     }
@@ -18,8 +18,19 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(ids(macRows[1]), "tab q w e r t y u i o p [ ] \\")
         XCTAssertEqual(ids(macRows[2]), "caps a s d f g h j k l ; ' return")
         XCTAssertEqual(ids(macRows[3]), "shift z x c v b n m , . / shift")
-        XCTAssertEqual(ids(macRows[4]), "fn control option command space command option arrows")
+        XCTAssertEqual(ids(macRows[4]), "fn control option command space command option control")
         XCTAssertEqual(ids(macFunctionRow), "escape f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12")
+    }
+
+    func testTheEditRowGroupsTheClipboardThePageKeysAndTheArrows() {
+        XCTAssertEqual(ids(macEditRow), "copy paste gap home end pageup pagedown gap left up down right")
+        let keys = macEditRow.filter { $0.kind == .edit }
+        XCTAssertEqual(keys.count, 10)
+        // The arrows are the widest keys of the row, so they are the easiest to hit.
+        let arrows = keys.suffix(4)
+        XCTAssertTrue(arrows.allSatisfy { arrow in keys.allSatisfy { $0.weight <= arrow.weight } })
+        // No key of the bottom row is an arrow any more.
+        XCTAssertFalse(macRows.joined().contains { ["left", "right", "up", "down", "arrows"].contains($0.id) })
     }
 
     func testSymbolKeysCarryTheirShiftedCharacter() {
