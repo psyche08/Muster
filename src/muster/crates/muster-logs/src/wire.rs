@@ -132,12 +132,15 @@ pub(crate) fn frame(magic: &[u8; 4], json: &[u8], signature: &[u8], payload: &[u
     body
 }
 
+/// A [`frame`]'s manifest, signature and payload.
+pub(crate) type Parts<'a> = (&'a [u8], &'a [u8], &'a [u8]);
+
 /// Splits a [`frame`] into its manifest, signature and payload.
 pub(crate) fn unframe<'a>(
     body: &'a [u8],
     magic: &[u8; 4],
     max_body: usize,
-) -> Result<(&'a [u8], &'a [u8], &'a [u8]), WireError> {
+) -> Result<Parts<'a>, WireError> {
     if body.len() > max_body {
         return Err(malformed("body too large"));
     }
