@@ -246,6 +246,11 @@ private struct NativeNavigationPage<Content: View>: View {
     let route: Muster_App_Screen
     let content: (Muster_App_ViewModel) -> Content
     @State private var snapshot: Muster_App_ViewModel
+    // A pushed page did not see the root's display preferences change while
+    // it was on screen: the conversation menu's raw-text switch only took
+    // effect after reopening the conversation. Each page reads them itself.
+    @AppStorage(ConversationStyle.preferenceKey) private var conversationStyle = ConversationStyle.codex
+    @AppStorage(ConversationRendering.preferenceKey) private var conversationRendering = ConversationRendering.rendered
 
     init(model: MusterModel, route: Muster_App_Screen, @ViewBuilder content: @escaping (Muster_App_ViewModel) -> Content) {
         self.model = model
@@ -258,6 +263,8 @@ private struct NativeNavigationPage<Content: View>: View {
 
     var body: some View {
         content(model.vm.screen == route ? model.vm : snapshot)
+            .environment(\.conversationStyle, conversationStyle)
+            .environment(\.conversationRendering, conversationRendering)
             .onChange(of: model.vm) { old, new in
                 if new.screen == route { snapshot = new }
                 else if old.screen == route { snapshot = old }
