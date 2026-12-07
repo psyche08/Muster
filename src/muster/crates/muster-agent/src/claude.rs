@@ -436,14 +436,33 @@ impl Hooks for ClaudeHooks {
         (kind == "fallback").then(|| crate::claude_cards::fallback(block))
     }
 
-    /// A user's text with reminders stripped, pasted content unwrapped and
-    /// command wrappers hidden; the assistant's with reminders stripped.
+    /// A user's text with reminders stripped, pasted content unwrapped,
+    /// the commands the person typed as typed and other wrappers hidden;
+    /// the assistant's with reminders stripped.
     fn text(&self, role: Role, raw: &str) -> String {
         if role == Role::User {
-            user_text(raw)
+            shown_user_text(raw)
         } else {
             strip_hidden_blocks(raw)
         }
+    }
+
+    /// A prompt absorbed into the running turn (the `queued_command`
+    /// delivery, not the queue's acceptance), as the person's message.
+    fn delivered_prompt(&self, record: &Value) -> Option<String> {
+        if record["type"] != "attachment" {
+            return None;
+        }
+        let text = user_text(&queued_text(record)?);
+        (!text.trim().is_empty()).then_some(text)
+    }
+
+    fn command_output(&self, raw: &str) -> Option<(&'static str, String)> {
+        command_output(raw)
+    }
+
+    fn notice(&self, record: &Value) -> Option<String> {
+        system_notice(record)
     }
     fn title(&self, record: &Value) -> Option<(String, bool)> {
         title_record(record)
@@ -659,10 +678,19 @@ fn collect_candidates(
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return;
     };
+    let subagents = parts.len() >= 2 && is_uuid(parts[0]) && parts[1] == "subagents";
+    // A workflow run keeps its agents one level further down:
+    // `<session>/subagents/workflows/<run>/agent-*.jsonl` (its
+    // `journal.jsonl` is the run's own log, not an agent).
+    let run = |at: usize| {
+        parts.get(2) == Some(&"workflows") && parts.get(at).is_some_and(|r| safe_name(r))
+    };
     if meta.is_dir() {
         let allowed = parts.is_empty()
             || (parts.len() == 1 && is_uuid(parts[0]))
-            || (parts.len() == 2 && is_uuid(parts[0]) && parts[1] == "subagents");
+            || (subagents && parts.len() == 2)
+            || (subagents && parts.len() == 3 && parts[2] == "workflows")
+            || (subagents && parts.len() == 4 && run(3));
         if allowed {
             for entry in std::fs::read_dir(path)
                 .into_iter()
@@ -682,16 +710,11 @@ fn collect_candidates(
             {
                 out.push((path.to_owned(), id.to_ascii_lowercase(), None));
             }
-        } else if parts.len() == 3 && is_uuid(parts[0]) && parts[1] == "subagents" {
-            if let Some(agent) = parts[2]
+        } else if subagents && (parts.len() == 3 || (parts.len() == 5 && run(3))) {
+            if let Some(agent) = parts[parts.len() - 1]
                 .strip_prefix("agent-")
                 .and_then(|s| s.strip_suffix(".jsonl"))
-                .filter(|s| {
-                    !s.is_empty()
-                        && s.len() <= 128
-                        && s.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-                })
+                .filter(|s| safe_name(s))
             {
                 let parent = parts[0].to_ascii_lowercase();
                 out.push((
@@ -702,6 +725,15 @@ fn collect_candidates(
             }
         }
     }
+}
+
+/// A name Claude Code gives an agent or a workflow run: a short ASCII
+/// identifier, never a path.
+fn safe_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Claude.app records every Code conversation it can show under
@@ -1175,6 +1207,163 @@ pub(crate) fn user_text(text: &str) -> String {
     }
 }
 
+/// What a user record shows in the transcript: the prompt ([`user_text`]),
+/// else the command the person typed when the record is only Claude Code's
+/// tags for it: `! <command>` for a shell command (`<bash-input>`),
+/// `/<name> <args>` for a slash command (`<command-name>`…). Every other
+/// wrapper (task notifications, side-session and cross-session events,
+/// scheduled tasks, reminders, a command's caveat) stays hidden.
+pub(crate) fn shown_user_text(raw: &str) -> String {
+    let text = user_text(raw);
+    if !text.is_empty() {
+        return text;
+    }
+    let tags = strip_hidden_blocks(raw);
+    if let Some(command) = crate::receipt::slash_command(&tags) {
+        return command;
+    }
+    match tagged(&tags).as_deref() {
+        Some([("bash-input", command)]) if !command.trim().is_empty() => {
+            format!("! {}", command.trim())
+        }
+        _ => String::new(),
+    }
+}
+
+/// The output Claude Code records for a command the person ran: a shell
+/// command's (`<bash-stdout>`, `<bash-stderr>`) or a local slash command's
+/// (`<local-command-stdout>`, `<local-command-stderr>`), with terminal
+/// styling removed. `None` for anything else, and for empty output.
+pub(crate) fn command_output(raw: &str) -> Option<(&'static str, String)> {
+    let tags = strip_hidden_blocks(raw);
+    let parts = tagged(&tags)?;
+    let all = |names: &[&str]| parts.iter().all(|(tag, _)| names.contains(tag));
+    let tool = if all(&["bash-stdout", "bash-stderr"]) {
+        "Bash"
+    } else if all(&["local-command-stdout", "local-command-stderr"]) {
+        "Command"
+    } else {
+        return None;
+    };
+    let output = parts
+        .iter()
+        .map(|(_, body)| strip_ansi(body.trim_matches(['\r', '\n'])))
+        .filter(|body| !body.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!output.is_empty()).then_some((tool, output))
+}
+
+/// A text made only of tagged elements (`<tag>body</tag>`, whitespace
+/// between them): each tag with its body, in order. `None` for anything
+/// else, such as a tag followed by prose.
+fn tagged(text: &str) -> Option<Vec<(&str, &str)>> {
+    let mut rest = text.trim();
+    let mut out = Vec::new();
+    while !rest.is_empty() {
+        let inner = rest.strip_prefix('<')?;
+        let end = inner.find('>')?;
+        let tag = &inner[..end];
+        if tag.is_empty()
+            || !tag
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return None;
+        }
+        let after = &inner[end + 1..];
+        let close = format!("</{tag}>");
+        let stop = after.find(close.as_str())?;
+        out.push((tag, &after[..stop]));
+        rest = after[stop + close.len()..].trim_start();
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Text without terminal control sequences (colors, cursor moves).
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+            continue;
+        }
+        if chars.next_if_eq(&'[').is_some() {
+            // Parameters, then one final byte in @..~.
+            for c in chars.by_ref() {
+                if ('\u{40}'..='\u{7e}').contains(&c) {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The notice a `system` record stands for, compactly: an API error and the
+/// retry it caused, the errors of the hooks that ran when a turn stopped
+/// (none: nothing to show), a refusal that made Claude Code retry with
+/// another model.
+pub(crate) fn system_notice(record: &Value) -> Option<String> {
+    if record["type"] != "system" {
+        return None;
+    }
+    let line =
+        |text: &str| crate::text::clip(&text.split_whitespace().collect::<Vec<_>>().join(" "), 300);
+    match record["subtype"].as_str()? {
+        "api_error" => {
+            let error = &record["error"];
+            let detail = error["formatted"]
+                .as_str()
+                .or_else(|| error["message"].as_str())
+                .or_else(|| error.as_str())
+                .map(line)
+                .filter(|s| !s.is_empty());
+            let head = match (
+                record["retryAttempt"].as_u64(),
+                record["maxRetries"].as_u64(),
+            ) {
+                (Some(attempt), Some(max)) => format!("API error, retry {attempt}/{max}"),
+                _ => "API error".to_string(),
+            };
+            Some(match detail {
+                Some(detail) => format!("{head}: {detail}"),
+                None => head,
+            })
+        }
+        "stop_hook_summary" => {
+            let errors: Vec<String> = record["hookErrors"]
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .map(line)
+                .filter(|s| !s.is_empty())
+                .collect();
+            let first = errors.first()?;
+            Some(match errors.len() {
+                1 => format!("Stop hook error: {first}"),
+                n => format!("Stop hook errors ({n}): {first}"),
+            })
+        }
+        "model_refusal_fallback" => {
+            let model = |key: &str| {
+                record[key]
+                    .as_str()
+                    .map(line)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "unknown model".into())
+            };
+            Some(format!(
+                "Model refusal fallback: {} → {}",
+                model("originalModel"),
+                model("fallbackModel")
+            ))
+        }
+        _ => None,
+    }
+}
+
 /// Claude Desktop sends pasted text as `<pasted_content id="…">…` closed by
 /// `</pasted_content>` (newer builds repeat the id there). The user pasted
 /// it, so the reader sees the text without the tags.
@@ -1317,19 +1506,22 @@ mod tests {
         let mut viewer = viewer(main);
         let polled = viewer.poll().unwrap();
         let texts: Vec<_> = polled.messages.iter().map(|m| m.text.as_str()).collect();
-        assert_eq!(polled.messages[1].phase, "reasoning");
-        assert_eq!(polled.messages[2].to_proto().tool_call_id, "tool-1");
+        assert_eq!(polled.messages[1].role, Role::User);
+        assert_eq!(polled.messages[2].phase, "reasoning");
         assert_eq!(polled.messages[3].to_proto().tool_call_id, "tool-1");
+        assert_eq!(polled.messages[4].to_proto().tool_call_id, "tool-1");
         assert_eq!(
             texts,
             vec![
                 "hello",
+                // The slash command the person typed, not its tags.
+                "/clear",
                 "hmm",
                 "Read {\"file_path\":\"/repo/a\"}",
                 "Read: contents"
             ]
         );
-        assert!(polled.messages[2].id.ends_with(":1"));
+        assert!(polled.messages[3].id.ends_with(":1"));
         assert_eq!(viewer.state(), SessionState::Running);
 
         writeln!(f, r#"{{"type":"assistant","uuid":"a2","message":{{"role":"assistant","stop_reason":"end_turn","content":[{{"type":"text","text":"done"}}]}}}}"#).unwrap();
@@ -1547,5 +1739,300 @@ mod navigation_identity_tests {
             desktop_navigation_id(dir.path(), CLI).as_deref(),
             Some(DESKTOP)
         );
+    }
+}
+
+/// Records Claude Code writes that the reader used to drop or misread
+/// (synthetic fixtures; every value is invented).
+#[cfg(test)]
+mod record_gap_tests {
+    use super::*;
+    use crate::model::MessageKind;
+    use crate::viewer::Viewer as _;
+    use serde_json::json;
+    use std::io::Write;
+
+    const ID: &str = "d1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+
+    /// A transcript with `records`, the file to append to, and its viewer.
+    fn session(records: &[Value]) -> (tempfile::TempDir, std::fs::File, JsonlViewer) {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projects/-workspace-example");
+        std::fs::create_dir_all(&project).unwrap();
+        let mut file = std::fs::File::create(project.join(format!("{ID}.jsonl"))).unwrap();
+        for record in records {
+            writeln!(file, "{record}").unwrap();
+        }
+        let found = scan(dir.path(), &mut Heads::default());
+        let viewer = viewer(found.iter().find(|d| d.id == ID).unwrap());
+        (dir, file, viewer)
+    }
+
+    fn user(content: Value) -> Value {
+        json!({"type":"user","cwd":"/workspace/example","message":{"role":"user","content":content}})
+    }
+
+    fn assistant(stop: Value, content: Value) -> Value {
+        json!({"type":"assistant","message":{"role":"assistant","stop_reason":stop,"content":content}})
+    }
+
+    fn queued(prompt: &str) -> Value {
+        json!({"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"human"},"prompt":prompt}})
+    }
+
+    #[test]
+    fn a_prompt_delivered_mid_turn_is_shown_once() {
+        let (_dir, mut file, mut viewer) = session(&[
+            user(json!("Start the build")),
+            assistant(
+                json!("tool_use"),
+                json!([{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"make"}}]),
+            ),
+            // The queue's acceptance is not the delivery.
+            json!({"type":"queue-operation","operation":"enqueue","content":"Also run the linter"}),
+            queued("Also run the linter"),
+            // Not the person's prompt.
+            json!({"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"peer"},"prompt":"From a peer"}}),
+            json!({"type":"attachment","attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"Task done"}}),
+        ]);
+        let shown: Vec<_> = viewer
+            .poll()
+            .unwrap()
+            .messages
+            .into_iter()
+            .filter(|m| m.role == Role::User)
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(shown, ["Start the build", "Also run the linter"]);
+        assert_eq!(viewer.state(), SessionState::Running);
+        // A user record of the same prompt in the same turn is that prompt.
+        writeln!(file, "{}", user(json!("Also run the linter"))).unwrap();
+        let again = viewer.poll().unwrap().messages;
+        assert!(again.iter().all(|m| m.role != Role::User), "{again:?}");
+        // After the turn ends the same words are a new prompt.
+        writeln!(
+            file,
+            "{}",
+            assistant(json!("end_turn"), json!([{"type":"text","text":"Built."}]))
+        )
+        .unwrap();
+        writeln!(file, "{}", user(json!("Also run the linter"))).unwrap();
+        let next = viewer.poll().unwrap().messages;
+        assert_eq!(next.last().unwrap().text, "Also run the linter");
+        assert_eq!(next.last().unwrap().role, Role::User);
+        // A delivery with no user record after it stays shown.
+        writeln!(
+            file,
+            "{}",
+            queued("<pasted_content id=\"p1\">\nCheck the docs\n</pasted_content id=\"p1\">")
+        )
+        .unwrap();
+        assert_eq!(viewer.poll().unwrap().messages[0].text, "Check the docs");
+    }
+
+    #[test]
+    fn typed_commands_show_as_typed_and_their_output_follows() {
+        let (_dir, _file, mut viewer) = session(&[
+            user(json!("<bash-input>ls -la</bash-input>")),
+            user(json!(
+                "<bash-stdout>a.txt\nb.txt\n</bash-stdout><bash-stderr></bash-stderr>"
+            )),
+            user(json!(
+                "<command-message>model</command-message>\n<command-name>/model</command-name>\n<command-args>example-model</command-args>"
+            )),
+            user(json!(
+                "<local-command-stdout>Set model to \u{1b}[1mexample-model\u{1b}[22m</local-command-stdout>"
+            )),
+            user(json!([{"type":"text","text":"<bash-input>pwd</bash-input>"}])),
+            user(
+                json!([{"type":"text","text":"<bash-stdout></bash-stdout><bash-stderr>no such file\n</bash-stderr>"}]),
+            ),
+            // Still hidden.
+            user(json!(
+                "<task-notification><task-id>t1</task-id></task-notification>"
+            )),
+            user(json!("<side-sessions-event>linked</side-sessions-event>")),
+            user(json!(
+                "<cross-session-message>hello</cross-session-message>"
+            )),
+            user(json!("<scheduled-task>nightly</scheduled-task>")),
+            user(json!("<system-reminder>internal</system-reminder>")),
+            user(json!(
+                "<local-command-caveat>Caveat.</local-command-caveat>"
+            )),
+            user(json!(
+                "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"
+            )),
+        ]);
+        let shown: Vec<_> = viewer
+            .poll()
+            .unwrap()
+            .messages
+            .into_iter()
+            .map(|m| (m.role, m.kind, m.tool_name, m.text))
+            .collect();
+        let row =
+            |role, kind, tool: &str, text: &str| (role, kind, tool.to_string(), text.to_string());
+        assert_eq!(
+            shown,
+            [
+                row(Role::User, MessageKind::Text, "", "! ls -la"),
+                row(
+                    Role::Tool,
+                    MessageKind::ToolResult,
+                    "Bash",
+                    "Bash: a.txt\nb.txt"
+                ),
+                row(Role::User, MessageKind::Text, "", "/model example-model"),
+                row(
+                    Role::Tool,
+                    MessageKind::ToolResult,
+                    "Command",
+                    "Command: Set model to example-model"
+                ),
+                row(Role::User, MessageKind::Text, "", "! pwd"),
+                row(
+                    Role::Tool,
+                    MessageKind::ToolResult,
+                    "Bash",
+                    "Bash: no such file"
+                ),
+            ]
+        );
+        // Compaction and receipts read the record as before.
+        assert_eq!(user_text("<bash-input>ls</bash-input>"), "");
+        assert!(command_output("<bash-stdout>x</bash-stdout> and prose").is_none());
+    }
+
+    #[test]
+    fn system_records_show_compact_notices() {
+        let (_dir, _file, mut viewer) = session(&[
+            user(json!("Summarize the notes")),
+            json!({"type":"system","subtype":"api_error","level":"error","retryAttempt":2,"maxRetries":10,"retryInMs":1200,
+                "error":{"message":"fallback text","formatted":"Connection error:\n  socket closed","status":null}}),
+            json!({"type":"system","subtype":"api_error","level":"error","error":{"message":"Overloaded"}}),
+            json!({"type":"system","subtype":"stop_hook_summary","hookCount":1,"hookErrors":[],"hookInfos":[{"command":"check.sh"}]}),
+            json!({"type":"system","subtype":"stop_hook_summary","hookCount":2,"hookErrors":["check.sh failed: exit 1","lint.sh failed"],"hookInfos":[]}),
+            json!({"type":"system","subtype":"model_refusal_fallback","level":"warning","direction":"retry","trigger":"refusal",
+                "originalModel":"model-large","fallbackModel":"model-small","content":"retrying"}),
+            json!({"type":"system","subtype":"api_error","isSidechain":true,"error":{"message":"hidden"}}),
+            json!({"type":"system","subtype":"turn_duration","durationMs":5}),
+        ]);
+        let notices: Vec<_> = viewer
+            .poll()
+            .unwrap()
+            .messages
+            .into_iter()
+            .filter(|m| m.role == Role::System && m.kind != MessageKind::TurnSummary)
+            .map(|m| {
+                assert_eq!(m.kind, MessageKind::Text);
+                m.text
+            })
+            .collect();
+        assert_eq!(
+            notices,
+            [
+                "API error, retry 2/10: Connection error: socket closed",
+                "API error: Overloaded",
+                "Stop hook errors (2): check.sh failed: exit 1",
+                "Model refusal fallback: model-large → model-small",
+            ]
+        );
+    }
+
+    #[test]
+    fn loaded_tool_references_are_named() {
+        let (_dir, _file, mut viewer) = session(&[
+            user(json!("Find the calendar tools")),
+            assistant(
+                json!("tool_use"),
+                json!([{"type":"tool_use","id":"s1","name":"ToolSearch","input":{"query":"calendar"}}]),
+            ),
+            user(json!([{"type":"tool_result","tool_use_id":"s1","content":[
+                {"type":"tool_reference","tool_name":"calendar_list"},
+                {"type":"tool_reference","tool_name":"calendar_create"}
+            ]}])),
+        ]);
+        let result = viewer.poll().unwrap().messages.pop().unwrap();
+        assert_eq!(result.kind, MessageKind::ToolResult);
+        assert_eq!(
+            result.text,
+            "ToolSearch: Loaded tools: calendar_list, calendar_create"
+        );
+        assert_eq!(result.tool_status, "completed");
+    }
+
+    #[test]
+    fn a_refusal_ends_the_turn_and_a_null_stop_does_not() {
+        let (_dir, mut file, mut viewer) = session(&[
+            user(json!("First request")),
+            // Streamed before the message finished: the same id follows.
+            assistant(
+                json!(null),
+                json!([{"type":"thinking","thinking":"Considering."}]),
+            ),
+            assistant(json!(null), json!([{"type":"text","text":"Partial reply"}])),
+        ]);
+        let partial = viewer.poll().unwrap().messages;
+        assert!(partial.iter().all(|m| m.phase != "final_answer"));
+        assert_eq!(viewer.state(), SessionState::Running);
+        writeln!(
+            file,
+            "{}",
+            assistant(
+                json!("refusal"),
+                json!([{"type":"text","text":"I can't help with that."}])
+            )
+        )
+        .unwrap();
+        let ended = viewer.poll().unwrap().messages;
+        let answer = ended.iter().find(|m| m.kind == MessageKind::Text).unwrap();
+        assert_eq!(answer.phase, "final_answer");
+        assert_eq!(viewer.state(), SessionState::Idle);
+        // Receipts see the same turn end.
+        assert!(crate::jsonl::ends_turn(
+            records(),
+            &assistant(json!("refusal"), json!([]))
+        ));
+    }
+
+    #[test]
+    fn workflow_agents_are_subagents_of_their_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projects/-workspace-example");
+        let run = project.join(ID).join("subagents/workflows/wf_run-01");
+        std::fs::create_dir_all(&run).unwrap();
+        let record = json!({"type":"user","isSidechain":true,"cwd":"/workspace/example","message":{"role":"user","content":"Review step"}});
+        std::fs::write(
+            project.join(format!("{ID}.jsonl")),
+            format!("{}\n", user(json!("Run the workflow"))),
+        )
+        .unwrap();
+        std::fs::write(run.join("agent-a1b2c3.jsonl"), format!("{record}\n")).unwrap();
+        std::fs::write(run.join("journal.jsonl"), format!("{record}\n")).unwrap();
+        // Not a run's name.
+        let odd = project.join(ID).join("subagents/workflows/bad name");
+        std::fs::create_dir_all(&odd).unwrap();
+        std::fs::write(odd.join("agent-ffff.jsonl"), format!("{record}\n")).unwrap();
+
+        let found = scan(dir.path(), &mut Heads::default());
+        let agents: Vec<_> = found.iter().filter(|d| d.parent_id.is_some()).collect();
+        assert_eq!(agents.len(), 1);
+        let agent = agents[0];
+        assert_eq!(agent.id, format!("claude-subagent:{ID}:a1b2c3"));
+        assert_eq!(agent.parent_id.as_deref(), Some(ID));
+        assert!(agent.hidden);
+        assert_eq!(agent.relation, "subagent");
+        // A changed agent file is found on its own.
+        let changed = scan_paths(
+            dir.path(),
+            &mut Heads::default(),
+            &[run.join("agent-a1b2c3.jsonl")],
+        );
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].id, agent.id);
+        // Its records are its own conversation.
+        let messages = viewer(agent).poll().unwrap().messages;
+        assert_eq!(messages[0].text, "Review step");
     }
 }

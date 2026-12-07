@@ -1,7 +1,8 @@
 # Deploying muster-logs
 
 `muster-logs` is the collector for desktop log uploads
-([ADR 0228](../../../../docs/adr/0228-hourly-redacted-log-upload.md)).
+([ADR 0228](../../../../docs/adr/0228-hourly-redacted-log-upload.md)) and for
+problem reports (ADR 0391, [below](#problem-reports)).
 Release builds of musterd send to
 **`https://muster-logs.linsheng.dev:8443/v1/logs`**, once an hour
 ([ADR 0229](../../../../docs/adr/0229-log-collector-behind-nginx-on-8443.md)).
@@ -92,10 +93,11 @@ sudo systemctl reload nginx
 ```
 
 Keep the body limit at 16 MiB and the `X-Real-IP` header: the collector
-counts its per-address limit by that header. It trusts the header because it
-listens on loopback only (`--plain` refuses any other address), and the unit
-also denies it every non-loopback address. Its only writable path is
-`/var/lib/muster-logs` (mode 0700). nginx reloads after a certificate
+counts its per-address limits by that header. It trusts the header because it
+listens on loopback only (`--plain` refuses any other address), so only
+processes on the host reach it. Its only writable path is
+`/var/lib/muster-logs` (mode 0700). Its outbound connections are not
+filtered; see [Outbound network](#outbound-network). nginx reloads after a certificate
 renewal as it does for its other sites; the collector holds no certificate.
 
 No firewall or router change is needed: nothing new listens publicly.
@@ -119,6 +121,177 @@ Fixed in code:
 A refusal for rate or quota answers 429. The device keeps its place and tries
 again the next hour.
 
+## Problem reports
+
+A problem report is what an owner chooses to send from a desktop: a title, a
+description, and up to 16 files (the tails of its logs and the sessions they
+picked). The device redacts every file and signs the report with the device
+key. musterd posts it to `https://muster-logs.linsheng.dev:8443/v1/reports`
+(`application/x-muster-report`).
+
+The collector files each report as an issue in the owner's **private** GitHub
+repository. The GitHub token lives only in the collector's environment;
+devices never hold one.
+
+```text
+desktop ──TLS──▶ nginx ─▶ 127.0.0.1:9180  POST /v1/reports
+                             ├─ /var/lib/muster-logs/reports/<day>/<id>/
+                             └─ HTTPS ─▶ api.github.com: the files, then one issue
+```
+
+### Set up
+
+1. Create a **private** repository for reports, for example
+   `example-owner/muster-reports`. Keep it private: redaction works by
+   pattern, and free text can still hold personal data.
+2. Optionally create the label `report` in it. If GitHub refuses the issue
+   for its label, the collector files it once more without labels.
+3. Create a fine-grained personal access token:
+   - Resource owner: the repository's owner.
+   - Repository access: *Only select repositories*, and only that one.
+   - Repository permissions: **Contents: Read and write** and **Issues: Read
+     and write**. GitHub adds Metadata: Read-only by itself.
+   - An expiry date, and a reminder to renew it.
+4. On the collector host, add both settings to `/etc/muster/logs.env`
+   (root, group `muster-logs`, mode 0640). Never put a token in
+   `deploy/logs/muster-logs.env` in the repository.
+
+   ```bash
+   MUSTER_LOGS_GITHUB_REPO=example-owner/muster-reports
+   MUSTER_LOGS_GITHUB_TOKEN=<fine-grained token>
+   ```
+
+   The installer copies the template only when the file is missing, so a
+   host installed earlier needs these lines added by hand.
+   `MUSTER_LOGS_GITHUB_API` (default `https://api.github.com`) is only for a
+   GitHub Enterprise server or a test double. It must be https; plain http
+   is accepted only on loopback.
+5. Add the `/v1/reports` location from `nginx-muster-logs.conf`, run
+   `nginx -t` and reload nginx.
+6. Restart the collector:
+
+   ```bash
+   sudo systemctl restart muster-logs
+   ```
+
+   The journal shows `problem reports: filed in example-owner/muster-reports
+   via https://api.github.com`. The token is never logged. Without both
+   settings, or with an invalid one, it logs `problem reports off: …`, keeps
+   taking log uploads, and answers reports with 503.
+
+To rotate the token, replace it in `/etc/muster/logs.env` and restart.
+
+### What happens to a report
+
+1. The collector verifies it like an upload: the signature under the report
+   domain, the payload digest, file names and sizes, and `created_at` within
+   24 hours of its clock. A name used twice, or the name `report.json`, is
+   refused.
+2. It stores the report:
+
+   ```text
+   /var/lib/muster-logs/reports/<YYYY-MM-DD>/
+       counts.json          reports per device that UTC day
+       <id>/report.json     the manifest without key and digest, the device id,
+                            and issue_url once filed
+       <id>/<name>          each file as the device redacted it (mode 0600)
+   ```
+
+   `<id>` is 16 random hex digits.
+3. It commits each file to `reports/<YYYY-MM-DD>/<id>/<name>` in the
+   repository, one commit per file (`Report <id>: <name>`). Then it opens one
+   issue labelled `report`:
+   - The title is the owner's title, or `Problem report from <kind>
+     <version>` when it is empty. A zero-width joiner after each `@` keeps
+     the title from mentioning anyone.
+   - The body has four parts:
+     - the description, in a fenced block inside a quote, so no Markdown,
+       HTML, link or mention in it takes effect;
+     - a table: report id, short device and network ids, kind, version,
+       commit, OS and creation time;
+     - links to the committed files, with their sizes;
+     - a note that redaction is by pattern.
+
+     File text never goes into the issue.
+4. It answers the device.
+
+| Answer | Meaning |
+|---|---|
+| 200 `{"id", "issue_url"}` | Filed. |
+| 400 / 403 | Malformed, or a bad signature. |
+| 413 | Larger than 12 MiB. |
+| 429 | Over a limit below. |
+| 502 `GitHub <step>: <status>` | Stored, but GitHub refused it or did not answer in time. The copy is kept; the journal has GitHub's message. |
+| 503 `reports are not configured` | No token and repository. |
+
+Limits, fixed in code:
+
+- 3 reports an hour and 20 per UTC day per device. The daily count is kept in
+  `counts.json`, so a restart does not reset it.
+- 30 an hour per client address (`X-Real-IP`).
+- 20 an hour from all devices together. A report is up to 17 writes to
+  GitHub, and GitHub allows a token about 500 content-creating requests an
+  hour.
+- 16 files, 2 MiB of text each, and a 12 MiB body.
+- One report at a time goes to GitHub, because concurrent commits to one
+  branch conflict. Each report gets at most 150 s, and each request 30 s.
+
+The collector's copy follows `LOGS_RETENTION_DAYS`, as the logs do. The
+committed files and the issues stay in the repository until the owner deletes
+them.
+
+### Outbound network
+
+The unit used to carry `IPAddressDeny=any` and `IPAddressAllow=localhost`. It
+no longer does, whether or not reports are configured. The reasons:
+
+- Reports need HTTPS to `api.github.com`. systemd filters by address, not by
+  name, and GitHub's API addresses change, so an allow list would break
+  without warning.
+- Dropping the filter only where reports are configured would need a manual
+  drop-in. The installed unit would then differ from this one, and a
+  forgotten drop-in would turn every report into a 502.
+- The filter's inbound role is kept without it: `--plain` listens on loopback
+  only, and nginx is the only way in.
+
+Everything else in the hardening stays: a strict read-only system, one
+writable directory, no new privileges, no capabilities, and only IP and Unix
+sockets. What is lost is the egress block: a compromised collector could open
+outbound connections. A host that never files reports can restore the filter
+with a drop-in:
+
+```ini
+# /etc/systemd/system/muster-logs.service.d/loopback-only.conf
+[Service]
+IPAddressDeny=any
+IPAddressAllow=localhost
+```
+
+### Test
+
+- In the source tree, against a fake GitHub API on loopback (no real GitHub
+  contact):
+
+  ```bash
+  cargo test -p muster-logs --features server server::
+  ```
+
+- On the host, without filing anything:
+
+  ```bash
+  curl -sS -X POST https://muster-logs.linsheng.dev:8443/v1/reports
+  ```
+
+  `not a muster upload of this kind` (400) means reports are configured;
+  `reports are not configured` (503) means they are not.
+- End to end: send a report from a desktop. The issue appears in the
+  repository, and the journal shows `report <id> stored` and `report <id>
+  filed`:
+
+  ```bash
+  journalctl -u muster-logs --no-pager | grep 'report '
+  ```
+
 ## Check
 
 ```bash
@@ -129,8 +302,9 @@ curl -sS https://muster-logs.linsheng.dev:8443/healthz
 journalctl -u muster-logs -n 50 --no-pager
 ```
 
-`refused upload: …` lines at info level name the reason, for example a bad
-signature (403) or a malformed body (400). Storage errors are warnings.
+`refused upload: …` and `refused report: …` lines at info level name the
+reason, for example a bad signature (403) or a malformed body (400). Storage
+errors, and reports GitHub did not take, are warnings.
 
 ## Devices
 

@@ -40,7 +40,23 @@ pub(crate) fn receipt_rollout(session: &Discovered) -> Option<PathBuf> {
     } else {
         home.join(path)
     };
-    if path.extension()?.to_str()? != "jsonl" || !path.is_file() {
+    // Codex compresses a finished rollout to `<rollout>.jsonl.zst`; the
+    // registry may still name the `.jsonl` it replaced.
+    let name = path.file_name()?.to_str()?;
+    let path = if name.ends_with(".jsonl.zst") {
+        path
+    } else if name.ends_with(".jsonl") {
+        if path.is_file() {
+            path
+        } else {
+            let mut packed = path.into_os_string();
+            packed.push(".zst");
+            PathBuf::from(packed)
+        }
+    } else {
+        return None;
+    };
+    if !path.is_file() {
         return None;
     }
     let header = crate::viewer::head_records(&path, 1).into_iter().next()?;
@@ -268,12 +284,170 @@ pub(crate) fn item(id: &str, raw: &str, ts: i64) -> Option<Message> {
     project(id, &serde_json::from_str(raw).ok()?, ts, None)
 }
 
-pub(crate) fn project(
+/// The first message an item shows ([`project_all`]); `None` also for an
+/// item with nothing to show.
+pub(crate) fn project(id: &str, v: &Value, ts: i64, cwd: Option<&Path>) -> Option<Message> {
+    project_all(id, v, ts, cwd)?.into_iter().next()
+}
+
+/// What a stored item's status says about the tool call it records.
+fn item_status(v: &Value) -> &'static str {
+    if v["success"] == false {
+        return "failed";
+    }
+    match v["status"].as_str() {
+        Some("completed") => "completed",
+        Some("failed" | "declined") => "failed",
+        Some("inProgress" | "in_progress") => "running",
+        Some("interrupted" | "cancelled" | "canceled") => "interrupted",
+        _ => "",
+    }
+}
+
+/// An MCP tool call's result as the reader sees it, like a rollout's tool
+/// output (`tool: output`, `tool (error): …`): its text parts, a
+/// placeholder for each image, audio or resource part, and the error of a
+/// failed call. `None` while there is nothing to show.
+fn mcp_result(v: &Value, tool: &str) -> Option<String> {
+    let parts: Vec<String> = v["result"]["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| match part["type"].as_str()? {
+            "text" => part["text"].as_str().map(str::to_owned),
+            "image" | "audio" => Some(match part["mimeType"].as_str() {
+                Some(mime) => format!("[{}: {mime}]", part["type"].as_str().unwrap_or("")),
+                None => format!("[{}]", part["type"].as_str().unwrap_or("")),
+            }),
+            "resource" => Some(format!(
+                "[resource: {}]",
+                part["resource"]["uri"].as_str().unwrap_or("embedded")
+            )),
+            "resource_link" => Some(format!(
+                "[resource: {}]",
+                part["uri"].as_str().unwrap_or("link")
+            )),
+            other => Some(format!("[{other}]")),
+        })
+        .collect();
+    let output = parts.join("\n");
+    let error = v["error"]["message"]
+        .as_str()
+        .or_else(|| v["error"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let failed = item_status(v) == "failed" || error.is_some() || v["result"]["isError"] == true;
+    let text = match (error, output.trim().is_empty()) {
+        (Some(error), true) => format!("{tool} (error): {error}"),
+        (Some(error), false) => format!("{tool} (error): {error}\n{output}"),
+        (None, false) if failed => format!("{tool} (error): {output}"),
+        (None, false) => format!("{tool}: {output}"),
+        (None, true) if failed => format!("{tool} (error)"),
+        (None, true) => return None,
+    };
+    Some(clip(&text))
+}
+
+/// A file change item as the transcript shows file edits: a title naming
+/// each path and what happened to it, and a unified patch of all of them
+/// (`diff --git` per file, as the timeline's diff reader splits files).
+/// Paths under the thread's directory are shown relative to it. `None` for
+/// a malformed item.
+fn file_change(v: &Value, cwd: Option<&Path>) -> Option<(String, String)> {
+    let shown = |path: &str| -> String {
+        cwd.and_then(|cwd| Path::new(path).strip_prefix(cwd).ok())
+            .filter(|p| !p.as_os_str().is_empty())
+            .map_or_else(|| path.to_owned(), |p| p.to_string_lossy().into_owned())
+    };
+    let mut titles = Vec::new();
+    let mut patch = String::new();
+    for change in v["changes"].as_array()? {
+        let path = shown(change["path"].as_str()?);
+        let kind = change["kind"]["type"]
+            .as_str()
+            .or_else(|| change["kind"].as_str())
+            .unwrap_or("update");
+        let moved = change["kind"]["move_path"]
+            .as_str()
+            .map(shown)
+            .filter(|to| !to.is_empty() && *to != path);
+        titles.push(match (kind, &moved) {
+            ("add", _) => format!("Added {path}"),
+            ("delete", _) => format!("Deleted {path}"),
+            (_, Some(to)) => format!("Moved {path} → {to}"),
+            _ => format!("Edited {path}"),
+        });
+        patch.push_str(&unified(
+            &path,
+            kind,
+            moved.as_deref(),
+            change["diff"].as_str().unwrap_or(""),
+        ));
+    }
+    let mut title = titles.join(", ");
+    if !title.is_empty() && v["status"] == "declined" {
+        title.push_str(" (declined)");
+    }
+    Some((title, patch))
+}
+
+/// One file's change as a unified patch. Codex records an edit as its hunks
+/// and an added or deleted file as its whole content.
+fn unified(path: &str, kind: &str, moved: Option<&str>, diff: &str) -> String {
+    if diff.starts_with("diff --git ") {
+        let mut out = diff.to_owned();
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        return out;
+    }
+    let to = moved.unwrap_or(path);
+    let mut out = format!("diff --git a/{path} b/{to}\n");
+    if !diff.starts_with("--- ") {
+        let (old, new) = match kind {
+            "add" => ("/dev/null".to_owned(), format!("b/{to}")),
+            "delete" => (format!("a/{path}"), "/dev/null".to_owned()),
+            _ => (format!("a/{path}"), format!("b/{to}")),
+        };
+        out.push_str(&format!("--- {old}\n+++ {new}\n"));
+    }
+    let whole = matches!(kind, "add" | "delete") && !diff.starts_with(['@', '-']);
+    if whole && !diff.is_empty() {
+        let (sign, header) = if kind == "add" {
+            ('+', format!("@@ -0,0 +1,{} @@\n", diff.lines().count()))
+        } else {
+            ('-', format!("@@ -1,{} +0,0 @@\n", diff.lines().count()))
+        };
+        out.push_str(&header);
+        for line in diff.lines() {
+            out.push(sign);
+            out.push_str(line);
+            out.push('\n');
+        }
+    } else {
+        out.push_str(diff);
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+/// The messages one stored item shows: usually one. A tool call that
+/// recorded its result (an MCP call) or a file change with its patch shows
+/// the call, then the result paired to it by call id. `Some(empty)` for an
+/// item this reader knows that has nothing to show (reasoning kept only
+/// encrypted, a bootstrap wrapper, an empty message); `None` for an item it
+/// does not support or cannot read, which makes the history partial. `cwd`
+/// is the thread's directory: relative image paths and changed files are
+/// under it.
+pub(crate) fn project_all(
     id: &str,
     v: &Value,
     ts: i64,
-    preview_root: Option<&Path>,
-) -> Option<Message> {
+    cwd: Option<&Path>,
+) -> Option<Vec<Message>> {
+    let preview_root = cwd;
     let questions = if v["type"] == "agentMessage" {
         crate::questions::parse(v, id, "")
             .map(|q| q.questions)
@@ -282,6 +456,9 @@ pub(crate) fn project(
         Vec::new()
     };
     let mut previews = Vec::new();
+    let mut status = "";
+    // A call's result, shown after it.
+    let mut result: Option<String> = None;
     let (role, kind, body, phase, tool) = match v["type"].as_str()? {
         "userMessage" => (
             Role::User,
@@ -290,12 +467,14 @@ pub(crate) fn project(
                 let mut parts = Vec::new();
                 for part in v["content"].as_array()? {
                     match part["type"].as_str() {
-                        Some("text") => parts.extend(
-                            part["text"]
-                                .as_str()
-                                .filter(|s| !is_wrapper(s))
-                                .map(crate::codex::display_prompt),
-                        ),
+                        // An answer to async questions is the app's tags.
+                        Some("text") => parts.extend(part["text"].as_str().and_then(|s| {
+                            crate::questions::reply_text(s)
+                                .map(std::borrow::Cow::Owned)
+                                .or_else(|| {
+                                    (!is_wrapper(s)).then(|| crate::codex::display_prompt(s))
+                                })
+                        })),
                         Some("image" | "localImage") => {
                             let preview = preview_root
                                 .filter(|_| previews.len() < crate::inline_image::MAX_PREVIEWS)
@@ -324,6 +503,7 @@ pub(crate) fn project(
             v["phase"].as_str().unwrap_or("").into(),
             "".into(),
         ),
+        // Reasoning kept only encrypted has an empty summary: nothing to show.
         "reasoning" => (
             Role::Assistant,
             MessageKind::Text,
@@ -331,41 +511,59 @@ pub(crate) fn project(
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|v| v.as_str())
+                .filter_map(|v| v.as_str().or_else(|| v["text"].as_str()))
+                .filter(|s| !s.trim().is_empty())
                 .collect::<Vec<_>>()
                 .join("\n"),
             "reasoning".into(),
             "".into(),
         ),
-        "commandExecution" => (
-            Role::Assistant,
-            MessageKind::ToolCall,
-            format!(
-                "{}\n{}",
-                v["command"].as_str().unwrap_or(""),
-                clip(v["aggregatedOutput"].as_str().unwrap_or(""))
-            ),
-            "".into(),
-            "shell".into(),
-        ),
-        "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" => (
-            Role::Assistant,
-            MessageKind::ToolCall,
-            format!(
-                "{} {}",
-                v["tool"].as_str().unwrap_or("tool"),
-                clip(&text(&v["arguments"]))
-            ),
-            "".into(),
-            v["tool"].as_str().unwrap_or("tool").into(),
-        ),
-        "fileChange" => (
-            Role::Assistant,
-            MessageKind::ToolCall,
-            clip(&text(&v["changes"])),
-            "".into(),
-            "file_change".into(),
-        ),
+        "commandExecution" => {
+            // A non-zero exit fails the command whatever its status says.
+            status = if v["exitCode"].as_i64().is_some_and(|code| code != 0) {
+                "failed"
+            } else {
+                item_status(v)
+            };
+            (
+                Role::Assistant,
+                MessageKind::ToolCall,
+                format!(
+                    "{}\n{}",
+                    v["command"].as_str().unwrap_or(""),
+                    clip(v["aggregatedOutput"].as_str().unwrap_or(""))
+                ),
+                "".into(),
+                "shell".into(),
+            )
+        }
+        "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" => {
+            let tool = v["tool"].as_str().unwrap_or("tool");
+            status = item_status(v);
+            if v["type"] == "mcpToolCall" {
+                result = mcp_result(v, tool);
+            }
+            (
+                Role::Assistant,
+                MessageKind::ToolCall,
+                format!("{tool} {}", clip(&text(&v["arguments"]))),
+                "".into(),
+                tool.into(),
+            )
+        }
+        // Shaped like the diffs other sources show (`diff` call and result).
+        "fileChange" => {
+            let (title, patch) = file_change(v, cwd)?;
+            status = item_status(v);
+            result = (!patch.is_empty()).then(|| crate::text::clip(&patch, 32 * 1024));
+            (
+                Role::Assistant,
+                MessageKind::ToolCall,
+                clip(&title),
+                "".into(),
+                "diff".into(),
+            )
+        }
         "webSearch" => (
             Role::Assistant,
             MessageKind::ToolCall,
@@ -448,8 +646,12 @@ pub(crate) fn project(
         ),
         _ => return None,
     };
-    if body.trim().is_empty() || (kind == MessageKind::Text && is_wrapper(&body)) {
-        return None;
+    // A user message's parts were each checked for wrappers already; an
+    // answer may start like a tag.
+    if body.trim().is_empty()
+        || (kind == MessageKind::Text && v["type"] != "userMessage" && is_wrapper(&body))
+    {
+        return Some(Vec::new());
     }
     // Pagination qualifies row IDs by turn. Live question responses use the
     // original provider call ID recorded in the structured item.
@@ -458,7 +660,7 @@ pub(crate) fn project(
     } else {
         v["id"].as_str().unwrap_or(id)
     };
-    Some(Message {
+    let call = Message {
         id: format!("sqlite:{id}"),
         role,
         kind,
@@ -470,8 +672,19 @@ pub(crate) fn project(
         tool_call_id: call_id.into(),
         questions,
         preview_jpegs: previews,
-        tool_status: String::new(),
-    })
+        tool_status: status.into(),
+    };
+    let result = result.map(|text| Message {
+        id: format!("sqlite:{id}#result"),
+        role: Role::Tool,
+        kind: MessageKind::ToolResult,
+        text,
+        phase: String::new(),
+        questions: Vec::new(),
+        preview_jpegs: Vec::new(),
+        ..call.clone()
+    });
+    Some(std::iter::once(call).chain(result).collect())
 }
 /// Turn usage of a paginated thread (ADR 0375). Its SQLite projection has no
 /// token records, but the app-server still writes the thread's rollout; read
@@ -486,13 +699,35 @@ struct RolloutUsage {
 }
 impl RolloutUsage {
     fn refresh(&mut self, d: &Discovered) {
-        use std::io::{BufRead, Read, Seek};
+        use std::io::{Read, Seek};
+        // Codex compressed the rollout (or restored it) under another name:
+        // bind again and read the new file from its start.
+        if self.path.as_ref().is_some_and(|path| !path.exists()) {
+            *self = Self::default();
+        }
         if self.path.is_none() {
             self.path = receipt_rollout(d);
         }
         let Some(path) = self.path.clone() else {
             return;
         };
+        if crate::transcript::compressed(&path) {
+            // A compressed rollout is finished: it is streamed once, and
+            // again only when it is replaced. `offset` is its stored size.
+            let len = std::fs::metadata(&path).map_or(0, |m| m.len());
+            if len == self.offset {
+                return;
+            }
+            *self = Self {
+                path: Some(path.clone()),
+                ..Default::default()
+            };
+            if let Ok(input) = crate::transcript::reader(&path) {
+                self.read_lines(std::io::BufReader::new(input), 0);
+                self.offset = len;
+            }
+            return;
+        }
         let Ok(mut file) = std::fs::File::open(&path) else {
             return;
         };
@@ -507,27 +742,34 @@ impl RolloutUsage {
         if file.seek(std::io::SeekFrom::Start(self.offset)).is_err() {
             return;
         }
-        let mut reader = std::io::BufReader::new(file.take(len - self.offset));
+        let input = std::io::BufReader::new(file.take(len - self.offset));
+        self.offset = self.read_lines(input, self.offset);
+    }
+
+    /// Counts the complete lines of `input`, whose first byte is at
+    /// `offset`; returns where the first line not read starts. A line still
+    /// being written is read again next time.
+    fn read_lines(&mut self, mut input: impl std::io::BufRead, mut offset: u64) -> u64 {
         let mut line = Vec::new();
         loop {
             line.clear();
-            match reader.read_until(b'\n', &mut line) {
+            match input.read_until(b'\n', &mut line) {
                 Ok(0) | Err(_) => break,
-                // A line still being written is read again next time.
                 Ok(_) if line.last() != Some(&b'\n') => break,
                 Ok(n) => {
-                    let offset = self.offset;
-                    self.offset += n as u64;
+                    let at = offset;
+                    offset += n as u64;
                     let Ok(record) = serde_json::from_slice::<Value>(&line) else {
                         continue;
                     };
-                    if let Some(summary) = self.tracker.codex(offset, &record) {
+                    if let Some(summary) = self.tracker.codex(at, &record) {
                         self.summaries
                             .push((self.tracker.turn().to_owned(), summary));
                     }
                 }
             }
         }
+        offset
     }
 
     fn place(&self, messages: &mut Vec<Message>) {
@@ -696,15 +938,21 @@ fn read(db: &Connection, d: &Discovered) -> Result<(Vec<Message>, bool), String>
             r.get::<_, String>(1).map_err(|e| e.to_string())?
         );
         let raw: String = r.get(2).map_err(|e| e.to_string())?;
-        if let Some(m) = serde_json::from_str(&raw)
+        match serde_json::from_str(&raw)
             .ok()
-            .and_then(|v| project(&id, &v, r.get(3).ok()?, Some(&d.meta.cwd)))
+            .and_then(|v| project_all(&id, &v, r.get(3).ok()?, Some(&d.meta.cwd)))
         {
-            if ids.insert(m.id.clone()) {
-                messages.push(m);
+            // Rows come newest first and are reversed at the end: an item's
+            // own messages go in backwards to keep their order.
+            Some(shown) => {
+                for m in shown.into_iter().rev() {
+                    if ids.insert(m.id.clone()) {
+                        messages.push(m);
+                    }
+                }
             }
-        } else {
-            partial = true;
+            // Only an item this reader cannot show makes the history partial.
+            None => partial = true,
         }
     }
     messages.reverse();
@@ -1046,5 +1294,294 @@ mod store_tests {
         assert!(!next.reset);
         assert_eq!(next.messages.len(), 1);
         assert_eq!(next.messages[0].usage.as_ref().unwrap().input_tokens, 200);
+    }
+}
+
+/// Stored items the reader used to drop, misread or count as unsupported
+/// (synthetic fixtures; every value is invented).
+#[cfg(test)]
+mod item_gap_tests {
+    use super::*;
+    use serde_json::json;
+    const ID: &str = "33333333-3333-4333-8333-333333333333";
+
+    /// A thread store with one thread at `/workspace/example` whose rollout
+    /// is registered as `rollout`, and its items.
+    fn store(dir: &Path, rollout: &str, items: &[(&str, Value)]) -> (Connection, Discovered) {
+        let state = Connection::open(dir.join("state_5.sqlite")).unwrap();
+        state.execute_batch("CREATE TABLE threads(id TEXT,title TEXT,cwd TEXT,updated_at INTEGER,source TEXT,thread_source TEXT,originator TEXT,history_mode TEXT,attached_thread_parent_id TEXT,archived INTEGER,rollout_path TEXT);").unwrap();
+        state
+            .execute(
+                "INSERT INTO threads VALUES(?1,'Example','/workspace/example',10,'vscode','user','Codex Desktop','paginated',NULL,0,?2)",
+                (ID, dir.join(rollout).to_str().unwrap()),
+            )
+            .unwrap();
+        let db = Connection::open(dir.join("thread_history_1.sqlite")).unwrap();
+        db.execute_batch("CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_json TEXT,created_at_ms INTEGER,rollout_ordinal INTEGER,item_type TEXT);").unwrap();
+        for (ordinal, (item, value)) in items.iter().enumerate() {
+            insert(&db, ordinal, item, value);
+        }
+        let mut found = Vec::new();
+        merge(dir, &mut found);
+        (db, found.remove(0))
+    }
+
+    fn insert(db: &Connection, ordinal: usize, item: &str, value: &Value) {
+        db.execute(
+            "INSERT INTO thread_items VALUES(?1,'t1',?2,?3,1000,?4,?5)",
+            (
+                ID,
+                item,
+                value.to_string(),
+                ordinal as i64,
+                value["type"].as_str().unwrap(),
+            ),
+        )
+        .unwrap();
+    }
+
+    fn user(text: &str) -> Value {
+        json!({"type":"userMessage","content":[{"type":"text","text":text}]})
+    }
+
+    #[test]
+    fn encrypted_reasoning_is_skipped_but_unsupported_items_stay_partial() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, thread) = store(
+            dir.path(),
+            "missing.jsonl",
+            &[
+                ("u", user("Check the fixtures")),
+                (
+                    "r1",
+                    json!({"type":"reasoning","id":"r1","summary":[],"content":[]}),
+                ),
+                (
+                    "r2",
+                    json!({"type":"reasoning","id":"r2","summary":["Comparing both cases."],"content":[]}),
+                ),
+                (
+                    "w",
+                    user("<environment_context>example</environment_context>"),
+                ),
+                (
+                    "a",
+                    json!({"type":"agentMessage","text":"Done","phase":"final_answer"}),
+                ),
+            ],
+        );
+        let mut viewer = History::new(thread);
+        let shown = viewer.poll().unwrap().messages;
+        assert_eq!(
+            shown.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+            ["Check the fixtures", "Comparing both cases.", "Done"]
+        );
+        assert_eq!(viewer.transcript_notice(), "");
+        insert(&db, 9, "f", &json!({"type":"futureItem","id":"f"}));
+        viewer.poll().unwrap();
+        assert!(viewer.transcript_notice().starts_with("Showing available"));
+    }
+
+    #[test]
+    fn tool_calls_carry_their_status_and_result() {
+        let failed = json!({"type":"mcpToolCall","server":"s","tool":"t","arguments":{},"status":"failed",
+            "result":{"content":[{"type":"text","text":"x"}]},"error":null});
+        let shown = project_all("t1:m", &failed, 1000, None).unwrap();
+        assert_eq!(shown.len(), 2);
+        assert_eq!(
+            (shown[0].kind, shown[0].text.as_str()),
+            (MessageKind::ToolCall, "t {}")
+        );
+        assert_eq!(
+            (shown[1].kind, shown[1].role),
+            (MessageKind::ToolResult, Role::Tool)
+        );
+        assert_eq!(shown[1].text, "t (error): x");
+        assert_eq!(shown[1].id, "sqlite:t1:m#result");
+        assert_eq!(shown[1].tool_call_id, shown[0].tool_call_id);
+        assert!(shown.iter().all(|m| m.tool_status == "failed"));
+
+        let mixed = json!({"type":"mcpToolCall","server":"s","tool":"look","arguments":{"q":1},"status":"completed",
+            "result":{"content":[{"type":"text","text":"found"},{"type":"image","data":"AAAA","mimeType":"image/png"},
+                {"type":"resource","resource":{"uri":"file:///workspace/example/a.txt"}}]},"error":null});
+        let shown = project_all("t1:n", &mixed, 1000, None).unwrap();
+        assert_eq!(
+            shown[1].text,
+            "look: found\n[image: image/png]\n[resource: file:///workspace/example/a.txt]"
+        );
+        assert_eq!(shown[1].tool_status, "completed");
+
+        let error = json!({"type":"mcpToolCall","server":"s","tool":"t","arguments":{},"status":"failed","result":null,"error":{"message":"server offline"}});
+        assert_eq!(
+            project_all("e", &error, 0, None).unwrap()[1].text,
+            "t (error): server offline"
+        );
+        // Nothing recorded yet: the call alone.
+        let running = json!({"type":"mcpToolCall","server":"s","tool":"t","arguments":{},"status":"inProgress","result":null,"error":null});
+        let shown = project_all("p", &running, 0, None).unwrap();
+        assert_eq!((shown.len(), shown[0].tool_status.as_str()), (1, "running"));
+
+        let command = |status: &str, exit: Value| {
+            let item = json!({"type":"commandExecution","command":"make check","aggregatedOutput":"out","status":status,"exitCode":exit});
+            project_all("c", &item, 0, None)
+                .unwrap()
+                .remove(0)
+                .tool_status
+        };
+        assert_eq!(command("completed", json!(0)), "completed");
+        assert_eq!(command("failed", json!(2)), "failed");
+        assert_eq!(command("completed", json!(1)), "failed");
+        assert_eq!(command("declined", Value::Null), "failed");
+        assert_eq!(command("inProgress", Value::Null), "running");
+
+        // History keeps a call before its result.
+        let dir = tempfile::tempdir().unwrap();
+        let (_db, thread) = store(
+            dir.path(),
+            "missing.jsonl",
+            &[("u", user("Look it up")), ("m", failed)],
+        );
+        let shown = History::new(thread).poll().unwrap().messages;
+        assert_eq!(
+            shown.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["sqlite:t1:u", "sqlite:t1:m", "sqlite:t1:m#result"]
+        );
+    }
+
+    #[test]
+    fn question_answers_read_as_the_persons_message() {
+        let reply = |answers: Value| {
+            user(&format!(
+                "<send_user_message_question_reply>{answers}</send_user_message_question_reply>"
+            ))
+        };
+        let one = reply(
+            json!([{"questionItemId":"[\"request_user_input_async\",\"call\",0]","question":"Which view?","answer":"Summary"}]),
+        );
+        let message = project("t1:q", &one, 1000, None).unwrap();
+        assert_eq!(
+            (message.role, message.text.as_str()),
+            (Role::User, "Summary")
+        );
+        let two = reply(json!([
+            {"questionItemId":"[\"request_user_input_async\",\"call\",0]","question":"Which view?","answer":"Summary"},
+            {"questionItemId":"[\"request_user_input_async\",\"call\",1]","question":"Which period?","answer":"Last week"}
+        ]));
+        assert_eq!(
+            project("t1:q", &two, 1000, None).unwrap().text,
+            "Which view?: Summary\nWhich period?: Last week"
+        );
+        // Not an answer: hidden like any other wrapper, without a partial notice.
+        let odd =
+            user("<send_user_message_question_reply>not json</send_user_message_question_reply>");
+        assert_eq!(project_all("t1:q", &odd, 1000, None), Some(Vec::new()));
+    }
+
+    #[test]
+    fn file_changes_render_as_titled_unified_diffs() {
+        let item = json!({"type":"fileChange","id":"fc","status":"completed","changes":[
+            {"path":"/workspace/example/src/lib.rs","kind":{"type":"update","move_path":null},"diff":"@@ -1 +1 @@\n-old\n+new\n"},
+            {"path":"/workspace/example/docs/new.md","kind":{"type":"add"},"diff":"# Title\nBody\n"},
+            {"path":"/workspace/example/old.txt","kind":{"type":"delete"},"diff":"gone\n"},
+            {"path":"/workspace/example/a.rs","kind":{"type":"update","move_path":"/workspace/example/b.rs"},"diff":"@@ -2 +2 @@\n-x\n+y\n"}
+        ]});
+        let shown =
+            project_all("t1:fc", &item, 1000, Some(Path::new("/workspace/example"))).unwrap();
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[0].tool_name, "diff");
+        assert_eq!(
+            shown[0].text,
+            "Edited src/lib.rs, Added docs/new.md, Deleted old.txt, Moved a.rs → b.rs"
+        );
+        assert_eq!(
+            (shown[1].kind, shown[1].tool_name.as_str()),
+            (MessageKind::ToolResult, "diff")
+        );
+        assert_eq!(
+            shown[1].text,
+            "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n\
+             diff --git a/docs/new.md b/docs/new.md\n--- /dev/null\n+++ b/docs/new.md\n@@ -0,0 +1,2 @@\n+# Title\n+Body\n\
+             diff --git a/old.txt b/old.txt\n--- a/old.txt\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-gone\n\
+             diff --git a/a.rs b/b.rs\n--- a/a.rs\n+++ b/b.rs\n@@ -2 +2 @@\n-x\n+y\n"
+        );
+        assert!(shown.iter().all(|m| m.tool_status == "completed"));
+        assert!(
+            !shown.iter().any(|m| m.text.contains("\"kind\"")),
+            "never raw JSON"
+        );
+        let declined = json!({"type":"fileChange","id":"fc","status":"declined","changes":[
+            {"path":"/elsewhere/x.rs","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-a\n+b\n"}]});
+        let shown = project_all(
+            "t1:fc",
+            &declined,
+            1000,
+            Some(Path::new("/workspace/example")),
+        )
+        .unwrap();
+        assert_eq!(shown[0].text, "Edited /elsewhere/x.rs (declined)");
+        assert_eq!(shown[1].tool_status, "failed");
+    }
+
+    #[test]
+    fn a_compressed_rollout_still_binds_usage_and_sends() {
+        use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+        let dir = tempfile::tempdir().unwrap();
+        let header = json!({"type":"session_meta","payload":{"id":ID}});
+        let event = |payload: Value| json!({"type":"event_msg","payload":payload}).to_string();
+        let rollout = [
+            header.to_string(),
+            event(json!({"type":"task_started","turn_id":"t1"})),
+            json!({"type":"turn_context","payload":{"model":"gpt-6-astra"}}).to_string(),
+            event(json!({"type":"token_count","info":{"last_token_usage":{"input_tokens":120,"cached_input_tokens":20,"output_tokens":7}}})),
+            event(json!({"type":"task_complete"})),
+        ]
+        .join("\n")
+            + "\n";
+        // The registry still names the `.jsonl` Codex compressed.
+        std::fs::write(
+            dir.path().join("rollout-example.jsonl.zst"),
+            compress_to_vec(rollout.as_bytes(), CompressionLevel::Fastest),
+        )
+        .unwrap();
+        let (_db, thread) = store(
+            dir.path(),
+            "rollout-example.jsonl",
+            &[
+                ("u", user("Run the tests")),
+                (
+                    "a",
+                    json!({"type":"agentMessage","text":"Done","phase":"final_answer"}),
+                ),
+            ],
+        );
+        let bound = receipt_rollout(&thread).unwrap();
+        assert!(bound.ends_with("rollout-example.jsonl.zst"));
+        let mut viewer = History::new(thread.clone());
+        let shown = viewer.poll().unwrap().messages;
+        assert_eq!(shown.len(), 3);
+        assert_eq!(shown[2].usage.as_ref().unwrap().input_tokens, 120);
+        // Read once: polling again changes nothing.
+        assert!(viewer.poll().unwrap().messages.is_empty());
+        // A send binds to it without taking its old records as receipts.
+        let mut receipt = crate::receipt::Receipt::for_session(&thread, "Run the tests").unwrap();
+        assert!(!receipt.confirmed());
+        // Registered by its compressed name too; another thread's is refused.
+        let state = Connection::open(dir.path().join("state_5.sqlite")).unwrap();
+        state
+            .execute(
+                "UPDATE threads SET rollout_path=?1",
+                [dir.path()
+                    .join("rollout-example.jsonl.zst")
+                    .to_str()
+                    .unwrap()],
+            )
+            .unwrap();
+        assert_eq!(receipt_rollout(&thread), Some(bound));
+        let mut other = thread.clone();
+        other.id = "44444444-4444-4444-8444-444444444444".into();
+        state
+            .execute("UPDATE threads SET id=?1", [&other.id])
+            .unwrap();
+        assert_eq!(receipt_rollout(&other), None);
     }
 }

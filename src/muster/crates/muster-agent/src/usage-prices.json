@@ -28,7 +28,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "helicone"
   },
   "claude-3.5-haiku": {
     "cost": {
@@ -39,7 +40,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "helicone"
   },
   "claude-3.5-sonnet-v2": {
     "cost": {
@@ -50,7 +52,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "helicone"
   },
   "claude-3.7-sonnet": {
     "cost": {
@@ -61,29 +64,32 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "helicone"
   },
   "claude-4-5-sonnet": {
     "cost": {
-      "cache_read": 0.326,
-      "cache_write": 4.078,
-      "input": 2.989,
-      "output": 14.945
+      "cache_read": 0.341,
+      "cache_write": 4.264,
+      "input": 3.411,
+      "output": 17.058
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "cortecs"
   },
   "claude-4-6-sonnet": {
     "cost": {
-      "cache_read": 0.32,
-      "cache_write": 3.999,
-      "input": 3.196,
-      "output": 15.94
+      "cache_read": 0.341,
+      "cache_write": 4.264,
+      "input": 3.411,
+      "output": 17.058
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "cortecs"
   },
   "claude-4.5-haiku": {
     "cost": {
@@ -94,7 +100,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "helicone"
   },
   "claude-4.5-opus": {
     "cost": {
@@ -105,7 +112,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "helicone"
   },
   "claude-fable-5": {
     "cost": {
@@ -116,7 +124,8 @@
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-fable-5-1": {
     "cost": {
@@ -128,7 +137,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-fable-5-1@default": {
     "cost": {
@@ -140,7 +150,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-fable-5-2": {
     "cost": {
@@ -152,7 +163,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-fable-5-2@default": {
     "cost": {
@@ -164,7 +176,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-fable-5.1@eu": {
     "cost": {
@@ -176,7 +189,21 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
+  },
+  "claude-fable-5.2-fast": {
+    "cost": {
+      "cache_read": 0.4,
+      "cache_write": 20,
+      "input": 16,
+      "output": 80
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "tokenharbor"
   },
   "claude-fable-5@default": {
     "cost": {
@@ -188,7 +215,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-fable-5@eu": {
     "cost": {
@@ -200,7 +228,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
   },
   "claude-haiku-4-5": {
     "cost": {
@@ -211,7 +240,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-haiku-4-5-20251001": {
     "cost": {
@@ -223,7 +253,8 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-haiku-4-5@eu": {
     "cost": {
@@ -235,7 +266,21 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "requesty"
+  },
+  "claude-haiku-4-5@us": {
+    "cost": {
+      "cache_read": 0.11,
+      "cache_write": 1.375,
+      "input": 1.1,
+      "output": 5.5
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 200000
+    },
+    "provider": "requesty"
   },
   "claude-haiku-5-5": {
     "cost": {
@@ -258,7 +303,33 @@
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
+  },
+  "claude-haiku-5-5@apac": {
+    "cost": {
+      "cache_read": 0.011,
+      "cache_write": 0.1375,
+      "input": 0.11,
+      "output": 0.55,
+      "tiers": [
+        {
+          "cache_read": 0.055,
+          "cache_write": 0.6875,
+          "input": 0.55,
+          "output": 2.75,
+          "tier": {
+            "size": 100000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
   },
   "claude-haiku-5-5@default": {
     "cost": {
@@ -282,7 +353,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-haiku-5-5@eu": {
     "cost": {
@@ -306,7 +378,33 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
+  },
+  "claude-haiku-5-5@us": {
+    "cost": {
+      "cache_read": 0.011,
+      "cache_write": 0.1375,
+      "input": 0.11,
+      "output": 0.55,
+      "tiers": [
+        {
+          "cache_read": 0.055,
+          "cache_write": 0.6875,
+          "input": 0.55,
+          "output": 2.75,
+          "tier": {
+            "size": 100000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
   },
   "claude-mythos-5": {
     "cost": {
@@ -339,7 +437,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "helicone"
   },
   "claude-opus-4-1": {
     "cost": {
@@ -350,7 +449,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "helicone"
   },
   "claude-opus-4-1-20250805-thinking": {
     "cost": {
@@ -360,7 +460,8 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "302ai"
   },
   "claude-opus-4-1@20250805": {
     "cost": {
@@ -372,7 +473,8 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-opus-4-5": {
     "cost": {
@@ -383,7 +485,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-opus-4-5-20251101": {
     "cost": {
@@ -395,7 +498,8 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-opus-4-5-think": {
     "cost": {
@@ -407,7 +511,8 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "aihubmix"
   },
   "claude-opus-4-5@eu": {
     "cost": {
@@ -419,7 +524,21 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "requesty"
+  },
+  "claude-opus-4-5@us": {
+    "cost": {
+      "cache_read": 0.55,
+      "cache_write": 6.875,
+      "input": 5.5,
+      "output": 27.5
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 200000
+    },
+    "provider": "requesty"
   },
   "claude-opus-4-6": {
     "cost": {
@@ -430,7 +549,8 @@
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-opus-4-6-think": {
     "cost": {
@@ -442,7 +562,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "aihubmix"
   },
   "claude-opus-4-6@default": {
     "cost": {
@@ -454,7 +575,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-opus-4-6@eu": {
     "cost": {
@@ -466,7 +588,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
   },
   "claude-opus-4-7": {
     "cost": {
@@ -477,7 +600,8 @@
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-opus-4-7-think": {
     "cost": {
@@ -489,7 +613,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "aihubmix"
   },
   "claude-opus-4-7-thinking": {
     "cost": {
@@ -499,7 +624,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "302ai"
   },
   "claude-opus-4-7@default": {
     "cost": {
@@ -511,7 +637,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-opus-4-7@eu": {
     "cost": {
@@ -523,7 +650,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
   },
   "claude-opus-4-8": {
     "cost": {
@@ -534,7 +662,8 @@
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-opus-4-8-fast": {
     "cost": {
@@ -558,7 +687,21 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "aihubmix"
+  },
+  "claude-opus-4-8@apac": {
+    "cost": {
+      "cache_read": 0.55,
+      "cache_write": 6.875,
+      "input": 5.5,
+      "output": 27.5
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
   },
   "claude-opus-4-8@default": {
     "cost": {
@@ -570,7 +713,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-opus-4-8@eu": {
     "cost": {
@@ -582,7 +726,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
   },
   "claude-opus-4@20250514": {
     "cost": {
@@ -593,7 +738,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-opus-5": {
     "cost": {
@@ -604,7 +750,8 @@
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-opus-5-5": {
     "cost": {
@@ -616,7 +763,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-opus-5-5-fast": {
     "cost": {
@@ -630,6 +778,19 @@
       "context": 1000000
     }
   },
+  "claude-opus-5-5@apac": {
+    "cost": {
+      "cache_read": 0.22,
+      "cache_write": 5.5,
+      "input": 4.4,
+      "output": 22
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
+  },
   "claude-opus-5-5@default": {
     "cost": {
       "cache_read": 0.2,
@@ -640,7 +801,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-opus-5-5@eu": {
     "cost": {
@@ -652,7 +814,21 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
+  },
+  "claude-opus-5-5@us": {
+    "cost": {
+      "cache_read": 0.22,
+      "cache_write": 5.5,
+      "input": 4.4,
+      "output": 22
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
   },
   "claude-opus-5-fast": {
     "cost": {
@@ -664,7 +840,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "tokenharbor"
   },
   "claude-opus-5-thinking": {
     "cost": {
@@ -676,7 +853,34 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "302ai"
+  },
+  "claude-opus-5.5-fast": {
+    "cost": {
+      "cache_read": 0.4,
+      "cache_write": 10,
+      "input": 8,
+      "output": 40
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "tokenharbor"
+  },
+  "claude-opus-5@apac": {
+    "cost": {
+      "cache_read": 0.55,
+      "cache_write": 6.875,
+      "input": 5.5,
+      "output": 27.5
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
   },
   "claude-opus-5@default": {
     "cost": {
@@ -688,7 +892,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-opus-5@eu": {
     "cost": {
@@ -700,51 +905,69 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
+  },
+  "claude-opus-5@us": {
+    "cost": {
+      "cache_read": 0.55,
+      "cache_write": 6.875,
+      "input": 5.5,
+      "output": 27.5
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
   },
   "claude-opus4-5": {
     "cost": {
-      "cache_read": 0.531,
-      "cache_write": 6.645,
-      "input": 5.313,
-      "output": 26.568
+      "cache_read": 0.569,
+      "cache_write": 7.108,
+      "input": 5.687,
+      "output": 28.436
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "cortecs"
   },
   "claude-opus4-6": {
     "cost": {
-      "cache_read": 0.531,
-      "cache_write": 6.645,
-      "input": 5.313,
-      "output": 26.561
+      "cache_read": 0.569,
+      "cache_write": 7.108,
+      "input": 5.687,
+      "output": 28.436
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "cortecs"
   },
   "claude-opus4-7": {
     "cost": {
-      "cache_read": 0.544,
-      "cache_write": 6.797,
-      "input": 5.437,
-      "output": 27.186
+      "cache_read": 0.569,
+      "cache_write": 7.108,
+      "input": 5.687,
+      "output": 28.436
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "cortecs"
   },
   "claude-opus4-8": {
     "cost": {
-      "cache_read": 0.544,
-      "cache_write": 6.797,
-      "input": 5.437,
-      "output": 27.186
+      "cache_read": 0.569,
+      "cache_write": 7.108,
+      "input": 5.687,
+      "output": 28.436
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "cortecs"
   },
   "claude-sonnet-4": {
     "cost": {
@@ -767,7 +990,8 @@
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "opencode"
   },
   "claude-sonnet-4-5": {
     "cost": {
@@ -778,19 +1002,31 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "azure"
   },
   "claude-sonnet-4-5-20250929": {
     "cost": {
       "cache_read": 0.3,
       "cache_write": 3.75,
       "input": 3,
-      "output": 15
+      "output": 15,
+      "tiers": [
+        {
+          "input": 6,
+          "output": 22.5,
+          "tier": {
+            "size": 200000,
+            "type": "context"
+          }
+        }
+      ]
     },
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "302ai"
   },
   "claude-sonnet-4-5-20250929-thinking": {
     "cost": {
@@ -812,7 +1048,8 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "302ai"
   },
   "claude-sonnet-4-5-think": {
     "cost": {
@@ -836,11 +1073,12 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "aihubmix"
   },
   "claude-sonnet-4-5@eu": {
     "cost": {
-      "cache_read": 0.3,
+      "cache_read": 0.33,
       "cache_write": 4.125,
       "input": 3.3,
       "output": 16.5,
@@ -860,7 +1098,33 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
+  },
+  "claude-sonnet-4-5@us": {
+    "cost": {
+      "cache_read": 0.33,
+      "cache_write": 4.125,
+      "input": 3.3,
+      "output": 16.5,
+      "tiers": [
+        {
+          "cache_read": 0.6,
+          "cache_write": 8.25,
+          "input": 6.6,
+          "output": 24.75,
+          "tier": {
+            "size": 200000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
   },
   "claude-sonnet-4-6": {
     "cost": {
@@ -871,7 +1135,8 @@
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-sonnet-4-6-think": {
     "cost": {
@@ -883,7 +1148,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "aihubmix"
   },
   "claude-sonnet-4-6-thinking": {
     "cost": {
@@ -905,7 +1171,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "302ai"
   },
   "claude-sonnet-4-6@default": {
     "cost": {
@@ -917,11 +1184,12 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-sonnet-4-6@eu": {
     "cost": {
-      "cache_read": 0.3,
+      "cache_read": 0.33,
       "cache_write": 4.125,
       "input": 3.3,
       "output": 16.5
@@ -929,7 +1197,21 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
+  },
+  "claude-sonnet-4-6@us": {
+    "cost": {
+      "cache_read": 0.33,
+      "cache_write": 4.125,
+      "input": 3.3,
+      "output": 16.5
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
   },
   "claude-sonnet-4@20250514": {
     "cost": {
@@ -940,7 +1222,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-sonnet-4@eu": {
     "cost": {
@@ -974,7 +1257,8 @@
     },
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
   },
   "claude-sonnet-5-5": {
     "cost": {
@@ -986,7 +1270,21 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "anthropic"
+  },
+  "claude-sonnet-5-5@apac": {
+    "cost": {
+      "cache_read": 0.11,
+      "cache_write": 2.75,
+      "input": 2.2,
+      "output": 11
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
   },
   "claude-sonnet-5-5@default": {
     "cost": {
@@ -998,9 +1296,36 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-sonnet-5-5@eu": {
+    "cost": {
+      "cache_read": 0.11,
+      "cache_write": 2.75,
+      "input": 2.2,
+      "output": 11
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
+  },
+  "claude-sonnet-5-5@us": {
+    "cost": {
+      "cache_read": 0.11,
+      "cache_write": 2.75,
+      "input": 2.2,
+      "output": 11
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
+  },
+  "claude-sonnet-5@apac": {
     "cost": {
       "cache_read": 0.22,
       "cache_write": 2.75,
@@ -1010,7 +1335,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
   },
   "claude-sonnet-5@default": {
     "cost": {
@@ -1022,7 +1348,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "google-vertex"
   },
   "claude-sonnet-5@eu": {
     "cost": {
@@ -1034,17 +1361,31 @@
     "exactOnly": true,
     "limit": {
       "context": 1000000
-    }
+    },
+    "provider": "requesty"
+  },
+  "claude-sonnet-5@us": {
+    "cost": {
+      "cache_read": 0.22,
+      "cache_write": 2.75,
+      "input": 2.2,
+      "output": 11
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1000000
+    },
+    "provider": "requesty"
   },
   "gpt-3.5-turbo": {
     "cost": {
-      "cache_read": 0,
       "input": 0.5,
       "output": 1.5
     },
     "limit": {
-      "context": 16385
-    }
+      "context": 4097
+    },
+    "provider": "edenai"
   },
   "gpt-3.5-turbo-0125": {
     "cost": {
@@ -1054,7 +1395,8 @@
     "exactOnly": true,
     "limit": {
       "context": 16384
-    }
+    },
+    "provider": "azure"
   },
   "gpt-3.5-turbo-1106": {
     "cost": {
@@ -1064,7 +1406,8 @@
     "exactOnly": true,
     "limit": {
       "context": 16384
-    }
+    },
+    "provider": "azure"
   },
   "gpt-3.5-turbo-instruct": {
     "cost": {
@@ -1074,7 +1417,8 @@
     "exactOnly": true,
     "limit": {
       "context": 4096
-    }
+    },
+    "provider": "azure"
   },
   "gpt-4": {
     "cost": {
@@ -1082,8 +1426,9 @@
       "output": 60
     },
     "limit": {
-      "context": 8192
-    }
+      "context": 8191
+    },
+    "provider": "edenai"
   },
   "gpt-4-turbo": {
     "cost": {
@@ -1093,7 +1438,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "azure"
   },
   "gpt-4-turbo-vision": {
     "cost": {
@@ -1103,7 +1449,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "azure"
   },
   "gpt-4.1": {
     "cost": {
@@ -1114,7 +1461,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1047576
-    }
+    },
+    "provider": "openai"
   },
   "gpt-4.1-mini": {
     "cost": {
@@ -1125,7 +1473,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1047576
-    }
+    },
+    "provider": "openai"
   },
   "gpt-4.1-mini-2025-04-14": {
     "cost": {
@@ -1147,7 +1496,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1047576
-    }
+    },
+    "provider": "requesty"
   },
   "gpt-4.1-nano": {
     "cost": {
@@ -1158,7 +1508,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1047576
-    }
+    },
+    "provider": "azure"
   },
   "gpt-4.1-nano@eu": {
     "cost": {
@@ -1169,7 +1520,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1047576
-    }
+    },
+    "provider": "requesty"
   },
   "gpt-4.1@eu": {
     "cost": {
@@ -1180,7 +1532,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1047576
-    }
+    },
+    "provider": "requesty"
   },
   "gpt-4o": {
     "cost": {
@@ -1190,7 +1543,8 @@
     },
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-4o-2024-05-13": {
     "cost": {
@@ -1211,7 +1565,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-4o-2024-11-20": {
     "cost": {
@@ -1222,7 +1577,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-4o-mini": {
     "cost": {
@@ -1233,7 +1589,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-4o-mini-transcribe": {
     "cost": {
@@ -1243,7 +1600,8 @@
     "exactOnly": true,
     "limit": {
       "context": 16000
-    }
+    },
+    "provider": "llmgateway"
   },
   "gpt-4o-mini@eu": {
     "cost": {
@@ -1254,7 +1612,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "requesty"
   },
   "gpt-4o-transcribe": {
     "cost": {
@@ -1264,7 +1623,8 @@
     "exactOnly": true,
     "limit": {
       "context": 16000
-    }
+    },
+    "provider": "llmgateway"
   },
   "gpt-5": {
     "cost": {
@@ -1274,7 +1634,8 @@
     },
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5-chat-latest": {
     "cost": {
@@ -1285,7 +1646,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "helicone"
   },
   "gpt-5-codex": {
     "cost": {
@@ -1296,7 +1658,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "azure"
   },
   "gpt-5-mini": {
     "cost": {
@@ -1307,7 +1670,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5-mini@eu": {
     "cost": {
@@ -1318,7 +1682,8 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "requesty"
   },
   "gpt-5-nano": {
     "cost": {
@@ -1329,7 +1694,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5-nano@eu": {
     "cost": {
@@ -1340,7 +1706,8 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "requesty"
   },
   "gpt-5-pro": {
     "cost": {
@@ -1350,7 +1717,20 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
+  },
+  "gpt-5-search-api": {
+    "cost": {
+      "cache_read": 0.125,
+      "input": 1.25,
+      "output": 10
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 272000
+    },
+    "provider": "edenai"
   },
   "gpt-5-thinking": {
     "cost": {
@@ -1360,7 +1740,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "302ai"
   },
   "gpt-5.1": {
     "cost": {
@@ -1371,7 +1752,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5.1-chat-latest": {
     "cost": {
@@ -1382,7 +1764,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "helicone"
   },
   "gpt-5.1-codex": {
     "cost": {
@@ -1393,7 +1776,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "azure"
   },
   "gpt-5.1-codex-max": {
     "cost": {
@@ -1404,7 +1788,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "azure"
   },
   "gpt-5.1-codex-mini": {
     "cost": {
@@ -1415,7 +1800,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "azure"
   },
   "gpt-5.1@eu": {
     "cost": {
@@ -1426,7 +1812,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "requesty"
   },
   "gpt-5.2": {
     "cost": {
@@ -1437,7 +1824,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5.2-chat-latest": {
     "cost": {
@@ -1447,7 +1835,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "302ai"
   },
   "gpt-5.2-codex": {
     "cost": {
@@ -1458,7 +1847,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "azure"
   },
   "gpt-5.2-pro": {
     "cost": {
@@ -1468,7 +1858,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5.3-chat-latest": {
     "cost": {
@@ -1478,7 +1869,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "302ai"
   },
   "gpt-5.3-codex": {
     "cost": {
@@ -1489,7 +1881,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5.3-codex-spark": {
     "cost": {
@@ -1500,7 +1893,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "opencode"
   },
   "gpt-5.3-codex-xhigh": {
     "cost": {
@@ -1532,7 +1926,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5.4-mini": {
     "cost": {
@@ -1543,7 +1938,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5.4-nano": {
     "cost": {
@@ -1554,7 +1950,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5.4-pro": {
     "cost": {
@@ -1574,7 +1971,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5.4@eu": {
     "cost": {
@@ -1596,7 +1994,31 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
+  },
+  "gpt-5.4@us": {
+    "cost": {
+      "cache_read": 0.25,
+      "input": 2.5,
+      "output": 15,
+      "tiers": [
+        {
+          "cache_read": 0.5,
+          "input": 5,
+          "output": 22.5,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
   },
   "gpt-5.5": {
     "cost": {
@@ -1618,7 +2040,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5.5-pro": {
     "cost": {
@@ -1638,16 +2061,19 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-5.5@eu": {
     "cost": {
       "cache_read": 0.55,
+      "cache_write": 5.5,
       "input": 5.5,
       "output": 33,
       "tiers": [
         {
           "cache_read": 1.1,
+          "cache_write": 11,
           "input": 11,
           "output": 49.5,
           "tier": {
@@ -1660,20 +2086,21 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
   },
-  "gpt-5.6": {
+  "gpt-5.5@us": {
     "cost": {
-      "cache_read": 0.4,
+      "cache_read": 0.5,
       "cache_write": 5,
-      "input": 4,
-      "output": 20,
+      "input": 5,
+      "output": 30,
       "tiers": [
         {
-          "cache_read": 0.8,
+          "cache_read": 1,
           "cache_write": 10,
-          "input": 8,
-          "output": 30,
+          "input": 10,
+          "output": 45,
           "tier": {
             "size": 272000,
             "type": "context"
@@ -1684,7 +2111,33 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
+  },
+  "gpt-5.6": {
+    "cost": {
+      "cache_read": 0.5,
+      "cache_write": 6.25,
+      "input": 5,
+      "output": 30,
+      "tiers": [
+        {
+          "cache_read": 1,
+          "cache_write": 12.5,
+          "input": 10,
+          "output": 45,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "openai"
   },
   "gpt-5.6-luna": {
     "cost": {
@@ -1708,7 +2161,21 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
+  },
+  "gpt-5.6-luna-fast": {
+    "cost": {
+      "cache_read": 0.04,
+      "cache_write": 0.5,
+      "input": 0.4,
+      "output": 2.4
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "tokenharbor"
   },
   "gpt-5.6-luna-pro": {
     "cost": {
@@ -1719,7 +2186,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "302ai"
   },
   "gpt-5.6-luna@eu": {
     "cost": {
@@ -1743,20 +2211,21 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
   },
-  "gpt-5.6-sol": {
+  "gpt-5.6-luna@us": {
     "cost": {
-      "cache_read": 0.4,
-      "cache_write": 5,
-      "input": 4,
-      "output": 20,
+      "cache_read": 0.02,
+      "cache_write": 0.25,
+      "input": 0.2,
+      "output": 1.2,
       "tiers": [
         {
-          "cache_read": 0.8,
-          "cache_write": 10,
-          "input": 8,
-          "output": 30,
+          "cache_read": 0.04,
+          "cache_write": 0.5,
+          "input": 0.4,
+          "output": 1.8,
           "tier": {
             "size": 272000,
             "type": "context"
@@ -1767,7 +2236,46 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
+  },
+  "gpt-5.6-sol": {
+    "cost": {
+      "cache_read": 0.5,
+      "cache_write": 6.25,
+      "input": 5,
+      "output": 30,
+      "tiers": [
+        {
+          "cache_read": 1,
+          "cache_write": 12.5,
+          "input": 10,
+          "output": 45,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "openai"
+  },
+  "gpt-5.6-sol-fast": {
+    "cost": {
+      "cache_read": 0.8,
+      "cache_write": 10,
+      "input": 8,
+      "output": 40
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "tokenharbor"
   },
   "gpt-5.6-sol-pro": {
     "cost": {
@@ -1778,7 +2286,33 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "302ai"
+  },
+  "gpt-5.6-sol@apac": {
+    "cost": {
+      "cache_read": 0.44,
+      "cache_write": 5.5,
+      "input": 4.4,
+      "output": 22,
+      "tiers": [
+        {
+          "cache_read": 0.88,
+          "cache_write": 11,
+          "input": 8.8,
+          "output": 33,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
   },
   "gpt-5.6-sol@eu": {
     "cost": {
@@ -1802,7 +2336,33 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
+  },
+  "gpt-5.6-sol@us": {
+    "cost": {
+      "cache_read": 0.4,
+      "cache_write": 5,
+      "input": 4,
+      "output": 20,
+      "tiers": [
+        {
+          "cache_read": 0.8,
+          "cache_write": 10,
+          "input": 8,
+          "output": 30,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
   },
   "gpt-5.6-terra": {
     "cost": {
@@ -1826,7 +2386,21 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
+  },
+  "gpt-5.6-terra-fast": {
+    "cost": {
+      "cache_read": 0.4,
+      "cache_write": 5,
+      "input": 4,
+      "output": 24
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "tokenharbor"
   },
   "gpt-5.6-terra-pro": {
     "cost": {
@@ -1837,7 +2411,8 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "302ai"
   },
   "gpt-5.6-terra@eu": {
     "cost": {
@@ -1861,7 +2436,33 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
+  },
+  "gpt-5.6-terra@us": {
+    "cost": {
+      "cache_read": 0.2,
+      "cache_write": 2.5,
+      "input": 2,
+      "output": 12,
+      "tiers": [
+        {
+          "cache_read": 0.4,
+          "cache_write": 5,
+          "input": 4,
+          "output": 18,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
   },
   "gpt-5@eu": {
     "cost": {
@@ -1872,7 +2473,8 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "requesty"
   },
   "gpt-6-astra": {
     "cost": {
@@ -1895,7 +2497,81 @@
     },
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
+  },
+  "gpt-6-astra-fast": {
+    "cost": {
+      "cache_read": 2,
+      "cache_write": 25,
+      "input": 20,
+      "output": 100,
+      "tiers": [
+        {
+          "cache_read": 4,
+          "cache_write": 50,
+          "input": 40,
+          "output": 150,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "tokenharbor"
+  },
+  "gpt-6-astra-healthcare": {
+    "cost": {
+      "cache_read": 1,
+      "input": 10,
+      "output": 50,
+      "tiers": [
+        {
+          "cache_read": 2,
+          "input": 20,
+          "output": 75,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "openai"
+  },
+  "gpt-6-astra@us": {
+    "cost": {
+      "cache_read": 1,
+      "cache_write": 12.5,
+      "input": 10,
+      "output": 50,
+      "tiers": [
+        {
+          "cache_read": 2,
+          "cache_write": 25,
+          "input": 20,
+          "output": 75,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
   },
   "gpt-6-luna": {
     "cost": {
@@ -1918,7 +2594,33 @@
     },
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
+  },
+  "gpt-6-luna-fast": {
+    "cost": {
+      "cache_read": 0.02,
+      "cache_write": 0.25,
+      "input": 0.2,
+      "output": 1,
+      "tiers": [
+        {
+          "cache_read": 0.04,
+          "cache_write": 0.5,
+          "input": 0.4,
+          "output": 1.5,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "tokenharbor"
   },
   "gpt-6-luna@eu": {
     "cost": {
@@ -1942,7 +2644,33 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
+  },
+  "gpt-6-luna@us": {
+    "cost": {
+      "cache_read": 0.01,
+      "cache_write": 0.125,
+      "input": 0.1,
+      "output": 0.5,
+      "tiers": [
+        {
+          "cache_read": 0.02,
+          "cache_write": 0.25,
+          "input": 0.2,
+          "output": 0.75,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
   },
   "gpt-6-sol": {
     "cost": {
@@ -1965,7 +2693,33 @@
     },
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
+  },
+  "gpt-6-sol-fast": {
+    "cost": {
+      "cache_read": 0.4,
+      "cache_write": 5,
+      "input": 4,
+      "output": 20,
+      "tiers": [
+        {
+          "cache_read": 0.8,
+          "cache_write": 10,
+          "input": 8,
+          "output": 30,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "tokenharbor"
   },
   "gpt-6-sol@eu": {
     "cost": {
@@ -1989,7 +2743,33 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
+  },
+  "gpt-6-sol@us": {
+    "cost": {
+      "cache_read": 0.2,
+      "cache_write": 2.5,
+      "input": 2,
+      "output": 10,
+      "tiers": [
+        {
+          "cache_read": 0.4,
+          "cache_write": 5,
+          "input": 4,
+          "output": 15,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
   },
   "gpt-6.1-sol": {
     "cost": {
@@ -2012,7 +2792,56 @@
     },
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
+  },
+  "gpt-6.1-sol-fast": {
+    "cost": {
+      "cache_read": 0.2,
+      "cache_write": 5,
+      "input": 4,
+      "output": 20,
+      "tiers": [
+        {
+          "cache_read": 0.4,
+          "cache_write": 10,
+          "input": 8,
+          "output": 30,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "tokenharbor"
+  },
+  "gpt-6.1-sol-healthcare": {
+    "cost": {
+      "cache_read": 0.1,
+      "input": 2,
+      "output": 10,
+      "tiers": [
+        {
+          "cache_read": 0.2,
+          "input": 4,
+          "output": 15,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "openai"
   },
   "gpt-6.1-sol@eu": {
     "cost": {
@@ -2036,7 +2865,33 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
+  },
+  "gpt-6.1-sol@us": {
+    "cost": {
+      "cache_read": 0.1,
+      "cache_write": 2.5,
+      "input": 2,
+      "output": 10,
+      "tiers": [
+        {
+          "cache_read": 0.2,
+          "cache_write": 5,
+          "input": 4,
+          "output": 15,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
   },
   "gpt-6.1-terra": {
     "cost": {
@@ -2059,7 +2914,33 @@
     },
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "openai"
+  },
+  "gpt-6.1-terra-fast": {
+    "cost": {
+      "cache_read": 0.1,
+      "cache_write": 2.5,
+      "input": 2,
+      "output": 10,
+      "tiers": [
+        {
+          "cache_read": 0.2,
+          "cache_write": 5,
+          "input": 4,
+          "output": 15,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "tokenharbor"
   },
   "gpt-6.1-terra@eu": {
     "cost": {
@@ -2083,28 +2964,191 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "requesty"
   },
-  "gpt-chat-latest": {
+  "gpt-6.1-terra@us": {
     "cost": {
-      "cache_read": 0.5,
-      "input": 5,
-      "output": 30
+      "cache_read": 0.05,
+      "cache_write": 1.25,
+      "input": 1,
+      "output": 5,
+      "tiers": [
+        {
+          "cache_read": 0.1,
+          "cache_write": 2.5,
+          "input": 2,
+          "output": 7.5,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
     },
     "exactOnly": true,
     "limit": {
-      "context": 400000
-    }
+      "context": 1050000
+    },
+    "provider": "requesty"
   },
-  "gpt-daybreak-blue-latest": {
+  "gpt-6.2-astra": {
     "cost": {
       "cache_read": 0.4,
+      "cache_write": 10,
+      "input": 8,
+      "output": 40,
+      "tiers": [
+        {
+          "cache_read": 0.8,
+          "cache_write": 20,
+          "input": 16,
+          "output": 60,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "openai"
+  },
+  "gpt-6.2-astra-fast": {
+    "cost": {
+      "cache_read": 0.8,
+      "cache_write": 20,
+      "input": 16,
+      "output": 80,
+      "tiers": [
+        {
+          "cache_read": 1.6,
+          "cache_write": 40,
+          "input": 32,
+          "output": 120,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "tokenharbor"
+  },
+  "gpt-6.2-astra-healthcare": {
+    "cost": {
+      "cache_read": 0.4,
+      "cache_write": 10,
+      "input": 8,
+      "output": 40,
+      "tiers": [
+        {
+          "cache_read": 0.8,
+          "cache_write": 20,
+          "input": 16,
+          "output": 60,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "openai"
+  },
+  "gpt-6.2-astra@eu": {
+    "cost": {
+      "cache_read": 0.48,
+      "cache_write": 12,
+      "input": 9.6,
+      "output": 48,
+      "tiers": [
+        {
+          "cache_read": 0.96,
+          "cache_write": 24,
+          "input": 19.2,
+          "output": 72,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
+  },
+  "gpt-6.2-astra@us": {
+    "cost": {
+      "cache_read": 0.4,
+      "cache_write": 10,
+      "input": 8,
+      "output": 40,
+      "tiers": [
+        {
+          "cache_read": 0.8,
+          "cache_write": 20,
+          "input": 16,
+          "output": 60,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
+  },
+  "gpt-6.2-sol": {
+    "cost": {
+      "cache_read": 0.1,
+      "cache_write": 2.5,
+      "input": 2,
+      "output": 10,
+      "tiers": [
+        {
+          "cache_read": 0.2,
+          "cache_write": 5,
+          "input": 4,
+          "output": 15,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "openai"
+  },
+  "gpt-6.2-sol-fast": {
+    "cost": {
+      "cache_read": 0.2,
       "cache_write": 5,
       "input": 4,
       "output": 20,
       "tiers": [
         {
-          "cache_read": 0.8,
+          "cache_read": 0.4,
           "cache_write": 10,
           "input": 8,
           "output": 30,
@@ -2118,7 +3162,120 @@
     "exactOnly": true,
     "limit": {
       "context": 1050000
-    }
+    },
+    "provider": "tokenharbor"
+  },
+  "gpt-6.2-sol-healthcare": {
+    "cost": {
+      "cache_read": 0.1,
+      "cache_write": 2.5,
+      "input": 2,
+      "output": 10,
+      "tiers": [
+        {
+          "cache_read": 0.2,
+          "cache_write": 5,
+          "input": 4,
+          "output": 15,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "openai"
+  },
+  "gpt-6.2-sol@eu": {
+    "cost": {
+      "cache_read": 0.12,
+      "cache_write": 3,
+      "input": 2.4,
+      "output": 12,
+      "tiers": [
+        {
+          "cache_read": 0.24,
+          "cache_write": 6,
+          "input": 4.8,
+          "output": 18,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
+  },
+  "gpt-6.2-sol@us": {
+    "cost": {
+      "cache_read": 0.1,
+      "cache_write": 2.5,
+      "input": 2,
+      "output": 10,
+      "tiers": [
+        {
+          "cache_read": 0.2,
+          "cache_write": 5,
+          "input": 4,
+          "output": 15,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "requesty"
+  },
+  "gpt-chat-latest": {
+    "cost": {
+      "cache_read": 0.5,
+      "input": 5,
+      "output": 30
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 128000
+    },
+    "provider": "azure"
+  },
+  "gpt-daybreak-blue-latest": {
+    "cost": {
+      "cache_read": 0.5,
+      "cache_write": 6.25,
+      "input": 5,
+      "output": 30,
+      "tiers": [
+        {
+          "cache_read": 1,
+          "cache_write": 12.5,
+          "input": 10,
+          "output": 45,
+          "tier": {
+            "size": 272000,
+            "type": "context"
+          }
+        }
+      ]
+    },
+    "exactOnly": true,
+    "limit": {
+      "context": 1050000
+    },
+    "provider": "openai"
   },
   "gpt-daybreak-red-latest": {
     "cost": {
@@ -2130,27 +3287,29 @@
     "exactOnly": true,
     "limit": {
       "context": 400000
-    }
+    },
+    "provider": "openai"
   },
   "gpt-oss-120b": {
     "cost": {
-      "cache_read": 0.35,
-      "input": 0.35,
-      "output": 0.75
+      "input": 0.15,
+      "output": 0.6
     },
     "limit": {
       "context": 131072
-    }
+    },
+    "provider": "azure"
   },
   "gpt-oss-20b": {
     "cost": {
-      "cache_read": 0.00371429,
-      "input": 0.036,
-      "output": 0.15428571
+      "cache_read": 0.0045,
+      "input": 0.009,
+      "output": 0.045
     },
     "limit": {
       "context": 131072
-    }
+    },
+    "provider": "edenai"
   },
   "gpt-oss-safeguard-120b": {
     "cost": {
@@ -2159,7 +3318,18 @@
     },
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "cortecs"
+  },
+  "gpt-oss-safeguard-20b": {
+    "cost": {
+      "input": 0.07,
+      "output": 0.2
+    },
+    "limit": {
+      "context": 131072
+    },
+    "provider": "concentrate"
   },
   "gpt-oss:120b": {
     "cost": {
@@ -2169,7 +3339,8 @@
     },
     "limit": {
       "context": 131072
-    }
+    },
+    "provider": "ollama-cloud"
   },
   "gpt-oss:20b": {
     "cost": {
@@ -2179,7 +3350,8 @@
     },
     "limit": {
       "context": 131072
-    }
+    },
+    "provider": "ollama-cloud"
   },
   "o1": {
     "cost": {
@@ -2189,7 +3361,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "helicone"
   },
   "o1-mini": {
     "cost": {
@@ -2200,7 +3373,8 @@
     "exactOnly": true,
     "limit": {
       "context": 128000
-    }
+    },
+    "provider": "helicone"
   },
   "o1-pro": {
     "cost": {
@@ -2220,7 +3394,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "openai"
   },
   "o3-mini": {
     "cost": {
@@ -2231,7 +3406,8 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "helicone"
   },
   "o3-pro": {
     "cost": {
@@ -2241,7 +3417,8 @@
     "exactOnly": true,
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "openai"
   },
   "o4-mini": {
     "cost": {
@@ -2251,7 +3428,8 @@
     },
     "limit": {
       "context": 200000
-    }
+    },
+    "provider": "aihubmix"
   },
   "o4-mini@eu": {
     "cost": {

@@ -66,6 +66,10 @@ struct Args {
     /// Never upload logs.
     #[arg(long)]
     no_log_upload: bool,
+    /// Keep the bundled price catalog: no daily check of the published one
+    /// (ADR 0390). $MUSTER_PRICE_REFRESH=off does the same.
+    #[arg(long)]
+    no_price_refresh: bool,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -266,6 +270,18 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         std::env::var("MUSTER_LOG_UPLOAD").ok(),
         !cfg!(debug_assertions),
     );
+    // A daily check of the published price catalog (ADR 0390);
+    // `MUSTER_PRICE_REFRESH=off` keeps the bundled one.
+    config.price_refresh = !args.no_price_refresh
+        && !std::env::var("MUSTER_PRICE_REFRESH")
+            .is_ok_and(|v| matches!(v.trim(), "off" | "0" | "false" | "no"));
+    // Problem reports go to the collector beside the log uploads (ADR 0391):
+    // $MUSTER_REPORT_URL, else the production collector in a release build.
+    config.report_url = match std::env::var("MUSTER_REPORT_URL") {
+        Ok(url) if matches!(url.trim(), "off" | "0" | "false" | "no") => None,
+        Ok(url) if !url.trim().is_empty() => Some(url.trim().to_string()),
+        _ => (!cfg!(debug_assertions)).then(|| muster_logs::report::DEFAULT_URL.to_string()),
+    };
     let daemon = Daemon::start(config).await?;
     let ctrl_c = tokio::signal::ctrl_c();
     #[cfg(unix)]

@@ -116,6 +116,10 @@ Shared Rust bundles an offline OpenAI and Claude price catalog. Each estimate
 shows the catalog date. The bundle includes published Fast, Flex and Ultrafast
 multipliers and keeps the last rates for delisted model IDs used in older
 transcripts. The revision and date are in `usage-price-tiers.json`.
+Desktop daemons check the same two tables on this repository's main branch
+once a day and price with them when they are valid and newer
+([ADR 0390](adr/0390-daily-price-catalog-refresh.md)), so landing a refresh
+reaches installed desktops without a release.
 
 To refresh both tables, run
 `python3 scripts/refresh-usage-prices.py /path/to/ccusage <tag-or-commit>`

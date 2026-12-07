@@ -4773,3 +4773,152 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
     state.agents.device_id = "*".into();
     assert_eq!(opened(&mut state), "mini");
 }
+
+#[tokio::test]
+async fn a_problem_report_is_prepared_on_a_device_reviewed_and_filed() {
+    use app::report_action::Kind;
+    let (_dir, ctx, mut state) = phone().await;
+    state.network = Some(network_of(vec![
+        mac("mini", "online"),
+        mac("old", "online"),
+    ]));
+    let takes_reports = v1::DeviceInfo {
+        platform: "macos".into(),
+        services: vec![muster_proto::REPORTS.into()],
+        ..Default::default()
+    };
+    state.manual_devices.insert("mini".into(), takes_reports);
+    state.manual_devices.insert(
+        "old".into(),
+        v1::DeviceInfo {
+            platform: "macos".into(),
+            ..Default::default()
+        },
+    );
+    let session = |id: &str, device: &str, updated: u64| v1::AgentSession {
+        id: id.into(),
+        title: format!("Fixture {id}"),
+        provider: "claude".into(),
+        device_id: device.into(),
+        updated_unix: updated,
+        ..Default::default()
+    };
+    state.agents.sessions = vec![
+        session("s1", "mini", 10),
+        session("s2", "mini", 20),
+        session("s3", "old", 30),
+    ];
+    let view = |state: &State| crate::render::view_model(state).report;
+    let act = |state: &mut State, action: app::ReportAction| report::action(state, &ctx, action);
+    assert!(view(&state).is_none());
+
+    act(
+        &mut state,
+        app::ReportAction {
+            kind: Kind::Open as i32,
+            sessions: vec!["s1".into()],
+            ..Default::default()
+        },
+    );
+    let open = view(&state).unwrap();
+    let ids = |v: &[app::ReportDevice]| v.iter().map(|d| d.device_id.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        ids(&open.devices),
+        ["mini"],
+        "only devices that take reports"
+    );
+    assert_eq!(open.device_id, "mini");
+    assert_eq!(open.selected, ["s1"]);
+    let sessions: Vec<_> = open.sessions.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        sessions,
+        ["s2", "s1"],
+        "that device's sessions, newest first"
+    );
+
+    // Nothing chosen: refused here, nothing sent.
+    act(
+        &mut state,
+        app::ReportAction {
+            kind: Kind::Prepare as i32,
+            device_id: "mini".into(),
+            ..Default::default()
+        },
+    );
+    let refused = view(&state).unwrap();
+    assert!(!refused.preparing && !refused.error.is_empty());
+
+    act(
+        &mut state,
+        app::ReportAction {
+            kind: Kind::Prepare as i32,
+            device_id: "mini".into(),
+            sessions: vec!["s1".into()],
+            description: "Send stalls".into(),
+            logs: true,
+            ..Default::default()
+        },
+    );
+    assert!(view(&state).unwrap().preparing);
+    let seq = state.report.as_ref().unwrap().seq;
+    let file = |name: &str| v1::ReportFile {
+        name: name.into(),
+        bytes: 4,
+        excerpt: "line".into(),
+    };
+    // An answer to an older request is dropped.
+    report::prepared(
+        &mut state,
+        seq - 1,
+        "mini".into(),
+        Ok(v1::ReportPrepared {
+            report: "stale".into(),
+            files: vec![file("stale.log")],
+            expires_unix: 0,
+        }),
+    );
+    assert!(view(&state).unwrap().files.is_empty());
+    report::prepared(
+        &mut state,
+        seq,
+        "mini".into(),
+        Ok(v1::ReportPrepared {
+            report: "r1".into(),
+            files: vec![file("musterd.log"), file("session-1.md")],
+            expires_unix: 0,
+        }),
+    );
+    let review = view(&state).unwrap();
+    assert!(!review.preparing);
+    assert_eq!(review.files.len(), 2);
+
+    act(
+        &mut state,
+        app::ReportAction {
+            kind: Kind::Submit as i32,
+            title: "Send stalls on the fixture host".into(),
+            ..Default::default()
+        },
+    );
+    assert!(view(&state).unwrap().submitting);
+    let seq = state.report.as_ref().unwrap().seq;
+    report::filed(
+        &mut state,
+        seq,
+        Ok(v1::ReportFiled {
+            issue_url: "https://example.invalid/reports/issues/1".into(),
+        }),
+    );
+    let filed = view(&state).unwrap();
+    assert_eq!(filed.issue_url, "https://example.invalid/reports/issues/1");
+    assert!(!filed.submitting && filed.files.is_empty(), "filed once");
+
+    act(
+        &mut state,
+        app::ReportAction {
+            kind: Kind::Close as i32,
+            ..Default::default()
+        },
+    );
+    assert!(view(&state).is_none());
+}

@@ -238,7 +238,7 @@ fn build(state: &State, config: &Config, names: &[String]) -> std::io::Result<Ba
 }
 
 /// The account's own name joins the names to pseudonymize.
-fn names_with_account(names: &[String]) -> Vec<String> {
+pub(crate) fn names_with_account(names: &[String]) -> Vec<String> {
     let mut all = names.to_vec();
     for var in ["USER", "USERNAME", "LOGNAME"] {
         if let Ok(name) = std::env::var(var) {

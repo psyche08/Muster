@@ -13,13 +13,18 @@ extension EnvironmentValues {
 struct ConversationText: View {
     let text: String
     let parts: [Muster_App_MessagePart]
+    @Environment(\.conversationRendering) private var rendering
     var body: some View {
-        if parts.isEmpty { ChatMarkdown(text: text) }
+        // Raw text is the whole source; ChatMarkdown draws it verbatim.
+        if parts.isEmpty || rendering == .raw { ChatMarkdown(text: text) }
         else {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                    if part.kind == "code" { ExecutableCodeCard(part: part) }
-                    else { ChatMarkdown(text: part.text) }
+                    switch MessagePartDisplay(part, rendering: rendering) {
+                    case .markdown: ChatMarkdown(text: part.text)
+                    case .code: ExecutableCodeCard(part: part)
+                    case .diagram: MermaidDiagram(part: part)
+                    }
                 }
             }
         }

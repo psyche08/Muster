@@ -1094,7 +1094,8 @@ export struct MessageBubble {
         })
         if (this.parts.some((p: pb.app.IMessagePart): boolean => p.kind === 'code')) {
           ForEach(this.parts, (part: pb.app.IMessagePart): void => {
-            if (part.kind === 'code') {
+            // Any kind but Markdown (code, mermaid, a later kind) shows as code.
+            if (part.kind !== 'markdown') {
               Column({ space: 10 }) {
                 Row() {
                   Text((part.language ?? 'CODE').toUpperCase()).fontSize(12).layoutWeight(1)

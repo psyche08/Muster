@@ -553,6 +553,10 @@ struct ChatView: View {
                     if chat.canInterrupt {
                         Button { core.agentInterrupt() } label: { Label("Stop", systemImage: "stop.circle") }
                     }
+                    ConversationRawTextToggle()
+                    Button { core.reportOpen(device: chat.session.deviceID, sessions: [chat.session.id]) } label: {
+                        Label("Report a problem…", systemImage: "exclamationmark.bubble")
+                    }
                 } label: { Image(systemName: "ellipsis").accessibilityLabel("Conversation actions") }
             }
         }
@@ -1175,6 +1179,7 @@ struct MessageBubble: View, Equatable {
     var parts: [Muster_App_MessagePart] = []
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
+    @Environment(\.conversationRendering) private var rendering
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
     private var isUser: Bool { message.role == "user" }
 
@@ -1189,7 +1194,7 @@ struct MessageBubble: View, Equatable {
                             .accessibilityLabel("Image preview")
                     }
                 }
-                if parts.contains(where: { $0.kind == "code" }) {
+                if MessagePartDisplay.usesParts(parts, rendering: rendering) {
                     ConversationText(text: message.text, parts: parts)
                 } else if isUser {
                     Text(message.text).chatFont(style.body)

@@ -74,9 +74,12 @@ error = "is_error"
 interaction_tools = ["AskUserQuestion"]
 
 # Claude Code has no turn events: a user prompt starts a turn, an assistant
-# reply that stops ends it, and its text is the final answer.
+# reply that stops ends it, and its text is the final answer. A refusal
+# stops the turn too. A null stop reason never ends it: that is a record
+# streamed before its message finished (a later record carries the same
+# message id) or a reply the person interrupted (a prompt follows).
 [source.turn]
-ended = { type = "assistant", "message.stop_reason" = ["end_turn", "stop_sequence"] }
+ended = { type = "assistant", "message.stop_reason" = ["end_turn", "stop_sequence", "refusal"] }
 # Provider-declared SubagentHandback completion; tool names alone are not proof.
 ended_also = [{ type = "user", toolEndsTurn = true }]
 user_text_starts = true

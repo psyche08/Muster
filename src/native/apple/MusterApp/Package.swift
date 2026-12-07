@@ -61,10 +61,17 @@ let package = Package(
             ]
         ),
         // SwiftUI screens and effects; empty on Linux.
-        .target(name: "MusterUI", dependencies: [
-            "MusterCore",
-            .product(name: "MarkdownUI", package: "swift-markdown-ui", condition: .when(platforms: [.macOS, .iOS])),
-        ]),
+        .target(
+            name: "MusterUI",
+            dependencies: [
+                "MusterCore",
+                .product(name: "MarkdownUI", package: "swift-markdown-ui", condition: .when(platforms: [.macOS, .iOS])),
+            ],
+            // The pinned Mermaid release, its license and Muster's glue for
+            // the offline diagram renderer (MermaidRenderer.swift). Xcode's
+            // app targets get them through this package's resource bundle.
+            resources: [.copy("Resources/Mermaid")]
+        ),
         // The unbundled macOS app for development (`swift run MusterDev`);
         // XcodeGen builds Muster.app (target MusterMac) from project.yml.
         .executableTarget(name: "MusterDev", dependencies: ["MusterUI"]),

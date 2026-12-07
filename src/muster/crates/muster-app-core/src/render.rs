@@ -176,6 +176,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         multica_page: Some(state.multica_page.clone()),
         vision: Some(state.vision.clone()),
         file_guard: crate::update::file_guard::view(state),
+        report: crate::update::report::view(state),
         voice_input: Some(state.voice_input.clone()),
         selected_device_has_services: service_devices
             .iter()

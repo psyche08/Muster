@@ -43,7 +43,12 @@ pub(crate) fn spawn(daemon: &Arc<Daemon>, url: String) -> Option<tokio::task::Jo
 }
 
 fn identity(daemon: &Weak<Daemon>) -> Option<Identity> {
-    let daemon = daemon.upgrade()?;
+    identity_of(&*daemon.upgrade()?)
+}
+
+/// Who this device is for an upload or a problem report (ADR 0391); `None`
+/// while the daemon stops.
+pub(crate) fn identity_of(daemon: &Daemon) -> Option<Identity> {
     if daemon.closing.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
     }

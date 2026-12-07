@@ -165,7 +165,7 @@ fn scan(
         };
         // A log of Zstandard frames is searched in its decoded stream: the
         // limits and offsets count decoded bytes, as the viewer's do.
-        let file: Box<dyn Read> = if d.path.extension().is_some_and(|e| e == "zstd") {
+        let file: Box<dyn Read> = if crate::transcript::compressed(&d.path) {
             Box::new(crate::transcript::FrameReader::new(file))
         } else {
             Box::new(file)

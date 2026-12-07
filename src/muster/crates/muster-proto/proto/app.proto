@@ -68,6 +68,8 @@ message Intent {
     NewSessionSelect new_session_select = 343;
     NewSessionBrowse new_session_browse = 344;
     NewSessionCreate new_session_create = 345;
+    // Report a problem: logs and chosen sessions, redacted (ADR 0391).
+    ReportAction report = 346;
 
     OpenAgents open_agents = 30;
     AgentCatalogAction agent_catalog_action = 92;
@@ -349,6 +351,39 @@ message NewSessionCreate {
   string model = 4;     // empty keeps the provider's default
   string prompt = 5;    // the first message; required for an app session
   bool catboss = 6;     // CLI only: `model` is a CatBoss gateway model ID (ADR 0336)
+}
+// A problem report (ADR 0391): a device's log tails and chosen sessions,
+// redacted on that device, reviewed here, then filed as an issue in the
+// owner's private repository.
+message ReportAction {
+  enum Kind { OPEN = 0; PREPARE = 1; SUBMIT = 2; CLOSE = 3; }
+  Kind kind = 1;
+  string device_id = 2;         // OPEN (else Rust's default), PREPARE
+  repeated string sessions = 3; // OPEN: preselected; PREPARE: chosen
+  string description = 4;       // PREPARE
+  bool logs = 5;                // PREPARE: include the device's log tails
+  string title = 6;             // SUBMIT
+}
+message ReportDevice {
+  string device_id = 1;
+  string name = 2;
+}
+message ReportSession {
+  string id = 1;
+  string title = 2;
+  string provider = 3;
+  uint64 updated_unix = 4;
+}
+message ReportView {
+  repeated ReportDevice devices = 1;   // devices that take reports
+  string device_id = 2;
+  repeated ReportSession sessions = 3; // that device's sessions known here, newest first
+  repeated string selected = 4;        // preselected when opened
+  bool preparing = 5;
+  repeated muster.v1.ReportFile files = 6; // the prepared report, for review; empty before
+  bool submitting = 7;
+  string issue_url = 8;                // filed
+  string error = 9;
 }
 message AgentCatalogAction {
   enum Kind { SEARCH = 0; TOGGLE_SECTION = 1; TOGGLE_FAMILY = 2; SEARCH_MORE = 3; LOAD_MORE = 4; }
@@ -864,6 +899,7 @@ message ViewModel {
   repeated DeviceBlackoutView device_blackout = 41; // same rows as device_locked_use
   SessionLoadMarker session_load = 38; // opaque, Rust-owned diagnostic marker
   FileGuardView file_guard = 320; // macOS desktop only (ADR 0378)
+  ReportView report = 346; // the open problem report (ADR 0391); absent when closed
 }
 
 // What the selected device's page offers, decided by Shared Rust from the
@@ -1252,7 +1288,7 @@ message SessionTerminalView {
 }
 
 message MessagePart {
-  string kind = 1; // markdown | code
+  string kind = 1; // markdown | code | mermaid (ADR 0392); shells show an unknown kind as code
   string text = 2;
   string language = 3;
   string command_id = 4; // nonempty only for complete, executable shell fences

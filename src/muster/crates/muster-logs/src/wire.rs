@@ -115,27 +115,35 @@ pub fn seal(
     let json =
         serde_json::to_vec(manifest).map_err(|e| muster_core::Error::Malformed(e.to_string()))?;
     let signature = sign_domain(signer, DOMAIN, &json)?;
-    let mut body = Vec::with_capacity(4 + 1 + 4 + json.len() + 2 + signature.len() + payload.len());
-    body.extend_from_slice(MAGIC);
-    body.push(VERSION);
-    body.extend_from_slice(&(json.len() as u32).to_be_bytes());
-    body.extend_from_slice(&json);
-    body.extend_from_slice(&(signature.len() as u16).to_be_bytes());
-    body.extend_from_slice(&signature);
-    body.extend_from_slice(payload);
-    Ok(body)
+    Ok(frame(MAGIC, &json, &signature, payload))
 }
 
-/// Reads and verifies an upload: framing, signature, payload hash, and the
-/// manifest's own limits. Says nothing of time or duplicates; the collector
-/// decides those.
-pub fn open(body: &[u8]) -> Result<Opened<'_>, WireError> {
-    if body.len() > MAX_BODY {
+/// `magic | version | manifest length | manifest | signature length |
+/// signature | payload`, shared by log uploads and issue reports.
+pub(crate) fn frame(magic: &[u8; 4], json: &[u8], signature: &[u8], payload: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(4 + 1 + 4 + json.len() + 2 + signature.len() + payload.len());
+    body.extend_from_slice(magic);
+    body.push(VERSION);
+    body.extend_from_slice(&(json.len() as u32).to_be_bytes());
+    body.extend_from_slice(json);
+    body.extend_from_slice(&(signature.len() as u16).to_be_bytes());
+    body.extend_from_slice(signature);
+    body.extend_from_slice(payload);
+    body
+}
+
+/// Splits a [`frame`] into its manifest, signature and payload.
+pub(crate) fn unframe<'a>(
+    body: &'a [u8],
+    magic: &[u8; 4],
+    max_body: usize,
+) -> Result<(&'a [u8], &'a [u8], &'a [u8]), WireError> {
+    if body.len() > max_body {
         return Err(malformed("body too large"));
     }
     let rest = body
-        .strip_prefix(MAGIC.as_slice())
-        .ok_or_else(|| malformed("not a muster log upload"))?;
+        .strip_prefix(magic.as_slice())
+        .ok_or_else(|| malformed("not a muster upload of this kind"))?;
     let (&version, rest) = rest.split_first().ok_or_else(|| malformed("truncated"))?;
     if version != VERSION {
         return Err(malformed(format!("version {version}")));
@@ -152,6 +160,14 @@ pub fn open(body: &[u8]) -> Result<Opened<'_>, WireError> {
         return Err(malformed("signature length"));
     }
     let (signature, payload) = rest.split_at(sig_len);
+    Ok((json, signature, payload))
+}
+
+/// Reads and verifies an upload: framing, signature, payload hash, and the
+/// manifest's own limits. Says nothing of time or duplicates; the collector
+/// decides those.
+pub fn open(body: &[u8]) -> Result<Opened<'_>, WireError> {
+    let (json, signature, payload) = unframe(body, MAGIC, MAX_BODY)?;
     let manifest: Manifest =
         serde_json::from_slice(json).map_err(|e| malformed(format!("manifest: {e}")))?;
     if manifest.v != 1 {

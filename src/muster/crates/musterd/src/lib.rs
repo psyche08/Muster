@@ -21,6 +21,8 @@ pub mod multica;
 mod navigation_restore;
 pub mod network;
 mod presence;
+mod price_refresh;
+mod report;
 mod service_access;
 pub mod vision;
 pub mod voice;
@@ -141,6 +143,12 @@ pub struct DaemonConfig {
     /// Where the hourly log upload goes (ADR 0228); `None` uploads nothing.
     /// Only the daemon binary sets it: tests and embedded daemons never upload.
     pub log_upload: Option<String>,
+    /// Whether to check the published price catalog once a day (ADR 0390).
+    /// Only the daemon binary sets it, like `log_upload`.
+    pub price_refresh: bool,
+    /// Where problem reports go (ADR 0391); `None` turns them off. Only the
+    /// daemon binary sets it.
+    pub report_url: Option<String>,
 }
 
 /// Whether `policy` lets Muster drive `app` through the interface the app
@@ -171,6 +179,8 @@ impl std::fmt::Debug for DaemonConfig {
             .field("cloud", &self.cloud)
             .field("version", &self.version)
             .field("log_upload", &self.log_upload)
+            .field("price_refresh", &self.price_refresh)
+            .field("report_url", &self.report_url)
             .finish()
     }
 }
@@ -198,6 +208,8 @@ impl DaemonConfig {
             authorized_keys: None,
             version: String::new(),
             log_upload: None,
+            price_refresh: false,
+            report_url: None,
         }
     }
 
@@ -636,6 +648,11 @@ impl Daemon {
         if daemon.config.listen
             && let Some(url) = daemon.config.log_upload.clone()
             && let Some(task) = log_upload::spawn(&daemon, url)
+        {
+            daemon.tasks.lock().unwrap().push(task);
+        }
+        if daemon.config.price_refresh
+            && let Some(task) = price_refresh::spawn(&daemon)
         {
             daemon.tasks.lock().unwrap().push(task);
         }

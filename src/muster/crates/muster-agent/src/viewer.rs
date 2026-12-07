@@ -151,7 +151,9 @@ impl<T: Clone> HeadCache<T> {
 
 pub fn head_records(path: &std::path::Path, limit: usize) -> Vec<serde_json::Value> {
     use std::io::BufRead;
-    let Ok(file) = std::fs::File::open(path) else {
+    // A compressed log (a finished Codex rollout) is decoded only as far as
+    // its head.
+    let Ok(file) = crate::transcript::reader(path) else {
         return Vec::new();
     };
     let reader = std::io::BufReader::new(file);

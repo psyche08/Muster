@@ -53,6 +53,7 @@ pub mod organization;
 pub mod places;
 pub mod plugin_control;
 pub mod prediction;
+pub mod price_catalog;
 pub mod profile;
 mod provider;
 pub mod questions;

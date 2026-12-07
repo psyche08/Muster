@@ -251,6 +251,23 @@ public final class MusterCore: MusterShell {
     public func newSessionSelect(device: String = "", provider: String = "") {
         send(.newSessionSelect(Muster_App_NewSessionSelect.with { $0.deviceID = device; $0.provider = provider }))
     }
+    /// Report a problem (ADR 0391): open on a device with sessions chosen,
+    /// have the device prepare it for review, publish it, or close.
+    public func reportOpen(device: String = "", sessions: [String] = []) {
+        send(.report(Muster_App_ReportAction.with { $0.kind = .open; $0.deviceID = device; $0.sessions = sessions }))
+    }
+    public func reportPrepare(device: String, sessions: [String], description: String, logs: Bool) {
+        send(.report(Muster_App_ReportAction.with {
+            $0.kind = .prepare; $0.deviceID = device; $0.sessions = sessions
+            $0.description_p = description; $0.logs = logs
+        }))
+    }
+    public func reportSubmit(title: String) {
+        send(.report(Muster_App_ReportAction.with { $0.kind = .submit; $0.title = title }))
+    }
+    public func reportClose() {
+        send(.report(Muster_App_ReportAction.with { $0.kind = .close }))
+    }
     public func newSessionBrowse(device: String, path: String) {
         send(.newSessionBrowse(Muster_App_NewSessionBrowse.with { $0.deviceID = device; $0.path = path }))
     }
