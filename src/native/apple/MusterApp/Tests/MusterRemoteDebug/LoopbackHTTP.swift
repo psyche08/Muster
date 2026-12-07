@@ -63,7 +63,7 @@ final class LoopbackHTTP {
         }
         guard bound == 0, listen(fd, 8) == 0 else {
             let code = errno
-            close(fd)
+            Darwin.close(fd)
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
         }
         listener = fd
