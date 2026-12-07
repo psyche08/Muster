@@ -219,7 +219,11 @@ final class RemoteDebugSession {
     }
 
     private func press(_ body: [String: Any]) throws -> Response {
-        let buttons: [String: XCUIDevice.Button] = ["home": .home, "volumeUp": .volumeUp, "volumeDown": .volumeDown]
+        var buttons: [String: XCUIDevice.Button] = ["home": .home]
+        #if !targetEnvironment(simulator)
+        buttons["volumeUp"] = .volumeUp
+        buttons["volumeDown"] = .volumeDown
+        #endif
         guard let name = body["button"] as? String, let button = buttons[name] else {
             throw HTTPError(status: 400, message: "button must be one of \(buttons.keys.sorted())")
         }
@@ -290,7 +294,7 @@ final class RemoteDebugSession {
     }
 
     private static func frame(_ rect: CGRect) -> [Double] {
-        [rect.minX, rect.minY, rect.width, rect.height].map { ($0 * 10).rounded() / 10 }
+        [rect.minX, rect.minY, rect.width, rect.height].map { (Double($0) * 10).rounded() / 10 }
     }
 
     private static func name(_ state: XCUIApplication.State) -> String {
