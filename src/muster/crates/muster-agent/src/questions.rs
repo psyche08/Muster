@@ -64,7 +64,10 @@ impl PendingReaders {
         let mut reader = reader.lock().ok()?;
         let rollout;
         let path = if crate::codex_history::is(source) {
-            rollout = crate::codex_history::receipt_rollout(source)?;
+            // Questions are read from the end of a plain rollout; a
+            // compressed one is a finished thread and is not decoded here.
+            rollout = crate::codex_history::receipt_rollout(source)
+                .filter(|path| !crate::transcript::compressed(path))?;
             &rollout
         } else {
             &source.path
@@ -132,6 +135,46 @@ fn snapshot(bytes: &[u8], provider: Provider, session: &str) -> Snapshot {
         .jsonl()
         .map(|(_, hooks)| hooks.questions(bytes, session))
         .unwrap_or_default()
+}
+
+/// What a person's answer to `request_user_input_async` questions reads as
+/// in the transcript. Codex records the answer as a user message that holds
+/// only `<send_user_message_question_reply>[{question, answer,
+/// questionItemId}…]</send_user_message_question_reply>`; [`input_requests`]
+/// reads the same block for the question state. One answer reads as itself,
+/// several as `question: answer` lines. `None` for any other text, and for a
+/// reply with no readable answer.
+pub(crate) fn reply_text(text: &str) -> Option<String> {
+    const OPEN: &str = "<send_user_message_question_reply>";
+    const CLOSE: &str = "</send_user_message_question_reply>";
+    let body = text.trim().strip_prefix(OPEN)?.strip_suffix(CLOSE)?;
+    let Ok(Value::Array(replies)) = serde_json::from_str::<Value>(body.trim()) else {
+        return None;
+    };
+    let answers: Vec<(&str, &str)> = replies
+        .iter()
+        .filter_map(|reply| {
+            let answer = reply["answer"].as_str()?.trim();
+            (!answer.is_empty()).then(|| (reply["question"].as_str().unwrap_or("").trim(), answer))
+        })
+        .collect();
+    match answers.as_slice() {
+        [] => None,
+        [(_, answer)] => Some((*answer).to_string()),
+        several => Some(
+            several
+                .iter()
+                .map(|(question, answer)| {
+                    if question.is_empty() {
+                        (*answer).to_string()
+                    } else {
+                        format!("{question}: {answer}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+    }
 }
 
 /// Questions asked as `request_user_input` calls in a rollout: the calls
@@ -649,6 +692,37 @@ mod tests {
     use super::*;
     fn pending(bytes: &[u8], provider: Provider, session: &str) -> Option<PendingInteraction> {
         snapshot(bytes, provider, session).pending
+    }
+    #[test]
+    fn an_answer_reply_reads_as_its_answers_and_nothing_else_does() {
+        let reply = |body: &str| {
+            format!("<send_user_message_question_reply>{body}</send_user_message_question_reply>")
+        };
+        let item = |question: &str, answer: &str| serde_json::json!({"questionItemId":"[\"request_user_input_async\",\"ask\",0]","question":question,"answer":answer});
+        let one = reply(&serde_json::json!([item("Which view?", " Details ")]).to_string());
+        assert_eq!(
+            reply_text(&format!("\n{one}\n")).as_deref(),
+            Some("Details")
+        );
+        let two = serde_json::json!([
+            item("Which view?", "Details"),
+            item("", "Weekly"),
+            item("Skipped?", "")
+        ]);
+        assert_eq!(
+            reply_text(&reply(&two.to_string())).as_deref(),
+            Some("Which view?: Details\nWeekly")
+        );
+        for other in [
+            reply("not json"),
+            reply("{}"),
+            reply("[]"),
+            format!("Quoted: {one}"),
+            format!("{one} and more"),
+            "Details".to_string(),
+        ] {
+            assert_eq!(reply_text(&other), None, "{other}");
+        }
     }
     fn fixture() -> Value {
         serde_json::json!({"questions":[{"question":"Which endpoint?","header":"Endpoint","options":[{"label":"RPC","description":"Authenticated"},{"label":"HTTP","description":"Browser"}],"multiSelect":false},{"question":"Which clients?","options":[{"label":"Mac"},{"label":"iPhone"}],"multiSelect":true}]})

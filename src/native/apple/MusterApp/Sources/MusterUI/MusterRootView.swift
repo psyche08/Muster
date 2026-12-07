@@ -12,6 +12,7 @@ public struct MusterRootView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ConversationStyle.preferenceKey) private var conversationStyle = ConversationStyle.codex
+    @AppStorage(ConversationRendering.preferenceKey) private var conversationRendering = ConversationRendering.rendered
 
     public init(model: MusterModel) {
         self.model = model
@@ -44,9 +45,13 @@ public struct MusterRootView: View {
                 .sheet(isPresented: Binding(get: { model.scanRequest != nil }, set: { if !$0 { model.scanned(nil) } })) {
                     InviteInputSheet { model.scanned($0) }
                 }
+                .sheet(isPresented: Binding(get: { model.vm.hasReport }, set: { if !$0 { core.reportClose() } })) {
+                    ReportSheet(core: core, report: model.vm.report)
+                }
             }
         }
         .environment(\.conversationStyle, conversationStyle)
+        .environment(\.conversationRendering, conversationRendering)
         .onOpenURL { url in
             guard url.scheme == "muster", url.host == "browser" else { return }
             pendingBrowserURL = url

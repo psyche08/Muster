@@ -4,7 +4,6 @@ use crate::model::{Message, MessageKind, Role, parse_ts};
 use muster_proto::v1::{CacheExpiry, TurnUsage};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
 
 #[derive(Clone, Default)]
 pub struct Tracker {
@@ -44,26 +43,6 @@ fn valid_codex_counts(v: &Value) -> bool {
         && count(v, "cached_input_tokens").saturating_add(codex_counts(v)[3])
             <= count(v, "input_tokens")
 }
-#[derive(serde::Deserialize)]
-struct PriceTiers {
-    date: String,
-    speeds: HashMap<String, SpeedRates>,
-}
-
-#[derive(serde::Deserialize)]
-struct SpeedRates {
-    exact: HashMap<String, f64>,
-    normalized_prefix: HashMap<String, f64>,
-}
-
-static PRICE_TIERS: LazyLock<PriceTiers> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("usage-price-tiers.json")).expect("price tiers")
-});
-
-static PRICES: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("usage-prices.json")).expect("price snapshot")
-});
-
 fn estimate(
     model: &str,
     tier: &str,
@@ -73,7 +52,8 @@ fn estimate(
     write: u64,
     write_hour: u64,
 ) -> Option<f64> {
-    let base = &PRICES[model]["cost"];
+    let catalog = crate::price_catalog::current();
+    let base = &catalog.prices[model]["cost"];
     let mut rates = base;
     if let Some(tiers) = base["tiers"].as_array() {
         for t in tiers {
@@ -99,7 +79,7 @@ fn estimate(
         "priority" | "fast" if model.starts_with("claude-") && model.ends_with("-fast") => 1.0,
         speed => {
             let speed = if speed == "priority" { "fast" } else { speed };
-            let rates = PRICE_TIERS.speeds.get(speed)?;
+            let rates = catalog.tiers.speeds.get(speed)?;
             *rates.exact.get(model).or_else(|| {
                 rates
                     .normalized_prefix
@@ -130,7 +110,7 @@ pub(crate) fn request_cost(
 /// pricing its requests one by one costs; above, only per-request counts are
 /// exact.
 pub(crate) fn reaches_context_tier(model: &str, input: u64) -> bool {
-    PRICES[model]["cost"]["tiers"]
+    crate::price_catalog::current().prices[model]["cost"]["tiers"]
         .as_array()
         .into_iter()
         .flatten()
@@ -213,7 +193,7 @@ impl Tracker {
                 "unavailable"
             }
             .into(),
-            pricing_date: PRICE_TIERS.date.clone(),
+            pricing_date: crate::price_catalog::date(),
             changes: Vec::new(),
             changes_incomplete: false,
             cache_hit_known: input > 0,
@@ -263,7 +243,7 @@ impl Tracker {
             tokens_known: !self.requests.is_empty() && self.unknown_requests.is_empty(),
             cost_known: !self.requests.is_empty() && self.unknown_requests.is_empty(),
             cost_source: "recorded".into(),
-            pricing_date: PRICE_TIERS.date.clone(),
+            pricing_date: crate::price_catalog::date(),
             ..Default::default()
         };
         for usage in self.requests.values() {
@@ -569,7 +549,7 @@ impl Tracker {
             }
             if matches!(
                 message["stop_reason"].as_str(),
-                Some("end_turn" | "stop_sequence")
+                Some("end_turn" | "stop_sequence" | "refusal")
             ) {
                 return self.finish(offset, ts);
             }
@@ -967,7 +947,7 @@ mod tests {
         // Long-context Sol costs 2 * (190000*4 + 100000*.2 + 10000*5 + 100*15).
         // Short-context Terra costs 2 * (20*1 + 80*.05 + 10*5), per million.
         assert!((u.cost_usd - 1.663148).abs() < 1e-10);
-        assert_eq!(u.pricing_date, PRICE_TIERS.date);
+        assert_eq!(u.pricing_date, crate::price_catalog::date());
     }
 
     #[test]

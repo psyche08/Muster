@@ -218,6 +218,8 @@ struct SessionChromeHeader: View {
                     }
                 }
             }
+            Divider()
+            ConversationRawTextToggle()
         }
         .accessibilityIdentifier("session-style")
     }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the log collector (ADR 0228, 0229): plain HTTP on 127.0.0.1:9180,
+# Install the log collector (ADR 0228, 0229, 0391): plain HTTP on 127.0.0.1:9180,
 # behind nginx, which serves muster-logs.linsheng.dev on the public 8443.
 # nginx itself is configured by hand from nginx-muster-logs.conf (README).
 set -eu
@@ -32,4 +32,10 @@ if command -v curl >/dev/null 2>&1; then
   done
 fi
 systemctl --no-pager --lines=5 status muster-logs
+if grep -q '^MUSTER_LOGS_GITHUB_TOKEN=.' /etc/muster/logs.env &&
+  grep -q '^MUSTER_LOGS_GITHUB_REPO=.' /etc/muster/logs.env; then
+  echo "problem reports: configured; journalctl -u muster-logs shows the repository."
+else
+  echo "problem reports: off (503) until /etc/muster/logs.env sets MUSTER_LOGS_GITHUB_TOKEN and MUSTER_LOGS_GITHUB_REPO (README)."
+fi
 echo "log collector: http://$listen (loopback). Next: nginx-muster-logs.conf, see README."

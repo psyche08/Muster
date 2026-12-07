@@ -358,6 +358,10 @@ impl Daemon {
             );
             // Folder names for a new session's directory (ADR 0389).
             services.push(muster_proto::AGENT_DIRECTORIES.to_string());
+            // Problem reports about this device's sessions (ADR 0391).
+            if self.config.report_url.is_some() {
+                services.push(muster_proto::REPORTS.to_string());
+            }
             services.push("agent.side_chat.v1".to_string());
             services.push("agent.attachments".to_string());
             services.push("agent.send.status.v1".to_string());

@@ -675,10 +675,11 @@ struct SettingsView: View {
         }
         Section {
             ConversationStylePicker()
+            ConversationRenderingPicker()
         } header: {
             Text("Appearance")
         } footer: {
-            Text("Conversation rendering style. It is a local display preference: it does not select an agent or change authorization.")
+            Text("Conversation style, and whether messages show rendered Markdown and Mermaid diagrams or their raw text. Both are local display preferences: they do not select an agent or change authorization.")
         }
         VoiceInputSettings(core: core, status: vm.voiceInput)
         #if os(iOS)
@@ -703,6 +704,12 @@ struct SettingsView: View {
             NavigationLink("性能监控") { PerformanceMonitorView(core: core, devices: vm.serviceDevices) }
         }
         #endif
+        Section {
+            Button { core.reportOpen() } label: { Label("Report a problem…", systemImage: "exclamationmark.bubble") }
+                .accessibilityIdentifier("settings-report-problem")
+        } footer: {
+            Text("Publishes a Mac's logs and the sessions you choose, redacted on that Mac, as an issue in your private reports repository. You review every file first.")
+        }
         Section {
             LabeledContent("许可证", value: "Apache-2.0")
             NavigationLink {

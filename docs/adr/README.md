@@ -504,3 +504,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0387](0387-windows-remote-host-input-method.md) | Accepted | Compose with the remote host's input method from Windows |
 | [0388](0388-live-openssh-device-authorization.md) | Accepted; physical Mac login pending | Check device authorization at OpenSSH login |
 | [0389](0389-mobile-devices-sessions-voice-and-keyboard.md) | Accepted; source, tests, Apple, Android and Windows builds verified, HarmonyOS not compiled, device acceptance pending | One device picker, one new-session form, a voice entry and a direct Remote keyboard on mobile |
+| [0390](0390-daily-price-catalog-refresh.md) | Accepted; source, tests and a live download verified, installed desktops pending | Refresh the turn price catalog daily on desktops |
+| [0391](0391-problem-reports-to-a-private-repository.md) | Accepted; source and tests verified, collector deployment and the private repository pending | File redacted problem reports as issues in a private repository |
+| [0392](0392-mermaid-diagrams-and-raw-text.md) | Accepted; source, tests and Apple builds verified, iOS rendering on a device pending | Render Mermaid diagrams and offer raw message text |
+| [0393](0393-transcript-records-from-two-weeks-of-sessions.md) | Accepted; source and tests verified, desktop diff view for Codex file changes pending | Read the transcript records found in two weeks of real sessions |

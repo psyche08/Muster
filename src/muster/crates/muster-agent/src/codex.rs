@@ -360,6 +360,12 @@ impl Hooks for CodexHooks {
     }
 
     fn text(&self, role: Role, raw: &str) -> String {
+        // The person's answer to async questions is the app's tags.
+        if role == Role::User
+            && let Some(answer) = crate::questions::reply_text(raw)
+        {
+            return answer;
+        }
         let text = if role == Role::Assistant {
             strip_hidden_blocks(raw)
         } else if role == Role::User {
@@ -435,6 +441,7 @@ fn discover(
     paths: Option<&[PathBuf]>,
 ) -> Vec<Discovered> {
     let titles = load_index(&home.join("session_index.jsonl"));
+    let registry = std::cell::OnceCell::new();
     let mut out = Vec::new();
     for (root, archived) in [
         (home.join("sessions"), false),
@@ -458,7 +465,7 @@ fn discover(
                         } else if path
                             .file_name()
                             .and_then(|n| n.to_str())
-                            .is_some_and(|n| n.starts_with("rollout-") && n.ends_with(".jsonl"))
+                            .is_some_and(is_rollout)
                         {
                             files.push(path.clone());
                         }
@@ -470,6 +477,11 @@ fn discover(
         }
         files.sort();
         files.dedup();
+        // While Codex compresses a rollout both files can exist for a
+        // moment: the plain one is the session.
+        files.retain(|path| {
+            !crate::transcript::compressed(path) || !path.with_extension("").is_file()
+        });
         for path in files {
             if out.len() >= MAX_FILES {
                 break;
@@ -478,7 +490,21 @@ fn discover(
                 continue;
             };
             let modified = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-            let head = heads.get(&path, modified, meta.len(), Head::read);
+            let head = heads.get(&path, modified, meta.len(), |path| {
+                // Decoding even a compressed rollout's head means decoding
+                // its first window (megabytes); the thread registry already
+                // says what the head would.
+                crate::transcript::compressed(path)
+                    .then(|| filename_id(path))
+                    .flatten()
+                    .and_then(|id| {
+                        registry
+                            .get_or_init(|| registry_heads(home))
+                            .get(&id)
+                            .cloned()
+                    })
+                    .unwrap_or_else(|| Head::read(path))
+            });
             // Native CLI sessions are listed by the native CLI runtime. Their
             // Codex rollout is storage, not a second desktop session.
             if head.owned_by_muster {
@@ -534,18 +560,24 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if kind.is_dir() {
             walk(&path, depth + 1, out);
-        } else if kind.is_file() {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if name.starts_with("rollout-") && name.ends_with(".jsonl") {
-                out.push(path);
-            }
+        } else if kind.is_file() && is_rollout(&entry.file_name().to_string_lossy()) {
+            out.push(path);
         }
     }
 }
 
+/// A rollout file's name: `rollout-….jsonl`, or `rollout-….jsonl.zst` once
+/// Codex has compressed the finished rollout (read through its frames).
+fn is_rollout(name: &str) -> bool {
+    name.starts_with("rollout-") && (name.ends_with(".jsonl") || name.ends_with(".jsonl.zst"))
+}
+
 pub(crate) fn filename_id(path: &Path) -> Option<String> {
-    let stem = path.file_stem()?.to_str()?;
+    // A compressed rollout is named after the rollout it holds.
+    let name = path.file_name()?.to_str()?;
+    let stem = Path::new(name.strip_suffix(".zst").unwrap_or(name))
+        .file_stem()?
+        .to_str()?;
     if stem.len() < 36 {
         return None;
     }
@@ -633,6 +665,60 @@ impl Head {
         }
         head
     }
+}
+
+/// The heads of the threads Codex's registry (`state_5.sqlite`) lists, by
+/// thread id: what each rollout's own head says (the registry records its
+/// `session_meta` and first prompt), for compressed rollouts that are not
+/// decoded to read it. Empty without a readable registry.
+fn registry_heads(home: &Path) -> HashMap<String, Head> {
+    use rusqlite::{Connection, OpenFlags};
+    let read = || -> rusqlite::Result<HashMap<String, Head>> {
+        let db = Connection::open_with_flags(
+            home.join("state_5.sqlite"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        db.busy_timeout(std::time::Duration::from_millis(100))?;
+        let mut query = db.prepare(
+            "SELECT id, cwd, source, thread_source, originator, first_user_message
+             FROM threads LIMIT 20000",
+        )?;
+        let mut rows = query.query([])?;
+        let mut out = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            if !is_uuid(&id) {
+                continue;
+            }
+            let id = id.to_ascii_lowercase();
+            let source: Option<String> = row.get(2)?;
+            let originator: Option<String> = row.get(4)?;
+            let first: Option<String> = row.get(5)?;
+            // The rollout's metadata as `session_meta` carries it.
+            let payload = serde_json::json!({
+                "source": source.as_deref().map(|s| serde_json::from_str(s)
+                    .unwrap_or_else(|_| Value::String(s.to_owned()))),
+                "thread_source": row.get::<_, Option<String>>(3)?,
+            });
+            let head = Head {
+                cwd: row
+                    .get::<_, Option<String>>(1)?
+                    .filter(|cwd| !cwd.is_empty())
+                    .map(PathBuf::from),
+                hidden: is_subagent(&payload),
+                owned_by_muster: originator.as_deref() == Some("muster"),
+                parent_id: subagent_parent(&payload).filter(|parent| *parent != id),
+                first_prompt: first
+                    .filter(|text| !text.trim().is_empty() && !is_wrapper(text))
+                    .map(|text| title_from(&text)),
+                launch: crate::launch::codex(originator.as_deref(), source.as_deref()),
+                id: Some(id.clone()),
+            };
+            out.insert(id, head);
+        }
+        Ok(out)
+    };
+    read().unwrap_or_default()
 }
 
 /// Forks alone are ordinary sessions. Only provider-declared subagents may
@@ -955,5 +1041,169 @@ mod tests {
         assert!(found[0].archived);
         assert!(found[0].hidden);
         assert_eq!(found[0].meta.title, "session 1f8d6b3a");
+    }
+}
+
+/// Rollouts the reader used to miss or misread (synthetic fixtures).
+#[cfg(test)]
+mod rollout_gap_tests {
+    use super::*;
+    use crate::viewer::Viewer as _;
+    use serde_json::json;
+
+    const ID: &str = "2f8d6b3a-2f0e-4c53-9d1a-3a4b5c6d7e8f";
+
+    fn rollout(answer: &str) -> String {
+        let reply = format!(
+            "<send_user_message_question_reply>{}</send_user_message_question_reply>",
+            json!([{"questionItemId":"[\"request_user_input_async\",\"ask\",0]","question":"Which view?","answer":answer}])
+        );
+        let args = json!({"questions":[{"title":"Which view?","options":["Summary","Details"]}]});
+        [
+            json!({"type":"session_meta","payload":{"id":ID,"cwd":"/workspace/example"}}),
+            json!({"type":"turn_context","payload":{"model":"gpt-test"}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Report on the tests"}]}}),
+            json!({"type":"response_item","payload":{"type":"function_call","name":"request_user_input_async","call_id":"ask","arguments":args.to_string()}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":reply}]}}),
+        ]
+        .iter()
+        .map(|r| format!("{r}\n"))
+        .collect()
+    }
+
+    #[test]
+    fn a_question_answer_reads_as_the_persons_message_and_still_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("sessions/2026/09/24");
+        std::fs::create_dir_all(&day).unwrap();
+        let log = rollout("Details");
+        std::fs::write(
+            day.join(format!("rollout-2026-09-24T10-00-00-{ID}.jsonl")),
+            &log,
+        )
+        .unwrap();
+        let found = scan(dir.path(), &mut Heads::default());
+        let users: Vec<_> = viewer(&found[0])
+            .poll()
+            .unwrap()
+            .messages
+            .into_iter()
+            .filter(|m| m.role == Role::User)
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(users, ["Report on the tests", "Details"]);
+        // The question state reads the same record.
+        let state = crate::questions::input_requests(log.as_bytes(), ID);
+        assert!(state.pending.is_none());
+        assert!(state.resolved.contains("question:ask"));
+    }
+
+    #[test]
+    fn compressed_rollouts_are_discovered_and_read() {
+        use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("archived_sessions");
+        std::fs::create_dir_all(&day).unwrap();
+        let name = format!("rollout-2026-09-24T10-00-00-{ID}.jsonl");
+        let log = rollout("Summary");
+        std::fs::write(
+            day.join(format!("{name}.zst")),
+            compress_to_vec(log.as_bytes(), CompressionLevel::Fastest),
+        )
+        .unwrap();
+        let found = scan(dir.path(), &mut Heads::default());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, ID);
+        assert!(found[0].archived);
+        assert_eq!(found[0].meta.title, "Report on the tests");
+        assert_eq!(found[0].meta.cwd, PathBuf::from("/workspace/example"));
+        let mut reader = viewer(&found[0]);
+        let texts: Vec<_> = reader
+            .poll()
+            .unwrap()
+            .messages
+            .into_iter()
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(
+            texts.first().map(String::as_str),
+            Some("Report on the tests")
+        );
+        assert_eq!(texts.last().map(String::as_str), Some("Summary"));
+        // Its name alone gives the thread when the head does not.
+        assert_eq!(
+            filename_id(&day.join(format!("{name}.zst"))).as_deref(),
+            Some(ID)
+        );
+        // While both exist, the plain rollout is the session.
+        std::fs::write(day.join(&name), &log).unwrap();
+        let found = scan(dir.path(), &mut Heads::default());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, day.join(&name));
+        // A changed compressed file is found on its own.
+        std::fs::remove_file(day.join(&name)).unwrap();
+        let changed = scan_paths(
+            dir.path(),
+            &mut Heads::default(),
+            &[day.join(format!("{name}.zst"))],
+        );
+        assert_eq!(changed.len(), 1);
+    }
+    /// The registry already says what a compressed rollout's head would:
+    /// the walker takes it from there instead of decoding the rollout.
+    #[test]
+    fn compressed_rollout_heads_come_from_the_thread_registry() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("archived_sessions");
+        std::fs::create_dir_all(&root).unwrap();
+        let parent = "11111111-1111-4111-8111-111111111111";
+        let child = "5f8d6b3a-2f0e-4c53-9d1a-3a4b5c6d7e8f";
+        let owned = "6f8d6b3a-2f0e-4c53-9d1a-3a4b5c6d7e8f";
+        for id in [ID, child, owned] {
+            // Not a readable frame: only the registry can describe it.
+            std::fs::write(
+                root.join(format!("rollout-2026-09-24T10-00-00-{id}.jsonl.zst")),
+                b"not zstd",
+            )
+            .unwrap();
+        }
+        let state = rusqlite::Connection::open(dir.path().join("state_5.sqlite")).unwrap();
+        state
+            .execute_batch("CREATE TABLE threads(id TEXT,cwd TEXT,source TEXT,thread_source TEXT,originator TEXT,first_user_message TEXT)")
+            .unwrap();
+        let spawn = json!({"subagent":{"thread_spawn":{"parent_thread_id":parent}}}).to_string();
+        for (id, source, originator, first) in [
+            (ID, "vscode", "Codex Desktop", "Summarize the release notes"),
+            (
+                child,
+                spawn.as_str(),
+                "Codex Desktop",
+                "<environment_context>x</environment_context>",
+            ),
+            (owned, "vscode", "muster", "Owned elsewhere"),
+        ] {
+            state
+                .execute(
+                    "INSERT INTO threads VALUES(?1,'/workspace/example',?2,'user',?3,?4)",
+                    (id, source, originator, first),
+                )
+                .unwrap();
+        }
+        let mut found = scan(dir.path(), &mut Heads::default());
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(
+            found.len(),
+            2,
+            "a Muster-owned rollout is not a desktop session"
+        );
+        assert_eq!(found[0].id, ID);
+        assert_eq!(found[0].meta.title, "Summarize the release notes");
+        assert_eq!(found[0].meta.cwd, PathBuf::from("/workspace/example"));
+        assert_eq!(found[0].launch, "desktop");
+        assert!(!found[0].hidden && found[0].archived);
+        assert_eq!(found[1].id, child);
+        assert!(found[1].hidden);
+        assert_eq!(found[1].parent_id.as_deref(), Some(parent));
+        assert_eq!(found[1].meta.title, "session 5f8d6b3a");
     }
 }

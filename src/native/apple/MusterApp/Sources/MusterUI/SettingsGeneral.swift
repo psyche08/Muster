@@ -183,6 +183,10 @@ struct AcknowledgementsView: View {
             if !rust.isEmpty {
                 Section("Rust crate（\(rust.count)）") { ForEach(rust) { AcknowledgementRow(item: $0) } }
             }
+            let scripts = filtered(Acknowledgements.bundledScripts)
+            if !scripts.isEmpty {
+                Section("内置脚本（\(scripts.count)）") { ForEach(scripts) { AcknowledgementRow(item: $0) } }
+            }
         }
         .searchable(text: $query, prompt: "搜索项目或许可证")
         .navigationTitle("开源致谢")

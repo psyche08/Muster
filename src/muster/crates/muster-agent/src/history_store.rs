@@ -42,11 +42,15 @@ fn path(root: &Path, session: &str, source: &Path) -> PathBuf {
             .and_then(|p| stamp(&p))
             .unwrap_or_default()
     });
+    // Projections carry turn costs, so a newly installed price catalog
+    // (ADR 0390) prices them again.
+    let prices = crate::price_catalog::revision();
     let mut hash = Sha256::new();
     for part in [
         session.as_bytes(),
         source.as_os_str().as_encoded_bytes(),
         binary.as_bytes(),
+        prices.as_bytes(),
     ] {
         hash.update((part.len() as u64).to_be_bytes());
         hash.update(part);

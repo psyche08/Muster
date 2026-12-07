@@ -27,6 +27,9 @@ pub const CLI_MODEL_OPTIONS: &str = "agent.cli.options.v1";
 /// DeviceInfo capability: `DirectoryListRequest` lists a folder's
 /// sub-folders and the device's projects and environments (ADR 0389).
 pub const AGENT_DIRECTORIES: &str = "agent.directories.v1";
+/// DeviceInfo capability: `ReportPrepareRequest` and `ReportSubmitRequest`
+/// file a redacted problem report (ADR 0391).
+pub const REPORTS: &str = "device.reports.v1";
 /// DeviceInfo capability: `OrcaCreateRequest.model` opens the CLI session
 /// with that model (ADR 0389).
 pub const CLI_CREATE_MODEL: &str = "agent.cli.create.model.v1";

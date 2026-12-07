@@ -625,8 +625,9 @@ pub(crate) fn tool_title(message: &AgentMessage) -> String {
     .or(argv.as_deref())
     .or_else(|| value.and_then(|v| v.as_str()))
     .or_else(|| {
+        // A shell call's text is its command; a diff call's names its files.
         (value.is_none()
-            && tool_category(name) == "shell"
+            && (tool_category(name) == "shell" || name == "diff")
             && !text.trim_start().starts_with(['{', '[']))
         .then(|| text.lines().next())
         .flatten()
@@ -850,6 +851,36 @@ mod tests {
             text: id.into(),
             ..Default::default()
         }
+    }
+    /// A recorded file change (a `diff` call and its patch) titles its row
+    /// with the files it names, and keeps the patch for the diff reader.
+    #[test]
+    fn diff_calls_are_titled_by_their_files() {
+        let mut call = m("change", "assistant", "tool_call");
+        call.tool_name = "diff".into();
+        call.tool_call_id = "fc".into();
+        call.text = "Edited src/lib.rs, Added docs/new.md".into();
+        let mut patch = m("change#result", "tool", "tool_result");
+        patch.tool_name = "diff".into();
+        patch.tool_call_id = "fc".into();
+        patch.text = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n\
+                      diff --git a/docs/new.md b/docs/new.md\n--- /dev/null\n+++ b/docs/new.md\n@@ -0,0 +1,1 @@\n+# Title\n"
+            .into();
+        assert_eq!(
+            tool_title(&call),
+            "diff · Edited src/lib.rs, Added docs/new.md"
+        );
+        let rows = activity_rows(&[call, patch.clone()], true);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].output, patch.text);
+        let files = diff::files(&patch.id, &patch.text);
+        assert_eq!(
+            files
+                .iter()
+                .map(|f| (f.path.as_str(), f.added, f.removed))
+                .collect::<Vec<_>>(),
+            [("src/lib.rs", 1, 1), ("docs/new.md", 1, 0)]
+        );
     }
     #[test]
     fn transcript_reasoning_is_visible_inside_worked() {

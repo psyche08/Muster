@@ -98,8 +98,9 @@ internal sealed partial class TranscriptSteps
             {
                 foreach (var part in b.Parts)
                 {
-                    if (part.Kind == "code") yield return CodeLabel(part);
-                    if (part.Kind == "code") styles?.Add(new(lines.Count, 0, part.Text.ReplaceLineEndings("\n").Length, TextStyle.Code));
+                    // Any kind but Markdown (code, mermaid, a later kind) shows as code.
+                    if (part.Kind != "markdown") yield return CodeLabel(part);
+                    if (part.Kind != "markdown") styles?.Add(new(lines.Count, 0, part.Text.ReplaceLineEndings("\n").Length, TextStyle.Code));
                     yield return part.Kind == "markdown" && m.Role != "user" ? Prose(part.Text, "")
                         : part.Text.ReplaceLineEndings(Environment.NewLine);
                 }
@@ -156,7 +157,7 @@ internal sealed partial class TranscriptSteps
         {
             if (block.Message == null || (block.Kind == "reasoning" && !expanded)) continue;
             for (int index = 0; index < block.Parts.Count; index++)
-                if (block.Parts[index] is { Kind: "code", Text.Length: > 0 } part)
+                if (block.Parts[index] is { Kind: not "markdown", Text.Length: > 0 } part)
                     yield return new(block.Message.Id, index, part.Language, part.Text);
         }
     }

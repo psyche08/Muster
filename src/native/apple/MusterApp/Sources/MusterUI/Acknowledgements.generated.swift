@@ -392,5 +392,15 @@ extension Acknowledgements {
         .init(name: "zune-core", version: "0.5.3", license: "MIT OR Apache-2.0 OR Zlib", url: "https://github.com/etemesi254/zune-image"),
         .init(name: "zune-jpeg", version: "0.5.15", license: "MIT OR Apache-2.0 OR Zlib", url: "https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg"),
     ]
+
+    static let bundledScripts: [Acknowledgement] = [
+        .init(name: "mermaid", version: "12.4.1", license: "MIT", url: "https://github.com/mermaid-js/mermaid"),
+        .init(name: "cytoscape (in mermaid)", version: "bundled", license: "MIT", url: "https://github.com/cytoscape/cytoscape.js"),
+        .init(name: "d3 (in mermaid)", version: "bundled", license: "ISC", url: "https://github.com/d3/d3"),
+        .init(name: "DOMPurify (in mermaid)", version: "bundled", license: "MPL-2.0 OR Apache-2.0", url: "https://github.com/cure53/DOMPurify"),
+        .init(name: "elkjs (in mermaid)", version: "bundled", license: "EPL-2.0", url: "https://github.com/kieler/elkjs"),
+        .init(name: "KaTeX (in mermaid)", version: "bundled", license: "MIT", url: "https://github.com/KaTeX/KaTeX"),
+        .init(name: "lodash (in mermaid)", version: "bundled", license: "MIT", url: "https://github.com/lodash/lodash"),
+    ]
 }
 #endif

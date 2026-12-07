@@ -10,6 +10,7 @@
 
 pub mod collect;
 pub mod redact;
+pub mod report;
 #[cfg(feature = "server")]
 pub mod server;
 pub mod upload;

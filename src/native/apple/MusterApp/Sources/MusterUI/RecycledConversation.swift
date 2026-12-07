@@ -41,6 +41,7 @@ struct RecycledConversation: UIViewControllerRepresentable {
     var loadEarlier: () -> Void = {}
     @Environment(\.self) private var environment
     @Environment(\.conversationStyle) private var style
+    @Environment(\.conversationRendering) private var rendering
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -56,7 +57,7 @@ struct RecycledConversation: UIViewControllerRepresentable {
         controller.onLatest = { value in if binding.wrappedValue != value { binding.wrappedValue = value } }
         controller.update(chat: chat, showsInteractions: showsInteractions,
                           spacing: style == .claude ? 20 : 14, columnWidth: style.columnWidth,
-                          appearance: "\(style.rawValue):\(scheme):\(typeSize)", jump: jumpToLatest, hold: holdPosition,
+                          appearance: "\(style.rawValue):\(rendering.rawValue):\(scheme):\(typeSize)", jump: jumpToLatest, hold: holdPosition,
                           header: AnyView(header.environment(\.self, environment)),
                           interactions: AnyView(interactions.environment(\.self, environment)),
                           content: { AnyView(blockContent($0).environment(\.self, environment)) })

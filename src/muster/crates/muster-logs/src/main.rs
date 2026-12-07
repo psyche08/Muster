@@ -4,6 +4,12 @@
 //!   muster-logs serve --plain --root /var/lib/muster-logs   (127.0.0.1:9180, behind nginx)
 //!   muster-logs serve --listen 0.0.0.0:9444 --cert fullchain.pem --key privkey.pem --root …
 //!   muster-logs check-config --cert fullchain.pem --key privkey.pem
+//!
+//! Problem reports (ADR 0391) are filed in a private GitHub repository when
+//! the environment names both `MUSTER_LOGS_GITHUB_TOKEN` and
+//! `MUSTER_LOGS_GITHUB_REPO` (`owner/name`). `MUSTER_LOGS_GITHUB_API`
+//! replaces `https://api.github.com`, for GitHub Enterprise or a test double.
+//! Otherwise `POST /v1/reports` answers 503.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -12,6 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
+use muster_logs::server::github::{self, GitHub};
 use muster_logs::server::{self, Collector, Options};
 
 #[derive(Parser)]
@@ -79,6 +86,7 @@ async fn main() -> Result<()> {
             let mut options = Options::new(root);
             options.retention_days = retention_days.max(1);
             options.device_daily_bytes = device_daily_mib.max(1) << 20;
+            options.github = github_from_env().map(Arc::new);
             let collector = Arc::new(Collector::new(options));
             let sweeper = collector.clone();
             tokio::spawn(async move {
@@ -108,6 +116,53 @@ async fn main() -> Result<()> {
                 collector.options().root.display()
             );
             server::serve(listener, tls, collector).await
+        }
+    }
+}
+
+/// The report publisher, when the environment configures one. A missing or
+/// wrong setting turns reports off (503) and leaves log uploads running.
+fn github_from_env() -> Option<GitHub> {
+    let var = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    match (
+        var("MUSTER_LOGS_GITHUB_TOKEN"),
+        var("MUSTER_LOGS_GITHUB_REPO"),
+    ) {
+        (Some(token), Some(repo)) => {
+            let api = var("MUSTER_LOGS_GITHUB_API").unwrap_or_else(|| github::DEFAULT_API.into());
+            match GitHub::new(&api, &repo, &token) {
+                Ok(github) => {
+                    log::info!(
+                        "problem reports: filed in {} via {}",
+                        github.repo(),
+                        github.api()
+                    );
+                    Some(github)
+                }
+                Err(error) => {
+                    log::error!("problem reports off: {error}");
+                    None
+                }
+            }
+        }
+        (None, None) => {
+            log::info!(
+                "problem reports off: no MUSTER_LOGS_GITHUB_TOKEN or MUSTER_LOGS_GITHUB_REPO"
+            );
+            None
+        }
+        (Some(_), None) => {
+            log::warn!("problem reports off: MUSTER_LOGS_GITHUB_REPO is not set");
+            None
+        }
+        (None, Some(_)) => {
+            log::warn!("problem reports off: MUSTER_LOGS_GITHUB_TOKEN is not set");
+            None
         }
     }
 }

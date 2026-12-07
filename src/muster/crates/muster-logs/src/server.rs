@@ -1,4 +1,5 @@
-//! The collector: `POST /v1/logs` and `GET /healthz`, behind nginx as
+//! The collector: `POST /v1/logs`, `POST /v1/reports` ([`reports`], ADR
+//! 0391) and `GET /healthz`, behind nginx as
 //! `muster-logs.linsheng.dev:8443` (ADR 0229) or on its own TLS listener.
 //! Each upload is verified (signature, digest, limits,
 //! clock), ranges already held are dropped, and every new chunk's gzip
@@ -38,6 +39,11 @@ use tokio::sync::Semaphore;
 
 use crate::wire::{self, WireError};
 
+pub mod github;
+pub mod reports;
+
+use github::GitHub;
+
 /// The group of devices that have not joined a network.
 pub const UNJOINED: &str = "unjoined";
 
@@ -57,6 +63,17 @@ pub struct Options {
     pub max_skew: Duration,
     /// Connections served at once.
     pub max_connections: usize,
+    /// Where problem reports are filed (ADR 0391); `None` answers 503.
+    pub github: Option<Arc<GitHub>>,
+    /// Reports one device may send per hour.
+    pub device_reports_per_hour: u32,
+    /// Reports one device may send per UTC day.
+    pub device_reports_per_day: u32,
+    /// Reports one source address may send per hour; `None` turns it off.
+    pub source_reports_per_hour: Option<u32>,
+    /// Reports filed per hour from every device together. Each is up to 17
+    /// writes to GitHub, which allows a token about 500 an hour.
+    pub reports_per_hour: u32,
 }
 
 impl Options {
@@ -69,6 +86,11 @@ impl Options {
             source_uploads_per_hour: Some(240),
             max_skew: Duration::from_secs(24 * 3600),
             max_connections: 256,
+            github: None,
+            device_reports_per_hour: 3,
+            device_reports_per_day: 20,
+            source_reports_per_hour: Some(30),
+            reports_per_hour: 20,
         }
     }
 }
@@ -152,6 +174,10 @@ pub struct Collector {
     store: Mutex<()>,
     devices: Mutex<HashMap<DeviceId, Bucket>>,
     sources: Mutex<HashMap<IpAddr, Bucket>>,
+    report_devices: Mutex<HashMap<DeviceId, Bucket>>,
+    report_sources: Mutex<HashMap<IpAddr, Bucket>>,
+    /// One bucket for every report: the collector's share of the token.
+    reports: Mutex<HashMap<(), Bucket>>,
 }
 
 fn secs(time: SystemTime) -> u64 {
@@ -165,6 +191,9 @@ impl Collector {
             store: Mutex::new(()),
             devices: Mutex::new(HashMap::new()),
             sources: Mutex::new(HashMap::new()),
+            report_devices: Mutex::new(HashMap::new()),
+            report_sources: Mutex::new(HashMap::new()),
+            reports: Mutex::new(HashMap::new()),
         }
     }
 
@@ -287,7 +316,8 @@ impl Collector {
         Ok(result)
     }
 
-    /// Removes days past the retention; returns how many directories went.
+    /// Removes days past the retention, of logs and of reports; returns how
+    /// many directories went.
     pub fn sweep(&self, now: SystemTime) -> io::Result<usize> {
         let oldest = utc_day(secs(now).saturating_sub(self.options.retention_days * 86_400));
         let _store = self.store.lock().unwrap();
@@ -302,6 +332,13 @@ impl Collector {
                         removed += 1;
                     }
                 }
+            }
+        }
+        for day in read_dirs(&self.options.root.join(reports::DIR))? {
+            let name = day.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            if is_day(name) && name < oldest.as_str() {
+                std::fs::remove_dir_all(&day)?;
+                removed += 1;
             }
         }
         Ok(removed)
@@ -539,6 +576,7 @@ async fn handle(
                 }
             }
         }
+        (&Method::POST, crate::report::PATH) => reports::handle(request, collector, source).await,
         _ => reply(StatusCode::NOT_FOUND, "not found\n"),
     }
 }

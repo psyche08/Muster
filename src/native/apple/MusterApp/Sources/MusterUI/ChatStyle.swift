@@ -398,18 +398,23 @@ struct ChatMarkdown: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.conversationRendering) private var rendering
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
     private var bodyFont: ChatFont { style.body }
     /// One body em in points, for Codex's em-based block margins.
     private var bodyEm: CGFloat { bodyFont.pointSize(dynamicTypeSize) }
 
     var body: some View {
-        Markdown(text)
-            .markdownTheme(theme)
-            .markdownImageProvider(ChatImageProvider())
-            .markdownInlineImageProvider(ChatInlineImageProvider())
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
+        if rendering == .raw {
+            RawMessageText(text: text)
+        } else {
+            Markdown(text)
+                .markdownTheme(theme)
+                .markdownImageProvider(ChatImageProvider())
+                .markdownInlineImageProvider(ChatInlineImageProvider())
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
     }
 
     private var theme: Theme {

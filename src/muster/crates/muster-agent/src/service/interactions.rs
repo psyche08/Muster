@@ -105,7 +105,10 @@ impl AgentService {
             let agent = agent.upgrade()?;
             let mut d = agent.inner.lock().ok()?.catalog.get(&session)?.clone();
             if codex_history::is(&d) {
-                d.path = codex_history::receipt_rollout(&d)?;
+                // A compressed rollout is a finished thread: its questions
+                // are not read (see `questions::PendingReaders::read`).
+                d.path = codex_history::receipt_rollout(&d)
+                    .filter(|path| !crate::transcript::compressed(path))?;
             }
             {
                 let mut reader = tracked.lock().ok()?;

@@ -141,6 +141,9 @@ fn access_for(req: &Req) -> Access {
         // Choosing where a new session runs: whoever may create one in some
         // provider may see folder names, never their files (ADR 0389).
         Req::DirectoryList(_) => agents(true),
+        // Whoever may read some agent session here; each chosen session is
+        // checked against its provider in `dispatch` (ADR 0391).
+        Req::ReportPrepare(_) | Req::ReportSubmit(_) => agents(false),
         // A desktop session in the provider's own app (ADR 0150).
         Req::AgentNativeCreate(r) => Access::Need(Permission::Agent {
             provider: Some(r.provider.clone()),
@@ -1217,6 +1220,59 @@ impl Drop for Interrupted<'_> {
 pub(crate) const INTERRUPTED_NOT_STARTED: &str =
     "operation interrupted before any provider submission";
 
+/// Who prepared a report: only the same caller may submit it.
+fn report_caller(ctx: &Context) -> String {
+    match ctx.principal {
+        Principal::Remote(peer) => hex::encode(peer.0),
+        _ => "local".into(),
+    }
+}
+
+async fn report_prepare(
+    daemon: &Arc<Daemon>,
+    ctx: &Context,
+    request: v1::ReportPrepareRequest,
+) -> Result<v1::ReportPrepared, Error> {
+    if request.sessions.len() > crate::report::MAX_SESSIONS {
+        return Err(Error::Invalid(format!(
+            "at most {} sessions",
+            crate::report::MAX_SESSIONS
+        )));
+    }
+    let visibility = AgentVisibility::new(daemon, ctx);
+    let mut sessions = Vec::with_capacity(request.sessions.len());
+    for id in &request.sessions {
+        let agent = agent_of(daemon)?;
+        let provider = agent
+            .session_provider(id)
+            .ok_or_else(|| Error::NotFound(format!("session {id}")))?;
+        if !visibility.allows(Some(&provider)) {
+            return Err(Error::Unauthorized(format!(
+                "agent {provider}: not granted"
+            )));
+        }
+        let page = agent
+            .history_page(&v1::AgentMessagesRequest {
+                session: id.clone(),
+                tail: crate::report::SESSION_TAIL,
+                ..Default::default()
+            })
+            .await?;
+        sessions.push(crate::report::Session {
+            provider,
+            id: id.clone(),
+            messages: page.messages,
+        });
+    }
+    crate::report::prepare(
+        daemon,
+        report_caller(ctx),
+        sessions,
+        &request.description,
+        request.logs,
+    )
+}
+
 fn agent_of(daemon: &Daemon) -> Result<&Arc<muster_agent::AgentService>, Error> {
     daemon
         .agent()
@@ -1397,6 +1453,12 @@ async fn dispatch(
         Req::Multica(r) => Resp::Multica(daemon.multica.request(r, &daemon.socket_path()).await?),
         Req::Vision(r) => Resp::Vision(crate::vision::request(daemon, r).await?),
         Req::DirectoryList(r) => Resp::DirectoryList(crate::directories::list(r).await?),
+        Req::ReportPrepare(r) => {
+            Resp::ReportPrepared(Box::pin(report_prepare(daemon, ctx, r)).await?)
+        }
+        Req::ReportSubmit(r) => Resp::ReportFiled(
+            Box::pin(crate::report::submit(daemon, report_caller(ctx), &r)).await?,
+        ),
         Req::VoiceInput(r) => Resp::VoiceInput(Box::pin(crate::voice::request(daemon, r)).await?),
         Req::Transcribe(r) => {
             Resp::Transcript(Box::pin(crate::voice::transcribe(daemon, r)).await?)

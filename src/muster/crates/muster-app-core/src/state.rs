@@ -449,6 +449,8 @@ pub struct State {
     pub agents: app::AgentsView,
     /// The one new-session form (ADR 0389).
     pub new_session: crate::update::new_session::NewSessionState,
+    /// The open problem report (ADR 0391).
+    pub report: Option<crate::update::report::ReportState>,
     pub agents_epoch: u64,
     pub agents_search_epoch: u64,
     pub agents_search: Option<Watch>,
@@ -599,6 +601,7 @@ impl State {
             },
             agents: app::AgentsView::default(),
             new_session: Default::default(),
+            report: None,
             agents_epoch: 0,
             agents_search_epoch: 0,
             agents_search: None,

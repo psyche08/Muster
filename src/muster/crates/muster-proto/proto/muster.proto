@@ -179,6 +179,10 @@ message Request {
     // A member who may create agent sessions here browses for the folder
     // (ADR 0389).
     DirectoryListRequest directory_list = 343;
+    // A member who may read agent sessions here prepares and files a problem
+    // report about them (ADR 0391).
+    ReportPrepareRequest report_prepare = 344;
+    ReportSubmitRequest report_submit = 345;
   }
 }
 
@@ -250,6 +254,32 @@ message DirectoryList {
   repeated DirectoryPlace places = 6;  // when asked for
 }
 
+// A problem report (ADR 0391): the tails of this device's logs and the
+// chosen sessions as text, redacted here. Nothing leaves the device until the
+// prepared report is submitted.
+message ReportPrepareRequest {
+  repeated string sessions = 1; // agent sessions to include, at most 8
+  string description = 2;      // what went wrong, in the owner's words
+  bool logs = 3;               // include this device's log tails
+}
+message ReportFile {
+  string name = 1;    // musterd.log, session-1.md, ...
+  uint64 bytes = 2;   // redacted size
+  string excerpt = 3; // the redacted text's start, for review
+}
+message ReportPrepared {
+  string report = 1; // pass to ReportSubmitRequest
+  repeated ReportFile files = 2;
+  uint64 expires_unix = 3;
+}
+message ReportSubmitRequest {
+  string report = 1;
+  string title = 2;
+}
+message ReportFiled {
+  string issue_url = 1;
+}
+
 message Response {
   oneof resp {
     Error error = 1;
@@ -287,6 +317,8 @@ message Response {
     VoiceInputStatus voice_input = 340;
     Transcript transcript = 341;
     DirectoryList directory_list = 342;
+    ReportPrepared report_prepared = 343;
+    ReportFiled report_filed = 344;
     AgentSchedulerStatus agent_scheduler = 76;
     AgentDispatchStatus agent_dispatch = 81;
   }

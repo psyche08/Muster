@@ -103,6 +103,22 @@ pub trait Hooks: Send + Sync {
     fn other_block(&self, _kind: &str, _block: &Value) -> Option<String> {
         None
     }
+    /// A prompt the app delivered into a running turn outside a user
+    /// message, as the person's message reads. Unlike [`Hooks::queued_text`]
+    /// it is only the delivery, never the app's acceptance of the prompt.
+    fn delivered_prompt(&self, _record: &Value) -> Option<String> {
+        None
+    }
+    /// A user text block that is not a prompt but the output of a command
+    /// the person ran: the tool name it is shown under, and the output.
+    fn command_output(&self, _raw: &str) -> Option<(&'static str, String)> {
+        None
+    }
+    /// A record that is no message but that the reader should see as a
+    /// notice line (an API error and its retry, a failed hook).
+    fn notice(&self, _record: &Value) -> Option<String> {
+        None
+    }
 }
 
 /// The source's state directory: the environment override, else the
@@ -153,13 +169,25 @@ pub fn has_content(content: &Value, types: &[&str]) -> bool {
 }
 
 /// A tool result's text: the texts of its parts, else the value itself.
+/// Parts that load tool definitions (`tool_reference`, a tool search's
+/// result) name the tools they loaded.
 fn output_text(value: &Value) -> String {
     match value {
-        Value::Array(parts) => parts
-            .iter()
-            .filter_map(|p| p["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
+        Value::Array(parts) => {
+            let mut texts: Vec<String> = parts
+                .iter()
+                .filter_map(|p| p["text"].as_str().map(str::to_owned))
+                .collect();
+            let loaded: Vec<&str> = parts
+                .iter()
+                .filter(|p| p["type"] == "tool_reference")
+                .filter_map(|p| p["tool_name"].as_str())
+                .collect();
+            if !loaded.is_empty() {
+                texts.push(format!("Loaded tools: {}", loaded.join(", ")));
+            }
+            texts.join("\n")
+        }
         other => compact(other),
     }
 }
@@ -209,6 +237,9 @@ pub struct Reader {
     /// Tool call ids seen, to name their results.
     calls: HashMap<String, String>,
     cards: crate::claude_cards::Presentation,
+    /// Prompts shown from their delivery into the running turn: a user
+    /// record with the same text later in that turn is the same prompt.
+    delivered: Vec<String>,
 }
 
 /// The reader of one JSONL transcript file.
@@ -255,11 +286,7 @@ impl JsonlViewer {
         // A mixed parent transcript must keep filtering its embedded sidechains.
         reader.sidechain = hooks.child_sidechain() && discovered.parent_id.is_some();
         // A log of Zstandard frames is decoded as it is read.
-        let tail = if discovered.path.extension().is_some_and(|e| e == "zstd") {
-            Tail::zstd(&discovered.path)
-        } else {
-            Tail::new(&discovered.path)
-        };
+        let tail = Tail::open(&discovered.path);
         Self {
             reader,
             tail,
@@ -290,6 +317,7 @@ impl Reader {
             bootstrap: records.bootstrap_until.is_some(),
             calls: HashMap::new(),
             cards: Default::default(),
+            delivered: Vec::new(),
         }
     }
 
@@ -317,6 +345,7 @@ impl Reader {
         self.calls.clear();
         self.cards = Default::default();
         self.custom_title = false;
+        self.delivered.clear();
     }
 
     /// The messages of records appended since the last read, each at its
@@ -379,6 +408,17 @@ impl Reader {
             preview_jpegs: Vec::new(),
             tool_status: String::new(),
         }
+    }
+
+    /// The output of a command the person ran (a shell command, a local
+    /// slash command): a tool result with no call, in the tool's own words.
+    fn command_message(at: &RecordAt<'_>, id: String, tool: &str, output: String) -> Message {
+        let part = Part {
+            role: Role::Tool,
+            kind: MessageKind::ToolResult,
+            tool: (tool, ""),
+        };
+        Self::message_of(at, id, part, format!("{tool}: {}", clip(&output, 16_384)))
     }
 
     fn tool_call(&mut self, value: &Value, id: String, at: &RecordAt<'_>) -> Message {
@@ -564,11 +604,24 @@ impl Reader {
                     format!("{id}:{i}")
                 }
             };
+            // A command the person ran records its output as a user record.
+            let hooks = self.hooks;
+            let command_output =
+                move |raw: &str| (role == Role::User).then(|| hooks.command_output(raw))?;
             match content {
                 Value::String(raw) => {
-                    let text = self.hooks.text(role, raw);
-                    if !text.trim().is_empty() {
-                        messages.push(Self::message_of(&at, id.clone(), Part::text(role), text));
+                    if let Some((tool, output)) = command_output(raw) {
+                        messages.push(Self::command_message(&at, id.clone(), tool, output));
+                    } else {
+                        let text = self.hooks.text(role, raw);
+                        if !text.trim().is_empty() {
+                            messages.push(Self::message_of(
+                                &at,
+                                id.clone(),
+                                Part::text(role),
+                                text,
+                            ));
+                        }
                     }
                     user_sent = role == Role::User;
                 }
@@ -601,6 +654,15 @@ impl Reader {
                                 continue;
                             }
                             texts += 1;
+                            if let Some((tool, output)) = command_output(raw) {
+                                messages.push(Self::command_message(
+                                    &at,
+                                    block_id(index),
+                                    tool,
+                                    output,
+                                ));
+                                continue;
+                            }
                             let text = self.hooks.text(role, raw);
                             if text.trim().is_empty() {
                                 continue;
@@ -680,6 +742,19 @@ impl Reader {
                 }
                 _ => {}
             }
+            if role == Role::User && !self.delivered.is_empty() {
+                // Shown already from its delivery into the running turn.
+                let delivered = &mut self.delivered;
+                messages.retain(|m| {
+                    let same = (m.role == Role::User && m.kind == MessageKind::Text)
+                        .then(|| delivered.iter().position(|t| *t == m.text))
+                        .flatten();
+                    if let Some(index) = same {
+                        delivered.remove(index);
+                    }
+                    same.is_none()
+                });
+            }
             if role == Role::User && messages.iter().any(|m| m.kind == MessageKind::Text) {
                 user_sent = true;
             }
@@ -712,12 +787,31 @@ impl Reader {
                 messages.push(message);
             }
             self.result_images(envelope, &at, &id, &mut messages);
+        } else if let Some(text) = self.hooks.delivered_prompt(record) {
+            messages.push(Self::message_of(
+                &at,
+                id.clone(),
+                Part::text(Role::User),
+                text.clone(),
+            ));
+            self.delivered.push(text);
+            user_sent = true;
+        } else if let Some(text) = self.hooks.notice(record) {
+            messages.push(Self::message_of(
+                &at,
+                id.clone(),
+                Part::text(Role::System),
+                text,
+            ));
         }
         if starts {
             self.state = SessionState::Running;
         }
         if ends {
             self.state = SessionState::Idle;
+            // A prompt delivered into a turn is written as a user record, if
+            // at all, before the turn ends.
+            self.delivered.clear();
         }
         if self.bootstrap {
             return;

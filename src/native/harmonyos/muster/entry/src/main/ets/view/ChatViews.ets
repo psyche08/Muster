@@ -1118,9 +1118,10 @@ export struct MessageBubble {
             .width('100%').constraintSize({ maxWidth: 320, maxHeight: 260 }).objectFit(ImageFit.Contain)
             .accessibilityText('Image preview')
         })
-        if (this.parts.some((p: pb.app.IMessagePart): boolean => p.kind === 'code')) {
+        if (this.parts.some((p: pb.app.IMessagePart): boolean => p.kind !== 'markdown')) {
           ForEach(this.parts, (part: pb.app.IMessagePart): void => {
-            if (part.kind === 'code') {
+            // Any kind but Markdown (code, mermaid, a later kind) shows as code.
+            if (part.kind !== 'markdown') {
               Column({ space: 10 }) {
                 Row() {
                   Text((part.language ?? 'CODE').toUpperCase()).fontSize(12).layoutWeight(1)

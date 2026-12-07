@@ -114,6 +114,19 @@ def swift_packages() -> list[dict]:
     return result
 
 
+# JavaScript shipped as app resources (ADR 0392): mermaid's minified bundle
+# and the libraries it bundles. Update with the pinned file.
+BUNDLED_SCRIPTS = [
+    {"name": "mermaid", "version": "12.4.1", "license": "MIT", "url": "https://github.com/mermaid-js/mermaid"},
+    {"name": "cytoscape (in mermaid)", "version": "bundled", "license": "MIT", "url": "https://github.com/cytoscape/cytoscape.js"},
+    {"name": "d3 (in mermaid)", "version": "bundled", "license": "ISC", "url": "https://github.com/d3/d3"},
+    {"name": "DOMPurify (in mermaid)", "version": "bundled", "license": "MPL-2.0 OR Apache-2.0", "url": "https://github.com/cure53/DOMPurify"},
+    {"name": "elkjs (in mermaid)", "version": "bundled", "license": "EPL-2.0", "url": "https://github.com/kieler/elkjs"},
+    {"name": "KaTeX (in mermaid)", "version": "bundled", "license": "MIT", "url": "https://github.com/KaTeX/KaTeX"},
+    {"name": "lodash (in mermaid)", "version": "bundled", "license": "MIT", "url": "https://github.com/lodash/lodash"},
+]
+
+
 def swift_literal(text: str) -> str:
     return json.dumps(text, ensure_ascii=False)
 
@@ -139,6 +152,9 @@ def main() -> int:
         "    ]\n\n"
         "    static let rustCrates: [Acknowledgement] = [\n"
         f"{entries(rust)}\n"
+        "    ]\n\n"
+        "    static let bundledScripts: [Acknowledgement] = [\n"
+        f"{entries(BUNDLED_SCRIPTS)}\n"
         "    ]\n"
         "}\n"
         "#endif\n"

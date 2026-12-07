@@ -37,6 +37,9 @@ pub fn result_message(run: &TerminalRun) -> String {
 }
 /// Only complete top-level fences get an execution handle. Console transcripts
 /// and unlabelled/unsupported code stay display-only; no prompt stripping.
+/// A complete `mermaid` fence is its own `mermaid` part (the diagram source,
+/// never executable); a shell that does not draw diagrams shows any part
+/// kind other than `markdown` as code.
 pub fn parts(message: &AgentMessage, allowed: bool) -> Vec<MessagePart> {
     if message.text.len() > 1024 * 1024 {
         return vec![];
@@ -75,6 +78,16 @@ pub fn parts(message: &AgentMessage, allowed: bool) -> Vec<MessagePart> {
             });
         }
         let text = lines[i + 1..end].concat();
+        if language == "mermaid" {
+            result.push(MessagePart {
+                kind: "mermaid".into(),
+                text,
+                language,
+                ..Default::default()
+            });
+            i = end + 1;
+            continue;
+        }
         let eligible = allowed
             && matches!(message.role.as_str(), "user" | "assistant")
             && message.kind == "text"
@@ -125,5 +138,58 @@ mod tests {
         m.text = m.text.replace("printf", "echo");
         assert_ne!(parts(&m, true)[1].command_id, id);
         assert!(parts(&m, false).iter().all(|p| p.command_id.is_empty()));
+    }
+
+    fn assistant(text: &str) -> AgentMessage {
+        AgentMessage {
+            id: "m".into(),
+            role: "assistant".into(),
+            kind: "text".into(),
+            text: text.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn complete_mermaid_fences_are_diagram_parts() {
+        let m = assistant(
+            "Flow:\n```mermaid\ngraph TD\n  A-->B\n```\nThen run:\n```bash\necho ok\n```\n",
+        );
+        let p = parts(&m, true);
+        let kinds: Vec<_> = p.iter().map(|p| p.kind.as_str()).collect();
+        assert_eq!(kinds, ["markdown", "mermaid", "markdown", "code"]);
+        assert_eq!(p[1].text, "graph TD\n  A-->B\n");
+        assert_eq!(p[1].language, "mermaid");
+        assert!(p[1].command_id.is_empty());
+        assert!(!p[3].command_id.is_empty());
+        // The language label is case-insensitive and tilde fences count.
+        let p = parts(&assistant("~~~ Mermaid\nsequenceDiagram\n~~~"), true);
+        assert_eq!(p.len(), 1);
+        assert_eq!(
+            (p[0].kind.as_str(), p[0].text.as_str()),
+            ("mermaid", "sequenceDiagram\n")
+        );
+    }
+
+    #[test]
+    fn mermaid_needs_a_complete_top_level_fence() {
+        // Unclosed: the rest of the message stays prose.
+        let p = parts(&assistant("```mermaid\ngraph TD\n"), true);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].kind, "markdown");
+        // Indented four spaces: an indented code block, not a fence.
+        let p = parts(&assistant("    ```mermaid\n    graph TD\n    ```\n"), true);
+        assert!(p.iter().all(|p| p.kind == "markdown"));
+        // Another language naming mermaid is ordinary code.
+        let p = parts(&assistant("```mermaidjs\ngraph TD\n```"), true);
+        assert_eq!(p[0].kind, "code");
+        // A mermaid fence is never executable, even in a user message.
+        let mut m = assistant("```mermaid\npie\n```");
+        m.role = "user".into();
+        assert!(
+            parts(&m, true)
+                .iter()
+                .all(|p| p.kind == "mermaid" && p.command_id.is_empty())
+        );
     }
 }

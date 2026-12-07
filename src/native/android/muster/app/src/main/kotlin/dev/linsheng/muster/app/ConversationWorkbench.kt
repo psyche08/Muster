@@ -20,7 +20,8 @@ import muster.app.MessagePart
 fun ConversationParts(parts: List<MessagePart>, core: MusterCore?) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         parts.forEach { part ->
-            if (part.kind == "code") {
+            // Any kind but Markdown (code, mermaid, a later kind) shows as code.
+            if (part.kind != "markdown") {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(part.language.uppercase().ifEmpty { "CODE" }, modifier = Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.labelSmall)
