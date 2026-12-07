@@ -103,7 +103,7 @@ pub fn codex_projects(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
             })
         })
         .collect();
-    places.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    places.sort_by_key(|p| p.name.to_lowercase());
     places
 }
 
@@ -142,7 +142,7 @@ pub fn claude_environments(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
             path: cwd.into(),
         });
     }
-    places.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    places.sort_by_key(|p| p.name.to_lowercase());
     places
 }
 
@@ -178,27 +178,27 @@ mod tests {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         std::fs::write(root.join("file.txt"), b"x").unwrap();
-        let list = list(root.to_str().unwrap(), None).unwrap();
-        let names: Vec<_> = list.entries.iter().map(|e| e.name.as_str()).collect();
+        let listed = list(root.to_str().unwrap(), None).unwrap();
+        let names: Vec<_> = listed.entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["Alpha", "beta", "gamma"]);
-        assert!(list.entries[0].repository && !list.entries[1].repository);
+        assert!(listed.entries[0].repository && !listed.entries[1].repository);
         assert_eq!(
-            list.entries[1].path,
-            std::fs::canonicalize(&root).unwrap().join("beta").to_str().unwrap()
+            listed.entries[1].path,
+            std::fs::canonicalize(&root)
+                .unwrap()
+                .join("beta")
+                .to_str()
+                .unwrap()
         );
-        assert!(!list.truncated);
+        assert!(!listed.truncated);
         assert_eq!(
-            list.path,
+            listed.path,
             std::fs::canonicalize(&root).unwrap().to_str().unwrap()
         );
-        assert!(!list.parent.is_empty());
+        assert!(!listed.parent.is_empty());
 
         // "" is the home folder; a relative or missing path is refused.
-        let home = list(
-            "",
-            Some(&std::fs::canonicalize(root.join("beta")).unwrap()),
-        )
-        .unwrap();
+        let home = list("", Some(&std::fs::canonicalize(root.join("beta")).unwrap())).unwrap();
         assert!(home.path.ends_with("beta") && home.home == home.path);
         assert!(list("relative/path", None).is_err());
         assert!(list(root.join("missing").to_str().unwrap(), None).is_err());
@@ -215,9 +215,16 @@ mod tests {
             "3":{"name":"rel","rootPaths":["x"]},
             "4":{"name":"alpha","rootPaths":["/srv/alpha"]}}}"#;
         let places = codex_projects(state);
-        let names: Vec<_> = places.iter().map(|p| (p.name.as_str(), p.path.as_str())).collect();
+        let names: Vec<_> = places
+            .iter()
+            .map(|p| (p.name.as_str(), p.path.as_str()))
+            .collect();
         assert_eq!(names, [("alpha", "/srv/alpha"), ("Work", "/srv/work")]);
-        assert!(places.iter().all(|p| p.kind == "project" && p.provider == "codex"));
+        assert!(
+            places
+                .iter()
+                .all(|p| p.kind == "project" && p.provider == "codex")
+        );
         assert!(codex_projects(b"not json").is_empty());
     }
 
@@ -230,8 +237,15 @@ mod tests {
             {"name":"WS","target":{"kind":"local","cwd":"/srv/ws"}}]},
             "b":{"presets":[{"name":"Docs","target":{"kind":"local","cwd":"/srv/docs"}}]}}}"#;
         let places = claude_environments(state);
-        let names: Vec<_> = places.iter().map(|p| (p.name.as_str(), p.path.as_str())).collect();
+        let names: Vec<_> = places
+            .iter()
+            .map(|p| (p.name.as_str(), p.path.as_str()))
+            .collect();
         assert_eq!(names, [("Docs", "/srv/docs"), ("WS", "/srv/ws")]);
-        assert!(places.iter().all(|p| p.kind == "environment" && p.provider == "claude"));
+        assert!(
+            places
+                .iter()
+                .all(|p| p.kind == "environment" && p.provider == "claude")
+        );
     }
 }

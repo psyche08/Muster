@@ -826,7 +826,11 @@ mod tests {
             member("d4", "beta", "reconnecting", false),
         ];
         let picker = device_picker(&devices);
-        let order: Vec<_> = picker.devices.iter().map(|d| d.device_id.as_str()).collect();
+        let order: Vec<_> = picker
+            .devices
+            .iter()
+            .map(|d| d.device_id.as_str())
+            .collect();
         assert_eq!(order, ["d3", "d4", "d1", "d2"]);
         assert_eq!(picker.online, 3);
         assert!(!picker.overflow);

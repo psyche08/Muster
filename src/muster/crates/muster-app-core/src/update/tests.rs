@@ -4567,7 +4567,10 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
         .map(|d| {
             (
                 d.device_id.as_str(),
-                d.providers.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+                d.providers
+                    .iter()
+                    .map(|p| p.id.as_str())
+                    .collect::<Vec<_>>(),
             )
         })
         .collect();
@@ -4581,7 +4584,10 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
     );
     assert_eq!(form.device_id, "mini");
     assert_eq!(form.provider, "codex-cli");
-    assert!(form.can_browse, "a host not yet heard from may list folders");
+    assert!(
+        form.can_browse,
+        "a host not yet heard from may list folders"
+    );
     assert!(form.models.is_empty());
 
     // The choice is kept; Claude Code's aliases stand in for a catalog.
@@ -4593,10 +4599,20 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
             provider: "claude-cli".into(),
         },
     );
-    let form = crate::render::view_model(&state).agents.unwrap().new_session.unwrap();
-    assert_eq!((form.device_id.as_str(), form.provider.as_str()), ("peer", "claude-cli"));
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    assert_eq!(
+        (form.device_id.as_str(), form.provider.as_str()),
+        ("peer", "claude-cli")
+    );
     assert_eq!(form.models, ["opus", "sonnet", "haiku"]);
-    assert!(!form.can_browse, "a known host without the service lists nothing");
+    assert!(
+        !form.can_browse,
+        "a known host without the service lists nothing"
+    );
 
     // A read catalog replaces the aliases for that provider.
     new_session::remember_models(
@@ -4611,7 +4627,11 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
             ..Default::default()
         },
     );
-    let form = crate::render::view_model(&state).agents.unwrap().new_session.unwrap();
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
     assert_eq!(form.models, ["Model A"]);
 
     // Places: recent folders on the device, then its projects and environments.
@@ -4657,7 +4677,11 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
             ..Default::default()
         }),
     );
-    let form = crate::render::view_model(&state).agents.unwrap().new_session.unwrap();
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
     let places: Vec<_> = form
         .places
         .iter()
@@ -4691,7 +4715,10 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
         },
     );
     assert!(state.agents.native_creating && !state.agents.creating);
-    assert_eq!(state.agents.native_create_draft.as_ref().unwrap().provider, "claude");
+    assert_eq!(
+        state.agents.native_create_draft.as_ref().unwrap().provider,
+        "claude"
+    );
     new_session::create(
         &mut state,
         &ctx,
@@ -4704,9 +4731,16 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
         },
     );
     assert!(state.agents.creating);
-    let form = crate::render::view_model(&state).agents.unwrap().new_session.unwrap();
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
     assert!(form.creating);
-    assert_eq!((form.device_id.as_str(), form.provider.as_str()), ("peer", "codex-cli"));
+    assert_eq!(
+        (form.device_id.as_str(), form.provider.as_str()),
+        ("peer", "codex-cli")
+    );
 
     // A provider the device does not offer is refused.
     state.agents.creating = false;

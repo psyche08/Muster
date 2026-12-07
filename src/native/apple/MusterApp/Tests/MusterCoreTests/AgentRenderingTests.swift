@@ -334,6 +334,12 @@ final class AgentRenderingTests: XCTestCase {
             Muster_V1_MemberView.with { $0.deviceID = name; $0.name = name; $0.kind = "desktop"; $0.connected = true }
         }
         vm.serviceDevices = vm.network.members
+        vm.devicePicker = Muster_App_DevicePickerView.with { picker in
+            picker.devices = vm.serviceDevices.map { m in
+                Muster_App_DeviceChoice.with { $0.deviceID = m.deviceID; $0.name = m.name; $0.kind = m.kind; $0.online = true; $0.detail = "Online" }
+            }
+            picker.online = 3
+        }
         vm.network.members.append(Muster_V1_MemberView.with { $0.deviceID = "phone"; $0.name = "iPhone"; $0.kind = "phone" })
         let session = Muster_V1_AgentSession.with {
             $0.id = "session"; $0.provider = "codex"; $0.title = "Mac and iOS development"
@@ -368,7 +374,7 @@ final class AgentRenderingTests: XCTestCase {
         }
         let content = VStack(alignment: .leading, spacing: 16) {
             Text("Agents").font(.largeTitle.bold())
-            DeviceTabs(devices: vm.serviceDevices, selected: "*", select: { _ in }, details: { _ in })
+            DeviceTabs(picker: vm.devicePicker, selected: "*", select: { _ in }, details: { _ in })
             SessionRow(session: session, source: "Codex · Mac-B")
             Divider()
             MessageBubble(message: markdown)

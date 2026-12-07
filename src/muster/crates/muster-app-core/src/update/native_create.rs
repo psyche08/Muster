@@ -51,7 +51,10 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
                 .any(|s| s == "agent.native_create.options.v1")
         })
     {
-        state.toast("Update Muster on this Mac to choose a model when creating", true);
+        state.toast(
+            "Update Muster on this Mac to choose a model when creating",
+            true,
+        );
         return;
     }
     state.agents.native_creating = true;

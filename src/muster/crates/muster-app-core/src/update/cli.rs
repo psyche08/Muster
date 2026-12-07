@@ -39,7 +39,10 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
                 ));
             }
             if !input.model.is_empty()
-                && !info.services.iter().any(|s| s == muster_proto::CLI_CREATE_MODEL)
+                && !info
+                    .services
+                    .iter()
+                    .any(|s| s == muster_proto::CLI_CREATE_MODEL)
             {
                 return Err(Error::Unavailable(
                     "Update Muster on this device to choose a model when creating".into(),

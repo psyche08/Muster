@@ -78,7 +78,7 @@ pub(crate) fn devices(state: &State) -> Vec<app::NewSessionDevice> {
                     needs_prompt: true,
                 }));
             }
-            (!providers.is_empty()).then(|| app::NewSessionDevice {
+            (!providers.is_empty()).then_some(app::NewSessionDevice {
                 device_id: m.device_id,
                 name: m.name,
                 is_self: m.is_self,
@@ -141,7 +141,7 @@ fn places(state: &State, device: &str) -> Vec<app::NewSessionPlace> {
         .chain(state.agents.sessions.iter())
         .filter(|s| s.device_id == device && !s.cwd.is_empty())
         .collect();
-    sessions.sort_by(|a, b| b.updated_unix.cmp(&a.updated_unix));
+    sessions.sort_by_key(|s| std::cmp::Reverse(s.updated_unix));
     let mut out: Vec<app::NewSessionPlace> = Vec::new();
     for s in sessions {
         if out.len() == RECENT {

@@ -38,7 +38,17 @@ DeepSeek's speech-to-text endpoint becomes the first preset, and therefore the d
 
 ### Remote keyboard
 
-<!-- filled in with the keyboard change -->
+On iOS the Remote screen drops its text field and Send button. A hidden key-catcher view takes the focus, and each key goes to the host as it is typed, through a new `RemoteType` intent that Shared Rust turns into the session's keyboard inputs:
+
+- A single character that exists on a US keyboard becomes Windows virtual-key strokes (with left Shift when needed), so the host's input method composes it as it does for the Windows viewer (ADR 0387).
+- Text that is longer or not on a US keyboard (a pinyin commit, dictation) goes as text in runs of at most 512 bytes, so the host does not compose already-composed text again. Line breaks and tabs become Return and Tab; other control characters are dropped.
+- Named keys take `ctrl-`, `alt-`, `shift-` and `meta-` prefixes. The commands copy, cut, paste-host, select-all, undo and redo become Command chords on a macOS host and Control chords elsewhere. Paste types the phone's clipboard on the host.
+- An intent that would not fit the input queue (at most 24 inputs, musterd's per-peer queue) is refused whole with a toast instead of ending the session.
+- A hardware keyboard on iOS sends raw key-down and key-up strokes, mapped from HID usages to Windows virtual keys; the host repeats keys.
+
+Remote follows the existing setting that chooses Muster's built-in keyboard or the system keyboard; its label now names Remote too. macOS already sends each key as a stroke (ADR 0349) and is unchanged.
+
+The built-in keyboard gets an edit row above the function keys: copy and paste, then Home, End, PageUp and PageDown, then the four arrows. Arrows and page keys repeat while held. The arrows leave the bottom row, which becomes fn, Control, Option, Command, space, Command, Option, Control. The keyboard is 35 pt taller (28 pt in the compact layout). In text fields the new keys move the caret, in terminals they send the key names and use the terminal's copy and paste, and on Remote they send chords.
 
 ## Alternatives
 
@@ -46,19 +56,26 @@ DeepSeek's speech-to-text endpoint becomes the first preset, and therefore the d
 - Browse folders through a terminal session. That needs a shell grant, returns unstructured text and leaves parsing in the shells.
 - Ship the folder browser without a capability and let older daemons fail. The form could not tell "empty folder" from "unsupported" and would show an error instead of hiding the button.
 - Hide the microphone until voice is configured (the previous behaviour). The feature stayed undiscoverable.
+- Send every typed character, including composed text, as key strokes. The host input method would compose the phone's pinyin output a second time.
+- Keep the text field and send typed characters as they change. Deletions and caret moves would have to be inferred from text differences, and keys such as arrows would still need a separate path.
 
 ## Consequences
 
 - Phones and Macs get one place to start any session the device supports, with a folder, project or environment and a model.
 - Folder names on member devices become visible to members who already hold agent control there. File names and hidden folders are not exposed.
 - Choosing a model for a CLI session needs a daemon with this change; older daemons are told to update.
-- Android, HarmonyOS and Windows still have their previous device row, creation entries, voice entry and keyboard; they need their own shell work against the same view models.
+- Typing on the phone reaches the host immediately, so a mistyped key is typed on the host too; there is no draft to review before sending.
+- The taller keyboard leaves about 279 pt above it on a small iPhone in portrait.
+- Android, HarmonyOS and Windows still have their previous device row, creation entries, voice entry and keyboard; they need their own shell work against the same view models. HarmonyOS's generated JavaScript protobuf code was not regenerated because its generator is not installed here; that shell sends none of the new intents.
 
 ## Verification
 
 Source and tests:
 
 - Shared Rust tests cover the device picker order, status and overflow; the new-session form's providers, places, models and routing to native and CLI creation; the voice setup flag and the DeepSeek default; the folder listing (hidden entries, repositories, sorting, relative paths refused); and parsing Codex projects and Claude environments with synthetic data.
+- Remote typing tests cover the stroke and text mapping, prefixes, host commands per platform, line breaks, the 512-byte runs, the queue refusal, and an end-to-end order test through a desktop session. Swift tests cover the HID usage mapping and the keyboard layout widths.
+- On macOS, `cargo test` for muster-proto, muster-agent, muster-app-core and musterd passed (muster-agent 792 unit tests, muster-app-core 261, musterd 217, plus their integration suites). Clippy reports no new warnings in the changed files, and `check-layers.py` and the public-content check pass.
+- `swift test` ran 145 tests. All 29 failures are geometry assertions in `MacConversationTests`, which fail the same way on the unmodified base commit on this Mac.
 
 Builds:
 
