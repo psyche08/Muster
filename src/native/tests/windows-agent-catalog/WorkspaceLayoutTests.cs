@@ -31,10 +31,12 @@ internal static class WorkspaceLayoutTests
             group.Rows.Add(new AgentCatalogRow { Key = title, SourceLabel = "Codex", LaunchLabel = "CLI",
                 Session = new() { Id = title, Title = title, DeviceId = "sample", DeviceName = "Workstation" } });
         directory.Sections.Add(group);
-        var member = new MemberView { DeviceId = "sample", Name = "Workstation" };
-        directory.CreateHosts.Add(member);
-        directory.NativeCreateHosts.Add(member);
-        var vm = new ViewModel { Screen = Page.Agents, Workspace = Page.Agents, Agents = directory, ServiceDevices = { member } };
+        directory.NewSession = new() { DeviceId = "sample", Provider = "codex-cli", Devices = { new NewSessionDevice {
+            DeviceId = "sample", Name = "Workstation", IsSelf = true,
+            Providers = { new NewSessionProvider { Id = "codex-cli", Label = "Codex CLI", Kind = "cli" } } } } };
+        var vm = new ViewModel { Screen = Page.Agents, Workspace = Page.Agents, Agents = directory,
+            DevicePicker = new() { Online = 1, Devices = { new DeviceChoice { DeviceId = "sample", Name = "Workstation",
+                Kind = "desktop", Online = true, IsSelf = true, Detail = "This device" } } } };
         var workspace = form.Controls.Find("Workspace", true).Single();
         var detail = form.Controls.Find("WorkspaceDetail", true).Single();
         var sidebar = workspace.Controls.OfType<AgentSidebar>().Single();
@@ -61,6 +63,10 @@ internal static class WorkspaceLayoutTests
                 !detail.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<WorkspaceWelcome>()).Single().Visible)
                 throw new Exception("Directory and welcome did not split the workspace");
             if (width == 1160) Capture("workspace-agents.png");
+            var sidebarButtons = sidebar.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().ToList();
+            if (!sidebarButtons.Any(b => b.Visible && b.Enabled && b.Text == "New session") ||
+                !sidebarButtons.Any(b => b.Visible && b.Text == "Device: All devices"))
+                throw new Exception("Agents directory lacks the device picker or the new-session entry");
             vm.Screen = Page.Chat;
             vm.Chat = new ChatView { DeviceId = "sample", Session = group.Rows[0].Session,
                 MessageCount = 2, Draft = new() { Text = "Review the first-run screen next." }, ComposerPlaceholder = "Reply to this session",
@@ -93,6 +99,12 @@ internal static class WorkspaceLayoutTests
                 throw new Exception("Send action unavailable or clipped");
             Capture(width == 1160 ? "workspace-conversation.png" : "workspace-compact.png");
         }
+        vm.Chat.Voice = new() { Setup = true };
+        form.Render(vm);
+        if (!detail.Controls.OfType<FlowLayoutPanel>().SelectMany(bar => bar.Controls.OfType<Button>())
+                .Any(b => b.Visible && b.Text == "Set up voice input"))
+            throw new Exception("Composer lacks the voice setup entry");
+        vm.Chat.Voice = null;
         var confirmation = (CheckBox)detail.Controls.Find("RequireLockedUseAuth", true).Single();
         if (confirmation.Visible) throw new Exception("Device preference visible in a conversation");
         vm.Screen = Page.Settings;

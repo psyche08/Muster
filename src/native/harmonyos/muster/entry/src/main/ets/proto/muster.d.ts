@@ -587,6 +587,18 @@ export namespace muster {
 
             /** Request transcribe */
             transcribe?: (muster.v1.ITranscribeRequest|null);
+
+            /** Request authorizeLoginKey */
+            authorizeLoginKey?: (muster.v1.IAuthorizeLoginKeyRequest|null);
+
+            /** Request directoryList */
+            directoryList?: (muster.v1.IDirectoryListRequest|null);
+
+            /** Request reportPrepare */
+            reportPrepare?: (muster.v1.IReportPrepareRequest|null);
+
+            /** Request reportSubmit */
+            reportSubmit?: (muster.v1.IReportSubmitRequest|null);
         }
 
         /** Represents a Request. */
@@ -832,8 +844,20 @@ export namespace muster {
             /** Request transcribe. */
             public transcribe?: (muster.v1.ITranscribeRequest|null);
 
+            /** Request authorizeLoginKey. */
+            public authorizeLoginKey?: (muster.v1.IAuthorizeLoginKeyRequest|null);
+
+            /** Request directoryList. */
+            public directoryList?: (muster.v1.IDirectoryListRequest|null);
+
+            /** Request reportPrepare. */
+            public reportPrepare?: (muster.v1.IReportPrepareRequest|null);
+
+            /** Request reportSubmit. */
+            public reportSubmit?: (muster.v1.IReportSubmitRequest|null);
+
             /** Request req. */
-            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe");
+            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit");
 
             /**
              * Creates a new Request instance using the specified properties.
@@ -894,6 +918,9 @@ export namespace muster {
 
             /** OrcaCreateRequest catbossModel */
             catbossModel?: (string|null);
+
+            /** OrcaCreateRequest model */
+            model?: (string|null);
         }
 
         /** Represents an OrcaCreateRequest. */
@@ -929,6 +956,9 @@ export namespace muster {
             /** OrcaCreateRequest catbossModel. */
             public catbossModel: string;
 
+            /** OrcaCreateRequest model. */
+            public model: string;
+
             /**
              * Creates a new OrcaCreateRequest instance using the specified properties.
              * @param [properties] Properties to set
@@ -956,6 +986,582 @@ export namespace muster {
 
             /**
              * Gets the default type url for OrcaCreateRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DirectoryListRequest. */
+        interface IDirectoryListRequest {
+
+            /** DirectoryListRequest path */
+            path?: (string|null);
+
+            /** DirectoryListRequest places */
+            places?: (boolean|null);
+        }
+
+        /** Represents a DirectoryListRequest. */
+        class DirectoryListRequest implements IDirectoryListRequest {
+
+            /**
+             * Constructs a new DirectoryListRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDirectoryListRequest);
+
+            /** DirectoryListRequest path. */
+            public path: string;
+
+            /** DirectoryListRequest places. */
+            public places: boolean;
+
+            /**
+             * Creates a new DirectoryListRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DirectoryListRequest instance
+             */
+            public static create(properties?: muster.v1.IDirectoryListRequest): muster.v1.DirectoryListRequest;
+
+            /**
+             * Encodes the specified DirectoryListRequest message. Does not implicitly {@link muster.v1.DirectoryListRequest.verify|verify} messages.
+             * @param message DirectoryListRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDirectoryListRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DirectoryListRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DirectoryListRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DirectoryListRequest;
+
+            /**
+             * Gets the default type url for DirectoryListRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DirectoryEntry. */
+        interface IDirectoryEntry {
+
+            /** DirectoryEntry name */
+            name?: (string|null);
+
+            /** DirectoryEntry repository */
+            repository?: (boolean|null);
+
+            /** DirectoryEntry path */
+            path?: (string|null);
+        }
+
+        /** Represents a DirectoryEntry. */
+        class DirectoryEntry implements IDirectoryEntry {
+
+            /**
+             * Constructs a new DirectoryEntry.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDirectoryEntry);
+
+            /** DirectoryEntry name. */
+            public name: string;
+
+            /** DirectoryEntry repository. */
+            public repository: boolean;
+
+            /** DirectoryEntry path. */
+            public path: string;
+
+            /**
+             * Creates a new DirectoryEntry instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DirectoryEntry instance
+             */
+            public static create(properties?: muster.v1.IDirectoryEntry): muster.v1.DirectoryEntry;
+
+            /**
+             * Encodes the specified DirectoryEntry message. Does not implicitly {@link muster.v1.DirectoryEntry.verify|verify} messages.
+             * @param message DirectoryEntry message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDirectoryEntry, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DirectoryEntry message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DirectoryEntry
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DirectoryEntry;
+
+            /**
+             * Gets the default type url for DirectoryEntry
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DirectoryPlace. */
+        interface IDirectoryPlace {
+
+            /** DirectoryPlace kind */
+            kind?: (string|null);
+
+            /** DirectoryPlace provider */
+            provider?: (string|null);
+
+            /** DirectoryPlace name */
+            name?: (string|null);
+
+            /** DirectoryPlace path */
+            path?: (string|null);
+        }
+
+        /** Represents a DirectoryPlace. */
+        class DirectoryPlace implements IDirectoryPlace {
+
+            /**
+             * Constructs a new DirectoryPlace.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDirectoryPlace);
+
+            /** DirectoryPlace kind. */
+            public kind: string;
+
+            /** DirectoryPlace provider. */
+            public provider: string;
+
+            /** DirectoryPlace name. */
+            public name: string;
+
+            /** DirectoryPlace path. */
+            public path: string;
+
+            /**
+             * Creates a new DirectoryPlace instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DirectoryPlace instance
+             */
+            public static create(properties?: muster.v1.IDirectoryPlace): muster.v1.DirectoryPlace;
+
+            /**
+             * Encodes the specified DirectoryPlace message. Does not implicitly {@link muster.v1.DirectoryPlace.verify|verify} messages.
+             * @param message DirectoryPlace message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDirectoryPlace, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DirectoryPlace message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DirectoryPlace
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DirectoryPlace;
+
+            /**
+             * Gets the default type url for DirectoryPlace
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DirectoryList. */
+        interface IDirectoryList {
+
+            /** DirectoryList path */
+            path?: (string|null);
+
+            /** DirectoryList parent */
+            parent?: (string|null);
+
+            /** DirectoryList home */
+            home?: (string|null);
+
+            /** DirectoryList entries */
+            entries?: (muster.v1.IDirectoryEntry[]|null);
+
+            /** DirectoryList truncated */
+            truncated?: (boolean|null);
+
+            /** DirectoryList places */
+            places?: (muster.v1.IDirectoryPlace[]|null);
+        }
+
+        /** Represents a DirectoryList. */
+        class DirectoryList implements IDirectoryList {
+
+            /**
+             * Constructs a new DirectoryList.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDirectoryList);
+
+            /** DirectoryList path. */
+            public path: string;
+
+            /** DirectoryList parent. */
+            public parent: string;
+
+            /** DirectoryList home. */
+            public home: string;
+
+            /** DirectoryList entries. */
+            public entries: muster.v1.IDirectoryEntry[];
+
+            /** DirectoryList truncated. */
+            public truncated: boolean;
+
+            /** DirectoryList places. */
+            public places: muster.v1.IDirectoryPlace[];
+
+            /**
+             * Creates a new DirectoryList instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DirectoryList instance
+             */
+            public static create(properties?: muster.v1.IDirectoryList): muster.v1.DirectoryList;
+
+            /**
+             * Encodes the specified DirectoryList message. Does not implicitly {@link muster.v1.DirectoryList.verify|verify} messages.
+             * @param message DirectoryList message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDirectoryList, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DirectoryList message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DirectoryList
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DirectoryList;
+
+            /**
+             * Gets the default type url for DirectoryList
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ReportPrepareRequest. */
+        interface IReportPrepareRequest {
+
+            /** ReportPrepareRequest sessions */
+            sessions?: (string[]|null);
+
+            /** ReportPrepareRequest description */
+            description?: (string|null);
+
+            /** ReportPrepareRequest logs */
+            logs?: (boolean|null);
+        }
+
+        /** Represents a ReportPrepareRequest. */
+        class ReportPrepareRequest implements IReportPrepareRequest {
+
+            /**
+             * Constructs a new ReportPrepareRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IReportPrepareRequest);
+
+            /** ReportPrepareRequest sessions. */
+            public sessions: string[];
+
+            /** ReportPrepareRequest description. */
+            public description: string;
+
+            /** ReportPrepareRequest logs. */
+            public logs: boolean;
+
+            /**
+             * Creates a new ReportPrepareRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReportPrepareRequest instance
+             */
+            public static create(properties?: muster.v1.IReportPrepareRequest): muster.v1.ReportPrepareRequest;
+
+            /**
+             * Encodes the specified ReportPrepareRequest message. Does not implicitly {@link muster.v1.ReportPrepareRequest.verify|verify} messages.
+             * @param message ReportPrepareRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IReportPrepareRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReportPrepareRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReportPrepareRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.ReportPrepareRequest;
+
+            /**
+             * Gets the default type url for ReportPrepareRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ReportFile. */
+        interface IReportFile {
+
+            /** ReportFile name */
+            name?: (string|null);
+
+            /** ReportFile bytes */
+            bytes?: (number|Long|null);
+
+            /** ReportFile excerpt */
+            excerpt?: (string|null);
+        }
+
+        /** Represents a ReportFile. */
+        class ReportFile implements IReportFile {
+
+            /**
+             * Constructs a new ReportFile.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IReportFile);
+
+            /** ReportFile name. */
+            public name: string;
+
+            /** ReportFile bytes. */
+            public bytes: (number|Long);
+
+            /** ReportFile excerpt. */
+            public excerpt: string;
+
+            /**
+             * Creates a new ReportFile instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReportFile instance
+             */
+            public static create(properties?: muster.v1.IReportFile): muster.v1.ReportFile;
+
+            /**
+             * Encodes the specified ReportFile message. Does not implicitly {@link muster.v1.ReportFile.verify|verify} messages.
+             * @param message ReportFile message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IReportFile, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReportFile message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReportFile
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.ReportFile;
+
+            /**
+             * Gets the default type url for ReportFile
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ReportPrepared. */
+        interface IReportPrepared {
+
+            /** ReportPrepared report */
+            report?: (string|null);
+
+            /** ReportPrepared files */
+            files?: (muster.v1.IReportFile[]|null);
+
+            /** ReportPrepared expiresUnix */
+            expiresUnix?: (number|Long|null);
+        }
+
+        /** Represents a ReportPrepared. */
+        class ReportPrepared implements IReportPrepared {
+
+            /**
+             * Constructs a new ReportPrepared.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IReportPrepared);
+
+            /** ReportPrepared report. */
+            public report: string;
+
+            /** ReportPrepared files. */
+            public files: muster.v1.IReportFile[];
+
+            /** ReportPrepared expiresUnix. */
+            public expiresUnix: (number|Long);
+
+            /**
+             * Creates a new ReportPrepared instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReportPrepared instance
+             */
+            public static create(properties?: muster.v1.IReportPrepared): muster.v1.ReportPrepared;
+
+            /**
+             * Encodes the specified ReportPrepared message. Does not implicitly {@link muster.v1.ReportPrepared.verify|verify} messages.
+             * @param message ReportPrepared message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IReportPrepared, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReportPrepared message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReportPrepared
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.ReportPrepared;
+
+            /**
+             * Gets the default type url for ReportPrepared
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ReportSubmitRequest. */
+        interface IReportSubmitRequest {
+
+            /** ReportSubmitRequest report */
+            report?: (string|null);
+
+            /** ReportSubmitRequest title */
+            title?: (string|null);
+        }
+
+        /** Represents a ReportSubmitRequest. */
+        class ReportSubmitRequest implements IReportSubmitRequest {
+
+            /**
+             * Constructs a new ReportSubmitRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IReportSubmitRequest);
+
+            /** ReportSubmitRequest report. */
+            public report: string;
+
+            /** ReportSubmitRequest title. */
+            public title: string;
+
+            /**
+             * Creates a new ReportSubmitRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReportSubmitRequest instance
+             */
+            public static create(properties?: muster.v1.IReportSubmitRequest): muster.v1.ReportSubmitRequest;
+
+            /**
+             * Encodes the specified ReportSubmitRequest message. Does not implicitly {@link muster.v1.ReportSubmitRequest.verify|verify} messages.
+             * @param message ReportSubmitRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IReportSubmitRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReportSubmitRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReportSubmitRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.ReportSubmitRequest;
+
+            /**
+             * Gets the default type url for ReportSubmitRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ReportFiled. */
+        interface IReportFiled {
+
+            /** ReportFiled issueUrl */
+            issueUrl?: (string|null);
+        }
+
+        /** Represents a ReportFiled. */
+        class ReportFiled implements IReportFiled {
+
+            /**
+             * Constructs a new ReportFiled.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IReportFiled);
+
+            /** ReportFiled issueUrl. */
+            public issueUrl: string;
+
+            /**
+             * Creates a new ReportFiled instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReportFiled instance
+             */
+            public static create(properties?: muster.v1.IReportFiled): muster.v1.ReportFiled;
+
+            /**
+             * Encodes the specified ReportFiled message. Does not implicitly {@link muster.v1.ReportFiled.verify|verify} messages.
+             * @param message ReportFiled message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IReportFiled, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReportFiled message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReportFiled
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.ReportFiled;
+
+            /**
+             * Gets the default type url for ReportFiled
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -1063,6 +1669,15 @@ export namespace muster {
 
             /** Response transcript */
             transcript?: (muster.v1.ITranscript|null);
+
+            /** Response directoryList */
+            directoryList?: (muster.v1.IDirectoryList|null);
+
+            /** Response reportPrepared */
+            reportPrepared?: (muster.v1.IReportPrepared|null);
+
+            /** Response reportFiled */
+            reportFiled?: (muster.v1.IReportFiled|null);
 
             /** Response agentScheduler */
             agentScheduler?: (muster.v1.IAgentSchedulerStatus|null);
@@ -1179,6 +1794,15 @@ export namespace muster {
             /** Response transcript. */
             public transcript?: (muster.v1.ITranscript|null);
 
+            /** Response directoryList. */
+            public directoryList?: (muster.v1.IDirectoryList|null);
+
+            /** Response reportPrepared. */
+            public reportPrepared?: (muster.v1.IReportPrepared|null);
+
+            /** Response reportFiled. */
+            public reportFiled?: (muster.v1.IReportFiled|null);
+
             /** Response agentScheduler. */
             public agentScheduler?: (muster.v1.IAgentSchedulerStatus|null);
 
@@ -1186,7 +1810,7 @@ export namespace muster {
             public agentDispatch?: (muster.v1.IAgentDispatchStatus|null);
 
             /** Response resp. */
-            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"agentScheduler"|"agentDispatch");
+            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch");
 
             /**
              * Creates a new Response instance using the specified properties.
@@ -5118,6 +5742,58 @@ export namespace muster {
 
             /**
              * Gets the default type url for NetworkSetAccessModeRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of an AuthorizeLoginKeyRequest. */
+        interface IAuthorizeLoginKeyRequest {
+
+            /** AuthorizeLoginKeyRequest blob */
+            blob?: (string|null);
+        }
+
+        /** Represents an AuthorizeLoginKeyRequest. */
+        class AuthorizeLoginKeyRequest implements IAuthorizeLoginKeyRequest {
+
+            /**
+             * Constructs a new AuthorizeLoginKeyRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IAuthorizeLoginKeyRequest);
+
+            /** AuthorizeLoginKeyRequest blob. */
+            public blob: string;
+
+            /**
+             * Creates a new AuthorizeLoginKeyRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns AuthorizeLoginKeyRequest instance
+             */
+            public static create(properties?: muster.v1.IAuthorizeLoginKeyRequest): muster.v1.AuthorizeLoginKeyRequest;
+
+            /**
+             * Encodes the specified AuthorizeLoginKeyRequest message. Does not implicitly {@link muster.v1.AuthorizeLoginKeyRequest.verify|verify} messages.
+             * @param message AuthorizeLoginKeyRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IAuthorizeLoginKeyRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an AuthorizeLoginKeyRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns AuthorizeLoginKeyRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.AuthorizeLoginKeyRequest;
+
+            /**
+             * Gets the default type url for AuthorizeLoginKeyRequest
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -14557,6 +15233,9 @@ export namespace muster {
             /** Intent endDesktopSession */
             endDesktopSession?: (string|null);
 
+            /** Intent remoteType */
+            remoteType?: (muster.app.IRemoteType|null);
+
             /** Intent desktopUpdateAction */
             desktopUpdateAction?: (muster.app.IDesktopUpdateAction|null);
 
@@ -14586,6 +15265,18 @@ export namespace muster {
 
             /** Intent voiceTranscribe */
             voiceTranscribe?: (muster.app.IVoiceTranscribe|null);
+
+            /** Intent newSessionSelect */
+            newSessionSelect?: (muster.app.INewSessionSelect|null);
+
+            /** Intent newSessionBrowse */
+            newSessionBrowse?: (muster.app.INewSessionBrowse|null);
+
+            /** Intent newSessionCreate */
+            newSessionCreate?: (muster.app.INewSessionCreate|null);
+
+            /** Intent report */
+            report?: (muster.app.IReportAction|null);
 
             /** Intent openAgents */
             openAgents?: (muster.app.IOpenAgents|null);
@@ -14810,6 +15501,9 @@ export namespace muster {
             /** Intent endDesktopSession. */
             public endDesktopSession?: (string|null);
 
+            /** Intent remoteType. */
+            public remoteType?: (muster.app.IRemoteType|null);
+
             /** Intent desktopUpdateAction. */
             public desktopUpdateAction?: (muster.app.IDesktopUpdateAction|null);
 
@@ -14839,6 +15533,18 @@ export namespace muster {
 
             /** Intent voiceTranscribe. */
             public voiceTranscribe?: (muster.app.IVoiceTranscribe|null);
+
+            /** Intent newSessionSelect. */
+            public newSessionSelect?: (muster.app.INewSessionSelect|null);
+
+            /** Intent newSessionBrowse. */
+            public newSessionBrowse?: (muster.app.INewSessionBrowse|null);
+
+            /** Intent newSessionCreate. */
+            public newSessionCreate?: (muster.app.INewSessionCreate|null);
+
+            /** Intent report. */
+            public report?: (muster.app.IReportAction|null);
 
             /** Intent openAgents. */
             public openAgents?: (muster.app.IOpenAgents|null);
@@ -14961,7 +15667,7 @@ export namespace muster {
             public fileGuard?: (muster.app.IFileGuardAction|null);
 
             /** Intent it. */
-            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard");
+            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard");
 
             /**
              * Creates a new Intent instance using the specified properties.
@@ -16693,6 +17399,85 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a RemoteType. */
+        interface IRemoteType {
+
+            /** RemoteType device */
+            device?: (string|null);
+
+            /** RemoteType session */
+            session?: (number|Long|null);
+
+            /** RemoteType text */
+            text?: (string|null);
+
+            /** RemoteType key */
+            key?: (string|null);
+
+            /** RemoteType paste */
+            paste?: (string|null);
+        }
+
+        /** Represents a RemoteType. */
+        class RemoteType implements IRemoteType {
+
+            /**
+             * Constructs a new RemoteType.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IRemoteType);
+
+            /** RemoteType device. */
+            public device: string;
+
+            /** RemoteType session. */
+            public session: (number|Long);
+
+            /** RemoteType text. */
+            public text?: (string|null);
+
+            /** RemoteType key. */
+            public key?: (string|null);
+
+            /** RemoteType paste. */
+            public paste?: (string|null);
+
+            /** RemoteType input. */
+            public input?: ("text"|"key"|"paste");
+
+            /**
+             * Creates a new RemoteType instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns RemoteType instance
+             */
+            public static create(properties?: muster.app.IRemoteType): muster.app.RemoteType;
+
+            /**
+             * Encodes the specified RemoteType message. Does not implicitly {@link muster.app.RemoteType.verify|verify} messages.
+             * @param message RemoteType message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IRemoteType, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a RemoteType message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns RemoteType
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.RemoteType;
+
+            /**
+             * Gets the default type url for RemoteType
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of an OrcaCreate. */
         interface IOrcaCreate {
 
@@ -16707,6 +17492,9 @@ export namespace muster {
 
             /** OrcaCreate catbossModel */
             catbossModel?: (string|null);
+
+            /** OrcaCreate model */
+            model?: (string|null);
         }
 
         /** Represents an OrcaCreate. */
@@ -16729,6 +17517,9 @@ export namespace muster {
 
             /** OrcaCreate catbossModel. */
             public catbossModel: string;
+
+            /** OrcaCreate model. */
+            public model: string;
 
             /**
              * Creates a new OrcaCreate instance using the specified properties.
@@ -16777,6 +17568,9 @@ export namespace muster {
 
             /** NativeCreate prompt */
             prompt?: (string|null);
+
+            /** NativeCreate model */
+            model?: (string|null);
         }
 
         /** Represents a NativeCreate. */
@@ -16799,6 +17593,9 @@ export namespace muster {
 
             /** NativeCreate prompt. */
             public prompt: string;
+
+            /** NativeCreate model. */
+            public model: string;
 
             /**
              * Creates a new NativeCreate instance using the specified properties.
@@ -16827,6 +17624,923 @@ export namespace muster {
 
             /**
              * Gets the default type url for NativeCreate
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a NewSessionProvider. */
+        interface INewSessionProvider {
+
+            /** NewSessionProvider id */
+            id?: (string|null);
+
+            /** NewSessionProvider label */
+            label?: (string|null);
+
+            /** NewSessionProvider kind */
+            kind?: (string|null);
+
+            /** NewSessionProvider needsPrompt */
+            needsPrompt?: (boolean|null);
+        }
+
+        /** Represents a NewSessionProvider. */
+        class NewSessionProvider implements INewSessionProvider {
+
+            /**
+             * Constructs a new NewSessionProvider.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.INewSessionProvider);
+
+            /** NewSessionProvider id. */
+            public id: string;
+
+            /** NewSessionProvider label. */
+            public label: string;
+
+            /** NewSessionProvider kind. */
+            public kind: string;
+
+            /** NewSessionProvider needsPrompt. */
+            public needsPrompt: boolean;
+
+            /**
+             * Creates a new NewSessionProvider instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns NewSessionProvider instance
+             */
+            public static create(properties?: muster.app.INewSessionProvider): muster.app.NewSessionProvider;
+
+            /**
+             * Encodes the specified NewSessionProvider message. Does not implicitly {@link muster.app.NewSessionProvider.verify|verify} messages.
+             * @param message NewSessionProvider message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.INewSessionProvider, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a NewSessionProvider message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns NewSessionProvider
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.NewSessionProvider;
+
+            /**
+             * Gets the default type url for NewSessionProvider
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a NewSessionDevice. */
+        interface INewSessionDevice {
+
+            /** NewSessionDevice deviceId */
+            deviceId?: (string|null);
+
+            /** NewSessionDevice name */
+            name?: (string|null);
+
+            /** NewSessionDevice isSelf */
+            isSelf?: (boolean|null);
+
+            /** NewSessionDevice providers */
+            providers?: (muster.app.INewSessionProvider[]|null);
+        }
+
+        /** Represents a NewSessionDevice. */
+        class NewSessionDevice implements INewSessionDevice {
+
+            /**
+             * Constructs a new NewSessionDevice.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.INewSessionDevice);
+
+            /** NewSessionDevice deviceId. */
+            public deviceId: string;
+
+            /** NewSessionDevice name. */
+            public name: string;
+
+            /** NewSessionDevice isSelf. */
+            public isSelf: boolean;
+
+            /** NewSessionDevice providers. */
+            public providers: muster.app.INewSessionProvider[];
+
+            /**
+             * Creates a new NewSessionDevice instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns NewSessionDevice instance
+             */
+            public static create(properties?: muster.app.INewSessionDevice): muster.app.NewSessionDevice;
+
+            /**
+             * Encodes the specified NewSessionDevice message. Does not implicitly {@link muster.app.NewSessionDevice.verify|verify} messages.
+             * @param message NewSessionDevice message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.INewSessionDevice, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a NewSessionDevice message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns NewSessionDevice
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.NewSessionDevice;
+
+            /**
+             * Gets the default type url for NewSessionDevice
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a NewSessionPlace. */
+        interface INewSessionPlace {
+
+            /** NewSessionPlace kind */
+            kind?: (string|null);
+
+            /** NewSessionPlace name */
+            name?: (string|null);
+
+            /** NewSessionPlace path */
+            path?: (string|null);
+
+            /** NewSessionPlace detail */
+            detail?: (string|null);
+        }
+
+        /** Represents a NewSessionPlace. */
+        class NewSessionPlace implements INewSessionPlace {
+
+            /**
+             * Constructs a new NewSessionPlace.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.INewSessionPlace);
+
+            /** NewSessionPlace kind. */
+            public kind: string;
+
+            /** NewSessionPlace name. */
+            public name: string;
+
+            /** NewSessionPlace path. */
+            public path: string;
+
+            /** NewSessionPlace detail. */
+            public detail: string;
+
+            /**
+             * Creates a new NewSessionPlace instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns NewSessionPlace instance
+             */
+            public static create(properties?: muster.app.INewSessionPlace): muster.app.NewSessionPlace;
+
+            /**
+             * Encodes the specified NewSessionPlace message. Does not implicitly {@link muster.app.NewSessionPlace.verify|verify} messages.
+             * @param message NewSessionPlace message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.INewSessionPlace, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a NewSessionPlace message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns NewSessionPlace
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.NewSessionPlace;
+
+            /**
+             * Gets the default type url for NewSessionPlace
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a NewSessionBrowser. */
+        interface INewSessionBrowser {
+
+            /** NewSessionBrowser deviceId */
+            deviceId?: (string|null);
+
+            /** NewSessionBrowser path */
+            path?: (string|null);
+
+            /** NewSessionBrowser parent */
+            parent?: (string|null);
+
+            /** NewSessionBrowser home */
+            home?: (string|null);
+
+            /** NewSessionBrowser entries */
+            entries?: (muster.v1.IDirectoryEntry[]|null);
+
+            /** NewSessionBrowser truncated */
+            truncated?: (boolean|null);
+
+            /** NewSessionBrowser loading */
+            loading?: (boolean|null);
+
+            /** NewSessionBrowser error */
+            error?: (string|null);
+        }
+
+        /** Represents a NewSessionBrowser. */
+        class NewSessionBrowser implements INewSessionBrowser {
+
+            /**
+             * Constructs a new NewSessionBrowser.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.INewSessionBrowser);
+
+            /** NewSessionBrowser deviceId. */
+            public deviceId: string;
+
+            /** NewSessionBrowser path. */
+            public path: string;
+
+            /** NewSessionBrowser parent. */
+            public parent: string;
+
+            /** NewSessionBrowser home. */
+            public home: string;
+
+            /** NewSessionBrowser entries. */
+            public entries: muster.v1.IDirectoryEntry[];
+
+            /** NewSessionBrowser truncated. */
+            public truncated: boolean;
+
+            /** NewSessionBrowser loading. */
+            public loading: boolean;
+
+            /** NewSessionBrowser error. */
+            public error: string;
+
+            /**
+             * Creates a new NewSessionBrowser instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns NewSessionBrowser instance
+             */
+            public static create(properties?: muster.app.INewSessionBrowser): muster.app.NewSessionBrowser;
+
+            /**
+             * Encodes the specified NewSessionBrowser message. Does not implicitly {@link muster.app.NewSessionBrowser.verify|verify} messages.
+             * @param message NewSessionBrowser message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.INewSessionBrowser, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a NewSessionBrowser message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns NewSessionBrowser
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.NewSessionBrowser;
+
+            /**
+             * Gets the default type url for NewSessionBrowser
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a NewSessionView. */
+        interface INewSessionView {
+
+            /** NewSessionView devices */
+            devices?: (muster.app.INewSessionDevice[]|null);
+
+            /** NewSessionView deviceId */
+            deviceId?: (string|null);
+
+            /** NewSessionView provider */
+            provider?: (string|null);
+
+            /** NewSessionView places */
+            places?: (muster.app.INewSessionPlace[]|null);
+
+            /** NewSessionView models */
+            models?: (string[]|null);
+
+            /** NewSessionView canBrowse */
+            canBrowse?: (boolean|null);
+
+            /** NewSessionView browser */
+            browser?: (muster.app.INewSessionBrowser|null);
+
+            /** NewSessionView creating */
+            creating?: (boolean|null);
+        }
+
+        /** Represents a NewSessionView. */
+        class NewSessionView implements INewSessionView {
+
+            /**
+             * Constructs a new NewSessionView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.INewSessionView);
+
+            /** NewSessionView devices. */
+            public devices: muster.app.INewSessionDevice[];
+
+            /** NewSessionView deviceId. */
+            public deviceId: string;
+
+            /** NewSessionView provider. */
+            public provider: string;
+
+            /** NewSessionView places. */
+            public places: muster.app.INewSessionPlace[];
+
+            /** NewSessionView models. */
+            public models: string[];
+
+            /** NewSessionView canBrowse. */
+            public canBrowse: boolean;
+
+            /** NewSessionView browser. */
+            public browser?: (muster.app.INewSessionBrowser|null);
+
+            /** NewSessionView creating. */
+            public creating: boolean;
+
+            /**
+             * Creates a new NewSessionView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns NewSessionView instance
+             */
+            public static create(properties?: muster.app.INewSessionView): muster.app.NewSessionView;
+
+            /**
+             * Encodes the specified NewSessionView message. Does not implicitly {@link muster.app.NewSessionView.verify|verify} messages.
+             * @param message NewSessionView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.INewSessionView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a NewSessionView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns NewSessionView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.NewSessionView;
+
+            /**
+             * Gets the default type url for NewSessionView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a NewSessionSelect. */
+        interface INewSessionSelect {
+
+            /** NewSessionSelect deviceId */
+            deviceId?: (string|null);
+
+            /** NewSessionSelect provider */
+            provider?: (string|null);
+        }
+
+        /** Represents a NewSessionSelect. */
+        class NewSessionSelect implements INewSessionSelect {
+
+            /**
+             * Constructs a new NewSessionSelect.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.INewSessionSelect);
+
+            /** NewSessionSelect deviceId. */
+            public deviceId: string;
+
+            /** NewSessionSelect provider. */
+            public provider: string;
+
+            /**
+             * Creates a new NewSessionSelect instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns NewSessionSelect instance
+             */
+            public static create(properties?: muster.app.INewSessionSelect): muster.app.NewSessionSelect;
+
+            /**
+             * Encodes the specified NewSessionSelect message. Does not implicitly {@link muster.app.NewSessionSelect.verify|verify} messages.
+             * @param message NewSessionSelect message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.INewSessionSelect, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a NewSessionSelect message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns NewSessionSelect
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.NewSessionSelect;
+
+            /**
+             * Gets the default type url for NewSessionSelect
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a NewSessionBrowse. */
+        interface INewSessionBrowse {
+
+            /** NewSessionBrowse deviceId */
+            deviceId?: (string|null);
+
+            /** NewSessionBrowse path */
+            path?: (string|null);
+        }
+
+        /** Represents a NewSessionBrowse. */
+        class NewSessionBrowse implements INewSessionBrowse {
+
+            /**
+             * Constructs a new NewSessionBrowse.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.INewSessionBrowse);
+
+            /** NewSessionBrowse deviceId. */
+            public deviceId: string;
+
+            /** NewSessionBrowse path. */
+            public path: string;
+
+            /**
+             * Creates a new NewSessionBrowse instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns NewSessionBrowse instance
+             */
+            public static create(properties?: muster.app.INewSessionBrowse): muster.app.NewSessionBrowse;
+
+            /**
+             * Encodes the specified NewSessionBrowse message. Does not implicitly {@link muster.app.NewSessionBrowse.verify|verify} messages.
+             * @param message NewSessionBrowse message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.INewSessionBrowse, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a NewSessionBrowse message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns NewSessionBrowse
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.NewSessionBrowse;
+
+            /**
+             * Gets the default type url for NewSessionBrowse
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a NewSessionCreate. */
+        interface INewSessionCreate {
+
+            /** NewSessionCreate deviceId */
+            deviceId?: (string|null);
+
+            /** NewSessionCreate provider */
+            provider?: (string|null);
+
+            /** NewSessionCreate directory */
+            directory?: (string|null);
+
+            /** NewSessionCreate model */
+            model?: (string|null);
+
+            /** NewSessionCreate prompt */
+            prompt?: (string|null);
+
+            /** NewSessionCreate catboss */
+            catboss?: (boolean|null);
+        }
+
+        /** Represents a NewSessionCreate. */
+        class NewSessionCreate implements INewSessionCreate {
+
+            /**
+             * Constructs a new NewSessionCreate.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.INewSessionCreate);
+
+            /** NewSessionCreate deviceId. */
+            public deviceId: string;
+
+            /** NewSessionCreate provider. */
+            public provider: string;
+
+            /** NewSessionCreate directory. */
+            public directory: string;
+
+            /** NewSessionCreate model. */
+            public model: string;
+
+            /** NewSessionCreate prompt. */
+            public prompt: string;
+
+            /** NewSessionCreate catboss. */
+            public catboss: boolean;
+
+            /**
+             * Creates a new NewSessionCreate instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns NewSessionCreate instance
+             */
+            public static create(properties?: muster.app.INewSessionCreate): muster.app.NewSessionCreate;
+
+            /**
+             * Encodes the specified NewSessionCreate message. Does not implicitly {@link muster.app.NewSessionCreate.verify|verify} messages.
+             * @param message NewSessionCreate message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.INewSessionCreate, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a NewSessionCreate message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns NewSessionCreate
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.NewSessionCreate;
+
+            /**
+             * Gets the default type url for NewSessionCreate
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ReportAction. */
+        interface IReportAction {
+
+            /** ReportAction kind */
+            kind?: (muster.app.ReportAction.Kind|null);
+
+            /** ReportAction deviceId */
+            deviceId?: (string|null);
+
+            /** ReportAction sessions */
+            sessions?: (string[]|null);
+
+            /** ReportAction description */
+            description?: (string|null);
+
+            /** ReportAction logs */
+            logs?: (boolean|null);
+
+            /** ReportAction title */
+            title?: (string|null);
+        }
+
+        /** Represents a ReportAction. */
+        class ReportAction implements IReportAction {
+
+            /**
+             * Constructs a new ReportAction.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IReportAction);
+
+            /** ReportAction kind. */
+            public kind: muster.app.ReportAction.Kind;
+
+            /** ReportAction deviceId. */
+            public deviceId: string;
+
+            /** ReportAction sessions. */
+            public sessions: string[];
+
+            /** ReportAction description. */
+            public description: string;
+
+            /** ReportAction logs. */
+            public logs: boolean;
+
+            /** ReportAction title. */
+            public title: string;
+
+            /**
+             * Creates a new ReportAction instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReportAction instance
+             */
+            public static create(properties?: muster.app.IReportAction): muster.app.ReportAction;
+
+            /**
+             * Encodes the specified ReportAction message. Does not implicitly {@link muster.app.ReportAction.verify|verify} messages.
+             * @param message ReportAction message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IReportAction, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReportAction message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReportAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ReportAction;
+
+            /**
+             * Gets the default type url for ReportAction
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace ReportAction {
+
+            /** Kind enum. */
+            enum Kind {
+                OPEN = 0,
+                PREPARE = 1,
+                SUBMIT = 2,
+                CLOSE = 3
+            }
+        }
+
+        /** Properties of a ReportDevice. */
+        interface IReportDevice {
+
+            /** ReportDevice deviceId */
+            deviceId?: (string|null);
+
+            /** ReportDevice name */
+            name?: (string|null);
+        }
+
+        /** Represents a ReportDevice. */
+        class ReportDevice implements IReportDevice {
+
+            /**
+             * Constructs a new ReportDevice.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IReportDevice);
+
+            /** ReportDevice deviceId. */
+            public deviceId: string;
+
+            /** ReportDevice name. */
+            public name: string;
+
+            /**
+             * Creates a new ReportDevice instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReportDevice instance
+             */
+            public static create(properties?: muster.app.IReportDevice): muster.app.ReportDevice;
+
+            /**
+             * Encodes the specified ReportDevice message. Does not implicitly {@link muster.app.ReportDevice.verify|verify} messages.
+             * @param message ReportDevice message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IReportDevice, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReportDevice message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReportDevice
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ReportDevice;
+
+            /**
+             * Gets the default type url for ReportDevice
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ReportSession. */
+        interface IReportSession {
+
+            /** ReportSession id */
+            id?: (string|null);
+
+            /** ReportSession title */
+            title?: (string|null);
+
+            /** ReportSession provider */
+            provider?: (string|null);
+
+            /** ReportSession updatedUnix */
+            updatedUnix?: (number|Long|null);
+        }
+
+        /** Represents a ReportSession. */
+        class ReportSession implements IReportSession {
+
+            /**
+             * Constructs a new ReportSession.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IReportSession);
+
+            /** ReportSession id. */
+            public id: string;
+
+            /** ReportSession title. */
+            public title: string;
+
+            /** ReportSession provider. */
+            public provider: string;
+
+            /** ReportSession updatedUnix. */
+            public updatedUnix: (number|Long);
+
+            /**
+             * Creates a new ReportSession instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReportSession instance
+             */
+            public static create(properties?: muster.app.IReportSession): muster.app.ReportSession;
+
+            /**
+             * Encodes the specified ReportSession message. Does not implicitly {@link muster.app.ReportSession.verify|verify} messages.
+             * @param message ReportSession message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IReportSession, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReportSession message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReportSession
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ReportSession;
+
+            /**
+             * Gets the default type url for ReportSession
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ReportView. */
+        interface IReportView {
+
+            /** ReportView devices */
+            devices?: (muster.app.IReportDevice[]|null);
+
+            /** ReportView deviceId */
+            deviceId?: (string|null);
+
+            /** ReportView sessions */
+            sessions?: (muster.app.IReportSession[]|null);
+
+            /** ReportView selected */
+            selected?: (string[]|null);
+
+            /** ReportView preparing */
+            preparing?: (boolean|null);
+
+            /** ReportView files */
+            files?: (muster.v1.IReportFile[]|null);
+
+            /** ReportView submitting */
+            submitting?: (boolean|null);
+
+            /** ReportView issueUrl */
+            issueUrl?: (string|null);
+
+            /** ReportView error */
+            error?: (string|null);
+        }
+
+        /** Represents a ReportView. */
+        class ReportView implements IReportView {
+
+            /**
+             * Constructs a new ReportView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IReportView);
+
+            /** ReportView devices. */
+            public devices: muster.app.IReportDevice[];
+
+            /** ReportView deviceId. */
+            public deviceId: string;
+
+            /** ReportView sessions. */
+            public sessions: muster.app.IReportSession[];
+
+            /** ReportView selected. */
+            public selected: string[];
+
+            /** ReportView preparing. */
+            public preparing: boolean;
+
+            /** ReportView files. */
+            public files: muster.v1.IReportFile[];
+
+            /** ReportView submitting. */
+            public submitting: boolean;
+
+            /** ReportView issueUrl. */
+            public issueUrl: string;
+
+            /** ReportView error. */
+            public error: string;
+
+            /**
+             * Creates a new ReportView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ReportView instance
+             */
+            public static create(properties?: muster.app.IReportView): muster.app.ReportView;
+
+            /**
+             * Encodes the specified ReportView message. Does not implicitly {@link muster.app.ReportView.verify|verify} messages.
+             * @param message ReportView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IReportView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ReportView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ReportView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ReportView;
+
+            /**
+             * Gets the default type url for ReportView
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -20715,6 +22429,152 @@ export namespace muster {
             REMOTE = 16
         }
 
+        /** Properties of a DeviceChoice. */
+        interface IDeviceChoice {
+
+            /** DeviceChoice deviceId */
+            deviceId?: (string|null);
+
+            /** DeviceChoice name */
+            name?: (string|null);
+
+            /** DeviceChoice kind */
+            kind?: (string|null);
+
+            /** DeviceChoice online */
+            online?: (boolean|null);
+
+            /** DeviceChoice isSelf */
+            isSelf?: (boolean|null);
+
+            /** DeviceChoice detail */
+            detail?: (string|null);
+        }
+
+        /** Represents a DeviceChoice. */
+        class DeviceChoice implements IDeviceChoice {
+
+            /**
+             * Constructs a new DeviceChoice.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IDeviceChoice);
+
+            /** DeviceChoice deviceId. */
+            public deviceId: string;
+
+            /** DeviceChoice name. */
+            public name: string;
+
+            /** DeviceChoice kind. */
+            public kind: string;
+
+            /** DeviceChoice online. */
+            public online: boolean;
+
+            /** DeviceChoice isSelf. */
+            public isSelf: boolean;
+
+            /** DeviceChoice detail. */
+            public detail: string;
+
+            /**
+             * Creates a new DeviceChoice instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeviceChoice instance
+             */
+            public static create(properties?: muster.app.IDeviceChoice): muster.app.DeviceChoice;
+
+            /**
+             * Encodes the specified DeviceChoice message. Does not implicitly {@link muster.app.DeviceChoice.verify|verify} messages.
+             * @param message DeviceChoice message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IDeviceChoice, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeviceChoice message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeviceChoice
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.DeviceChoice;
+
+            /**
+             * Gets the default type url for DeviceChoice
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DevicePickerView. */
+        interface IDevicePickerView {
+
+            /** DevicePickerView devices */
+            devices?: (muster.app.IDeviceChoice[]|null);
+
+            /** DevicePickerView online */
+            online?: (number|null);
+
+            /** DevicePickerView overflow */
+            overflow?: (boolean|null);
+        }
+
+        /** Represents a DevicePickerView. */
+        class DevicePickerView implements IDevicePickerView {
+
+            /**
+             * Constructs a new DevicePickerView.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IDevicePickerView);
+
+            /** DevicePickerView devices. */
+            public devices: muster.app.IDeviceChoice[];
+
+            /** DevicePickerView online. */
+            public online: number;
+
+            /** DevicePickerView overflow. */
+            public overflow: boolean;
+
+            /**
+             * Creates a new DevicePickerView instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DevicePickerView instance
+             */
+            public static create(properties?: muster.app.IDevicePickerView): muster.app.DevicePickerView;
+
+            /**
+             * Encodes the specified DevicePickerView message. Does not implicitly {@link muster.app.DevicePickerView.verify|verify} messages.
+             * @param message DevicePickerView message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IDevicePickerView, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DevicePickerView message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DevicePickerView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.DevicePickerView;
+
+            /**
+             * Gets the default type url for DevicePickerView
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of a RemoteDevice. */
         interface IRemoteDevice {
 
@@ -21182,6 +23042,9 @@ export namespace muster {
             /** ViewModel serviceDevices */
             serviceDevices?: (muster.v1.IMemberView[]|null);
 
+            /** ViewModel devicePicker */
+            devicePicker?: (muster.app.IDevicePickerView|null);
+
             /** ViewModel selectedDeviceHasServices */
             selectedDeviceHasServices?: (boolean|null);
 
@@ -21253,6 +23116,9 @@ export namespace muster {
 
             /** ViewModel fileGuard */
             fileGuard?: (muster.app.IFileGuardView|null);
+
+            /** ViewModel report */
+            report?: (muster.app.IReportView|null);
         }
 
         /** Represents a ViewModel. */
@@ -21323,6 +23189,9 @@ export namespace muster {
 
             /** ViewModel serviceDevices. */
             public serviceDevices: muster.v1.IMemberView[];
+
+            /** ViewModel devicePicker. */
+            public devicePicker?: (muster.app.IDevicePickerView|null);
 
             /** ViewModel selectedDeviceHasServices. */
             public selectedDeviceHasServices: boolean;
@@ -21395,6 +23264,9 @@ export namespace muster {
 
             /** ViewModel fileGuard. */
             public fileGuard?: (muster.app.IFileGuardView|null);
+
+            /** ViewModel report. */
+            public report?: (muster.app.IReportView|null);
 
             /**
              * Creates a new ViewModel instance using the specified properties.
@@ -22264,6 +24136,9 @@ export namespace muster {
             /** AgentsView nativeCreateDraft */
             nativeCreateDraft?: (muster.app.INativeCreate|null);
 
+            /** AgentsView newSession */
+            newSession?: (muster.app.INewSessionView|null);
+
             /** AgentsView errors */
             errors?: (string[]|null);
 
@@ -22330,6 +24205,9 @@ export namespace muster {
 
             /** AgentsView nativeCreateDraft. */
             public nativeCreateDraft?: (muster.app.INativeCreate|null);
+
+            /** AgentsView newSession. */
+            public newSession?: (muster.app.INewSessionView|null);
 
             /** AgentsView errors. */
             public errors: string[];
@@ -22724,6 +24602,9 @@ export namespace muster {
 
             /** ComposerVoiceView error */
             error?: (string|null);
+
+            /** ComposerVoiceView setup */
+            setup?: (boolean|null);
         }
 
         /** Represents a ComposerVoiceView. */
@@ -22749,6 +24630,9 @@ export namespace muster {
 
             /** ComposerVoiceView error. */
             public error: string;
+
+            /** ComposerVoiceView setup. */
+            public setup: boolean;
 
             /**
              * Creates a new ComposerVoiceView instance using the specified properties.

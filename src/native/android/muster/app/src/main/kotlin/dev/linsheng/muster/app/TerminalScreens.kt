@@ -143,6 +143,7 @@ fun TerminalScreen(core: MusterCore, vm: ViewModel) {
     val layout = LocalWorkspaceLayout.current
     val systemKeyboard = KeyboardPrefs.terminalSystemKeyboard
     var keyboardHidden by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     val target = remember(core) {
         KeyboardTarget(
             insert = { core.terminalText(it) },
@@ -150,6 +151,8 @@ fun TerminalScreen(core: MusterCore, vm: ViewModel) {
             enter = { core.terminalKey(TerminalKeys.ENTER) },
             hide = { keyboardHidden = true },
             key = { core.terminalKey(it) },
+            // The edit row's paste takes the key bar's path; the grid has no selection to copy.
+            paste = { clipboard.getText()?.text?.takeIf { it.isNotEmpty() }?.let { core.terminalPaste(it) } },
         )
     }
     LaunchedEffect(systemKeyboard, keyboardHidden, layout.flex, target) {

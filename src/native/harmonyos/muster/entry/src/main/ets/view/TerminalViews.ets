@@ -155,6 +155,8 @@ export struct TerminalView {
       enter: (): void => { this.core.terminalKey(TerminalKeys.ENTER); },
       hide: (): void => { this.inputController.stopEditing(); },
       key: (name: string): void => { this.core.terminalKey(name); },
+      // The edit row's paste goes the way of the Paste button: the core types it while it may.
+      paste: (text: string): void => { if (this.vm.terminal?.canPaste === true) this.core.terminalPaste(text); },
     };
   }
 

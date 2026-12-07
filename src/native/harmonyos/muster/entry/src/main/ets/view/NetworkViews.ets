@@ -738,8 +738,8 @@ export struct SettingsView {
     ListItem() {
       Row() {
         Column({ space: 2 }) {
-          Text('Muster keyboard in terminals').fontWeight(FontWeight.Medium)
-          Text('On, the default, types straight into the session and adds Esc, F-keys, Ctrl and Alt, which the system keyboard lacks.')
+          Text('Muster keyboard in terminals and Remote').fontWeight(FontWeight.Medium)
+          Text('On, the default, types straight into the session or desktop and adds Esc, F-keys, Ctrl, Alt, copy and paste and the arrows, which the system keyboard lacks.')
             .fontSize(13).opacity(0.7)
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1)

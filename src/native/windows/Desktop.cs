@@ -47,6 +47,7 @@ internal sealed class Desktop : Form
     SessionTab selectedTab;
     RunHistoryDialog? runHistory;
     ChatOptionsDialog? chatOptions;
+    VoiceInputDialog? voiceSetup;
     readonly BrowserPanel browserPanel = new() { Dock = DockStyle.Fill, Visible = false };
     readonly InvitePanel invitePanel;
     readonly TerminalGrid terminal = new() { Dock = DockStyle.Fill, Visible = false };
@@ -586,6 +587,7 @@ internal sealed class Desktop : Form
         output.WordWrap = page == Page.Chat;
         runHistory?.Display(page == Page.Chat ? v.Chat : null);
         chatOptions?.Display(page == Page.Chat ? v.Chat : null);
+        voiceSetup?.Display(v.VoiceInput, v.Chat?.Voice?.Available == true);
         title.Text=page is Page.Home or Page.Onboarding ? v.Network?.Name is {Length:>0} n ? n : "Muster network" : page.ToString();
         status.Text = v.Toasts.LastOrDefault()?.Text ?? v.Join?.Message ?? "";
         var rows = new List<Row>();
@@ -613,15 +615,9 @@ internal sealed class Desktop : Form
         }
         void DeviceFilter(string selected, Action<string> choose)
         {
-            if (v.ServiceDevices.Count == 0) return;
+            if (v.DevicePicker is not { Devices.Count: > 0 } picker) return;
             int index = actionIndex;
-            string name = DeviceMenu.Label(v.ServiceDevices, selected);
-            AddAction("Device: " + name, () =>
-            {
-                var anchor = actions.Controls[index];
-                var menu = DeviceMenu.Create(v.ServiceDevices, selected, choose);
-                menu.ShowBelow(anchor);
-            });
+            AddAction(DeviceMenu.Label(picker, selected), () => DeviceMenu.Show(actions.Controls[index], picker, selected, choose));
         }
         void ComposerButton(string label, bool needsText, Action invoke)
         {
@@ -1020,6 +1016,14 @@ internal sealed class Desktop : Form
                     AddAction("Add files", ChooseFiles);
                     AddAction("Paste image", PasteImage);
                 }
+                if (chatView.Voice is { Setup: true })
+                    AddAction("Set up voice input", () =>
+                    {
+                        using var dialog = new VoiceInputDialog(current?.VoiceInput, Send);
+                        voiceSetup = dialog;
+                        try { dialog.ShowDialog(this); }
+                        finally { voiceSetup = null; }
+                    });
                 if (!input.FitsAttachmentLimits)
                     lines.Add("Attachment limits changed. Remove files before sending.");
                 foreach (var attachment in input.Attachments)
@@ -1237,7 +1241,7 @@ internal sealed class Desktop : Form
         bool showAgents = page == Page.Agents || (v.Workspace == Page.Agents &&
             page is Page.Chat or Page.Files or Page.File or Page.Git);
         agentSidebar.Visible = showAgents;
-        agentSidebar.Display(showAgents ? v.Agents : null, v.ServiceDevices, chatKey);
+        agentSidebar.Display(showAgents ? v.Agents : null, v.DevicePicker, chatKey);
         chatWelcome.Visible = page is Page.Agents or Page.DesktopChats;
         if (chatWelcome.Visible) chatWelcome.Display(page == Page.DesktopChats, v.DesktopChats);
         chatSidebar.Visible = showChatSidebar;

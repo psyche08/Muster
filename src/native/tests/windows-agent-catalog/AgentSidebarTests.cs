@@ -30,14 +30,14 @@ internal static class AgentSidebarTests
             { Key = "group", Expanded = true, Title = "Codex", Count = 2, Rows = {
                 new AgentCatalogRow { Key = "a", Session = a }, new AgentCatalogRow { Key = "b", Session = b }
             } } } };
-        sidebar.Display(view, [], ("host-b", "session"));
+        sidebar.Display(view, null, ("host-b", "session"));
         Check(list.SelectedIndex == 2 && list.Height > 3 * list.ItemHeight, "selected host in equal-title catalog");
         var point = list.GetItemRectangle(1).Location + new Size(4, 2);
         var click = new MouseEventArgs(MouseButtons.Left, 1, point.X, point.Y, 0);
         Raise(list, "OnMouseDown", click);
         var moved = view.Clone();
         moved.Sections[0].Rows.RemoveAt(0);
-        sidebar.Display(moved, [], ("host-b", "session"));
+        sidebar.Display(moved, null, ("host-b", "session"));
         Raise(list, "OnMouseClick", click);
         Check(intents.Count == 0 && list.SelectedIndex == 1, "do not retarget an old click after refresh");
         Raise(list, "OnMouseDown", click);
@@ -46,12 +46,12 @@ internal static class AgentSidebarTests
         Check(opened.DeviceId == b.DeviceId && opened.Session == b.Id,
             "mouse opens exact host and session");
         query.Text = "synthetic query";
-        sidebar.Display(moved.Clone(), [], ("host-b", "session"));
+        sidebar.Display(moved.Clone(), null, ("host-b", "session"));
         Raise(query, "OnKeyDown", new KeyEventArgs(Keys.Enter));
         Check(intents.Last().AgentCatalogAction is { Kind: AgentCatalogAction.Types.Kind.Search,
             Value: "synthetic query" }, "search survives render and submits independently of composer");
         var flat = new AgentsView { DeviceId = "*", Sessions = { a, b } };
-        sidebar.Display(flat, [], ("host-a", "session"));
+        sidebar.Display(flat, null, ("host-a", "session"));
         Raise(list, "OnKeyDown", new KeyEventArgs(Keys.Enter));
         Check(list.SelectedIndex == 0 && intents.Last().OpenAgent.DeviceId == a.DeviceId,
             "keyboard opens legacy ungrouped session");
@@ -60,7 +60,7 @@ internal static class AgentSidebarTests
         partial.Errors.Add("Example workstation: access denied (agents (view): refused by local policy)");
         partial.SearchNotices.Add("Example laptop: unavailable: catalog snapshot timed out");
         partial.Searching = true;
-        sidebar.Display(partial, [], ("host-a", "session"));
+        sidebar.Display(partial, null, ("host-a", "session"));
         var status = (TextBox)sidebar.Controls.Find("AgentCatalogStatus", true).Single();
         var expected = string.Join(Environment.NewLine, partial.SearchNotices[0], partial.Errors[0], "Searching conversations…");
         status.SelectAll();
@@ -68,7 +68,7 @@ internal static class AgentSidebarTests
             "each host notice is fully readable and selectable");
         Check(status.Height > status.Font.Height * 2 && status.Bottom <= list.Top && list.Height > list.ItemHeight,
             "bounded multiline status leaves catalog accessible");
-        sidebar.Display(partial.Clone(), [], ("host-a", "session"));
+        sidebar.Display(partial.Clone(), null, ("host-a", "session"));
         Check(status.SelectedText == expected, "unchanged projection retains text selection");
         if (captures != null)
         {
@@ -76,9 +76,9 @@ internal static class AgentSidebarTests
             sidebar.DrawToBitmap(image, sidebar.ClientRectangle);
             image.Save(Path.Combine(captures, "agent-catalog-status.png"), System.Drawing.Imaging.ImageFormat.Png);
         }
-        sidebar.Display(view, [], ("host-a", "session"));
+        sidebar.Display(view, null, ("host-a", "session"));
         Check(!status.Visible && status.TextLength == 0, "recovered catalog clears the notice");
-        sidebar.Display(null, [], null);
+        sidebar.Display(null, null, null);
         Check(list.Items.Count == 0, "leaving Agents clears the sidebar");
         Console.WriteLine($"Passed Agents directory search, row identity, gesture refresh and flat catalog at {host.DeviceDpi} DPI.");
     }

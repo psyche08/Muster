@@ -1,35 +1,78 @@
-import { util } from '@kit.ArkTS';
+// The Remote desktop: the paired desktops, then one session's video with
+// the mouse and the keyboard. There is no field to send from: every key goes
+// to the host as it is typed, as from a desktop viewer, and the core turns it
+// into the host's key transitions (ADR 0389).
 import { MusterCore } from '../core/MusterCore';
+import { KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from '../input/Keyboard';
 import { muster as pb } from '../proto/muster';
 import { RemoteSurface } from './RemoteSurface';
+
+const REMOTE_INPUT = 'muster-remote-input';
+/**
+ * The key catcher's whole text: one invisible character, so a backspace
+ * always has something to delete and reports itself. Insertions and
+ * deletions are sent and refused, so the field never changes.
+ */
+const CATCHER = '\u200B';
 
 @ComponentV2
 export struct RemoteView {
   @Param @Require core: MusterCore;
   @Param @Require workspace: pb.app.IRemoteWorkspaceView;
   @Local settingsOpen: boolean = false;
-  @Local editing: boolean = false;
-  @Local text: string = '';
+  /** The keyboard is up and each key goes to the desktop as typed. */
+  @Local typing: boolean = false;
+  private inputController: TextAreaController = new TextAreaController();
 
   private disconnect(): void {
     this.core.send({ endDesktopSession: this.workspace.selectedDevice ?? '' });
   }
-  private sendKey(key: pb.v1.DesktopKeyboard.Key): void {
-    this.core.send({ desktopSession: { device: this.workspace.selectedDevice, keyboard: { session: this.workspace.nativeSession, key: key } } });
+
+  /** Text the keyboard inserted (a character, or a composed candidate); a line break goes as Return. */
+  private typeText(text: string): void {
+    if (text === '') return;
+    if (text === '\n') { this.typeKey('enter'); return; }
+    this.core.send({ remoteType: { device: this.workspace.selectedDevice, session: this.workspace.nativeSession, text: text } });
   }
-  private canSend(): boolean {
-    return this.text.length > 0 && new util.TextEncoder().encodeInto(this.text).length <= 512 && !/[\u0000-\u001f\u007f-\u009f]/.test(this.text);
+  /** A named key with ctrl-, alt-, shift- and meta- prefixes, or a host command such as copy. */
+  private typeKey(key: string): void {
+    this.core.send({ remoteType: { device: this.workspace.selectedDevice, session: this.workspace.nativeSession, key: key } });
   }
-  private sendText(): void {
-    if (!this.canSend()) return;
-    this.core.send({ desktopSession: { device: this.workspace.selectedDevice, keyboard: { session: this.workspace.nativeSession, text: this.text } } });
-    this.text = '';
+  /** The phone's clipboard, typed out on the host. */
+  private typePaste(text: string): void {
+    if (text === '') return;
+    this.core.send({ remoteType: { device: this.workspace.selectedDevice, session: this.workspace.nativeSession, paste: text } });
   }
+
+  private remoteTarget(): KeyboardTarget {
+    return {
+      insert: (text: string): void => { this.typeText(text); },
+      backspace: (): void => { this.typeKey('backspace'); },
+      enter: (): void => { this.typeKey('enter'); },
+      hide: (): void => { this.stopTyping(); },
+      key: (name: string): void => { this.typeKey(name); },
+      chords: true,
+      copy: (): void => { this.typeKey('copy'); },
+      paste: (text: string): void => { this.typePaste(text); },
+    };
+  }
+
+  private toggleTyping(): void {
+    if (this.typing) { this.stopTyping(); return; }
+    this.typing = true;
+    focusField(this.getUIContext(), REMOTE_INPUT);
+  }
+
+  private stopTyping(): void {
+    this.inputController.stopEditing();
+    this.typing = false;
+  }
+
   @Computed
   get sessionId(): string { return this.workspace.nativeSession?.toString() ?? ''; }
 
   @Monitor('sessionId')
-  sessionChanged(): void { this.editing = false; this.text = ''; }
+  sessionChanged(): void { this.typing = false; }
   @Builder
   settings() {
     if (this.workspace.settings) {
@@ -116,32 +159,60 @@ export struct RemoteView {
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (this.workspace.keyboard && !this.workspace.takeover) {
-        this.iconButton(this.editing ? 'Close keyboard' : 'Keyboard', $r('sys.symbol.keyboard'),
-          this.editing ? '#221D1B' : Color.White, this.editing ? '#EAC5B4' : '#363330', (): void => {
-            this.editing = !this.editing;
-            if (!this.editing) this.text = '';
-          })
+        this.iconButton(this.typing ? 'Hide keyboard' : 'Keyboard', $r('sys.symbol.keyboard'),
+          this.typing ? '#221D1B' : Color.White, this.typing ? '#EAC5B4' : '#363330', (): void => this.toggleTyping())
       }
       this.iconButton('Disconnect', $r('sys.symbol.power'), '#FFC1B9', '#40302E', (): void => this.disconnect())
     }.width('100%').padding({ left: 16, right: 8, top: 4, bottom: 4 }).backgroundColor('#252321')
   }
 
   @Builder
-  keyboardDock() {
-    Row({ space: 4 }) {
-      TextInput({ text: this.text, placeholder: 'Text to type' }).layoutWeight(1).height(44)
-        .backgroundColor('#363330').fontColor(Color.White).placeholderColor('#C3BCB4').borderRadius(10)
-        .enterKeyType(EnterKeyType.Send)
-        .onChange((s: string): void => { this.text = s; }).onSubmit((): void => this.sendText())
-      Button({ type: ButtonType.Normal }) {
-        SymbolGlyph($r('sys.symbol.arrow_up')).fontSize(20).fontColor(['#221D1B'])
-      }.width(44).height(44).padding(0).borderRadius(10).backgroundColor('#EAC5B4')
-        .accessibilityText('Send').enabled(this.canSend()).onClick((): void => this.sendText())
-      this.iconButton('Backspace', $r('sys.symbol.delete_left'), Color.White, '#363330',
-        (): void => this.sendKey(pb.v1.DesktopKeyboard.Key.BACKSPACE))
-      this.iconButton('Return', $r('sys.symbol.return_down_left'), Color.White, '#363330',
-        (): void => this.sendKey(pb.v1.DesktopKeyboard.Key.RETURN))
-    }.width('100%').padding(6).backgroundColor('#252321')
+  keyboard() {
+    MusterKeyboard({ target: this.remoteTarget(), enterLabel: '回车' })
+  }
+
+  /**
+   * Holds the keyboard while typing is on: the in-app keyboard (or the
+   * system one, as Settings chooses for terminals and Remote) bound to a
+   * field that never keeps what is typed. The system keyboard's insertions
+   * and deletions are sent and refused; the in-app keyboard sends its keys
+   * itself, and a hardware keyboard's text arrives as insertions either way.
+   */
+  @Builder
+  keyCatcher() {
+    // The caret sits at the start; the hint stays clear of it at the end.
+    Stack({ alignContent: Alignment.End }) {
+      Text('Typing goes to the desktop').fontSize(13).fontColor('#C3BCB4').padding({ right: 12 })
+      if (keyboardPrefs.terminalSystemKeyboard) {
+        TextArea({ text: CATCHER, controller: this.inputController })
+          .id(REMOTE_INPUT).width('100%').height(40).backgroundColor(Color.Transparent)
+          .fontColor(Color.White).caretColor(Color.White).enableKeyboardOnFocus(true)
+          .onWillInsert((info: InsertValue): boolean => { this.typeText(info.insertValue); return false; })
+          .onWillDelete((info: DeleteValue): boolean => {
+            this.typeKey(info.direction === TextDeleteDirection.FORWARD ? 'delete' : 'backspace');
+            return false;
+          })
+          .onTextSelectionChange((start: number, end: number): void => {
+            if (start !== CATCHER.length || end !== CATCHER.length) this.inputController.caretPosition(CATCHER.length);
+          })
+          .onBlur((): void => { this.typing = false; })
+      } else {
+        TextArea({ text: CATCHER, controller: this.inputController })
+          .id(REMOTE_INPUT).width('100%').height(40).backgroundColor(Color.Transparent)
+          .fontColor(Color.White).caretColor(Color.White).enableKeyboardOnFocus(true)
+          .customKeyboard(this.keyboard(), { supportAvoidance: true })
+          .onWillInsert((info: InsertValue): boolean => { this.typeText(info.insertValue); return false; })
+          .onWillDelete((info: DeleteValue): boolean => {
+            this.typeKey(info.direction === TextDeleteDirection.FORWARD ? 'delete' : 'backspace');
+            return false;
+          })
+          .onTextSelectionChange((start: number, end: number): void => {
+            if (start !== CATCHER.length || end !== CATCHER.length) this.inputController.caretPosition(CATCHER.length);
+          })
+          .onBlur((): void => { this.typing = false; })
+      }
+    }
+    .width('100%').height(40).borderRadius(10).backgroundColor('#363330')
   }
 
   build() {
@@ -159,7 +230,9 @@ export struct RemoteView {
           ForEach([this.sessionId], (_: string): void => {
             RemoteSurface({ core: this.core, workspace: this.workspace })
           }, (id: string): string => id)
-          if (this.workspace.keyboard && this.editing) { this.keyboardDock() }
+          if (this.workspace.keyboard && this.typing) {
+            Column() { this.keyCatcher() }.width('100%').padding(6).backgroundColor('#252321')
+          }
         }
       } else {
         this.launcher()

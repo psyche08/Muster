@@ -14,6 +14,10 @@ import { muster as pb } from '../proto/muster';
 import { ErrorLine, bytesText, capitalized } from './Workspace';
 import { TerminalView } from './TerminalViews';
 import { ChatMarkdown } from './Markdown';
+import { VoiceSetupSheet } from './VoiceSettings';
+
+/** Voice settings before the core has read them. */
+const NO_VOICE_STATUS: pb.v1.IVoiceInputStatus = pb.v1.VoiceInputStatus.create();
 
 /** "Mon DD HH:MM:SS" in local time. */
 function stamp(unix: number): string {
@@ -176,7 +180,8 @@ export struct ChatView {
           } else {
             ForEach([this.sessionKey()], (key: string): void => {
               // Top and bottom: the keyboard is up from the start, below the crease.
-              ChatComposer({ core: this.core, chat: this.chat(), stacked: this.layout.flex })
+              ChatComposer({ core: this.core, chat: this.chat(), stacked: this.layout.flex,
+                voiceInput: this.vm.voiceInput ?? NO_VOICE_STATUS })
             }, (key: string): string => key)
           }
           if (this.layout.flex) {
@@ -342,6 +347,9 @@ export struct ChatComposer {
   @Param @Require chat: pb.app.IChatView;
   /** Top-and-bottom layout: focus the field and use the compact keyboard. */
   @Param stacked: boolean = false;
+  /** The device's voice settings, for the sheet the mic opens before voice input is set up (ADR 0389). */
+  @Param voiceInput: pb.v1.IVoiceInputStatus = NO_VOICE_STATUS;
+  @Local voiceSetup: boolean = false;
   @Local text: string = '';
   /** Changes with every keystroke; the core clears a draft by its exact revision. */
   @Local draftRevision: string = '';
@@ -378,6 +386,8 @@ export struct ChatComposer {
     if (draft && (draft.revision ?? '') === this.draftRevision && (draft.text ?? '') !== this.text) {
       this.text = draft.text ?? '';
     }
+    // Set up and switched on: the voice settings have done their job.
+    if (this.voiceSetup && this.chat.voice?.available === true) this.voiceSetup = false;
     const sent = this.chat.sentDraftId ?? '';
     if (sent !== '' && sent === this.submittedDraft) {
       if (this.draftRevision === this.submittedRevision) {
@@ -513,6 +523,16 @@ export struct ChatComposer {
           }
           Blank().layoutWeight(1)
           if (this.busy()) { LoadingProgress().width(20).height(20) }
+          // Not set up yet: the mic opens the voice settings instead of recording.
+          if (this.chat.voice?.setup === true) {
+            // A label rather than a microphone glyph this shell has not built with yet.
+            Button({ type: ButtonType.Capsule }) {
+              Text('语音').fontSize(13).fontColor($r('sys.color.font_secondary'))
+            }
+            .height(32).padding({ left: 10, right: 10 }).backgroundColor($r('sys.color.comp_background_tertiary'))
+            .accessibilityText('Set up voice input')
+            .onClick((): void => { this.voiceSetup = true; })
+          }
           if (this.chat.canInterrupt === true && this.empty() && this.chat.sending !== true) {
             Button({ type: ButtonType.Circle }) {
               SymbolGlyph($r('sys.symbol.stop_circle_fill')).fontSize(30).fontColor([$r('app.color.action')])
@@ -532,6 +552,7 @@ export struct ChatComposer {
       }
       .width('100%').padding(8).borderRadius(24)
       .backgroundColor($r('app.color.composer')).border({ width: 1, color: $r('app.color.border') })
+      .bindSheet($$this.voiceSetup, this.voiceSheet(), { height: '80%', title: { title: '语音输入' } })
       if (this.error !== '') {
         Text(this.error).fontSize(12).fontColor('#C62828').copyOption(CopyOptions.LocalDevice).padding({ left: 8 })
       }
@@ -563,6 +584,11 @@ export struct ChatComposer {
       .onClick((): void => { this.attachments = this.attachments.filter((a: PickedAttachment): boolean => a.id !== item.id); })
     }
     .padding(6).borderRadius(12).backgroundColor($r('sys.color.comp_background_primary'))
+  }
+
+  @Builder
+  voiceSheet() {
+    VoiceSetupSheet({ core: this.core, status: this.voiceInput })
   }
 
   @Builder
@@ -1092,7 +1118,7 @@ export struct MessageBubble {
             .width('100%').constraintSize({ maxWidth: 320, maxHeight: 260 }).objectFit(ImageFit.Contain)
             .accessibilityText('Image preview')
         })
-        if (this.parts.some((p: pb.app.IMessagePart): boolean => p.kind === 'code')) {
+        if (this.parts.some((p: pb.app.IMessagePart): boolean => p.kind !== 'markdown')) {
           ForEach(this.parts, (part: pb.app.IMessagePart): void => {
             // Any kind but Markdown (code, mermaid, a later kind) shows as code.
             if (part.kind !== 'markdown') {

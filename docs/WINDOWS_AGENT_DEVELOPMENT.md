@@ -147,14 +147,20 @@ $captures = Join-Path $env:TEMP 'Muster-form-captures'
 dotnet run --project $project -c Release -- --screenshots $captures
 ```
 
-测试生成 `desktop-session-empty.png`、`desktop-session-filled.png`，并打印实际
-DPI 和所加载的程序集路径。图中仅包含合成设备和输入。省略 `--screenshots` 会执行
-相同断言，跳过图片写入。
+The run writes `new-session-empty.png` and `new-session-filled.png` and
+prints the actual DPI and the loaded assembly path. The images hold only
+synthetic devices and input. Without `--screenshots` the same assertions run
+and no image is written.
 
-测试按控件的 `Name` 找到目标，选择设备和应用，填写目录和首条消息，然后在测试
-进程内调用 `PerformClick()`。检查 `ShowDialog()` 返回值与请求的设备、目录、
-提供方和消息。另一个用例经由 WinForms 的按键处理路径验证 Escape 取消。提供方
-接收、远端权限、硬件签名和实际隧道流量需要分别验收。
+The new-session form (ADR 0389) is driven by Shared Rust's
+`AgentsView.new_session`. The test finds controls by `Name`, picks a device,
+a provider, a place and a folder, types the first message, and calls
+`PerformClick()` in the test process. It checks the `NewSessionSelect`,
+`NewSessionBrowse` and `NewSessionCreate` intents the form sends and that the
+form shows Rust's choices rather than its own. Other cases close the form
+when Rust lists no device and cancel it through WinForms' key handling
+(Escape). Provider acceptance, remote permission, hardware signing and real
+tunnel traffic need their own acceptance.
 
 截图使用 `Form.DrawToBitmap`。在 `Shown` 之后等待一次 UI 消息循环再取图，此时
 Windows 已按实际 DPI 完成布局。在空白状态和可提交状态各取一张，检查控件边界、
@@ -415,10 +421,10 @@ Get-FileHash -Algorithm SHA256 -LiteralPath $package
 重新获取窗口树，避免把输入投到背后的主窗。物理 Esc 可能终止 Computer Use。
 此时保留在线窗口，通过独立控件测试继续可重复的验收。
 
-### 示例：不用 Computer Use 核对 New CLI session 的 Cancel
+### Example: check the New session form's Cancel without Computer Use
 
-- **复现取消行为**：运行上面的 `WindowsAgentCatalog` 命令。它打开真实的 CLI 表单，在测试进程内走 WinForms 的 Escape 处理路径，断言 `ShowDialog()` 返回 `DialogResult.Cancel`。同次运行的两张 PNG 来自 **New desktop session**；CLI 取消的证据是断言。整个测试使用合成数据，普通用户即可运行。
-- **操作已安装的 Muster**：在同一用户的交互桌面上，按 GUI 的进程 ID 查找标题为 **New CLI session** 的模态窗，核对它的所有者是当前 Muster 主窗。在该对话框内查找已启用的 **Cancel** 按钮，通过 UI Automation 的 `InvokePattern.Invoke()` 调用一次。重新查询窗口，确认对话框关闭且 **Agents** 主窗恢复可用。若控件树只有禁用的主窗，重新枚举该进程的顶层窗口；仍无法定位时，记录实机步骤未验证。此路径直接调用控件，无需模拟全局按键或注入 DLL。[Microsoft UI Automation](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/invoke-a-control-using-ui-automation)
+- **Reproduce the cancel**: run the `WindowsAgentCatalog` command above. It opens the real **New session** form, goes through WinForms' Escape handling in the test process and asserts that `ShowDialog()` returns `DialogResult.Cancel`. The two PNGs from the same run are of this form. The test uses synthetic data and runs as an ordinary user.
+- **Drive the installed Muster**: on the same user's interactive desktop, find the modal window titled **New session** by the GUI's process ID and check that its owner is the current Muster main window. Find the enabled **Cancel** button in that dialog and call UI Automation's `InvokePattern.Invoke()` once. Query the windows again and confirm the dialog closed and the **Agents** main window is usable again. If the control tree holds only the disabled main window, enumerate the process's top-level windows again; if the dialog still cannot be found, record the on-device step as not verified. This path calls the control directly, with no global key simulation or DLL injection. [Microsoft UI Automation](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/invoke-a-control-using-ui-automation)
 - **留存实机画面**：需要核对实际显示效果时，可使用支持 Windows Graphics Capture 的工具，通过系统窗口选择器选中目标窗口再取图。先确认预览包含目标对话框；独立模态窗可能需要单独选择。记录窗口标题、版本和 DPI，在线截图仅保存在本机。仓库的 `--screenshots` 参数用于独立表单测试。[Microsoft 窗口捕获文档](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture)
 
 正式 Windows 安装和更新需要在 UAC 确认后写入 Program Files。开发构建、采集测试截图
