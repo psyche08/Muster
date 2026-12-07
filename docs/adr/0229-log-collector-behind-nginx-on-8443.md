@@ -1,7 +1,7 @@
 # ADR 0229: The log collector sits behind nginx as muster-logs.linsheng.dev:8443
 
 - Date: 2026-11-17
-- Status: Accepted; source and tests verified, collector deployment pending
+- Status: Superseded by [ADR 0394](0394-log-collector-on-v-behind-cloudflare.md); never deployed
 - Related: [ADR 0228](0228-hourly-redacted-log-upload.md),
   [deploy/logs](../../src/muster/deploy/logs/README.md),
   [private tunnel spec](../history/superpowers/specs/2026-08-13-private-tunnel-hardware-identity.md)

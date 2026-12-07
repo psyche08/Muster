@@ -1,6 +1,6 @@
-# The log collector (ADR 0228, 0229, 0391): plain HTTP on loopback behind
-# nginx, which serves muster-logs.linsheng.dev on the public 8443 and names
-# each client in X-Real-IP. Nothing but the local proxy can reach it. When
+# The log collector (ADR 0228, 0391, 0394): plain HTTP on loopback behind
+# nginx on v.linsheng.dev, which serves muster-logs-cdn.linsheng.dev to
+# Cloudflare and names each client in X-Real-IP. Nothing but the local proxy can reach it. When
 # /etc/muster/logs.env configures problem reports, it files them over HTTPS
 # at api.github.com.
 [Unit]

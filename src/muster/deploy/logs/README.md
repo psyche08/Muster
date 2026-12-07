@@ -4,18 +4,23 @@
 ([ADR 0228](../../../../docs/adr/0228-hourly-redacted-log-upload.md)) and for
 problem reports (ADR 0391, [below](#problem-reports)).
 Release builds of musterd send to
-**`https://muster-logs.linsheng.dev:8443/v1/logs`**, once an hour
-([ADR 0229](../../../../docs/adr/0229-log-collector-behind-nginx-on-8443.md)).
+**`https://muster-logs-cdn.linsheng.dev/v1/logs`**, once an hour
+([ADR 0394](../../../../docs/adr/0394-log-collector-on-v-behind-cloudflare.md)).
+The collector runs on `v.linsheng.dev`, and Cloudflare proxies the name.
 
 ```text
-device ──TLS──▶ public 8443 ─▶ host 443: nginx, SNI muster-logs.linsheng.dev
-                                  └─ http ─▶ 127.0.0.1:9180 muster-logs serve --plain
+device ──TLS──▶ Cloudflare edge ──TLS (Full strict)──▶ v.linsheng.dev:443
+   IPv4: nginx stream (ssl_preread) ─▶ 127.0.0.1:8443 ─┐
+   IPv6: [::]:443 ─────────────────────────────────────┤ nginx http, SNI muster-logs-cdn
+                                                       └─ http ─▶ 127.0.0.1:9180 muster-logs serve --plain
 ```
 
-The public 8443 already reaches this host's nginx for linsheng.dev, so the
-collector needs no port of its own: nginx chooses its server by name,
-terminates TLS, and passes the upload to the collector on loopback with the
-client's address in `X-Real-IP`.
+On v, port 443 already belongs to nginx. For IPv4 it is a `stream` block that
+routes by SNI and sends unknown names to `127.0.0.1:8443`. For IPv6 it is an
+`http` listener. The collector's server block listens on both, so it needs no
+port of its own. nginx terminates the origin TLS and passes the upload to the
+collector on loopback, with the client's address in `X-Real-IP`, taken from
+Cloudflare's `CF-Connecting-IP`.
 
 ## What arrives
 
@@ -59,16 +64,37 @@ key, not membership of that network.
 
 Prerequisites, by hand:
 
-1. A DNS record for `muster-logs.linsheng.dev` pointing at the same public
-   address as `linsheng.dev`.
-2. A certificate covering `muster-logs.linsheng.dev`: its own Let's Encrypt
-   lineage, an added name on the site's certificate, or a wildcard.
+1. In Cloudflare, a CNAME `muster-logs-cdn` → `v.linsheng.dev`. Leave it
+   **DNS only** until the origin answers, then turn on **Proxied**. The
+   zone's SSL mode is Full (strict), so the origin needs a valid certificate.
+2. On v, a certificate from the webroot. nginx serves
+   `/.well-known/acme-challenge/` from `/var/www/acme` on port 80, and the
+   existing `certbot-renew.timer` renews it:
 
-On the host that runs nginx for the public 8443:
+   ```bash
+   sudo mkdir -p /var/www/acme
+   ```
+
+   ```bash
+   sudo certbot certonly --non-interactive --webroot -w /var/www/acme -d muster-logs-cdn.linsheng.dev --deploy-hook "systemctl reload nginx"
+   ```
+
+v has one vCPU and 1 GiB of memory, too little for a Rust build. Cross-build
+on an arm64 Mac with Apple's `container`, in Debian bookworm (glibc 2.36,
+older than the host's 2.39). Inside the container, install
+`gcc-x86-64-linux-gnu`, `libc6-dev-amd64-cross` and rustup with the
+`x86_64-unknown-linux-gnu` target, point
+`CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER` at `x86_64-linux-gnu-gcc`, and
+build:
 
 ```bash
-cargo build --release -p muster-logs
+cargo build --locked --release -p muster-logs --target x86_64-unknown-linux-gnu
 ```
+
+Pass `--dns` to `container run` if the container cannot resolve names. Copy
+`target/x86_64-unknown-linux-gnu/release/muster-logs` and this directory to
+v. Point `CARGO_TARGET_DIR` at a directory whose `release/muster-logs` is
+that binary, and run the installer:
 
 ```bash
 sudo CARGO_TARGET_DIR="$CARGO_TARGET_DIR" deploy/logs/install.sh
@@ -81,8 +107,8 @@ The installer:
    operator's edits are kept) and the systemd unit;
 3. restarts the service and waits for `http://127.0.0.1:9180/healthz`.
 
-It does not touch nginx. Add the server block from `nginx-muster-logs.conf`
-where nginx keeps its sites, set its certificate paths, and reload:
+It does not touch nginx. Copy `nginx-muster-logs.conf` to
+`/etc/nginx/conf.d/muster-logs-cdn.conf` and reload:
 
 ```bash
 sudo nginx -t
@@ -93,14 +119,21 @@ sudo systemctl reload nginx
 ```
 
 Keep the body limit at 16 MiB and the `X-Real-IP` header: the collector
-counts its per-address limits by that header. It trusts the header because it
+counts its per-address limits by that header. Behind the `stream` proxy every
+IPv4 peer is `127.0.0.1`, so the header must come from `CF-Connecting-IP`. A
+client that reaches v directly with this name can set that header itself,
+which makes the per-address limits advisory (ADR 0394). The per-device limits
+and the signatures do not depend on it. It trusts the header because it
 listens on loopback only (`--plain` refuses any other address), so only
 processes on the host reach it. Its only writable path is
 `/var/lib/muster-logs` (mode 0700). Its outbound connections are not
 filtered; see [Outbound network](#outbound-network). nginx reloads after a certificate
 renewal as it does for its other sites; the collector holds no certificate.
 
-No firewall or router change is needed: nothing new listens publicly.
+No firewall change is needed: nothing new listens publicly.
+
+Cloudflare answers 524 when the origin is silent for 100 s. nginx waits 95 s
+for the collector, and the device waits 120 s.
 
 ## Limits and retention (`/etc/muster/logs.env`)
 
@@ -126,7 +159,7 @@ again the next hour.
 A problem report is what an owner chooses to send from a desktop: a title, a
 description, and up to 16 files (the tails of its logs and the sessions they
 picked). The device redacts every file and signs the report with the device
-key. musterd posts it to `https://muster-logs.linsheng.dev:8443/v1/reports`
+key. musterd posts it to `https://muster-logs-cdn.linsheng.dev/v1/reports`
 (`application/x-muster-report`).
 
 The collector files each report as an issue in the owner's **private** GitHub
@@ -234,7 +267,8 @@ Limits, fixed in code:
   hour.
 - 16 files, 2 MiB of text each, and a 12 MiB body.
 - One report at a time goes to GitHub, because concurrent commits to one
-  branch conflict. Each report gets at most 150 s, and each request 30 s.
+  branch conflict. Each report gets at most 90 s, and each request 20 s, which fits
+  Cloudflare's 100 s.
 
 The collector's copy follows `LOGS_RETENTION_DAYS`, as the logs do. The
 committed files and the issues stay in the repository until the owner deletes
@@ -279,7 +313,7 @@ IPAddressAllow=localhost
 - On the host, without filing anything:
 
   ```bash
-  curl -sS -X POST https://muster-logs.linsheng.dev:8443/v1/reports
+  curl -sS -X POST https://muster-logs-cdn.linsheng.dev/v1/reports
   ```
 
   `not a muster upload of this kind` (400) means reports are configured;
@@ -295,7 +329,7 @@ IPAddressAllow=localhost
 ## Check
 
 ```bash
-curl -sS https://muster-logs.linsheng.dev:8443/healthz
+curl -sS https://muster-logs-cdn.linsheng.dev/healthz
 ```
 
 ```bash

@@ -25,10 +25,11 @@ pub const DEFAULT_API: &str = "https://api.github.com";
 pub const LABEL: &str = "report";
 const API_VERSION: &str = "2022-11-28";
 /// One request to GitHub at most.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 /// One report at most: the wait for the report before it, every file and
-/// the issue. The device waits 180 s for its answer, nginx 170 s.
-pub const PUBLISH_TIMEOUT: Duration = Duration::from_secs(150);
+/// the issue. Cloudflare drops an origin that has not answered in 100 s
+/// (ADR 0394); nginx waits 95 s and the device 120 s.
+pub const PUBLISH_TIMEOUT: Duration = Duration::from_secs(90);
 /// Characters of a fact shown in the issue at most.
 const MAX_FACT: usize = 64;
 
