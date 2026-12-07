@@ -1,7 +1,7 @@
 # ADR 0389: One device picker, one new-session form, a voice entry and a direct Remote keyboard on mobile
 
 - Date: 2026-12-07
-- Status: Accepted; source, tests, Apple, Android and Windows builds verified, HarmonyOS not compiled, device acceptance pending
+- Status: Accepted; source, tests, Apple, Android and Windows builds verified, HarmonyOS not compiled, iOS device acceptance partial against 1.5.0 desktops
 - Related: [ADR 0150](0150-remote-desktop-session-creation.md), [ADR 0181](0181-native-create-model-and-effort.md), [ADR 0230](0230-claude-environment-by-main-folder.md), [ADR 0297](0297-codex-background-project-picker.md), [ADR 0314](0314-mobile-remote-keyboard.md), [ADR 0336](0336-catboss-cli-sessions.md), [ADR 0349](0349-remote-key-forwarding-and-input-capture.md), [ADR 0377](0377-orca-style-composer-model-and-voice.md), [ADR 0387](0387-windows-remote-host-input-method.md)
 
 ## Context
@@ -88,6 +88,42 @@ Runtime:
 - DeepSeek's `POST /v1/tools/asr` transcribed a synthetic 16 kHz mono WAV sent in the multipart shape Muster uses (2026-12-07).
 
 Pending device acceptance: creating sessions from the new form on an installed phone against a Mac and a Linux host, browsing a remote home, picking a model, recording through DeepSeek from the phone, and typing into a Remote desktop from the phone.
+
+## Device acceptance: iOS (2026-12-07)
+
+A wired iPhone ran a Debug build of `main` at 80f1b6fc (1.4.6 (165)),
+driven through Xcode's Device Hub. All five desktops it saw ran Muster
+1.5.0, which predates this ADR.
+
+- **Device picker: passed.** Five devices overflow the chips. The count
+  button opens the searchable sheet grouped "Online · 5", and a search with
+  no match shows its empty state. Choosing a device shrinks "All devices" to
+  its icon, marks the chip online and filters the session list. Terminals
+  uses the same picker.
+- **New-session form: passed as far as 1.5.0 hosts allow.**
+  - It opens on the device the Agents screen shows and offers the four
+    providers.
+  - A recent place fills Folder, and Create stays disabled until a folder
+    is set. Claude Code CLI offers its models and the CatBoss switch.
+  - Creating with a chosen model is refused with "Update Muster on this
+    device to choose a model when creating", as expected for a host
+    without `agent.cli.create.model.v1`. The toast keeps the raw
+    `unavailable:` prefix.
+  - Browsing and project or environment places are hidden, as expected
+    for hosts without `agent.directories.v1`. No session was created.
+- **Voice entry: passed.** The composer's microphone opens the voice setup
+  with DeepSeek first and Test disabled until a key is set. Settings ›
+  General shows the same section. No recording was made, since no key was
+  entered on the phone.
+- **Remote keyboard: passed.** A Mac's Remote screen shows only Keyboard and
+  Hide keyboard. The built-in keyboard has the edit row and the new bottom
+  row. ⌘N, letters, digits, space, Backspace, Return, ⌘W and ⌘Q reached
+  TextEdit on the Mac in order. The letters went through the Mac's own
+  input method, as designed.
+
+Still pending: creating a session, browsing a remote home and picking a
+model against a desktop that runs this release; recording through DeepSeek
+from the phone; and Android, HarmonyOS and Windows devices.
 
 ## Follow-up: Android, HarmonyOS and Windows (2026-12-07)
 

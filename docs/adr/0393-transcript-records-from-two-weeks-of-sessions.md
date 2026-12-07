@@ -84,3 +84,10 @@ Every test added for these cases uses synthetic records.
 - Pending questions inside compressed rollouts are not decoded, receipts do
   not handle `! cmd`, and workflow journals are not linked to their
   subagents.
+
+## Device acceptance (2026-12-07)
+
+Not done. Transcripts are read by musterd and muster-agent on the desktop,
+and every desktop available ran Muster 1.5.0. An iPhone on `main` at
+80f1b6fc cannot show these records until a desktop runs this release.
+
