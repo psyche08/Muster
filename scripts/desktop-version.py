@@ -10,9 +10,10 @@ MAIN_BASE = "fa0922ca08b5a0785102b9ff32c9b4e0e81db88e"  # Main baseline when the
 MAIN_BASE_DISTANCE = 24  # Continue the refactor release sequence (ADR 0372).
 PRE_150 = "94f9cdeb5dc7775b4e57a0b7df9e4623aae4e7a7"  # Parent of the 1.5.0 integration (ADR 0402).
 PRE_160 = "1e42c76f4e3cf1c1169f32a9b8f3d96653c8d436"  # Parent of the 1.6.0 integration on main (ADR 0403).
+PRE_161 = "8e561a11db6a21eacc7b079180ecc26aeb422b85"  # Parent of the 1.6.1 integration on main (ADR 0407).
 # Product-version milestones, newest first: the first integration after each
 # commit on its first-parent line takes that number, later ones advance the patch.
-MILESTONES = ((PRE_160, 160), (PRE_150, 150))
+MILESTONES = ((PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
 
 
