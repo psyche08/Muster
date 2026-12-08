@@ -17,7 +17,7 @@ def reject_rtsp(listener):
         client.sendall(b"RTSP/1.0 503 Service Unavailable\r\nCSeq: 1\r\nContent-Length: 0\r\n\r\n")
 
 
-def test_exit(executable, legacy):
+def test_exit(executable, version):
     # A real parent window receives cross-thread messages from the media child.
     ui = ctypes.WinDLL("user32", use_last_error=True)
     ui.CreateWindowExW.restype = wintypes.HWND
@@ -32,7 +32,7 @@ def test_exit(executable, legacy):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
         with socket.socket() as listener:
-            if legacy:
+            if version == 1:
                 for base in range(53200, 54200):
                     try:
                         listener.bind(("127.0.0.1", base + 21))
@@ -51,9 +51,11 @@ def test_exit(executable, legacy):
             with subprocess.Popen([executable], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
                 try:
                     # Split the fixed bootstrap record across writes.
-                    child.stdin.write(b"MVW1" if legacy else b"MVW2")
+                    child.stdin.write(f"MVW{version}".encode("ascii"))
                     child.stdin.flush()
                     child.stdin.write(bytes([0, 0]) + struct.pack(">HQ", port_field, parent) + os.urandom(20))
+                    if version == 3:
+                        child.stdin.write(struct.pack(">HHHI", 1200, 1920, 60, 5000))
                     child.stdin.flush()
                     deadline = time.monotonic() + 15
                     msg = wintypes.MSG()
@@ -74,5 +76,5 @@ def test_exit(executable, legacy):
 
 
 if __name__ == "__main__":
-    for legacy in (True, False):
-        test_exit(sys.argv[1], legacy)
+    for version in (1, 2, 3):
+        test_exit(sys.argv[1], version)

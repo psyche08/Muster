@@ -10,6 +10,7 @@ internal sealed class RemoteWorkspace : UserControl
     }
 
     readonly ComboBox devices = new() { AccessibleName = "Paired desktop", DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+    readonly Button settings = new() { Text = "Stream settings", AutoSize = true };
     readonly Button connect = new() { Text = "Connect", AutoSize = true };
     readonly Button disconnect = new() { Text = "Disconnect", AutoSize = true };
     readonly Label status = new() { AutoSize = true, Anchor = AnchorStyles.Left, UseMnemonic = false };
@@ -22,10 +23,10 @@ internal sealed class RemoteWorkspace : UserControl
     internal RemoteWorkspace()
     {
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 3, 0, 6) };
-        bar.Controls.AddRange([new Label { Text = "Device", AutoSize = true, Anchor = AnchorStyles.Left }, devices, connect, disconnect, status]);
+        bar.Controls.AddRange([new Label { Text = "Device", AutoSize = true, Anchor = AnchorStyles.Left }, devices, settings, connect, disconnect, status]);
         var keep = new Button { Text = "Keep current session", AutoSize = true };
         var replace = new Button { Text = "Disconnect and connect", AutoSize = true };
-        foreach (var b in new[] { connect, disconnect, keep, replace }) WorkspaceStyle.StyleButton(b);
+        foreach (var b in new[] { settings, connect, disconnect, keep, replace }) WorkspaceStyle.StyleButton(b);
         choice.Controls.AddRange([occupant, keep, replace]);
         Controls.Add(Surface);
         Controls.Add(choice);
@@ -36,6 +37,12 @@ internal sealed class RemoteWorkspace : UserControl
                 connect.Enabled = false;
                 Intent?.Invoke(new() { OpenRemote = new() { DeviceId = d.Id } });
             }
+        };
+        settings.Click += (_, _) => {
+            if (current is not { SessionOpen: false, Settings: {} profile }) return;
+            using var dialog = new RemoteStreamSettingsDialog(profile);
+            if (dialog.ShowDialog(this) == DialogResult.OK && current is { SessionOpen: false })
+                Intent?.Invoke(new() { SetDesktopStreamSettings = dialog.Settings });
         };
         connect.Click += (_, _) => {
             if (current is { CanConnect: true } vm && devices.SelectedItem is Device d && d.Id == vm.SelectedDevice)
@@ -68,6 +75,8 @@ internal sealed class RemoteWorkspace : UserControl
         devices.SelectedIndex = Array.FindIndex(rows, d => d.Id == vm?.SelectedDevice);
         bool open = vm?.SessionOpen == true;
         devices.Enabled = !open && rows.Length > 0;
+        settings.Visible = !open;
+        settings.Enabled = vm?.Settings != null;
         connect.Visible = !open;
         connect.Enabled = vm?.CanConnect == true;
         disconnect.Visible = open;

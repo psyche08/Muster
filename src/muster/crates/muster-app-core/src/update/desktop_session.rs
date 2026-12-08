@@ -94,10 +94,17 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
     let id = crate::state::next_content_revision();
     let (watch, token) = state.new_watch();
     let native = matches!(request.action, Some(Action::ViewNative(_)));
+    let settings = state.desktop_preferences.settings;
     if native {
-        let settings = state.desktop_preferences.settings;
         request.action = Some(Action::ViewVideo(v1::ConfiguredDesktopViewer {
             session: id,
+            settings: Some(settings),
+        }));
+    } else if let Some(Action::ViewInWindow(window)) = request.action
+        && settings != crate::desktop_preferences::DEFAULT_SETTINGS
+    {
+        request.action = Some(Action::ViewConfiguredWindow(v1::ConfiguredDesktopWindow {
+            window,
             settings: Some(settings),
         }));
     }

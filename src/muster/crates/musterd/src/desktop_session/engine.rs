@@ -158,6 +158,31 @@ impl Launch {
         bytes[5..].copy_from_slice(&self.key);
         bytes
     }
+    pub(super) fn configured(
+        reply: &[u8],
+        settings: &muster_proto::v1::DesktopStreamSettings,
+    ) -> Result<(Self, u16, u16), Error> {
+        if reply.len() != 29 || !reply.starts_with(b"MDS2") {
+            return Err(unavailable(
+                "The host could not start Sunshine. Check the host version and capture permissions.",
+            ));
+        }
+        let mut credentials = reply[..25].to_vec();
+        credentials[3] = b'1';
+        let launch = Launch::parse(&credentials)?;
+        let width = u16::from_be_bytes([reply[25], reply[26]]);
+        let height = u16::from_be_bytes([reply[27], reply[28]]);
+        if width < 2
+            || height < 2
+            || u32::from(width.max(height)) > settings.long_edge
+            || width % 2 != 0
+            || height % 2 != 0
+        {
+            return Err(unavailable("invalid negotiated desktop extent"));
+        }
+        Ok((launch, width, height))
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
         if bytes == CAPTURE_UNAVAILABLE {
             return Err(unavailable(
@@ -180,6 +205,24 @@ impl Launch {
 #[cfg(all(test, not(any(target_os = "ios", target_env = "ohos"))))]
 mod tests {
     use super::*;
+    #[test]
+    fn configured_launch_bounds_the_extent_and_preserves_the_host_grant() {
+        let settings = muster_proto::v1::DesktopStreamSettings::ORIGINAL;
+        let mut reply = vec![0; 29];
+        reply[..4].copy_from_slice(b"MDS2");
+        reply[25..27].copy_from_slice(&800u16.to_be_bytes());
+        reply[27..29].copy_from_slice(&1280u16.to_be_bytes());
+        for mode in 0..=2 {
+            reply[4] = mode;
+            let (launch, width, height) = Launch::configured(&reply, &settings).unwrap();
+            assert_eq!((width, height, launch.input_mode()), (800, 1280, mode));
+        }
+        for width in [0u16, 801, 1920] {
+            reply[25..27].copy_from_slice(&width.to_be_bytes());
+            assert!(Launch::configured(&reply, &settings).is_err());
+        }
+    }
+
     #[test]
     fn locked_window_only_narrows_the_negotiated_input_grant() {
         for (mouse, keyboard) in [(false, false), (true, false), (true, true)] {

@@ -185,16 +185,34 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return 1;
     std::array<unsigned char, 36> init{};
     // Version, input mode, encrypted RTSP flag, local port, parent HWND, RI key and IV prefix.
-    DWORD received = 0;
-    while (received < init.size())
-    {
-        DWORD count = 0;
-        if (!ReadFile(input, init.data() + received, static_cast<DWORD>(init.size()) - received, &count, nullptr) || count == 0)
-            return 1;
-        received += count;
-    }
-    if (!viewer_input::decode(init.data(), access))
+    auto readExact = [input](auto &bytes) {
+        DWORD received = 0;
+        while (received < bytes.size())
+        {
+            DWORD count = 0;
+            if (!ReadFile(input, bytes.data() + received, static_cast<DWORD>(bytes.size() - received), &count, nullptr) || !count)
+                return false;
+            received += count;
+        }
+        return true;
+    };
+    if (!readExact(init) || !viewer_input::decode(init.data(), access))
         return 1;
+    unsigned fps = 30, bitrate = 3500;
+    if (std::memcmp(init.data(), "MVW3", 4) == 0)
+    {
+        std::array<unsigned char, 10> profile{};
+        if (!readExact(profile))
+            return 1;
+        auto u16 = [&](size_t offset) { return unsigned(profile[offset]) << 8 | profile[offset + 1]; };
+        width = u16(0);
+        height = u16(2);
+        fps = u16(4);
+        bitrate = u16(6) << 16 | u16(8);
+        if (width < 2 || height < 2 || width > 2560 || height > 2560 || width % 2 || height % 2 ||
+            fps == 0 || fps > 60 || bitrate == 0 || bitrate > 50000)
+            return 1;
+    }
     uintptr_t handle = 0;
     for (size_t i = 8; i < 16; ++i)
         handle = (handle << 8) | init[i];
@@ -232,8 +250,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         LiInitializeStreamConfiguration(&config);
         config.width = width;
         config.height = height;
-        config.fps = 30;
-        config.bitrate = 3500;
+        config.fps = fps;
+        config.bitrate = bitrate;
         config.packetSize = 960;
         config.streamingRemotely = STREAM_CFG_REMOTE;
         config.audioConfiguration = AUDIO_CONFIGURATION_STEREO;

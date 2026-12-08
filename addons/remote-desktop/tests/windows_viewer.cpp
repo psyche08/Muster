@@ -159,5 +159,12 @@ int main(int argc, char **argv)
     short x, y;
     if (area.top != 60 || area.bottom != 420 || !video::position(area, {639, 419}, x, y) || x != 1279 || y != 719)
         return 5;
+    video::width = 1200;
+    video::height = 1920;
+    const RECT portrait = video::viewport(client);
+    if (portrait.left != 170 || portrait.right != 470 ||
+        !video::position(portrait, {469, 479}, x, y) || x != 1199 || y != 1919 ||
+        !video::position(portrait, {0, 0}, x, y) || x != 0 || y != 0)
+        return 7;
     return 0;
 }

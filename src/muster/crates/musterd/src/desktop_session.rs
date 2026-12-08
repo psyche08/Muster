@@ -79,7 +79,13 @@ pub(super) async fn run(
                     native::view(daemon, peer, view.session, settings, &events).await
                 }
                 #[cfg(windows)]
-                Action::ViewInWindow(hwnd) if hwnd != 0 => viewer::view(daemon, peer, hwnd, &events).await,
+                Action::ViewInWindow(hwnd) if hwnd != 0 => viewer::view(daemon, peer, hwnd, None, &events).await,
+                #[cfg(windows)]
+                Action::ViewConfiguredWindow(view) if view.window != 0 => {
+                    let settings = view.settings.filter(|s| s.valid())
+                        .ok_or_else(|| Error::Invalid("unsupported desktop stream settings".into()))?;
+                    viewer::view(daemon, peer, view.window, Some(settings), &events).await
+                }
                 _ => Err(Error::Unavailable("this desktop action is unavailable on this platform".into())),
             }
         } => result,

@@ -1992,6 +1992,30 @@ public nonisolated struct Muster_V1_ConfiguredDesktopViewer: Sendable {
   fileprivate var _settings: Muster_V1_DesktopStreamSettings? = nil
 }
 
+public nonisolated struct Muster_V1_ConfiguredDesktopWindow: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// local parent HWND
+  public var window: UInt64 = 0
+
+  public var settings: Muster_V1_DesktopStreamSettings {
+    get {_settings ?? Muster_V1_DesktopStreamSettings()}
+    set {_settings = newValue}
+  }
+  /// Returns true if `settings` has been explicitly set.
+  public var hasSettings: Bool {self._settings != nil}
+  /// Clears the value of `settings`. Subsequent reads from it will return its default value.
+  public mutating func clearSettings() {self._settings = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _settings: Muster_V1_DesktopStreamSettings? = nil
+}
+
 public nonisolated struct Muster_V1_DesktopSessionRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2015,6 +2039,14 @@ public nonisolated struct Muster_V1_DesktopSessionRequest: Sendable {
       return Muster_V1_Ack()
     }
     set {action = .shareMouse(newValue)}
+  }
+
+  public var viewConfiguredWindow: Muster_V1_ConfiguredDesktopWindow {
+    get {
+      if case .viewConfiguredWindow(let v)? = action {return v}
+      return Muster_V1_ConfiguredDesktopWindow()
+    }
+    set {action = .viewConfiguredWindow(newValue)}
   }
 
   /// local owner window, never forwarded
@@ -2091,6 +2123,7 @@ public nonisolated struct Muster_V1_DesktopSessionRequest: Sendable {
   public nonisolated enum OneOf_Action: Equatable, Sendable {
     case shareView(Muster_V1_Ack)
     case shareMouse(Muster_V1_Ack)
+    case viewConfiguredWindow(Muster_V1_ConfiguredDesktopWindow)
     /// local owner window, never forwarded
     case viewInWindow(UInt64)
     case viewVideo(Muster_V1_ConfiguredDesktopViewer)
@@ -10626,9 +10659,48 @@ nonisolated extension Muster_V1_ConfiguredDesktopViewer: SwiftProtobuf.Message, 
   }
 }
 
+nonisolated extension Muster_V1_ConfiguredDesktopWindow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ConfiguredDesktopWindow"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}window\0\u{1}settings\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.window) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.window != 0 {
+      try visitor.visitSingularUInt64Field(value: self.window, fieldNumber: 1)
+    }
+    try { if let v = self._settings {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_ConfiguredDesktopWindow, rhs: Muster_V1_ConfiguredDesktopWindow) -> Bool {
+    if lhs.window != rhs.window {return false}
+    if lhs._settings != rhs._settings {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_V1_DesktopSessionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DesktopSessionRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}device\0\u{3}share_view\0\u{3}share_mouse\0\u{3}view_in_window\0\u{3}remember_access\0\u{3}confirm_takeover\0\u{3}view_native\0\u{1}pointer\0\u{3}view_configured\0\u{3}view_video\0\u{1}keyboard\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}device\0\u{3}share_view\0\u{3}share_mouse\0\u{3}view_in_window\0\u{3}remember_access\0\u{3}confirm_takeover\0\u{3}view_native\0\u{1}pointer\0\u{3}view_configured\0\u{3}view_video\0\u{1}keyboard\0\u{3}view_configured_window\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10747,6 +10819,19 @@ nonisolated extension Muster_V1_DesktopSessionRequest: SwiftProtobuf.Message, Sw
           self.action = .keyboard(v)
         }
       }()
+      case 12: try {
+        var v: Muster_V1_ConfiguredDesktopWindow?
+        var hadOneofValue = false
+        if let current = self.action {
+          hadOneofValue = true
+          if case .viewConfiguredWindow(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.action = .viewConfiguredWindow(v)
+        }
+      }()
       default: break
       }
     }
@@ -10800,6 +10885,10 @@ nonisolated extension Muster_V1_DesktopSessionRequest: SwiftProtobuf.Message, Sw
     case .keyboard?: try {
       guard case .keyboard(let v)? = self.action else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+    }()
+    case .viewConfiguredWindow?: try {
+      guard case .viewConfiguredWindow(let v)? = self.action else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
     }()
     case nil: break
     }

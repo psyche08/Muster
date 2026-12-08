@@ -2,7 +2,9 @@ use super::engine::*;
 use crate::{Daemon, Error};
 use muster_core::DeviceId;
 use muster_net::remote_desktop::gamestream::{self, EnginePorts, ViewerPorts};
-use muster_proto::v1::{DesktopSessionProgress, desktop_session_progress::Phase, event::Ev};
+use muster_proto::v1::{
+    DesktopSessionProgress, DesktopStreamSettings, desktop_session_progress::Phase, event::Ev,
+};
 use muster_rpc::EventSink;
 use std::{process::Stdio, sync::Arc, time::Duration};
 use tokio::{
@@ -56,24 +58,54 @@ pub(super) async fn view(
     daemon: &Arc<Daemon>,
     peer: DeviceId,
     hwnd: u64,
+    settings: Option<DesktopStreamSettings>,
     events: &EventSink,
 ) -> Result<(), Error> {
     let executable = program(MOONLIGHT)?;
     let ports = EnginePorts::MUSTER;
-    let hello = fixed_hello(daemon, peer).await;
+    let hello = match settings {
+        Some(settings) => settings.keyboard_video_hello(),
+        None => fixed_hello(daemon, peer).await.to_vec(),
+    };
     let (listeners, rtsp_port) = ViewerPorts::bind_windows(ports).await?;
-    let (mut session, reply) = super::handshake::open(daemon, peer, hello, events).await?;
-    let launch = Launch::parse(&reply)?;
+    let (mut session, reply) = super::handshake::open(daemon, peer, &hello, events).await?;
+    let (launch, mode, profile) = if let Some(settings) = settings {
+        let (launch, width, height) = Launch::configured(&reply, &settings)?;
+        let mode = launch.input_mode();
+        (
+            launch,
+            mode,
+            Some((
+                width,
+                height,
+                settings.fps as u16,
+                settings.video_kbps(width, height),
+            )),
+        )
+    } else {
+        let launch = Launch::parse(&reply)?;
+        let mode = negotiated_mode(&hello, &launch);
+        (launch, mode, None)
+    };
     let (child, mut input, output) =
         Engine::launch(Command::new(executable).stdout(Stdio::piped()))?;
     let engine = Arc::new(child);
     let output = output.ok_or_else(|| unavailable("missing viewer status pipe"))?;
-    let mut init = Vec::from(*b"MVW2");
-    let mode = negotiated_mode(hello, &launch);
+    let mut init = Vec::from(if profile.is_some() {
+        *b"MVW3"
+    } else {
+        *b"MVW2"
+    });
     init.extend([mode, 1]);
     init.extend(rtsp_port.to_be_bytes());
     init.extend(hwnd.to_be_bytes());
     init.extend(launch.key);
+    if let Some((width, height, fps, bitrate)) = profile {
+        init.extend(width.to_be_bytes());
+        init.extend(height.to_be_bytes());
+        init.extend(fps.to_be_bytes());
+        init.extend(bitrate.to_be_bytes());
+    }
     input
         .write_all(&init)
         .await

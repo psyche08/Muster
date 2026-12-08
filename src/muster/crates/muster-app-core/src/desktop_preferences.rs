@@ -4,6 +4,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+// The embedded Windows viewer historically opens its fixed 720p30 stream.
+pub(crate) const DEFAULT_SETTINGS: DesktopStreamSettings = DesktopStreamSettings {
+    fps: if cfg!(windows) {
+        30
+    } else {
+        DesktopStreamSettings::ORIGINAL.fps
+    },
+    ..DesktopStreamSettings::ORIGINAL
+};
+
 pub(crate) struct Preferences {
     dir: PathBuf,
     pub settings: DesktopStreamSettings,
@@ -12,7 +22,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             dir: PathBuf::new(),
-            settings: DesktopStreamSettings::ORIGINAL,
+            settings: DEFAULT_SETTINGS,
         }
     }
 }
@@ -22,7 +32,7 @@ impl Preferences {
             .ok()
             .and_then(|b| DesktopStreamSettings::decode(b.as_slice()).ok())
             .filter(DesktopStreamSettings::valid)
-            .unwrap_or(DesktopStreamSettings::ORIGINAL);
+            .unwrap_or(DEFAULT_SETTINGS);
         Self {
             dir: dir.into(),
             settings,

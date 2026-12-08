@@ -16,12 +16,34 @@ internal static class DesktopViewerTests
         Button Button(string label) => remote.Controls.OfType<FlowLayoutPanel>().SelectMany(p => p.Controls.OfType<Button>()).Single(b => b.Text == label);
         remote.Display(vm);
         if (sent != null || remote.Surface.TopLevelControl != host) throw new Exception("Selecting a peer must only prepare the embedded surface");
+        var profile = new DesktopStreamSettings { LongEdge = 1280, Fps = 30, JpegQuality = 65, ShowCursor = true };
+        vm.Settings = profile;
+        remote.Display(vm);
+        void Edit(bool save)
+        {
+            host.BeginInvoke(() => {
+                var dialog = Application.OpenForms.OfType<Muster.Windows.RemoteStreamSettingsDialog>().Single();
+                if (!dialog.Settings.Equals(profile)) throw new Exception("Settings did not open with the projected profile");
+                var table = dialog.Controls.OfType<TableLayoutPanel>().Single();
+                foreach (var combo in table.Controls.OfType<ComboBox>()) combo.SelectedIndex = combo.Items.Count - 1;
+                table.Controls.OfType<CheckBox>().Single().Checked = false;
+                (save ? dialog.AcceptButton : dialog.CancelButton)!.PerformClick();
+            });
+            Button("Stream settings").PerformClick();
+        }
+        Edit(false);
+        if (sent != null || !profile.ShowCursor) throw new Exception("Cancel changed the stream profile");
+        Edit(true);
+        if (sent?.SetDesktopStreamSettings is not { LongEdge: 2560, Fps: 60, BitrateKbps: 50000,
+                JpegQuality: 85, ShowCursor: false } || !profile.ShowCursor)
+            throw new Exception("Save did not emit the edited stream profile");
         Button("Connect").PerformClick();
         var handle = remote.Surface.Handle;
         if (sent?.DesktopSession?.ViewInWindow != (ulong)handle.ToInt64()) throw new Exception("Connect must use the child surface");
         vm.SessionOpen = true;
         vm.CanConnect = false;
         remote.Display(vm);
+        if (Button("Stream settings").Visible) throw new Exception("Active stream exposed settings");
         remote.Hide();
         remote.Show();
         if (remote.Surface.Handle != handle || remote.FindForm() != host) throw new Exception("Switching tabs recreated the viewer");

@@ -522,3 +522,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0405](0405-macos-launchagent-local-install-and-autostart.md) | Accepted; focused source tests passed, installed-device acceptance pending | Create the macOS LaunchAgent locally and start services automatically |
 | [0406](0406-dismiss-the-setup-sheet-before-restarting.md) | Accepted; source tests recorded, signed installed acceptance pending | Dismiss the setup sheet before restarting the Mac app |
 | [0407](0407-product-version-1-6-1.md) | Accepted; released | Release 1.6.1 from main |
+| [0408](0408-windows-remote-stream-settings.md) | Accepted | Configure the embedded Windows Remote viewer |
