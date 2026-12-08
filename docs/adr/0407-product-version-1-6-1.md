@@ -1,7 +1,7 @@
 # ADR 0407: Release 1.6.1 from main
 
 - Date: 2026-12-08
-- Status: Accepted; version check verified, release pending
+- Status: Accepted; released
 - Related: [ADR 0359](0359-commit-derived-desktop-version.md), [ADR 0403](0403-product-version-1-6-0-on-main.md), [ADR 0405](0405-macos-launchagent-local-install-and-autostart.md), [ADR 0406](0406-dismiss-the-setup-sheet-before-restarting.md), [ADR 0392](0392-mermaid-diagrams-and-raw-text.md)
 
 ## Context
@@ -49,3 +49,28 @@ both Apple packages from the main merge commit, verify the daemon stamp,
 signatures, notarization and the signed feed, then compare the published
 artifacts with the staged ones. Installation on end-user devices is a
 separate acceptance step.
+
+## Release evidence
+
+The release used integration commit
+`ac21d963753fe6180601fb284f14ff831ade956a`, tagged `v1.6.1`. The version
+check passed there, and the daemon stamp of the packaged app named that
+commit. Apple accepted macOS build 189 for notarization. Stapler validated
+the ticket and Gatekeeper accepted the Developer ID application. The SHA-256
+of the distributed Apple silicon portable ZIP is
+`123c665cbf199bd4ed689d1edcf0f147c2a797c5e150a9372708ef19517375a0`. The full
+update package has SHA-256
+`650817a09dac84f9a7f66102680d50c67d754efb104a5db51743a3dba4f73833`, and its
+application has the same code directory hash as the notarized portable. The
+signed feed lists only 1.6.1, and its signature verified.
+
+The public iOS OTA manifest references build 189. Its registered-device IPA
+has SHA-256 `bd846cb1c8e44b598f8051fb96058329af9b4cb8a4594029c67bea3e9972172f`
+and covers four registered devices. App Store Connect processed version 1.6.1
+build 189 as valid and reported internal beta testing. The build was not
+submitted for external testing. Physical iPhone installation remains untested.
+
+The download site served every published file with the staged SHA-256. The
+superseded 1.6.0 update package and IPA were pruned and now return 410. No
+Windows portable was built for this release, and the update path of ADR 0406
+has not been exercised on an installed build.
