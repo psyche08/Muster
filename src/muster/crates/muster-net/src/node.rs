@@ -714,7 +714,19 @@ impl Node {
     }
 
     /// Registers a member connection and starts serving and syncing it.
-    pub(crate) fn adopt(self: &Arc<Self>, peer: DeviceId, connection: Connection, generation: u64) {
+    fn adopt(self: &Arc<Self>, peer: DeviceId, connection: Connection, generation: u64) {
+        if self.register_link(peer, &connection, generation) {
+            tokio::spawn(self.clone().serve_connection(peer, connection, generation));
+        }
+    }
+
+    /// A pairing link already has a reader. Register it without starting another.
+    pub(crate) fn register_link(
+        self: &Arc<Self>,
+        peer: DeviceId,
+        connection: &Connection,
+        generation: u64,
+    ) -> bool {
         let transport = self.transport.read().unwrap();
         if self.closed.load(Ordering::Relaxed)
             || connection.close_reason().is_some()
@@ -723,7 +735,7 @@ impl Node {
                 .is_some_and(|t| t.generation == generation)
         {
             connection.close(0u32.into(), b"retired transport");
-            return;
+            return false;
         }
         let mut connections = self.connections.lock().unwrap();
         let mut adopted = self.adopted.lock().unwrap();
@@ -739,7 +751,7 @@ impl Node {
             .filter(|c| c.close_reason().is_none())
         {
             if existing.stable_id() == connection.stable_id() {
-                return;
+                return false;
             }
             // A peer dials only while it has no link. A new connection after
             // our current one is settled means it lost that one (a restart,
@@ -752,7 +764,7 @@ impl Node {
                 .is_some_and(|at| at.elapsed() >= CONNECT_TIMEOUT);
             if !settled && (existing.side() == preferred || connection.side() != preferred) {
                 connection.close(0u32.into(), b"duplicate");
-                return;
+                return false;
             }
         }
         let previous = connections.insert(peer, connection.clone());
@@ -770,10 +782,6 @@ impl Node {
         {
             previous.close(0u32.into(), b"replaced");
         }
-        tokio::spawn(
-            self.clone()
-                .serve_connection(peer, connection.clone(), generation),
-        );
         if self.trust.is_member(&peer) {
             self.presence.link_up(peer);
             tokio::spawn(heartbeat::run(
@@ -782,6 +790,7 @@ impl Node {
                 connection.clone(),
             ));
             let node = self.clone();
+            let connection = connection.clone();
             tokio::spawn(async move {
                 match node
                     .open_on(&connection, gossip::SERVICE, gossip::VERSION)
@@ -802,6 +811,7 @@ impl Node {
                 }
             });
         }
+        true
     }
 
     /// Opens a service stream on a member connection.

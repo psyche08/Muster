@@ -52,9 +52,12 @@ sibling daemon over a local pipe owned by the configured account.
 Closing the packet stream releases the adapter. Installations without the
 service retain the interactive UAC helper under Program Files.
 
-The automatic MusterStream service tracks the physical console. Task Scheduler
-starts the enrolled account's ordinary stream worker. The worker starts the
-private media engine only for an authorized viewer. The physical console must
+The automatic MusterStream service runs as LocalSystem and tracks the physical
+console. Task Scheduler starts the enrolled account's ordinary stream worker.
+The worker starts the private media engine only for an authorized viewer.
+While a UAC prompt holds the secure desktop, the service starts
+`muster-secure-surface.exe` for the worker so the viewer can see, but not
+answer, the prompt (ADR 0397). The physical console must
 provide a supported display surface. A disconnected RDP session can continue
 hosting the device daemon and its desktop application integrations.
 

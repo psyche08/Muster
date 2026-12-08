@@ -88,3 +88,7 @@ requests.
   append) and `cargo test -p muster-app-core` (CLI timeline summary block).
 - Not verified: a live Codex Desktop paginated thread, live Codex app-server
   and Claude CLI sessions, and the installed apps.
+
+### Paired desktop verification, 2026-12-04
+
+A paired Windows Codex Desktop thread and CLI session returned turn-scoped token counts and cache hits. On an installed Mac, a subsequent CLI turn after a model change carried its new model and an estimated USD cost. An unpriced model correctly reported an unknown cost.

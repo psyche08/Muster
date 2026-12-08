@@ -48,7 +48,9 @@ ALLOWED = {
     # OS adapters: what only the operating system provides, behind traits.
     "muster-platform": {"muster-windows-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core"},
     # Composition: the daemon and its command line.
+    "muster-secure-surface": {"muster-local"},
     "musterd": {
+        "muster-secure-surface",
         "muster-local",
         "muster-acp",  # Native scheduler framing composed by the daemon bridge.
         "muster-browser",

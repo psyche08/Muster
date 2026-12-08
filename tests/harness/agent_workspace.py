@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import time
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 CLI = "/Applications/Muster.app/Contents/Helpers/muster"
 
@@ -39,6 +39,26 @@ def prepare(parent):
     print(json.dumps({"directory": str(root), "commit": head, "marker": marker}))
 
 
+def host_path(platform, value):
+    if platform != "windows":
+        return PurePosixPath(value)
+    # Rust canonicalizes Windows workspace paths to extended-length form.
+    path = PureWindowsPath(value)
+    if path.drive.upper().startswith("\\\\?\\UNC\\"):
+        return PureWindowsPath("\\\\" + path.drive[8:], *path.parts[1:])
+    if len(path.drive) == 6 and path.drive.startswith("\\\\?\\") and path.drive.endswith(":"):
+        return PureWindowsPath(path.drive[4:] + "\\", *path.parts[1:])
+    return path
+
+
+def fixture_path(host, data):
+    directory = host_path(host["platform"], data["directory"])
+    if (not directory.is_absolute() or directory.name != data["marker"]
+            or not directory.name.startswith("muster-agent-qa-") or ".." in directory.parts):
+        raise ValueError("Expected a dedicated absolute QA fixture on the host")
+    return directory
+
+
 def verify_workspace(target, sid, data):
     marker = data["marker"]
     entries = rpc(target, "agent_files", {"session": sid})["entries"]
@@ -58,9 +78,8 @@ def verify_workspace(target, sid, data):
 def run(target, fixture, evidence):
     data = json.loads(fixture.read_text())
     root, marker = data["directory"], data["marker"]
-    if Path(root).name != marker or not marker.startswith("muster-agent-qa-"):
-        raise ValueError("Expected a dedicated fixture from prepare")
     host = rpc(target, "device_info", {})
+    directory = fixture_path(host, data)
     record = {"target": host["device_id"], "build": host["commit"], "fixture": data}
     # Reserve the report before the first mutation. Keep IDs even on failure.
     with evidence.open("x", encoding="utf-8") as out:
@@ -70,10 +89,12 @@ def run(target, fixture, evidence):
         op = str(uuid.uuid4())
         record_event(create_operation=op)
         created = rpc(target, "orca_create", dict(op_id=op, agent="codex-cli", directory=root))
+        if created["status"] not in (0, 1) or not created.get("result_id"):
+            raise RuntimeError(f"Unconfirmed CLI session creation: {created}")
         sid = created["result_id"]
         record_event(session=sid)
         rows = rpc(target, "agent_list", {"provider": "codex-cli", "limit": 500})["sessions"]
-        require(any(r["id"] == sid and r["cwd"] == root for r in rows), "Owned session matches fixture")
+        require(any(r["id"] == sid and directory == host_path(host["platform"], r["cwd"]) for r in rows), "Owned session matches fixture")
         nonce = "QA-" + uuid.uuid4().hex[:12]
         turn = dict(session=sid, op_id=str(uuid.uuid4()), text="Reply with only " + nonce + ". Do not use tools.")
         record_event(send_operation=turn["op_id"], expected_reply=nonce)

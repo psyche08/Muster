@@ -18,18 +18,59 @@ pub trait Window {
     fn thread_link(&self) -> Result<String, Error>;
     fn editor(&self) -> Result<(Self::Editor, String), Error>;
     fn write(&self, editor: &Self::Editor, text: &str) -> Result<(), Error>;
+    /// Take back `text` that this send wrote, when the composer still holds
+    /// exactly it (ADR 0398). It acts even after local input, which is
+    /// why the send stopped: input that changed the composer leaves it as
+    /// it is.
+    fn clear(&self, editor: &Self::Editor, text: &str) -> Result<(), Error>;
     fn submit_control(&self, editor: &Self::Editor, text: &str) -> Result<Self::Submit, Error>;
     fn press(&self, control: &Self::Submit) -> Result<(), Error>;
+}
+
+fn wrong_thread() -> Error {
+    Error::Conflict("Codex did not open the selected thread; nothing submitted".into())
 }
 
 fn exact(window: &impl Window, session: &str) -> Result<(), Error> {
     window.check()?;
     if native_sidebar::codex_thread_id(&window.thread_link()?).as_deref() != Some(session) {
-        return Err(Error::Conflict(
-            "Codex did not open the selected thread; nothing submitted".into(),
-        ));
+        return Err(wrong_thread());
     }
     window.check()
+}
+
+/// How long Codex may keep showing the previous thread after it was asked
+/// to open another (ADR 0398). The launch returns once Windows hands the
+/// link over, before the app has switched threads.
+const OPEN_WAIT: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    Duration::from_secs(4)
+};
+const OPEN_POLL: Duration = Duration::from_millis(150);
+
+/// Wait until the window shows `session` after it was asked to open it.
+/// Only another thread's link is waited out; any other stop the adapter
+/// reports, and a failed [`Window::check`], end the wait at once.
+fn opened(window: &impl Window, session: &str) -> Result<(), Error> {
+    let deadline = Instant::now() + OPEN_WAIT;
+    loop {
+        window.check()?;
+        if native_sidebar::codex_thread_id(&window.thread_link()?).as_deref() == Some(session) {
+            return window.check();
+        }
+        if Instant::now() >= deadline {
+            return Err(wrong_thread());
+        }
+        thread::sleep(OPEN_POLL);
+    }
+}
+
+/// Whether a composer's value holds no draft. An empty ProseMirror
+/// composer reads as one line break through Windows UI Automation (ADR
+/// 0398), and a draft of nothing but blank lines carries nothing to keep.
+pub fn blank(value: &str) -> bool {
+    value.trim().is_empty()
 }
 
 pub fn send(
@@ -44,24 +85,38 @@ pub fn send(
         .ok_or_else(|| Error::Unavailable("Codex did not publish a desktop thread route".into()))?;
     window.check()?;
     window.navigate(&route)?;
-    exact(window, session)?;
+    opened(window, session)?;
     let (editor, draft) = window.editor()?;
-    if !draft.is_empty() {
+    if !blank(&draft) {
         return Err(Error::Conflict(
             "Codex contains an existing draft; it was preserved".into(),
         ));
     }
     window.check()?;
     window.write(&editor, text)?;
-    exact(window, session)?;
-    let submit = window.submit_control(&editor, text)?;
-    let receipt = source(text)?;
-    window.check()?;
-    control_guard::delivery_attempt();
-    control_guard::check()?;
-    let origin = Origin::now("send");
-    let token = origin.token();
-    pending.arm(origin, Some(receipt), None)?;
+    let armed = (|| {
+        exact(window, session)?;
+        let submit = window.submit_control(&editor, text)?;
+        let receipt = source(text)?;
+        window.check()?;
+        control_guard::delivery_attempt();
+        control_guard::check()?;
+        let origin = Origin::now("send");
+        let token = origin.token();
+        pending.arm(origin, Some(receipt), None)?;
+        Ok((submit, token))
+    })();
+    let (submit, token) = match armed {
+        Ok(armed) => armed,
+        Err(error) => {
+            // Nothing was submitted: the prompt must neither linger as a
+            // draft nor stop the next send as one.
+            if let Err(left) = window.clear(&editor, text) {
+                log::warn!("codex desktop kept a prompt it did not send: {left}");
+            }
+            return Err(error);
+        }
+    };
     let _ = window.press(&submit);
     let deadline = Instant::now() + control_guard::receipt_budget();
     loop {
@@ -263,6 +318,46 @@ pub fn url_kind(url: &str) -> &'static str {
     }
 }
 
+/// The Windows clipboard formats, in the order `EnumClipboardFormats`
+/// lists them, that the Codex adapter copies before it borrows the
+/// clipboard to read a thread's link, so that it can put them back (ADR
+/// 0398). `None` when one of them cannot be copied and put back faithfully,
+/// and the clipboard must not be borrowed.
+///
+/// Only formats whose data is a movable global memory block are copied:
+/// text, locale, DIB images, file lists and the other standard memory
+/// formats, and every registered format (an app's HTML, rich text or
+/// private data), which Windows requires to be memory. GDI and metafile
+/// handles, owner-display, private-range and GDI-object formats are not.
+/// Both DIB formats are copied, since an app may place each with its own
+/// pixels (a DIBV5 with transparency beside a plain DIB). A bitmap handle
+/// is skipped when a DIB is listed before it: Windows lists the formats an
+/// app placed before those it synthesizes, and makes the handle again from
+/// that DIB once it is back. A bitmap handle listed first was placed by the
+/// app and cannot be copied.
+pub fn restorable_clipboard(formats: &[u32]) -> Option<Vec<u32>> {
+    const BITMAP: u32 = 2;
+    const DIB: u32 = 8;
+    const DIBV5: u32 = 17;
+    let mut kept = Vec::new();
+    let mut dib = false;
+    for &format in formats {
+        match format {
+            BITMAP if dib => continue,
+            DIB | DIBV5 => {
+                dib = true;
+                kept.push(format);
+            }
+            // CF_TEXT, CF_SYLK, CF_DIF, CF_TIFF, CF_OEMTEXT, CF_PENDATA,
+            // CF_RIFF, CF_WAVE, CF_UNICODETEXT, CF_HDROP, CF_LOCALE, and
+            // registered formats.
+            1 | 4..=7 | 10..=13 | 15 | 16 | 0xC000..=0xFFFF => kept.push(format),
+            _ => return None,
+        }
+    }
+    Some(kept)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,6 +377,7 @@ mod tests {
         path: PathBuf,
         draft: RefCell<String>,
         links: RefCell<std::collections::VecDeque<&'static str>>,
+        reads: Cell<usize>,
         submits: Cell<usize>,
         ambiguous: bool,
         acknowledge: bool,
@@ -297,6 +393,7 @@ mod tests {
                 path,
                 draft: RefCell::default(),
                 links: RefCell::new([ID, ID].into()),
+                reads: Cell::new(0),
                 submits: Cell::new(0),
                 ambiguous: false,
                 acknowledge: true,
@@ -335,10 +432,14 @@ mod tests {
             Ok(())
         }
         fn thread_link(&self) -> Result<String, Error> {
-            Ok(format!(
-                "codex://threads/{}",
-                self.links.borrow_mut().pop_front().unwrap()
-            ))
+            let mut links = self.links.borrow_mut();
+            let link = if links.len() > 1 {
+                links.pop_front()
+            } else {
+                links.front().copied()
+            };
+            self.reads.set(self.reads.get() + 1);
+            Ok(format!("codex://threads/{}", link.unwrap()))
         }
         fn editor(&self) -> Result<((), String), Error> {
             if self.ambiguous {
@@ -348,6 +449,13 @@ mod tests {
         }
         fn write(&self, _: &(), text: &str) -> Result<(), Error> {
             *self.draft.borrow_mut() = text.into();
+            Ok(())
+        }
+        fn clear(&self, _: &(), text: &str) -> Result<(), Error> {
+            let mut draft = self.draft.borrow_mut();
+            if *draft == text {
+                draft.clear();
+            }
             Ok(())
         }
         fn submit_control(&self, _: &(), text: &str) -> Result<(), Error> {
@@ -388,6 +496,40 @@ mod tests {
         assert_eq!(f.submits.get(), 0);
     }
     #[test]
+    fn the_previous_thread_is_waited_out_after_opening_the_selected_one() {
+        let f = Fixture::new();
+        *f.links.borrow_mut() = [OTHER, OTHER, ID, ID].into();
+        let pending = WriteGuard::default();
+        f.run(&pending).unwrap();
+        assert_eq!(f.submits.get(), 1);
+        assert_eq!(f.reads.get(), 4);
+    }
+    #[test]
+    fn a_thread_that_never_opens_is_refused_after_the_wait() {
+        let f = Fixture::new();
+        *f.links.borrow_mut() = [OTHER].into();
+        let started = Instant::now();
+        assert!(matches!(
+            f.run(&WriteGuard::default()),
+            Err(Error::Conflict(m)) if m.starts_with("Codex did not open the selected thread")
+        ));
+        assert!(started.elapsed() >= OPEN_WAIT);
+        assert!(f.reads.get() > 1);
+        assert_eq!(f.submits.get(), 0);
+    }
+    #[test]
+    fn a_blank_composer_holds_no_draft() {
+        for value in ["", "\n", " \r\n\t", "\u{a0}"] {
+            assert!(blank(value), "{value:?}");
+        }
+        assert!(!blank("unfinished"));
+        assert!(!blank("\nunfinished\n"));
+        let f = Fixture::new();
+        *f.draft.borrow_mut() = "\n".into();
+        f.run(&WriteGuard::default()).unwrap();
+        assert_eq!(f.submits.get(), 1);
+    }
+    #[test]
     fn target_change_or_user_input_stops_submission() {
         for interrupted in [false, true] {
             let mut f = Fixture::new();
@@ -395,6 +537,8 @@ mod tests {
             *f.links.borrow_mut() = [ID, OTHER].into();
             assert!(f.run(&WriteGuard::default()).is_err());
             assert_eq!(f.submits.get(), 0);
+            // The prompt this send wrote is taken back.
+            assert!(f.draft.borrow().is_empty());
         }
     }
     #[test]
@@ -457,6 +601,39 @@ mod tests {
             Stage::Process.fail("2 verified windows"),
             Error::Unavailable(m) if m.starts_with("Open the official Codex desktop app in one window")
         ));
+    }
+
+    #[test]
+    fn the_clipboard_is_borrowed_only_when_all_of_it_can_be_put_back() {
+        // A browser copy: HTML, Unicode text, two Chromium formats, then
+        // the locale and the text Windows synthesized.
+        let browser = [0xC0E1, 13, 0xC2E2, 0xC0C3, 16, 1, 7];
+        assert_eq!(restorable_clipboard(&browser), Some(browser.to_vec()));
+        assert_eq!(restorable_clipboard(&[]), Some(Vec::new()));
+        // A screenshot: PNG and a DIB the app placed, then the bitmap and
+        // DIBV5 Windows synthesizes. Both DIBs are copied; the bitmap is
+        // made again from them.
+        assert_eq!(
+            restorable_clipboard(&[0xC1F0, 8, 2, 17]),
+            Some(vec![0xC1F0, 8, 17])
+        );
+        assert_eq!(restorable_clipboard(&[17, 8, 2]), Some(vec![17, 8]));
+        assert_eq!(restorable_clipboard(&[15, 0xC0FF]), Some(vec![15, 0xC0FF]));
+        // A bitmap handle the app placed, metafiles, a palette,
+        // owner-display, private and GDI-object formats are refused.
+        for refused in [
+            vec![2, 8, 17],
+            vec![13, 3],
+            vec![14],
+            vec![9],
+            vec![0x80],
+            vec![0x82],
+            vec![0x200],
+            vec![0x3FF],
+            vec![0x1234],
+        ] {
+            assert_eq!(restorable_clipboard(&refused), None, "{refused:?}");
+        }
     }
 
     #[test]

@@ -11,7 +11,7 @@ use muster_agent::{
     controller::{Controller, ProcessIdentity, ProcessState},
     desktop_chat::{AxNode, AxTree},
     model::{ControllerKind, PendingInteraction, SessionState},
-    native_code_send::{self, EditorFacts, Stage, Window},
+    native_code_send::{self, EditorFacts, Stage, Stop, Window},
     native_send, native_sidebar, receipt,
     unconfirmed::WriteGuard,
 };
@@ -23,8 +23,8 @@ use std::{
 use windows::{
     Foundation::Uri,
     System::{Launcher, LauncherOptions},
-    Win32::UI::Accessibility::*,
-    core::{BSTR, HSTRING},
+    Win32::{Foundation::SysAllocString, UI::Accessibility::*},
+    core::{BSTR, HSTRING, w},
 };
 
 /// The labels the adapter acts on or waits out.
@@ -40,6 +40,55 @@ const BUSY: [&str; 7] = [
 ];
 const CHAT_ACTIONS: [&str; 3] = ["Chat actions", "聊天操作", "对话操作"];
 const BUTTONS: [&str; 2] = ["AXButton", "AXPopUpButton"];
+
+/// How long the thread's header may keep re-rendering after Codex was asked
+/// to open the thread (ADR 0398).
+const SETTLE: Duration = Duration::from_secs(4);
+/// How long the header's Chat actions button must stay the same element
+/// before its menu is opened, and the pause between reads.
+const STEADY: Duration = Duration::from_millis(200);
+/// How long a composer may take to read back empty after it was cleared.
+const CLEARED: Duration = Duration::from_secs(1);
+
+/// Why reading the thread's link stopped: Codex was still re-rendering the
+/// thread, which a later read may get past, or for good.
+enum LinkStop {
+    Changing(Stop),
+    /// Expand reached the Chat actions button but the call failed because
+    /// the button was re-rendered: the menu may be open, and is closed
+    /// before the next read.
+    Opened(Stop),
+    /// The Chat actions menu is open: the one this send just used may
+    /// still be closing, or the owner opened it.
+    MenuOpen,
+    Failed(Error),
+}
+impl From<Error> for LinkStop {
+    fn from(error: Error) -> Self {
+        LinkStop::Failed(error)
+    }
+}
+impl LinkStop {
+    fn error(self) -> Error {
+        match self {
+            LinkStop::Changing(stop) | LinkStop::Opened(stop) => stop.error(),
+            LinkStop::MenuOpen => {
+                log::warn!(
+                    "codex desktop stopped stage=\"thread link\" the Chat actions menu stayed open"
+                );
+                Error::Unavailable(
+                    "Close any open Codex menu and retry when the chat is idle".into(),
+                )
+            }
+            LinkStop::Failed(error) => error,
+        }
+    }
+}
+/// Whether a UI Automation call failed because its element went away
+/// between the snapshot and the call: Codex re-rendered it (ADR 0398).
+fn gone(error: &windows::core::Error) -> bool {
+    error.code().0 as u32 == UIA_E_ELEMENTNOTAVAILABLE
+}
 
 /// What a refused UI Automation or WinRT call says at `stage`: its HRESULT,
 /// never its message.
@@ -218,10 +267,20 @@ impl Tree {
 }
 impl Surface {
     fn tree(&self) -> Result<Tree, Error> {
+        self.read_tree().map_err(LinkStop::error)
+    }
+    /// The window's snapshot; a read that stopped because a node went away
+    /// is [`LinkStop::Changing`].
+    fn read_tree(&self) -> Result<Tree, LinkStop> {
         self.check()?;
         let (ax, elements, read) = chat::measured(&self.root);
         if !ax.complete || ax.nodes.is_empty() {
-            return Err(Stage::Snapshot.fail(read.to_string()));
+            let stop = Stage::Snapshot.missing(read.to_string());
+            return Err(if read.hresult == Some(UIA_E_ELEMENTNOTAVAILABLE) {
+                LinkStop::Changing(stop)
+            } else {
+                LinkStop::Failed(stop.error())
+            });
         }
         let dialogs = ax
             .nodes
@@ -229,9 +288,122 @@ impl Surface {
             .filter(|n| n.subrole == "AXApplicationDialog")
             .count();
         if dialogs > 0 {
-            return Err(Stage::Dialog.fail(format!("{dialogs} open")));
+            return Err(Stage::Dialog.fail(format!("{dialogs} open")).into());
         }
         Ok(Tree { ax, elements })
+    }
+    /// Open the header's Chat actions menu. A button that went away or is
+    /// off screen while Codex re-renders the thread is
+    /// [`LinkStop::Changing`].
+    fn open_menu(&self, header: &Element) -> Result<IUIAutomationExpandCollapsePattern, LinkStop> {
+        let changing = |error: windows::core::Error| {
+            if gone(&error) {
+                LinkStop::Changing(
+                    Stage::ThreadLink
+                        .missing("the Chat actions button went away while Codex re-rendered"),
+                )
+            } else {
+                LinkStop::Failed(uia(error))
+            }
+        };
+        let control = header.control().map_err(changing)?;
+        if unsafe { control.CurrentIsOffscreen() }
+            .map_err(changing)?
+            .as_bool()
+        {
+            return Err(LinkStop::Changing(
+                Stage::ThreadLink.missing("the Chat actions button is off screen"),
+            ));
+        }
+        let pattern = unsafe {
+            control.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                UIA_ExpandCollapsePatternId,
+            )
+        }
+        .map_err(changing)?;
+        let state = unsafe { pattern.CurrentExpandCollapseState() }.map_err(changing)?;
+        if state == ExpandCollapseState_Expanded {
+            return Err(LinkStop::MenuOpen);
+        }
+        if state != ExpandCollapseState_Collapsed {
+            return Err(LinkStop::Changing(Stage::ThreadLink.missing(format!(
+                "the Chat actions button is in state {}",
+                state.0
+            ))));
+        }
+        self.check()?;
+        unsafe { pattern.Expand() }.map_err(|error| match changing(error) {
+            LinkStop::Changing(stop) => LinkStop::Opened(stop),
+            other => other,
+        })?;
+        Ok(pattern)
+    }
+    /// The header's Chat actions button in a fresh snapshot.
+    fn header(&self) -> Result<Option<Element>, LinkStop> {
+        let tree = self.read_tree()?;
+        Ok(
+            match tree.find(&BUTTONS, &CHAT_ACTIONS, |n| n.role == "AXToolbar")[..] {
+                [one] => Some(tree.elements[one].clone()),
+                _ => None,
+            },
+        )
+    }
+    /// Wait until the header's Chat actions button is the same element in
+    /// two snapshots [`STEADY`] apart, so that the menu is not opened on a
+    /// header Codex is about to replace (ADR 0398). Returns at the deadline
+    /// regardless; the read that follows reports what it finds.
+    fn steady(&self, deadline: Instant) -> Result<(), Error> {
+        let client = chat::client().map_err(uia)?;
+        let mut last: Option<IUIAutomationElement> = None;
+        while Instant::now() < deadline {
+            let now = match self.header() {
+                Ok(Some(el)) => el.control().ok(),
+                Ok(None)
+                | Err(LinkStop::Changing(_) | LinkStop::Opened(_) | LinkStop::MenuOpen) => None,
+                Err(LinkStop::Failed(error)) => return Err(error),
+            };
+            if let (Some(a), Some(b)) = (&last, &now)
+                && unsafe { client.CompareElements(a, b) }.is_ok_and(|same| same.as_bool())
+            {
+                return Ok(());
+            }
+            last = now;
+            thread::sleep(STEADY);
+        }
+        Ok(())
+    }
+    /// Close the Chat actions menu that an Expand this read sent may have
+    /// left open. Best effort: the next read stops if it is still open.
+    fn close_menu(&self) {
+        let Ok(Some(header)) = self.header() else {
+            return;
+        };
+        let Ok(control) = header.control() else {
+            return;
+        };
+        if let Ok(pattern) = unsafe {
+            control.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                UIA_ExpandCollapsePatternId,
+            )
+        } && unsafe { pattern.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded)
+            && self.check().is_ok()
+        {
+            unsafe {
+                let _ = pattern.Collapse();
+            }
+        }
+    }
+    /// The thread's link: from the page address, or else copied from the
+    /// header's Chat actions menu.
+    fn read_link(&self) -> Result<String, LinkStop> {
+        let tree = self.read_tree()?;
+        let page = unique(Stage::Page, "top-level pages", tree.pages())?;
+        tree.control(Stage::Page, page)?;
+        let url = &tree.ax.nodes[page].url;
+        if native_sidebar::codex_thread_id(url).is_some() {
+            return Ok(url.clone());
+        }
+        self.copied_link(&tree, native_code_send::url_kind(url))
     }
     fn wait_menu(&self, names: &[&str], parent: &[&str]) -> Result<Element, Error> {
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -273,24 +445,31 @@ impl Surface {
         Ok(pattern)
     }
     /// `address` is the kind of address the page shows, never the address.
-    fn copied_link(&self, tree: &Tree, address: &str) -> Result<String, Error> {
+    /// A header still being drawn is [`LinkStop::Changing`].
+    fn copied_link(&self, tree: &Tree, address: &str) -> Result<String, LinkStop> {
         let copy = ["Copy", "复制"];
         let header = match tree.find(&BUTTONS, &CHAT_ACTIONS, |n| n.role == "AXToolbar")[..] {
-            [one] => {
-                tree.control(Stage::ThreadLink, one)?;
-                tree.elements[one].clone()
-            }
+            [one] => tree.elements[one].clone(),
             [] => {
-                return Err(Stage::ThreadLink.fail(format!(
+                return Err(LinkStop::Changing(Stage::ThreadLink.missing(format!(
                     "page address {address}; 0 Chat actions buttons in a toolbar, {} in all",
                     tree.find(&BUTTONS, &CHAT_ACTIONS, |_| true).len()
-                )));
+                ))));
             }
-            ref many => return Err(Stage::ThreadLink.ambiguous(many.len()).error()),
+            ref many => return Err(Stage::ThreadLink.ambiguous(many.len()).error().into()),
         };
-        let opened = self.expand(Stage::ThreadLink, &header).map_err(|_| {
-            Error::Unavailable("Close any open Codex menu and retry when the chat is idle".into())
-        })?;
+        let opened = match self.open_menu(&header) {
+            Ok(opened) => opened,
+            Err(stop @ (LinkStop::Changing(_) | LinkStop::Opened(_) | LinkStop::MenuOpen)) => {
+                return Err(stop);
+            }
+            Err(LinkStop::Failed(_)) => {
+                return Err(Error::Unavailable(
+                    "Close any open Codex menu and retry when the chat is idle".into(),
+                )
+                .into());
+            }
+        };
         let result = (|| {
             let item = self.wait_menu(&copy, &CHAT_ACTIONS).map_err(|_| {
                 Error::Unavailable("Codex did not expose Copy in Chat actions".into())
@@ -313,7 +492,15 @@ impl Surface {
                 let _ = opened.Collapse();
             }
         }
-        result
+        // Choosing the item closes the menu; let the button say so before
+        // the next read opens it again (ADR 0398).
+        let closed = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < closed
+            && unsafe { opened.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded)
+        {
+            thread::sleep(Duration::from_millis(50));
+        }
+        Ok(result?)
     }
 }
 impl Window for Surface {
@@ -358,15 +545,35 @@ impl Window for Surface {
         }
         Ok(())
     }
+    /// Wait for a steady header, then read; read again while Codex is still
+    /// re-rendering the thread, for up to [`SETTLE`] (ADR 0398). Any other
+    /// stop ends the read at once.
     fn thread_link(&self) -> Result<String, Error> {
-        let tree = self.tree()?;
-        let page = unique(Stage::Page, "top-level pages", tree.pages())?;
-        tree.control(Stage::Page, page)?;
-        let url = &tree.ax.nodes[page].url;
-        if native_sidebar::codex_thread_id(url).is_some() {
-            return Ok(url.clone());
+        let deadline = Instant::now() + SETTLE;
+        self.steady(deadline)?;
+        loop {
+            let stop = match self.read_link() {
+                Ok(link) => return Ok(link),
+                Err(LinkStop::Failed(error)) => return Err(error),
+                Err(LinkStop::Opened(stop)) => {
+                    thread::sleep(STEADY);
+                    self.close_menu();
+                    LinkStop::Opened(stop)
+                }
+                Err(stop) => stop,
+            };
+            if let LinkStop::Changing(s) | LinkStop::Opened(s) = &stop {
+                log::info!(
+                    "codex desktop still re-rendering stage={:?} {}",
+                    s.stage.name(),
+                    s.detail
+                );
+            }
+            if Instant::now() >= deadline {
+                return Err(stop.error());
+            }
+            thread::sleep(STEADY);
         }
-        self.copied_link(&tree, native_code_send::url_kind(url))
     }
     fn editor(&self) -> Result<(Element, String), Error> {
         let tree = self.tree()?;
@@ -392,11 +599,48 @@ impl Window for Surface {
                 .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
         }
         .map_err(uia)?;
-        if !unsafe { value.CurrentValue() }.map_err(uia)?.is_empty() {
+        if !native_code_send::blank(&unsafe { value.CurrentValue() }.map_err(uia)?.to_string()) {
             return Err(Error::Conflict("Codex has an existing draft".into()));
         }
         self.check()?;
         unsafe { value.SetValue(&BSTR::from(text)) }.map_err(uia)
+    }
+    /// Only the process and its window are checked, not local input: input
+    /// that changed the composer leaves it alone, since its value then
+    /// differs from `text`.
+    fn clear(&self, editor: &Element, text: &str) -> Result<(), Error> {
+        chat::window(&self.root)?;
+        if provider::process_start(self.identity.pid) != Some(self.identity.start) {
+            return Err(Error::Conflict("Codex changed".into()));
+        }
+        let value = unsafe {
+            editor
+                .control()
+                .map_err(uia)?
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+        }
+        .map_err(uia)?;
+        if unsafe { value.CurrentValue() }.map_err(uia)? != text {
+            return Ok(());
+        }
+        // `BSTR::new()` and `BSTR::from("")` are null pointers, which
+        // Chromium's SetValue refuses; an allocated empty string is not
+        // (ADR 0398).
+        let empty = unsafe { SysAllocString(w!("")) };
+        unsafe { value.SetValue(&empty) }.map_err(uia)?;
+        let deadline = Instant::now() + CLEARED;
+        loop {
+            let left = unsafe { value.CurrentValue() }.map_err(uia)?.to_string();
+            if native_code_send::blank(&left) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::Conflict(
+                    "Codex kept the prompt in its composer".into(),
+                ));
+            }
+            thread::sleep(STEADY);
+        }
     }
     fn submit_control(&self, editor: &Element, text: &str) -> Result<Self::Submit, Error> {
         let tree = self.tree()?;
@@ -513,7 +757,19 @@ pub(crate) fn diagnostic() -> Result<String, String> {
                 with(&|e| e.footer.is_some()),
             ));
             out.push_str(&match native_code_send::choose_composer(&facts) {
-                Ok(_) => "composer: found\n".to_string(),
+                Ok((one, _)) => match &editors[one].2 {
+                    Some(value) => match unsafe { value.CurrentValue() } {
+                        Ok(v) if native_code_send::blank(&v.to_string()) => {
+                            "composer: found, no draft\n".to_string()
+                        }
+                        Ok(_) => "composer: found, holds a draft\n".to_string(),
+                        Err(e) => format!(
+                            "composer: found, draft unreadable {:#010x}\n",
+                            e.code().0 as u32
+                        ),
+                    },
+                    None => "composer: found\n".to_string(),
+                },
                 Err(stop) => format!(
                     "composer: stops at {} ({})\n",
                     stop.stage.name(),
@@ -542,6 +798,18 @@ pub(crate) fn diagnostic() -> Result<String, String> {
         buttons(&["AXButton"], &SEND),
         buttons(&BUTTONS, &BUSY)
     ));
+    // Formats only, never the clipboard's data (ADR 0398).
+    out.push_str(&match link_clipboard::borrowable() {
+        Ok((formats, true)) => {
+            format!(
+                "clipboard: {formats} formats; each can be put back, up to 128 MiB of data in all\n"
+            )
+        }
+        Ok((formats, false)) => format!(
+            "clipboard: {formats} formats; one cannot be put back, so a send stops at the thread link\n"
+        ),
+        Err(_) => "clipboard: busy\n".to_string(),
+    });
     Ok(out)
 }
 
@@ -637,4 +905,38 @@ impl Controller for Code {
         Err(Error::Unavailable(SENDS_ONLY.into()))
     }
     async fn stop(&self) {}
+}
+
+#[cfg(test)]
+mod device {
+    use super::*;
+
+    /// Run on the console of a PC where the Codex desktop app shows a
+    /// thread the tester owns, with an empty composer. Writes a prompt into
+    /// that composer, takes it back, and reads the composer again: the
+    /// take-back must work against Codex's own value provider (ADR 0398).
+    #[test]
+    #[ignore = "drives the Codex desktop app on a device"]
+    fn a_written_prompt_is_taken_back_out_of_the_composer() {
+        const TEXT: &str = "Muster take-back test; this is never sent";
+        let [(pid, start)] = provider::code_windows()[..] else {
+            panic!("open the Codex desktop app in one window");
+        };
+        let surface = Surface {
+            identity: ProcessIdentity { pid, start },
+            input: chat::target_input_generation(pid),
+            root: chat::chat_window(pid).unwrap(),
+        };
+        let (editor, draft) = surface.editor().unwrap();
+        assert!(
+            native_code_send::blank(&draft),
+            "the composer holds a draft"
+        );
+        surface.write(&editor, TEXT).unwrap();
+        let (_, written) = surface.editor().unwrap();
+        assert_eq!(written, TEXT);
+        surface.clear(&editor, TEXT).unwrap();
+        let (_, left) = surface.editor().unwrap();
+        assert!(native_code_send::blank(&left), "the prompt stayed");
+    }
 }

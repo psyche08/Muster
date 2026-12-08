@@ -777,7 +777,25 @@ async fn membership_enforcement_spares_a_join_in_progress() {
     );
     // Once the join is over, the exemption is gone with it.
     assert!(!joiner.pairing().is_joining(&admin_id));
+    assert!(admin.connection_to(&joiner_id).is_some());
+    let (closed_tx, mut closes) = tokio::sync::mpsc::unbounded_channel();
+    admin.set_close_observer(Arc::new(move |peer, _| {
+        if peer == joiner_id {
+            let _ = closed_tx.send(());
+        }
+    }));
     admin.shutdown().await;
+    drop(admin);
+    let observed = tokio::time::timeout(Duration::from_secs(10), async {
+        let mut count = 0;
+        while closes.recv().await.is_some() {
+            count += 1;
+        }
+        count
+    })
+    .await
+    .expect("all admin connection readers exited");
+    assert_eq!(observed, 1, "one close notification per promoted link");
     joiner.shutdown().await;
     relay_task.abort();
 }

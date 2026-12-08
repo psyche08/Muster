@@ -21,8 +21,8 @@ settings:
     # number edited in the generated project is reverted the next time
     # anyone builds (ADR 0121). 110 shipped to the fleet from a hand-edited
     # project; 111 is the first build this file produces on its own.
-    MARKETING_VERSION: "1.4.6"
-    CURRENT_PROJECT_VERSION: "165"
+    MARKETING_VERSION: "1.6.0"
+    CURRENT_PROJECT_VERSION: "183"
     DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
     # Where cargo left the Rust outputs this project links and bundles: the
     # caller's CARGO_TARGET_DIR (xcodebuild reads its environment as the
@@ -318,6 +318,14 @@ targets:
         CODE_SIGN_STYLE: Automatic
 
 schemes:
+  MusterMac:
+    build:
+      targets:
+        MusterMac: all
+    run:
+      config: Debug
+    archive:
+      config: Release
   # Muster.app with file protection: build with MUSTER_FILEGUARD=YES and
   # MUSTER_FILEGUARD_PROFILE / MUSTER_MAC_PROFILE naming profiles that carry
   # the Endpoint Security and system-extension entitlements (ADR 0378).

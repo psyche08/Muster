@@ -12,8 +12,8 @@ android {
         applicationId = "dev.linsheng.muster"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "1.6.0"
     }
 
     buildFeatures { compose = true }

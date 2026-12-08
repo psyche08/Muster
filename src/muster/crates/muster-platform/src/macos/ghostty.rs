@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::ax::{self, Element};
 use super::{automation, procs};
+use crate::probe::Probe;
 
 pub const BUNDLE: &str = "com.mitchellh.ghostty";
 const EXECUTABLE: &str = "Ghostty.app/Contents/MacOS/ghostty";
@@ -37,11 +38,35 @@ pub fn running() -> bool {
     pid().is_some()
 }
 
-/// granted | missing | not_running | not_installed | unavailable, for
-/// Ghostty's `perform action` event (Ghst/PfAc). `ask` only for a local
-/// user's explicit setup action.
-pub fn permission(ask: bool) -> &'static str {
-    automation::permission(BUNDLE, *b"Ghst", *b"PfAc", ask)
+// granted | missing | not_running | not_installed | unavailable, for
+// Ghostty's `perform action` event (Ghst/PfAc).
+fn quiet() -> &'static str {
+    automation::permission(BUNDLE, *b"Ghst", *b"PfAc", false)
+}
+fn asking() -> &'static str {
+    automation::permission(BUNDLE, *b"Ghst", *b"PfAc", true)
+}
+static QUIET: Probe = Probe::new("the Apple Events permission check for Ghostty", quiet);
+static ASK: Probe = Probe::new("the Apple Events permission request for Ghostty", asking);
+/// How long a script waits for the permission check before it.
+const CHECK_WAIT: Duration = Duration::from_secs(2);
+
+/// Ghostty's permission for display, never waiting on Ghostty: the latest
+/// answer, or `unavailable` before the first (ADR 0399).
+pub fn status() -> &'static str {
+    QUIET.latest(automation::MAX_AGE).unwrap_or("unavailable")
+}
+
+/// Asks the owner for Ghostty's permission, for a local user's explicit
+/// setup action only, waiting at most [`automation::ASK_WAIT`]. Blocks the
+/// calling thread.
+pub fn request() -> &'static str {
+    let Some(answer) = ASK.fresh(Duration::ZERO, automation::ASK_WAIT) else {
+        return "unavailable";
+    };
+    // The reply to this request, and the app's reload after it, show it.
+    QUIET.record(answer);
+    answer
 }
 
 /// Runs an AppleScript `run` handler with `args`. Never launches Ghostty:
@@ -50,7 +75,10 @@ fn script(body: &str, args: &[&str]) -> Result<String, String> {
     if !running() {
         return Err("Ghostty is not running on the Mac".into());
     }
-    match permission(false) {
+    let Some(permission) = QUIET.fresh(Duration::ZERO, CHECK_WAIT) else {
+        return Err("Ghostty did not answer the Automation check within 2 s".into());
+    };
+    match permission {
         "granted" => {}
         "missing" => {
             return Err("Muster may not control Ghostty yet: on the Mac, open Muster and allow it (System Settings > Privacy & Security > Automation)".into());
