@@ -497,8 +497,8 @@ superseding decisions get new numbers and bidirectional links.
 | [0380](0380-pairing-under-load-and-flaky-tests.md) | Accepted | Make pairing robust to load and fix three flaky tests |
 | [0381](0381-box-large-daemon-futures.md) | Accepted | Box large daemon futures so tests do not overflow the stack |
 | [0382](0382-chatgpt-desktop-client-label.md) | Accepted | Name the ChatGPT app "ChatGPT Desktop" in session lists |
-| [0383](0383-only-side-chats-end.md) | Accepted; device acceptance pending | Only side chats end; side chats live under their parent |
-| [0384](0384-windows-codex-desktop-diagnosable-and-send-only.md) | Accepted for implementation; device acceptance pending | Make the Windows Codex desktop adapter diagnosable and offer only what it supports |
+| [0383](0383-only-side-chats-end.md) | Accepted; paired Windows child lifecycle verified | Only side chats end; side chats live under their parent |
+| [0384](0384-windows-codex-desktop-diagnosable-and-send-only.md) | Accepted; paired Windows send and AX-02 verified in ADR 0398; other device steps pending | Make the Windows Codex desktop adapter diagnosable and offer only what it supports |
 | [0385](0385-tests-and-transport-under-starvation.md) | Accepted | Synchronize flaky tests on events and forgive local stalls in the transport |
 | [0386](0386-windows-remote-frame-paint.md) | Accepted | Preserve the Windows remote picture between frames |
 | [0387](0387-windows-remote-host-input-method.md) | Accepted | Compose with the remote host's input method from Windows |
@@ -510,5 +510,14 @@ superseding decisions get new numbers and bidirectional links.
 | [0393](0393-transcript-records-from-two-weeks-of-sessions.md) | Accepted; source and tests verified, desktop diff view for Codex file changes pending | Read the transcript records found in two weeks of real sessions |
 | [0394](0394-log-collector-on-v-behind-cloudflare.md) | Accepted; collector deployed on v and checked through Cloudflare, reports filed as a GitHub App (ADR 0395), desktop release pending | Run the log collector on v.linsheng.dev behind Cloudflare |
 | [0395](0395-file-reports-as-a-github-app.md) | Accepted; App set up and installed on v, first real report pending | File problem reports as a GitHub App |
-| [0396](0396-macos-launchagent-local-install-and-autostart.md) | Accepted; focused source tests passed, installed-device acceptance pending | Create the macOS LaunchAgent locally and start services automatically |
-| [0397](0397-dismiss-the-setup-sheet-before-restarting.md) | Accepted; source tests recorded, signed installed acceptance pending | Dismiss the setup sheet before restarting the Mac app |
+| [0396](0396-remote-debug-runner-for-ios.md) | Accepted; runner and client verified on the iOS simulator and a physical iPhone | Drive the installed iOS app remotely with an XCUITest runner |
+| [0397](0397-windows-uac-secure-desktop.md) | Accepted; phase 1 (view only) implemented, device acceptance pending; phase 2 not implemented | Show the Windows UAC secure desktop through a SYSTEM surface helper |
+| [0398](0398-windows-codex-desktop-send-calibration.md) | Accepted; paired send and AX-02 verified | Calibrate the Windows Codex desktop send on a device |
+| [0399](0399-apple-events-permission-checks-off-the-runtime.md) | Accepted | Ask Apple Events permission off the daemon's runtime |
+| [0400](0400-paired-host-path-validation.md) | Accepted | Validate paired test directories on the host platform |
+| [0401](0401-promote-pairing-with-one-reader.md) | Accepted | Keep the existing reader when promoting a pairing connection |
+| [0402](0402-product-version-1-5-0.md) | Accepted | Set the native product version to 1.5.0 |
+| [0403](0403-product-version-1-6-0-on-main.md) | Accepted; released | Release 1.6.0 from main with the 1.5.0 line merged in |
+| [0404](0404-linux-controlled-only-with-tpm.md) | Accepted; source and Linux CI verified, device acceptance pending | Linux devices are controlled only, with a TPM device key |
+| [0405](0405-macos-launchagent-local-install-and-autostart.md) | Accepted; focused source tests passed, installed-device acceptance pending | Create the macOS LaunchAgent locally and start services automatically |
+| [0406](0406-dismiss-the-setup-sheet-before-restarting.md) | Accepted; source tests recorded, signed installed acceptance pending | Dismiss the setup sheet before restarting the Mac app |

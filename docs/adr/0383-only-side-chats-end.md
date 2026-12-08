@@ -226,3 +226,7 @@ of the composer.
 - Not verified on an installed device: resuming an exited Claude Code session
   that was started from a terminal through Claude.app, and each shell's
   composer and list rendering.
+
+### Paired desktop verification, 2026-12-04
+
+In a paired Windows session the side question received a provider reply. Ending the child left the parent in the main catalog. The child was absent from the catalog and appeared as ended and read-only under its parent's detail watch.

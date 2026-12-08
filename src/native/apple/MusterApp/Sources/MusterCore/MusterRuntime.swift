@@ -34,7 +34,7 @@ public enum DesktopStartup: Equatable, Sendable {
     /// musterd answers from the system LaunchAgent: open the main page.
     case ready
     /// musterd does not answer. An installed app prepares the service
-    /// automatically, including macOS's own prompts (ADR 0396); an
+    /// automatically, including macOS's own prompts (ADR 0405); an
     /// attach-only build (`automatic` false) asks first.
     case start(needsAdmin: Bool, automatic: Bool)
     /// musterd answers from an older registration: offer the move.

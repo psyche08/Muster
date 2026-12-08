@@ -4,7 +4,7 @@
 # TCC and launchd keep a stable identity for the bundled daemon. The plugin
 # installation is requested by musterd through its SMAppService root helper.
 # launchd runs musterd from the system LaunchAgent
-# /Library/LaunchAgents/dev.linsheng.musterd.plist (ADR 0227, ADR 0396).
+# /Library/LaunchAgents/dev.linsheng.musterd.plist (ADR 0227, ADR 0405).
 # This script never writes it: when it is usable and already matches the
 # new bundle the daemon is loaded again as the console user; otherwise
 # the app requests administrator approval to generate a new plist.

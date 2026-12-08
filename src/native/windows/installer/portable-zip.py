@@ -11,7 +11,8 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 from terminal_runtime import stage_runtime
 
 PAYLOAD = (
-    "Muster.exe", "musterd.exe", "muster-stream-worker.exe", "muster-tun.exe", "muster-vnet.exe",
+    "Muster.exe", "musterd.exe", "muster-stream-worker.exe", "muster-secure-surface.exe",
+    "muster-tun.exe", "muster-vnet.exe",
     "muster_ffi.dll", "cli/muster.exe", "wintun.dll", "Wintun-LICENSE.txt",
     "LICENSE.txt", "Runtime-Notices.txt", "muster-browser-host.exe",
     "dev.linsheng.muster.browser.json", "AgentHaloBrowser/manifest.json",

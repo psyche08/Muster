@@ -1,7 +1,7 @@
 # ADR 0281: Verify the Windows Codex thread before sending
 
 - Date: 2026-11-22
-- Status: Proposed; continued in [ADR 0384](0384-windows-codex-desktop-diagnosable-and-send-only.md)
+- Status: Proposed; continued in [ADR 0384](0384-windows-codex-desktop-diagnosable-and-send-only.md) and [ADR 0398](0398-windows-codex-desktop-send-calibration.md)
 - Related: ADR 0045, ADR 0095, ADR 0234, ADR 0384
 
 ## Context

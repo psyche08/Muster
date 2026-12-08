@@ -322,7 +322,7 @@ fn desktop_check_reports_what_to_show_and_never_acts() {
     assert_eq!(
         unsafe { muster_desktop_check(missing.as_ptr(), 1, 1, Some(fresh_mac), &mut error) },
         1 | 16 | 32,
-        "an installed app starts its own service without asking (ADR 0396)"
+        "an installed app starts its own service without asking (ADR 0405)"
     );
     assert!(error.is_null());
     assert_eq!(

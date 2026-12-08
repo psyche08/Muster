@@ -336,7 +336,7 @@ public final class MusterModel: ObservableObject {
                 core.answer(effect: id, ok: true)
                 // Leave the modal session before terminating: AppKit can
                 // otherwise defer the request and the relauncher waits
-                // without opening a new app (ADR 0397).
+                // without opening a new app (ADR 0406).
                 core.desktopSetup(.dismiss)
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 150_000_000)

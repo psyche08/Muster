@@ -104,7 +104,7 @@ final class DesktopStartupTests: XCTestCase {
     }
 
     /// An automatic start that needs the administrator's password keeps
-    /// that fact on the question it falls back to (ADR 0396).
+    /// that fact on the question it falls back to (ADR 0405).
     @MainActor
     func testAutomaticStartKeepsThePasswordRequirementOnFailure() async throws {
         let (model, fixture, config, desktop) = launch(.start(needsAdmin: true, automatic: true))

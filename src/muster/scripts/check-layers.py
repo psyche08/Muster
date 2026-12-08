@@ -28,6 +28,8 @@ ALLOWED = {
     # trust model, so the app core and the extension's ABI share it.
     "muster-fileguard": set(),
     "muster-windows-tpm": {"muster-core"},
+    # The Linux device key: TPM 2.0 commands over /dev/tpmrm0 (ADR 0404).
+    "muster-linux-tpm": {"muster-core"},
     # Infrastructure: storage, transport, relay, push.
     "muster-store": {"muster-core"},
     "muster-rpc": {"muster-proto", "muster-core"},
@@ -46,9 +48,11 @@ ALLOWED = {
     # nothing of Muster's own types.
     "muster-web": {"muster-local"},
     # OS adapters: what only the operating system provides, behind traits.
-    "muster-platform": {"muster-windows-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core"},
+    "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core"},
     # Composition: the daemon and its command line.
+    "muster-secure-surface": {"muster-local"},
     "musterd": {
+        "muster-secure-surface",
         "muster-local",
         "muster-acp",  # Native scheduler framing composed by the daemon bridge.
         "muster-browser",

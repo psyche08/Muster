@@ -44,7 +44,7 @@ void muster_desktop_update_startup(void);
  * actions return 0 success, 1 approval required, 3 cancelled by the owner,
  * any other value a native error.
  * check: what to show first; changes nothing. automatic: 1 opts a managed
- * shell into automatic preparation (ADR 0396), 0 keeps its confirmation.
+ * shell into automatic preparation (ADR 0405), 0 keeps its confirmation.
  * Returns 0 ready, 1 start musterd, 2 offer the move to the system
  * LaunchAgent; plus 16 when this needs the administrator's password and
  * plus 32 for automatic preparation; -1 error.

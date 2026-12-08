@@ -1,7 +1,7 @@
 # ADR 0374: Choose a runtime route for each Multica provider
 
 - Date: 2026-12-03
-- Status: Accepted; source and tests verified, live Multica tasks pending
+- Status: Accepted. Live Codex CLI and CatBoss tasks passed. Desktop task acceptance remains open.
 - Related: [ARCHITECTURE §3.6.5](../architecture/multica.md), [ADR 0064](0064-multica-native-runtime.md), [ADR 0156](0156-container-process-resource-lifecycle.md), [ADR 0329](0329-cli-child-path.md), [ADR 0336](0336-catboss-cli-sessions.md)
 
 ## Context
@@ -226,3 +226,20 @@ that the CLI and CatBoss routes ran an argumentless Codex launch as the bare
 CLI, which the `app-server` mapping above fixes. Still not verified: a Multica task inside the
 container on any route, a model turn through the relay, the Settings section
 on an installed app, and signed release or installation.
+
+### Installed Mac verification, 2026-12-05
+
+A signed Muster 1.4.6 host (`b547d177`) ran Multica 0.3.72 in its existing
+container. CatBoss v26.11.30.2102 passed strict code-signature verification
+on both the source and destination Macs, with matching code directory hashes.
+After local enrollment, the gateway listed 24 models from `catpaw-cli`.
+
+| Codex route | Observed result |
+| --- | --- |
+| Native CLI | The assigned task completed. Its result, run messages and issue comment all contained the expected marker. |
+| CatBoss with `catpaw-cli/MiniMax-M3.1-Flash` | A direct Responses request returned the marker. The first Multica attempt timed out after 220 seconds. A fresh task completed on the assigned runtime. Its working directory and run ID matched the host pin for the selected model, the gateway recorded successful inference, and the result, run messages and issue comment all contained the new marker. The first timeout remains unexplained. |
+| CatBoss with GPT models | The task pinned `catpaw-cli/gpt-6.1-sol`, but the gateway returned HTTP 502. The upstream reported no matching route or fallback. Direct probes of `gpt-6-sol`, `gpt-5.6-sol` and `gpt-6-luna` returned the same error. The other catalog entries were not exercised. |
+| Desktop | The task pinned the desktop route. The native adapter could not identify a unique composer and stopped before sending. A successful desktop reply remains outstanding. |
+
+The test issues and agents were archived. The host reported the original
+automatic Codex route and zero active tasks after verification.

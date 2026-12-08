@@ -1,0 +1,21 @@
+[package]
+name = "muster-linux-tpm"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The Linux device key: a non-exportable P-256 primary key in the TPM 2.0 owner hierarchy, spoken to over /dev/tpmrm0"
+
+# The command encoding builds and is unit-tested everywhere; only the
+# /dev/tpmrm0 transport is Linux's. `tests/simulator.rs` runs the same
+# commands against a TPM simulator (swtpm) when MUSTER_TPM_SIMULATOR is set.
+[dependencies]
+muster-core = { path = "../muster-core" }
+anyhow.workspace = true
+log.workspace = true
+p256.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

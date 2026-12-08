@@ -601,6 +601,13 @@ fn authorize_request(
         let Some(member) = state.active(&peer) else {
             return Err(Error::Unauthorized("not an active member".into()));
         };
+        // Linux devices are controlled only (ADR 0404): no request of theirs
+        // is served here, not even the member-level ones.
+        if member.record.kind.controlled_only() {
+            return Err(Error::Unauthorized(
+                "a controlled-only (Linux) device cannot use other devices".into(),
+            ));
+        }
         if matches!(request, Req::DeviceSetBlackout(_))
             && member.record.kind != muster_core::DeviceKind::Phone
         {
@@ -1749,9 +1756,10 @@ async fn dispatch(
                 let mut errors = Vec::new();
                 for terminal in daemon.terminals() {
                     let source = terminal.source();
+                    // Waits on the owner's answer, bounded (ADR 0399).
                     let permission = tokio::task::spawn_blocking(move || match source {
-                        "ghostty" => muster_platform::macos::ghostty::permission(true),
-                        "iterm2" => muster_platform::macos::automation::iterm_permission(true),
+                        "ghostty" => muster_platform::macos::ghostty::request(),
+                        "iterm2" => muster_platform::macos::automation::iterm_request(),
                         _ => "granted",
                     })
                     .await

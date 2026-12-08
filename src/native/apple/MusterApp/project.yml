@@ -21,8 +21,8 @@ settings:
     # number edited in the generated project is reverted the next time
     # anyone builds (ADR 0121). 110 shipped to the fleet from a hand-edited
     # project; 111 is the first build this file produces on its own.
-    MARKETING_VERSION: "1.4.6"
-    CURRENT_PROJECT_VERSION: "165"
+    MARKETING_VERSION: "1.6.0"
+    CURRENT_PROJECT_VERSION: "183"
     DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
     # Where cargo left the Rust outputs this project links and bundles: the
     # caller's CARGO_TARGET_DIR (xcodebuild reads its environment as the
@@ -298,8 +298,34 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
         SUPPORTED_PLATFORMS: iphonesimulator
         OTHER_LDFLAGS: "$(MUSTER_CARGO_TARGET_DIR)/aarch64-apple-ios-sim/debug/libmuster_ffi.a"
+  # Remote screenshots and input for the installed app (ADR 0396). A UI-test
+  # runner with no target application: it drives dev.linsheng.muster, the
+  # release app id, by bundle id, so it never builds, installs or replaces
+  # the app and needs no Rust core. Xcode names the runner app
+  # <bundle id>.xctrunner; automatic signing covers it with the team's
+  # wildcard profile, so no new App ID is registered. Start it with
+  # scripts/ios-remote-debug.py.
+  MusterRemoteDebug:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests/MusterRemoteDebug]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.linsheng.muster.remotedebug
+        TARGETED_DEVICE_FAMILY: "1,2"
+        DEVELOPMENT_TEAM: 89LGY6BD53
+        CODE_SIGN_STYLE: Automatic
 
 schemes:
+  MusterMac:
+    build:
+      targets:
+        MusterMac: all
+    run:
+      config: Debug
+    archive:
+      config: Release
   # Muster.app with file protection: build with MUSTER_FILEGUARD=YES and
   # MUSTER_FILEGUARD_PROFILE / MUSTER_MAC_PROFILE naming profiles that carry
   # the Endpoint Security and system-extension entitlements (ADR 0378).
@@ -326,6 +352,15 @@ schemes:
         MusterMobileTests: [test]
     test:
       targets: [MusterMobileTests]
+  # build-for-testing makes the runner and its .xctestrun; the script runs it
+  # with test-without-building against a phone or simulator (ADR 0396).
+  MusterRemoteDebug:
+    build:
+      targets:
+        MusterRemoteDebug: [test]
+    test:
+      config: Debug
+      targets: [MusterRemoteDebug]
   MusteriOS:
     build:
       targets:

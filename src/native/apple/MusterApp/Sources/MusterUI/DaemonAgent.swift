@@ -1,4 +1,4 @@
-// The launchd side of musterd on a Mac (ADR 0227, ADR 0396). launchd runs
+// The launchd side of musterd on a Mac (ADR 0227, ADR 0405). launchd runs
 // musterd from the system LaunchAgent
 // /Library/LaunchAgents/dev.linsheng.musterd.plist. The app writes the
 // template's bytes to that path with the administrator's password, without
@@ -40,7 +40,7 @@ public enum DaemonAgent {
 
     /// The installed file against the template: the same bytes, owned by
     /// root and not writable by others, with no download quarantine (launchd
-    /// refuses such a file, ADR 0396). The attribute alone makes a copy stale.
+    /// refuses such a file, ADR 0405). The attribute alone makes a copy stale.
     static func agentFile(installed: Data?, owner: uid_t, mode: mode_t, quarantined: Bool = false,
                           template: Data) -> AgentFile {
         guard let installed else { return .missing }
@@ -112,7 +112,7 @@ public enum DaemonAgent {
     }
 
     /// Whether the installed file carries the download attribute launchd
-    /// refuses (error 155, ADR 0396).
+    /// refuses (error 155, ADR 0405).
     static func isQuarantined(_ path: String) throws -> Bool {
         let name = "com.apple.quarantine"
         let size = getxattr(path, name, nil, 0, 0, XATTR_NOFOLLOW)
@@ -212,7 +212,7 @@ public enum DaemonAgent {
         if result.status == 0 {
             // launchd accepts a job and may remove it immediately when its
             // background-task policy refuses the spawn. The job must stay
-            // loaded before this counts as success (ADR 0396).
+            // loaded before this counts as success (ADR 0405).
             var stayed = false
             for _ in 0..<10 {
                 usleep(100_000)

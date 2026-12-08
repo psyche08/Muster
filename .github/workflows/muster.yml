@@ -53,6 +53,9 @@ jobs:
       - run: cargo fmt --all --check
       - run: scripts/check-layers.py
       - run: cargo clippy --workspace --tests
+      # Without --tests no dev-dependency turns on the software key, so this
+      # checks the release Linux daemon's TPM-only identity (ADR 0404).
+      - run: cargo clippy -p musterd -p muster-platform
       - run: cargo test --workspace --no-fail-fast
       - name: vnet in network namespaces
         run: |

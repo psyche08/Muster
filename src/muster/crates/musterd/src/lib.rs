@@ -118,6 +118,10 @@ pub struct DaemonConfig {
     /// Empty keeps the stored name (or the hostname on first start).
     pub name: String,
     pub kind: DeviceKind,
+    /// The only kind this machine may be (ADR 0404): a release musterd on
+    /// Linux is always a controlled-only `server`, whatever `kind`, the
+    /// store or a join request says.
+    pub fixed_kind: Option<DeviceKind>,
     pub allow_loopback: bool,
     pub agent: Option<AgentConfig>,
     /// Whether the agent service also lists the providers' cloud sessions
@@ -196,6 +200,7 @@ impl DaemonConfig {
             relay: None,
             name: String::new(),
             kind: DeviceKind::Desktop,
+            fixed_kind: None,
             allow_loopback: false,
             agent: Some(AgentConfig::default()),
             cloud: true,
@@ -426,9 +431,17 @@ impl Daemon {
             store.set_meta("device.name", config.name.as_bytes())?;
             config.name.clone()
         };
-        let kind = match store.meta_string("device.kind")? {
-            Some(kind) if config.name.is_empty() => parse_kind(&kind).unwrap_or(config.kind),
-            _ => {
+        let kind = match (config.fixed_kind, store.meta_string("device.kind")?) {
+            (Some(fixed), stored) => {
+                if stored.as_deref() != Some(kind_str(fixed)) {
+                    store.set_meta("device.kind", kind_str(fixed).as_bytes())?;
+                }
+                fixed
+            }
+            (None, Some(kind)) if config.name.is_empty() => {
+                parse_kind(&kind).unwrap_or(config.kind)
+            }
+            (None, _) => {
                 store.set_meta("device.kind", kind_str(config.kind).as_bytes())?;
                 config.kind
             }

@@ -148,7 +148,7 @@ async fn members(a_policy: LocalPolicy) -> (Arc<Node>, Arc<Node>, Ipv4Addr, Ipv4
     )
     .unwrap();
     roster.insert(genesis).unwrap();
-    let mut b_record = DeviceRecord::new(b_signer.public_key(), "b", DeviceKind::Server);
+    let mut b_record = DeviceRecord::new(b_signer.public_key(), "b", DeviceKind::Desktop);
     b_record
         .scopes
         .insert("net:tcp/9100".parse::<Scope>().unwrap());

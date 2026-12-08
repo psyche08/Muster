@@ -1,4 +1,4 @@
-# ADR 0396: Create the macOS LaunchAgent locally and start services automatically
+# ADR 0405: Create the macOS LaunchAgent locally and start services automatically
 
 - Date: 2026-12-08
 - Status: Accepted; installed-device acceptance pending

@@ -129,7 +129,7 @@ pub enum Startup {
     Ready,
     /// musterd does not answer. If the managed shell has opted in, it
     /// prepares the service automatically, including macOS's own prompts.
-    /// An attach-only shell never starts a service (ADR 0396).
+    /// An attach-only shell never starts a service (ADR 0405).
     Start { needs_admin: bool, automatic: bool },
     /// musterd answers, but launchd does not run it from the system
     /// LaunchAgent. The app offers the move and may go on without it.
@@ -261,7 +261,7 @@ impl Coordinator {
         let startup = if !answering {
             // macOS can request its own administrator or owner approval
             // during automatic preparation; other platforms can still ask
-            // in their app before preparing (ADR 0396).
+            // in their app before preparing (ADR 0405).
             Startup::Start {
                 needs_admin,
                 automatic,
@@ -461,7 +461,7 @@ mod tests {
     }
 
     /// macOS opts in to automatic preparation, including installation if
-    /// required (ADR 0396). Other managed shells can continue to ask first.
+    /// required (ADR 0405). Other managed shells can continue to ask first.
     #[tokio::test]
     async fn a_managed_shell_can_opt_in_to_automatic_preparation() {
         let dir = tempfile::tempdir().unwrap();

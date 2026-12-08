@@ -2,7 +2,7 @@
 // over its socket. The daemon ships inside the bundle
 // (Contents/MacOS/musterd); launchd runs it from the system LaunchAgent
 // /Library/LaunchAgents/dev.linsheng.musterd.plist, which the app installs
-// from Contents/Resources/SystemLaunchAgent (ADR 0227, ADR 0396). The
+// from Contents/Resources/SystemLaunchAgent (ADR 0227, ADR 0405). The
 // main page opens only once musterd answers. The daemon keeps its files in
 // ~/Library/Application Support/Muster and ~/Library/Logs/Muster.
 import MusterCore

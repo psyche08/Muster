@@ -2271,6 +2271,7 @@ dependencies = [
  "muster-fileguard",
  "muster-local",
  "muster-net",
+ "muster-platform",
  "muster-proto",
  "muster-relay",
  "muster-rpc",
@@ -2375,6 +2376,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-linux-tpm"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "muster-core",
+ "p256 0.13.2",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "muster-local"
 version = "0.1.0"
 dependencies = [
@@ -2464,6 +2476,7 @@ dependencies = [
  "log",
  "muster-agent",
  "muster-core",
+ "muster-linux-tpm",
  "muster-paths",
  "muster-proto",
  "muster-store",
@@ -2518,6 +2531,15 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "muster-secure-surface"
+version = "0.1.0"
+dependencies = [
+ "muster-local",
+ "windows",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2605,6 +2627,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
+ "core-foundation",
  "data-encoding",
  "env_logger",
  "futures-util",
@@ -2623,6 +2646,7 @@ dependencies = [
  "muster-proto",
  "muster-relay",
  "muster-rpc",
+ "muster-secure-surface",
  "muster-store",
  "muster-terminal",
  "muster-web",

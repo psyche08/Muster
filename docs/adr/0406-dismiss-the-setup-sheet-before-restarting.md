@@ -1,8 +1,8 @@
-# ADR 0397: Dismiss the setup sheet before restarting the Mac app
+# ADR 0406: Dismiss the setup sheet before restarting the Mac app
 
 - Date: 2026-12-08
 - Status: Accepted; source tests recorded, signed installed acceptance pending
-- Related: [0227](0227-system-launchagent-startup-gate-and-full-restart.md) (full-restart scope and relauncher, extended), [0396](0396-macos-launchagent-local-install-and-autostart.md) (startup before the main page), [0125](0125-screen-recording-is-the-bundles-and-only-a-restart-takes-it.md)
+- Related: [0227](0227-system-launchagent-startup-gate-and-full-restart.md) (full-restart scope and relauncher, extended), [0405](0405-macos-launchagent-local-install-and-autostart.md) (startup before the main page), [0125](0125-screen-recording-is-the-bundles-and-only-a-restart-takes-it.md)
 
 ## Context
 
