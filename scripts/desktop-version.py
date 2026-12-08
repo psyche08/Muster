@@ -9,6 +9,10 @@ ANCHOR = "83af86ad489cdd4915827cfa1ba285f0f75bcb6d"  # First-parent integration 
 MAIN_BASE = "fa0922ca08b5a0785102b9ff32c9b4e0e81db88e"  # Main baseline when the integration PR was prepared.
 MAIN_BASE_DISTANCE = 24  # Continue the refactor release sequence (ADR 0372).
 PRE_150 = "94f9cdeb5dc7775b4e57a0b7df9e4623aae4e7a7"  # Parent of the 1.5.0 integration (ADR 0402).
+PRE_160 = "1e42c76f4e3cf1c1169f32a9b8f3d96653c8d436"  # Parent of the 1.6.0 integration on main (ADR 0403).
+# Product-version milestones, newest first: the first integration after each
+# commit on its first-parent line takes that number, later ones advance the patch.
+MILESTONES = ((PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
 
 
@@ -39,10 +43,12 @@ def main():
     step = int(args.stamp_next)
     build = 139 + distance + step
     product_number = 120 + distance + step
-    if PRE_150 in history:
-        since_baseline = history.index(PRE_150) + step
-        if since_baseline > 0:
-            product_number = 150 + since_baseline - 1
+    for baseline, number in MILESTONES:
+        if baseline in history:
+            since_baseline = history.index(baseline) + step
+            if since_baseline > 0:
+                product_number = number + since_baseline - 1
+                break
     version = version_string(product_number)
     if args.stamp_next or args.check:
         fields = {
