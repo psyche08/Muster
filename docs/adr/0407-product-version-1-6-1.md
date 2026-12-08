@@ -67,8 +67,12 @@ signed feed lists only 1.6.1, and its signature verified.
 The public iOS OTA manifest references build 189. Its registered-device IPA
 has SHA-256 `bd846cb1c8e44b598f8051fb96058329af9b4cb8a4594029c67bea3e9972172f`
 and covers four registered devices. App Store Connect processed version 1.6.1
-build 189 as valid and reported internal beta testing. The build was not
-submitted for external testing. Physical iPhone installation remains untested.
+build 189 as valid and reported internal beta testing. At the owner's explicit request, build 189 was then
+added to the external Public Beta group, whose public link was already
+enabled, and submitted for beta app review on 2026-12-08. ADR 0024 keeps
+external testing off by default for Cloud builds; this local release opted
+in on request. Review was pending when this was
+recorded. Physical iPhone installation remains untested.
 
 The download site served every published file with the staged SHA-256. The
 superseded 1.6.0 update package and IPA were pruned and now return 410. No
