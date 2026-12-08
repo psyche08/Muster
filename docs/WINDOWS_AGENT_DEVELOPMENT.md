@@ -641,22 +641,61 @@ window:
 & "C:\Program Files\Muster\versions\<version>\cli\muster.exe" debug ax-code
 ```
 
-`ax-code` prints counts and flags only: the verified Codex processes and
-top-level windows, the snapshot and whether it is complete, open dialogs,
-the kinds of the page addresses, the editors and the composer verdict, the
-Chat actions buttons (in a toolbar, in all, and those named only in help
-text), and the enabled Send and Stop, Steer or Queue buttons. It clicks,
-focuses, launches and copies nothing. A paired Mac cannot run it with
-`--target`, and running it from a remote shell is unverified (ADR 0384).
-Record its output with the device report.
+`ax-code` prints counts and flags only:
+- the verified Codex processes and top-level windows;
+- the snapshot and whether it is complete;
+- open dialogs;
+- the kinds of the page addresses;
+- the editors, the composer verdict, and whether the composer holds a
+  draft;
+- the Chat actions buttons: in a toolbar, in all, and those named only in
+  help text;
+- the enabled Send and Stop, Steer or Queue buttons;
+- how many formats the clipboard holds, and whether each of them can be
+  put back after a send borrows it.
+
+It clicks, focuses, launches and copies nothing, and prints no composer or
+clipboard data. It reads the composer's value only to tell whether it is
+blank, and reads only the clipboard's list of formats. A paired Mac cannot run it with `--target`. A remote shell
+signed in as the console user reads the same counts, because the CLI asks
+the daemon in the console session (ADR 0398). Record its output with the
+device report.
 
 In **Agents**, choose the idle Codex desktop test thread the operator named.
-Record the session ID and confirm that its composer is empty. Window titles
-may repeat, and an ordinary client's document URL may point only to the
-app's home page. Windows checks the registered Codex package and the thread
-link. When the adapter uses the title bar's **Chat actions → Copy → Copy
-deeplink**, it backs up only the plain-text clipboard format, and it refuses
-the operation when the clipboard holds an image, files or a custom format.
+Record the session ID and confirm that `ax-code` reports no draft. An
+empty composer reads as one line break. Window titles may repeat, and the
+current Codex build's document URL points only to the app's home page.
+Windows checks the registered Codex package and the thread link, which it
+reads through the title bar's **Chat actions → Copy → Copy deeplink**.
+
+After opening the thread, the adapter waits up to 4 s for Codex to finish
+drawing it. Each retry logs an INFO line,
+`codex desktop still re-rendering stage=<Stage> <detail>`.
+
+Before copying the link, the adapter backs up every clipboard format that
+can be put back:
+- text;
+- registered formats, such as a browser's HTML;
+- DIB images;
+- file lists.
+
+Windows makes a bitmap handle again from a DIB, so a handle listed after
+a DIB is not copied. The backup holds at most 128 MiB.
+
+The adapter puts the formats back afterwards. Local input during the
+copy does not stop that while the clipboard still holds the thread link.
+It leaves the clipboard alone when another app, or the owner's own copy,
+replaced the link first.
+
+It refuses the operation, and leaves the clipboard untouched, when the
+clipboard holds:
+- a bitmap handle with no DIB before it;
+- a metafile or a palette;
+- an owner-display, private or GDI-object format;
+- more data than the cap.
+
+A send that stops after writing its prompt takes the prompt back out of
+the composer, unless the composer changed (ADR 0398).
 
 Send the approved test text once, read the same thread's history again, and
 check the new user message. Record the delivery receipt and the later model

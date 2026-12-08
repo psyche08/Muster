@@ -14,9 +14,11 @@ Boost, cppwinrt, curl-winssl, MinHook, miniupnpc, nlohmann-json, oneVPL,
 OpenSSL and Opus per the vendored Windows build workflow. The build
 packages the private host, shaders, runtime DLL and corresponding source
 archive alongside the viewer. On Windows, the root `muster-stream-host.exe`
-is the LocalService supervisor. The ordinary account's `muster-stream-worker.exe`
+is the LocalSystem supervisor. The ordinary account's `muster-stream-worker.exe`
 launches the private `Sunshine/muster-stream-host.exe` engine for a live grant.
-The supervisor has no network listener. The macOS app embeds the media engine
+During a UAC prompt the supervisor starts `muster-secure-surface.exe` for that
+worker; see [ADR 0397](../../docs/adr/0397-windows-uac-secure-desktop.md).
+Neither has a network listener. The macOS app embeds the media engine
 directly as `Contents/MacOS/muster-stream-host`.
 
 ## Downstream changes
@@ -33,6 +35,10 @@ directly as `Contents/MacOS/muster-stream-host`.
   directory and its pinned TLS key pair. See [ADR 0278](../../docs/adr/0278-sunshine-session-input.md).
 - Shared Rust carries the selected session's fixed media channels over PeerLink.
   The host checks the local console and the owner grant for the selected viewer.
+- On Windows the engine never attaches to the secure desktop. While UAC holds
+  the input desktop it reinitializes onto `muster_secure_surface.h`, which reads
+  the SYSTEM helper's frame section, and returns to desktop duplication when
+  `Default` comes back. See [ADR 0397](../../docs/adr/0397-windows-uac-secure-desktop.md).
 
 ## Source pins
 

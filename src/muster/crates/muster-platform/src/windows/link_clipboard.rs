@@ -1,6 +1,6 @@
-//! Read one provider Copy deeplink result. Keep existing text formats as opaque
+//! Read one provider Copy deeplink result. Keep the existing formats as opaque
 //! copies and do not restore over another clipboard owner.
-use muster_agent::Error;
+use muster_agent::{Error, native_code_send};
 use std::{
     ptr, thread,
     time::{Duration, Instant},
@@ -55,10 +55,9 @@ impl Drop for Saved {
         }
     }
 }
-fn save() -> Result<Vec<Saved>, Error> {
-    let mut saved = Vec::new();
+fn formats() -> Result<Vec<u32>, Error> {
+    let mut formats = Vec::new();
     let mut format = 0;
-    let mut total = 0usize;
     loop {
         unsafe {
             SetLastError(0);
@@ -66,32 +65,64 @@ fn save() -> Result<Vec<Saved>, Error> {
         }
         if format == 0 {
             return if unsafe { GetLastError() } == 0 {
-                Ok(saved)
+                Ok(formats)
             } else {
                 Err(unavailable())
             };
         }
-        if !supported(format) {
-            return Err(unavailable());
-        }
-        saved.push(duplicate(
-            format,
-            unsafe { GetClipboardData(format) },
-            &mut total,
-        )?);
+        formats.push(format);
     }
 }
-fn supported(format: u32) -> bool {
-    // CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT and CF_LOCALE use HGLOBAL.
-    matches!(format, 1 | 7 | 13 | 16)
+/// How many formats the clipboard holds and whether all of them can be put
+/// back after a link is read through it, without reading their data
+/// (`muster debug ax-code`; ADR 0398).
+pub(super) fn borrowable() -> Result<(usize, bool), Error> {
+    let hwnd = unsafe {
+        CreateWindowExW(
+            0,
+            windows_sys::w!("STATIC"),
+            ptr::null(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null(),
+        )
+    };
+    if hwnd.is_null() {
+        return Err(unavailable());
+    }
+    let window = Hidden(hwnd);
+    let _open = Open::new(window.0)?;
+    let formats = formats()?;
+    Ok((
+        formats.len(),
+        native_code_send::restorable_clipboard(&formats).is_some(),
+    ))
 }
+/// Copies of the clipboard's memory formats, or nothing when one of its
+/// formats cannot be put back faithfully (ADR 0398).
+fn save() -> Result<Vec<Saved>, Error> {
+    let kept = native_code_send::restorable_clipboard(&formats()?).ok_or_else(unavailable)?;
+    let mut total = 0usize;
+    kept.into_iter()
+        .map(|format| duplicate(format, unsafe { GetClipboardData(format) }, &mut total))
+        .collect()
+}
+/// The most clipboard data copied to put it back: a 4K screenshot's PNG and
+/// both DIBs fit.
+const MOST: usize = 128 * 1024 * 1024;
 fn duplicate(format: u32, original: HANDLE, total: &mut usize) -> Result<Saved, Error> {
     if original.is_null() {
         return Err(unavailable());
     }
     let size = unsafe { GlobalSize(original) };
     *total = total.saturating_add(size);
-    if size == 0 || *total > 4 * 1024 * 1024 {
+    if size == 0 || *total > MOST {
         return Err(unavailable());
     }
     let copy = unsafe { OleDuplicateData(original, format as u16, 0) };
@@ -173,7 +204,11 @@ pub(super) fn copied(
                 return Err(unavailable());
             }
             let value = link();
-            if super::chat::target_input_generation(pid) != input {
+            // Local input may have made the owner's own copy in Codex: that
+            // copy is kept. A clipboard that still holds the thread link is
+            // put back either way, and the interruption reported (ADR 0398).
+            let interrupted = super::chat::target_input_generation(pid) != input;
+            if interrupted && value.is_err() {
                 return Err(unavailable());
             }
             if unsafe { EmptyClipboard() } == 0 {
@@ -187,7 +222,7 @@ pub(super) fn copied(
                     slot.1 = ptr::null_mut();
                 }
             }
-            if !restored {
+            if !restored || interrupted {
                 return Err(unavailable());
             }
             action?;
@@ -208,8 +243,12 @@ mod tests {
     // Run in a child process with an independent clipboard. Never open the
     // interactive window station's clipboard, including when setup fails.
     #[test]
-    fn preserves_opaque_text_and_rejects_nontext_formats() {
-        assert!(!supported(2) && !supported(0xc000));
+    fn copies_memory_formats_and_refuses_handles() {
+        assert_eq!(native_code_send::restorable_clipboard(&[2]), None);
+        assert_eq!(
+            native_code_send::restorable_clipboard(&[0xc000]),
+            Some(vec![0xc000])
+        );
         let data = unsafe { GlobalAlloc(GMEM_MOVEABLE, 64) };
         assert!(!data.is_null());
         let original = Saved(13, data);
@@ -230,7 +269,7 @@ mod tests {
             assert_eq!(*block.add(1), 0);
             GlobalUnlock(backup.1);
         }
-        let mut too_large = 4 * 1024 * 1024;
+        let mut too_large = MOST;
         assert!(duplicate(13, backup.1, &mut too_large).is_err());
     }
 
@@ -326,16 +365,50 @@ mod tests {
             let _open = Open::new(hwnd.0).unwrap();
             assert_eq!(link().unwrap(), original);
         }
+        // An app's registered format (a browser's HTML) is put back with
+        // the text (ADR 0398).
+        const FIXTURE: &[u8] = c"fixture".to_bytes_with_nul();
         let other =
             unsafe { RegisterClipboardFormatW(windows_sys::w!("Muster fixture custom data")) };
         {
             let _open = Open::new(hwnd.0).unwrap();
             let h = unsafe { GlobalAlloc(GMEM_MOVEABLE, 8) };
-            assert!(!h.is_null() && !unsafe { SetClipboardData(other, h) }.is_null());
+            assert!(!h.is_null());
+            unsafe {
+                let bytes = GlobalLock(h).cast::<u8>();
+                assert!(!bytes.is_null());
+                ptr::copy_nonoverlapping(FIXTURE.as_ptr(), bytes, 8);
+                GlobalUnlock(h);
+            }
+            assert!(!unsafe { SetClipboardData(other, h) }.is_null());
+        }
+        let result = copied(std::process::id(), || {
+            write(target);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(result, target);
+        {
+            let _open = Open::new(hwnd.0).unwrap();
+            assert_eq!(link().unwrap(), original);
+            let h = unsafe { GetClipboardData(other) };
+            assert!(!h.is_null());
+            unsafe {
+                let bytes = GlobalLock(h).cast::<u8>();
+                assert!(!bytes.is_null());
+                assert_eq!(std::slice::from_raw_parts(bytes, 8), FIXTURE);
+                GlobalUnlock(h);
+            }
+        }
+        // A private-range format cannot be put back: the link is not read.
+        {
+            let _open = Open::new(hwnd.0).unwrap();
+            let h = unsafe { GlobalAlloc(GMEM_MOVEABLE, 8) };
+            assert!(!h.is_null() && !unsafe { SetClipboardData(0x200, h) }.is_null());
         }
         assert!(
             copied(std::process::id(), || panic!(
-                "custom data must be preserved before copy"
+                "a format that cannot be put back must refuse before copy"
             ))
             .is_err()
         );

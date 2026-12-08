@@ -31,14 +31,14 @@ try {
     python -X utf8 "$root\addons\remote-desktop\build-viewer.py" $vcpkg "$work\media-build" $env:MUSTER_WINDOWS_VIEWER
     $msys = if ($env:MSYS2_ROOT) { $env:MSYS2_ROOT } else { 'C:\msys64' }
     python -X utf8 "$root\addons\remote-desktop\build-windows-host.py" "$work\host-build" $env:MUSTER_WINDOWS_VIEWER $msys
-    $daemon = @(cargo build --manifest-path $manifest --release --locked --message-format=json-render-diagnostics -p musterd -p muster-cli -p muster-ffi -p muster-browser -p muster-vnet |
+    $daemon = @(cargo build --manifest-path $manifest --release --locked --message-format=json-render-diagnostics -p musterd -p muster-cli -p muster-ffi -p muster-browser -p muster-vnet -p muster-secure-surface |
         ForEach-Object { ConvertFrom-Json $_ } |
         Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'musterd' -and $_.executable })
     if ($daemon.Count -ne 1) { throw 'Missing daemon build artifact' }
     $bin = Split-Path $daemon[0].executable
     dotnet publish "$project\Muster.csproj" -c Release -r win-x64 "-p:Version=$Version" -o "$work\gui"
     Copy-Item -LiteralPath "$work\gui\Muster.exe" -Destination $stage
-    foreach ($file in 'muster-tun.exe','musterd.exe','muster-stream-worker.exe','muster-vnet.exe','muster_ffi.dll','muster-browser-host.exe') {
+    foreach ($file in 'muster-tun.exe','musterd.exe','muster-stream-worker.exe','muster-secure-surface.exe','muster-vnet.exe','muster_ffi.dll','muster-browser-host.exe') {
         Copy-Item -LiteralPath "$bin\$file" -Destination $stage
     }
     $cli = [IO.Directory]::CreateDirectory("$stage\cli")
