@@ -87,3 +87,4 @@
 1.3.5 296943d4589bfc5d095f2f69036ffa5af09629a1 Notarized Apple silicon portable, signed full update and registered-device iOS OTA build 140 (ADR 0368).
 1.4.6 0b35fd9d9cef60ea60e2baac94dbbf616bc27b39 Notarized Apple silicon portable, signed desktop update and registered-device iOS OTA build 141 (ADR 0372).
 1.5.0 bd01249eedb781eff73153b55e63ab41a03c5837 Notarized Apple silicon portable, signed desktop update, registered-device iOS OTA and internal TestFlight build 176 (ADR 0402).
+1.6.0 4fe2b0aa3e3a66b45a618cecb986d3dd5648f4d8 Notarized Apple silicon portable, signed desktop update, registered-device iOS OTA and internal TestFlight build 183 (ADR 0403).
