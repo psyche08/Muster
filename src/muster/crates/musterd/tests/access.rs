@@ -480,6 +480,10 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
         v1::desktop_session_request::Action::ShareView(v1::Ack {}),
         v1::desktop_session_request::Action::ShareMouse(v1::Ack {}),
         v1::desktop_session_request::Action::ViewInWindow(1),
+        v1::desktop_session_request::Action::ViewConfiguredWindow(v1::ConfiguredDesktopWindow {
+            window: 1,
+            settings: Some(v1::DesktopStreamSettings::ORIGINAL),
+        }),
     ] {
         assert!(unauthorized(
             &remote

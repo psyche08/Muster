@@ -5978,6 +5978,155 @@ export const muster = $root.muster = (() => {
             return ConfiguredDesktopViewer;
         })();
 
+        v1.ConfiguredDesktopWindow = (function() {
+
+            /**
+             * Properties of a ConfiguredDesktopWindow.
+             * @memberof muster.v1
+             * @interface IConfiguredDesktopWindow
+             * @property {number|Long|null} [window] ConfiguredDesktopWindow window
+             * @property {muster.v1.IDesktopStreamSettings|null} [settings] ConfiguredDesktopWindow settings
+             */
+
+            /**
+             * Constructs a new ConfiguredDesktopWindow.
+             * @memberof muster.v1
+             * @classdesc Represents a ConfiguredDesktopWindow.
+             * @implements IConfiguredDesktopWindow
+             * @constructor
+             * @param {muster.v1.IConfiguredDesktopWindow=} [properties] Properties to set
+             */
+            function ConfiguredDesktopWindow(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * ConfiguredDesktopWindow window.
+             * @member {number|Long} window
+             * @memberof muster.v1.ConfiguredDesktopWindow
+             * @instance
+             */
+            ConfiguredDesktopWindow.prototype.window = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * ConfiguredDesktopWindow settings.
+             * @member {muster.v1.IDesktopStreamSettings|null|undefined} settings
+             * @memberof muster.v1.ConfiguredDesktopWindow
+             * @instance
+             */
+            ConfiguredDesktopWindow.prototype.settings = null;
+
+            /**
+             * Creates a new ConfiguredDesktopWindow instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.ConfiguredDesktopWindow
+             * @static
+             * @param {muster.v1.IConfiguredDesktopWindow=} [properties] Properties to set
+             * @returns {muster.v1.ConfiguredDesktopWindow} ConfiguredDesktopWindow instance
+             */
+            ConfiguredDesktopWindow.create = function create(properties) {
+                return new ConfiguredDesktopWindow(properties);
+            };
+
+            /**
+             * Encodes the specified ConfiguredDesktopWindow message. Does not implicitly {@link muster.v1.ConfiguredDesktopWindow.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.ConfiguredDesktopWindow
+             * @static
+             * @param {muster.v1.IConfiguredDesktopWindow} message ConfiguredDesktopWindow message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            ConfiguredDesktopWindow.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.window != null && Object.hasOwnProperty.call(message, "window"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint64(message.window);
+                if (message.settings != null && Object.hasOwnProperty.call(message, "settings"))
+                    $root.muster.v1.DesktopStreamSettings.encode(message.settings, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a ConfiguredDesktopWindow message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.ConfiguredDesktopWindow
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.ConfiguredDesktopWindow} ConfiguredDesktopWindow
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            ConfiguredDesktopWindow.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.ConfiguredDesktopWindow();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.window = reader.uint64();
+                            break;
+                        }
+                    case 2: {
+                            message.settings = $root.muster.v1.DesktopStreamSettings.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for ConfiguredDesktopWindow
+             * @function getTypeUrl
+             * @memberof muster.v1.ConfiguredDesktopWindow
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            ConfiguredDesktopWindow.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.ConfiguredDesktopWindow";
+            };
+
+            return ConfiguredDesktopWindow;
+        })();
+
         v1.DesktopSessionRequest = (function() {
 
             /**
@@ -5987,6 +6136,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [device] DesktopSessionRequest device
              * @property {muster.v1.IAck|null} [shareView] DesktopSessionRequest shareView
              * @property {muster.v1.IAck|null} [shareMouse] DesktopSessionRequest shareMouse
+             * @property {muster.v1.IConfiguredDesktopWindow|null} [viewConfiguredWindow] DesktopSessionRequest viewConfiguredWindow
              * @property {number|Long|null} [viewInWindow] DesktopSessionRequest viewInWindow
              * @property {muster.v1.IConfiguredDesktopViewer|null} [viewVideo] DesktopSessionRequest viewVideo
              * @property {muster.v1.IConfiguredDesktopViewer|null} [viewConfigured] DesktopSessionRequest viewConfigured
@@ -6035,6 +6185,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             DesktopSessionRequest.prototype.shareMouse = null;
+
+            /**
+             * DesktopSessionRequest viewConfiguredWindow.
+             * @member {muster.v1.IConfiguredDesktopWindow|null|undefined} viewConfiguredWindow
+             * @memberof muster.v1.DesktopSessionRequest
+             * @instance
+             */
+            DesktopSessionRequest.prototype.viewConfiguredWindow = null;
 
             /**
              * DesktopSessionRequest viewInWindow.
@@ -6105,12 +6263,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * DesktopSessionRequest action.
-             * @member {"shareView"|"shareMouse"|"viewInWindow"|"viewVideo"|"viewConfigured"|"viewNative"|"keyboard"|"pointer"|"confirmTakeover"|"rememberAccess"|undefined} action
+             * @member {"shareView"|"shareMouse"|"viewConfiguredWindow"|"viewInWindow"|"viewVideo"|"viewConfigured"|"viewNative"|"keyboard"|"pointer"|"confirmTakeover"|"rememberAccess"|undefined} action
              * @memberof muster.v1.DesktopSessionRequest
              * @instance
              */
             Object.defineProperty(DesktopSessionRequest.prototype, "action", {
-                get: $util.oneOfGetter($oneOfFields = ["shareView", "shareMouse", "viewInWindow", "viewVideo", "viewConfigured", "viewNative", "keyboard", "pointer", "confirmTakeover", "rememberAccess"]),
+                get: $util.oneOfGetter($oneOfFields = ["shareView", "shareMouse", "viewConfiguredWindow", "viewInWindow", "viewVideo", "viewConfigured", "viewNative", "keyboard", "pointer", "confirmTakeover", "rememberAccess"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -6164,6 +6322,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.ConfiguredDesktopViewer.encode(message.viewVideo, writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
                 if (message.keyboard != null && Object.hasOwnProperty.call(message, "keyboard"))
                     $root.muster.v1.DesktopKeyboard.encode(message.keyboard, writer.uint32(/* id 11, wireType 2 =*/90).fork(), q + 1).ldelim();
+                if (message.viewConfiguredWindow != null && Object.hasOwnProperty.call(message, "viewConfiguredWindow"))
+                    $root.muster.v1.ConfiguredDesktopWindow.encode(message.viewConfiguredWindow, writer.uint32(/* id 12, wireType 2 =*/98).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -6211,6 +6371,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 3: {
                             message.shareMouse = $root.muster.v1.Ack.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 12: {
+                            message.viewConfiguredWindow = $root.muster.v1.ConfiguredDesktopWindow.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 4: {

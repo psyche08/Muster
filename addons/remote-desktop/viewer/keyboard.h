@@ -17,7 +17,7 @@ struct Bootstrap {
 inline bool decode(const unsigned char *record, Bootstrap &out)
 {
     const bool legacy = std::memcmp(record, "MVW1", 4) == 0;
-    if ((!legacy && std::memcmp(record, "MVW2", 4) != 0)
+    if ((!legacy && std::memcmp(record, "MVW2", 4) != 0 && std::memcmp(record, "MVW3", 4) != 0)
         || record[4] > (legacy ? 1 : 2) || record[5] > 1)
         return false;
     unsigned port = (unsigned(record[6]) << 8) | record[7];

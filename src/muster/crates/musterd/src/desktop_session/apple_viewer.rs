@@ -69,24 +69,7 @@ pub(super) async fn view(
 ) -> Result<(), Error> {
     let (mut session, reply) =
         super::handshake::open(daemon, peer, &settings.keyboard_video_hello(), events).await?;
-    if reply.len() != 29 || !reply.starts_with(b"MDS2") {
-        return Err(unavailable(
-            "The host could not start Sunshine. Check the host version and capture permissions.",
-        ));
-    }
-    let mut credentials = reply[..25].to_vec();
-    credentials[3] = b'1';
-    let launch = Launch::parse(&credentials)?;
-    let width = u16::from_be_bytes([reply[25], reply[26]]);
-    let height = u16::from_be_bytes([reply[27], reply[28]]);
-    if width < 2
-        || height < 2
-        || u32::from(width.max(height)) > settings.long_edge
-        || width % 2 != 0
-        || height % 2 != 0
-    {
-        return Err(unavailable("invalid negotiated desktop extent"));
-    }
+    let (launch, width, height) = Launch::configured(&reply, &settings)?;
     let ports = ViewerPorts::bind(EnginePorts::MUSTER).await?;
     let (engine, mut sink, mut source) = start()?;
     let mut init = b"MAV1".to_vec();

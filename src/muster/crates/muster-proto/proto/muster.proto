@@ -375,11 +375,16 @@ message ConfiguredDesktopViewer {
   uint64 session = 1;
   DesktopStreamSettings settings = 2;
 }
+message ConfiguredDesktopWindow {
+  uint64 window = 1; // local parent HWND
+  DesktopStreamSettings settings = 2;
+}
 message DesktopSessionRequest {
   string device = 1;
   oneof action {
     Ack share_view = 2;
     Ack share_mouse = 3;
+    ConfiguredDesktopWindow view_configured_window = 12;
     uint64 view_in_window = 4; // local owner window, never forwarded
     ConfiguredDesktopViewer view_video = 10;
     ConfiguredDesktopViewer view_configured = 9;

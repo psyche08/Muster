@@ -54,7 +54,14 @@ impl Handler for Desktop {
                             );
                             true
                         }
-                        _ => false,
+                        Some(Action::ViewConfiguredWindow(view)) => {
+                            assert_eq!(view.window, 1);
+                            assert!(self.0.is_some());
+                            assert_eq!(view.settings, self.0);
+                            false
+                        }
+                        Some(Action::ViewInWindow(1)) if self.0.is_none() => false,
+                        other => panic!("unexpected viewer request: {other:?}"),
                     };
                     if native {
                         events
@@ -83,6 +90,20 @@ impl Handler for Desktop {
 #[tokio::test]
 async fn embedded_lease_survives_navigation_until_disconnect() {
     exercise(false, None, None).await;
+}
+#[tokio::test]
+async fn embedded_lease_uses_saved_profile() {
+    exercise(
+        false,
+        Some(v1::DesktopStreamSettings {
+            long_edge: 1920,
+            fps: 60,
+            show_cursor: false,
+            ..v1::DesktopStreamSettings::ORIGINAL
+        }),
+        None,
+    )
+    .await;
 }
 #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
 #[tokio::test]

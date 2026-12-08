@@ -7,7 +7,8 @@ extern "C"
 }
 namespace video
 {
-constexpr int width = 1280, height = 720;
+// Set once during bootstrap, before the window and decoder threads start.
+extern int width, height;
 RECT viewport(RECT client);
 bool position(RECT area, POINT mouse, short &x, short &y);
 int setup(int format, int w, int h, int rate, void *context, int flags);

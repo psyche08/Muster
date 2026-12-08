@@ -12,6 +12,7 @@ extern "C"
 }
 namespace video
 {
+int width = 1280, height = 720;
 namespace
 {
 AVCodecContext *decoder;

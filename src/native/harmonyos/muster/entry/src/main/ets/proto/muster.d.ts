@@ -2334,6 +2334,64 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a ConfiguredDesktopWindow. */
+        interface IConfiguredDesktopWindow {
+
+            /** ConfiguredDesktopWindow window */
+            window?: (number|Long|null);
+
+            /** ConfiguredDesktopWindow settings */
+            settings?: (muster.v1.IDesktopStreamSettings|null);
+        }
+
+        /** Represents a ConfiguredDesktopWindow. */
+        class ConfiguredDesktopWindow implements IConfiguredDesktopWindow {
+
+            /**
+             * Constructs a new ConfiguredDesktopWindow.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IConfiguredDesktopWindow);
+
+            /** ConfiguredDesktopWindow window. */
+            public window: (number|Long);
+
+            /** ConfiguredDesktopWindow settings. */
+            public settings?: (muster.v1.IDesktopStreamSettings|null);
+
+            /**
+             * Creates a new ConfiguredDesktopWindow instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ConfiguredDesktopWindow instance
+             */
+            public static create(properties?: muster.v1.IConfiguredDesktopWindow): muster.v1.ConfiguredDesktopWindow;
+
+            /**
+             * Encodes the specified ConfiguredDesktopWindow message. Does not implicitly {@link muster.v1.ConfiguredDesktopWindow.verify|verify} messages.
+             * @param message ConfiguredDesktopWindow message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IConfiguredDesktopWindow, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ConfiguredDesktopWindow message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ConfiguredDesktopWindow
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.ConfiguredDesktopWindow;
+
+            /**
+             * Gets the default type url for ConfiguredDesktopWindow
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of a DesktopSessionRequest. */
         interface IDesktopSessionRequest {
 
@@ -2345,6 +2403,9 @@ export namespace muster {
 
             /** DesktopSessionRequest shareMouse */
             shareMouse?: (muster.v1.IAck|null);
+
+            /** DesktopSessionRequest viewConfiguredWindow */
+            viewConfiguredWindow?: (muster.v1.IConfiguredDesktopWindow|null);
 
             /** DesktopSessionRequest viewInWindow */
             viewInWindow?: (number|Long|null);
@@ -2389,6 +2450,9 @@ export namespace muster {
             /** DesktopSessionRequest shareMouse. */
             public shareMouse?: (muster.v1.IAck|null);
 
+            /** DesktopSessionRequest viewConfiguredWindow. */
+            public viewConfiguredWindow?: (muster.v1.IConfiguredDesktopWindow|null);
+
             /** DesktopSessionRequest viewInWindow. */
             public viewInWindow?: (number|Long|null);
 
@@ -2414,7 +2478,7 @@ export namespace muster {
             public rememberAccess?: (muster.v1.DesktopAccess|null);
 
             /** DesktopSessionRequest action. */
-            public action?: ("shareView"|"shareMouse"|"viewInWindow"|"viewVideo"|"viewConfigured"|"viewNative"|"keyboard"|"pointer"|"confirmTakeover"|"rememberAccess");
+            public action?: ("shareView"|"shareMouse"|"viewConfiguredWindow"|"viewInWindow"|"viewVideo"|"viewConfigured"|"viewNative"|"keyboard"|"pointer"|"confirmTakeover"|"rememberAccess");
 
             /**
              * Creates a new DesktopSessionRequest instance using the specified properties.
