@@ -1,5 +1,5 @@
 //! Shared rules and wire layout for the Windows secure-desktop helper
-//! (ADR 0386). The SYSTEM helper itself lives in the binary target; this
+//! (ADR 0397). The SYSTEM helper itself lives in the binary target; this
 //! library holds what the stream worker, the helper and the tests share.
 pub mod frame;
 pub mod gate;

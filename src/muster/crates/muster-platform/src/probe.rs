@@ -1,5 +1,5 @@
 //! A question to the OS that may never return, asked off the caller's thread
-//! (ADR 0388). A macOS Apple Events permission check waits on the target app,
+//! (ADR 0399). A macOS Apple Events permission check waits on the target app,
 //! and one app that stopped answering once froze every daemon worker that
 //! asked. A [`Probe`] asks on its own thread, at most one at a time, keeps the
 //! latest answer, and makes its callers wait only as long as they choose.
@@ -301,7 +301,7 @@ mod tests {
 
     /// The failure this guards against: every worker of a small runtime
     /// reading a question that never answers. Read synchronously, as before
-    /// ADR 0388, this test fails: both workers block and nothing finishes.
+    /// ADR 0399, this test fails: both workers block and nothing finishes.
     #[test]
     fn a_runtime_whose_workers_read_a_hung_question_keeps_running() {
         let (done, finished) = std::sync::mpsc::channel();

@@ -1,4 +1,4 @@
-//! LocalSystem helper started by the `MusterStream` service (ADR 0386).
+//! LocalSystem helper started by the `MusterStream` service (ADR 0397).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]

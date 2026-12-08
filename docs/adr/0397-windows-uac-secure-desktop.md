@@ -1,4 +1,4 @@
-# ADR 0386: Show the Windows UAC secure desktop through a SYSTEM surface helper
+# ADR 0397: Show the Windows UAC secure desktop through a SYSTEM surface helper
 
 - Date: 2026-12-04
 - Status: Accepted; phase 1 (view only) implemented, device acceptance pending; phase 2 not implemented

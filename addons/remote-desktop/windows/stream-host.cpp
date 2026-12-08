@@ -2,7 +2,7 @@
 // Session-zero supervisor. Task Scheduler owns the ordinary interactive logon.
 // No network endpoint, capture, configuration input, or user token is held here.
 // As LocalSystem it also starts the secure-surface helper for the stream
-// worker's pipe (ADR 0386). The helper verifies the worker and applies the gate.
+// worker's pipe (ADR 0397). The helper verifies the worker and applies the gate.
 #include <windows.h>
 #include <taskschd.h>
 #include <wrl/client.h>

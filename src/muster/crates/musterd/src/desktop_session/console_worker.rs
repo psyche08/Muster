@@ -186,7 +186,7 @@ impl CaptureSurface {
         }
     }
     /// The same unlocked console session switched its input desktop away from
-    /// `Default`, as UAC does for an elevation prompt (ADR 0386). The worker
+    /// `Default`, as UAC does for an elevation prompt (ADR 0397). The worker
     /// cannot name that desktop; the SYSTEM helper identifies it.
     fn secure_desktop(&self, session: u32) -> bool {
         matches!(self, Self::Desktop)

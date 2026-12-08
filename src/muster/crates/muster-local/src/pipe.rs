@@ -218,7 +218,7 @@ fn valid_sid(sid: &str) -> io::Result<()> {
 }
 
 /// Open a fixed-name pipe and require that `sid` owns the pipe object, for
-/// example a service endpoint owned by LocalSystem (ADR 0386).
+/// example a service endpoint owned by LocalSystem (ADR 0397).
 pub async fn connect_named_pipe_owned_by(name: &str, sid: &str) -> io::Result<NamedPipeClient> {
     valid_sid(sid)?;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);

@@ -42,7 +42,7 @@ const CHAT_ACTIONS: [&str; 3] = ["Chat actions", "聊天操作", "对话操作"]
 const BUTTONS: [&str; 2] = ["AXButton", "AXPopUpButton"];
 
 /// How long the thread's header may keep re-rendering after Codex was asked
-/// to open the thread (ADR 0387).
+/// to open the thread (ADR 0398).
 const SETTLE: Duration = Duration::from_secs(4);
 /// How long the header's Chat actions button must stay the same element
 /// before its menu is opened, and the pause between reads.
@@ -85,7 +85,7 @@ impl LinkStop {
     }
 }
 /// Whether a UI Automation call failed because its element went away
-/// between the snapshot and the call: Codex re-rendered it (ADR 0387).
+/// between the snapshot and the call: Codex re-rendered it (ADR 0398).
 fn gone(error: &windows::core::Error) -> bool {
     error.code().0 as u32 == UIA_E_ELEMENTNOTAVAILABLE
 }
@@ -350,7 +350,7 @@ impl Surface {
     }
     /// Wait until the header's Chat actions button is the same element in
     /// two snapshots [`STEADY`] apart, so that the menu is not opened on a
-    /// header Codex is about to replace (ADR 0387). Returns at the deadline
+    /// header Codex is about to replace (ADR 0398). Returns at the deadline
     /// regardless; the read that follows reports what it finds.
     fn steady(&self, deadline: Instant) -> Result<(), Error> {
         let client = chat::client().map_err(uia)?;
@@ -493,7 +493,7 @@ impl Surface {
             }
         }
         // Choosing the item closes the menu; let the button say so before
-        // the next read opens it again (ADR 0387).
+        // the next read opens it again (ADR 0398).
         let closed = Instant::now() + Duration::from_secs(1);
         while Instant::now() < closed
             && unsafe { opened.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded)
@@ -546,7 +546,7 @@ impl Window for Surface {
         Ok(())
     }
     /// Wait for a steady header, then read; read again while Codex is still
-    /// re-rendering the thread, for up to [`SETTLE`] (ADR 0387). Any other
+    /// re-rendering the thread, for up to [`SETTLE`] (ADR 0398). Any other
     /// stop ends the read at once.
     fn thread_link(&self) -> Result<String, Error> {
         let deadline = Instant::now() + SETTLE;
@@ -625,7 +625,7 @@ impl Window for Surface {
         }
         // `BSTR::new()` and `BSTR::from("")` are null pointers, which
         // Chromium's SetValue refuses; an allocated empty string is not
-        // (ADR 0387).
+        // (ADR 0398).
         let empty = unsafe { SysAllocString(w!("")) };
         unsafe { value.SetValue(&empty) }.map_err(uia)?;
         let deadline = Instant::now() + CLEARED;
@@ -798,7 +798,7 @@ pub(crate) fn diagnostic() -> Result<String, String> {
         buttons(&["AXButton"], &SEND),
         buttons(&BUTTONS, &BUSY)
     ));
-    // Formats only, never the clipboard's data (ADR 0387).
+    // Formats only, never the clipboard's data (ADR 0398).
     out.push_str(&match link_clipboard::borrowable() {
         Ok((formats, true)) => {
             format!(
@@ -914,7 +914,7 @@ mod device {
     /// Run on the console of a PC where the Codex desktop app shows a
     /// thread the tester owns, with an empty composer. Writes a prompt into
     /// that composer, takes it back, and reads the composer again: the
-    /// take-back must work against Codex's own value provider (ADR 0387).
+    /// take-back must work against Codex's own value provider (ADR 0398).
     #[test]
     #[ignore = "drives the Codex desktop app on a device"]
     fn a_written_prompt_is_taken_back_out_of_the_composer() {

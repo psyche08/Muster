@@ -1,4 +1,4 @@
-# ADR 0391: Set the native product version to 1.5.0
+# ADR 0402: Set the native product version to 1.5.0
 
 - Date: 2026-12-05
 - Status: Accepted

@@ -78,7 +78,7 @@ function Install-MachineRelease {
         }
         $name = 'MusterStream'
         $svcKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
-        # LocalSystem starts the secure-surface helper for UAC prompts (ADR 0386).
+        # LocalSystem starts the secure-surface helper for UAC prompts (ADR 0397).
         # Releases before it ran the service as LocalService.
         $account = 'LocalSystem'
         $formerAccount = 'NT AUTHORITY\LocalService'

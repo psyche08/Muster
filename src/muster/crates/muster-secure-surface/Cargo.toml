@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "SYSTEM helper that publishes the Windows UAC secure desktop to the ordinary stream engine (ADR 0386)"
+description = "SYSTEM helper that publishes the Windows UAC secure desktop to the ordinary stream engine (ADR 0397)"
 
 [[bin]]
 name = "muster-secure-surface"

@@ -1,7 +1,7 @@
 //! Apple Events permission observation in the responsible daemon process.
 //!
 //! The permission check waits on the target app, and an app that stopped
-//! answering Apple Events once made it wait forever (ADR 0388). Every check
+//! answering Apple Events once made it wait forever (ADR 0399). Every check
 //! therefore runs through a [`Probe`]: on its own thread, one at a time per
 //! question, with the caller waiting only as long as it chooses.
 use crate::probe::Probe;

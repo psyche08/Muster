@@ -652,7 +652,7 @@ It clicks, focuses, launches and copies nothing, and prints no composer or
 clipboard data. It reads the composer's value only to tell whether it is
 blank, and reads only the clipboard's list of formats. A paired Mac cannot run it with `--target`. A remote shell
 signed in as the console user reads the same counts, because the CLI asks
-the daemon in the console session (ADR 0387). Record its output with the
+the daemon in the console session (ADR 0398). Record its output with the
 device report.
 
 In **Agents**, choose the idle Codex desktop test thread the operator named.
@@ -689,7 +689,7 @@ clipboard holds:
 - more data than the cap.
 
 A send that stops after writing its prompt takes the prompt back out of
-the composer, unless the composer changed (ADR 0387).
+the composer, unless the composer changed (ADR 0398).
 
 Send the approved test text once, read the same thread's history again, and
 check the new user message. Record the delivery receipt and the later model

@@ -1,4 +1,4 @@
-# ADR 0388: Ask Apple Events permission off the daemon's runtime
+# ADR 0399: Ask Apple Events permission off the daemon's runtime
 
 - Date: 2026-12-04
 - Status: Accepted

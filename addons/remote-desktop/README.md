@@ -17,7 +17,7 @@ archive alongside the viewer. On Windows, the root `muster-stream-host.exe`
 is the LocalSystem supervisor. The ordinary account's `muster-stream-worker.exe`
 launches the private `Sunshine/muster-stream-host.exe` engine for a live grant.
 During a UAC prompt the supervisor starts `muster-secure-surface.exe` for that
-worker; see [ADR 0386](../../docs/adr/0386-windows-uac-secure-desktop.md).
+worker; see [ADR 0397](../../docs/adr/0397-windows-uac-secure-desktop.md).
 Neither has a network listener. The macOS app embeds the media engine
 directly as `Contents/MacOS/muster-stream-host`.
 
@@ -38,7 +38,7 @@ directly as `Contents/MacOS/muster-stream-host`.
 - On Windows the engine never attaches to the secure desktop. While UAC holds
   the input desktop it reinitializes onto `muster_secure_surface.h`, which reads
   the SYSTEM helper's frame section, and returns to desktop duplication when
-  `Default` comes back. See [ADR 0386](../../docs/adr/0386-windows-uac-secure-desktop.md).
+  `Default` comes back. See [ADR 0397](../../docs/adr/0397-windows-uac-secure-desktop.md).
 
 ## Source pins
 

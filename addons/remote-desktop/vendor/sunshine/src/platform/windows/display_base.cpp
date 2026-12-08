@@ -214,7 +214,7 @@ namespace platf::dxgi {
     if (muster_lock_window::window) {
       return muster_lock_window::current() ? capture_e::ok : capture_e::error;
     }
-    // UAC moves the input desktop away from Default and back (ADR 0386).
+    // UAC moves the input desktop away from Default and back (ADR 0397).
     return muster_console::ordinary() != muster_secure ? capture_e::ok : capture_e::reinit;
   }
 

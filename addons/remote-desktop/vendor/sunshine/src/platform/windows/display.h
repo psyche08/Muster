@@ -335,7 +335,7 @@ namespace platf::dxgi {
 
     DXGI_FORMAT capture_format;  ///< Capture format.
     D3D_FEATURE_LEVEL feature_level;  ///< Feature level.
-    bool muster_secure = false;  ///< Show the secure desktop from Muster's SYSTEM helper (ADR 0386).
+    bool muster_secure = false;  ///< Show the secure desktop from Muster's SYSTEM helper (ADR 0397).
 
     std::unique_ptr<high_precision_timer> timer = create_high_precision_timer();  ///< Timer.
 

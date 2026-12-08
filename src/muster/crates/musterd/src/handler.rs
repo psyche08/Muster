@@ -1678,7 +1678,7 @@ async fn dispatch(
                 let mut errors = Vec::new();
                 for terminal in daemon.terminals() {
                     let source = terminal.source();
-                    // Waits on the owner's answer, bounded (ADR 0388).
+                    // Waits on the owner's answer, bounded (ADR 0399).
                     let permission = tokio::task::spawn_blocking(move || match source {
                         "ghostty" => muster_platform::macos::ghostty::request(),
                         "iterm2" => muster_platform::macos::automation::iterm_request(),

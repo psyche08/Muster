@@ -1,8 +1,8 @@
-# ADR 0389: Validate paired test directories on the host platform
+# ADR 0400: Validate paired test directories on the host platform
 
 - Date: 2026-12-04
 - Status: Accepted
-- Related: ADR 0370 and ADR 0387
+- Related: ADR 0370 and ADR 0398
 
 ## Context
 
@@ -26,4 +26,4 @@ Exercise Windows and POSIX paths, including relative paths and mismatched fixtur
 
 ### Paired desktop verification, 2026-12-04
 
-A Mac viewer verified CLI create, send, exact reply, operation status, file contents, commit and diff on Windows. The same checks passed from a Windows viewer against a signed Mac installation. The native Windows send-only case is recorded in ADR 0387.
+A Mac viewer verified CLI create, send, exact reply, operation status, file contents, commit and diff on Windows. The same checks passed from a Windows viewer against a signed Mac installation. The native Windows send-only case is recorded in ADR 0398.

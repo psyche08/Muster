@@ -1,6 +1,6 @@
 /**
  * @file muster_secure_surface.h
- * @brief Frames of the UAC secure desktop from Muster's SYSTEM helper (ADR 0386).
+ * @brief Frames of the UAC secure desktop from Muster's SYSTEM helper (ADR 0397).
  *
  * The engine stays a process of the enrolled account. While its lease keeps
  * the unlocked console but the input desktop is not `Default`, it reads the

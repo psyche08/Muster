@@ -1,4 +1,4 @@
-# ADR 0390: Keep the existing reader when promoting a pairing connection
+# ADR 0401: Keep the existing reader when promoting a pairing connection
 
 - Date: 2026-12-04
 - Status: Accepted

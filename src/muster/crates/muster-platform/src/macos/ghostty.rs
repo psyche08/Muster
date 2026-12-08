@@ -52,7 +52,7 @@ static ASK: Probe = Probe::new("the Apple Events permission request for Ghostty"
 const CHECK_WAIT: Duration = Duration::from_secs(2);
 
 /// Ghostty's permission for display, never waiting on Ghostty: the latest
-/// answer, or `unavailable` before the first (ADR 0388).
+/// answer, or `unavailable` before the first (ADR 0399).
 pub fn status() -> &'static str {
     QUIET.latest(automation::MAX_AGE).unwrap_or("unavailable")
 }

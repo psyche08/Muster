@@ -255,7 +255,7 @@ impl Daemon {
             iterm2_automation: {
                 #[cfg(target_os = "macos")]
                 {
-                    // Never waits on iTerm2 (ADR 0388).
+                    // Never waits on iTerm2 (ADR 0399).
                     muster_platform::macos::automation::iterm_status().into()
                 }
                 #[cfg(not(target_os = "macos"))]

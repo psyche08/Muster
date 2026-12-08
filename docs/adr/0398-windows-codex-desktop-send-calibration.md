@@ -1,4 +1,4 @@
-# ADR 0387: Calibrate the Windows Codex desktop send on a device
+# ADR 0398: Calibrate the Windows Codex desktop send on a device
 
 - Date: 2026-12-04
 - Status: Accepted; send verified on a device with the CLI; AX-02 pending

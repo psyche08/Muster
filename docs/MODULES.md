@@ -52,7 +52,7 @@ muster-net       → core                       muster-relay → core, net  must
 muster-logs      → core
 muster-agent     → proto, core                muster-terminal → proto, core
 muster-browser   → paths                      muster-web   → (none)
-muster-secure-surface → local (Windows view-only helper, ADR 0386)
+muster-secure-surface → local (Windows view-only helper, ADR 0397)
 muster-platform  → proto, agent, store, core
 musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs
 muster-acp       → agent, proto, rpc
