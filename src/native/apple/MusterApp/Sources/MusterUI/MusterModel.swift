@@ -320,7 +320,9 @@ public final class MusterModel: ObservableObject {
             #if os(macOS)
             if finish.exit {
                 core.answer(effect: id, ok: true)
-                NSApplication.shared.terminate(nil)
+                // The same exit as a restart: a sheet's modal session must
+                // not hold the request while the updater waits (ADR 0406).
+                DesktopRestart.quit()
             } else {
                 DesktopUpdateLifecycle.restoreService()
                 core.answer(effect: id, ok: true)

@@ -32,6 +32,11 @@ relauncher's reaction to an app that does not exit need to change.
   The PID is only signalled while it still runs `Muster`, so a reused PID is
   never touched. The existing per-process stop, ten-second `SIGTERM` budget
   and `SIGKILL` remain unchanged.
+- An update that ends with the app's exit (`finishDesktopUpdate` with
+  `exit`) leaves through the same `quit()`. The updater waits for that exit
+  just as the relauncher does, so a presented sheet cannot hold it either.
+  PR #403 proposed this path together with the restart; PR #405 carried only
+  the restart, and the update exit followed on 2026-12-08.
 - A main-actor `relaunching` flag rejects a second restart while the first
   relauncher is starting. A failed `Process.run()` clears the flag.
 - The relauncher appends its stages to
