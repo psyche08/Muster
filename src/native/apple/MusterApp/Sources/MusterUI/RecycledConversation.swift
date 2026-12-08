@@ -26,6 +26,22 @@ struct ConversationTabContent<Content: View>: View {
     }
 }
 
+extension View {
+    /// Rows are hosted outside this SwiftUI tree, so each gets the
+    /// representable's environment. Handed over whole with
+    /// `.environment(\.self, …)`, a changed display preference reached a view
+    /// at a row's root but not views nested inside it, so an open conversation
+    /// stayed rendered after the raw-text switch. The values that make up the
+    /// rows' appearance key are therefore also set one by one.
+    func transcriptRowEnvironment(_ environment: EnvironmentValues) -> some View {
+        self.environment(\.self, environment)
+            .environment(\.conversationStyle, environment.conversationStyle)
+            .environment(\.conversationRendering, environment.conversationRendering)
+            .environment(\.colorScheme, environment.colorScheme)
+            .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
+    }
+}
+
 #if os(iOS)
 /// UIKit owns only row layout and transient presentation state. Rust supplies the complete
 /// presentation window and every load/send/answer decision.
@@ -58,9 +74,9 @@ struct RecycledConversation: UIViewControllerRepresentable {
         controller.update(chat: chat, showsInteractions: showsInteractions,
                           spacing: style == .claude ? 20 : 14, columnWidth: style.columnWidth,
                           appearance: "\(style.rawValue):\(rendering.rawValue):\(scheme):\(typeSize)", jump: jumpToLatest, hold: holdPosition,
-                          header: AnyView(header.environment(\.self, environment)),
-                          interactions: AnyView(interactions.environment(\.self, environment)),
-                          content: { AnyView(blockContent($0).environment(\.self, environment)) })
+                          header: AnyView(header.transcriptRowEnvironment(environment)),
+                          interactions: AnyView(interactions.transcriptRowEnvironment(environment)),
+                          content: { AnyView(blockContent($0).transcriptRowEnvironment(environment)) })
     }
 }
 

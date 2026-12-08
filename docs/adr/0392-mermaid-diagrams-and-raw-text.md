@@ -1,7 +1,7 @@
 # ADR 0392: Render Mermaid diagrams and offer raw message text
 
 - Date: 2026-12-07
-- Status: Accepted; source, tests and Apple builds verified, iOS rendering on a device pending
+- Status: Accepted; source, tests and Apple builds verified, iOS device acceptance and two fixes recorded below
 - Related: [ADR 0003](0003-confirmed-conversation-workbench.md), [ADR 0029](0029-bounded-conversation-projection.md), [ADR 0041](0041-macos-transcript-geometry.md), [ADR 0276](0276-windows-chat-markdown-and-composer.md), [ADR 0373](0373-settings-general-about-and-acknowledgements.md)
 
 ## Context
@@ -96,3 +96,51 @@ navigation surface and bypasses the native reading anchors.
 - **Not built:** the Android, HarmonyOS and Windows one-line changes were not
   compiled here.
 - **Pending:** rendering inside the iOS app on a device.
+
+## Device acceptance: iOS (2026-12-07)
+
+A wired iPhone ran a Debug build of `main` at 80f1b6fc (1.4.6 (165)),
+driven through Xcode's Device Hub.
+
+- **Mermaid: passed, with one cosmetic defect.** A flowchart in a
+  conversation rendered as an image. A broken diagram fell back to its
+  source card with the note. Edge labels such as "ok" looked struck
+  through: the edge line showed through each label.
+- **Rendered or raw: defect.** Switching to raw from the conversation's "…"
+  menu, or in Settings, stored the choice, but the open conversation stayed
+  rendered. Raw text appeared only after leaving and reopening it.
+
+## Fixes after device acceptance (2026-12-07)
+
+Both continue this decision.
+
+- **Edge labels.** With SVG labels, Mermaid draws edge-label backgrounds at
+  half opacity. After rendering, `mermaid-render.js` appends a
+  `#<id> .edgeLabel rect{opacity:1}` style to the SVG, so labels sit on an
+  opaque box as Mermaid's HTML labels do.
+- **Live switch.** Transcript rows are hosted outside the SwiftUI tree, in
+  UIKit and AppKit collection views, and each row receives the
+  representable's environment with `.environment(\.self, …)`. After a
+  display preference changed, the row was rebuilt with the new
+  environment, but views nested inside it, such as the `MessageBubble`
+  inside `ConversationBlock`, still saw the old value. Only a view at the
+  row's root saw the new one. Rows now also set the four values that make
+  up their appearance key (conversation style, rendering, color scheme and
+  text size) one by one, on iOS and macOS.
+
+Verification of the fixes:
+
+- Headless Chrome rendered a flowchart with labelled edges through the
+  same renderer script, before and after the change, in light and dark.
+  The labels now hide the edge behind them.
+- `MusterMobileTests` gains `testRawTextSwitchRedrawsTheOpenConversation`.
+  It shows a pushed conversation under a root that reads the preference,
+  switches it, and compares the row's height with a conversation opened
+  raw. On an iOS 27 simulator it failed before the fix (181.7 against
+  243.7 points) and passes after it. The rest of `RecycledConversationTests`
+  is unchanged by the fix: two scrolling-geometry tests fail on this
+  simulator both before and after it.
+- `MacConversationTests` gains the same test for the macOS
+  `RecycledConversation`. It failed before the fix (157 against 210
+  points) and passes after it. The other 17 tests in that class pass.
+

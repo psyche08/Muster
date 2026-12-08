@@ -52,6 +52,13 @@
     if (!svg || svg.localName !== 'svg' || parsed.getElementsByTagName('parsererror').length) {
       throw new Error('Mermaid did not produce an SVG document');
     }
+    // With SVG labels Mermaid draws edge-label backgrounds at half opacity,
+    // so the edge shows through its label like a strikethrough. Draw them
+    // opaque, as Mermaid's HTML labels are; this rule comes after Mermaid's
+    // own rule of the same specificity.
+    const opaqueLabels = parsed.createElementNS('http://www.w3.org/2000/svg', 'style');
+    opaqueLabels.textContent = '#' + id + ' .edgeLabel rect{opacity:1}';
+    svg.appendChild(opaqueLabels);
     const { width, height } = naturalSize(svg);
     svg.setAttribute('width', String(width));
     svg.setAttribute('height', String(height));

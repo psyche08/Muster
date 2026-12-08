@@ -29,9 +29,9 @@ struct RecycledConversation: NSViewControllerRepresentable {
         controller.update(chat: chat, showsInteractions: showsInteractions,
             spacing: style == .claude ? 20 : 14, columnWidth: style.columnWidth,
             appearance: "\(style.rawValue):\(rendering.rawValue):\(scheme):\(typeSize)", jump: jumpToLatest, hold: holdPosition,
-            header: AnyView(header.environment(\.self, environment)),
-            interactions: AnyView(interactions.environment(\.self, environment)),
-            content: { AnyView(blockContent($0).environment(\.self, environment)) })
+            header: AnyView(header.transcriptRowEnvironment(environment)),
+            interactions: AnyView(interactions.transcriptRowEnvironment(environment)),
+            content: { AnyView(blockContent($0).transcriptRowEnvironment(environment)) })
     }
 }
 

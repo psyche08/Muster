@@ -115,3 +115,16 @@ The owner chose to have:
 - **Pending:** creating the private repository and token, deploying the
   collector, nginx and unit changes, and filing a report from an installed
   phone against a release desktop.
+
+## Device acceptance: iOS (2026-12-07)
+
+A wired iPhone ran a Debug build of `main` at 80f1b6fc against five
+desktops on Muster 1.5.0, none of which offers `device.reports.v1`.
+
+- The conversation's "…" menu opens Report a problem. The sheet says no
+  device here takes problem reports yet and asks to update Muster on the
+  Mac. Prepare stays disabled, and the logs switch and description field
+  are shown.
+- Preparing, reviewing and publishing a report were not tried. They need a
+  desktop on this release and the deployed collector.
+
