@@ -67,8 +67,9 @@ public enum DaemonAgent {
     // MARK: The callback Rust calls
 
     /// 0 register, 1 recover a stopped job, 2 install, 3 inspect, 4 reload.
-    /// Inspect returns the facts; the others 0 done, 1 macOS wants the
-    /// owner's approval, 3 the owner cancelled the password, 2 failed.
+    /// Inspect returns the facts; the others return 0 for success, 1 when the
+    /// owner must approve the service (including a job launchd removed after
+    /// bootstrap), 3 for a cancelled password, and 2 for other failures.
     public static func perform(_ action: UInt32) -> Int32 {
         do {
             let code: Int32
@@ -208,15 +209,27 @@ public enum DaemonAgent {
 
     private static func bootstrap() throws -> Int32 {
         let result = try launchctl(["bootstrap", "gui/\(getuid())", systemPath])
+        if result.status == 0 {
+            // launchd accepts a job and may remove it immediately when its
+            // background-task policy refuses the spawn. The job must stay
+            // loaded before this counts as success (ADR 0396).
+            var stayed = false
+            for _ in 0..<10 {
+                usleep(100_000)
+                stayed = try inspectJob().state != .absent
+                if !stayed { break }
+            }
+            if stayed { return 0 }
+            NSLog("muster: desktop startup: launchd removed the job after bootstrap")
+            return 1
+        }
         let job = try inspectJob()
         if job.origin == .system {
-            if job.state == .running || result.status == 0 { return 0 }
+            if job.state == .running { return 0 }
             // The system job was loaded meanwhile, but has not started.
             return try kickstart()
         }
-        // bootstrap can return success even when launchd subsequently
-        // removes the job. Absence alone is not proof of an approval denial.
-        NSLog("muster: desktop startup: bootstrap did not leave a system job: status=%d %@", result.status, result.output)
+        NSLog("muster: desktop startup: bootstrap failed: status=%d %@", result.status, result.output)
         return approvalRequired ? 1 : 2
     }
 
