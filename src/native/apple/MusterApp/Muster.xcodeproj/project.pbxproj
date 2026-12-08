@@ -16,9 +16,11 @@
 		4A533773A6FD434006FDCB77 /* MusterUI in Frameworks */ = {isa = PBXBuildFile; productRef = 4B5CC7C2F75569B28D1E74A0 /* MusterUI */; };
 		50A964F184B785A43BD7DCF5 /* NativeNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7E67A77960C41C832D193C2 /* NativeNavigationTests.swift */; };
 		568AB082BE5CEE3D65E0C42A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BC79289DBA452A571EE8EA55 /* Assets.xcassets */; };
+		606E1774CF2ADFCA307FF9BB /* RemoteDebugTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1525A4A141BBEF3CC72337 /* RemoteDebugTests.swift */; };
 		6A3134730F6BCB23CC5B62CE /* MusterMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F049F0E01493C44B3F05EC67 /* MusterMacApp.swift */; };
 		6E004EE71A136F3DCD164957 /* dev.linsheng.musterd.system.plist in Resources */ = {isa = PBXBuildFile; fileRef = 5EA4CA9A52B9D2C0E82FA70F /* dev.linsheng.musterd.system.plist */; };
 		7C77A8B7393A11E5A131BD2E /* MusterUI in Frameworks */ = {isa = PBXBuildFile; productRef = C29472585E863C1E5242B201 /* MusterUI */; };
+		806A9204B70A835B59F08E1D /* LoopbackHTTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB979F0794DAFCD3464CC676 /* LoopbackHTTP.swift */; };
 		853DDFC20C659F17D9236823 /* AppStoreScreenshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = A46533464556DC79B20994C2 /* AppStoreScreenshots.swift */; };
 		98ACFC7CAC21E04EFC56A5E0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AB47E336C4B0F821DAC582EC /* Assets.xcassets */; };
 		A126AD2B87DBBB3F078C69B6 /* dev.linsheng.musterd.plist in Resources */ = {isa = PBXBuildFile; fileRef = 37F0A01E1DE59F63234EF0F8 /* dev.linsheng.musterd.plist */; };
@@ -42,6 +44,7 @@
 
 /* Begin PBXFileReference section */
 		0A6CA8DF8425E0E92DADA433 /* MusteriOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusteriOSApp.swift; sourceTree = "<group>"; };
+		1D1525A4A141BBEF3CC72337 /* RemoteDebugTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteDebugTests.swift; sourceTree = "<group>"; };
 		1FDC51BE7625030C2BD65BEE /* MusterFileGuard.systemextension */ = {isa = PBXFileReference; explicitFileType = "wrapper.system-extension"; includeInIndex = 0; path = MusterFileGuard.systemextension; sourceTree = BUILT_PRODUCTS_DIR; };
 		20531C5D460892A8464EEB04 /* MusterApp */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MusterApp; path = .; sourceTree = SOURCE_ROOT; };
 		244437BDB1B65F6E1587EC00 /* SendDiagnosticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendDiagnosticsTests.swift; sourceTree = "<group>"; };
@@ -52,6 +55,7 @@
 		5E4F23A006A3D5998A5E3BC7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		5EA4CA9A52B9D2C0E82FA70F /* dev.linsheng.musterd.system.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = dev.linsheng.musterd.system.plist; sourceTree = "<group>"; };
 		6107584A275381F9F1164A84 /* MusterFileGuardHost.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MusterFileGuardHost.entitlements; sourceTree = "<group>"; };
+		66A00D8A94C6AD72A49BEE41 /* MusterRemoteDebug.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MusterRemoteDebug.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		74C033B195290B06FD89A48F /* ConversationLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationLayoutTests.swift; sourceTree = "<group>"; };
 		762B9B169D42CF4A76009936 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		7B14F972D753686797074EF3 /* Muster.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Muster.entitlements; sourceTree = "<group>"; };
@@ -67,6 +71,7 @@
 		AB47E336C4B0F821DAC582EC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B124E50DC9AF58B445A0120E /* Muster.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Muster.entitlements; sourceTree = "<group>"; };
 		BC79289DBA452A571EE8EA55 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CB979F0794DAFCD3464CC676 /* LoopbackHTTP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopbackHTTP.swift; sourceTree = "<group>"; };
 		DBBF261554FA10A43769CFC9 /* KeyboardAndLiveChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardAndLiveChatTests.swift; sourceTree = "<group>"; };
 		F049F0E01493C44B3F05EC67 /* MusterMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusterMacApp.swift; sourceTree = "<group>"; };
 		F0B0297E5D2B88DD434BD402 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
@@ -135,6 +140,16 @@
 			path = ../MusterFileGuard;
 			sourceTree = "<group>";
 		};
+		4F8FF748F7579CA658C15DCE /* MusterRemoteDebug */ = {
+			isa = PBXGroup;
+			children = (
+				CB979F0794DAFCD3464CC676 /* LoopbackHTTP.swift */,
+				1D1525A4A141BBEF3CC72337 /* RemoteDebugTests.swift */,
+			);
+			name = MusterRemoteDebug;
+			path = Tests/MusterRemoteDebug;
+			sourceTree = "<group>";
+		};
 		6146725092D5E1481286EC38 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -177,6 +192,7 @@
 				D9A448C2F8A80FC5BAFD5674 /* MusterCoreTests */,
 				2E6C55A4CE608A73D17099A3 /* MusterFileGuard */,
 				C80B1510F85D37745C363F37 /* MusterMobileTests */,
+				4F8FF748F7579CA658C15DCE /* MusterRemoteDebug */,
 				6CD9BCE8CA479397BE5E2E62 /* Packages */,
 				6146725092D5E1481286EC38 /* Frameworks */,
 				E8F9E85669E6DA17359F1917 /* Products */,
@@ -213,6 +229,7 @@
 				866A6A77F73D61E6F175E951 /* MusteriOS.app */,
 				4E1E791662D01B0FCF162B3D /* MusterMac.app */,
 				8F505AF4EEBA6FAF84192882 /* MusterMobileTests.xctest */,
+				66A00D8A94C6AD72A49BEE41 /* MusterRemoteDebug.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -220,6 +237,23 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		0BEDBF4FDDA039CA167DCE95 /* MusterRemoteDebug */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 31E74AE4F5AE26302D5C4B32 /* Build configuration list for PBXNativeTarget "MusterRemoteDebug" */;
+			buildPhases = (
+				84147225008162334A7864CB /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MusterRemoteDebug;
+			packageProductDependencies = (
+			);
+			productName = MusterRemoteDebug;
+			productReference = 66A00D8A94C6AD72A49BEE41 /* MusterRemoteDebug.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		1C9E1949B62575F81A25C656 /* MusterFileGuard */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 52B73B8D7541D31FAB8D7168 /* Build configuration list for PBXNativeTarget "MusterFileGuard" */;
@@ -310,6 +344,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					0BEDBF4FDDA039CA167DCE95 = {
+						DevelopmentTeam = 89LGY6BD53;
+						ProvisioningStyle = Automatic;
+					};
 					25DDF75976B9712C8C3153F4 = {
 						DevelopmentTeam = 89LGY6BD53;
 						ProvisioningStyle = Automatic;
@@ -337,6 +375,7 @@
 				1C9E1949B62575F81A25C656 /* MusterFileGuard */,
 				25DDF75976B9712C8C3153F4 /* MusteriOS */,
 				DAA3AD69A6DAE6061999BE95 /* MusterMobileTests */,
+				0BEDBF4FDDA039CA167DCE95 /* MusterRemoteDebug */,
 			);
 		};
 /* End PBXProject section */
@@ -480,6 +519,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		84147225008162334A7864CB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				806A9204B70A835B59F08E1D /* LoopbackHTTP.swift in Sources */,
+				606E1774CF2ADFCA307FF9BB /* RemoteDebugTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C11CE4EA11887C0FA4542014 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -588,6 +636,42 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.10;
+			};
+			name = Release;
+		};
+		2FDFB52FB468F143CC91E93C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 89LGY6BD53;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.linsheng.muster.remotedebug;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		4DA8AD353B0B0E0C30C78C4B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 89LGY6BD53;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.linsheng.muster.remotedebug;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -821,6 +905,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		31E74AE4F5AE26302D5C4B32 /* Build configuration list for PBXNativeTarget "MusterRemoteDebug" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2FDFB52FB468F143CC91E93C /* Debug */,
+				4DA8AD353B0B0E0C30C78C4B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		52B73B8D7541D31FAB8D7168 /* Build configuration list for PBXNativeTarget "MusterFileGuard" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
