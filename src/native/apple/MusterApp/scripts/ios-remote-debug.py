@@ -358,7 +358,11 @@ def run(args, client):
             body['app'] = args.app
         return client.call('POST', '/swipe', body)
     if args.command == 'type':
-        return client.call('POST', '/type', dict(selector(args), text=args.text))
+        body = dict(selector(args), text=args.text)
+        if args.fast:
+            body['fast'] = True
+        # One character per XCTest call takes about half a second on a phone.
+        return client.call('POST', '/type', body, timeout=120 + len(args.text))
     if args.command == 'press':
         return client.call('POST', '/press', {'button': args.button})
     if args.command == 'app':
@@ -395,10 +399,10 @@ def parser():
     commands.add_parser('status', help='app state and screen size')
     shot = commands.add_parser('screenshot', help='save the whole screen')
     shot.add_argument('output')
-    shot.add_argument('--jpeg', type=float, help='JPEG quality 0.05-1 instead of PNG')
+    shot.add_argument('--jpeg', type=float, help='JPEG quality from 0.05 to 1, e.g. 0.7, instead of PNG')
     tree = commands.add_parser('tree', help='accessibility elements with frames in points')
     tree.add_argument('--app', help='bundle id, or springboard')
-    tree.add_argument('--depth', type=int)
+    tree.add_argument('--depth', type=int, help='levels of the full tree, unnamed containers included')
     tree.add_argument('--json', action='store_true')
     tree.add_argument('--all', action='store_true', help='also list unnamed containers')
     tap = commands.add_parser('tap', help='tap a point or an element')
@@ -415,6 +419,8 @@ def parser():
     swipe.add_argument('--app')
     text = commands.add_parser('type', help='type into the focused field, or tap an element first')
     text.add_argument('text')
+    text.add_argument('--fast', action='store_true',
+                      help='send the text in one call; fields that work on every keystroke may drop characters')
     add_selector(text)
     press = commands.add_parser('press', help='press a hardware button')
     press.add_argument('button', choices=['home', 'volumeUp', 'volumeDown'])
@@ -422,6 +428,10 @@ def parser():
     app.add_argument('action', choices=['activate', 'launch', 'terminate', 'state'])
     app.add_argument('--bundle', help='bundle id (default: the one start was given)')
     app.add_argument('--arg', action='append', help='launch argument; repeatable')
+    # Accept --device after the command as well (`start --device UDID`); SUPPRESS
+    # keeps a value given before the command when it is not repeated after it.
+    for command in commands.choices.values():
+        command.add_argument('--device', default=argparse.SUPPRESS, help='UDID; optional when one runner is started')
     return root
 
 
@@ -437,6 +447,8 @@ def main(argv=None):
         else:
             if args.command == 'tap' and (args.x is None) != (args.y is None):
                 raise Failure('tap needs both x and y')
+            if args.command == 'screenshot' and args.jpeg is not None and not 0.05 <= args.jpeg <= 1:
+                raise Failure('--jpeg takes a quality from 0.05 to 1, e.g. 0.7')
             result = run(args, Client(load_state(args.device)))
             if result is not None:
                 print(json.dumps(result, ensure_ascii=False))

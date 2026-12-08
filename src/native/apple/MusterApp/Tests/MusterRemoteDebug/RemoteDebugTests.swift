@@ -213,11 +213,21 @@ final class RemoteDebugSession {
             throw HTTPError(status: 400, message: "type needs text")
         }
         let app = application(body["app"] as? String)
+        var target: XCUIElement = app
         if let element = try element(body, in: app) {
             element.tap()
-            element.typeText(text)
+            target = element
+        }
+        // XCTest waits for the app to go idle before each typeText call. A field
+        // that works on every keystroke (Muster's search) drops characters from
+        // one long call on a phone, so type one character per call unless the
+        // client asks for speed.
+        if body["fast"] as? Bool == true {
+            target.typeText(text)
         } else {
-            app.typeText(text)
+            for character in text {
+                target.typeText(String(character))
+            }
         }
         return .json(["ok": true])
     }

@@ -1,7 +1,7 @@
 # ADR 0396: Drive the installed iOS app remotely with an XCUITest runner
 
 - Date: 2026-12-07
-- Status: Accepted; runner and client verified on the iOS simulator, physical iPhone pending
+- Status: Accepted; runner and client verified on the iOS simulator and a physical iPhone
 - Related: [ADR 0370](0370-paired-agent-acceptance-harness.md), [ADR 0392](0392-mermaid-diagrams-and-raw-text.md), [MusterApp README](../../src/native/apple/MusterApp/README.md#remote-screenshots-and-input-ios), [harness](../../tests/harness/README.md)
 
 ## Context
@@ -52,9 +52,12 @@ and needs no Rust core.
     (the accessibility snapshot with frames in points).
   - `/tap`: by point, or by label, identifier, label substring, type and
     index, with long press and double tap.
-  - `/swipe`, with a hold before the drag and a velocity; `/type`, into the
-    focused field or a named element; `/press`: home, plus volume buttons on
-    devices.
+  - `/swipe`, with a hold before the drag and a velocity; `/press`: home,
+    plus volume buttons on devices.
+  - `/type`, into the focused field or a named element, one character per
+    `typeText` call. XCTest waits for the app to go idle before each call, so
+    a field that works on every keystroke keeps every character; `fast` sends
+    the string in one call.
   - `/app`: activate, launch, terminate or state; `/stop`.
 - **The client.** `scripts/ios-remote-debug.py`, Python standard library
   only.
@@ -93,10 +96,18 @@ and needs no Rust core.
 - Agents get screenshots that include the keyboard and system alerts, an
   element tree, and real touches and typing (Chinese included) from a shell,
   on the build the user actually runs.
-- Starting takes about a minute (xcodebuild installs and launches the runner).
-  The phone must be connected and unlocked at that moment, Developer Mode
-  stays on, and a passcode lock still stops everything. Auto-Lock should be
-  Never on a test phone.
+- Starting took about a minute on the simulator and about 5 s on the phone.
+  The phone must be connected, unlocked and awake at that moment, with
+  Developer Mode and Settings > Developer > Enable UI Automation on. iOS can
+  ask on the phone to authenticate before it enables automation mode; if that
+  goes unanswered, the runner fails with "Timed out while enabling automation
+  mode". A passcode lock still stops everything, so Auto-Lock should be Never
+  on a test phone.
+- Typing one character per call is slow, about half a second per character
+  on the phone. `--fast` is quicker but can drop characters in Muster's
+  search field.
+- Labels are localized: system controls, such as a search field's clear
+  button, are named in the phone's language.
 - The runner keeps an `xcodebuild` process on the Mac the phone is attached
   to until `stop`.
 - Anyone on that Mac who can read the state file can drive the phone while the
@@ -107,10 +118,13 @@ and needs no Rust core.
 ## Verification
 
 - **Source and tests.** `python3 -m unittest scripts/tests/test_ios_remote_debug.py`
-  passes 9 tests. They cover:
+  passes 11 tests. They cover:
   - usbmuxd framing, choosing the device and port byte order, against a fake
     usbmuxd that then acts as the runner;
-  - the bearer header and request bodies for every command;
+  - the bearer header and request bodies for every command, `type --fast`
+    included;
+  - `--device` before or after the command, and JPEG quality limited to
+    0.05 to 1;
   - runner errors and a closed port;
   - the folded tree outline and the 0600/0700 state files.
 - **Builds (m4mini, Xcode 27.2).** `build-for-testing` succeeds for
@@ -119,6 +133,8 @@ and needs no Rust core.
     Provisioning Profile: *".
   - Its `.xctestrun` has `UseUITargetAppProvidedByTests` and no target app, so
     nothing else is installed.
+  - The device runner was rebuilt (11 s) and signed the same way after the
+    change to one character per `typeText` call.
 - **Simulator runtime (iPhone 18 Pro, iOS 27.0, on m4mini).** Driving
   Settings (`--app com.apple.Preferences`):
   - `start` answered after about 60 s;
@@ -131,8 +147,35 @@ and needs no Rust core.
     `app activate`, `launch` and `terminate` worked;
   - a missing element answered 404;
   - `stop` ended the run with `testServe` passed and no xcodebuild left.
-- **Physical iPhone: pending.** The phone was unavailable to usbmuxd and
-  devicectl during this work. Still to check on it:
-  - usbmuxd reaching the loopback listener;
-  - screenshots, taps and typing in the installed Muster build;
-  - that the app keeps its pairing and data.
+- **Physical iPhone (iPhone 18 Pro Max, iOS 27.2.1 (24B156), by cable to
+  m4mini).** Driving the installed Muster 1.4.6 (165):
+  - The first `start` failed after 253 s with "Timed out while enabling
+    automation mode"; the phone's screen had gone dark and nothing answered
+    on it. With the phone awake and unlocked, Enable UI Automation confirmed
+    on and Auto-Lock at Never, `start` answered in 4 to 5 s, twice.
+  - usbmuxd reached the runner's loopback listener. `status` reported 440 by
+    956 points at scale 3, and `app activate` brought Muster from suspended
+    to the foreground.
+  - PNG (1320 by 2868 pixels) and JPEG (quality 0.7) screenshots showed the
+    agent list. `tree` listed the workspace switcher, device filter, session
+    rows and search field in about 0.3 s.
+  - A tap by label and type opened Settings, and a tap at the Back button's
+    point returned. A swipe scrolled the session list (scroll bar 0% to 7%)
+    and back.
+  - Typing with one `typeText` call per string dropped characters in Muster's
+    search field ("abcdefghij" became "abcdeghj"), with the Chinese and the
+    English keyboard alike. The Settings app's search field kept every
+    character, and so did one request per character in Muster. Muster
+    searches on every keystroke. After the change to one character per call,
+    "hello world remote" (18 characters, 9.8 s) and " 远程调试 OK" arrived
+    intact; `--fast` still dropped characters there.
+  - `press home`, then `tree --app springboard` listed home-screen icons, and
+    `app activate` brought Muster back.
+  - A missing element answered 404, in Muster and in Settings, without ending
+    the session.
+  - `stop` ended both runs with `testServe` passed and no xcodebuild left.
+  - Afterwards Muster, opened with `devicectl device process launch`, showed
+    all paired Macs online (5 of 5) and its sessions: pairing and data were
+    untouched.
+  - Not checked on the phone: the volume buttons (they change the volume),
+    `app launch` and `terminate`, and landscape.

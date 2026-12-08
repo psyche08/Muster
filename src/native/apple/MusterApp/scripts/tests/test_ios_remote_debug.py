@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import plistlib
@@ -161,7 +163,7 @@ class OutputTests(unittest.TestCase):
 
         for argv in (['tap', '120', '300'], ['tap', '--label', 'Send', '--type', 'button', '--hold', '1'],
                      ['swipe', '200', '700', '200', '200', '--velocity', '800'],
-                     ['type', 'hello', '--identifier', 'composer'], ['press', 'home'],
+                     ['type', 'hello', '--identifier', 'composer'], ['type', '你好', '--fast'], ['press', 'home'],
                      ['app', 'launch', '--arg=-UITest'], ['tree', '--app', 'springboard', '--depth', '3', '--json']):
             remote.run(remote.parser().parse_args(argv), Recorder())
         self.assertEqual(calls, [
@@ -169,10 +171,23 @@ class OutputTests(unittest.TestCase):
             ('POST', '/tap', {'label': 'Send', 'type': 'button', 'hold': 1.0}),
             ('POST', '/swipe', {'from': [200.0, 700.0], 'to': [200.0, 200.0], 'hold': 0.05, 'velocity': 800.0}),
             ('POST', '/type', {'identifier': 'composer', 'text': 'hello'}),
+            ('POST', '/type', {'text': '你好', 'fast': True}),
             ('POST', '/press', {'button': 'home'}),
             ('POST', '/app', {'action': 'launch', 'arguments': ['-UITest']}),
             ('GET', '/tree?app=springboard&depth=3', None),
         ])
+
+    def test_device_goes_before_or_after_the_command(self):
+        for argv in (['--device', UDID, 'start', '--products', 'p'], ['start', '--device', UDID, '--products', 'p'],
+                     ['--device', 'other', 'tap', '--device', UDID, '1', '2']):
+            self.assertEqual(remote.parser().parse_args(argv).device, UDID)
+        self.assertIsNone(remote.parser().parse_args(['status']).device)
+
+    def test_jpeg_quality_is_a_fraction(self):
+        for quality in ('0', '70', '1.5'):
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(remote.main(['--device', UDID, 'screenshot', 'shot.jpg', '--jpeg', quality]), 1)
+            self.assertIn('0.05 to 1', err.getvalue())
 
     def test_state_files_are_private(self):
         with tempfile.TemporaryDirectory() as directory:

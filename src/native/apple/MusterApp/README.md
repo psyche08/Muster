@@ -203,9 +203,10 @@ xcodebuild build-for-testing -project Muster.xcodeproj -scheme MusterRemoteDebug
 scripts/ios-remote-debug.py start --device <UDID> --products /tmp/remote-debug/Build/Products
 scripts/ios-remote-debug.py app activate           # bring Muster to the front
 scripts/ios-remote-debug.py screenshot shot.png    # the whole screen, keyboard and alerts included
+scripts/ios-remote-debug.py screenshot --jpeg 0.7 shot.jpg  # JPEG, quality 0.05 to 1
 scripts/ios-remote-debug.py tree                   # labelled elements with frames in points
 scripts/ios-remote-debug.py tap --label Agents     # or: tap X Y (points), --hold 1, --double
-scripts/ios-remote-debug.py type '你好 hello'       # into the focused field
+scripts/ios-remote-debug.py type '你好 hello'       # into the focused field, one character at a time
 scripts/ios-remote-debug.py swipe 200 700 200 250  # scroll; --hold 1 to drag after a long press
 scripts/ios-remote-debug.py tree --app springboard # system alerts; tap --app springboard --label Allow
 scripts/ios-remote-debug.py stop
@@ -219,7 +220,17 @@ screenshot pixels divided by the `scale` that `status` reports. For a
 simulator build use `-destination 'generic/platform=iOS Simulator'` and pass
 the simulator's UDID to `start`; `--app <bundle id>` drives another app.
 Nothing unlocks a phone that is locked with a passcode, and iOS may lock it
-while the runner waits, so set Auto-Lock to Never on a test phone.
+while the runner waits, so set Auto-Lock to Never on a test phone. On a phone,
+turn on Settings > Developer > Enable UI Automation and keep the screen awake
+while `start` runs: iOS can ask there to authenticate before it enables
+automation mode, and the runner fails with "Timed out while enabling
+automation mode" if nobody answers.
+
+`type` sends one character per XCTest call, about half a second each on a
+phone, because Muster's search field drops characters from one long call.
+`--fast` sends the text in one call for fields that keep up. Labels are
+localized, so system controls such as a search field's clear button are named
+in the phone's language.
 
 ## What is verified where
 
