@@ -511,3 +511,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0394](0394-log-collector-on-v-behind-cloudflare.md) | Accepted; collector deployed on v and checked through Cloudflare, reports filed as a GitHub App (ADR 0395), desktop release pending | Run the log collector on v.linsheng.dev behind Cloudflare |
 | [0395](0395-file-reports-as-a-github-app.md) | Accepted; App set up and installed on v, first real report pending | File problem reports as a GitHub App |
 | [0396](0396-macos-launchagent-local-install-and-autostart.md) | Accepted; focused source tests passed, installed-device acceptance pending | Create the macOS LaunchAgent locally and start services automatically |
+| [0397](0397-dismiss-the-setup-sheet-before-restarting.md) | Accepted; source tests recorded, signed installed acceptance pending | Dismiss the setup sheet before restarting the Mac app |

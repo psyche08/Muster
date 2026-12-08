@@ -11,6 +11,8 @@ import Darwin
 /// is not Muster's: a PID is only signalled while it still runs a program of
 /// the same name.
 enum DesktopRestart {
+    /// A restart requested while the first relauncher is still starting.
+    @MainActor private static var relaunching = false
     /// Left alone: the command line runs the user's own commands, and the
     /// root helper is root's (signalling it would need the password; it
     /// carries no permission that a restart could renew).
@@ -46,20 +48,37 @@ enum DesktopRestart {
 
     /// The relauncher. Arguments: the app's PID, the launchd service, the
     /// bundle, then `pid:name` targets. Values are separate argv entries,
-    /// never shell source. Each target gets SIGTERM and ten seconds, then
-    /// SIGKILL. MUSTER_LAUNCHCTL, MUSTER_OPEN and MUSTER_STOP_TICKS (tenths
-    /// of a second) stand in for the real tools and wait in tests.
+    /// never shell source. The app gets ten seconds to exit before SIGTERM,
+    /// then two more before SIGKILL; each target gets SIGTERM and ten
+    /// seconds, then SIGKILL. Only a PID that still runs a program of the
+    /// same name is signalled. MUSTER_LAUNCHCTL, MUSTER_OPEN,
+    /// MUSTER_APP_TICKS, MUSTER_STOP_TICKS (tenths of a second) and
+    /// MUSTER_RELAUNCH_LOG stand in for the real tools, waits and log in
+    /// tests.
     static let script = #"""
     app=$1; service=$2; bundle=$3; shift 3
     launchctl=${MUSTER_LAUNCHCTL:-/bin/launchctl}
+    log=${MUSTER_RELAUNCH_LOG:-$HOME/Library/Logs/Muster/relaunch.log}
+    note() { echo "$(date '+%Y-%m-%dT%H:%M:%S%z') $*" >> "$log" 2>/dev/null || true; }
+    mkdir -p "${log%/*}" 2>/dev/null || true
     alive() { n=$(ps -p "$1" -o comm= 2>/dev/null) && [ "$(basename "$n")" = "$2" ]; }
+    app_alive() { alive "$1" Muster; }
     each() { for t in "$@"; do pid=${t%%:*}; name=${t#*:}; alive "$pid" "$name" && return 0; done; return 1; }
+    note "wait app=$app service=$service"
     i=0
-    while kill -0 "$app" 2>/dev/null; do
-      i=$((i+1)); [ "$i" -lt 600 ] || exit 1
+    while app_alive "$app"; do
+      i=$((i+1))
+      if [ "$i" -ge "${MUSTER_APP_TICKS:-100}" ]; then
+        note "app did not exit; terminating"
+        app_alive "$app" && kill -TERM "$app" 2>/dev/null || true
+        sleep 2
+        app_alive "$app" && kill -KILL "$app" 2>/dev/null || true
+        break
+      fi
       sleep 0.1
     done
-    "$launchctl" kill SIGTERM "$service" 2>/dev/null
+    note "restarting daemon"
+    "$launchctl" kill SIGTERM "$service" 2>/dev/null || true
     for t in "$@"; do pid=${t%%:*}; name=${t#*:}; alive "$pid" "$name" && kill -TERM "$pid" 2>/dev/null; done
     i=0
     while each "$@"; do
@@ -67,11 +86,17 @@ enum DesktopRestart {
       sleep 0.1
     done
     for t in "$@"; do pid=${t%%:*}; name=${t#*:}; alive "$pid" "$name" && kill -KILL "$pid" 2>/dev/null; done
-    "$launchctl" kickstart "$service"
+    "$launchctl" kickstart "$service" || note "daemon kickstart failed"
+    note "opening app"
     exec "${MUSTER_OPEN:-/usr/bin/open}" -n "$bundle" --args --muster-restarted
     """#
 
+    @MainActor
     static func schedule() throws {
+        NSLog("muster: restart: scheduling")
+        guard !relaunching else {
+            throw NSError(domain: "Muster", code: 3, userInfo: [NSLocalizedDescriptionKey: "Muster 正在重启，请稍候。"])
+        }
         guard MacInstall.isInstalled else {
             throw NSError(domain: "Muster", code: 1, userInfo: [NSLocalizedDescriptionKey: "请从 /Applications/Muster.app 重启。"])
         }
@@ -90,13 +115,34 @@ enum DesktopRestart {
         let bundle = Bundle.main.bundleURL.path
         let targets = targets(processes(), own: getpid(), uid: getuid(), bundle: bundle)
         NSLog("muster: desktop restart: stopping %@", targets.joined(separator: " "))
+        relaunching = true
         let relaunch = Process()
         relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
         relaunch.arguments = ["-c", script, "muster-relaunch", String(getpid()), service, bundle] + targets
         relaunch.standardInput = FileHandle.nullDevice
         relaunch.standardOutput = FileHandle.nullDevice
         relaunch.standardError = FileHandle.nullDevice
-        try relaunch.run()
+        do {
+            try relaunch.run()
+        } catch {
+            relaunching = false
+            throw error
+        }
+        NSLog("muster: restart: relauncher started for pid %d", getpid())
+    }
+
+    /// Ends a presented sheet's modal session, then terminates. A request
+    /// made inside that session can be deferred; the process still exits so
+    /// the relauncher does not wait for its timeout.
+    @MainActor
+    static func quit() {
+        NSLog("muster: app exit: quitting")
+        NSApplication.shared.abortModal()
+        NSApplication.shared.terminate(nil)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+            NSLog("muster: app exit: terminate did not finish; exiting")
+            exit(0)
+        }
     }
 }
 

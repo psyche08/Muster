@@ -331,9 +331,17 @@ public final class MusterModel: ObservableObject {
         case .restartDesktop:
             #if os(macOS)
             do {
+                NSLog("muster: restart: effect received")
                 try DesktopRestart.schedule()
                 core.answer(effect: id, ok: true)
-                NSApplication.shared.terminate(nil)
+                // Leave the modal session before terminating: AppKit can
+                // otherwise defer the request and the relauncher waits
+                // without opening a new app (ADR 0397).
+                core.desktopSetup(.dismiss)
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    DesktopRestart.quit()
+                }
             } catch {
                 core.answer(effect: id, ok: false, error: error.localizedDescription)
             }
