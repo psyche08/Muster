@@ -46,6 +46,7 @@ acceptance are tracked in architecture §5 / §8.
 | `muster-cli` | `muster` command over the socket, `--target` reaches members through the daemon | build |
 | `muster-app-core` | The shells' core: intents in, effects and view models out; embeds the daemon on phones, uses musterd on desktops; presence-gated admin, chat, terminals, in-app SSH | desktop core + phone core end to end |
 | `muster-ffi` | Nine C functions and `include/muster.h` | build (staticlib, cdylib) |
+| `muster-linux-tpm` | The Linux device key: a non-exportable P-256 primary key in the TPM 2.0 owner hierarchy, three TPM commands over `/dev/tpmrm0`; Linux has no software fallback (ADR 0404) | encoding units; CreatePrimary / Sign against swtpm (`MUSTER_TPM_SIMULATOR`) |
 | `muster-platform` | OS-only pieces behind traits: macOS lock state, HID input counter, code signing, Accessibility control of the Codex / Claude / CatDesk desktop apps, Secure Enclave signer, NetHelper XPC client | Linux defaults only; device evidence is recorded separately below |
 
 Public relay `host:port` now selects certificate-verified TCP/TLS and UDP/QUIC
@@ -67,7 +68,13 @@ cargo run -p muster-cli -- --target <device> agents
 `musterd --vnet` brings up the TUN (root on Linux; the NetHelper on macOS).
 `sudo scripts/vnet-netns-test.sh` runs the vnet end to end on one Linux host:
 two daemons in two network namespaces pair through a relay, TCP flows between
-their virtual IPs on the granted port only, and revocation cuts it.
+their virtual IPs on the granted port only, the Linux `server` reaches nothing
+of the desktop's, and revocation cuts it.
+
+A release `musterd` on Linux is a controlled-only `server` that signs with the
+TPM (`/dev/tpmrm0`) and refuses to start without one (ADR 0404). Tests and the
+netns script build with `--features linux-test-device` (a software key and
+any kind); never ship that build.
 `scripts/check-apple.sh` type-checks the macOS-only code without an SDK.
 `scripts/check-layers.py` checks the crate dependency graph against the layer
 map in [docs/MODULES.md](../../docs/MODULES.md) (CI runs it).

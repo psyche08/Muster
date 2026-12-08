@@ -427,6 +427,11 @@ impl Daemon {
     }
 
     pub async fn create_network(self: &Arc<Self>, name: &str, cidr: &str) -> Result<(), Error> {
+        if self.kind().controlled_only() {
+            return Err(Error::Invalid(
+                "a controlled-only (Linux) device cannot create a network; join one".into(),
+            ));
+        }
         if self.has_network() {
             return Err(Error::Conflict(
                 "this device is already in a network".into(),
@@ -525,6 +530,14 @@ impl Daemon {
             crate::parse_kind(device_kind)
                 .ok_or_else(|| Error::Invalid("kind must be desktop, phone or server".into()))?
         };
+        if let Some(fixed) = self.config.fixed_kind
+            && kind != fixed
+        {
+            return Err(Error::Invalid(format!(
+                "this device can only join as {}: Linux devices are controlled only",
+                crate::kind_str(fixed)
+            )));
+        }
         self.set_identity_labels(device_name, kind);
         if self.relay_text().as_deref() != Some(invite.relay.as_str()) {
             progress(
@@ -596,6 +609,11 @@ impl Daemon {
             let mut record = join.candidate.record.clone();
             if !scopes.is_empty() {
                 record.scopes = parse_scopes(scopes)?;
+            }
+            // A Linux device serves and never acts: it joins with no access
+            // to other devices, whatever the approval offered (ADR 0404).
+            if record.kind.controlled_only() {
+                record.scopes.clear();
             }
             if record
                 .scopes

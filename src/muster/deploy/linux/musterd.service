@@ -1,6 +1,11 @@
 # musterd on a Linux server: the device daemon with vnet and a PTY terminal.
 # Installed by scripts/install-linux.sh; edit /etc/muster/musterd.env for
 # MUSTER_RELAY (host:port) and MUSTER_NAME.
+#
+# A Linux device is controlled only (ADR 0404): it serves members that hold
+# a grant for it and never acts on another device, and it never creates or
+# administers a network. Its device key lives in the TPM (/dev/tpmrm0, owner
+# hierarchy without a password); without a TPM musterd does not start.
 [Unit]
 Description=Muster device daemon
 After=network-online.target
@@ -13,7 +18,7 @@ Environment=MUSTER_DIR=/var/lib/muster RUST_LOG=info
 ExecStart=/opt/muster/bin/musterd --dir /var/lib/muster --relay ${MUSTER_RELAY} --name ${MUSTER_NAME} --kind server --vnet --no-agent --terminal pty --authorized-keys /etc/muster/authorized_keys
 Restart=always
 RestartSec=2
-# TUN creation and routes need CAP_NET_ADMIN; everything else runs unprivileged.
+# TUN creation and routes need CAP_NET_ADMIN; /dev/tpmrm0 is root:tss.
 User=root
 AmbientCapabilities=CAP_NET_ADMIN
 NoNewPrivileges=true

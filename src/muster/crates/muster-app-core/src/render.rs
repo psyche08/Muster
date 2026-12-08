@@ -301,6 +301,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             .network
             .as_ref()
             .and_then(|n| n.members.iter().find(|m| m.device_id == state.target()))
+            // A Linux device is controlled only and holds no access to edit
+            // (ADR 0404).
+            .filter(|m| m.kind != "server")
             .map(|m| crate::access::view(&m.scopes, network_advanced)),
         join_access: Some(crate::access::join_defaults(network_advanced)),
         remote_workspace: (state.screen == app::Screen::Remote).then(|| remote_workspace(state)),

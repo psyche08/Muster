@@ -8,7 +8,7 @@ Part of the [Muster architecture](../ARCHITECTURE.md). Section numbers are share
 
 | Key | Purpose | Platform implementation |
 |---|---|---|
-| Device Key | Mutual QUIC / TLS handshake authentication; admin roster-entry signing; directly used as the phone SSH client key (`ecdsa-sha2-nistp256`, decided) | SEP / StrongBox (fallback to TEE) / HUKS / TPM |
+| Device Key | Mutual QUIC / TLS handshake authentication; admin roster-entry signing; directly used as the phone SSH client key (`ecdsa-sha2-nistp256`, decided) | SEP / StrongBox (fallback to TEE) / HUKS / TPM (Windows: NCrypt platform provider; Linux: a TPM 2.0 owner-hierarchy primary key, no software fallback, [ADR 0404](../adr/0404-linux-controlled-only-with-tpm.md)) |
 | Presence Key (optional, one per device) | Biometric ACL; signs high-risk operation intents: locked control, adding/removing members | As above, with `.biometryCurrentSet` / `setUserAuthenticationRequired` |
 | Storage Key | ECIES wrapping of the local database DEK (reusing the existing sealbox approach) | SEP key agreement / Keystore |
 
@@ -84,10 +84,20 @@ and [Presence enrollment](../PRESENCE_ENROLLMENT.md).
 - Whether locked control is permitted;
 - AX-controllable App allowlist: Codex, Claude, and Catdesk only after its independent profile and identity verification are complete.
 
+**Controlled-only devices.** A `server` record is a Linux machine, which is
+controlled only ([ADR 0404](../adr/0404-linux-controlled-only-with-tpm.md)):
+it offers its services to members that hold a grant for it and never acts on
+another device. Every target refuses it as a subject in `authorize` below and
+in every member-level request; it joins with no scopes; it never counts as an
+admin in the fold, so nothing it signs enters the roster; it cannot create a
+network. The kind is fixed by the admin-signed `Add`, and no `Update` changes
+it. Replies to connections a target opened to it still pass the vnet filter.
+
 One authorization function is used by service streams, forwarding streams, and vnet packet filtering:
 
 ```
 allowed = roster.active(subject)
+        && !subject.kind.controlled_only()           // Linux serves, never acts
         && effective_grant(subject, permission)     // signed member grant or receiver-owned service rule
         && local_policy.offers(permission, target_state)
         && (!permission.high_risk || presence_proof.verify(subject, op))
