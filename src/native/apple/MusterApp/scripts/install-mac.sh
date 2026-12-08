@@ -4,11 +4,10 @@
 # TCC and launchd keep a stable identity for the bundled daemon. The plugin
 # installation is requested by musterd through its SMAppService root helper.
 # launchd runs musterd from the system LaunchAgent
-# /Library/LaunchAgents/dev.linsheng.musterd.plist (ADR 0227). This script
-# never writes it: when it already matches the new bundle the daemon is
-# loaded again as the console user; otherwise the app asks for the
-# administrator's password on its start page, or you install it yourself
-# with the sudo command printed at the end.
+# /Library/LaunchAgents/dev.linsheng.musterd.plist (ADR 0227, ADR 0396).
+# This script never writes it: when it is usable and already matches the
+# new bundle the daemon is loaded again as the console user; otherwise
+# the app requests administrator approval to generate a new plist.
 #
 #   scripts/install-mac.sh                       # Developer ID Application: <team 89LGY6BD53>
 #   TEAM=XXXXXXXXXX scripts/install-mac.sh
@@ -83,14 +82,14 @@ rm -rf /Applications/Muster.app
 ditto "$app" /Applications/Muster.app
 agent=/Library/LaunchAgents/dev.linsheng.musterd.plist
 template=/Applications/Muster.app/Contents/Resources/SystemLaunchAgent/dev.linsheng.musterd.plist
-if [ -f "$agent" ] && [ "$(stat -f %u "$agent")" = 0 ] && cmp -s "$agent" "$template"; then
-  # Unchanged definition: no password, the user's own launchd domain.
+if [ -f "$agent" ] && [ "$(stat -f %u "$agent")" = 0 ] && cmp -s "$agent" "$template" \
+    && ! /usr/bin/xattr -p com.apple.quarantine "$agent" >/dev/null 2>&1; then
+  # Unchanged, usable definition: no password, the user's own launchd domain.
   /usr/bin/python3 scripts/update_launchagent.py restore "$old_pid"
   echo "musterd loaded from $agent"
 else
-  echo "musterd's system LaunchAgent is missing or older than this build."
-  echo "Muster will ask for the administrator's password when it opens, or run:"
-  echo "  sudo install -o root -g wheel -m 0644 '$template' '$agent'"
+  echo "musterd's system LaunchAgent is missing, outdated, or quarantined."
+  echo "Muster will request the administrator's approval to write a new plist when it opens."
 fi
 echo "Locked Use installation will be verified by musterd through the root helper after launch."
 echo "installed /Applications/Muster.app ($(codesign -dv /Applications/Muster.app 2>&1 | grep Authority= | head -1))"

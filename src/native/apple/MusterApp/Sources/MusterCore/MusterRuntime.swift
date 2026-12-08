@@ -33,8 +33,9 @@ public enum MusterRuntimeError: Error, CustomStringConvertible {
 public enum DesktopStartup: Equatable, Sendable {
     /// musterd answers from the system LaunchAgent: open the main page.
     case ready
-    /// musterd does not answer. Ask before starting it unless `automatic`
-    /// (Muster stopped it itself a moment ago and no password is needed).
+    /// musterd does not answer. An installed app prepares the service
+    /// automatically, including macOS's own prompts (ADR 0396); an
+    /// attach-only build (`automatic` false) asks first.
     case start(needsAdmin: Bool, automatic: Bool)
     /// musterd answers from an older registration: offer the move.
     case migrate(needsAdmin: Bool)
@@ -68,11 +69,11 @@ public final class MusterRuntime {
 
     /// What to show before the main page. Changes nothing; may wait a few
     /// seconds for a daemon launchd is still starting. Call off the main
-    /// thread. `resumed`: Muster's own restart or update opened this app.
-    public static func checkDesktop(socket: String, managed: Bool, resumed: Bool,
+    /// thread. `automatic` opts the managed shell into automatic preparation.
+    public static func checkDesktop(socket: String, managed: Bool, automatic: Bool,
                                     action: @convention(c) (UInt32) -> Int32) throws -> DesktopStartup {
         var error: UnsafeMutablePointer<CChar>?
-        let result = socket.withCString { muster_desktop_check($0, managed ? 1 : 0, resumed ? 1 : 0, action, &error) }
+        let result = socket.withCString { muster_desktop_check($0, managed ? 1 : 0, automatic ? 1 : 0, action, &error) }
         defer { muster_string_free(error) }
         guard let startup = DesktopStartup(code: result) else {
             throw MusterRuntimeError.create(error.map { String(cString: $0) } ?? "Desktop service check failed (\(result))")

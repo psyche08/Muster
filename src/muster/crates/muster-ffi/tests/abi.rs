@@ -313,7 +313,7 @@ fn desktop_check_reports_what_to_show_and_never_acts() {
     let mut error = std::ptr::null_mut();
     let dir = tempfile::tempdir().unwrap();
     let missing = std::ffi::CString::new(dir.path().join("missing").to_str().unwrap()).unwrap();
-    // A resumed flag other than 0 or 1 is refused.
+    // The automatic preparation flag is a boolean.
     assert_eq!(
         unsafe { muster_desktop_check(missing.as_ptr(), 1, 2, Some(fresh_mac), &mut error) },
         -1
@@ -321,7 +321,8 @@ fn desktop_check_reports_what_to_show_and_never_acts() {
     unsafe { muster_string_free(error) };
     assert_eq!(
         unsafe { muster_desktop_check(missing.as_ptr(), 1, 1, Some(fresh_mac), &mut error) },
-        1 | 16
+        1 | 16 | 32,
+        "an installed app starts its own service without asking (ADR 0396)"
     );
     assert!(error.is_null());
     assert_eq!(

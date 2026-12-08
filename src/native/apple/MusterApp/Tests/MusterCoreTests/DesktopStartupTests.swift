@@ -103,6 +103,19 @@ final class DesktopStartupTests: XCTestCase {
         XCTAssertEqual(model.startError, "fixture password cancelled")
     }
 
+    /// An automatic start that needs the administrator's password keeps
+    /// that fact on the question it falls back to (ADR 0396).
+    @MainActor
+    func testAutomaticStartKeepsThePasswordRequirementOnFailure() async throws {
+        let (model, fixture, config, desktop) = launch(.start(needsAdmin: true, automatic: true))
+        model.start(config: config, desktop: desktop)
+        try await settle(model) { model.startError != nil }
+        let prepares = await fixture.prepares
+        XCTAssertEqual(prepares, 1)
+        XCTAssertEqual(model.gate, .start(needsAdmin: true, managed: true))
+        XCTAssertEqual(model.startError, "fixture password cancelled")
+    }
+
     /// A daemon running from an older registration may stay for now.
     @MainActor
     func testMoveCanBePutOff() async throws {

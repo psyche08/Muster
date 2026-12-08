@@ -43,13 +43,14 @@ void muster_desktop_update_startup(void);
  * 2 running), 4-5 origin (0 none, 1 system LaunchAgent, 2 other). Other
  * actions return 0 success, 1 approval required, 3 cancelled by the owner,
  * any other value a native error.
- * check: what to show first; changes nothing. resumed: 1 when Muster's own
- * restart or update relaunched the app. Returns 0 ready, 1 start musterd,
- * 2 offer the move to the system LaunchAgent; plus 16 when that needs the
- * administrator's password, plus 32 when it starts without asking; -1 error.
+ * check: what to show first; changes nothing. automatic: 1 opts a managed
+ * shell into automatic preparation (ADR 0396), 0 keeps its confirmation.
+ * Returns 0 ready, 1 start musterd, 2 offer the move to the system
+ * LaunchAgent; plus 16 when this needs the administrator's password and
+ * plus 32 for automatic preparation; -1 error.
  * prepare: install, register and wait for readiness. Returns 0 ready, -1
  * error. Free *error_out with muster_string_free. */
-int32_t muster_desktop_check(const char *socket, uint8_t managed, uint8_t resumed,
+int32_t muster_desktop_check(const char *socket, uint8_t managed, uint8_t automatic,
                              int32_t (*action)(uint32_t), char **error_out);
 int32_t muster_desktop_prepare(const char *socket, uint8_t managed,
                              int32_t (*action)(uint32_t), char **error_out);

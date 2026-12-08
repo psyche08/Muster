@@ -105,8 +105,7 @@ public final class MusterModel: ObservableObject {
     }
 
     /// Starts a desktop: the main page opens only once musterd answers.
-    /// When it does not, or runs from an older registration, the app asks
-    /// first (`gate`), unless Muster itself stopped it a moment ago.
+    /// Shared Rust selects automatic preparation or a confirmation gate.
     public func start(config: MusterConfig, desktop: DesktopLaunch) {
         guard core == nil, startupTask == nil else { return }
         self.config = config
@@ -122,11 +121,11 @@ public final class MusterModel: ObservableObject {
                 switch startup {
                 case .ready:
                     self?.createCore(config: config)
-                case .start(_, automatic: true):
+                case .start(let needsAdmin, automatic: true):
                     do {
                         try await desktop.prepare()
                     } catch {
-                        self?.gate = .start(needsAdmin: false, managed: desktop.managed)
+                        self?.gate = .start(needsAdmin: needsAdmin, managed: desktop.managed)
                         throw error
                     }
                     try Task.checkCancellation()

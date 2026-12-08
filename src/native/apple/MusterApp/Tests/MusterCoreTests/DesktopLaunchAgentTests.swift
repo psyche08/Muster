@@ -48,6 +48,22 @@ final class DesktopLaunchAgentTests: XCTestCase {
         XCTAssertNil(DaemonAgent.job(status: 1, output: "Operation not permitted"))
     }
 
+    func testMissingSystemJobDoesNotUnregisterTheSharedLabel() throws {
+        var operations: [String] = []
+        func register(_ job: DaemonAgent.Job) throws -> Int32 {
+            try DaemonAgent.register(job: job, bootstrap: { operations.append("bootstrap"); return 0 },
+                                     kickstart: { operations.append("kickstart"); return 0 },
+                                     removeLegacy: { operations.append("unregister") })
+        }
+        XCTAssertEqual(try register(.init(state: .absent, origin: .none)), 0)
+        XCTAssertEqual(operations, ["bootstrap"])
+        operations.removeAll()
+        XCTAssertEqual(try register(.init(state: .running, origin: .system)), 0)
+        XCTAssertEqual(try register(.init(state: .stopped, origin: .system)), 0)
+        XCTAssertEqual(try register(.init(state: .running, origin: .other)), 0)
+        XCTAssertEqual(operations, ["kickstart", "unregister", "bootstrap"])
+    }
+
     func testOnlyAnIdenticalRootOwnedFileIsCurrent() {
         let template = Data("<plist/>".utf8)
         XCTAssertEqual(DaemonAgent.agentFile(installed: nil, owner: 0, mode: 0o100644, template: template), .missing)
@@ -55,7 +71,49 @@ final class DesktopLaunchAgentTests: XCTestCase {
         XCTAssertEqual(DaemonAgent.agentFile(installed: Data("<old/>".utf8), owner: 0, mode: 0o100644, template: template), .outdated)
         XCTAssertEqual(DaemonAgent.agentFile(installed: template, owner: 501, mode: 0o100644, template: template), .outdated)
         XCTAssertEqual(DaemonAgent.agentFile(installed: template, owner: 0, mode: 0o100664, template: template), .outdated)
+        // launchd refuses a quarantined file, even with the right bytes.
+        XCTAssertEqual(DaemonAgent.agentFile(installed: template, owner: 0, mode: 0o100644,
+                                             quarantined: true, template: template), .outdated)
         XCTAssertEqual(DaemonAgent.encode(agent: .outdated, job: .init(state: .running, origin: .other)), 2 | 2 << 2 | 2 << 4)
+    }
+
+    func testQuarantineAttributeIsDetected() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("muster-xattr-\(UUID().uuidString)")
+        try Data().write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertFalse(try DaemonAgent.isQuarantined(url.path))
+        let value = "0081;00000000;Muster;"
+        XCTAssertEqual(setxattr(url.path, "com.apple.quarantine", value, value.utf8.count, 0, 0), 0)
+        XCTAssertTrue(try DaemonAgent.isQuarantined(url.path))
+    }
+
+    func testWriterReplacesQuarantinedFileOnlyWithValidPlist() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("muster-agent-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let target = dir.appendingPathComponent("agent.plist")
+        try Data("old".utf8).write(to: target)
+        let attr = "0081;00000000;Muster;"
+        XCTAssertEqual(setxattr(target.path, "com.apple.quarantine", attr, attr.utf8.count, 0, 0), 0)
+        func write(_ plist: String) throws -> Int32 {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", DaemonAgent.writeAgent, "muster-agent", plist, target.path]
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus
+        }
+        XCTAssertNotEqual(try write("bad plist"), 0)
+        XCTAssertEqual(try Data(contentsOf: target), Data("old".utf8))
+        XCTAssertTrue(try DaemonAgent.isQuarantined(target.path))
+        let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>Label</key><string>example.fixture</string></dict></plist>\n"
+        XCTAssertEqual(try write(plist), 0)
+        XCTAssertEqual(try Data(contentsOf: target), Data(plist.utf8))
+        XCTAssertFalse(try DaemonAgent.isQuarantined(target.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), ["agent.plist"])
     }
 
     func testRestartStopsEveryBundleProcessButTheAppTheCommandLineAndRoot() {
