@@ -1,8 +1,9 @@
-// The launchd side of musterd on a Mac (ADR 0227). launchd runs musterd
-// from the system LaunchAgent /Library/LaunchAgents/dev.linsheng.musterd.plist,
-// a byte-for-byte copy of the template the app bundle ships. Writing that
-// file is the one step that needs the administrator's password; loading,
-// starting and stopping the job happen in the user's own launchd domain.
+// The launchd side of musterd on a Mac (ADR 0227, ADR 0405). launchd runs
+// musterd from the system LaunchAgent
+// /Library/LaunchAgents/dev.linsheng.musterd.plist. The app writes the
+// template's bytes to that path with the administrator's password, without
+// copying filesystem metadata; loading, starting and stopping the job happen
+// in the user's own launchd domain.
 //
 // Only OS operations live here. Shared Rust (muster-app-core
 // desktop_startup) decides what to show and when to call each action.
@@ -38,10 +39,12 @@ public enum DaemonAgent {
     }
 
     /// The installed file against the template: the same bytes, owned by
-    /// root and writable by nobody else (launchd refuses anything else).
-    static func agentFile(installed: Data?, owner: uid_t, mode: mode_t, template: Data) -> AgentFile {
+    /// root and not writable by others, with no download quarantine (launchd
+    /// refuses such a file, ADR 0405). The attribute alone makes a copy stale.
+    static func agentFile(installed: Data?, owner: uid_t, mode: mode_t, quarantined: Bool = false,
+                          template: Data) -> AgentFile {
         guard let installed else { return .missing }
-        return installed == template && owner == 0 && mode & 0o022 == 0 ? .current : .outdated
+        return installed == template && owner == 0 && mode & 0o022 == 0 && !quarantined ? .current : .outdated
     }
 
     /// `launchctl print gui/<uid>/<label>`. Nil when launchctl failed for
@@ -64,8 +67,9 @@ public enum DaemonAgent {
     // MARK: The callback Rust calls
 
     /// 0 register, 1 recover a stopped job, 2 install, 3 inspect, 4 reload.
-    /// Inspect returns the facts; the others 0 done, 1 macOS wants the
-    /// owner's approval, 3 the owner cancelled the password, 2 failed.
+    /// Inspect returns the facts; the others return 0 for success, 1 when the
+    /// owner must approve the service (including a job launchd removed after
+    /// bootstrap), 3 for a cancelled password, and 2 for other failures.
     public static func perform(_ action: UInt32) -> Int32 {
         do {
             let code: Int32
@@ -78,6 +82,11 @@ public enum DaemonAgent {
             default: code = 2
             }
             if action != 3 { NSLog("muster: desktop startup: native_action=%u result=%d", action, code) }
+            // The OS—not the client—grants approval. Only open Settings
+            // when Service Management explicitly reports it is required.
+            if action != 3, code == 1 {
+                DispatchQueue.main.async { SMAppService.openSystemSettingsLoginItems() }
+            }
             return code
         } catch {
             NSLog("muster: desktop startup: native_action=%u failed: %@", action, "\(error)")
@@ -97,19 +106,52 @@ public enum DaemonAgent {
             return .missing
         }
         let installed = try Data(contentsOf: URL(fileURLWithPath: systemPath))
-        return agentFile(installed: installed, owner: info.st_uid, mode: info.st_mode, template: template)
+        let quarantined = try isQuarantined(systemPath)
+        return agentFile(installed: installed, owner: info.st_uid, mode: info.st_mode,
+                         quarantined: quarantined, template: template)
     }
 
-    /// The administrator's password: macOS's own prompt, through osascript.
-    /// The paths travel as arguments, never inside the script's source.
+    /// Whether the installed file carries the download attribute launchd
+    /// refuses (error 155, ADR 0405).
+    static func isQuarantined(_ path: String) throws -> Bool {
+        let name = "com.apple.quarantine"
+        let size = getxattr(path, name, nil, 0, 0, XATTR_NOFOLLOW)
+        if size >= 0 { return true }
+        if errno == ENOATTR { return false }
+        throw posixError("getxattr \(path)")
+    }
+
+    /// Write a new file rather than modifying the old inode or copying
+    /// extended attributes from the bundle. The scratch file is on the same
+    /// volume so publishing is atomic. Both arguments are shell-quoted by
+    /// the administrator prompt; the shell program contains no plist data.
+    static let writeAgent = #"""
+        set -eu
+        destination=$2
+        directory=${destination%/*}
+        /bin/mkdir -p "$directory"
+        [ ! -d "$destination" ]
+        tmp=$(/usr/bin/mktemp "$directory/.muster-agent.XXXXXXXX")
+        trap '/bin/rm -f "$tmp"' EXIT
+        trap 'exit 1' HUP INT TERM
+        printf '%s' "$1" > "$tmp"
+        /usr/bin/plutil -lint "$tmp" >/dev/null
+        if [ "$(/usr/bin/id -u)" = 0 ]; then
+            /usr/sbin/chown root:wheel "$tmp"
+        fi
+        /bin/chmod 0644 "$tmp"
+        /bin/mv -fh "$tmp" "$destination"
+        """#
+
     private static func install() throws -> Int32 {
         guard MacInstall.isInstalled else { return 2 }
+        let plist = try String(contentsOf: Self.template, encoding: .utf8)
         let script = [
             "on run argv",
-            #"do shell script "/bin/mkdir -p /Library/LaunchAgents && /usr/bin/install -o root -g wheel -m 0644 " & quoted form of item 1 of argv & " " & quoted form of item 2 of argv with prompt "Muster 要把后台服务 musterd 的登录代理写入 /Library/LaunchAgents。" with administrator privileges"#,
+            #"do shell script "/bin/sh -c " & quoted form of item 1 of argv & " muster-agent " & quoted form of item 2 of argv & " " & quoted form of item 3 of argv with prompt "Muster 要把后台服务 musterd 的登录代理写入 /Library/LaunchAgents。" with administrator privileges"#,
             "end run",
         ]
-        let result = try run("/usr/bin/osascript", script.flatMap { ["-e", $0] } + [template.path, systemPath])
+        let result = try run("/usr/bin/osascript", script.flatMap { ["-e", $0] } + [writeAgent, plist, systemPath])
         guard result.status == 0 else {
             if result.output.contains("(-128)") { return 3 }
             NSLog("muster: desktop startup: install failed: %@", result.output)
@@ -118,23 +160,25 @@ public enum DaemonAgent {
         return try currentAgentFile() == .current ? 0 : 2
     }
 
-    /// launchd runs musterd from the system LaunchAgent; a running system
-    /// job is left alone, a job registered any other way is replaced.
-    private static func register() throws -> Int32 {
-        let job = try inspectJob()
+    /// A missing job is not evidence of a legacy registration. A loaded
+    /// job with a known different origin is the only case that can migrate.
+    static func register(job: Job, bootstrap: () throws -> Int32,
+                         kickstart: () throws -> Int32, removeLegacy: () throws -> Void) throws -> Int32 {
         switch (job.state, job.origin) {
-        case (.absent, _):
-            // An older installation's registration may outlive its job
-            // (install-mac.sh boots it out): without this, both would claim
-            // the label at the next login.
-            unregisterLegacy()
-            return try bootstrap()
+        case (.absent, _): return try bootstrap()
         case (.running, .system): return 0
         case (.stopped, .system): return try kickstart()
-        default:
+        case (_, .other):
             try removeLegacy()
             return try bootstrap()
+        default: return 2
         }
+    }
+
+    private static func register() throws -> Int32 {
+        guard try currentAgentFile() == .current else { return 2 }
+        return try register(job: inspectJob(), bootstrap: bootstrap,
+                            kickstart: kickstart, removeLegacy: removeLegacy)
     }
 
     private static func recoverStopped() throws -> Int32 {
@@ -159,18 +203,34 @@ public enum DaemonAgent {
         return try bootstrap()
     }
 
+    private static var approvalRequired: Bool {
+        SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: systemPath)) == .requiresApproval
+    }
+
     private static func bootstrap() throws -> Int32 {
         let result = try launchctl(["bootstrap", "gui/\(getuid())", systemPath])
-        if result.status == 0 { return 0 }
-        // Someone else loaded it meanwhile: start it if it is not running.
-        if let job = try? inspectJob(), job.state != .absent {
+        if result.status == 0 {
+            // launchd accepts a job and may remove it immediately when its
+            // background-task policy refuses the spawn. The job must stay
+            // loaded before this counts as success (ADR 0405).
+            var stayed = false
+            for _ in 0..<10 {
+                usleep(100_000)
+                stayed = try inspectJob().state != .absent
+                if !stayed { break }
+            }
+            if stayed { return 0 }
+            NSLog("muster: desktop startup: launchd removed the job after bootstrap")
+            return 1
+        }
+        let job = try inspectJob()
+        if job.origin == .system {
             if job.state == .running { return 0 }
+            // The system job was loaded meanwhile, but has not started.
             return try kickstart()
         }
-        NSLog("muster: desktop startup: bootstrap failed: %@", result.output)
-        // Turned off under Login Items: launchd will not load it.
-        if SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: systemPath)) == .requiresApproval { return 1 }
-        return 2
+        NSLog("muster: desktop startup: bootstrap failed: status=%d %@", result.status, result.output)
+        return approvalRequired ? 1 : 2
     }
 
     /// No -k: never kill an existing daemon or its sessions.
@@ -178,7 +238,7 @@ public enum DaemonAgent {
         let result = try launchctl(["kickstart", MacInstall.daemonService])
         guard result.status == 0 else {
             NSLog("muster: desktop startup: kickstart failed: %@", result.output)
-            return 2
+            return approvalRequired ? 1 : 2
         }
         return 0
     }

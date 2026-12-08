@@ -105,8 +105,7 @@ public final class MusterModel: ObservableObject {
     }
 
     /// Starts a desktop: the main page opens only once musterd answers.
-    /// When it does not, or runs from an older registration, the app asks
-    /// first (`gate`), unless Muster itself stopped it a moment ago.
+    /// Shared Rust selects automatic preparation or a confirmation gate.
     public func start(config: MusterConfig, desktop: DesktopLaunch) {
         guard core == nil, startupTask == nil else { return }
         self.config = config
@@ -122,11 +121,11 @@ public final class MusterModel: ObservableObject {
                 switch startup {
                 case .ready:
                     self?.createCore(config: config)
-                case .start(_, automatic: true):
+                case .start(let needsAdmin, automatic: true):
                     do {
                         try await desktop.prepare()
                     } catch {
-                        self?.gate = .start(needsAdmin: false, managed: desktop.managed)
+                        self?.gate = .start(needsAdmin: needsAdmin, managed: desktop.managed)
                         throw error
                     }
                     try Task.checkCancellation()
@@ -332,9 +331,17 @@ public final class MusterModel: ObservableObject {
         case .restartDesktop:
             #if os(macOS)
             do {
+                NSLog("muster: restart: effect received")
                 try DesktopRestart.schedule()
                 core.answer(effect: id, ok: true)
-                NSApplication.shared.terminate(nil)
+                // Leave the modal session before terminating: AppKit can
+                // otherwise defer the request and the relauncher waits
+                // without opening a new app (ADR 0406).
+                core.desktopSetup(.dismiss)
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    DesktopRestart.quit()
+                }
             } catch {
                 core.answer(effect: id, ok: false, error: error.localizedDescription)
             }

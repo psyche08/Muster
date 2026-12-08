@@ -519,3 +519,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0402](0402-product-version-1-5-0.md) | Accepted | Set the native product version to 1.5.0 |
 | [0403](0403-product-version-1-6-0-on-main.md) | Accepted; released | Release 1.6.0 from main with the 1.5.0 line merged in |
 | [0404](0404-linux-controlled-only-with-tpm.md) | Accepted; source and Linux CI verified, device acceptance pending | Linux devices are controlled only, with a TPM device key |
+| [0405](0405-macos-launchagent-local-install-and-autostart.md) | Accepted; focused source tests passed, installed-device acceptance pending | Create the macOS LaunchAgent locally and start services automatically |
+| [0406](0406-dismiss-the-setup-sheet-before-restarting.md) | Accepted; source tests recorded, signed installed acceptance pending | Dismiss the setup sheet before restarting the Mac app |

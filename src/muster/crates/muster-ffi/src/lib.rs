@@ -408,7 +408,7 @@ fn desktop_service(
             (ServiceAction::Inspect, code) if code >= 0 => Ok(code as u32),
             (_, 0) => Ok(0),
             (_, 1) => Err(muster_app_core::Error::Unavailable(
-                "Allow Muster in System Settings > General > Login Items & Extensions, then try again"
+                "Allow the musterd background service in System Settings > General > Login Items & Extensions, then try again"
                     .into(),
             )),
             (_, 3) => Err(muster_app_core::Error::Unavailable(
@@ -432,14 +432,14 @@ fn desktop_service(
 pub unsafe extern "C" fn muster_desktop_check(
     socket: *const c_char,
     managed: u8,
-    resumed: u8,
+    automatic: u8,
     action: Option<unsafe extern "C" fn(u32) -> i32>,
     error_out: *mut *mut c_char,
 ) -> i32 {
     let Some(path) = desktop_arguments(socket, managed, action, error_out) else {
         return -1;
     };
-    if resumed > 1 {
+    if automatic > 1 {
         set_error(error_out, "invalid desktop startup arguments".into());
         return -1;
     }
@@ -447,7 +447,7 @@ pub unsafe extern "C" fn muster_desktop_check(
         .check_blocking(
             std::path::Path::new(path),
             managed == 1,
-            resumed == 1,
+            automatic == 1,
             desktop_service(action),
         )
         .map(|startup| startup.code());

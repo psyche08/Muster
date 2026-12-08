@@ -127,9 +127,9 @@ impl Facts {
 pub enum Startup {
     /// musterd answers, run by the system LaunchAgent: open the main page.
     Ready,
-    /// musterd does not answer. The app asks before starting it, unless
-    /// `automatic`: Muster itself stopped it a moment ago (a restart or an
-    /// update) and starting it needs no password.
+    /// musterd does not answer. If the managed shell has opted in, it
+    /// prepares the service automatically, including macOS's own prompts.
+    /// An attach-only shell never starts a service (ADR 0405).
     Start { needs_admin: bool, automatic: bool },
     /// musterd answers, but launchd does not run it from the system
     /// LaunchAgent. The app offers the move and may go on without it.
@@ -183,10 +183,10 @@ impl Coordinator {
         &self,
         socket: &Path,
         managed: bool,
-        resumed: bool,
+        automatic: bool,
         service: impl Fn(ServiceAction) -> Result<u32, Error>,
     ) -> Result<Startup, Error> {
-        runtime()?.block_on(self.check(socket, managed, resumed, service))
+        runtime()?.block_on(self.check(socket, managed, automatic, service))
     }
 
     /// Called from a platform worker thread, never an existing async runtime.
@@ -205,10 +205,10 @@ impl Coordinator {
         &self,
         socket: &Path,
         managed: bool,
-        resumed: bool,
+        automatic: bool,
         service: impl Fn(ServiceAction) -> Result<u32, Error>,
     ) -> Result<Startup, Error> {
-        self.check_with(socket, managed, resumed, service, Limits::default())
+        self.check_with(socket, managed, automatic, service, Limits::default())
             .await
     }
 
@@ -233,7 +233,7 @@ impl Coordinator {
         &self,
         socket: &Path,
         managed: bool,
-        resumed: bool,
+        automatic: bool,
         service: impl Fn(ServiceAction) -> Result<u32, Error>,
         limits: Limits,
     ) -> Result<Startup, Error> {
@@ -259,9 +259,12 @@ impl Coordinator {
         }
         let needs_admin = facts.agent != Agent::Current;
         let startup = if !answering {
+            // macOS can request its own administrator or owner approval
+            // during automatic preparation; other platforms can still ask
+            // in their app before preparing (ADR 0405).
             Startup::Start {
                 needs_admin,
-                automatic: resumed && !needs_admin,
+                automatic,
             }
         } else if needs_admin || facts.origin == Origin::Other {
             Startup::Migrate { needs_admin }
@@ -457,21 +460,20 @@ mod tests {
             .unwrap();
     }
 
-    /// The app asks before starting musterd, and says whether that needs
-    /// the administrator's password; only Muster's own restart or update
-    /// starts it without asking, and never when a password is involved.
+    /// macOS opts in to automatic preparation, including installation if
+    /// required (ADR 0405). Other managed shells can continue to ask first.
     #[tokio::test]
-    async fn a_stopped_daemon_is_asked_about_unless_muster_stopped_it() {
+    async fn a_managed_shell_can_opt_in_to_automatic_preparation() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("missing");
-        let check = |code: u32, resumed: bool| {
+        let check = |code: u32, automatic: bool| {
             let path = path.clone();
             async move {
                 Coordinator::default()
                     .check_with(
                         &path,
                         true,
-                        resumed,
+                        automatic,
                         move |a| {
                             assert_eq!(a, ServiceAction::Inspect, "check changes nothing");
                             Ok(code)
@@ -490,11 +492,12 @@ mod tests {
         };
         assert_eq!(check(installed, false).await, start(false, false));
         assert_eq!(check(installed, true).await, start(false, true));
-        assert_eq!(check(absent, true).await, start(true, false));
-        // A launchd job that is running but never answers is asked about
+        assert_eq!(check(absent, false).await, start(true, false));
+        assert_eq!(check(absent, true).await, start(true, true));
+        // A launchd job that is running but never answers is prepared too,
         // once its grace period runs out.
         let running = facts(Agent::Current, Job::Running, Origin::System);
-        assert_eq!(check(running, false).await, start(false, false));
+        assert_eq!(check(running, true).await, start(false, true));
     }
 
     // Paused time: the listener appears 5 ms into a 20 ms budget on the
@@ -641,10 +644,7 @@ mod tests {
                         let listeners = listeners.clone();
                         tokio::spawn(async move {
                             tokio::time::sleep(Duration::from_millis(5)).await;
-                            listeners
-                                .lock()
-                                .unwrap()
-                                .push(listening(path));
+                            listeners.lock().unwrap().push(listening(path));
                         });
                     }
                     Ok(facts(Agent::Current, Job::Stopped, Origin::System))

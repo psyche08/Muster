@@ -95,7 +95,7 @@ unchanged definition needs no password:
 | `Muster.app/Contents/Helpers/muster` | the command line, same origin; `alias muster=/Applications/Muster.app/Contents/Helpers/muster` (not next to the app executable: `muster` and `Muster` collide on a case-insensitive volume). Every Muster process on the Mac runs from the installed bundle, none from a build tree |
 | `Muster.app/Contents/Helpers/muster-panel` | the AppKit panel helper: the idle-compaction banner ([ADR 0087](../../../../docs/adr/0087-idle-compaction-on-a-locked-or-busy-mac.md)) and the Locked Use console cover, each one borderless and non-activating, on a main thread the daemon has none of. Not in `Contents/MacOS`: an AppKit process there takes `Muster.app` as its main bundle and registers with Launch Services under the app's own bundle id, which hid the app's windows from the Accessibility API ([ADR 0128](../../../../docs/adr/0128-the-panel-helper-keeps-its-own-identity.md)). Build it with `cargo build --release -p muster-platform --bin muster-panel` |
 | `Muster.app/Contents/Helpers/l4forwarder` | the TCP/UDP forwarder addon ([ADR 0107](../../../../docs/adr/0107-l4forwarder-in-muster-app.md)), copied from `release/l4forwarder` under `$CARGO_TARGET_DIR` or `addons/l4forwarder/target`; build it with `(cd addons/l4forwarder && cargo build --release --locked)`. musterd runs it while `l4forwarder.json` is in the state directory |
-| `Muster.app/Contents/Resources/SystemLaunchAgent/dev.linsheng.musterd.plist` | the LaunchAgent template (`Apps/macOS/dev.linsheng.musterd.system.plist`), copied byte for byte to `/Library/LaunchAgents/dev.linsheng.musterd.plist`, root:wheel 0644 |
+| `Muster.app/Contents/Resources/SystemLaunchAgent/dev.linsheng.musterd.plist` | the LaunchAgent template (`Apps/macOS/dev.linsheng.musterd.system.plist`); the app writes its bytes to a fresh `/Library/LaunchAgents/dev.linsheng.musterd.plist`, root:wheel 0644 |
 | `Muster.app/Contents/Library/LaunchAgents/dev.linsheng.musterd.plist` | the SMAppService plist of older installations (`Apps/macOS/dev.linsheng.musterd.plist`), kept only so the app can unregister that job when it moves it |
 | `~/Library/Application Support/Muster/` | store (`musterd.db`), socket (`musterd.sock`), the app's own state, and `l4forwarder.json` when forwarding is configured |
 | `~/Library/Logs/Muster/musterd.log` | the daemon's log (`musterd --log`); the addon's is `l4forwarder.log` beside it |
@@ -154,14 +154,12 @@ command or package installer is used.
 identity: the Accessibility grant (System Settings › Privacy & Security ›
 Accessibility › musterd) and the LaunchAgent survive rebuilds.
 
-The script never writes `/Library/LaunchAgents`. When the installed
-LaunchAgent already matches the new bundle it loads it again as you; when
-it is missing or older, the app asks for the administrator's password on
-its start page, or you install it yourself:
-
-```sh
-sudo install -o root -g wheel -m 0644 /Applications/Muster.app/Contents/Resources/SystemLaunchAgent/dev.linsheng.musterd.plist /Library/LaunchAgents/dev.linsheng.musterd.plist
-```
+The script never writes `/Library/LaunchAgents`. It may reload a usable
+LaunchAgent that already matches the new bundle. Otherwise, on the next
+launch Muster asks macOS for administrator approval and writes a fresh plist
+from the template's bytes without copying extended attributes (ADR 0405).
+Muster starts `musterd` automatically and registers `muster-helper` separately;
+macOS may still ask the owner to approve background services.
 
 Removing Muster: `launchctl bootout gui/$(id -u)/dev.linsheng.musterd`, then
 `sudo rm /Library/LaunchAgents/dev.linsheng.musterd.plist` (the password
