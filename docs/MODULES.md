@@ -53,7 +53,8 @@ muster-logs      → core
 muster-agent     → proto, core                muster-terminal → proto, core
 muster-browser   → paths                      muster-web   → (none)
 muster-secure-surface → local (Windows view-only helper, ADR 0397)
-muster-platform  → proto, agent, store, core
+muster-platform  → proto, agent, store, core, windows-tpm, linux-tpm
+muster-linux-tpm → core (the Linux TPM device key, ADR 0404)
 musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs
 muster-acp       → agent, proto, rpc
 muster-cli       → core (desktop app names), proto, rpc, paths, browser, acp
@@ -72,7 +73,7 @@ Two edges cross the simple layer order on purpose:
   `Controller` trait and evaluates the service's profile selectors over live
   elements. The service never depends back on the adapter.
 
-Windows desktop RPC, browser and Web local endpoints use muster-local for owner-checked named pipes. Unix uses its existing local sockets. The muster-windows-tpm crate implements device signing for the Windows daemon and standalone vnet.
+Windows desktop RPC, browser and Web local endpoints use muster-local for owner-checked named pipes. Unix uses its existing local sockets. The muster-windows-tpm crate implements device signing for the Windows daemon and standalone vnet. The muster-linux-tpm crate implements the Linux daemon's: TPM 2.0 commands over `/dev/tpmrm0`, with no software fallback (ADR 0404).
 
 Adding a dependency means editing the map in the script and this table in
 the same change, so the direction stays a decision rather than an accident.

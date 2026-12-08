@@ -442,6 +442,11 @@ pub fn authorize(
     let Some(member) = state.active(subject) else {
         return Decision::Deny("not an active member");
     };
+    // Linux devices are controlled only: they serve, never act (ADR 0404).
+    // The kind comes from the admin-signed roster, not from the caller.
+    if member.record.kind.controlled_only() {
+        return Decision::Deny("a controlled-only device cannot act on other devices");
+    }
     let is_network = matches!(wanted, Permission::Net { .. });
     let mode = if is_network {
         state.network_access_mode()
@@ -696,6 +701,63 @@ mod tests {
         .unwrap();
         roster.insert(add).unwrap();
         (roster, phone.public_key().device_id())
+    }
+
+    /// ADR 0404: a Linux device is refused as a subject whatever its record
+    /// holds and whatever the target's own service rules allow.
+    #[test]
+    fn controlled_only_subject_is_always_refused() {
+        let (roster, _) = roster_with(&[]);
+        let linux = SoftSigner::generate();
+        let id = linux.public_key().device_id();
+        // Role and scopes as an older admin could have signed them.
+        let mut record = DeviceRecord::new(linux.public_key(), "spark", DeviceKind::Server);
+        record.role = Role::Admin;
+        record.scopes = ["net:*", "terminals", "agents", "network.admin"]
+            .iter()
+            .map(|s| s.parse().unwrap())
+            .collect();
+        let mut state = roster.state().clone();
+        let hash = crate::roster::EntryHash([7; 32]);
+        state.members.insert(
+            id,
+            crate::roster::Member {
+                joined_at: Some(hash),
+                record,
+                removed: false,
+                defined_by: hash,
+                last_update: (9, hash),
+                presence_epoch: None,
+            },
+        );
+        let mut policy = LocalPolicy {
+            open_ports: vec![PortRule {
+                proto: Proto::Tcp,
+                port: None,
+            }],
+            ..LocalPolicy::default()
+        };
+        policy.service_grants.terminals = Some(GrantSet {
+            all_devices: true,
+            rules: Vec::new(),
+        });
+        for wanted in [
+            Permission::Net {
+                proto: Proto::Tcp,
+                port: 22,
+            },
+            Permission::Terminal { control: true },
+            agent(None, false),
+            Permission::NetworkAdmin,
+            Permission::LockedControl,
+        ] {
+            assert_eq!(
+                authorize(&state, &id, &wanted, &policy, &TargetState::default()),
+                Decision::Deny("a controlled-only device cannot act on other devices"),
+                "{wanted}"
+            );
+        }
+        assert!(!state.is_admin(&id));
     }
 
     fn agent(provider: Option<&str>, control: bool) -> Permission {

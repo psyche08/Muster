@@ -5,6 +5,17 @@ use std::path::PathBuf;
 use clap::Parser;
 use musterd::{Daemon, DaemonConfig, parse_kind};
 
+/// Whether this build pins the device kind to `server` (ADR 0404): a
+/// release Linux daemon is controlled only and signs with the TPM. The
+/// `linux-test-device` feature lifts both, for tests and CI only.
+const CONTROLLED_ONLY: bool = cfg!(all(
+    target_os = "linux",
+    not(target_env = "ohos"),
+    not(feature = "linux-test-device")
+));
+
+const DEFAULT_KIND: &str = if CONTROLLED_ONLY { "server" } else { "desktop" };
+
 #[derive(Parser, Debug)]
 #[command(name = "musterd", about = "Muster device daemon")]
 struct Args {
@@ -33,8 +44,9 @@ struct Args {
     /// Device name (remembered once given)
     #[arg(long, default_value = "")]
     name: String,
-    /// desktop | phone | server
-    #[arg(long, default_value = "desktop")]
+    /// desktop | phone | server. Linux is always `server`: a controlled-only
+    /// device that serves and never acts on other devices (ADR 0404).
+    #[arg(long, default_value = DEFAULT_KIND)]
     kind: String,
     /// Bring up the vnet TUN (needs root on Linux)
     #[arg(long, default_value_t = cfg!(any(target_os = "macos",windows)))]
@@ -221,6 +233,14 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
     config.name = args.name;
     config.kind = parse_kind(&args.kind)
         .ok_or_else(|| anyhow::anyhow!("--kind must be desktop, phone or server"))?;
+    if CONTROLLED_ONLY {
+        anyhow::ensure!(
+            config.kind == muster_core::DeviceKind::Server,
+            "--kind {}: a Linux device is always a controlled-only server",
+            args.kind
+        );
+        config.fixed_kind = Some(muster_core::DeviceKind::Server);
+    }
     config.vnet = args.vnet && !args.no_vnet;
     config.allow_loopback = args.loopback;
     if args.no_agent {

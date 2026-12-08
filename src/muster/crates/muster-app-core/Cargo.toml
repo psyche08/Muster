@@ -37,6 +37,8 @@ reqwest.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+# Tests start daemons without a TPM (ADR 0404).
+muster-platform = { path = "../muster-platform", features = ["linux-soft-key"] }
 muster-relay = { path = "../muster-relay" }
 env_logger.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

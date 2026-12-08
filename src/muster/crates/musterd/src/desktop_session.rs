@@ -52,6 +52,9 @@ pub(super) async fn run(
     if let Action::Keyboard(k) = action {
         return daemon.desktop_pointer.keyboard(peer, k);
     }
+    // Linux shares no desktop: the device was only validated (ADR 0404).
+    #[cfg(not(any(windows, target_env = "ohos", target_vendor = "apple")))]
+    let _ = peer;
     let _slot = daemon
         .desktop_slot
         .try_acquire()

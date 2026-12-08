@@ -22,6 +22,10 @@ path = "src/bin/muster-panel.rs"
 # `sep` feature (which enables this one and sets the rpath). Without the
 # feature musterd on macOS keeps a software key.
 sep = []
+# Tests and CI only: on Linux, a software device key kept in the store
+# instead of the TPM (ADR 0404). Release builds never enable it; musterd's
+# `linux-test-device` turns it on together with any device kind.
+linux-soft-key = []
 
 [dependencies]
 muster-proto = { path = "../muster-proto" }
@@ -36,6 +40,9 @@ url = "2"
 log.workspace = true
 libc.workspace = true
 rand.workspace = true
+
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+muster-linux-tpm = { path = "../muster-linux-tpm" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"

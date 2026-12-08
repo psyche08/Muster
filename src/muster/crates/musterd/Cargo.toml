@@ -12,6 +12,11 @@ description = "The device daemon: identity, roster, link, and the Device/Network
 # The Secure Enclave device key on macOS (muster-platform's SepSign build);
 # build.rs adds the Swift runtime's rpath to the binary.
 sep = ["muster-platform/sep"]
+# Tests and CI only (ADR 0404): on Linux, a software device key and any
+# device kind, so one host can run an admin daemon next to a controlled one
+# (scripts/vnet-netns-test.sh). A release Linux musterd signs with the TPM
+# and is always a controlled-only `server`.
+linux-test-device = ["muster-platform/linux-soft-key"]
 
 [lib]
 path = "src/lib.rs"
@@ -78,6 +83,8 @@ winreg = "0.10"
 windows-sys = { version = "0.61", features = ["Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging", "Win32_Security"] }
 
 [dev-dependencies]
+# Tests start daemons without a TPM (ADR 0404).
+muster-platform = { path = "../muster-platform", features = ["linux-soft-key"] }
 futures-util.workspace = true
 muster-relay = { path = "../muster-relay" }
 tempfile = "3"
