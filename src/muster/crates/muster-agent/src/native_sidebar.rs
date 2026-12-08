@@ -1,6 +1,19 @@
 //! Exact title matching for native Agent sidebar controls. A match only
 //! selects a candidate; the controller must still verify the opened session ID.
 
+/// A local Code request may change modes through the session sidebar only
+/// when the enclosing Claude page is positively identified as Chat.
+pub fn claude_chat_page(raw: &str) -> bool {
+    url::Url::parse(raw).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.host_str() == Some("claude.ai")
+            && (matches!(u.path(), "/new" | "/recents" | "/chats")
+                || ["/chat/", "/project/"]
+                    .iter()
+                    .any(|prefix| u.path().starts_with(prefix)))
+    })
+}
+
 /// Native session IDs avoid sidebar pagination and generated titles. This route
 /// only requests navigation: callers must guard the OS action and resolve the
 /// resulting surface to the exact catalog ID before any mutation.
@@ -35,6 +48,21 @@ pub fn catalog_session_route(provider: &str, session: &str) -> Option<String> {
         _ => return None,
     };
     exact_session_route(provider, &native)
+}
+
+/// Exact thread URLs exposed by the Codex app shell and session links.
+pub fn codex_thread_id(raw: &str) -> Option<String> {
+    let url = url::Url::parse(raw).ok()?;
+    let id = match (url.scheme(), url.host_str()) {
+        ("codex", Some("threads")) => url.path().strip_prefix('/')?,
+        ("app", Some("-")) => {
+            let path = url.fragment().unwrap_or(url.path());
+            path.strip_prefix("/thread/")
+                .or_else(|| path.strip_prefix("/threads/"))?
+        }
+        _ => return None,
+    };
+    crate::viewer::is_uuid(id).then(|| id.to_ascii_lowercase())
 }
 
 /// OS adapters expose only the attributes needed to read a button's label.
@@ -77,9 +105,41 @@ pub fn read_label<N: LabelNode>(control: &N) -> (Option<Vec<String>>, usize, usi
     (Some(labels), seen.len(), skipped, "complete")
 }
 
+/// Whether a row's passive child labels are read to find its exact title.
+/// A row already named exactly `expected` needs no read. A session row is a
+/// button or, since Claude 6.28899, a link whose name joins the title with
+/// its status and pull-request labels (ADR 0343); a link was once never
+/// read, so such a row could not match. With `exact_navigation` a named row
+/// is read only when its name contains the title.
+pub fn reads_row_labels(
+    standalone_title: bool,
+    expected: &str,
+    unique: bool,
+    role: &str,
+    title: &str,
+    description: &str,
+    exact_navigation: bool,
+) -> bool {
+    standalone_title
+        && unique
+        && matches!(role, "AXButton" | "AXLink")
+        && title != expected
+        && description != expected
+        && (!exact_navigation || title.is_empty() || title.contains(expected))
+}
+
+/// Whether a title can find a session's row at all: it is stated, and no
+/// other session of the app carries it. A title that fails this matches
+/// no row, however many rows read the same.
+pub fn title_usable(title: &str, unique: bool) -> bool {
+    unique && !title.trim().is_empty()
+}
+
 /// Whether a sidebar row names `expected`. With `standalone_title` (see
 /// [`crate::profile::SessionList`]), a row whose name carries a status also
 /// matches through one exact title plus recognized status/provenance text.
+/// A row with metadata must be named either the title followed by its
+/// metadata, or the visual-order join of all its labels, status included.
 pub fn title_matches(
     standalone_title: bool,
     expected: &str,
@@ -88,7 +148,7 @@ pub fn title_matches(
     description: &str,
     standalone_text: Option<&[String]>,
 ) -> bool {
-    if !unique || expected.trim().is_empty() {
+    if !title_usable(expected, unique) {
         return false;
     }
     if title == expected || description == expected {
@@ -133,17 +193,34 @@ pub fn title_matches(
         composite.push(' ');
         composite.push_str(label);
     }
-    !has_metadata || title == composite
+    // Claude may instead name the row with every passive label, status
+    // included, joined in visual order (ADR 0224). Each label passed the
+    // checks above; this is the same exact comparison against that join.
+    !has_metadata
+        || title == composite
+        || title
+            == labels
+                .iter()
+                .rev()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" ")
 }
 
 fn metadata_label(label: &str) -> bool {
     if label.chars().any(char::is_control) {
         return false;
     }
-    if label == "SSH"
-        || label
-            .strip_prefix("Started by Claude from ")
-            .is_some_and(|origin| !origin.trim().is_empty())
+    // A row with a single pull request names its state without a count
+    // (ADR 0213); the counted forms are checked below.
+    if matches!(label, "SSH" | "Open" | "Merged" | "Merge conflicts")
+        || ["Started by Claude from ", "Forked from "]
+            .iter()
+            .any(|prefix| {
+                label
+                    .strip_prefix(prefix)
+                    .is_some_and(|origin| !origin.trim().is_empty())
+            })
         || label
             .strip_suffix(" · Offline")
             .is_some_and(|workspace| !workspace.trim().is_empty())
@@ -178,6 +255,64 @@ mod tests {
     use super::*;
 
     const TITLE: &str = "示例应用导航任务续";
+
+    #[test]
+    fn a_link_row_named_with_its_status_and_badge_is_read_and_matches() {
+        // Recorded shape, Claude 6.28899.6: AXLink > AXGroup > three texts.
+        let name = format!("{TITLE} Unread response Merged · 2 pull requests");
+        let labels: Vec<String> = [
+            "Merged · 2 pull requests".into(),
+            "Unread response".into(),
+            TITLE.into(),
+        ]
+        .into();
+        for role in ["AXLink", "AXButton"] {
+            assert!(reads_row_labels(
+                true, TITLE, true, role, &name, &name, true
+            ));
+        }
+        assert!(title_matches(
+            true,
+            TITLE,
+            true,
+            &name,
+            &name,
+            Some(&labels)
+        ));
+        // Without the read the same row cannot match: the old behaviour.
+        assert!(!title_matches(true, TITLE, true, &name, &name, None));
+        // Rows that need no read, or must not be read.
+        assert!(!reads_row_labels(
+            true, TITLE, true, "AXLink", TITLE, "", true
+        ));
+        assert!(!reads_row_labels(
+            true, TITLE, true, "AXRow", &name, "", true
+        ));
+        assert!(!reads_row_labels(
+            true, TITLE, false, "AXLink", &name, "", true
+        ));
+        assert!(!reads_row_labels(
+            false, TITLE, true, "AXLink", &name, "", true
+        ));
+        let other = "另一个任务 Running";
+        assert!(!reads_row_labels(
+            true, TITLE, true, "AXLink", other, "", true
+        ));
+        assert!(reads_row_labels(
+            true, TITLE, true, "AXLink", other, "", false
+        ));
+        // An unknown label beside the title still refuses the row.
+        let unknown: Vec<String> = ["Beta".into(), TITLE.into()].into();
+        let named = format!("{TITLE} Beta");
+        assert!(!title_matches(
+            true,
+            TITLE,
+            true,
+            &named,
+            "",
+            Some(&unknown)
+        ));
+    }
 
     #[test]
     fn delegated_claude_row_retains_its_exact_title_with_status_and_provenance() {
@@ -286,6 +421,101 @@ mod tests {
             "",
             labels.as_deref()
         ));
+    }
+
+    /// Captured from Claude's Code sidebar on 2026-11-15: a merged single-PR
+    /// row and a forked row. Both failed a background permission-card read
+    /// with "did not expose this session in its sidebar".
+    #[test]
+    fn captured_bare_pr_state_and_fork_rows_are_selected() {
+        let fork = "Forked from 示例服务：设备转发";
+        let cases = [
+            (
+                "示例遮罩任务",
+                vec![
+                    Node("AXStaticText", Some("示例遮罩任务"), false, vec![]),
+                    Node(
+                        "AXGroup",
+                        None,
+                        false,
+                        vec![Node("AXStaticText", Some("Running"), false, vec![])],
+                    ),
+                    Node("AXStaticText", Some("Merged"), false, vec![]),
+                ],
+                "示例遮罩任务 Merged",
+            ),
+            (
+                "示例服务：设备转发 (fork)",
+                vec![
+                    Node(
+                        "AXStaticText",
+                        Some("示例服务：设备转发 (fork)"),
+                        false,
+                        vec![],
+                    ),
+                    Node("AXStaticText", Some(fork), false, vec![]),
+                    Node("AXGroup", None, false, vec![]),
+                ],
+                "示例服务：设备转发 (fork) Forked from 示例服务：设备转发",
+            ),
+        ];
+        for (title, children, name) in cases {
+            let row = Node(
+                "AXButton",
+                None,
+                true,
+                vec![Node("AXGroup", None, true, children)],
+            );
+            let (labels, _, _, stop) = read_label(&row);
+            assert_eq!(stop, "complete");
+            assert!(
+                title_matches(true, title, true, name, "", labels.as_deref()),
+                "{name}"
+            );
+            assert!(!title_matches(
+                true,
+                title,
+                false,
+                name,
+                "",
+                labels.as_deref()
+            ));
+            assert!(!title_matches(
+                false,
+                title,
+                true,
+                name,
+                "",
+                labels.as_deref()
+            ));
+            assert!(!title_matches(
+                true,
+                title,
+                true,
+                &format!("{name} extra"),
+                "",
+                labels.as_deref()
+            ));
+        }
+        for badge in ["Open", "Merge conflicts"] {
+            let labels = [badge.into(), TITLE.into()];
+            let name = format!("{TITLE} {badge}");
+            assert!(title_matches(true, TITLE, true, &name, "", Some(&labels)));
+        }
+        for badge in [
+            "Closed",
+            "merged",
+            "Merged ",
+            "Forked from ",
+            "Forked from  ",
+        ] {
+            let labels = [badge.into(), TITLE.into()];
+            let name = format!("{TITLE} {badge}");
+            assert!(
+                !title_matches(true, TITLE, true, &name, "", Some(&labels)),
+                "{badge:?} is not a recognized badge"
+            );
+        }
     }
 
     #[test]
@@ -500,6 +730,154 @@ mod tests {
         }
     }
 
+    /// Claude's Code sidebar on 2026-11-17 named a row with its status word
+    /// and its pull-request badge, the visual-order join of every passive
+    /// label. The status-free composite missed it, and every Agent request
+    /// to the session failed with "did not expose this session in its
+    /// sidebar".
+    #[test]
+    fn row_named_with_status_and_metadata_matches_the_visual_join() {
+        for (status, badge) in [
+            ("Running", "Merged · 2 pull requests"),
+            ("Awaiting input", "Open · 1 pull request"),
+            ("Idle", "Merge conflicts · 3 pull requests"),
+            ("Unread response", "Merged"),
+            ("Working", "Forked from 示例父任务"),
+        ] {
+            let row = Node(
+                "AXButton",
+                None,
+                true,
+                vec![Node(
+                    "AXGroup",
+                    None,
+                    true,
+                    vec![
+                        Node("AXStaticText", Some(TITLE), false, vec![]),
+                        Node("AXStaticText", Some(status), false, vec![]),
+                        Node("AXStaticText", Some(badge), false, vec![]),
+                    ],
+                )],
+            );
+            let (labels, _, _, stop) = read_label(&row);
+            assert_eq!(stop, "complete");
+            let labels = labels.as_deref();
+            let name = format!("{TITLE} {status} {badge}");
+            assert!(
+                title_matches(true, TITLE, true, &name, "", labels),
+                "{name}"
+            );
+            let bare = format!("{TITLE} {badge}");
+            assert!(
+                title_matches(true, TITLE, true, &bare, "", labels),
+                "{bare}"
+            );
+            assert!(!title_matches(true, TITLE, false, &name, "", labels));
+            assert!(!title_matches(false, TITLE, true, &name, "", labels));
+            assert!(!title_matches(true, "示例应用", true, &name, "", labels));
+            for other in [
+                format!("{TITLE} {badge} {status}"),
+                format!("{status} {TITLE} {badge}"),
+                format!("{TITLE}  {status} {badge}"),
+                format!("{TITLE} {status}"),
+                format!("{name} extra"),
+                "Unrelated row".to_owned(),
+            ] {
+                assert!(
+                    !title_matches(true, TITLE, true, &other, "", labels),
+                    "{other:?} is not this row's name"
+                );
+            }
+            // A status word in the name must be one of the row's labels.
+            let without_status = [badge.into(), TITLE.into()];
+            assert!(!title_matches(
+                true,
+                TITLE,
+                true,
+                &name,
+                "",
+                Some(&without_status)
+            ));
+            let doubled = [badge.into(), status.into(), TITLE.into(), TITLE.into()];
+            assert!(!title_matches(
+                true,
+                TITLE,
+                true,
+                &format!("{TITLE} {TITLE} {status} {badge}"),
+                "",
+                Some(&doubled)
+            ));
+        }
+    }
+
+    /// Read from the same sidebar on 2026-11-17: a delegated, running row
+    /// puts its status after the provenance, not after the title.
+    #[test]
+    fn captured_delegated_running_row_matches_in_its_own_visual_order() {
+        let origin = "Started by Claude from 示例父任务";
+        let row = Node(
+            "AXButton",
+            None,
+            true,
+            vec![Node(
+                "AXGroup",
+                None,
+                true,
+                vec![
+                    Node("AXStaticText", Some(TITLE), false, vec![]),
+                    Node("AXStaticText", Some(origin), false, vec![]),
+                    Node("AXStaticText", Some("Running"), false, vec![]),
+                ],
+            )],
+        );
+        let (labels, _, _, stop) = read_label(&row);
+        assert_eq!(stop, "complete");
+        let labels = labels.as_deref();
+        let name = format!("{TITLE} {origin} Running");
+        assert!(title_matches(true, TITLE, true, &name, "", labels));
+        assert!(!title_matches(true, TITLE, false, &name, "", labels));
+        assert!(!title_matches(
+            true,
+            TITLE,
+            true,
+            &format!("{TITLE} Running {origin}"),
+            "",
+            labels
+        ));
+    }
+
+    #[test]
+    fn visual_join_still_rejects_unknown_labels() {
+        for (extra, badge) in [
+            ("Paused", "Merged · 2 pull requests"),
+            ("running", "Open · 1 pull request"),
+            ("Running", "Closed"),
+            ("Running", "Merged · 0 pull requests"),
+            ("Running", "Other session"),
+        ] {
+            let labels = [badge.into(), extra.into(), TITLE.into()];
+            let name = format!("{TITLE} {extra} {badge}");
+            assert!(
+                !title_matches(true, TITLE, true, &name, "", Some(&labels)),
+                "{name}"
+            );
+        }
+        let labels = [
+            "Merged · 2 pull requests".into(),
+            "Running".into(),
+            "Other session".into(),
+            TITLE.into(),
+        ];
+        assert!(!title_matches(
+            true,
+            TITLE,
+            true,
+            &format!("{TITLE} Other session Running Merged · 2 pull requests"),
+            "",
+            Some(&labels)
+        ));
+    }
+
     #[test]
     fn unrecognized_or_malformed_badges_remain_ambiguous() {
         for badge in [
@@ -706,6 +1084,29 @@ mod tests {
 mod navigation_tests {
     use super::exact_session_route;
     const SESSION: &str = "local_12345678-1234-4234-8234-123456789abc";
+
+    #[test]
+    fn only_provider_conversation_routes_supply_mode_or_thread_evidence() {
+        use super::{claude_chat_page, codex_thread_id};
+        let uuid = SESSION.strip_prefix("local_").unwrap();
+        for path in ["/new", "/recents", "/chat/example", "/project/example"] {
+            assert!(claude_chat_page(&format!("https://claude.ai{path}")));
+        }
+        for url in [
+            "https://claude.ai/settings",
+            "https://claude.ai/epitaxy",
+            "https://example.org/chat/example",
+        ] {
+            assert!(!claude_chat_page(url));
+        }
+        for url in [
+            format!("codex://threads/{uuid}"),
+            format!("app://-/#/thread/{uuid}"),
+        ] {
+            assert_eq!(codex_thread_id(&url).as_deref(), Some(uuid));
+        }
+        assert!(codex_thread_id(&format!("https://example.org/threads/{uuid}")).is_none());
+    }
 
     #[test]
     fn absent_row_uses_exact_id_without_a_title_or_last_selector() {

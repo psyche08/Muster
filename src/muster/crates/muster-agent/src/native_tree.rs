@@ -6,35 +6,52 @@ pub fn walk_pruned<N: Clone + PartialEq>(
     root: N,
     limit: usize,
     budget: Duration,
+    children: impl FnMut(&N) -> Option<Vec<N>>,
+    descend: impl FnMut(&N) -> bool,
+) -> (usize, &'static str, u128) {
+    walk_pruned_paced(root, limit, budget, children, descend, || Duration::ZERO)
+}
+
+/// `walk_pruned` for a walk that can be made to wait between two nodes
+/// (ADR 0343 D1). `waited` is called before each node, may block, and
+/// returns the total time the walk has spent waiting so far; that time is
+/// neither charged to `budget` nor reported as the walk's.
+pub fn walk_pruned_paced<N: Clone + PartialEq>(
+    root: N,
+    limit: usize,
+    budget: Duration,
     mut children: impl FnMut(&N) -> Option<Vec<N>>,
     mut descend: impl FnMut(&N) -> bool,
+    mut waited: impl FnMut() -> Duration,
 ) -> (usize, &'static str, u128) {
     let started = Instant::now();
+    let mut idle = Duration::ZERO;
     let mut pending = VecDeque::from([root]);
     let mut seen = Vec::new();
-    while let Some(node) = pending.pop_front() {
+    let stop = loop {
+        let Some(node) = pending.pop_front() else {
+            break "complete";
+        };
         if seen.contains(&node) {
             continue;
         }
         if seen.len() >= limit {
-            return (seen.len(), "node_limit", started.elapsed().as_millis());
+            break "node_limit";
         }
-        if started.elapsed() >= budget {
-            return (seen.len(), "time_limit", started.elapsed().as_millis());
+        idle = waited();
+        if started.elapsed().saturating_sub(idle) >= budget {
+            break "time_limit";
         }
         seen.push(node.clone());
         if descend(&node) {
             let Some(next) = children(&node) else {
-                return (
-                    seen.len(),
-                    "unreadable_children",
-                    started.elapsed().as_millis(),
-                );
+                break "unreadable_children";
             };
             pending.extend(next);
         }
-    }
-    (seen.len(), "complete", started.elapsed().as_millis())
+    };
+    let walked = started.elapsed().saturating_sub(idle);
+    (seen.len(), stop, walked.as_millis())
 }
 
 #[cfg(test)]
@@ -92,6 +109,17 @@ mod tests {
         let report = walk_pruned(0, 1, Duration::from_secs(1), |_| Some(vec![1]), |_| true);
         assert_eq!(report.1, "node_limit");
         let report = walk_pruned(0, 2, Duration::ZERO, |_| Some(vec![]), |_| true);
+        // Time spent waiting for a turn is not the walk's own.
+        let report_paced = walk_pruned_paced(
+            0,
+            2,
+            Duration::from_nanos(1),
+            |n| Some(if *n == 0 { vec![1] } else { vec![] }),
+            |_| true,
+            || Duration::from_secs(60),
+        );
+        assert_eq!((report_paced.0, report_paced.1), (2, "complete"));
+        assert_eq!(report_paced.2, 0);
         assert_eq!(report.1, "time_limit");
     }
 }

@@ -4,16 +4,217 @@
 //! the engine in `crate::jsonl`; this module keeps discovery, the head
 //! metadata and the [`Hooks`] the grammar cannot express.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::codex_history::RecencyCache;
+use crate::discovery::{Changes, replace_paths, scoped_paths, store_changed};
 use crate::jsonl::{Hooks, JsonlViewer};
 use crate::model::{Message, Provider, Role, SessionMeta, SessionState, title_from};
 use crate::profile::Records;
+use crate::provider::{ScanState, WatchRoot};
 use crate::text::{is_wrapper, strip_hidden_blocks};
 use crate::viewer::{Discovered, HeadCache, head_records, is_uuid};
+
+/// Codex, as the provider of its sessions.
+pub const PROVIDER: Provider = Provider::of(&crate::profile::CODEX_APP);
+
+/// Codex's code: its hooks, its home and its composer's hard breaks.
+pub struct Driver;
+
+pub static DRIVER: Driver = Driver;
+
+impl crate::provider::AppDriver for Driver {
+    fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
+        let Some(home) = &config.codex_home else {
+            return Vec::new();
+        };
+        vec![
+            WatchRoot::flat(home.clone()),
+            WatchRoot::tree(home.join("sessions")),
+            WatchRoot::tree(home.join("archived_sessions")),
+        ]
+    }
+
+    fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config.codex_home.as_ref().is_some_and(|home| {
+            changes.touches(&home.join("sessions"))
+                || changes.touches(&home.join("archived_sessions"))
+                || store_changed(changes, home, "thread_history_1.sqlite")
+        })
+    }
+
+    fn metadata_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
+        config.codex_home.as_ref().is_some_and(|home| {
+            store_changed(changes, home, "state_5.sqlite")
+                || changes.touches(&home.join("session_index.jsonl"))
+                || changes.touches(&home.join(".codex-global-state.json"))
+        })
+    }
+
+    fn scan(
+        &self,
+        config: &crate::AgentConfig,
+        changes: &Changes,
+        rows: &mut Vec<Discovered>,
+        state: &mut ScanState,
+    ) {
+        let Some(home) = &config.codex_home else {
+            return;
+        };
+        let roots = [home.join("sessions"), home.join("archived_sessions")];
+        let paths = scoped_paths(changes, &roots);
+        replace_paths(
+            rows,
+            PROVIDER,
+            &paths,
+            scan_paths(home, state.of::<Heads>(), &paths),
+        );
+        if changes.touches(&home.join("session_index.jsonl")) {
+            let titles = load_index(&home.join("session_index.jsonl"));
+            for row in rows.iter_mut().filter(|r| r.provider == PROVIDER) {
+                if let Some(title) = titles.get(&row.id).filter(|s| !s.is_empty()) {
+                    row.meta.title = title.clone();
+                }
+            }
+        }
+        if store_changed(changes, home, "state_5.sqlite")
+            || store_changed(changes, home, "thread_history_1.sqlite")
+            || changes.touches(&home.join("session_index.jsonl"))
+        {
+            // A shared SQLite WAL does not identify the changed thread.
+            // Refresh only its rows, never walk the transcript roots.
+            let history = state.of::<RecencyCache>();
+            if changes.full {
+                *history = Default::default();
+            }
+            if let Ok(found) = history.scan(home) {
+                rows.retain(|r| !crate::codex_history::is(r));
+                rows.extend(found);
+            }
+        }
+    }
+
+    fn retain(&self, state: &mut ScanState, paths: &HashSet<PathBuf>) {
+        retain_heads(state.of::<Heads>(), paths);
+    }
+
+    /// The migrated store's precedence: a paginated thread hides its
+    /// rollout files, and a rollout file hides any other store row.
+    fn listed(&self, rows: &mut Vec<Discovered>) {
+        let paginated: BTreeSet<_> = rows
+            .iter()
+            .filter(|r| crate::codex_history::is(r) && r.entrypoint.as_deref() == Some("paginated"))
+            .map(|r| r.id.clone())
+            .collect();
+        let files: BTreeSet<_> = rows
+            .iter()
+            .filter(|r| r.provider == PROVIDER && !crate::codex_history::is(r))
+            .map(|r| r.id.clone())
+            .collect();
+        rows.retain(|r| {
+            if crate::codex_history::is(r) {
+                paginated.contains(&r.id) || !files.contains(&r.id)
+            } else {
+                r.provider != PROVIDER || !paginated.contains(&r.id)
+            }
+        });
+    }
+
+    /// The thread history asked to be read again once its recency settles.
+    fn due(&self, config: &crate::AgentConfig, state: &mut ScanState) -> Option<PathBuf> {
+        let home = config.codex_home.as_ref()?;
+        let history = state.of::<RecencyCache>();
+        history
+            .deadline
+            .is_some_and(|at| at <= std::time::Instant::now())
+            .then(|| {
+                history.deadline = None;
+                home.join("thread_history_1.sqlite")
+            })
+    }
+
+    fn hooks(&self) -> Option<&'static dyn Hooks> {
+        Some(&HOOKS)
+    }
+
+    fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
+        config.codex_home.as_ref()
+    }
+
+    fn display_prompt<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        display_prompt(text)
+    }
+
+    fn after_scan(&self, _config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
+        // Codex lists interactive threads, CLI ones included; `codex exec`
+        // runs are never in its sidebar.
+        for d in rows.iter_mut().filter(|d| d.provider == PROVIDER) {
+            d.muster_archivable = d.launch == "exec";
+        }
+    }
+
+    fn refresh_title(
+        &self,
+        d: &mut Discovered,
+        cached: Option<&Discovered>,
+        _known: Option<&Discovered>,
+        _unchanged: Option<&Discovered>,
+    ) {
+        // Codex names come from its session index, read every scan.
+        // Keep a title a viewer refined (first prompt) when it has none.
+        if let Some(known) = cached
+            && d.meta.title.starts_with("session ")
+            && !known.meta.title.starts_with("session ")
+        {
+            d.meta.title = known.meta.title.clone();
+        }
+    }
+
+    fn index_titles(&self) -> bool {
+        true
+    }
+
+    fn queued(
+        &self,
+        config: &crate::AgentConfig,
+        reader: &mut crate::queue::Reader,
+        session: &Discovered,
+    ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
+        let home = config
+            .codex_home
+            .as_ref()
+            .ok_or_else(|| crate::Error::Unavailable("Codex queue unavailable".into()))?;
+        crate::queue::read_session(reader, home, &session.id)
+    }
+
+    fn predicts(&self) -> bool {
+        true
+    }
+
+    fn side_chat(&self) -> Option<crate::provider::SideChat> {
+        let ask: crate::provider::SideChat = crate::side_chat::codex_answer;
+        Some(ask)
+    }
+
+    fn sections(&self, config: &crate::AgentConfig) -> Option<crate::sections::Read> {
+        crate::sections::codex_sections(config)
+    }
+
+    fn native_title(&self, config: &crate::AgentConfig, id: &str) -> Option<String> {
+        crate::sections::codex_title(config, id)
+    }
+
+    fn creation_rank(&self) -> Option<u8> {
+        Some(1)
+    }
+
+    fn organizer(&self) -> Option<&'static dyn crate::organization::Organizer> {
+        Some(&crate::organization::CodexThreads)
+    }
+}
 
 /// The rollout record grammar (`profiles/codex.toml`).
 pub fn records() -> &'static Records {
@@ -33,10 +234,142 @@ pub struct CodexHooks;
 
 pub static HOOKS: CodexHooks = CodexHooks;
 
+/// Markdown hard breaks written by the rich-text composer. Leave ambiguous
+/// code, escaped backslashes, and shell continuations verbatim. Only decode
+/// an encoded boundary space beside a break that we actually recognized.
+pub(crate) fn display_prompt(raw: &str) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+    if !raw.contains("\\\n") {
+        return Cow::Borrowed(raw);
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut after_break = false;
+    let mut fence: Option<(u8, usize)> = None;
+    let mut inline_ticks = 0;
+    for line in raw.split_inclusive('\n') {
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        // A fence can start after up to three spaces. A closing fence has the
+        // same marker, at least the opening width and no trailing info string.
+        let trimmed = body.trim_start_matches(' ');
+        let indented = body.len() - trimmed.len() >= 4 || body.starts_with('\t');
+        let marker = trimmed.as_bytes().first().copied();
+        let width = trimmed
+            .bytes()
+            .take_while(|byte| Some(*byte) == marker)
+            .count();
+        if let Some(mark @ (b'`' | b'~')) = marker
+            && !indented
+            && width >= 3
+            && inline_ticks == 0
+        {
+            match fence {
+                None => fence = Some((mark, width)),
+                Some((start, size))
+                    if mark == start && width >= size && trimmed[width..].trim().is_empty() =>
+                {
+                    fence = None
+                }
+                _ => {}
+            }
+            out.push_str(line);
+            after_break = false;
+            continue;
+        }
+        if fence.is_some() || indented {
+            out.push_str(line);
+            after_break = false;
+            continue;
+        }
+        // Only a matching backtick run closes an inline span across a newline.
+        let mut bytes = body.bytes().peekable();
+        while let Some(byte) = bytes.next() {
+            if byte == b'\\' && inline_ticks == 0 {
+                bytes.next();
+            } else if byte == b'`' {
+                let mut ticks = 1;
+                while bytes.next_if_eq(&b'`').is_some() {
+                    ticks += 1;
+                }
+                if inline_ticks == 0 {
+                    inline_ticks = ticks;
+                } else if inline_ticks == ticks {
+                    inline_ticks = 0;
+                }
+            }
+        }
+        let hard_break = line.ends_with('\n')
+            && inline_ticks == 0
+            && body
+                .strip_suffix('\\')
+                .is_some_and(|prefix| !prefix.ends_with(['\\', ' ', '\t']));
+        let mut text = body;
+        if after_break {
+            while let Some(rest) = text.strip_prefix("&#x20;") {
+                out.push(' ');
+                text = rest;
+            }
+        }
+        if hard_break {
+            let mut content = &text[..text.len() - 1];
+            let mut spaces = 0;
+            while let Some(rest) = content.strip_suffix("&#x20;") {
+                content = rest;
+                spaces += 1;
+            }
+            out.push_str(content);
+            out.extend(std::iter::repeat_n(' ', spaces));
+        } else {
+            out.push_str(text);
+        }
+        if line.ends_with('\n') {
+            out.push('\n');
+        }
+        after_break = hard_break;
+    }
+    Cow::Owned(out)
+}
+
 impl Hooks for CodexHooks {
+    fn compaction(&self, record: &Value) -> Option<bool> {
+        if record["type"] == "compacted" {
+            return Some(true);
+        }
+        let payload = &record["payload"];
+        (record["type"] == "response_item"
+            && payload["type"] == "message"
+            && matches!(payload["role"].as_str(), Some("user" | "assistant")))
+        .then_some(false)
+    }
+
+    /// The composer wraps bare URLs as links and serializes a multiline
+    /// prompt with hard breaks.
+    fn rewritten_prompt(&self, submitted: &str, observed: &str) -> bool {
+        let links = crate::receipt::unwrap_url_links(observed);
+        links == submitted
+            || display_prompt(&links) == submitted
+            || (submitted.contains('\n')
+                && crate::native_runtime::first_prompt_matches("codex", observed, submitted))
+    }
+
+    fn questions(&self, bytes: &[u8], session: &str) -> crate::questions::Snapshot {
+        crate::questions::input_requests(bytes, session)
+    }
+
+    fn image(&self, block: &Value, _attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+        crate::inline_image::codex(block, None)
+    }
+
     fn text(&self, role: Role, raw: &str) -> String {
+        // The person's answer to async questions is the app's tags.
+        if role == Role::User
+            && let Some(answer) = crate::questions::reply_text(raw)
+        {
+            return answer;
+        }
         let text = if role == Role::Assistant {
             strip_hidden_blocks(raw)
+        } else if role == Role::User {
+            display_prompt(raw).into_owned()
         } else {
             raw.to_string()
         };
@@ -45,6 +378,21 @@ impl Hooks for CodexHooks {
         } else {
             text
         }
+    }
+    fn reasoning_summary(&self, record: &Value) -> Option<String> {
+        let payload = &record["payload"];
+        if record["type"] != "response_item" || payload["type"] != "reasoning" {
+            return None;
+        }
+        let text = payload["summary"]
+            .as_array()?
+            .iter()
+            .filter(|part| part["type"] == "summary_text")
+            .filter_map(|part| part["text"].as_str())
+            .filter(|s| !s.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        (!text.is_empty()).then_some(text)
     }
     fn usage(
         &self,
@@ -93,6 +441,7 @@ fn discover(
     paths: Option<&[PathBuf]>,
 ) -> Vec<Discovered> {
     let titles = load_index(&home.join("session_index.jsonl"));
+    let registry = std::cell::OnceCell::new();
     let mut out = Vec::new();
     for (root, archived) in [
         (home.join("sessions"), false),
@@ -116,7 +465,7 @@ fn discover(
                         } else if path
                             .file_name()
                             .and_then(|n| n.to_str())
-                            .is_some_and(|n| n.starts_with("rollout-") && n.ends_with(".jsonl"))
+                            .is_some_and(is_rollout)
                         {
                             files.push(path.clone());
                         }
@@ -128,6 +477,11 @@ fn discover(
         }
         files.sort();
         files.dedup();
+        // While Codex compresses a rollout both files can exist for a
+        // moment: the plain one is the session.
+        files.retain(|path| {
+            !crate::transcript::compressed(path) || !path.with_extension("").is_file()
+        });
         for path in files {
             if out.len() >= MAX_FILES {
                 break;
@@ -136,7 +490,21 @@ fn discover(
                 continue;
             };
             let modified = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-            let head = heads.get(&path, modified, meta.len(), Head::read);
+            let head = heads.get(&path, modified, meta.len(), |path| {
+                // Decoding even a compressed rollout's head means decoding
+                // its first window (megabytes); the thread registry already
+                // says what the head would.
+                crate::transcript::compressed(path)
+                    .then(|| filename_id(path))
+                    .flatten()
+                    .and_then(|id| {
+                        registry
+                            .get_or_init(|| registry_heads(home))
+                            .get(&id)
+                            .cloned()
+                    })
+                    .unwrap_or_else(|| Head::read(path))
+            });
             // Native CLI sessions are listed by the native CLI runtime. Their
             // Codex rollout is storage, not a second desktop session.
             if head.owned_by_muster {
@@ -153,7 +521,7 @@ fn discover(
                 .unwrap_or_else(|| format!("session {}", &id[..8.min(id.len())]));
             out.push(Discovered {
                 id,
-                provider: Provider::Codex,
+                provider: crate::codex::PROVIDER,
                 modified,
                 size: meta.len(),
                 archived,
@@ -169,6 +537,8 @@ fn discover(
                     state: SessionState::Idle,
                 },
                 entrypoint: None,
+                launch: head.launch,
+                muster_archivable: false,
                 path,
             });
         }
@@ -190,18 +560,24 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if kind.is_dir() {
             walk(&path, depth + 1, out);
-        } else if kind.is_file() {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if name.starts_with("rollout-") && name.ends_with(".jsonl") {
-                out.push(path);
-            }
+        } else if kind.is_file() && is_rollout(&entry.file_name().to_string_lossy()) {
+            out.push(path);
         }
     }
 }
 
+/// A rollout file's name: `rollout-….jsonl`, or `rollout-….jsonl.zst` once
+/// Codex has compressed the finished rollout (read through its frames).
+fn is_rollout(name: &str) -> bool {
+    name.starts_with("rollout-") && (name.ends_with(".jsonl") || name.ends_with(".jsonl.zst"))
+}
+
 pub(crate) fn filename_id(path: &Path) -> Option<String> {
-    let stem = path.file_stem()?.to_str()?;
+    // A compressed rollout is named after the rollout it holds.
+    let name = path.file_name()?.to_str()?;
+    let stem = Path::new(name.strip_suffix(".zst").unwrap_or(name))
+        .file_stem()?
+        .to_str()?;
     if stem.len() < 36 {
         return None;
     }
@@ -237,6 +613,7 @@ struct Head {
     owned_by_muster: bool,
     parent_id: Option<String>,
     first_prompt: Option<String>,
+    launch: &'static str,
 }
 
 impl Head {
@@ -254,6 +631,10 @@ impl Head {
             match kind {
                 "session_meta" => {
                     head.owned_by_muster = payload["originator"].as_str() == Some("muster");
+                    head.launch = crate::launch::codex(
+                        payload["originator"].as_str(),
+                        payload["source"].as_str(),
+                    );
                     if let Some(id) = payload["id"]
                         .as_str()
                         .or_else(|| payload["session_id"].as_str())
@@ -284,6 +665,60 @@ impl Head {
         }
         head
     }
+}
+
+/// The heads of the threads Codex's registry (`state_5.sqlite`) lists, by
+/// thread id: what each rollout's own head says (the registry records its
+/// `session_meta` and first prompt), for compressed rollouts that are not
+/// decoded to read it. Empty without a readable registry.
+fn registry_heads(home: &Path) -> HashMap<String, Head> {
+    use rusqlite::{Connection, OpenFlags};
+    let read = || -> rusqlite::Result<HashMap<String, Head>> {
+        let db = Connection::open_with_flags(
+            home.join("state_5.sqlite"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        db.busy_timeout(std::time::Duration::from_millis(100))?;
+        let mut query = db.prepare(
+            "SELECT id, cwd, source, thread_source, originator, first_user_message
+             FROM threads LIMIT 20000",
+        )?;
+        let mut rows = query.query([])?;
+        let mut out = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            if !is_uuid(&id) {
+                continue;
+            }
+            let id = id.to_ascii_lowercase();
+            let source: Option<String> = row.get(2)?;
+            let originator: Option<String> = row.get(4)?;
+            let first: Option<String> = row.get(5)?;
+            // The rollout's metadata as `session_meta` carries it.
+            let payload = serde_json::json!({
+                "source": source.as_deref().map(|s| serde_json::from_str(s)
+                    .unwrap_or_else(|_| Value::String(s.to_owned()))),
+                "thread_source": row.get::<_, Option<String>>(3)?,
+            });
+            let head = Head {
+                cwd: row
+                    .get::<_, Option<String>>(1)?
+                    .filter(|cwd| !cwd.is_empty())
+                    .map(PathBuf::from),
+                hidden: is_subagent(&payload),
+                owned_by_muster: originator.as_deref() == Some("muster"),
+                parent_id: subagent_parent(&payload).filter(|parent| *parent != id),
+                first_prompt: first
+                    .filter(|text| !text.trim().is_empty() && !is_wrapper(text))
+                    .map(|text| title_from(&text)),
+                launch: crate::launch::codex(originator.as_deref(), source.as_deref()),
+                id: Some(id.clone()),
+            };
+            out.insert(id, head);
+        }
+        Ok(out)
+    };
+    read().unwrap_or_default()
 }
 
 /// Forks alone are ordinary sessions. Only provider-declared subagents may
@@ -381,6 +816,79 @@ mod tests {
     use std::io::Write;
 
     #[test]
+    fn multiline_user_display_and_receipts_follow_each_provider() {
+        let plain = "第一行\nsecond line";
+        let rich = "第一行\\\nsecond line";
+        assert_eq!(HOOKS.text(Role::User, rich), plain);
+        assert_eq!(HOOKS.text(Role::Assistant, rich), rich);
+        let item =
+            serde_json::json!({"type":"userMessage","content":[{"type":"text","text":rich}]});
+        assert_eq!(
+            crate::codex_history::item("fixture", &item.to_string(), 1000)
+                .unwrap()
+                .text,
+            plain
+        );
+        let blocks = serde_json::json!({"type":"userMessage","content":[
+            {"type":"text","text":"path\\"},{"type":"text","text":"next"}
+        ]});
+        assert_eq!(
+            crate::codex_history::item("fixture", &blocks.to_string(), 1000)
+                .unwrap()
+                .text,
+            "path\\\nnext"
+        );
+        assert!(crate::receipt::text_matches(
+            crate::codex::PROVIDER,
+            plain,
+            rich
+        ));
+        assert!(!crate::receipt::text_matches(
+            crate::claude::PROVIDER,
+            plain,
+            rich
+        ));
+        assert!(crate::receipt::text_matches(
+            crate::claude::PROVIDER,
+            plain,
+            plain
+        ));
+        assert_eq!(crate::claude::HOOKS.text(Role::User, plain), plain);
+        let indented = display_prompt("a&#x20;\\\n&#x20;b");
+        assert_eq!(indented, "a \n b");
+        assert_eq!(display_prompt(&indented), indented);
+        for literal in [
+            "echo x \\\nnext",
+            "path\\\\\nend",
+            "```sh\necho x\\\nnext\n```",
+            "x\\nsecond",
+        ] {
+            assert_eq!(display_prompt(literal), literal);
+        }
+        let mixed = "See `example`\\\nagain\n~~~sh\necho x\\\nnext\n~~~\nend\\\nhere";
+        assert_eq!(
+            display_prompt(mixed),
+            "See `example`\nagain\n~~~sh\necho x\\\nnext\n~~~\nend\nhere"
+        );
+        assert_eq!(
+            display_prompt("See `inline\\\ncode` here\\\nnext"),
+            "See `inline\\\ncode` here\nnext"
+        );
+        let queued = crate::queue::QueuedMessage::test("synthetic", rich);
+        assert_eq!(queued.interaction("thread").prompt, plain);
+        assert!(crate::queue::display_matches(
+            Some(crate::codex::PROVIDER),
+            plain,
+            rich
+        ));
+        assert!(!crate::receipt::text_matches(
+            crate::codex::PROVIDER,
+            plain,
+            "第一行\\\nsecond…"
+        ));
+    }
+
+    #[test]
     fn native_muster_rollouts_are_not_discovered_as_desktop_sessions() {
         let dir = tempfile::tempdir().unwrap();
         for root in ["sessions", "archived_sessions"] {
@@ -461,6 +969,30 @@ mod tests {
         assert_eq!(polled.messages[2].to_proto().tool_call_id, "c1");
         assert_eq!(viewer.state(), SessionState::Running);
 
+        for summary in [
+            serde_json::json!([]),
+            serde_json::json!([
+                {"type":"summary_text","text":"Checking the fixtures."},
+                {"type":"summary_text","text":"Two cases remain."}
+            ]),
+        ] {
+            writeln!(
+                f,
+                "{}",
+                serde_json::json!({"type":"response_item","payload":{
+                    "type":"reasoning","summary":summary,"encrypted_content":"opaque fixture"
+                }})
+            )
+            .unwrap();
+        }
+        let summaries = viewer.poll().unwrap().messages;
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].phase, "reasoning");
+        assert_eq!(
+            summaries[0].text,
+            "Checking the fixtures.\nTwo cases remain."
+        );
+
         writeln!(f, r#"{{"type":"response_item","payload":{{"type":"message","role":"assistant","content":[{{"type":"output_text","text":"done `\n<oai-mem-citation>p</oai-mem-citation>`"}}]}}}}"#).unwrap();
         writeln!(
             f,
@@ -509,5 +1041,169 @@ mod tests {
         assert!(found[0].archived);
         assert!(found[0].hidden);
         assert_eq!(found[0].meta.title, "session 1f8d6b3a");
+    }
+}
+
+/// Rollouts the reader used to miss or misread (synthetic fixtures).
+#[cfg(test)]
+mod rollout_gap_tests {
+    use super::*;
+    use crate::viewer::Viewer as _;
+    use serde_json::json;
+
+    const ID: &str = "2f8d6b3a-2f0e-4c53-9d1a-3a4b5c6d7e8f";
+
+    fn rollout(answer: &str) -> String {
+        let reply = format!(
+            "<send_user_message_question_reply>{}</send_user_message_question_reply>",
+            json!([{"questionItemId":"[\"request_user_input_async\",\"ask\",0]","question":"Which view?","answer":answer}])
+        );
+        let args = json!({"questions":[{"title":"Which view?","options":["Summary","Details"]}]});
+        [
+            json!({"type":"session_meta","payload":{"id":ID,"cwd":"/workspace/example"}}),
+            json!({"type":"turn_context","payload":{"model":"gpt-test"}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Report on the tests"}]}}),
+            json!({"type":"response_item","payload":{"type":"function_call","name":"request_user_input_async","call_id":"ask","arguments":args.to_string()}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":reply}]}}),
+        ]
+        .iter()
+        .map(|r| format!("{r}\n"))
+        .collect()
+    }
+
+    #[test]
+    fn a_question_answer_reads_as_the_persons_message_and_still_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("sessions/2026/09/24");
+        std::fs::create_dir_all(&day).unwrap();
+        let log = rollout("Details");
+        std::fs::write(
+            day.join(format!("rollout-2026-09-24T10-00-00-{ID}.jsonl")),
+            &log,
+        )
+        .unwrap();
+        let found = scan(dir.path(), &mut Heads::default());
+        let users: Vec<_> = viewer(&found[0])
+            .poll()
+            .unwrap()
+            .messages
+            .into_iter()
+            .filter(|m| m.role == Role::User)
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(users, ["Report on the tests", "Details"]);
+        // The question state reads the same record.
+        let state = crate::questions::input_requests(log.as_bytes(), ID);
+        assert!(state.pending.is_none());
+        assert!(state.resolved.contains("question:ask"));
+    }
+
+    #[test]
+    fn compressed_rollouts_are_discovered_and_read() {
+        use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("archived_sessions");
+        std::fs::create_dir_all(&day).unwrap();
+        let name = format!("rollout-2026-09-24T10-00-00-{ID}.jsonl");
+        let log = rollout("Summary");
+        std::fs::write(
+            day.join(format!("{name}.zst")),
+            compress_to_vec(log.as_bytes(), CompressionLevel::Fastest),
+        )
+        .unwrap();
+        let found = scan(dir.path(), &mut Heads::default());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, ID);
+        assert!(found[0].archived);
+        assert_eq!(found[0].meta.title, "Report on the tests");
+        assert_eq!(found[0].meta.cwd, PathBuf::from("/workspace/example"));
+        let mut reader = viewer(&found[0]);
+        let texts: Vec<_> = reader
+            .poll()
+            .unwrap()
+            .messages
+            .into_iter()
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(
+            texts.first().map(String::as_str),
+            Some("Report on the tests")
+        );
+        assert_eq!(texts.last().map(String::as_str), Some("Summary"));
+        // Its name alone gives the thread when the head does not.
+        assert_eq!(
+            filename_id(&day.join(format!("{name}.zst"))).as_deref(),
+            Some(ID)
+        );
+        // While both exist, the plain rollout is the session.
+        std::fs::write(day.join(&name), &log).unwrap();
+        let found = scan(dir.path(), &mut Heads::default());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, day.join(&name));
+        // A changed compressed file is found on its own.
+        std::fs::remove_file(day.join(&name)).unwrap();
+        let changed = scan_paths(
+            dir.path(),
+            &mut Heads::default(),
+            &[day.join(format!("{name}.zst"))],
+        );
+        assert_eq!(changed.len(), 1);
+    }
+    /// The registry already says what a compressed rollout's head would:
+    /// the walker takes it from there instead of decoding the rollout.
+    #[test]
+    fn compressed_rollout_heads_come_from_the_thread_registry() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("archived_sessions");
+        std::fs::create_dir_all(&root).unwrap();
+        let parent = "11111111-1111-4111-8111-111111111111";
+        let child = "5f8d6b3a-2f0e-4c53-9d1a-3a4b5c6d7e8f";
+        let owned = "6f8d6b3a-2f0e-4c53-9d1a-3a4b5c6d7e8f";
+        for id in [ID, child, owned] {
+            // Not a readable frame: only the registry can describe it.
+            std::fs::write(
+                root.join(format!("rollout-2026-09-24T10-00-00-{id}.jsonl.zst")),
+                b"not zstd",
+            )
+            .unwrap();
+        }
+        let state = rusqlite::Connection::open(dir.path().join("state_5.sqlite")).unwrap();
+        state
+            .execute_batch("CREATE TABLE threads(id TEXT,cwd TEXT,source TEXT,thread_source TEXT,originator TEXT,first_user_message TEXT)")
+            .unwrap();
+        let spawn = json!({"subagent":{"thread_spawn":{"parent_thread_id":parent}}}).to_string();
+        for (id, source, originator, first) in [
+            (ID, "vscode", "Codex Desktop", "Summarize the release notes"),
+            (
+                child,
+                spawn.as_str(),
+                "Codex Desktop",
+                "<environment_context>x</environment_context>",
+            ),
+            (owned, "vscode", "muster", "Owned elsewhere"),
+        ] {
+            state
+                .execute(
+                    "INSERT INTO threads VALUES(?1,'/workspace/example',?2,'user',?3,?4)",
+                    (id, source, originator, first),
+                )
+                .unwrap();
+        }
+        let mut found = scan(dir.path(), &mut Heads::default());
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(
+            found.len(),
+            2,
+            "a Muster-owned rollout is not a desktop session"
+        );
+        assert_eq!(found[0].id, ID);
+        assert_eq!(found[0].meta.title, "Summarize the release notes");
+        assert_eq!(found[0].meta.cwd, PathBuf::from("/workspace/example"));
+        assert_eq!(found[0].launch, "desktop");
+        assert!(!found[0].hidden && found[0].archived);
+        assert_eq!(found[1].id, child);
+        assert!(found[1].hidden);
+        assert_eq!(found[1].parent_id.as_deref(), Some(parent));
+        assert_eq!(found[1].meta.title, "session 5f8d6b3a");
     }
 }

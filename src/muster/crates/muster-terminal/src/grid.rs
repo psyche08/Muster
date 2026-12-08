@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 
 use muster_proto::v1::{TerminalFrame, TerminalLine};
+use unicode_width::UnicodeWidthChar;
 use vte::{Params, Perform};
 
 /// Colour: 0 = default, 0x01RRGGBB = rgb, 0x02000000 | index = palette.
@@ -28,14 +29,26 @@ pub struct Style {
 pub struct Cell {
     pub ch: char,
     pub style: Style,
+    /// Combining marks drawn on `ch` (`'\0'` when unused): they take no cell.
+    pub marks: [char; 2],
+}
+
+/// No combining marks.
+pub const NO_MARKS: [char; 2] = ['\0'; 2];
+
+impl Cell {
+    pub fn new(ch: char, style: Style) -> Self {
+        Self {
+            ch,
+            style,
+            marks: NO_MARKS,
+        }
+    }
 }
 
 impl Default for Cell {
     fn default() -> Self {
-        Self {
-            ch: ' ',
-            style: Style::default(),
-        }
+        Self::new(' ', Style::default())
     }
 }
 
@@ -74,7 +87,7 @@ pub fn encode_styles(cells: &[Cell]) -> Vec<u8> {
 
 /// The inverse of the 11-byte run encoding; shells decode it themselves.
 #[cfg(test)]
-fn decode_styles(bytes: &[u8]) -> Vec<StyleRun> {
+pub(crate) fn decode_styles(bytes: &[u8]) -> Vec<StyleRun> {
     bytes
         .chunks_exact(11)
         .map(|c| StyleRun {
@@ -86,6 +99,106 @@ fn decode_styles(bytes: &[u8]) -> Vec<StyleRun> {
             },
         })
         .collect()
+}
+
+/// The cells a character of text takes (Unicode's East Asian Width and
+/// emoji presentation, as `unicode-width` gives them): 0 for a combining mark,
+/// joiner or variation selector drawn with the character before it, 2 for a
+/// wide or fullwidth character or an emoji, else 1. A control character,
+/// which never reaches a grid, counts as 1.
+///
+/// Where the table parts from the `wcwidth` programs lay text out with
+/// (glibc and macOS agree), the program wins: a soft hyphen and the halfwidth
+/// Hangul filler take one cell, the Hangul filler two.
+pub fn char_cells(c: char) -> u8 {
+    match c {
+        '\u{AD}' | '\u{FFA0}' => 1,
+        '\u{3164}' => 2,
+        _ => c.width().map_or(1, |w| w.min(2) as u8),
+    }
+}
+
+/// Whether `c` takes two cells.
+pub fn is_wide(c: char) -> bool {
+    char_cells(c) == 2
+}
+
+/// Whether `c` takes no cell of its own.
+pub fn is_zero_width(c: char) -> bool {
+    char_cells(c) == 0
+}
+
+/// The cell to the right of a wide character: it holds no text.
+const WIDE_SPACER: char = '\0';
+
+/// Whether `row[i]` is the right half of the wide character before it. A
+/// spacer with no wide character before it is a blank cell of its own.
+fn is_right_half(row: &[Cell], i: usize) -> bool {
+    row[i].ch == WIDE_SPACER && i > 0 && row[i - 1].ch != WIDE_SPACER
+}
+
+/// A row as the wire carries it (ADR 0376): one character, one style unit and
+/// one width per character, never for the right half of a wide character; a
+/// cell's combining marks follow its character with width 0 and its style.
+/// `text` loses its trailing blanks; the style runs cover the whole row.
+fn wire_line(index: u32, row: &[Cell]) -> TerminalLine {
+    let mut units = Vec::with_capacity(row.len());
+    let mut widths = Vec::with_capacity(row.len());
+    for i in 0..row.len() {
+        if is_right_half(row, i) {
+            continue;
+        }
+        let cell = row[i];
+        let ch = if cell.ch == WIDE_SPACER { ' ' } else { cell.ch };
+        units.push(Cell::new(ch, cell.style));
+        let wide = i + 1 < row.len() && is_right_half(row, i + 1);
+        widths.push(if wide { 2 } else { 1 });
+        for mark in cell.marks.into_iter().filter(|m| *m != '\0') {
+            units.push(Cell::new(mark, cell.style));
+            widths.push(0);
+        }
+    }
+    let length = units
+        .iter()
+        .zip(&widths)
+        .rposition(|(unit, width)| unit.ch != ' ' || *width != 1)
+        .map_or(0, |i| i + 1);
+    widths.truncate(length);
+    if widths.iter().all(|w| *w == 1) {
+        widths.clear();
+    }
+    TerminalLine {
+        index,
+        text: units[..length].iter().map(|c| c.ch).collect(),
+        styles: encode_styles(&units),
+        cell_widths: widths,
+    }
+}
+
+/// The character position (as `TerminalFrame.cursor_x` counts) of column `x`:
+/// the right half of a wide character is that character.
+fn char_position(row: &[Cell], x: usize) -> u32 {
+    let x = if x < row.len() && is_right_half(row, x) {
+        x - 1
+    } else {
+        x
+    };
+    let before: usize = (0..x.min(row.len()))
+        .filter(|i| !is_right_half(row, *i))
+        .map(|i| 1 + row[i].marks.iter().filter(|m| **m != '\0').count())
+        .sum();
+    (before + x.saturating_sub(row.len())) as u32
+}
+
+/// Blank any wide character that an edit of `row[start..end]` would cut in
+/// half, so no lone half is left behind.
+fn split_wide_edges(row: &mut [Cell], start: usize, end: usize) {
+    for edge in [start, end] {
+        if edge < row.len() && is_right_half(row, edge) {
+            row[edge - 1] = Cell::new(' ', row[edge - 1].style);
+            row[edge] = Cell::new(' ', row[edge].style);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -122,6 +235,7 @@ pub struct Grid {
     all_dirty: bool,
     rev: u64,
     published_cursor: (u16, u16),
+    published_cursor_visible: bool,
     scrollback: VecDeque<Vec<Cell>>,
     scrollback_limit: usize,
     autowrap: bool,
@@ -150,6 +264,7 @@ impl Grid {
             all_dirty: true,
             rev: 0,
             published_cursor: (0, 0),
+            published_cursor_visible: true,
             scrollback: VecDeque::new(),
             scrollback_limit: 2000,
             autowrap: true,
@@ -194,12 +309,14 @@ impl Grid {
 
     /// The text of one row, trailing blanks trimmed.
     pub fn row_text(&self, row: u16) -> String {
-        let cells = &self.screen().rows[row as usize];
-        let mut text: String = cells.iter().map(|c| c.ch).collect();
-        while text.ends_with(' ') {
-            text.pop();
-        }
-        text
+        wire_line(row as u32, &self.screen().rows[row as usize]).text
+    }
+
+    /// The cursor as a frame carries it: (character position, row).
+    fn wire_cursor(&self) -> (u32, u32) {
+        let (x, y) = self.screen().cursor;
+        let row = &self.screen().rows[y as usize];
+        (char_position(row, x as usize), y as u32)
     }
 
     /// The rows changed since the last frame (or every row), as a frame.
@@ -208,22 +325,22 @@ impl Grid {
         let changed: Vec<u16> = (0..self.rows)
             .filter(|r| full || self.dirty[*r as usize])
             .collect();
-        if changed.is_empty() && self.published_cursor == self.screen().cursor {
+        if changed.is_empty()
+            && self.published_cursor == self.screen().cursor
+            && self.published_cursor_visible == self.cursor_visible
+        {
             return None;
         }
         self.rev += 1;
         let lines = changed
             .iter()
-            .map(|&r| TerminalLine {
-                index: r as u32,
-                text: self.row_text(r),
-                styles: encode_styles(&self.screen().rows[r as usize]),
-            })
+            .map(|&r| wire_line(r as u32, &self.screen().rows[r as usize]))
             .collect();
         self.dirty.fill(false);
         self.all_dirty = false;
-        let (cx, cy) = self.screen().cursor;
-        self.published_cursor = (cx, cy);
+        self.published_cursor = self.screen().cursor;
+        self.published_cursor_visible = self.cursor_visible;
+        let (cx, cy) = self.wire_cursor();
         Some(TerminalFrame {
             session: session.to_string(),
             rev: self.rev,
@@ -231,9 +348,10 @@ impl Grid {
             cols: self.cols as u32,
             rows: self.rows as u32,
             lines,
-            cursor_x: cx as u32,
-            cursor_y: cy as u32,
+            cursor_x: cx,
+            cursor_y: cy,
             ended: false,
+            cursor_hidden: !self.cursor_visible,
             ..Default::default()
         })
     }
@@ -244,22 +362,19 @@ impl Grid {
 
     /// A subscriber snapshot must not consume changes pending for other viewers.
     pub fn snapshot(&self, session: &str) -> TerminalFrame {
-        let (cx, cy) = self.screen().cursor;
+        let (cx, cy) = self.wire_cursor();
         TerminalFrame {
             session: session.into(),
             rev: self.rev,
             full: true,
             cols: self.cols as u32,
             rows: self.rows as u32,
-            cursor_x: cx as u32,
-            cursor_y: cy as u32,
+            cursor_x: cx,
+            cursor_y: cy,
             lines: (0..self.rows)
-                .map(|r| TerminalLine {
-                    index: r as u32,
-                    text: self.row_text(r),
-                    styles: encode_styles(&self.screen().rows[r as usize]),
-                })
+                .map(|r| wire_line(r as u32, &self.screen().rows[r as usize]))
                 .collect(),
+            cursor_hidden: !self.cursor_visible,
             ..Default::default()
         }
     }
@@ -278,6 +393,8 @@ impl Grid {
         }
         for screen in std::iter::once(&mut self.main).chain(self.alt.iter_mut()) {
             for row in &mut screen.rows {
+                // A narrower grid never keeps half of a wide character.
+                split_wide_edges(row, cols as usize, cols as usize);
                 row.resize(cols as usize, Cell::default());
             }
             while screen.rows.len() < rows as usize {
@@ -308,22 +425,15 @@ impl Grid {
         self.pending_wrap = false;
     }
 
-    /// Lines scrolled off the top, oldest first (bounded).
-    pub fn scrollback(&self, last: usize) -> Vec<String> {
-        self.scrollback
-            .iter()
-            .rev()
-            .take(last)
-            .map(|cells| {
-                let mut t: String = cells.iter().map(|c| c.ch).collect();
-                while t.ends_with(' ') {
-                    t.pop();
-                }
-                t
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
+    /// The last `last` lines of scrollback and screen, oldest first, as the
+    /// wire carries them (indexed from 0).
+    pub fn history(&self, last: usize) -> Vec<TerminalLine> {
+        let screen = self.screen().rows.iter();
+        let all = self.scrollback.iter().chain(screen);
+        let skip = (self.scrollback.len() + self.rows as usize).saturating_sub(last);
+        all.skip(skip)
+            .enumerate()
+            .map(|(i, cells)| wire_line(i as u32, cells))
             .collect()
     }
 
@@ -390,28 +500,83 @@ impl Grid {
     }
 
     fn put(&mut self, ch: char) {
+        // A combining mark, joiner or variation selector takes no cell in the
+        // program's layout either: it goes with the character just printed.
+        if is_zero_width(ch) {
+            self.attach_mark(ch);
+            return;
+        }
         if self.pending_wrap && self.autowrap {
             self.screen_mut().cursor.0 = 0;
             self.linefeed();
+        }
+        let mut ch = ch;
+        let mut wide = is_wide(ch) && self.cols > 1;
+        if wide && self.screen().cursor.0 + 1 >= self.cols {
+            if self.autowrap {
+                // A wide character does not split across rows.
+                self.screen_mut().cursor.0 = 0;
+                self.linefeed();
+            } else {
+                // Without autowrap it cannot fit in the last column.
+                (ch, wide) = (' ', false);
+            }
         }
         let pen = self.pen;
         let cols = self.cols;
         let (x, y) = self.screen().cursor;
         let screen = self.screen_mut();
-        if let Some(cell) = screen
-            .rows
-            .get_mut(y as usize)
-            .and_then(|r| r.get_mut(x as usize))
-        {
-            *cell = Cell { ch, style: pen };
+        if let Some(row) = screen.rows.get_mut(y as usize) {
+            let x = x as usize;
+            // Overwriting half of a wide character blanks its other half.
+            let end = (x + 1 + usize::from(wide)).min(row.len());
+            split_wide_edges(row, x, end);
+            if let Some(cell) = row.get_mut(x) {
+                *cell = Cell::new(ch, pen);
+            }
+            if wide {
+                if let Some(cell) = row.get_mut(x + 1) {
+                    *cell = Cell::new(WIDE_SPACER, pen);
+                }
+            }
         }
-        if x + 1 < cols {
-            screen.cursor.0 = x + 1;
+        let advance = if wide { 2 } else { 1 };
+        if x + advance < cols {
+            screen.cursor.0 = x + advance;
             self.pending_wrap = false;
         } else {
+            screen.cursor.0 = cols - 1;
             self.pending_wrap = true;
         }
         self.mark(y);
+    }
+
+    /// Draw `mark` on the character just printed: the cell under the cursor
+    /// while a wrap is pending, else the one before it (the whole of a wide
+    /// character). A third mark on one character, or one with nothing
+    /// before it, is dropped.
+    fn attach_mark(&mut self, mark: char) {
+        let (x, y) = self.screen().cursor;
+        let x = x as usize;
+        let at = if self.pending_wrap {
+            Some(x)
+        } else {
+            x.checked_sub(1)
+        };
+        let Some(mut at) = at else { return };
+        let Some(row) = self.screen_mut().rows.get_mut(y as usize) else {
+            return;
+        };
+        if at < row.len() && is_right_half(row, at) {
+            at -= 1;
+        }
+        let Some(cell) = row.get_mut(at).filter(|c| c.ch != WIDE_SPACER) else {
+            return;
+        };
+        if let Some(slot) = cell.marks.iter_mut().find(|m| **m == '\0') {
+            *slot = mark;
+            self.mark(y);
+        }
     }
 
     fn move_to(&mut self, x: i32, y: i32) {
@@ -437,14 +602,15 @@ impl Grid {
             1 => 0..(x as usize + 1).min(cols),
             _ => 0..cols,
         };
-        let blank = Cell {
-            ch: ' ',
-            style: Style {
+        let blank = Cell::new(
+            ' ',
+            Style {
                 bg: self.pen.bg,
                 ..Style::default()
             },
-        };
+        );
         if let Some(row) = self.screen_mut().rows.get_mut(y as usize) {
+            split_wide_edges(row, range.start, range.end);
             for cell in &mut row[range] {
                 *cell = blank;
             }
@@ -483,13 +649,13 @@ impl Grid {
         let bg = self.pen.bg;
         if let Some(row) = self.screen_mut().rows.get_mut(r as usize) {
             for cell in row.iter_mut() {
-                *cell = Cell {
-                    ch: ' ',
-                    style: Style {
+                *cell = Cell::new(
+                    ' ',
+                    Style {
                         bg,
                         ..Style::default()
                     },
-                };
+                );
             }
         }
         self.mark(r);
@@ -673,8 +839,10 @@ impl Perform for Grid {
                 let n = param(params, 0, 1) as usize;
                 let cols = self.cols as usize;
                 if let Some(row) = self.screen_mut().rows.get_mut(y as usize) {
-                    for _ in 0..n.min(cols - x as usize) {
-                        row.remove(x as usize);
+                    let x = x as usize;
+                    split_wide_edges(row, x, (x + n).min(cols));
+                    for _ in 0..n.min(cols - x) {
+                        row.remove(x);
                         row.push(Cell::default());
                     }
                 }
@@ -684,9 +852,19 @@ impl Perform for Grid {
                 let n = param(params, 0, 1) as usize;
                 let cols = self.cols as usize;
                 if let Some(row) = self.screen_mut().rows.get_mut(y as usize) {
-                    for _ in 0..n.min(cols - x as usize) {
-                        row.insert(x as usize, Cell::default());
+                    let x = x as usize;
+                    split_wide_edges(row, x, x);
+                    for _ in 0..n.min(cols - x) {
+                        row.insert(x, Cell::default());
                         row.pop();
+                    }
+                    // A wide character pushed into the last column lost its
+                    // right half.
+                    if row
+                        .last()
+                        .is_some_and(|c| c.ch != WIDE_SPACER && is_wide(c.ch))
+                    {
+                        row[cols - 1] = Cell::new(' ', row[cols - 1].style);
                     }
                 }
                 self.mark(y);
@@ -695,6 +873,7 @@ impl Perform for Grid {
                 let n = param(params, 0, 1) as usize;
                 let cols = self.cols as usize;
                 if let Some(row) = self.screen_mut().rows.get_mut(y as usize) {
+                    split_wide_edges(row, x as usize, (x as usize + n).min(cols));
                     for cell in &mut row[x as usize..(x as usize + n).min(cols)] {
                         *cell = Cell::default();
                     }
@@ -802,6 +981,203 @@ mod tests {
     }
 
     #[test]
+    fn wide_characters_take_two_cells_and_hide_the_cursor_when_asked() {
+        let mut g = Grid::new(6, 2);
+        g.feed("中a".as_bytes());
+        assert_eq!(
+            g.cursor(),
+            (3, 0),
+            "the wide character advances two columns"
+        );
+        assert_eq!(g.row_text(0), "中a");
+        g.feed(b"\x1b[1;2Hb");
+        assert_eq!(
+            g.row_text(0),
+            " ba",
+            "overwriting half of it blanks the other half"
+        );
+        g.feed("\x1b[2;6H字".as_bytes());
+        assert_eq!(
+            (g.row_text(1).as_str(), g.cursor()),
+            ("字", (2, 1)),
+            "a wide character in the last column wraps whole to a new row"
+        );
+        g.feed(b"\x1b[?25l");
+        let frame = g.frame("s").unwrap();
+        assert!(frame.cursor_hidden);
+        g.feed(b"\x1b[?25h");
+        assert!(
+            !g.frame("s").unwrap().cursor_hidden,
+            "showing the cursor alone is a frame"
+        );
+    }
+
+    #[test]
+    fn wide_characters_reach_the_wire_one_unit_per_character() {
+        let mut g = Grid::new(8, 1);
+        g.feed("\x1b[31m中\x1b[0ma".as_bytes());
+        let frame = g.frame("s").unwrap();
+        let line = &frame.lines[0];
+        assert_eq!(line.text, "中a");
+        assert_eq!(line.cell_widths, vec![2, 1]);
+        let runs = decode_styles(&line.styles);
+        assert_eq!(runs[0].len, 1, "the wide character is one style unit");
+        assert_eq!(runs[0].style.fg, 0x0200_0001);
+        assert_eq!(
+            runs.iter().map(|r| r.len as usize).sum::<usize>(),
+            7,
+            "two characters, then the five blank cells"
+        );
+        assert_eq!(
+            (frame.cursor_x, frame.cursor_y),
+            (2, 0),
+            "the cursor counts characters"
+        );
+        assert_eq!(frame.cols, 8, "cols counts cells");
+
+        g.feed("e\u{301}\u{FE0F}x".as_bytes());
+        assert_eq!(g.row_text(0), "中ae\u{301}\u{FE0F}x", "marks take no cell");
+        assert_eq!(g.cursor(), (5, 0));
+        let frame = g.frame("s").unwrap();
+        assert_eq!(frame.lines[0].cell_widths, vec![2, 1, 1, 0, 0, 1]);
+        assert_eq!(
+            frame.cursor_x, 6,
+            "the marks are characters before the cursor"
+        );
+        assert_eq!(
+            decode_styles(&frame.lines[0].styles)
+                .iter()
+                .map(|r| r.len as usize)
+                .sum::<usize>(),
+            9
+        );
+
+        let narrow = Grid::new(4, 1).snapshot("s");
+        assert!(
+            narrow.lines[0].cell_widths.is_empty(),
+            "a row of narrow cells sends no widths"
+        );
+    }
+
+    #[test]
+    fn widths_follow_the_programs_where_the_table_differs() {
+        assert_eq!(char_cells('\u{AD}'), 1, "soft hyphen");
+        assert_eq!(char_cells('\u{3164}'), 2, "Hangul filler");
+        assert_eq!(char_cells('\u{FFA0}'), 1, "halfwidth Hangul filler");
+        assert_eq!(char_cells('\u{1F44D}'), 2);
+        // A skin tone takes its own two cells, as the shell's wcwidth gives
+        // it; only a terminal that clusters emoji draws it on the one before.
+        let mut g = Grid::new(8, 1);
+        g.feed("\u{1F44D}\u{1F3FB}x".as_bytes());
+        assert_eq!(g.cursor(), (5, 0));
+        assert_eq!(g.frame("s").unwrap().lines[0].cell_widths, vec![2, 2, 1]);
+        // A soft hyphen keeps its cell, as `ls` pads for it.
+        let mut g = Grid::new(8, 1);
+        g.feed("a\u{AD}b".as_bytes());
+        assert_eq!(g.cursor(), (3, 0));
+    }
+
+    #[test]
+    fn a_cursor_on_the_right_half_is_on_the_wide_character() {
+        let mut g = Grid::new(4, 1);
+        g.feed("ab中".as_bytes());
+        assert_eq!(g.cursor(), (3, 0), "a wrap is pending on the right half");
+        assert_eq!(g.frame("s").unwrap().cursor_x, 2);
+        let mut g = Grid::new(8, 1);
+        g.feed("中a\x1b[1;2H".as_bytes());
+        assert_eq!(g.frame("s").unwrap().cursor_x, 0);
+    }
+
+    #[test]
+    fn marks_stay_on_their_character() {
+        // Decomposed Hangul: a wide initial with two marks, then a narrow letter.
+        let mut g = Grid::new(8, 1);
+        g.feed("\u{1112}\u{1161}\u{11AB}x".as_bytes());
+        assert_eq!(g.cursor(), (3, 0));
+        let line = &g.frame("s").unwrap().lines[0];
+        assert_eq!(line.text, "\u{1112}\u{1161}\u{11AB}x");
+        assert_eq!(line.cell_widths, vec![2, 0, 0, 1]);
+        // Thai: a consonant with a vowel and a tone mark above it.
+        let mut g = Grid::new(8, 1);
+        g.feed("\u{0E01}\u{0E35}\u{0E48}!".as_bytes());
+        assert_eq!(g.row_text(0), "\u{0E01}\u{0E35}\u{0E48}!");
+        assert_eq!(g.cursor(), (2, 0));
+        // A third mark, or one with nothing before it, is dropped.
+        let mut g = Grid::new(8, 1);
+        g.feed("\u{301}e\u{301}\u{302}\u{303}".as_bytes());
+        assert_eq!(g.row_text(0), "e\u{301}\u{302}");
+        // A mark printed while a wrap is pending goes on the last character.
+        let mut g = Grid::new(2, 2);
+        g.feed("a\u{3042}\u{3099}".as_bytes());
+        assert_eq!(g.row_text(0), "a");
+        assert_eq!(g.row_text(1), "\u{3042}\u{3099}");
+        let mut g = Grid::new(2, 1);
+        g.feed("ab\u{301}".as_bytes());
+        assert_eq!(g.row_text(0), "ab\u{301}");
+        // Overwriting the character drops its marks.
+        g.feed(b"\x1b[1;2Hc");
+        assert_eq!(g.row_text(0), "ac");
+    }
+
+    #[test]
+    fn a_wide_character_never_keeps_half_a_cell() {
+        let mut g = Grid::new(4, 1);
+        g.feed("ab中".as_bytes());
+        g.resize(3, 1);
+        let line = &g.snapshot("s").lines[0];
+        assert_eq!(
+            (line.text.as_str(), line.cell_widths.is_empty()),
+            ("ab", true)
+        );
+        let mut g = Grid::new(4, 1);
+        g.feed("\x1b[?7labc中".as_bytes());
+        assert_eq!(g.row_text(0), "abc", "without autowrap it does not fit");
+        assert!(g.snapshot("s").lines[0].cell_widths.is_empty());
+    }
+
+    #[test]
+    fn edits_that_cut_a_wide_character_blank_both_halves() {
+        let cases: [(&[u8], &str); 5] = [
+            (b"\x1b[1;2H\x1b[P", " ab"),
+            (b"\x1b[1;2H\x1b[@", "   ab"),
+            (b"\x1b[1;1H\x1b[X", "  ab"),
+            (b"\x1b[1;2H\x1b[K", ""),
+            (b"\x1b[1;2H\x1b[1K", "  ab"),
+        ];
+        for (edit, row) in cases {
+            let mut g = Grid::new(6, 1);
+            g.feed("中ab".as_bytes());
+            g.feed(edit);
+            assert_eq!(g.row_text(0), row, "{:?}", String::from_utf8_lossy(edit));
+            let line = &g.snapshot("s").lines[0];
+            assert!(!line.text.contains('\0'));
+            assert!(
+                line.cell_widths.is_empty(),
+                "no half of the wide character is left"
+            );
+        }
+        let mut g = Grid::new(4, 1);
+        g.feed("ab中\x1b[1;1H\x1b[@".as_bytes());
+        assert_eq!(
+            g.row_text(0),
+            " ab",
+            "a wide character pushed to the last column is blanked"
+        );
+    }
+
+    #[test]
+    fn history_carries_scrollback_and_screen_as_wire_lines() {
+        let mut g = Grid::new(6, 2);
+        g.feed("one\r\n中\r\nthree".as_bytes());
+        let lines = g.history(10);
+        let text: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(text, ["one", "中", "three"]);
+        assert_eq!(lines.iter().map(|l| l.index).collect::<Vec<_>>(), [0, 1, 2]);
+        assert_eq!(lines[1].cell_widths, vec![2]);
+        assert_eq!(g.history(2).len(), 2);
+    }
+
+    #[test]
     fn subscriber_snapshot_preserves_pending_rows_and_cursor_only_updates() {
         let mut grid = Grid::new(20, 4);
         let initial = grid.full_frame("s");
@@ -827,7 +1203,8 @@ mod tests {
         assert_eq!(g.cursor(), (4, 1));
         g.feed(b"d\r\nnext");
         assert_eq!(text(&g), vec!["d", "next"]);
-        assert_eq!(g.scrollback(10), vec!["hello", " worl"]);
+        let history: Vec<String> = g.history(10).into_iter().map(|l| l.text).collect();
+        assert_eq!(history, vec!["hello", " worl", "d", "next"]);
     }
 
     #[test]

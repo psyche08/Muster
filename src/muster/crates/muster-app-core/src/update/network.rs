@@ -79,7 +79,7 @@ pub(super) fn admin_request(
             let client = backend.client_for(&device, &self_id).await?;
             match unary(&client, req).await? {
                 Resp::NetworkStatus(status) => Ok(Some(status)),
-                Resp::Ack(_) => Ok(None),
+                Resp::Ack(_) | Resp::PresenceInfo(_) => Ok(None),
                 Resp::Policy(_) | Resp::OpResult(_) => Ok(None),
                 _ => Err(unexpected()),
             }
@@ -491,7 +491,26 @@ pub(super) fn intent_remove_device(state: &mut State, ctx: &Ctx, r: app::RemoveD
     )
 }
 
-pub(super) fn intent_set_scopes(state: &mut State, ctx: &Ctx, s: app::SetScopes) {
+pub(super) fn intent_set_scopes(state: &mut State, ctx: &Ctx, mut s: app::SetScopes) {
+    // Multica control requires view. Module provider choices can stay dormant.
+    if !s.scopes.iter().any(|scope| scope == "multica.view") {
+        s.scopes.retain(|scope| scope != "multica.control");
+    }
+    // While a Basic grant remains selected, keep its hidden Advanced rules.
+    if !s.clear_saved_port_rules
+        && s.scopes.iter().any(|scope| scope == "net:*")
+        && let Some(network) = &state.network
+        && network.access_mode != "advanced"
+        && let Some(member) = network.members.iter().find(|m| m.device_id == s.device_id)
+    {
+        s.scopes.extend(
+            member
+                .scopes
+                .iter()
+                .filter(|scope| scope.starts_with("net:") && *scope != "net:*")
+                .cloned(),
+        );
+    }
     admin_request(
         state,
         ctx,
@@ -505,13 +524,53 @@ pub(super) fn intent_set_scopes(state: &mut State, ctx: &Ctx, s: app::SetScopes)
     )
 }
 
-pub(super) fn intent_set_policy(state: &mut State, ctx: &Ctx, p: app::SetPolicy) {
-    let device = state.target();
+pub(super) fn intent_set_network_access_mode(
+    state: &mut State,
+    ctx: &Ctx,
+    request: v1::NetworkSetAccessModeRequest,
+) {
+    admin_request(
+        state,
+        ctx,
+        "network access mode",
+        String::new(),
+        Req::NetworkSetAccessMode(request),
+    );
+}
+
+pub(super) fn edit_application_access(state: &mut State, edit: app::EditApplicationAccess) {
+    let Some(policy) = state.policy.as_ref() else {
+        return;
+    };
+    let id = edit.bundle_id.trim();
+    if state.screen != Screen::Settings || id.is_empty() {
+        return;
+    }
+    let list = state
+        .application_access_draft
+        .get_or_insert_with(|| policy.ax_allowlist.clone());
+    if edit.enabled {
+        if !list.iter().any(|bundle| bundle == id) {
+            list.push(id.to_owned());
+        }
+    } else {
+        list.retain(|bundle| bundle != id);
+    }
+    if *list == policy.ax_allowlist {
+        state.application_access_draft = None;
+    }
+}
+
+pub(super) fn intent_set_policy(state: &mut State, ctx: &Ctx, mut p: app::SetPolicy) {
+    if let (Some(policy), Some(list)) = (&mut p.policy, &state.application_access_draft) {
+        policy.ax_allowlist.clone_from(list);
+    }
+    // Settings loads its policy from the local daemon even after viewing another member.
     admin_request(
         state,
         ctx,
         "policy",
-        device,
+        state.self_id.clone(),
         Req::PolicySet(v1::PolicySetRequest { policy: p.policy }),
     );
 }
@@ -577,16 +636,47 @@ pub(super) fn intent_desktop_setup_action(
     ctx: &Ctx,
     action: app::DesktopSetupAction,
 ) {
-    if state.embedded
-        || !state
-            .self_info
-            .as_ref()
-            .is_some_and(|i| i.platform == "macos")
-    {
+    use app::desktop_setup_action::Action;
+
+    if state.embedded {
         return;
     }
-    match app::desktop_setup_action::Action::try_from(action.action) {
-        Ok(app::desktop_setup_action::Action::Restart) => {
+    match Action::try_from(action.action) {
+        Ok(Action::RetryVnet) => {
+            if state.screen != Screen::Settings
+                || state.busy > 0
+                || !state
+                    .self_info
+                    .as_ref()
+                    .and_then(|info| info.state.as_ref())
+                    .is_some_and(|local| local.can_retry_vnet)
+            {
+                return;
+            }
+            state.busy += 1;
+            let client = ctx.backend.local();
+            spawn(ctx, async move {
+                let result = match unary(
+                    &client,
+                    Req::NetworkRetryVnet(v1::NetworkRetryVnetRequest {}),
+                )
+                .await
+                {
+                    Ok(Resp::Ack(_)) => Ok(None),
+                    Ok(_) => Err(unexpected()),
+                    Err(error) => Err(error),
+                };
+                Msg::Done {
+                    what: "vnet retry",
+                    result,
+                }
+            });
+        }
+        _ if !state
+            .self_info
+            .as_ref()
+            .is_some_and(|info| info.platform == "macos") => {}
+        Ok(Action::Restart) => {
             if !state.can_restart_desktop() {
                 state.desktop_setup_error =
                     "请先结束当前发送、终端连接或 Locked Use，再重启。".into();
@@ -600,12 +690,12 @@ pub(super) fn intent_desktop_setup_action(
                 app::effect::Ef::RestartDesktop(app::RestartDesktop {}),
             );
         }
-        Ok(app::desktop_setup_action::Action::Check) => {
+        Ok(Action::Check) => {
             load_basics(state, ctx);
         }
-        Ok(app::desktop_setup_action::Action::Show) => state.desktop_setup_dismissed = false,
-        Ok(app::desktop_setup_action::Action::Dismiss) => state.desktop_setup_dismissed = true,
-        Ok(app::desktop_setup_action::Action::Install) => {
+        Ok(Action::Show) => state.desktop_setup_dismissed = false,
+        Ok(Action::Dismiss) => state.desktop_setup_dismissed = true,
+        Ok(Action::Install) => {
             state.desktop_setup_error.clear();
             effect(
                 state,
@@ -661,6 +751,16 @@ pub(super) fn intent_request_terminal_authorization(state: &mut State, ctx: &Ctx
 pub(super) fn intent_request_accessibility(state: &mut State, ctx: &Ctx) {
     if ctx.backend.daemon().is_some() {
         log::debug!("accessibility is a desktop matter; ignored");
+        return;
+    }
+    // Already granted: no system prompt and no Settings pane (ADR 0227).
+    if state
+        .self_info
+        .as_ref()
+        .and_then(|i| i.state.as_ref())
+        .is_some_and(|s| s.accessibility == "granted")
+    {
+        log::debug!("accessibility already granted; not asking again");
         return;
     }
     state.busy += 1;
@@ -1147,11 +1247,19 @@ pub(super) fn msg_done(
             if what == "native terminal" {
                 state.toast("Native window opened on the session’s device", false);
             }
-            if what == "relay" || what == "accessibility" {
+            if matches!(what, "relay" | "accessibility" | "Presence enrollment") {
                 load_basics(state, ctx);
             }
         }
-        Err(error) => state.toast(format!("{what}: {error}"), true),
+        Err(error) => {
+            if what == "Forced mask" || what == "admin" {
+                super::device_blackout::failed(state, None);
+            }
+            state.toast(format!("{what}: {error}"), true)
+        }
+    }
+    if what == "vnet retry" {
+        load_basics(state, ctx);
     }
     if what == "decide" {
         load_pending(ctx);

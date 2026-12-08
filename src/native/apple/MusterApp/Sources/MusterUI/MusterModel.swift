@@ -19,12 +19,42 @@ import AppKit
 import IOKit.pwr_mgt
 #endif
 
+/// How a desktop app brings up its musterd before the main page (ADR 0227).
+/// Both closures run Shared Rust off the main thread.
+public struct DesktopLaunch: Sendable {
+    /// The installed app, whose daemon launchd runs (false: a development
+    /// build next to a daemon started by hand).
+    public var managed: Bool
+    public var check: @Sendable () async throws -> DesktopStartup
+    public var prepare: @Sendable () async throws -> Void
+
+    public init(managed: Bool,
+                check: @escaping @Sendable () async throws -> DesktopStartup,
+                prepare: @escaping @Sendable () async throws -> Void) {
+        self.managed = managed
+        self.check = check
+        self.prepare = prepare
+    }
+}
+
+/// What the app asks before its main page.
+public enum DesktopGate: Equatable {
+    /// musterd is not running.
+    case start(needsAdmin: Bool, managed: Bool)
+    /// musterd runs from an older registration.
+    case migrate(needsAdmin: Bool)
+}
+
 @MainActor
 public final class MusterModel: ObservableObject {
     private var appliedDiagnosticMarker = ""
     @Published public private(set) var vm = ViewModel()
     @Published public private(set) var started = false
     @Published public var startError: String?
+    /// A desktop's question before its main page; nil once answered.
+    @Published public private(set) var gate: DesktopGate?
+    /// The gate's Start or Move is running.
+    @Published public private(set) var gateBusy = false
     /// An effect waiting for the camera (iOS) or a pasted invite (macOS).
     @Published public var scanRequest: UInt64?
     /// Local authentication in progress: the reason shown to the user.
@@ -34,6 +64,7 @@ public final class MusterModel: ObservableObject {
     public let keys: MusterKeys
     private var config: MusterConfig?
     private var preparation: (@Sendable () async throws -> Void)?
+    private var desktop: DesktopLaunch?
     private var startupTask: Task<Void, Never>?
 
     public init(keys: MusterKeys? = nil) {
@@ -58,6 +89,7 @@ public final class MusterModel: ObservableObject {
         guard core == nil, startupTask == nil else { return }
         self.config = config
         preparation = prepare
+        desktop = nil
         startError = nil
         guard let prepare else { createCore(config: config); return }
         startupTask = Task { [weak self] in
@@ -70,6 +102,73 @@ public final class MusterModel: ObservableObject {
                 self?.startError = "\(error)"
             }
         }
+    }
+
+    /// Starts a desktop: the main page opens only once musterd answers.
+    /// Shared Rust selects automatic preparation or a confirmation gate.
+    public func start(config: MusterConfig, desktop: DesktopLaunch) {
+        guard core == nil, startupTask == nil else { return }
+        self.config = config
+        self.desktop = desktop
+        preparation = nil
+        startError = nil
+        gate = nil
+        startupTask = Task { [weak self] in
+            defer { self?.startupTask = nil }
+            do {
+                let startup = try await desktop.check()
+                try Task.checkCancellation()
+                switch startup {
+                case .ready:
+                    self?.createCore(config: config)
+                case .start(let needsAdmin, automatic: true):
+                    do {
+                        try await desktop.prepare()
+                    } catch {
+                        self?.gate = .start(needsAdmin: needsAdmin, managed: desktop.managed)
+                        throw error
+                    }
+                    try Task.checkCancellation()
+                    self?.createCore(config: config)
+                case .start(let needsAdmin, automatic: false):
+                    self?.gate = .start(needsAdmin: needsAdmin, managed: desktop.managed)
+                case .migrate(let needsAdmin):
+                    self?.gate = .migrate(needsAdmin: needsAdmin)
+                }
+            } catch {
+                self?.startError = "\(error)"
+            }
+        }
+    }
+
+    /// The gate's Start (or Move): install and start musterd, then open the
+    /// main page. A failure stays on the gate with its message.
+    public func startService() {
+        guard gate != nil, let config, let desktop, core == nil, startupTask == nil else { return }
+        startError = nil
+        gateBusy = true
+        startupTask = Task { [weak self] in
+            defer {
+                self?.startupTask = nil
+                self?.gateBusy = false
+            }
+            do {
+                try await desktop.prepare()
+                try Task.checkCancellation()
+                self?.gate = nil
+                self?.createCore(config: config)
+            } catch {
+                self?.startError = "\(error)"
+            }
+        }
+    }
+
+    /// The move can wait: musterd already answers.
+    public func continueWithoutMigration() {
+        guard case .migrate = gate, let config, core == nil, startupTask == nil else { return }
+        gate = nil
+        startError = nil
+        createCore(config: config)
     }
 
     private func createCore(config: MusterConfig) {
@@ -118,7 +217,11 @@ public final class MusterModel: ObservableObject {
     /// not running yet).
     public func retry() {
         guard let config, core == nil else { return }
-        start(config: config, prepare: preparation)
+        if let desktop {
+            start(config: config, desktop: desktop)
+        } else {
+            start(config: config, prepare: preparation)
+        }
     }
 
     public func lifecycle(_ phase: ScenePhase) {
@@ -217,6 +320,8 @@ public final class MusterModel: ObservableObject {
             #if os(macOS)
             if finish.exit {
                 core.answer(effect: id, ok: true)
+                // The same exit as a restart: a sheet's modal session must
+                // not hold the request while the updater waits (ADR 0406).
                 DesktopRestart.quit()
             } else {
                 DesktopUpdateLifecycle.restoreService()
@@ -227,10 +332,13 @@ public final class MusterModel: ObservableObject {
             #endif
         case .restartDesktop:
             #if os(macOS)
-            NSLog("muster: restart: effect received")
             do {
+                NSLog("muster: restart: effect received")
                 try DesktopRestart.schedule()
                 core.answer(effect: id, ok: true)
+                // Leave the modal session before terminating: AppKit can
+                // otherwise defer the request and the relauncher waits
+                // without opening a new app (ADR 0406).
                 core.desktopSetup(.dismiss)
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 150_000_000)
@@ -249,6 +357,14 @@ public final class MusterModel: ObservableObject {
                 core.answer(effect: id, ok: true)
             } catch {
                 core.answer(effect: id, ok: false, error: error.localizedDescription)
+            }
+            #else
+            core.answer(effect: id, ok: false, error: "Requires macOS")
+            #endif
+        case .fileGuard(let request):
+            #if os(macOS)
+            FileGuardAdapter.shared.perform(request) { ok, error, facts in
+                core.answer(effect: id, ok: ok, error: error, data: (try? facts.serializedData()) ?? Data())
             }
             #else
             core.answer(effect: id, ok: false, error: "Requires macOS")

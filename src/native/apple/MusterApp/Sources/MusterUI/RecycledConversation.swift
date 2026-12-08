@@ -26,6 +26,22 @@ struct ConversationTabContent<Content: View>: View {
     }
 }
 
+extension View {
+    /// Rows are hosted outside this SwiftUI tree, so each gets the
+    /// representable's environment. Handed over whole with
+    /// `.environment(\.self, …)`, a changed display preference reached a view
+    /// at a row's root but not views nested inside it, so an open conversation
+    /// stayed rendered after the raw-text switch. The values that make up the
+    /// rows' appearance key are therefore also set one by one.
+    func transcriptRowEnvironment(_ environment: EnvironmentValues) -> some View {
+        self.environment(\.self, environment)
+            .environment(\.conversationStyle, environment.conversationStyle)
+            .environment(\.conversationRendering, environment.conversationRendering)
+            .environment(\.colorScheme, environment.colorScheme)
+            .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
+    }
+}
+
 #if os(iOS)
 /// UIKit owns only row layout and transient presentation state. Rust supplies the complete
 /// presentation window and every load/send/answer decision.
@@ -41,6 +57,7 @@ struct RecycledConversation: UIViewControllerRepresentable {
     var loadEarlier: () -> Void = {}
     @Environment(\.self) private var environment
     @Environment(\.conversationStyle) private var style
+    @Environment(\.conversationRendering) private var rendering
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -56,10 +73,10 @@ struct RecycledConversation: UIViewControllerRepresentable {
         controller.onLatest = { value in if binding.wrappedValue != value { binding.wrappedValue = value } }
         controller.update(chat: chat, showsInteractions: showsInteractions,
                           spacing: style == .claude ? 20 : 14, columnWidth: style.columnWidth,
-                          appearance: "\(style.rawValue):\(scheme):\(typeSize)", jump: jumpToLatest, hold: holdPosition,
-                          header: AnyView(header.environment(\.self, environment)),
-                          interactions: AnyView(interactions.environment(\.self, environment)),
-                          content: { AnyView(blockContent($0).environment(\.self, environment)) })
+                          appearance: "\(style.rawValue):\(rendering.rawValue):\(scheme):\(typeSize)", jump: jumpToLatest, hold: holdPosition,
+                          header: AnyView(header.transcriptRowEnvironment(environment)),
+                          interactions: AnyView(interactions.transcriptRowEnvironment(environment)),
+                          content: { AnyView(blockContent($0).transcriptRowEnvironment(environment)) })
     }
 }
 
@@ -173,7 +190,13 @@ final class ConversationCollectionController: UIViewController, UICollectionView
         let changed = rows.filter { row in
             switch row {
             case .header: return restyle || previousChat?.loading != chat.loading || previousChat?.loadError != chat.loadError || previousChat?.hasEarlier_p != chat.hasEarlier_p || previousChat?.messageCount != chat.messageCount || previousChat?.session.transcriptNotice != chat.session.transcriptNotice
-            case .block(let id): return restyle || old[id] != blocks[id]
+            case .block(let id):
+                let formChanged = blocks[id]?.message.questions.isEmpty == false && (
+                    previousChat?.interactions != chat.interactions ||
+                    previousChat?.respondingInteraction != chat.respondingInteraction ||
+                    previousChat?.responseError != chat.responseError ||
+                    previousChat?.responseUnknown != chat.responseUnknown)
+                return restyle || old[id] != blocks[id] || formChanged
             case .interactions: return false
             }
         }

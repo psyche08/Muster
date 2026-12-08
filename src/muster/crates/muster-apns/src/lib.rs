@@ -15,11 +15,15 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+#[cfg(unix)]
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 
 /// Push kind 1 in `SetPushToken` (app.proto): an APNs device token.
@@ -255,6 +259,7 @@ pub fn reply(env: Environment, outcome: &Outcome) -> String {
 }
 
 /// Answers hook requests on `listener` until it fails.
+#[cfg(unix)]
 pub async fn serve<T: Transport>(listener: UnixListener, pusher: Arc<Pusher<T>>) -> Result<()> {
     loop {
         let (stream, _) = listener.accept().await?;
@@ -267,6 +272,7 @@ pub async fn serve<T: Transport>(listener: UnixListener, pusher: Arc<Pusher<T>>)
     }
 }
 
+#[cfg(unix)]
 async fn handle<T: Transport>(stream: UnixStream, pusher: &Pusher<T>) -> Result<()> {
     let (read, mut write) = stream.into_split();
     let mut line = String::new();
@@ -305,6 +311,7 @@ async fn handle<T: Transport>(stream: UnixStream, pusher: &Pusher<T>) -> Result<
 }
 
 /// The hook's side: sends one request and returns the reply line.
+#[cfg(unix)]
 pub fn request(socket: &Path, request: &Request) -> Result<String> {
     use std::io::{BufRead, Write};
     let mut stream = std::os::unix::net::UnixStream::connect(socket)
@@ -315,4 +322,9 @@ pub fn request(socket: &Path, request: &Request) -> Result<String> {
     let mut answer = String::new();
     std::io::BufReader::new(stream).read_line(&mut answer)?;
     Ok(answer.trim_end().to_string())
+}
+
+#[cfg(not(unix))]
+pub fn request(_socket: &Path, _request: &Request) -> Result<String> {
+    bail!("the APNs relay hook requires a Unix socket")
 }

@@ -1,0 +1,82 @@
+"""Resolve the integration commit's desktop version and stamp release project files."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+ANCHOR = "83af86ad489cdd4915827cfa1ba285f0f75bcb6d"  # First-parent integration of 1.2.0 (139).
+MAIN_BASE = "fa0922ca08b5a0785102b9ff32c9b4e0e81db88e"  # Main baseline when the integration PR was prepared.
+MAIN_BASE_DISTANCE = 24  # Continue the refactor release sequence (ADR 0372).
+PRE_150 = "94f9cdeb5dc7775b4e57a0b7df9e4623aae4e7a7"  # Parent of the 1.5.0 integration (ADR 0402).
+PRE_160 = "1e42c76f4e3cf1c1169f32a9b8f3d96653c8d436"  # Parent of the 1.6.0 integration on main (ADR 0403).
+# Product-version milestones, newest first: the first integration after each
+# commit on its first-parent line takes that number, later ones advance the patch.
+MILESTONES = ((PRE_160, 160), (PRE_150, 150))
+APPLE = Path("src/native/apple/MusterApp")
+
+
+def version_string(number):
+    major, digits = divmod(number, 100)
+    minor, patch = divmod(digits, 10)
+    return f"{major}.{minor}.{patch}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stamp-next", action="store_true", help="prepare metadata for the next commit")
+    mode.add_argument("--check", action="store_true", help="verify metadata at HEAD")
+    args = parser.parse_args()
+    def git(*arguments):
+        return subprocess.check_output(["git", *arguments], cwd=ROOT, text=True).strip()
+    anchor = git("rev-parse", "--verify", ANCHOR + "^{commit}")
+    history = git("rev-list", "--first-parent", "HEAD").splitlines()
+    if anchor in history:
+        distance = history.index(anchor)
+    elif MAIN_BASE in history and subprocess.run(
+        ["git", "merge-base", "--is-ancestor", anchor, "HEAD"], cwd=ROOT
+    ).returncode == 0:
+        distance = MAIN_BASE_DISTANCE + history.index(MAIN_BASE)
+    else:
+        parser.error("no integrated desktop release anchor in this history")
+    step = int(args.stamp_next)
+    build = 139 + distance + step
+    product_number = 120 + distance + step
+    for baseline, number in MILESTONES:
+        if baseline in history:
+            since_baseline = history.index(baseline) + step
+            if since_baseline > 0:
+                product_number = number + since_baseline - 1
+                break
+    version = version_string(product_number)
+    if args.stamp_next or args.check:
+        fields = {
+            Path("src/native/windows/Muster.csproj"): [(r"(<Version>)[\d.]+(</Version>)", version, 1)],
+            APPLE / "project.yml": [(r'(MARKETING_VERSION: ")[\d.]+(")', version, 1),
+                                    (r'(CURRENT_PROJECT_VERSION: ")\d+(")', build, 1)],
+            APPLE / "Muster.xcodeproj/project.pbxproj": [
+                (r"(MARKETING_VERSION = )[\d.]+(;)", version, 2),
+                (r"(CURRENT_PROJECT_VERSION = )\d+(;)", build, 2)],
+        }
+        changes = {}
+        for path, settings in fields.items():
+            original = (ROOT / path).read_bytes()
+            data = original
+            for pattern, value, expected in settings:
+                def replacement(match):
+                    return match[1] + str(value).encode() + match[2]
+                data, count = re.subn(pattern.encode(), replacement, data)
+                if count != expected:
+                    parser.error(f"unexpected number of version fields in {path}")
+            if data != original:
+                changes[path] = data
+        if changes and args.check:
+            parser.error("version metadata is stale in " + ", ".join(map(str, changes)))
+        for path, data in changes.items():
+            (ROOT / path).write_bytes(data)
+    print(version)
+
+
+if __name__ == "__main__":
+    main()

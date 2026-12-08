@@ -23,23 +23,37 @@ ALLOWED = {
     "muster-core": set(),
     "muster-proto": set(),
     "muster-paths": set(),
+    "muster-local": set(),
+    # File protection's rule model and decision (ADR 0378): pure, like the
+    # trust model, so the app core and the extension's ABI share it.
+    "muster-fileguard": set(),
+    "muster-windows-tpm": {"muster-core"},
+    # The Linux device key: TPM 2.0 commands over /dev/tpmrm0 (ADR 0404).
+    "muster-linux-tpm": {"muster-core"},
     # Infrastructure: storage, transport, relay, push.
     "muster-store": {"muster-core"},
     "muster-rpc": {"muster-proto", "muster-core"},
-    "muster-net": {"muster-core"},
+    "muster-vnet": {"muster-windows-tpm", "muster-core", "muster-net", "muster-store"},
+    "muster-net": {"muster-core", "muster-local"},
     "muster-relay": {"muster-core", "muster-net"},
     "muster-apns": set(),
+    # Log upload: the device's uploader and the collector; signs with the
+    # device key, so it reads identities from the foundation.
+    "muster-logs": {"muster-core"},
     # Services (the integration layer): Agent Halo, terminals, the browser host.
     "muster-agent": {"muster-proto", "muster-core"},
     "muster-terminal": {"muster-proto", "muster-core"},
-    "muster-browser": {"muster-paths"},
+    "muster-browser": {"muster-local", "muster-paths"},
     # The web window serves one foreign origin on a loopback port; it knows
     # nothing of Muster's own types.
-    "muster-web": set(),
+    "muster-web": {"muster-local"},
     # OS adapters: what only the operating system provides, behind traits.
-    "muster-platform": {"muster-proto", "muster-agent", "muster-store", "muster-core"},
+    "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core"},
     # Composition: the daemon and its command line.
+    "muster-secure-surface": {"muster-local"},
     "musterd": {
+        "muster-secure-surface",
+        "muster-local",
         "muster-acp",  # Native scheduler framing composed by the daemon bridge.
         "muster-browser",
         "muster-web",
@@ -52,14 +66,16 @@ ALLOWED = {
         "muster-agent",
         "muster-platform",
         "muster-paths",
+        "muster-logs",  # The hourly log uploader the daemon composes (ADR 0227).
     },
     # A client of the daemon's socket, like the command line: it serves an
     # external task scheduler's protocol and hands every turn to musterd.
-    "muster-acp": {"muster-proto", "muster-rpc"},
-    "muster-cli": {"muster-proto", "muster-rpc", "muster-paths", "muster-browser", "muster-acp"},
+    "muster-acp": {"muster-agent", "muster-proto", "muster-rpc"},
+    "muster-cli": {"muster-local", "muster-proto", "muster-rpc", "muster-paths", "muster-browser", "muster-acp", "muster-core"},
     # Clients: the shells' core and its C ABI. app-core embeds the daemon on
     # phones (§3.3), so it may depend on musterd.
     "muster-app-core": {
+        "muster-local",
         "muster-agent",
         "muster-proto",
         "muster-rpc",
@@ -67,8 +83,12 @@ ALLOWED = {
         "muster-terminal",
         "muster-core",
         "muster-net",
+        "muster-fileguard",  # Validates the file protection draft (ADR 0378).
     },
-    "muster-ffi": {"muster-app-core", "muster-terminal"},
+    "muster-ffi": {"muster-paths", "muster-app-core", "muster-terminal"},
+    # The C ABI of the Endpoint Security system extension, a separate root
+    # process (ADR 0378): its storage and the decision, nothing else.
+    "muster-fileguard-ffi": {"muster-fileguard"},
 }
 
 SECTION = re.compile(r"^\[(?P<name>[^\]]+)\]\s*$")

@@ -12,8 +12,20 @@ pub(super) struct Process {
     pub dead: AtomicBool,
     pub generation: String,
     claude: bool,
+    /// The CLI's model catalog as it answered (Claude's `initialize`
+    /// `models`, Codex's `model/list` pages), once read (ADR 0377).
+    pub models: Mutex<Option<Vec<Value>>>,
+    /// The model and effort the CLI reports running (Codex's thread).
+    pub reported: Mutex<(String, String)>,
+    /// Codex: this child has started or resumed the session's thread. A
+    /// child that only read options has none (ADR 0377).
+    pub thread: AtomicBool,
+    /// Held while the thread is started or resumed, so two sends racing on
+    /// a new child open one thread.
+    pub opening: tokio::sync::Mutex<()>,
 }
 impl Process {
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn(
         program: &Path,
         args: &[String],
@@ -21,7 +33,9 @@ impl Process {
         claude: bool,
         owner: Weak<NativeRuntime>,
         session: String,
+        path: Option<&std::ffi::OsStr>,
         env: &[(String, String)],
+        gateway: Option<&catboss::Launch>,
     ) -> Result<Arc<Self>, Error> {
         let mut cmd = tokio::process::Command::new(program);
         cmd.args(args)
@@ -34,6 +48,11 @@ impl Process {
         // keep project-local node_modules and cwd out of executable lookup.
         cmd.env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_ENTRYPOINT");
+        // What the session runs is looked up on the child's PATH, which
+        // gains the user's directories the daemon's lacks (ADR 0329).
+        if let Some(path) = path {
+            cmd.env("PATH", path);
+        }
         // The session's own environment, already validated by the caller.
         // It is applied last so it wins over the daemon's, which is the
         // point: these are the variables this task needs and the daemon
@@ -41,6 +60,9 @@ impl Process {
         // logged here or anywhere else in this layer.
         for (name, value) in env {
             cmd.env(name, value);
+        }
+        if let Some(gateway) = gateway {
+            gateway.configure(&mut cmd, claude);
         }
         #[cfg(unix)]
         cmd.process_group(0);
@@ -64,6 +86,10 @@ impl Process {
             dead: AtomicBool::new(false),
             generation: random(),
             claude,
+            models: Mutex::new(None),
+            reported: Mutex::new(Default::default()),
+            thread: AtomicBool::new(false),
+            opening: tokio::sync::Mutex::new(()),
         });
         let weak = Arc::downgrade(&process);
         tokio::spawn(async move {

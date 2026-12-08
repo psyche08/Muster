@@ -4,7 +4,6 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
 
-use muster_agent::model::Provider;
 use muster_agent::{AgentConfig, AgentService, Event};
 
 #[tokio::test]
@@ -46,6 +45,7 @@ async fn claude_navigation_remains_uuid_only_across_renames_and_duplicate_titles
         claude_home: Some(home),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: Some(registry.clone()),
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -131,6 +131,7 @@ async fn native_codex_title_must_identify_one_session_even_when_another_is_newer
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -232,6 +233,7 @@ async fn a_renamed_claude_session_is_found_by_its_new_title() {
         claude_home: Some(dir.path().into()),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -299,6 +301,7 @@ async fn lists_pages_and_pushes_appended_messages() {
         claude_home: Some(claude_home),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(50),
         rescan: Duration::from_millis(200),
@@ -308,7 +311,10 @@ async fn lists_pages_and_pushes_appended_messages() {
     service.rescan().await;
     let all = service.list(None, 0);
     assert_eq!(all.len(), 2);
-    assert_eq!(service.list(Some(Provider::Claude), 0).len(), 1);
+    assert_eq!(
+        service.list(Some(muster_agent::claude::PROVIDER), 0).len(),
+        1
+    );
     let claude = service.session(claude_id).unwrap();
     assert_eq!(claude.title, "hi claude");
     assert_eq!(claude.provider, "claude");
@@ -382,7 +388,10 @@ async fn lists_pages_and_pushes_appended_messages() {
     })
     .await
     .expect("list change pushed");
-    assert_eq!(service.list(Some(Provider::Codex), 0).len(), 2);
+    assert_eq!(
+        service.list(Some(muster_agent::codex::PROVIDER), 0).len(),
+        2
+    );
 
     // Files and git are confined to the session cwd.
     let listing = service.files(codex_id, "").await.unwrap();
@@ -423,6 +432,7 @@ async fn watcher_pushes_without_polling() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -505,6 +515,7 @@ async fn transcript_discovery_never_grants_cli_control() {
         claude_home: Some(claude),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..AgentConfig::default()
     });
@@ -559,6 +570,7 @@ async fn list_recency_uses_messages_not_file_touch_or_metadata() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -599,6 +611,7 @@ async fn queue_changes_push_without_a_transcript_write_or_visible_controller() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(30),
         ..AgentConfig::default()
@@ -671,6 +684,7 @@ async fn command_line_claude_sessions_are_refused_before_any_desktop_lookup() {
         claude_home: Some(dir.path().into()),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -721,6 +735,7 @@ async fn sessions_archived_in_claude_app_are_hidden_and_refused_before_unlock() 
         claude_home: Some(dir.path().into()),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: Some(registry.path().into()),
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -736,6 +751,13 @@ async fn sessions_archived_in_claude_app_are_hidden_and_refused_before_unlock() 
         "{refused}"
     );
     assert!(service.require_desktop_input(shown).is_ok());
+    // The send gate names the archive rather than claiming the session ended.
+    let refused = service.check_send_target(archived).unwrap_err();
+    assert!(
+        matches!(&refused, muster_agent::Error::Conflict(m) if m.contains("archived")),
+        "{refused}"
+    );
+    service.check_send_target(shown).unwrap();
 }
 
 /// The providers' cloud sessions sit in the same list as the local ones,
@@ -758,7 +780,9 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
                 serde_json::json!({"data": [
                     {"id": "session_cloud1", "title": "Cloud fix", "status": "active", "worker_status": "idle",
                      "created_at": "2026-10-04T10:00:00Z", "last_event_at": "2026-10-04T12:00:00Z",
-                     "config": {"sources": [{"type": "git_repository", "url": "https://github.com/o/r", "revision": "main"}]}}
+                     "config": {"sources": [{"type": "git_repository", "url": "https://github.com/o/r", "revision": "main"}]}},
+                    {"id": "session_cloud2", "title": "Stopped worker", "status": "active", "worker_status": "stopped",
+                     "created_at": "2026-10-03T10:00:00Z", "last_event_at": "2026-10-03T12:00:00Z"}
                 ]})
             } else if request
                 .url
@@ -825,6 +849,7 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
         claude_home: Some(claude),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -834,7 +859,7 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let listed = loop {
         let sessions = service.list(None, 0);
-        if sessions.len() == 2 {
+        if sessions.len() == 3 {
             break sessions;
         }
         assert!(
@@ -867,7 +892,10 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
         ("idle", "running")
     );
     assert_eq!(by_id(codex_id).state, "running");
-    assert_eq!(service.list(Some(Provider::Codex), 0).len(), 1);
+    assert_eq!(
+        service.list(Some(muster_agent::codex::PROVIDER), 0).len(),
+        1
+    );
     assert!(service.session(claude_id).is_some());
     assert!(service.pending(claude_id).is_empty());
 
@@ -918,6 +946,25 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
             .ends_with("/v1/code/sessions/session_cloud1/events")
     );
     assert!(posted.body.unwrap().contains("And the tests"));
+    // A stopped worker ended a turn, not the conversation: the list shows
+    // the turn's outcome, and a prompt still goes to the provider (ADR 0383).
+    let stopped = "cloud:claude:session_cloud2";
+    assert_eq!(by_id(stopped).state, "ended");
+    assert_eq!(by_id(stopped).last_turn_outcome, "interrupted");
+    assert!(cloud.last_turn_outcome.is_empty());
+    assert_eq!(
+        service.send_to(stopped, "Try again").await.unwrap(),
+        stopped
+    );
+    assert!(
+        fake.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.method == "POST"
+                && r.url.ends_with("/v1/code/sessions/session_cloud2/events")
+                && r.body.as_deref().is_some_and(|b| b.contains("Try again")))
+    );
     let refused = service
         .send_to(codex_id, "more")
         .await
@@ -956,6 +1003,7 @@ async fn reopening_reads_new_bytes_before_the_background_poll() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -995,6 +1043,7 @@ async fn active_session_watches_outlive_idle_eviction_and_release_independently(
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(10),
         idle_evict: Duration::from_millis(30),
@@ -1049,6 +1098,7 @@ async fn resumed_transcript_notifies_watchers_to_reload_the_new_segment() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
@@ -1106,6 +1156,7 @@ async fn claude_queue_is_visible_and_retires_when_provider_dequeues_it() {
         claude_home: Some(dir.path().into()),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(30),
         ..Default::default()
@@ -1193,6 +1244,7 @@ async fn index_only_rename_pushes_without_waiting_for_periodic_rescan() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
         ..AgentConfig::default()
@@ -1235,6 +1287,7 @@ async fn entry_refresh_uses_native_uuid_title_and_survives_a_sidebar_rescan() {
         claude_desktop: Some(registry),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         poll: Duration::from_secs(60),
         rescan: Duration::from_secs(60),
         ..Default::default()
@@ -1261,4 +1314,217 @@ async fn entry_refresh_uses_native_uuid_title_and_survives_a_sidebar_rescan() {
     rename("Renamed natively");
     service.refresh_session_metadata(id).await;
     assert_eq!(service.session(id).unwrap().title, "Renamed natively");
+}
+
+#[tokio::test]
+async fn cli_started_claude_sessions_archive_in_muster_until_new_activity() {
+    use muster_proto::v1::{AgentOrganizeRequest, agent_organize_request::Action};
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("claude");
+    let project = home.join("projects/repo");
+    let registry = dir.path().join("desktop");
+    let user = registry.join("org/user");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&user).unwrap();
+    let desktop = "11111111-1111-4111-8111-111111111111";
+    let cli = "22222222-2222-4222-8222-222222222222";
+    for (id, entrypoint) in [(desktop, "claude-desktop"), (cli, "cli")] {
+        std::fs::write(
+            project.join(format!("{id}.jsonl")),
+            format!(
+                "{{\"type\":\"user\",\"uuid\":\"u-{id}\",\"sessionId\":\"{id}\",\"cwd\":\"/repo\",\"entrypoint\":\"{entrypoint}\",\"message\":{{\"role\":\"user\",\"content\":\"Example task\"}}}}\n"
+            ),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        user.join(format!("local_{desktop}.json")),
+        serde_json::json!({"cliSessionId": desktop, "title": "Example", "isArchived": false})
+            .to_string(),
+    )
+    .unwrap();
+    let archive = dir.path().join("muster/session-archive.json");
+    let config = AgentConfig {
+        codex_home: None,
+        claude_home: Some(home),
+        catdesk_home: None,
+        deepseek_home: None,
+        orca: Default::default(),
+        claude_desktop: Some(registry),
+        poll: Duration::from_secs(60),
+        rescan: Duration::from_secs(60),
+        muster_archive: Some(archive.clone()),
+        ..AgentConfig::default()
+    };
+    let service = AgentService::start(config.clone());
+    service.rescan().await;
+    let listed = |service: &AgentService, id: &str| {
+        service
+            .list(Some(muster_agent::claude::PROVIDER), 0)
+            .into_iter()
+            .find(|s| s.id == id)
+    };
+    let shown = listed(&service, desktop).unwrap();
+    assert_eq!(shown.launch, "desktop");
+    assert!(!shown.muster_archivable, "Claude.app lists and archives it");
+    let shown = listed(&service, cli).unwrap();
+    assert_eq!(shown.launch, "cli");
+    assert!(shown.muster_archivable);
+
+    let request = |session: &str| AgentOrganizeRequest {
+        session: session.into(),
+        action: Action::Archive as i32,
+        ..Default::default()
+    };
+    assert!(!service.archives_in_muster(&request(desktop)));
+    assert!(service.archives_in_muster(&request(cli)));
+    assert_eq!(service.organize(request(cli)).await.unwrap(), cli);
+    assert!(listed(&service, cli).is_none());
+    assert!(listed(&service, desktop).is_some());
+    assert!(archive.exists());
+
+    // A restarted daemon keeps the archive.
+    drop(service);
+    let service = AgentService::start(config);
+    service.rescan().await;
+    assert!(listed(&service, cli).is_none());
+
+    // The CLI resumes the session: newer activity lists it again.
+    std::fs::File::options()
+        .append(true)
+        .open(project.join(format!("{cli}.jsonl")))
+        .unwrap()
+        .set_times(
+            std::fs::FileTimes::new()
+                .set_modified(std::time::SystemTime::now() + Duration::from_secs(120)),
+        )
+        .unwrap();
+    service.rescan().await;
+    assert!(listed(&service, cli).is_some());
+}
+
+/// Side chats live under their parent (ADR 0383): neither Muster's journal
+/// child nor a Codex thread its parent attached is a catalog row, and both
+/// remain the parent's sub-sessions. The attached thread's activity shows
+/// on the parent's row, and lookups that are not lists still find it.
+#[tokio::test]
+async fn side_chats_are_sub_sessions_never_catalog_rows() {
+    use muster_agent::controller::{Controller, ProcessIdentity, ProcessState};
+    use muster_agent::model::{ControllerKind, SessionState};
+    use muster_proto::v1::{AgentSideQuestionRequest, agent_side_question_request::Action};
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const ATTACHED: &str = "22222222-2222-4222-8222-222222222222";
+    /// The Codex app shows the attached thread waiting for an approval.
+    struct Waiting;
+    #[async_trait::async_trait]
+    impl Controller for Waiting {
+        fn kind(&self) -> ControllerKind {
+            ControllerKind::NativeApp
+        }
+        fn session_id(&self) -> String {
+            ATTACHED.into()
+        }
+        fn state(&self) -> SessionState {
+            SessionState::WaitingApproval
+        }
+        fn process_identity(&self) -> ProcessIdentity {
+            ProcessIdentity { pid: 42, start: 10 }
+        }
+        fn process_state(&self) -> ProcessState {
+            ProcessState::Running
+        }
+        fn pending(&self) -> Vec<muster_agent::PendingInteraction> {
+            vec![muster_agent::PendingInteraction {
+                id: "attached-approval".into(),
+                session: ATTACHED.into(),
+                ..Default::default()
+            }]
+        }
+        async fn send(&self, _: &str) -> Result<(), muster_agent::Error> {
+            unreachable!()
+        }
+        async fn respond(&self, _: &str, _: &str, _: &str) -> Result<(), muster_agent::Error> {
+            unreachable!()
+        }
+        async fn interrupt(&self) -> Result<(), muster_agent::Error> {
+            unreachable!()
+        }
+        async fn stop(&self) {}
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let state = rusqlite::Connection::open(dir.path().join("state_5.sqlite")).unwrap();
+    state.execute_batch("CREATE TABLE threads(id TEXT,title TEXT,cwd TEXT,updated_at INTEGER,source TEXT,thread_source TEXT,originator TEXT,history_mode TEXT,attached_thread_parent_id TEXT,archived INTEGER);").unwrap();
+    state.execute("INSERT INTO threads VALUES(?1,'Example task','/workspace/example',10,'vscode','user','Codex Desktop','paginated',NULL,0)", [PARENT]).unwrap();
+    state.execute("INSERT INTO threads VALUES(?1,'Attached thread','/workspace/example',11,'vscode','user','Codex Desktop','paginated',?2,0)", [ATTACHED, PARENT]).unwrap();
+    rusqlite::Connection::open(dir.path().join("thread_history_1.sqlite"))
+        .unwrap()
+        .execute_batch("CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_json TEXT,created_at_ms INTEGER,rollout_ordinal INTEGER,item_type TEXT);")
+        .unwrap();
+    let service = AgentService::start(AgentConfig {
+        codex_home: Some(dir.path().into()),
+        claude_home: None,
+        catdesk_home: None,
+        deepseek_home: None,
+        orca: Default::default(),
+        claude_desktop: None,
+        poll: Duration::from_secs(60),
+        rescan: Duration::from_secs(60),
+        ..AgentConfig::default()
+    });
+    service.rescan().await;
+    assert_eq!(service.session(ATTACHED).unwrap().relationship, "sidechat");
+    let child = service
+        .side_operation(&AgentSideQuestionRequest {
+            session: PARENT.into(),
+            action: Action::Create as i32,
+            ..Default::default()
+        })
+        .unwrap();
+    let ids = |rows: Vec<muster_proto::v1::AgentSession>| -> Vec<String> {
+        rows.into_iter().map(|s| s.id).collect()
+    };
+    assert_eq!(ids(service.catalog_snapshot().sessions), [PARENT]);
+    let subsessions = ids(service.session(PARENT).unwrap().subsessions);
+    assert!(subsessions.contains(&child), "{subsessions:?}");
+    assert!(
+        subsessions.iter().any(|id| id == ATTACHED),
+        "{subsessions:?}"
+    );
+    assert!(service.session(&child).is_some());
+    // Lookups that are not lists keep both: `list` is complete.
+    let mut all = ids(service.list(None, 0));
+    all.sort();
+    let mut expected = vec![PARENT.to_string(), ATTACHED.into(), child.clone()];
+    expected.sort();
+    assert_eq!(all, expected);
+
+    // The attached thread waits for an approval in the Codex app.
+    service.attach(std::sync::Arc::new(Waiting));
+    assert_eq!(service.session(ATTACHED).unwrap().state, "waiting_approval");
+    let catalog = service.catalog_snapshot().sessions;
+    assert_eq!(ids(catalog.clone()), [PARENT]);
+    assert_eq!(catalog[0].descendant_activity, "waiting_approval");
+    // The parent's own conversation counts only subagents ("Subagents need
+    // attention"); the attached thread shows in its sub-session row.
+    let parent = service.session(PARENT).unwrap();
+    assert!(parent.descendant_activity.is_empty());
+    assert!(
+        parent
+            .subsessions
+            .iter()
+            .any(|s| s.id == ATTACHED && s.state == "waiting_approval")
+    );
+    // `muster respond` names no session: its owner is found by scanning
+    // `list` for the interaction, as musterd's native_session does.
+    let owner = service
+        .list(None, 0)
+        .into_iter()
+        .find(|s| {
+            service
+                .pending(&s.id)
+                .iter()
+                .any(|i| i.id == "attached-approval")
+        })
+        .map(|s| s.id);
+    assert_eq!(owner.as_deref(), Some(ATTACHED));
 }

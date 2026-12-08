@@ -11,16 +11,47 @@ use std::{
 };
 use tokio::sync::Mutex;
 
+#[cfg(windows)]
+const MAX_SOCKET_BYTES: usize = 107;
+
+#[cfg(windows)]
+const CLIENT_ENV: &[(&str, &str)] = &[
+    ("MSYS", "noglob"),
+    ("CHERE_INVOKING", "1"),
+    ("SHELL", "/usr/bin/sh"),
+    ("TERM", "xterm-256color"),
+    ("TMUX", ""),
+];
+#[cfg(not(windows))]
+const CLIENT_ENV: &[(&str, &str)] = &[];
+
 pub struct TmuxService {
     pty: Arc<PtyService>,
     pub(crate) socket: PathBuf,
+    #[cfg(windows)]
+    short_socket: tokio::sync::OnceCell<String>,
     pub(crate) runs: Mutex<()>,
     program: Option<PathBuf>,
     sessions: Mutex<HashMap<String, String>>,
     prefix: String,
 }
 impl TmuxService {
-    pub fn new(socket: PathBuf) -> Arc<Self> {
+    #[cfg(windows)]
+    fn program() -> Option<PathBuf> {
+        let root = match std::env::var_os("MUSTER_MSYS2_ROOT") {
+            Some(root) => PathBuf::from(root),
+            None => std::env::current_exe().ok()?.parent()?.join("msys64"),
+        };
+        let bin = root.join("usr/bin");
+        let program = bin.join("tmux.exe");
+        (root.is_absolute()
+            && program.is_file()
+            && bin.join("sh.exe").is_file()
+            && bin.join("msys-2.0.dll").is_file())
+        .then_some(program)
+    }
+    #[cfg(unix)]
+    fn program() -> Option<PathBuf> {
         let mut candidates = vec![
             PathBuf::from("/opt/homebrew/bin/tmux"),
             PathBuf::from("/usr/local/bin/tmux"),
@@ -33,11 +64,16 @@ impl TmuxService {
                     .map(|p| p.join("tmux")),
             );
         }
+        candidates.into_iter().find(|p| p.is_file())
+    }
+    pub fn new(socket: PathBuf) -> Arc<Self> {
         Arc::new(Self {
             pty: PtyService::new(PtyConfig::default()),
             socket,
+            #[cfg(windows)]
+            short_socket: tokio::sync::OnceCell::new(),
             runs: Mutex::new(()),
-            program: candidates.into_iter().find(|p| p.is_file()),
+            program: Self::program(),
             sessions: Mutex::new(HashMap::new()),
             prefix: format!(
                 "tmux-{}-{}-",
@@ -52,30 +88,105 @@ impl TmuxService {
     pub fn available(&self) -> bool {
         self.program.is_some()
     }
-    fn args(&self) -> Vec<String> {
-        vec![
+    #[cfg(windows)]
+    async fn msys_socket(&self) -> Result<String, Error> {
+        // tmux copies the argument to sockaddr_un.sun_path before opening it.
+        // Convert with the same MSYS runtime that will resolve the mount.
+        let bin = self
+            .program
+            .as_deref()
+            .and_then(Path::parent)
+            .ok_or_else(|| Error::Unavailable("MSYS2 tmux is unavailable".into()))?;
+        let mut cmd = tokio::process::Command::new(bin.join("cygpath.exe"));
+        cmd.args(["-au", "--"])
+            .arg(&self.socket)
+            .stdin(std::process::Stdio::null())
+            .env("LC_ALL", "C.UTF-8")
+            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
+            .kill_on_drop(true);
+        let output = tokio::time::timeout(Duration::from_secs(5), cmd.output())
+            .await
+            .map_err(|_| Error::Unavailable("MSYS2 socket path conversion timed out".into()))?
+            .map_err(|e| {
+                Error::Unavailable(format!(
+                    "Cannot convert the long tmux socket path with cygpath: {e}"
+                ))
+            })?;
+        let path = std::str::from_utf8(&output.stdout)
+            .unwrap_or("")
+            .trim_end_matches(['\r', '\n']);
+        if !output.status.success() || !path.starts_with('/') || path.len() > MAX_SOCKET_BYTES {
+            return Err(Error::Unavailable("The tmux socket path exceeds 107 bytes. Use a shorter node directory or a shorter MSYS2 mount path for that directory.".into()));
+        }
+        Ok(path.into())
+    }
+
+    async fn args(&self) -> Result<Vec<String>, Error> {
+        let socket = self.socket.to_string_lossy();
+        #[cfg(windows)]
+        let socket = if socket.len() > MAX_SOCKET_BYTES {
+            self.short_socket
+                .get_or_try_init(|| self.msys_socket())
+                .await?
+                .as_str()
+        } else {
+            &socket
+        };
+        Ok(vec![
+            // Capabilities that tmux normally enables after identifying a VT100-like client.
+            #[cfg(windows)]
+            "-T".into(),
+            #[cfg(windows)]
+            "bpaste,focus,title".into(),
             "-u".into(),
             "-f".into(),
             "/dev/null".into(),
             "-S".into(),
-            self.socket.to_string_lossy().into_owned(),
-        ]
+            socket.to_string(),
+        ])
     }
     pub(crate) async fn run(&self, args: &[&str]) -> Result<std::process::Output, Error> {
+        self.run_in(args, None).await
+    }
+    async fn run_in(
+        &self,
+        args: &[&str],
+        directory: Option<&Path>,
+    ) -> Result<std::process::Output, Error> {
         let program = self.program.as_ref().ok_or_else(|| {
-            Error::Unavailable("Install tmux on the session's device first".into())
+            #[cfg(windows)]
+            let message = "Install tmux in the host's MSYS2 runtime and configure MUSTER_MSYS2_ROOT for musterd";
+            #[cfg(unix)]
+            let message = "Install tmux on the session's device first";
+            Error::Unavailable(message.into())
         })?;
         let mut cmd = tokio::process::Command::new(program);
-        cmd.args(self.args())
+        // Control queries have no interactive input. The attached client gets its own PTY.
+        cmd.stdin(std::process::Stdio::null());
+        #[cfg(windows)]
+        cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        if let Some(directory) = directory {
+            cmd.current_dir(directory);
+        }
+        cmd.args(self.args().await?)
             .args(args)
             .env_remove("TMUX")
+            .envs(CLIENT_ENV.iter().copied())
             .kill_on_drop(true);
-        tokio::time::timeout(Duration::from_secs(5), cmd.output())
+        // Starting MSYS2 tmux on its previous socket can take over five seconds
+        // after the last session exits, including collection of the command output.
+        let timeout = if cfg!(windows) && directory.is_some() {
+            Duration::from_secs(15)
+        } else {
+            Duration::from_secs(5)
+        };
+        tokio::time::timeout(timeout, cmd.output())
             .await
             .map_err(|_| {
-                Error::Unavailable(
-                    "tmux command timed out; check the session before retrying".into(),
-                )
+                Error::Unavailable(format!(
+                    "tmux {} timed out; check the session before retrying",
+                    args.first().unwrap_or(&"command")
+                ))
             })?
             .map_err(|e| Error::Unavailable(format!("tmux: {e}")))
     }
@@ -116,38 +227,42 @@ impl TmuxService {
                 "Session working directory is missing or unavailable".into(),
             ));
         }
-        if action != 0 {
-            if exists {
-                let old = self.handle(&target).await?;
-                self.checked(&["kill-session", "-t", &target]).await?;
-                if let Some(id) = sessions.remove(&old) {
-                    let _ = self.pty.close(&id).await;
-                }
+        let create = [
+            "new-session",
+            "-d",
+            "-s",
+            &name,
+            "-c",
+            ".",
+            "-x",
+            "120",
+            "-y",
+            "40",
+        ];
+        if exists && action != 0 {
+            let instance = self.session_target(&name).await?;
+            let old = self.handle(&instance).await?;
+            let mut commands = vec!["kill-session", "-t", &instance];
+            let directory = if action == 2 {
+                // Keep the client on the server while replacing its last session.
+                // A second client could otherwise connect to an exiting server.
+                commands.push(";");
+                commands.extend(create);
+                Some(Path::new(cwd))
+            } else {
+                None
+            };
+            Self::checked_output(self.run_in(&commands, directory).await?)?;
+            if let Some(id) = sessions.remove(&old) {
+                let _ = self.pty.close(&id).await;
             }
-            if action == 1 {
-                return Ok(String::new());
-            }
+        } else if !exists && action != 1 {
+            Self::checked_output(self.run_in(&create, Some(Path::new(cwd))).await?)?;
         }
-        if !exists || action == 2 {
-            self.checked(&[
-                "new-session",
-                "-d",
-                "-s",
-                &name,
-                "-c",
-                cwd,
-                "-x",
-                "120",
-                "-y",
-                "40",
-            ])
-            .await?;
+        if action == 1 {
+            return Ok(String::new());
         }
-        // Some tmux commands parse -t as a pane/window, others as a session.
-        // Resolve once to its native ID instead of reinterpreting a name.
-        let target = self
-            .checked(&["display-message", "-p", "-t", &target, "#{session_id}"])
-            .await?;
+        let target = self.session_target(&name).await?;
         let mut handle = self.handle(&target).await?;
         if handle.is_empty() {
             handle = format!(
@@ -167,13 +282,39 @@ impl TmuxService {
     }
 
     async fn checked(&self, args: &[&str]) -> Result<String, Error> {
-        let result = self.run(args).await?;
+        Self::checked_output(self.run(args).await?)
+    }
+
+    fn checked_output(result: std::process::Output) -> Result<String, Error> {
         if !result.status.success() {
             return Err(Error::Unavailable(
                 String::from_utf8_lossy(&result.stderr).trim().into(),
             ));
         }
         Ok(String::from_utf8_lossy(&result.stdout).trim().into())
+    }
+
+    async fn session_target(&self, name: &str) -> Result<String, Error> {
+        // display-message takes a pane target. The colon identifies the exact
+        // session component even when its active window has a different name.
+        let row = self
+            .checked(&[
+                "display-message",
+                "-p",
+                "-t",
+                &format!("={name}:"),
+                "#{session_name}\t#{session_id}",
+            ])
+            .await?;
+        row.split_once('\t')
+            .filter(|(actual, id)| *actual == name && Self::is_native_id(id))
+            .map(|(_, id)| id.to_owned())
+            .ok_or_else(|| Error::NotFound("Managed terminal identity unavailable".into()))
+    }
+
+    fn is_native_id(id: &str) -> bool {
+        id.strip_prefix('$')
+            .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
     }
 
     async fn handle(&self, target: &str) -> Result<String, Error> {
@@ -244,9 +385,7 @@ impl TmuxService {
                     && name.strip_prefix("muster-").is_some_and(|suffix| {
                         !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_hexdigit())
                     })
-                    && target.strip_prefix('$').is_some_and(|suffix| {
-                        !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit())
-                    })
+                    && Self::is_native_id(target)
                 {
                     return Ok((*target).into());
                 }
@@ -268,9 +407,23 @@ impl TmuxService {
         {
             return Ok(id.clone());
         }
+        #[cfg(windows)]
+        {
+            // On ConPTY, fragments of tmux's DA probes can become shell input.
+            // An equivalent clear starting with CR and no XT tells tmux to
+            // use terminfo directly. Keep the other private-server overrides.
+            const CONPTY: &str = r"xterm-256color:XT@:clear=\015\033[H\033[2J";
+            let existing = self
+                .checked(&["show-options", "-sv", "terminal-overrides"])
+                .await?;
+            if !existing.lines().any(|line| line == CONPTY) {
+                self.checked(&["set-option", "-sa", "terminal-overrides", CONPTY])
+                    .await?;
+            }
+        }
         // The native client is permanently bound to this session instance. Do
         // not let tmux switch it to another session when this one is destroyed.
-        let mut args = self.args();
+        let mut args = self.args().await?;
         args.extend([
             "if-shell".into(),
             "-F".into(),
@@ -285,7 +438,13 @@ impl TmuxService {
             .await?;
         let TerminalSession { id, .. } = self
             .pty
-            .create_command(self.program.as_ref().unwrap(), &args, None, &self.prefix)
+            .create_command(
+                self.program.as_ref().unwrap(),
+                &args,
+                None,
+                &self.prefix,
+                CLIENT_ENV,
+            )
             .await?;
         sessions.insert(handle.into(), id.clone());
         Ok(id)
@@ -306,6 +465,7 @@ impl TmuxService {
 
     /// A native app starts this as a fresh process. Handle validation happens
     /// both here and atomically in tmux immediately before attaching.
+    #[cfg(unix)]
     pub async fn native_command(&self, handle: &str) -> Result<String, Error> {
         let (command, _) = self.desktop_commands(handle).await?;
         Ok(format!("/bin/sh -c {}", shell_quote(&command)))
@@ -314,16 +474,15 @@ impl TmuxService {
     /// Commands are bound to the server-side generation. The
     /// conditional and attach execute on the same tmux command queue.
     async fn desktop_commands(&self, handle: &str) -> Result<(String, String), Error> {
-        let target = self.target(handle).await?;
         let program = self
             .program
             .as_ref()
             .ok_or_else(|| Error::Unavailable("tmux is unavailable".into()))?;
-        let mut args = vec![program.to_string_lossy().into_owned()];
-        args.extend(self.args());
+        let target = self.target(handle).await?;
+        let args = self.args().await?;
         let condition = format!("#{{==:#{{@muster_terminal_id}},{handle}}}");
         let attach = format!("attach-session -f ignore-size -t {}", shell_quote(&target));
-        let tail = [
+        let guard = [
             "if-shell",
             "-F",
             "-t",
@@ -331,20 +490,33 @@ impl TmuxService {
             &condition,
             &attach,
             "display-message 'Muster session ended; reconnect from its conversation'",
-        ]
-        .iter()
-        .map(|s| shell_quote(s))
-        .collect::<Vec<_>>()
-        .join(" ");
-        let base = args
+        ];
+        let args = args
             .iter()
             .map(|s| shell_quote(s))
             .collect::<Vec<_>>()
             .join(" ");
-        Ok((
-            format!("env -u TMUX {base} {tail}"),
-            format!("env -u TMUX {base} -CC {tail}"),
-        ))
+        let tail = guard.map(shell_quote).join(" ");
+        #[cfg(unix)]
+        {
+            let program = shell_quote(&program.to_string_lossy());
+            Ok((
+                format!("env -u TMUX {program} {args} {tail}"),
+                format!("env -u TMUX {program} {args} -CC {tail}"),
+            ))
+        }
+        #[cfg(windows)]
+        {
+            // The initial MSYS executable can expand braces in native arguments.
+            // Give sh a single script; its quoted tmux format reaches tmux intact.
+            let sh = powershell_quote(&program.with_file_name("sh.exe").to_string_lossy());
+            let script =
+                format!("unset TMUX; export TERM=xterm-256color; exec /usr/bin/tmux {args} {tail}");
+            Ok((
+                format!("& {sh} -c {}", powershell_quote(&script)),
+                String::new(),
+            ))
+        }
     }
 
     async fn public_sessions(&self, mut list: Vec<TerminalSession>) -> Vec<TerminalSession> {
@@ -432,17 +604,46 @@ impl TmuxService {
     ) -> Result<Vec<muster_proto::v1::TerminalLine>, Error> {
         self.pty.history(&self.resolve(handle).await?, lines).await
     }
+    #[cfg(windows)]
+    pub async fn detach_clients(&self) {
+        // These handles belong to our ConPTY clients. The tmux server owns the shells.
+        let mut sessions = self.sessions.lock().await;
+        for (_, client) in sessions.drain() {
+            if self.pty.contains(&client) {
+                let _ = self.pty.close(&client).await;
+            }
+        }
+    }
+
     /// A view close is detach only. AgentTerminal END is the explicit kill.
     pub async fn close(&self, handle: &str) -> Result<(), Error> {
         self.target(handle).await.map(|_| ())
     }
 }
 
+#[cfg(windows)]
+fn powershell_quote(value: &str) -> String {
+    // PowerShell also accepts typographic single quotes as delimiters.
+    let mut literal = String::from("'");
+    for ch in value.chars() {
+        if matches!(ch, '\'' | '‘' | '’' | '‚' | '‛') {
+            literal.push(ch);
+        }
+        literal.push(ch);
+    }
+    literal.push('\'');
+    literal
+}
+
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-#[cfg(test)]
+#[cfg(all(windows, test))]
+#[path = "tmux_windows_tests.rs"]
+mod windows_tests;
+
+#[cfg(all(unix, test))]
 mod tests {
     use super::*;
     #[test]
@@ -460,13 +661,23 @@ mod tests {
         assert!(TmuxService::name("").is_err());
         assert!(TmuxService::name(&"a".repeat(257)).is_err());
     }
+    #[test]
+    fn native_session_ids_require_a_numeric_suffix() {
+        assert!(TmuxService::is_native_id("$0"));
+        assert!(TmuxService::is_native_id("$123"));
+        for invalid in ["", "$", "1", "%1", "$1:"] {
+            assert!(!TmuxService::is_native_id(invalid));
+        }
+    }
+
     struct Cleanup(PathBuf);
     impl Drop for Cleanup {
         fn drop(&mut self) {
             let t = TmuxService::new(self.0.join("s"));
             if let Some(p) = &t.program {
                 let _ = std::process::Command::new(p)
-                    .args(t.args())
+                    .arg("-S")
+                    .arg(&t.socket)
                     .arg("kill-server")
                     .output();
             }
@@ -543,6 +754,7 @@ mod tests {
                     &["-c".into(), command.clone()],
                     None,
                     "desktop-",
+                    &[],
                 )
                 .await
                 .unwrap();
@@ -615,6 +827,7 @@ mod tests {
                 &["-c".into(), first.desktop_attach_command],
                 None,
                 "stale-",
+                &[],
             )
             .await
             .unwrap();
@@ -741,7 +954,7 @@ mod tests {
         ));
         std::fs::create_dir_all(&root).unwrap();
         let _cleanup = Cleanup(root.clone());
-        let cwd = root.join("work ' $(literal)");
+        let cwd = root.join("work ' $(literal) #{session_id}");
         std::fs::create_dir(&cwd).unwrap();
         let service = TmuxService::new(root.join("s"));
         assert!(service.available(), "install tmux before running this test");
@@ -749,7 +962,7 @@ mod tests {
         let first = service.action("agent-one", dir, 0).await.unwrap();
         assert_eq!(service.action("agent-one", dir, 0).await.unwrap(), first);
         service.input(&first, b"pwd\r").await.unwrap();
-        wait_text(&service, &first, "work ' $(literal)").await;
+        wait_text(&service, &first, "work ' $(literal) #{session_id}").await;
         service
             .input(
                 &first,
@@ -806,6 +1019,14 @@ mod tests {
             .unwrap();
         wait_text(&resumed, &restarted, "AFTER=fresh").await;
         let other = resumed.action("agent-two", dir, 0).await.unwrap();
+        assert!(resumed.session_target("muster-missing").await.is_err());
+        assert_ne!(restarted, other);
+        assert_eq!(resumed.agent_session(&other).await.unwrap(), "agent-two");
+        assert_eq!(resumed.action("agent-one", "", 0).await.unwrap(), restarted);
+        assert_eq!(
+            resumed.agent_session(&restarted).await.unwrap(),
+            "agent-one"
+        );
         wait_text(&resumed, &other, "work").await;
         resumed.action("agent-one", "", 1).await.unwrap();
         let target = format!("={}", TmuxService::name("agent-one").unwrap());

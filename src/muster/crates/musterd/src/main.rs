@@ -5,9 +5,24 @@ use std::path::PathBuf;
 use clap::Parser;
 use musterd::{Daemon, DaemonConfig, parse_kind};
 
+/// Whether this build pins the device kind to `server` (ADR 0404): a
+/// release Linux daemon is controlled only and signs with the TPM. The
+/// `linux-test-device` feature lifts both, for tests and CI only.
+const CONTROLLED_ONLY: bool = cfg!(all(
+    target_os = "linux",
+    not(target_env = "ohos"),
+    not(feature = "linux-test-device")
+));
+
+const DEFAULT_KIND: &str = if CONTROLLED_ONLY { "server" } else { "desktop" };
+
 #[derive(Parser, Debug)]
 #[command(name = "musterd", about = "Muster device daemon")]
 struct Args {
+    /// Resume the installed Windows node only with this enrolled full device ID.
+    #[cfg(windows)]
+    #[arg(long, value_parser = muster_core::DeviceId::from_hex, conflicts_with_all = ["dir", "socket", "relay", "name", "kind", "authorized_keys", "loopback"])]
+    resume_existing_device: Option<muster_core::DeviceId>,
     /// State directory (store + socket). Default: $MUSTER_DIR, else the
     /// platform's per-user location (macOS: ~/Library/Application Support/Muster)
     #[arg(long)]
@@ -29,11 +44,12 @@ struct Args {
     /// Device name (remembered once given)
     #[arg(long, default_value = "")]
     name: String,
-    /// desktop | phone | server
-    #[arg(long, default_value = "desktop")]
+    /// desktop | phone | server. Linux is always `server`: a controlled-only
+    /// device that serves and never acts on other devices (ADR 0404).
+    #[arg(long, default_value = DEFAULT_KIND)]
     kind: String,
     /// Bring up the vnet TUN (needs root on Linux)
-    #[arg(long, default_value_t = cfg!(target_os = "macos"))]
+    #[arg(long, default_value_t = cfg!(any(target_os = "macos",windows)))]
     vnet: bool,
     /// Disable the desktop virtual interface (macOS enables it by default).
     #[arg(long)]
@@ -47,12 +63,25 @@ struct Args {
     /// Offer terminals: "auto" (on macOS all installed iTerm2/Ghostty sources; a PTY shell elsewhere), "iterm2", "ghostty", "pty" or "off"
     #[arg(long, default_value = "auto")]
     terminal: String,
-    /// Keep this file in step with the roster (sshd AuthorizedKeysFile)
+    /// Retire a legacy Muster-managed SSH key file (use ssh-authorized-key for new logins)
     #[arg(long)]
     authorized_keys: Option<PathBuf>,
     /// Accept loopback candidates (two daemons on one host)
     #[arg(long)]
     loopback: bool,
+    /// Upload new log lines, redacted, once an hour to this collector
+    /// (ADR 0228). Release builds default to muster-logs-cdn.linsheng.dev; debug
+    /// builds upload only when given one. $MUSTER_LOG_UPLOAD sets it too
+    /// ("off" turns it off).
+    #[arg(long)]
+    log_upload_url: Option<String>,
+    /// Never upload logs.
+    #[arg(long)]
+    no_log_upload: bool,
+    /// Keep the bundled price catalog: no daily check of the published one
+    /// (ADR 0390). $MUSTER_PRICE_REFRESH=off does the same.
+    #[arg(long)]
+    no_price_refresh: bool,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -127,12 +156,29 @@ fn exit_code(outcome: std::thread::Result<anyhow::Result<()>>) -> i32 {
 
 async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
     let args = Args::parse();
+    #[cfg(windows)]
+    if args.resume_existing_device.is_some() {
+        // File logging opens a user-profile path before Daemon::start.
+        if args.log {
+            muster_platform::require_ordinary_user()?;
+        }
+        anyhow::ensure!(
+            std::env::var_os("MUSTER_DIR").is_none(),
+            "resuming requires the installed account profile; unset MUSTER_DIR"
+        );
+    }
     let mut logger =
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
     if args.log {
         let dir = muster_paths::log_dir()
             .ok_or_else(|| anyhow::anyhow!("no log directory: set HOME or MUSTER_DIR"))?;
-        std::fs::create_dir_all(&dir)?;
+        #[cfg(windows)]
+        let create_dir = args.resume_existing_device.is_none();
+        #[cfg(not(windows))]
+        let create_dir = true;
+        if create_dir {
+            std::fs::create_dir_all(&dir)?;
+        }
         let file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -140,6 +186,17 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         logger.target(env_logger::Target::Pipe(Box::new(file)));
     }
     logger.init();
+    // The launcher's RUST_LOG decides what the log keeps, over the "info"
+    // default. Say so in the log itself when it hides the INFO lines a
+    // diagnosis reads (ADR 0384): a Windows daemon started by hand once
+    // logged warnings only, with nothing to say why.
+    if let Some(level) = quieter_than_info(log::max_level()) {
+        log::log!(
+            level,
+            "RUST_LOG={:?} keeps INFO lines out of this log",
+            std::env::var("RUST_LOG").unwrap_or_default()
+        );
+    }
     // The Dock tile went in `main`, before the runtime started: the
     // prohibited activation policy is recorded as `BackgroundOnly`, which has
     // no tile (ADR 0132's outcome, now through AppKit; ADR 0164). A refusal is
@@ -166,16 +223,34 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         .or_else(muster_paths::state_dir)
         .ok_or_else(|| anyhow::anyhow!("no --dir and no HOME"))?;
     let mut config = DaemonConfig::new(dir);
+    #[cfg(windows)]
+    {
+        config.resume_existing_device = args.resume_existing_device;
+    }
     config.socket = args.socket;
     config.bind = args.bind;
     config.relay = args.relay;
     config.name = args.name;
     config.kind = parse_kind(&args.kind)
         .ok_or_else(|| anyhow::anyhow!("--kind must be desktop, phone or server"))?;
+    if CONTROLLED_ONLY {
+        anyhow::ensure!(
+            config.kind == muster_core::DeviceKind::Server,
+            "--kind {}: a Linux device is always a controlled-only server",
+            args.kind
+        );
+        config.fixed_kind = Some(muster_core::DeviceKind::Server);
+    }
     config.vnet = args.vnet && !args.no_vnet;
     config.allow_loopback = args.loopback;
     if args.no_agent {
         config.agent = None;
+    }
+    // Orca's sessions are read where this Mac keeps them. Its control route
+    // follows the owner's switch, which the daemon gives it from the local
+    // policy when it starts the agent service (ADR 0340, section 14).
+    if let Some(agent) = config.agent.as_mut() {
+        agent.orca.home = muster_agent::orca_ide::store::home();
     }
     // Codex composer suggestions: one short-lived app-server per completed
     // turn of a watched session.
@@ -209,6 +284,24 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         other => anyhow::bail!("--terminal {other:?}: auto, iterm2, ghostty, pty or off"),
     };
     config.authorized_keys = args.authorized_keys;
+    config.log_upload = log_upload_url(
+        args.log_upload_url,
+        args.no_log_upload,
+        std::env::var("MUSTER_LOG_UPLOAD").ok(),
+        !cfg!(debug_assertions),
+    );
+    // A daily check of the published price catalog (ADR 0390);
+    // `MUSTER_PRICE_REFRESH=off` keeps the bundled one.
+    config.price_refresh = !args.no_price_refresh
+        && !std::env::var("MUSTER_PRICE_REFRESH")
+            .is_ok_and(|v| matches!(v.trim(), "off" | "0" | "false" | "no"));
+    // Problem reports go to the collector beside the log uploads (ADR 0391):
+    // $MUSTER_REPORT_URL, else the production collector in a release build.
+    config.report_url = match std::env::var("MUSTER_REPORT_URL") {
+        Ok(url) if matches!(url.trim(), "off" | "0" | "false" | "no") => None,
+        Ok(url) if !url.trim().is_empty() => Some(url.trim().to_string()),
+        _ => (!cfg!(debug_assertions)).then(|| muster_logs::report::DEFAULT_URL.to_string()),
+    };
     let daemon = Daemon::start(config).await?;
     let ctrl_c = tokio::signal::ctrl_c();
     #[cfg(unix)]
@@ -226,6 +319,76 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
     log::info!("musterd stopping");
     daemon.shutdown().await;
     Ok(())
+}
+
+/// Where logs go: the flag, else `$MUSTER_LOG_UPLOAD`, else the production
+/// collector in a release build. `--no-log-upload` or "off" (0, false, no)
+/// in the variable turns it off.
+fn log_upload_url(
+    flag: Option<String>,
+    off: bool,
+    env: Option<String>,
+    release: bool,
+) -> Option<String> {
+    let env = env.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let env_off = env.as_deref().is_some_and(|v| {
+        matches!(
+            v.to_ascii_lowercase().as_str(),
+            "off" | "0" | "false" | "no"
+        )
+    });
+    if off || env_off {
+        return None;
+    }
+    flag.or(env)
+        .or_else(|| release.then(|| muster_logs::wire::DEFAULT_URL.to_string()))
+}
+
+/// The level to say the log is quieter than INFO at, when it is and still
+/// writes something: its own most verbose level, so the line is kept.
+fn quieter_than_info(max: log::LevelFilter) -> Option<log::Level> {
+    if max >= log::LevelFilter::Info {
+        return None;
+    }
+    max.to_level()
+}
+
+#[cfg(test)]
+mod log_level_tests {
+    use super::quieter_than_info;
+    use log::{Level, LevelFilter};
+
+    #[test]
+    fn a_log_quieter_than_info_says_so_at_a_level_it_keeps() {
+        assert_eq!(quieter_than_info(LevelFilter::Trace), None);
+        assert_eq!(quieter_than_info(LevelFilter::Info), None);
+        assert_eq!(quieter_than_info(LevelFilter::Warn), Some(Level::Warn));
+        assert_eq!(quieter_than_info(LevelFilter::Error), Some(Level::Error));
+        assert_eq!(quieter_than_info(LevelFilter::Off), None);
+    }
+}
+
+#[cfg(test)]
+mod upload_tests {
+    use super::log_upload_url;
+
+    #[test]
+    fn release_builds_upload_unless_told_not_to() {
+        let url = Some(muster_logs::wire::DEFAULT_URL.to_string());
+        assert_eq!(log_upload_url(None, false, None, true), url);
+        assert_eq!(log_upload_url(None, false, None, false), None);
+        assert_eq!(log_upload_url(None, true, None, true), None);
+        for off in ["off", "0", "FALSE", " no "] {
+            assert_eq!(log_upload_url(None, false, Some(off.into()), true), None);
+        }
+        let local = Some("http://127.0.0.1:9180/v1/logs".to_string());
+        assert_eq!(log_upload_url(None, false, local.clone(), false), local);
+        assert_eq!(
+            log_upload_url(local.clone(), false, Some("".into()), false),
+            local
+        );
+        assert_eq!(log_upload_url(local, false, Some("off".into()), true), None);
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]

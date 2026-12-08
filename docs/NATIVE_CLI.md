@@ -7,19 +7,79 @@ journal and parts of the presentation originated in an Orca port. Its
 
 ## Use
 
-In Muster's Agents view, choose **New CLI session**, a device, Codex or Claude,
-and an existing absolute directory on that device. The session works in that
-directory; creation does not create a Git branch/worktree or run setup scripts.
+In Muster's Agents view, choose **New session**, a device, Codex CLI or Claude Code CLI,
+and an existing absolute directory on that device (type it, pick a recent or
+project place, or browse the device's folders). The session works in that
+directory; creation from the app does not create a Git branch/worktree or run
+setup scripts.
 Open it and send a message using Muster's normal composer. The CLI is started
-lazily on the first message. Native Codex/Claude CLIs must already be installed
-and signed in on that device. On macOS, the native CLI bundled with the installed ChatGPT desktop app is
+lazily on the first message. Native Codex/Claude CLIs must already be installed on that device. Sessions using
+the usual account require its normal sign-in. On macOS, the native CLI bundled with the installed ChatGPT desktop app is
 preferred over standalone Codex installations, which can lag behind the models
 configured by the desktop app. If that native executable is unavailable, lookup
 falls back to absolute PATH entries and the usual native installation directories.
 Script/Node launchers and non-executable files are not selected. Muster owns session management, not the providers' account setup.
 
-macOS and iOS share the creation UI. The same typed Intent/ViewModel/RPC supports
-other platform shells; their native creation forms are not included in this change.
+On macOS and Linux the child, and every command the agent runs, gets the user's
+directories on its PATH even when the daemon was started with launchd's bare
+system PATH ([ADR 0329](adr/0329-cli-child-path.md)). The current nvm Node
+(`nvm current`, when `~/.nvm` exists), `~/.local/bin`, `/opt/homebrew/bin` and
+`/usr/local/bin` are put in front of the daemon's PATH if they exist and it
+lacks them. A `PATH` in the session's own environment replaces this.
+
+macOS, iOS and Windows render the same provider choices from Shared Rust.
+
+A caller of `orca_create`, such as an external scheduler, may also ask for a
+worktree, folder trust and Claude's auto mode
+([ADR 0323](adr/0323-cli-session-worktree-trust-and-auto-mode.md)):
+
+- `worktree` runs the session in `<main checkout>/.claude/worktrees/<name>` of
+  the directory's repository. An existing worktree there is reused; a new one
+  is added detached at `HEAD`, and `/.claude/worktrees/` is added to the
+  repository's `info/exclude` unless already ignored. Muster never fetches, and
+  never removes the worktree.
+- `trust` (Claude) records the session directory as trusted in Claude's
+  config, under Claude's own config lock, so the project's permission rules
+  and settings apply as they would after accepting the trust dialog.
+- `permission_mode` is `default` or, for Claude, `auto`. Modes that skip
+  prompts are refused.
+
+## Coding with a CatBoss model
+
+In **New session**, choose the host and CLI, then enter a **CatBoss model ID**.
+Use the exact ID of a tool-capable model from the gateway on that host
+(`GET /v1/models`). Leave the field empty for the usual CLI account.
+The CLI, workspace and gateway all run on the selected host, including when the
+session was opened from a phone. The default endpoint is `127.0.0.1:3425`.
+Set `MUSTER_CATBOSS_PORT` in the host daemon's environment for a custom port.
+
+Codex uses the Responses API. Claude uses Messages and requires a CLI with
+`--bare` support. Its built-in coding tools and permission prompts are
+available. Bare mode skips personal hooks, plugin sync and automatic
+`CLAUDE.md` discovery. Muster keeps the selected model and CLI profile with
+the session across restarts. The gateway receives the application identifier
+`catboss-muster`. To use a specific upstream account, select its provider/model
+ID and check the gateway's routing policy. An unavailable gateway causes the
+request to fail. See [ADR 0336](adr/0336-catboss-cli-sessions.md).
+
+## Model and effort
+
+The composer names the session's model and offers the CLI's own catalog in its
+model menu, with an effort menu where the model has efforts
+([ADR 0377](adr/0377-orca-style-composer-model-and-voice.md)). Opening the chat
+reads the catalog. If the CLI is not running, this starts it with the same
+handshake as a first send; no model request is made.
+
+- Codex lists its models with `model/list`. The choice is sent as `model` and
+  `effort` on each `turn/start`.
+- Claude Code lists its models in the `initialize` reply. A choice is applied
+  in place with `set_model` and `apply_flag_settings`. A restarted child gets
+  `--model` and `--effort`.
+
+The choice is journaled with the session and survives daemon restarts. Until
+one is made, the session uses the model in the CLI's configuration. A CatBoss
+session shows its model read-only. A daemon offers the choice only when it
+advertises `agent.cli.options.v1`.
 
 ## Ownership and transport
 
@@ -27,8 +87,9 @@ other platform shells; their native creation forms are not included in this chan
   directly to obtain sessions and history and to submit typed actions.
 - Codex uses its native `app-server --listen stdio://` protocol with explicit
   `workspace-write` sandbox and `on-request` approvals. Claude uses its native
-  bidirectional stream-json protocol with default permissions and stdio prompts.
-  Neither provider is launched with a permission-bypass flag.
+  bidirectional stream-json protocol with stdio prompts, in the default
+  permission mode unless the create asked for `auto`. Neither provider is
+  launched with a permission-bypass flag.
 - The daemon's private `orca/sessions.db` stores provider session IDs and journal
   rows. SQLite has one owner. Exclusive journal ownership and per-child
   generation checks reject stale callbacks after restart. No persisted
@@ -42,7 +103,9 @@ other platform shells; their native creation forms are not included in this chan
 - Approvals bind the shown revision and exact offered option. The journal consumes
   the callback atomically before writing a response. Unknown prompt shapes remain
   unavailable and can be interrupted; they are never silently approved.
-- Remote clients need the explicit `agents:orca` scope (or the all-agent scope).
+- Remote clients need the selected native provider scope, `agents:codex-cli` or
+  `agents:claude-cli`, with the Agents module (or a matching receiver grant).
+  The historical `agents:orca` scope covers both native CLIs until narrowed.
   Holding every Desktop provider scope does not grant CLI sessions. Existing
   network identity, policy and lock-state authorization remain in force. This
   adapter does not drive Accessibility and needs no desktop unlock sequence.
@@ -50,9 +113,8 @@ other platform shells; their native creation forms are not included in this chan
 ## Current limits and verification
 
 Text prompts, structured questions, approvals, interruption, revisioned history,
-and resumption are supported. Attachments, model selection and file browsing are
-not offered by this adapter. Provider-specific session configuration stays in the
-native CLI's configuration. History is bounded to 10000 items and individual
+and resumption are supported. Attachments and file browsing are unavailable in this adapter. Ordinary sessions
+use the model in the native CLI's configuration until one is chosen in the composer. History is bounded to 10000 items and individual
 provider frames to 8 MiB. Source tests exercise both CLI protocols using a
 subprocess fixture, including ambiguous delivery, persistence and expired prompts.
 
@@ -64,9 +126,8 @@ installation, or phone-to-host inference end-to-end acceptance.
 
 ## Session presentation
 
-In the native macOS and iOS timeline,
-assistant prose remains visible while reasoning and consecutive tool calls use
-compact disclosures. Tool arguments and matched output remain available in full.
+The native macOS and iOS timeline shows recorded reasoning and tool descriptions
+inline. A tool row can be expanded to read its arguments and matched output.
 Provider-recorded running, completed, failed and interrupted states are projected
 by Rust; output arrival alone does not prove success. Settled turns do not retain
 orphaned running indicators. Row IDs stay stable as streamed content changes.
@@ -85,3 +146,25 @@ adapter). This is a native rendering port: no React, webview or Node runtime.
 Provider errors retain their bounded user-facing message, including model-version
 requirements, in the native timeline and failed-turn details. Raw transport/debug
 metadata is not rendered as an error.
+
+## Side chat in a desktop Code conversation
+
+On macOS or iOS, open a local Codex or Claude Code conversation and choose
+**Side chat** beside the composer. A bare `/btw` also creates a child; sending
+`/btw Why did this step fail?` asks its first question. The child opens in
+the normal conversation view. Find it again in the parent's sub-sessions; side
+chats do not appear in the session list or its search. While one answers, its
+parent's row shows it working. Going back leaves the side chat open. **End
+side chat** makes it permanently read-only. Its history remains available.
+Completing an answer leaves the child open for follow-ups. Only a side chat
+ends: an ordinary conversation whose app or worker process has exited still
+takes a message, which tries to resume it. A host on an older Muster keeps
+such a conversation read-only, and the composer asks you to update Muster
+there (ADR 0383).
+
+Each question uses a fresh temporary fork of the current parent and up to the
+last eight successful exchanges from the child's journal. The host needs a
+recent signed-in native CLI for that provider; a paired client also needs
+Agent control for both the desktop provider and its corresponding native CLI.
+Side prompts and answers are stored on the host by Muster. They never go to
+the parent composer and do not appear in the provider application's sidebar.

@@ -11,6 +11,9 @@ public typealias Screen = Muster_App_Screen
 public typealias Lifecycle = Muster_App_Lifecycle
 
 public final class MusterCore: MusterShell {
+    #if os(macOS) || os(iOS)
+    public let remoteVideo = RemoteVideo()
+    #endif
     public let composerDraft = ComposerDraftSource()
     public let keys: MusterKeys
     private(set) var runtime: MusterRuntime!
@@ -127,8 +130,29 @@ public final class MusterCore: MusterShell {
         send(.removeDevice(Muster_App_RemoveDevice.with { $0.deviceID = device }))
     }
 
-    public func setScopes(device: String, scopes: [String], role: String) {
-        send(.setScopes(Muster_App_SetScopes.with { $0.deviceID = device; $0.scopes = scopes; $0.role = role }))
+    public func renameDevice(_ device: String, name: String) {
+        send(.renameDevice(Muster_V1_NetworkRenameRequest.with { $0.deviceID = device; $0.name = name }))
+    }
+
+    public func setNetworkAccessMode(_ mode: String) {
+        send(.setNetworkAccessMode(Muster_V1_NetworkSetAccessModeRequest.with { $0.mode = mode }))
+    }
+
+    public func setMemberPresence(_ device: String, revoke: Bool, grantLockedControl: Bool = false) {
+        send(.setMemberPresence(Muster_V1_NetworkPresenceRequest.with {
+            $0.deviceID = device
+            $0.revoke = revoke
+            $0.grantLockedControl = grantLockedControl
+        }))
+    }
+
+    public func setScopes(device: String, scopes: [String], role: String, clearSavedPortRules: Bool = false) {
+        send(.setScopes(Muster_App_SetScopes.with {
+            $0.deviceID = device
+            $0.scopes = scopes
+            $0.role = role
+            $0.clearSavedPortRules_p = clearSavedPortRules
+        }))
     }
 
     /// macOS: ask for the Accessibility permission that lets musterd drive
@@ -155,12 +179,47 @@ public final class MusterCore: MusterShell {
     }
 
     /// The privacy cover: this desktop's (device empty) or a member's.
+    public func setRequireLockedUseAuth(_ required: Bool) {
+        send(.setRequireLockedUseAuth(required))
+    }
+
     public func setCover(_ on: Bool, device: String = "") {
         send(.setCover(Muster_App_SetCover.with { $0.on = on; $0.deviceID = device }))
     }
 
+    public func shareDesktop(with device: String, mouse: Bool) {
+        send(.desktopSession(Muster_V1_DesktopSessionRequest.with {
+            $0.device = device
+            $0.action = mouse ? .shareMouse(Muster_V1_Ack()) : .shareView(Muster_V1_Ack())
+        }))
+    }
+
+    public func rememberDesktopAccess(for device: String, access: Muster_V1_DesktopAccess) {
+        send(.desktopSession(Muster_V1_DesktopSessionRequest.with {
+            $0.device = device
+            $0.action = .rememberAccess(access)
+        }))
+    }
+
+    public func stopSharingDesktop(with device: String) {
+        send(.endDesktopSession(device))
+    }
+
+    /// A key typed on the phone's Remote keyboard; the core turns it into
+    /// the session's key transitions or text.
+    public func remoteType(device: String, session: UInt64, _ input: Muster_App_RemoteType.OneOf_Input) {
+        send(.remoteType(Muster_App_RemoteType.with { $0.device = device; $0.session = session; $0.input = input }))
+    }
+
     public func setRelay(_ relay: String) {
         send(.setRelay(Muster_App_SetRelay.with { $0.relay = relay }))
+    }
+
+    public func editApplicationAccess(bundleID: String, enabled: Bool) {
+        send(.editApplicationAccess(Muster_App_EditApplicationAccess.with {
+            $0.bundleID = bundleID
+            $0.enabled = enabled
+        }))
     }
 
     public func setPolicy(_ policy: Muster_V1_Policy) {
@@ -180,12 +239,43 @@ public final class MusterCore: MusterShell {
         send(.agentCatalogAction(Muster_App_AgentCatalogAction.with { $0.kind = kind; $0.value = value }))
     }
 
-    public func createOrcaSession(device: String, directory: String, agent: String) {
-        send(.orcaCreate(Muster_App_OrcaCreate.with { $0.deviceID = device; $0.directory = directory; $0.agent = agent }))
+    public func createOrcaSession(device: String, directory: String, agent: String, catbossModel: String = "") {
+        send(.orcaCreate(Muster_App_OrcaCreate.with { $0.deviceID = device; $0.directory = directory; $0.agent = agent; $0.catbossModel = catbossModel }))
     }
     /// A new Code mode session in the provider's own desktop app on that Mac, started by its first message.
     public func createDesktopSession(device: String, provider: String, directory: String, prompt: String) {
         send(.nativeCreate(Muster_App_NativeCreate.with { $0.deviceID = device; $0.provider = provider; $0.directory = directory; $0.prompt = prompt }))
+    }
+    /// The new-session form (ADR 0389): a device or provider was chosen
+    /// (empty keeps Rust's choice), a folder opened, or the session asked for.
+    public func newSessionSelect(device: String = "", provider: String = "") {
+        send(.newSessionSelect(Muster_App_NewSessionSelect.with { $0.deviceID = device; $0.provider = provider }))
+    }
+    /// Report a problem (ADR 0391): open on a device with sessions chosen,
+    /// have the device prepare it for review, publish it, or close.
+    public func reportOpen(device: String = "", sessions: [String] = []) {
+        send(.report(Muster_App_ReportAction.with { $0.kind = .open; $0.deviceID = device; $0.sessions = sessions }))
+    }
+    public func reportPrepare(device: String, sessions: [String], description: String, logs: Bool) {
+        send(.report(Muster_App_ReportAction.with {
+            $0.kind = .prepare; $0.deviceID = device; $0.sessions = sessions
+            $0.description_p = description; $0.logs = logs
+        }))
+    }
+    public func reportSubmit(title: String) {
+        send(.report(Muster_App_ReportAction.with { $0.kind = .submit; $0.title = title }))
+    }
+    public func reportClose() {
+        send(.report(Muster_App_ReportAction.with { $0.kind = .close }))
+    }
+    public func newSessionBrowse(device: String, path: String) {
+        send(.newSessionBrowse(Muster_App_NewSessionBrowse.with { $0.deviceID = device; $0.path = path }))
+    }
+    public func createSession(device: String, provider: String, directory: String, model: String, prompt: String, catboss: Bool) {
+        send(.newSessionCreate(Muster_App_NewSessionCreate.with {
+            $0.deviceID = device; $0.provider = provider; $0.directory = directory
+            $0.model = model; $0.prompt = prompt; $0.catboss = catboss
+        }))
     }
     public func openAgent(_ session: String, device: String = "") {
         send(.openAgent(Muster_App_OpenAgent.with { $0.session = session; $0.deviceID = device }))
@@ -205,6 +295,7 @@ public final class MusterCore: MusterShell {
 
     /// The open desktop chat's model / effort choices, read from the Mac.
     public func chatOptionsLoad() { send(.chatOptionsLoad(Muster_App_ChatOptionsLoad())) }
+    public func sideChat(end: Bool = false) { send(.sideChatAction(.with { $0.end = end })) }
     public func composerComplete() { send(.composerComplete(Muster_App_ComposerComplete())) }
 
     /// Chooses a model and/or effort by name exactly as the Mac offered it.
@@ -241,6 +332,22 @@ public final class MusterCore: MusterShell {
 
     public func multica(_ request: Muster_V1_MulticaRequest) { send(.multica(request)) }
     public func vision(_ request: Muster_V1_VisionRequest) { send(.vision(request)) }
+    /// macOS file protection (ADR 0378): Shared Rust validates `rule`.
+    public func fileGuard(_ action: Muster_App_FileGuardAction.Action, ruleID: String = "",
+                          rule: Muster_App_FileGuardRuleView? = nil) {
+        send(.fileGuard(.with {
+            $0.action = action
+            $0.ruleID = ruleID
+            if let rule { $0.rule = rule }
+        }))
+    }
+
+    /// Voice input's settings (ADR 0377); the API key goes out once and never comes back.
+    public func voiceInput(_ request: Muster_V1_VoiceInputRequest) { send(.voiceInput(request)) }
+    /// One composer recording; the open chat's `voice` answers with the text for `id`.
+    public func voiceTranscribe(id: String, audio: Data, mediaType: String) {
+        send(.voiceTranscribe(.with { $0.id = id; $0.audio = audio; $0.mediaType = mediaType }))
+    }
 
     public func desktopUpdate(_ action: Muster_App_DesktopUpdateAction.Action) { send(.desktopUpdateAction(.with { $0.action = action })) }
     public func desktopSetup(_ action: Muster_App_DesktopSetupAction.Action) { send(.desktopSetupAction(.with { $0.action = action })) }

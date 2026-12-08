@@ -7,12 +7,48 @@
 //! wait for the P0 device checks in docs/P0-validation.md.
 
 pub mod locked_use;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod native_chat;
+pub mod probe;
 pub mod signer;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::code::attach_code;
 
 #[cfg(target_os = "macos")]
 pub mod macos;
 
+#[cfg(any(windows, target_os = "macos"))]
+pub mod engine_socket;
+
 use std::sync::Arc;
+
+#[cfg(windows)]
+pub use windows::{desktop_pixels, physical_console_locked, require_ordinary_user};
+
+#[cfg(target_os = "macos")]
+pub fn desktop_pixels() -> Option<(u32, u32)> {
+    unsafe extern "C" {
+        fn CGMainDisplayID() -> u32;
+        fn CGDisplayCopyDisplayMode(display: u32) -> *const std::ffi::c_void;
+        fn CGDisplayModeGetPixelWidth(mode: *const std::ffi::c_void) -> usize;
+        fn CGDisplayModeGetPixelHeight(mode: *const std::ffi::c_void) -> usize;
+        fn CGDisplayModeRelease(mode: *const std::ffi::c_void);
+    }
+    unsafe {
+        let mode = CGDisplayCopyDisplayMode(CGMainDisplayID());
+        if mode.is_null() {
+            return None;
+        }
+        let size = (
+            CGDisplayModeGetPixelWidth(mode) as u32,
+            CGDisplayModeGetPixelHeight(mode) as u32,
+        );
+        CGDisplayModeRelease(mode);
+        Some(size)
+    }
+}
 
 /// What only the operating system knows about the console session.
 pub trait Platform: Send + Sync {
@@ -46,7 +82,8 @@ pub trait Platform: Send + Sync {
     }
     /// A diagnostic for the desktop's own user (`muster debug <what> [arg]`):
     /// macOS knows `ax-dump <pid|Claude>`, `ax-windows <pid|App> [x,y]` and
-    /// `ax-sessions <pid|Claude>`.
+    /// `ax-sessions <pid|Claude>`; Windows knows `ax-chat [Claude|ChatGPT]`
+    /// and `ax-code`, a count-only report of the Codex thread adapter.
     fn debug(&self, what: &str, _arg: &str) -> Result<String, String> {
         Err(format!("no diagnostic {what:?} on this platform"))
     }
@@ -63,7 +100,11 @@ pub fn platform() -> Arc<dyn Platform> {
     {
         Arc::new(macos::lock::MacPlatform)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        Arc::new(windows::Windows)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         Arc::new(DefaultPlatform)
     }

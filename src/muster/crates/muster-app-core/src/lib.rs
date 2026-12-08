@@ -9,11 +9,12 @@ pub mod backend;
 mod cache;
 mod catalog;
 mod chat_hosts;
-#[cfg(unix)]
+mod desktop_preferences;
 pub mod desktop_startup;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod desktop_update;
 mod drafts;
+mod locked_use_auth;
 mod render;
 mod send_diagnostics;
 mod session_diagnostics;
@@ -66,6 +67,8 @@ impl From<muster_rpc::Error> for Error {
 pub trait Shell: Send + Sync + 'static {
     /// A new ViewModel (encoded `app.ViewModel`).
     fn on_view(&self, view_model: &[u8]);
+    /// Ordered Annex B access unit for the current local Remote lease.
+    fn on_desktop_video(&self, _session: u64, _unit: &[u8]) {}
     /// Perform an Effect (encoded `app.Effect`) and answer with `effect_result`.
     fn on_effect(&self, id: u64, effect: &[u8]);
     /// The device key as a 65-byte X9.63 point; `None` uses a software key
@@ -146,7 +149,7 @@ impl AppCore {
             backend: backend.clone(),
             tx: tx.clone(),
         };
-        runtime.spawn(run(rx, ctx));
+        runtime.spawn(run(rx, ctx, config.dir));
         Ok(AppCore {
             runtime: Some(runtime),
             tx,
@@ -164,7 +167,7 @@ impl AppCore {
             backend: backend.clone(),
             tx: tx.clone(),
         };
-        tokio::spawn(run(rx, ctx));
+        tokio::spawn(run(rx, ctx, config.dir));
         Ok(AppCore {
             runtime: None,
             tx,
@@ -218,8 +221,12 @@ impl AppCore {
     }
 }
 
-async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx) {
+async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
     let mut state = State::new(ctx.backend.is_embedded(), ctx.backend.device_id());
+    if cfg!(any(target_os = "macos", target_os = "windows")) && !state.embedded {
+        state.locked_use_auth = Some(locked_use_auth::Preference::load(&dir));
+    }
+    state.desktop_preferences = desktop_preferences::Preferences::load(&dir);
     update::init(&mut state, &ctx);
     let tick_tx = ctx.tx.clone();
     let ticker = tokio::spawn(async move {
@@ -247,6 +254,12 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx) {
                 Loop::Lifecycle(event) => update::lifecycle(&mut state, &ctx, event),
                 Loop::Shutdown => break 'running,
             }
+            if state.desktop_session.as_ref().is_some_and(|s| {
+                s.opened_from == app::Screen::Device
+                    && (state.screen != app::Screen::Device || state.target() != s.device)
+            }) {
+                state.desktop_session = None;
+            }
             if tokio::time::Instant::now() >= deadline {
                 break;
             }
@@ -261,4 +274,48 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx) {
     update::flush_chat_cache(&mut state, &ctx);
     state.cancel_all();
     ticker.abort();
+}
+
+/// Check the two canonical challenge encodings the app core hands to a
+/// desktop presence signer. The OS shell still authorizes every signature.
+pub fn is_presence_challenge(message: &[u8]) -> bool {
+    use muster_proto::Message;
+    if let Some(payload) = message.strip_prefix(b"MUSTER-PRESENCE-V1") {
+        let Some((id, body)) = payload.split_at_checked(8) else {
+            return false;
+        };
+        let Ok(request) = muster_proto::v1::Request::decode(body) else {
+            return false;
+        };
+        let Some(op) = request.req else { return false };
+        return muster_proto::presence_message(u64::from_be_bytes(id.try_into().unwrap()), &op)
+            == message;
+    }
+    let Some(payload) = message.strip_prefix(b"MUSTER-LOCKED-USE-V1\0") else {
+        return false;
+    };
+    muster_core::locked_use::Challenge::decode(payload)
+        .is_ok_and(|c| c.signing_message() == message)
+}
+
+#[cfg(test)]
+mod presence_encoding_tests {
+    use super::is_presence_challenge;
+    use muster_proto::v1::request::Req;
+
+    #[test]
+    fn signer_accepts_canonical_requests_and_rejects_arbitrary_payloads() {
+        let challenge = muster_proto::presence_message(9, &Req::DeviceInfo(Default::default()));
+        assert!(is_presence_challenge(&challenge));
+        for bytes in [
+            b"arbitrary".as_slice(),
+            b"MUSTER-PRESENCE-V1",
+            b"MUSTER-LOCKED-USE-V1\0invalid",
+        ] {
+            assert!(!is_presence_challenge(bytes));
+        }
+        let mut malformed = challenge;
+        malformed.push(0);
+        assert!(!is_presence_challenge(&malformed));
+    }
 }

@@ -70,6 +70,10 @@ struct SessionChromeHeader: View {
             Rectangle().fill(palette.borderL3)
                 .frame(height: SessionChromeMetrics.dividerWidth)
         }
+        // The header's chips and tabs sit in fixed-height strips, so the
+        // header's type stops growing at the default Dynamic Type size, as
+        // its fixed sizes did before the tokens (ADR 0342).
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityIdentifier("session-chrome")
     }
 
@@ -117,11 +121,11 @@ struct SessionChromeHeader: View {
                 .buttonStyle(.plain)
                 .help("Open the parent session")
                 Text("/")
-                    .font(.system(size: SessionChromeMetrics.titleFontSize))
+                    .chatFont(.sessionTitle.weight(.regular))
                     .foregroundStyle(palette.labelCaption)
             }
             Text(model.title.isEmpty ? "Session" : model.title)
-                .font(.system(size: SessionChromeMetrics.titleFontSize, weight: .medium))
+                .chatFont(.sessionTitle)
                 .foregroundStyle(palette.labelPrimary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -214,6 +218,8 @@ struct SessionChromeHeader: View {
                     }
                 }
             }
+            Divider()
+            ConversationRawTextToggle()
         }
         .accessibilityIdentifier("session-style")
     }
@@ -248,8 +254,8 @@ struct SessionChromeHeader: View {
         let active = selected == id
         return Button { selected = id } label: {
             Text(title)
-                .font(.system(size: compact ? SessionChromeMetrics.compactTabFontSize : SessionChromeMetrics.tabFontSize,
-                              weight: .medium))
+                // Codex `text-sm` (13pt); iOS follows Dynamic Type from 15pt.
+                .chatFont(.secondary.weight(.medium))
                 .foregroundStyle(active ? palette.businessPrimary : palette.labelTertiary)
                 .fixedSize()
                 .padding(.top, compact ? SessionChromeMetrics.compactTabTopInset : 0)
@@ -303,7 +309,7 @@ private struct SessionChromeChip: View {
                     .font(.system(size: SessionChromeMetrics.chipIconSize))
             }
             Text(title)
-                .font(.system(size: SessionChromeMetrics.chipFontSize))
+                .chatFont(.caption)
                 .lineLimit(lineLimit)
                 .truncationMode(.middle)
         }
@@ -379,7 +385,7 @@ private struct ChromeCrumbText: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: SessionChromeMetrics.titleFontSize))
+            .chatFont(.sessionTitle.weight(.regular))
             .foregroundStyle(colour)
             .lineLimit(1)
             .truncationMode(.tail)

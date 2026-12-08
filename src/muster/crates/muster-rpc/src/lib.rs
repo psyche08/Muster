@@ -297,6 +297,53 @@ where
 }
 
 const MAX_FORWARDED_CALLS: usize = 256;
+
+/// How often one unreachable target is reported at warn.
+const PROXY_FAILURE_REPORT: std::time::Duration = std::time::Duration::from_secs(60);
+/// Targets remembered for failure reporting.
+const MAX_PROXY_FAILURE_TARGETS: usize = 256;
+
+static PROXY_FAILURES: ProxyFailures = ProxyFailures::new();
+
+/// Limits connection-failure warnings to one per target per report interval.
+/// A client that polls an offline peer fails several times a second; each
+/// caller still gets its error, and the log keeps the count.
+struct ProxyFailures {
+    targets: Mutex<Option<HashMap<String, (std::time::Instant, u64)>>>,
+}
+
+impl ProxyFailures {
+    const fn new() -> Self {
+        Self {
+            targets: Mutex::new(None),
+        }
+    }
+
+    /// `Some(suppressed)` when this failure should be reported, with the
+    /// number of failures skipped since the last report; `None` to skip.
+    fn note(&self, target: &str, now: std::time::Instant) -> Option<u64> {
+        let mut guard = self.targets.lock().unwrap_or_else(|e| e.into_inner());
+        let targets = guard.get_or_insert_with(HashMap::new);
+        if let Some((reported, suppressed)) = targets.get_mut(target) {
+            if now.saturating_duration_since(*reported) < PROXY_FAILURE_REPORT {
+                *suppressed += 1;
+                return None;
+            }
+            *reported = now;
+            return Some(std::mem::take(suppressed));
+        }
+        if targets.len() >= MAX_PROXY_FAILURE_TARGETS {
+            targets.retain(|_, (reported, _)| {
+                now.saturating_duration_since(*reported) < PROXY_FAILURE_REPORT
+            });
+            if targets.len() >= MAX_PROXY_FAILURE_TARGETS {
+                targets.clear();
+            }
+        }
+        targets.insert(target.to_owned(), (now, 0));
+        Some(0)
+    }
+}
 type ForwardedCalls = Arc<Mutex<HashMap<(String, u64), CancellationToken>>>;
 
 /// Forwards one addressed envelope to its target and relays what comes back.
@@ -342,7 +389,12 @@ async fn proxy(
         result = connect => match result {
             Ok(client) => client,
             Err(error) => {
-                log::warn!("rpc proxy target {target} id={id}: connection failed after {} ms: {error}", started.elapsed().as_millis());
+                let elapsed = started.elapsed().as_millis();
+                match PROXY_FAILURES.note(&target, std::time::Instant::now()) {
+                    Some(0) => log::warn!("rpc proxy target {target} id={id}: connection failed after {elapsed} ms: {error}"),
+                    Some(suppressed) => log::warn!("rpc proxy target {target} id={id}: connection failed after {elapsed} ms ({suppressed} more failures since the last report): {error}"),
+                    None => log::debug!("rpc proxy target {target} id={id}: connection failed after {elapsed} ms: {error}"),
+                }
                 let _ = tx.send(Envelope::error(id, v1::error::Code::Unavailable,
                     format!("{target}: {error}"))).await;
                 return;
@@ -350,7 +402,7 @@ async fn proxy(
         },
     };
     if started.elapsed() >= std::time::Duration::from_secs(1) {
-        log::warn!(
+        log::info!(
             "rpc proxy target {target}: connection ready after {} ms",
             started.elapsed().as_millis()
         );
@@ -822,6 +874,44 @@ pub fn err(code: v1::error::Code, message: impl Into<String>) -> v1::response::R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proxy_failures_report_once_per_target_and_interval() {
+        let failures = ProxyFailures::new();
+        let start = std::time::Instant::now();
+        assert_eq!(failures.note("a", start), Some(0));
+        assert_eq!(
+            failures.note("a", start + std::time::Duration::from_secs(1)),
+            None
+        );
+        assert_eq!(
+            failures.note("a", start + std::time::Duration::from_secs(2)),
+            None
+        );
+        // Another target is reported on its own.
+        assert_eq!(
+            failures.note("b", start + std::time::Duration::from_secs(2)),
+            Some(0)
+        );
+        // The next report carries what was skipped and starts a new interval.
+        let later = start + PROXY_FAILURE_REPORT;
+        assert_eq!(failures.note("a", later), Some(2));
+        assert_eq!(
+            failures.note("a", later + std::time::Duration::from_secs(1)),
+            None
+        );
+    }
+
+    #[test]
+    fn proxy_failures_stay_bounded() {
+        let failures = ProxyFailures::new();
+        let start = std::time::Instant::now();
+        for index in 0..MAX_PROXY_FAILURE_TARGETS * 3 {
+            assert_eq!(failures.note(&format!("target-{index}"), start), Some(0));
+        }
+        let held = failures.targets.lock().unwrap().as_ref().unwrap().len();
+        assert!(held <= MAX_PROXY_FAILURE_TARGETS);
+    }
 
     #[tokio::test]
     async fn timings_are_correlated_bounded_and_never_business_events() {

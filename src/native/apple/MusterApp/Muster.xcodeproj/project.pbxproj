@@ -7,18 +7,24 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0DC6F4577C4BA9BC33C928CC /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = F0B0297E5D2B88DD434BD402 /* main.m */; };
 		22EAF42D02D2747FB2A4FC76 /* MusterUI in Frameworks */ = {isa = PBXBuildFile; productRef = 284F9F8C26B7C27BC39D31FF /* MusterUI */; };
 		27462998DA661BFDF9CCCF6C /* RecycledConversationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F2E4A92BC655F184AC4D6A1 /* RecycledConversationTests.swift */; };
 		2DD5FB32895647DFC7C73E66 /* dev.linsheng.muster.helper.plist in Resources */ = {isa = PBXBuildFile; fileRef = 9F015E5858DD89F76CC3E5A1 /* dev.linsheng.muster.helper.plist */; };
+		33D31D4DCDDB6611E8C75674 /* libbsm.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 7E43B4CF83EF1D6A8D26AD76 /* libbsm.tbd */; };
 		4965825F46E6B14020C9D1B4 /* KeyboardAndLiveChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBBF261554FA10A43769CFC9 /* KeyboardAndLiveChatTests.swift */; };
 		4A533773A6FD434006FDCB77 /* MusterUI in Frameworks */ = {isa = PBXBuildFile; productRef = 4B5CC7C2F75569B28D1E74A0 /* MusterUI */; };
 		50A964F184B785A43BD7DCF5 /* NativeNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7E67A77960C41C832D193C2 /* NativeNavigationTests.swift */; };
 		568AB082BE5CEE3D65E0C42A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BC79289DBA452A571EE8EA55 /* Assets.xcassets */; };
+		606E1774CF2ADFCA307FF9BB /* RemoteDebugTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1525A4A141BBEF3CC72337 /* RemoteDebugTests.swift */; };
 		6A3134730F6BCB23CC5B62CE /* MusterMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F049F0E01493C44B3F05EC67 /* MusterMacApp.swift */; };
+		6E004EE71A136F3DCD164957 /* dev.linsheng.musterd.system.plist in Resources */ = {isa = PBXBuildFile; fileRef = 5EA4CA9A52B9D2C0E82FA70F /* dev.linsheng.musterd.system.plist */; };
 		7C77A8B7393A11E5A131BD2E /* MusterUI in Frameworks */ = {isa = PBXBuildFile; productRef = C29472585E863C1E5242B201 /* MusterUI */; };
+		806A9204B70A835B59F08E1D /* LoopbackHTTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB979F0794DAFCD3464CC676 /* LoopbackHTTP.swift */; };
 		853DDFC20C659F17D9236823 /* AppStoreScreenshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = A46533464556DC79B20994C2 /* AppStoreScreenshots.swift */; };
 		98ACFC7CAC21E04EFC56A5E0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AB47E336C4B0F821DAC582EC /* Assets.xcassets */; };
 		A126AD2B87DBBB3F078C69B6 /* dev.linsheng.musterd.plist in Resources */ = {isa = PBXBuildFile; fileRef = 37F0A01E1DE59F63234EF0F8 /* dev.linsheng.musterd.plist */; };
+		A51F470FA317E4A20F2F63EC /* libEndpointSecurity.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 8AF2CE6117DE4BC7AE4715A3 /* libEndpointSecurity.tbd */; };
 		A7BD4DB4A3908E578D8EC0B5 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A2AA4BED9527CD5F79165CAF /* PrivacyInfo.xcprivacy */; };
 		BB785A0107181721F92EE818 /* MusteriOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A6CA8DF8425E0E92DADA433 /* MusteriOSApp.swift */; };
 		C94746625703C02DC25458B4 /* SendDiagnosticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 244437BDB1B65F6E1587EC00 /* SendDiagnosticsTests.swift */; };
@@ -38,16 +44,25 @@
 
 /* Begin PBXFileReference section */
 		0A6CA8DF8425E0E92DADA433 /* MusteriOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusteriOSApp.swift; sourceTree = "<group>"; };
+		1D1525A4A141BBEF3CC72337 /* RemoteDebugTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteDebugTests.swift; sourceTree = "<group>"; };
+		1FDC51BE7625030C2BD65BEE /* MusterFileGuard.systemextension */ = {isa = PBXFileReference; explicitFileType = "wrapper.system-extension"; includeInIndex = 0; path = MusterFileGuard.systemextension; sourceTree = BUILT_PRODUCTS_DIR; };
 		20531C5D460892A8464EEB04 /* MusterApp */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MusterApp; path = .; sourceTree = SOURCE_ROOT; };
 		244437BDB1B65F6E1587EC00 /* SendDiagnosticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendDiagnosticsTests.swift; sourceTree = "<group>"; };
 		2F2E4A92BC655F184AC4D6A1 /* RecycledConversationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecycledConversationTests.swift; sourceTree = "<group>"; };
 		37F0A01E1DE59F63234EF0F8 /* dev.linsheng.musterd.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = dev.linsheng.musterd.plist; sourceTree = "<group>"; };
 		4E1E791662D01B0FCF162B3D /* MusterMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MusterMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A19920208544399F980597D /* MusterFileGuard.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MusterFileGuard.entitlements; sourceTree = "<group>"; };
+		5E4F23A006A3D5998A5E3BC7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		5EA4CA9A52B9D2C0E82FA70F /* dev.linsheng.musterd.system.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = dev.linsheng.musterd.system.plist; sourceTree = "<group>"; };
+		6107584A275381F9F1164A84 /* MusterFileGuardHost.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MusterFileGuardHost.entitlements; sourceTree = "<group>"; };
+		66A00D8A94C6AD72A49BEE41 /* MusterRemoteDebug.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MusterRemoteDebug.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		74C033B195290B06FD89A48F /* ConversationLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationLayoutTests.swift; sourceTree = "<group>"; };
 		762B9B169D42CF4A76009936 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		7B14F972D753686797074EF3 /* Muster.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Muster.entitlements; sourceTree = "<group>"; };
+		7E43B4CF83EF1D6A8D26AD76 /* libbsm.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libbsm.tbd; path = usr/lib/libbsm.tbd; sourceTree = SDKROOT; };
 		85B39446BC6914F94EC08EE4 /* musterd.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = musterd.entitlements; sourceTree = "<group>"; };
 		866A6A77F73D61E6F175E951 /* MusteriOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MusteriOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8AF2CE6117DE4BC7AE4715A3 /* libEndpointSecurity.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libEndpointSecurity.tbd; path = usr/lib/libEndpointSecurity.tbd; sourceTree = SDKROOT; };
 		8F505AF4EEBA6FAF84192882 /* MusterMobileTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MusterMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		99656EE579CA21332DA833CC /* HighCPUStackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighCPUStackTests.swift; sourceTree = "<group>"; };
 		9F015E5858DD89F76CC3E5A1 /* dev.linsheng.muster.helper.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = dev.linsheng.muster.helper.plist; sourceTree = "<group>"; };
@@ -56,13 +71,24 @@
 		AB47E336C4B0F821DAC582EC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B124E50DC9AF58B445A0120E /* Muster.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Muster.entitlements; sourceTree = "<group>"; };
 		BC79289DBA452A571EE8EA55 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CB979F0794DAFCD3464CC676 /* LoopbackHTTP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopbackHTTP.swift; sourceTree = "<group>"; };
 		DBBF261554FA10A43769CFC9 /* KeyboardAndLiveChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardAndLiveChatTests.swift; sourceTree = "<group>"; };
 		F049F0E01493C44B3F05EC67 /* MusterMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusterMacApp.swift; sourceTree = "<group>"; };
+		F0B0297E5D2B88DD434BD402 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		F7E67A77960C41C832D193C2 /* NativeNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeNavigationTests.swift; sourceTree = "<group>"; };
 		FBD101FD059148DA7432DE9A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		09D78D1D1ACFDC9D7E5D64F2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A51F470FA317E4A20F2F63EC /* libEndpointSecurity.tbd in Frameworks */,
+				33D31D4DCDDB6611E8C75674 /* libbsm.tbd in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3F347AD1EEA706F534096309 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -103,6 +129,36 @@
 			path = Apps/iOS;
 			sourceTree = "<group>";
 		};
+		2E6C55A4CE608A73D17099A3 /* MusterFileGuard */ = {
+			isa = PBXGroup;
+			children = (
+				5E4F23A006A3D5998A5E3BC7 /* Info.plist */,
+				F0B0297E5D2B88DD434BD402 /* main.m */,
+				5A19920208544399F980597D /* MusterFileGuard.entitlements */,
+			);
+			name = MusterFileGuard;
+			path = ../MusterFileGuard;
+			sourceTree = "<group>";
+		};
+		4F8FF748F7579CA658C15DCE /* MusterRemoteDebug */ = {
+			isa = PBXGroup;
+			children = (
+				CB979F0794DAFCD3464CC676 /* LoopbackHTTP.swift */,
+				1D1525A4A141BBEF3CC72337 /* RemoteDebugTests.swift */,
+			);
+			name = MusterRemoteDebug;
+			path = Tests/MusterRemoteDebug;
+			sourceTree = "<group>";
+		};
+		6146725092D5E1481286EC38 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				7E43B4CF83EF1D6A8D26AD76 /* libbsm.tbd */,
+				8AF2CE6117DE4BC7AE4715A3 /* libEndpointSecurity.tbd */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 		6CD9BCE8CA479397BE5E2E62 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
@@ -117,9 +173,11 @@
 				BC79289DBA452A571EE8EA55 /* Assets.xcassets */,
 				9F015E5858DD89F76CC3E5A1 /* dev.linsheng.muster.helper.plist */,
 				37F0A01E1DE59F63234EF0F8 /* dev.linsheng.musterd.plist */,
+				5EA4CA9A52B9D2C0E82FA70F /* dev.linsheng.musterd.system.plist */,
 				762B9B169D42CF4A76009936 /* Info.plist */,
 				7B14F972D753686797074EF3 /* Muster.entitlements */,
 				85B39446BC6914F94EC08EE4 /* musterd.entitlements */,
+				6107584A275381F9F1164A84 /* MusterFileGuardHost.entitlements */,
 				F049F0E01493C44B3F05EC67 /* MusterMacApp.swift */,
 			);
 			name = macOS;
@@ -132,8 +190,11 @@
 				092978AB7D46F87A7AF5101F /* iOS */,
 				AFE544742E8540E080B99454 /* macOS */,
 				D9A448C2F8A80FC5BAFD5674 /* MusterCoreTests */,
+				2E6C55A4CE608A73D17099A3 /* MusterFileGuard */,
 				C80B1510F85D37745C363F37 /* MusterMobileTests */,
+				4F8FF748F7579CA658C15DCE /* MusterRemoteDebug */,
 				6CD9BCE8CA479397BE5E2E62 /* Packages */,
+				6146725092D5E1481286EC38 /* Frameworks */,
 				E8F9E85669E6DA17359F1917 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -164,9 +225,11 @@
 		E8F9E85669E6DA17359F1917 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				1FDC51BE7625030C2BD65BEE /* MusterFileGuard.systemextension */,
 				866A6A77F73D61E6F175E951 /* MusteriOS.app */,
 				4E1E791662D01B0FCF162B3D /* MusterMac.app */,
 				8F505AF4EEBA6FAF84192882 /* MusterMobileTests.xctest */,
+				66A00D8A94C6AD72A49BEE41 /* MusterRemoteDebug.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -174,6 +237,41 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		0BEDBF4FDDA039CA167DCE95 /* MusterRemoteDebug */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 31E74AE4F5AE26302D5C4B32 /* Build configuration list for PBXNativeTarget "MusterRemoteDebug" */;
+			buildPhases = (
+				84147225008162334A7864CB /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MusterRemoteDebug;
+			packageProductDependencies = (
+			);
+			productName = MusterRemoteDebug;
+			productReference = 66A00D8A94C6AD72A49BEE41 /* MusterRemoteDebug.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		1C9E1949B62575F81A25C656 /* MusterFileGuard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 52B73B8D7541D31FAB8D7168 /* Build configuration list for PBXNativeTarget "MusterFileGuard" */;
+			buildPhases = (
+				DA9F60CBFA9B713EBDED07B9 /* Sources */,
+				09D78D1D1ACFDC9D7E5D64F2 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MusterFileGuard;
+			packageProductDependencies = (
+			);
+			productName = MusterFileGuard;
+			productReference = 1FDC51BE7625030C2BD65BEE /* MusterFileGuard.systemextension */;
+			productType = "com.apple.product-type.system-extension";
+		};
 		25DDF75976B9712C8C3153F4 /* MusteriOS */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 741B9C0227E78E384C0F48F6 /* Build configuration list for PBXNativeTarget "MusteriOS" */;
@@ -202,6 +300,8 @@
 				B99507C5E89FFB93E30ED803 /* Resources */,
 				F231F7FB0D762AF3F55E3203 /* Frameworks */,
 				8DDE3FE4BED41D02143D104C /* Bundle musterd and muster */,
+				4EE7013706A4FBF20BF9B4D9 /* Embed the file protection extension */,
+				7C884A76467691DB513534F6 /* Embed source-built desktop engines */,
 			);
 			buildRules = (
 			);
@@ -244,6 +344,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					0BEDBF4FDDA039CA167DCE95 = {
+						DevelopmentTeam = 89LGY6BD53;
+						ProvisioningStyle = Automatic;
+					};
 					25DDF75976B9712C8C3153F4 = {
 						DevelopmentTeam = 89LGY6BD53;
 						ProvisioningStyle = Automatic;
@@ -268,8 +372,10 @@
 			projectRoot = "";
 			targets = (
 				CFBC0CF4D8BCA24A47A782D2 /* MusterMac */,
+				1C9E1949B62575F81A25C656 /* MusterFileGuard */,
 				25DDF75976B9712C8C3153F4 /* MusteriOS */,
 				DAA3AD69A6DAE6061999BE95 /* MusterMobileTests */,
+				0BEDBF4FDDA039CA167DCE95 /* MusterRemoteDebug */,
 			);
 		};
 /* End PBXProject section */
@@ -291,12 +397,54 @@
 				568AB082BE5CEE3D65E0C42A /* Assets.xcassets in Resources */,
 				2DD5FB32895647DFC7C73E66 /* dev.linsheng.muster.helper.plist in Resources */,
 				A126AD2B87DBBB3F078C69B6 /* dev.linsheng.musterd.plist in Resources */,
+				6E004EE71A136F3DCD164957 /* dev.linsheng.musterd.system.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		4EE7013706A4FBF20BF9B4D9 /* Embed the file protection extension */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed the file protection extension";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\n# ADR 0378. A build without MUSTER_FILEGUARD=YES drops a copy an\n# earlier build left, so the app never offers an extension it is\n# not entitled to install. The extension target signed it already.\nDEST=\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/SystemExtensions\"\nrm -rf \"$DEST/dev.linsheng.muster.fileguard.systemextension\"\n[ \"${MUSTER_FILEGUARD:-NO}\" = YES ] || exit 0\nEXT=\"$BUILT_PRODUCTS_DIR/dev.linsheng.muster.fileguard.systemextension\"\n[ -d \"$EXT\" ] || { echo \"error: $EXT missing; build the scheme MusterMacFileGuard\"; exit 1; }\ninstall -d \"$DEST\"\nditto \"$EXT\" \"$DEST/dev.linsheng.muster.fileguard.systemextension\"\n";
+		};
+		7C884A76467691DB513534F6 /* Embed source-built desktop engines */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed source-built desktop engines";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/muster-stream-host",
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/muster-moonlight",
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/ThirdParty/Host-Sources.tar.gz",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\npython3 \"$SRCROOT/../../../../addons/remote-desktop/build-host.py\" \"$MUSTER_CARGO_TARGET_DIR/desktop-host\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/MacOS/muster-stream-host\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/ThirdParty/Host-Sources.tar.gz\" --identity \"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\n";
+		};
 		8DDE3FE4BED41D02143D104C /* Bundle musterd and muster */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -313,8 +461,10 @@
 				"$(L4FORWARDER_CARGO_TARGET_DIR)/release/l4forwarder",
 				"$(SRCROOT)/../../../browser/agenthalo-extension/manifest.json",
 				"$(SRCROOT)/../../../browser/agenthalo-extension/sw.js",
+				"$(SRCROOT)/../../../browser/agenthalo-extension/jumper.js",
 				"$(SRCROOT)/Apps/macOS/musterd.entitlements",
 				"$(SRCROOT)/Apps/macOS/dev.linsheng.musterd.plist",
+				"$(SRCROOT)/Apps/macOS/dev.linsheng.musterd.system.plist",
 				"$(SRCROOT)/../NetHelper/main.swift",
 				"$(SRCROOT)/../NetHelper/LockedUseInstall.swift",
 				"$(SRCROOT)/Apps/macOS/dev.linsheng.muster.helper.plist",
@@ -328,6 +478,7 @@
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/ThirdParty/Orca-LICENSE.txt",
 				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/musterd",
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/SystemLaunchAgent/dev.linsheng.musterd.plist",
 				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/muster",
 				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/muster-panel",
 				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/muster-browser-host",
@@ -341,7 +492,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\n# Every Muster process on a Mac comes from this bundle: the daemon\n# (launchd) and the command line, both from cargo's release output\n# ($CARGO_TARGET_DIR, else src/muster/target).\nBIN=\"$MUSTER_CARGO_TARGET_DIR/release\"\nif [ ! -x \"$BIN/musterd\" ]; then echo \"warning: $BIN/musterd missing; build it with cargo (see README)\"; exit 0; fi\ninstall -m 0755 \"$BIN/musterd\" \"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/musterd\"\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchAgents\"\ninstall -m 0644 \"$SRCROOT/Apps/macOS/dev.linsheng.musterd.plist\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchAgents/\"\n# Same identity as the app: launchd's requirement for a bundled\n# LaunchAgent program is derived from the app's signature.\ncodesign --force --options runtime --entitlements \"$SRCROOT/Apps/macOS/musterd.entitlements\" --identifier dev.linsheng.musterd --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/musterd\"\n# The command line goes under Contents/Helpers: next to the app\n# executable, `muster` and `Muster` are one file on a\n# case-insensitive volume.\n[ -x \"$BIN/muster\" ] || { echo \"error: $BIN/muster missing; cargo build --release -p muster-cli\"; exit 1; }\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers\"\ninstall -m 0755 \"$BIN/muster\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster\"\ncodesign --force --options runtime --identifier dev.linsheng.muster.cli --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster\"\n# The AppKit panel helper draws the idle-compaction banner (ADR 0087)\n# and the Locked Use console cover. It belongs here and not in\n# Contents/MacOS: an AppKit process there takes Muster.app as its\n# main bundle and registers with Launch Services under the app's own\n# bundle id, which hides the app from the Accessibility API\n# (ADR 0128, ADR 0127).\n[ -x \"$BIN/muster-panel\" ] || { echo \"error: $BIN/muster-panel missing; cargo build --release -p muster-platform --bin muster-panel\"; exit 1; }\ninstall -m 0755 \"$BIN/muster-panel\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster-panel\"\ncodesign --force --options runtime --identifier dev.linsheng.muster.panel --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster-panel\"\n[ -x \"$BIN/muster-browser-host\" ] || { echo \"error: build muster-browser first\"; exit 1; }\ninstall -m 0755 \"$BIN/muster-browser-host\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster-browser-host\"\ncodesign --force --options runtime --identifier dev.linsheng.muster.browser --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster-browser-host\"\n# Addons ship as helpers too; musterd runs l4forwarder while\n# l4forwarder.json is in its state directory (ADR 0107).\nADDON=\"$L4FORWARDER_CARGO_TARGET_DIR/release/l4forwarder\"\n[ -x \"$ADDON\" ] || { echo \"error: $ADDON missing; (cd addons/l4forwarder && cargo build --release --locked)\"; exit 1; }\ninstall -m 0755 \"$ADDON\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/l4forwarder\"\ncodesign --force --options runtime --identifier dev.linsheng.muster.l4forwarder --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/l4forwarder\"\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/ThirdParty\"\ninstall -m 0644 \"$SRCROOT/../../../../docs/third-party/orca-MIT.txt\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/ThirdParty/Orca-LICENSE.txt\"\nEXT=\"$SRCROOT/../../../browser/agenthalo-extension\"\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/AgentHaloBrowser\"\ninstall -m 0644 \"$EXT/manifest.json\" \"$EXT/sw.js\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/AgentHaloBrowser/\"\nHELPER=\"$SRCROOT/../NetHelper\"\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchServices\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchDaemons\"\nxcrun swiftc -O -o \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchServices/muster-helper\" \"$HELPER/main.swift\" \"$HELPER/LockedUseInstall.swift\"\ncodesign --force --options runtime --timestamp --identifier dev.linsheng.muster.helper --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchServices/muster-helper\"\ninstall -m 0644 \"$SRCROOT/Apps/macOS/dev.linsheng.muster.helper.plist\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchDaemons/\"\n# Locked Use is a standard part of every desktop distribution.\n# musterd requests installation from the SMAppService root helper.\nPLUGIN=\"$SRCROOT/../MusterLockedUse\"\nSIGN_IDENTITY=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$PLUGIN/build.sh\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/PlugIns/MusterLockedUse.bundle\"\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/LockedUse\"\ninstall -m 0644 \"$PLUGIN/install.py\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/LockedUse/install.py\"\n";
+			shellScript = "set -e\n# Every Muster process on a Mac comes from this bundle: the daemon\n# (launchd) and the command line, both from cargo's release output\n# ($CARGO_TARGET_DIR, else src/muster/target).\nBIN=\"$MUSTER_CARGO_TARGET_DIR/release\"\nif [ ! -x \"$BIN/musterd\" ]; then echo \"error: $BIN/musterd missing; build it with cargo (see README)\"; exit 1; fi\ninstall -m 0755 \"$BIN/musterd\" \"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/musterd\"\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchAgents\"\ninstall -m 0644 \"$SRCROOT/Apps/macOS/dev.linsheng.musterd.plist\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchAgents/\"\n# The system LaunchAgent the app copies to /Library/LaunchAgents\n# (ADR 0227); the SMAppService plist above stays only so the app can\n# unregister an older installation's job.\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/SystemLaunchAgent\"\ninstall -m 0644 \"$SRCROOT/Apps/macOS/dev.linsheng.musterd.system.plist\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/SystemLaunchAgent/dev.linsheng.musterd.plist\"\n# Same identity as the app: launchd's requirement for a bundled\n# LaunchAgent program is derived from the app's signature.\ncodesign --force --options runtime --entitlements \"$SRCROOT/Apps/macOS/musterd.entitlements\" --identifier dev.linsheng.musterd --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/musterd\"\n# The command line goes under Contents/Helpers: next to the app\n# executable, `muster` and `Muster` are one file on a\n# case-insensitive volume.\n[ -x \"$BIN/muster\" ] || { echo \"error: $BIN/muster missing; cargo build --release -p muster-cli\"; exit 1; }\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers\"\ninstall -m 0755 \"$BIN/muster\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster\"\ncodesign --force --options runtime --identifier dev.linsheng.muster.cli --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster\"\n# The AppKit panel helper draws the idle-compaction banner (ADR 0087)\n# and the Locked Use console cover. It belongs here and not in\n# Contents/MacOS: an AppKit process there takes Muster.app as its\n# main bundle and registers with Launch Services under the app's own\n# bundle id, which hides the app from the Accessibility API\n# (ADR 0128, ADR 0127).\n[ -x \"$BIN/muster-panel\" ] || { echo \"error: $BIN/muster-panel missing; cargo build --release -p muster-platform --bin muster-panel\"; exit 1; }\ninstall -m 0755 \"$BIN/muster-panel\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster-panel\"\ncodesign --force --options runtime --identifier dev.linsheng.muster.panel --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster-panel\"\n[ -x \"$BIN/muster-browser-host\" ] || { echo \"error: build muster-browser first\"; exit 1; }\ninstall -m 0755 \"$BIN/muster-browser-host\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster-browser-host\"\ncodesign --force --options runtime --identifier dev.linsheng.muster.browser --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/muster-browser-host\"\n# Addons ship as helpers too; musterd runs l4forwarder while\n# l4forwarder.json is in its state directory (ADR 0107).\nADDON=\"$L4FORWARDER_CARGO_TARGET_DIR/release/l4forwarder\"\n[ -x \"$ADDON\" ] || { echo \"error: $ADDON missing; (cd addons/l4forwarder && cargo build --release --locked)\"; exit 1; }\ninstall -m 0755 \"$ADDON\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/l4forwarder\"\ncodesign --force --options runtime --identifier dev.linsheng.muster.l4forwarder --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/l4forwarder\"\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/ThirdParty\"\ninstall -m 0644 \"$SRCROOT/../../../../docs/third-party/orca-MIT.txt\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/ThirdParty/Orca-LICENSE.txt\"\nEXT=\"$SRCROOT/../../../browser/agenthalo-extension\"\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/AgentHaloBrowser\"\ninstall -m 0644 \"$EXT/manifest.json\" \"$EXT/sw.js\" \"$EXT/jumper.js\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/AgentHaloBrowser/\"\nHELPER=\"$SRCROOT/../NetHelper\"\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchServices\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchDaemons\"\nxcrun swiftc -O -o \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchServices/muster-helper\" \"$HELPER/main.swift\" \"$HELPER/LockedUseInstall.swift\"\ncodesign --force --options runtime --timestamp --identifier dev.linsheng.muster.helper --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchServices/muster-helper\"\ninstall -m 0644 \"$SRCROOT/Apps/macOS/dev.linsheng.muster.helper.plist\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchDaemons/\"\n# Locked Use is a standard part of every desktop distribution.\n# musterd requests installation from the SMAppService root helper.\nPLUGIN=\"$SRCROOT/../MusterLockedUse\"\nSIGN_IDENTITY=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$PLUGIN/build.sh\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/PlugIns/MusterLockedUse.bundle\"\ninstall -d \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/LockedUse\"\ninstall -m 0644 \"$PLUGIN/install.py\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/LockedUse/install.py\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -368,11 +519,28 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		84147225008162334A7864CB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				806A9204B70A835B59F08E1D /* LoopbackHTTP.swift in Sources */,
+				606E1774CF2ADFCA307FF9BB /* RemoteDebugTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C11CE4EA11887C0FA4542014 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				BB785A0107181721F92EE818 /* MusteriOSApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DA9F60CBFA9B713EBDED07B9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0DC6F4577C4BA9BC33C928CC /* main.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -444,7 +612,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 127;
+				CURRENT_PROJECT_VERSION = 183;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -459,14 +627,51 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				L4FORWARDER_CARGO_TARGET_DIR = "$(CARGO_TARGET_DIR:default=$(SRCROOT)/../../../../addons/l4forwarder/target)";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.1.37;
+				MARKETING_VERSION = 1.6.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				MUSTER_CARGO_TARGET_DIR = "$(CARGO_TARGET_DIR:default=$(SRCROOT)/../../../muster/target)";
+				MUSTER_FILEGUARD = NO;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.10;
+			};
+			name = Release;
+		};
+		2FDFB52FB468F143CC91E93C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 89LGY6BD53;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.linsheng.muster.remotedebug;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		4DA8AD353B0B0E0C30C78C4B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 89LGY6BD53;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.linsheng.muster.remotedebug;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -504,7 +709,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 127;
+				CURRENT_PROJECT_VERSION = 183;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -525,10 +730,11 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				L4FORWARDER_CARGO_TARGET_DIR = "$(CARGO_TARGET_DIR:default=$(SRCROOT)/../../../../addons/l4forwarder/target)";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.1.37;
+				MARKETING_VERSION = 1.6.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				MUSTER_CARGO_TARGET_DIR = "$(CARGO_TARGET_DIR:default=$(SRCROOT)/../../../muster/target)";
+				MUSTER_FILEGUARD = NO;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -537,12 +743,36 @@
 			};
 			name = Debug;
 		};
+		767257B9DBE3EDD418A4DCB9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_ENTITLEMENTS = ../MusterFileGuard/MusterFileGuard.entitlements;
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/../../../muster/crates/muster-fileguard-ffi/include";
+				INFOPLIST_FILE = ../MusterFileGuard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_LDFLAGS = "$(MUSTER_CARGO_TARGET_DIR)/aarch64-apple-darwin/release/libmuster_fileguard_ffi.a";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.linsheng.muster.fileguard;
+				PRODUCT_NAME = dev.linsheng.muster.fileguard;
+				PROVISIONING_PROFILE_SPECIFIER = "$(MUSTER_FILEGUARD_PROFILE)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
 		950752B6A7FFBA056ED81482 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = Apps/macOS/Muster.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(MUSTER_MAC_ENTITLEMENTS_$(MUSTER_FILEGUARD))";
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -552,6 +782,8 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MUSTER_MAC_ENTITLEMENTS_NO = Apps/macOS/Muster.entitlements;
+				MUSTER_MAC_ENTITLEMENTS_YES = Apps/macOS/MusterFileGuardHost.entitlements;
 				OTHER_LDFLAGS = "$(MUSTER_CARGO_TARGET_DIR)/aarch64-apple-darwin/release/libmuster_ffi.a";
 				PRODUCT_BUNDLE_IDENTIFIER = dev.linsheng.muster;
 				PRODUCT_NAME = Muster;
@@ -626,7 +858,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = Apps/macOS/Muster.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(MUSTER_MAC_ENTITLEMENTS_$(MUSTER_FILEGUARD))";
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -636,6 +868,8 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MUSTER_MAC_ENTITLEMENTS_NO = Apps/macOS/Muster.entitlements;
+				MUSTER_MAC_ENTITLEMENTS_YES = Apps/macOS/MusterFileGuardHost.entitlements;
 				OTHER_LDFLAGS = "$(MUSTER_CARGO_TARGET_DIR)/aarch64-apple-darwin/release/libmuster_ffi.a";
 				PRODUCT_BUNDLE_IDENTIFIER = dev.linsheng.muster;
 				PRODUCT_NAME = Muster;
@@ -644,9 +878,51 @@
 			};
 			name = Debug;
 		};
+		CCF0EA5E3034694921628E7C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_ENTITLEMENTS = ../MusterFileGuard/MusterFileGuard.entitlements;
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/../../../muster/crates/muster-fileguard-ffi/include";
+				INFOPLIST_FILE = ../MusterFileGuard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_LDFLAGS = "$(MUSTER_CARGO_TARGET_DIR)/aarch64-apple-darwin/release/libmuster_fileguard_ffi.a";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.linsheng.muster.fileguard;
+				PRODUCT_NAME = dev.linsheng.muster.fileguard;
+				PROVISIONING_PROFILE_SPECIFIER = "$(MUSTER_FILEGUARD_PROFILE)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		31E74AE4F5AE26302D5C4B32 /* Build configuration list for PBXNativeTarget "MusterRemoteDebug" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2FDFB52FB468F143CC91E93C /* Debug */,
+				4DA8AD353B0B0E0C30C78C4B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		52B73B8D7541D31FAB8D7168 /* Build configuration list for PBXNativeTarget "MusterFileGuard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CCF0EA5E3034694921628E7C /* Debug */,
+				767257B9DBE3EDD418A4DCB9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		59C62536A3ADA4C35A135932 /* Build configuration list for PBXProject "Muster" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

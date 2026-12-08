@@ -7,6 +7,35 @@ import MusterCore
 
 final class AgentRenderingTests: XCTestCase {
     @MainActor
+    func testInlineCodexQuestionStartsWithItsOptionsExposed() throws {
+        let q = Muster_V1_InteractionQuestion.with {
+            $0.id = "0"; $0.prompt = "Which desktop should host the test?"
+            $0.options = ["First desktop", "Second desktop"].enumerated().map { index, label in
+                Muster_V1_QuestionOption.with { $0.id = String(index); $0.label = label }
+            }
+            $0.allowText = true
+        }
+        let card = Muster_V1_PendingInteraction.with {
+            $0.kind = "question"; $0.id = "question:fixture"; $0.optional = true; $0.questions = [q]
+        }
+        for width: CGFloat in [320, 736] {
+            func render(inline: Bool) throws -> CGImage {
+                let view = InteractionCard(interaction: card, inlineQuestion: inline, submitting: false,
+                    error: "", outcomeUnknown: false, respond: { _, _ in })
+                    .frame(width: width).padding(12).environment(\.colorScheme, .dark)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                return try XCTUnwrap(renderer.cgImage)
+            }
+            let visible = try render(inline: true)
+            let folded = try render(inline: false)
+            XCTAssertGreaterThan(visible.height - folded.height, 100)
+            try XCTUnwrap(NSBitmapImageRep(cgImage: visible).representation(using: .png, properties: [:]))
+                .write(to: FileManager.default.temporaryDirectory.appendingPathComponent("muster-inline-question-\(Int(width)).png"))
+        }
+    }
+
+    @MainActor
     func testInlineThumbnailIsVisibleInPhoneAndDesktopBubbles() throws {
         let source = NSImage(size: NSSize(width: 80, height: 40), flipped: false) { rect in
             NSColor.red.setFill()
@@ -277,6 +306,8 @@ final class AgentRenderingTests: XCTestCase {
             for provider in ["Claude", "Codex", "DeepSeek"] {
                 let row = Muster_App_AgentCatalogRow.with {
                     $0.sourceLabel = "\(provider) · Device A"
+                    // A launch badge must not change the row height.
+                    $0.launchLabel = provider == "Claude" ? "CLI" : ""
                     $0.session = .with {
                         $0.provider = provider.lowercased()
                         $0.title = "Review the build output and the pending changes"
@@ -303,6 +334,12 @@ final class AgentRenderingTests: XCTestCase {
             Muster_V1_MemberView.with { $0.deviceID = name; $0.name = name; $0.kind = "desktop"; $0.connected = true }
         }
         vm.serviceDevices = vm.network.members
+        vm.devicePicker = Muster_App_DevicePickerView.with { picker in
+            picker.devices = vm.serviceDevices.map { m in
+                Muster_App_DeviceChoice.with { $0.deviceID = m.deviceID; $0.name = m.name; $0.kind = m.kind; $0.online = true; $0.detail = "Online" }
+            }
+            picker.online = 3
+        }
         vm.network.members.append(Muster_V1_MemberView.with { $0.deviceID = "phone"; $0.name = "iPhone"; $0.kind = "phone" })
         let session = Muster_V1_AgentSession.with {
             $0.id = "session"; $0.provider = "codex"; $0.title = "Mac and iOS development"
@@ -337,7 +374,7 @@ final class AgentRenderingTests: XCTestCase {
         }
         let content = VStack(alignment: .leading, spacing: 16) {
             Text("Agents").font(.largeTitle.bold())
-            DeviceTabs(devices: vm.serviceDevices, selected: "*", select: { _ in }, details: { _ in })
+            DeviceTabs(picker: vm.devicePicker, selected: "*", select: { _ in }, details: { _ in })
             SessionRow(session: session, source: "Codex · Mac-B")
             Divider()
             MessageBubble(message: markdown)
@@ -366,7 +403,7 @@ extension AgentRenderingTests {
     @MainActor
     func testOrcaPresentationAtPhoneAndDesktopWidths() throws {
         let reasoning = Muster_App_ChatBlock.with {
-            $0.id = "reason"; $0.kind = "reasoning"; $0.title = "Reasoning"
+            $0.id = "reason"; $0.defaultExpanded = true; $0.kind = "reasoning"; $0.title = "Reasoning"
             $0.message = .with { $0.text = "检查失败的测试，并核对变更范围。" }
         }
         let reply = Muster_V1_AgentMessage.with {
@@ -374,7 +411,7 @@ extension AgentRenderingTests {
             $0.text = "已修复会话展示。**正文保持可见**，工具详情按需展开。\n\n- 保留流式更新\n- 显示准确的文件差异"
         }
         let activity = Muster_App_ChatBlock.with {
-            $0.id = "tools"; $0.kind = "activity"; $0.title = "1 command · 2 file reads"
+            $0.id = "tools"; $0.defaultExpanded = true; $0.kind = "activity"; $0.title = "1 command · 2 file reads"
             $0.activityRows = [.with {
                 $0.id = "call"; $0.title = "shell · cargo test -p muster-agent"; $0.toolName = "shell"
                 $0.category = "shell"; $0.detail = "cargo test -p muster-agent"; $0.status = "failed"
@@ -396,7 +433,7 @@ extension AgentRenderingTests {
                 let content = VStack(alignment: .leading, spacing: 16) {
                     MessageBubble(message: .with { $0.role = "user"; $0.text = "优化会话展示" })
                     ReasoningRow(block: reasoning)
-                    ActivityGroup(block: activity, expanded: true)
+                    ActivityGroup(block: activity)
                     SessionDiffCard(file: diff, expanded: true)
                     MessageBubble(message: reply)
                 }.padding(20).frame(width: width)

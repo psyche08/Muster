@@ -5,7 +5,7 @@
 //! authorization step; the platform layer never decides.
 
 pub mod agent_bridge;
-pub mod authorized_keys;
+mod authorized_keys;
 mod blackout;
 pub mod browser;
 pub mod build_info;
@@ -15,13 +15,24 @@ pub mod ghostty;
 pub mod handler;
 pub mod l4forwarder;
 pub mod locked_use;
+pub mod log_upload;
 pub mod multica;
+#[cfg(target_os = "macos")]
+mod navigation_restore;
 pub mod network;
 mod presence;
+mod price_refresh;
+mod report;
+mod service_access;
 pub mod vision;
+pub mod voice;
 pub mod web;
 
+mod desktop_session;
+#[cfg(windows)]
+pub use desktop_session::console_worker::run_console_worker;
 mod diagnostics;
+mod directories;
 mod idle_compact;
 mod inspection;
 #[cfg(target_os = "macos")]
@@ -40,7 +51,7 @@ use muster_net::magicsock::MagicOptions;
 use muster_net::node::{Node, NodeConfig, RelayConfig, ServiceHandler};
 use muster_net::pair::{Candidate, Verdict};
 use muster_net::stream::Hello;
-use muster_net::vnet::{Vnet, VnetConfig};
+use muster_net::vnet::{Vnet, VnetConfig, VnetPlan};
 use muster_net::{Build, SharedPolicy, SharedRoster};
 use muster_rpc::Principal;
 use muster_store::Store;
@@ -97,6 +108,9 @@ pub const BUILD_STAMP: &str = concat!("MUSTER-BUILD-COMMIT:", env!("MUSTER_BUILD
 pub struct DaemonConfig {
     /// State directory: the store and the socket live here.
     pub dir: PathBuf,
+    /// Resume the installed Windows identity without provisioning any state.
+    #[cfg(windows)]
+    pub resume_existing_device: Option<DeviceId>,
     pub socket: Option<PathBuf>,
     pub bind: SocketAddr,
     /// "host:port" (UDP) or "ws(s)://…"; remembered in the store once given.
@@ -104,6 +118,10 @@ pub struct DaemonConfig {
     /// Empty keeps the stored name (or the hostname on first start).
     pub name: String,
     pub kind: DeviceKind,
+    /// The only kind this machine may be (ADR 0404): a release musterd on
+    /// Linux is always a controlled-only `server`, whatever `kind`, the
+    /// store or a join request says.
+    pub fixed_kind: Option<DeviceKind>,
     pub allow_loopback: bool,
     pub agent: Option<AgentConfig>,
     /// Whether the agent service also lists the providers' cloud sessions
@@ -117,8 +135,7 @@ pub struct DaemonConfig {
     /// This device's presence key (raw P-256 point), recorded in its roster
     /// entry so targets can verify presence proofs.
     pub presence_key: Option<muster_core::PublicKey>,
-    /// Keep this file in step with the roster: one OpenSSH public key line
-    /// per member that may reach tcp/22 here (sshd `AuthorizedKeysFile`).
+    /// Legacy managed key export to retire before serving requests.
     pub authorized_keys: Option<PathBuf>,
     /// How the identity is obtained; `None` uses muster-platform's choice for
     /// this machine (Secure Enclave on macOS, a stored software key elsewhere).
@@ -127,6 +144,28 @@ pub struct DaemonConfig {
     /// = the installed package's, else the crate's; an app embedding the
     /// daemon passes its own.
     pub version: String,
+    /// Where the hourly log upload goes (ADR 0228); `None` uploads nothing.
+    /// Only the daemon binary sets it: tests and embedded daemons never upload.
+    pub log_upload: Option<String>,
+    /// Whether to check the published price catalog once a day (ADR 0390).
+    /// Only the daemon binary sets it, like `log_upload`.
+    pub price_refresh: bool,
+    /// Where problem reports go (ADR 0391); `None` turns them off. Only the
+    /// daemon binary sets it.
+    pub report_url: Option<String>,
+}
+
+/// Whether `policy` lets Muster drive `app` through the interface the app
+/// itself serves. Such an interface (a profile `[runtime]`) carries a
+/// credential the app wrote for its own clients, so it is used only where
+/// this machine's owner put the app in the local list of apps Muster may
+/// drive; an app without one needs no such switch here (ADR 0340, section
+/// 14). The policy is local: only the local socket changes it.
+pub fn control_allowed(
+    policy: &muster_core::LocalPolicy,
+    app: &muster_agent::profile::App,
+) -> bool {
+    app.runtime_control_allowed(&policy.ax_allowlist)
 }
 
 pub type SignerFactory = Arc<dyn Fn(&Store) -> anyhow::Result<SharedSigner> + Send + Sync>;
@@ -143,6 +182,9 @@ impl std::fmt::Debug for DaemonConfig {
             .field("listen", &self.listen)
             .field("cloud", &self.cloud)
             .field("version", &self.version)
+            .field("log_upload", &self.log_upload)
+            .field("price_refresh", &self.price_refresh)
+            .field("report_url", &self.report_url)
             .finish()
     }
 }
@@ -151,11 +193,14 @@ impl DaemonConfig {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self {
             dir: dir.into(),
+            #[cfg(windows)]
+            resume_existing_device: None,
             socket: None,
             bind: "0.0.0.0:0".parse().unwrap(),
             relay: None,
             name: String::new(),
             kind: DeviceKind::Desktop,
+            fixed_kind: None,
             allow_loopback: false,
             agent: Some(AgentConfig::default()),
             cloud: true,
@@ -167,6 +212,9 @@ impl DaemonConfig {
             signer: None,
             authorized_keys: None,
             version: String::new(),
+            log_upload: None,
+            price_refresh: false,
+            report_url: None,
         }
     }
 
@@ -196,12 +244,30 @@ type PendingVnetOpen = JoinHandle<
     >,
 >;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VnetAttempt {
+    Pending,
+    Skipped,
+    Up,
+    OpenFailed(VnetPlan),
+}
+
 struct VnetStartup {
     task: JoinHandle<()>,
-    done: tokio::sync::watch::Receiver<bool>,
+    done: tokio::sync::watch::Receiver<VnetAttempt>,
 }
 
 pub struct Daemon {
+    desktop_slot: Arc<tokio::sync::Semaphore>,
+    #[cfg(target_os = "macos")]
+    desktop_idle: desktop_session::host::IdleHost,
+    desktop_permissions: desktop_session::permissions::Permissions,
+    #[cfg(any(windows, target_os = "macos"))]
+    desktop_occupancy: Arc<desktop_session::occupancy::Occupancy>,
+    #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+    desktop_pointer: desktop_session::native::PointerSlot,
+    #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
+    desktop_confirmation: desktop_session::confirmation::Confirmation,
     blackout: Option<blackout::Blackout>,
     multica: multica::Manager,
     /// Display-only root-helper installation observation: 0 unavailable, 1 checking, 2 verified, 3 pending.
@@ -209,7 +275,11 @@ pub struct Daemon {
     pub(crate) locked_use: Arc<locked_use::Owner>,
     /// One task's bounded scheduler grant (ADR 0097).
     pub(crate) scheduler: scheduler::Scheduler,
+    /// Named local services' standing dispatch grants (ADR 0199).
+    pub(crate) dispatch: dispatch::Dispatch,
     config: DaemonConfig,
+    #[cfg(windows)]
+    _identity_owner: Option<std::fs::File>,
     store: Arc<Store>,
     signer: SharedSigner,
     roster: SharedRoster,
@@ -218,6 +288,9 @@ pub struct Daemon {
     network_config: tokio::sync::Mutex<()>,
     vnet_start: tokio::sync::Mutex<()>,
     vnet_startup: Mutex<Option<VnetStartup>>,
+    #[cfg(all(test, windows))]
+    injected_vnet_failure:
+        Mutex<Option<tokio::sync::mpsc::UnboundedSender<oneshot::Sender<muster_net::Error>>>>,
     #[cfg(all(test, target_os = "macos"))]
     injected_vnet_open: Mutex<Option<PendingVnetOpen>>,
     closing: std::sync::atomic::AtomicBool,
@@ -229,7 +302,7 @@ pub struct Daemon {
     agent: Option<Arc<AgentService>>,
     terminal: Option<Arc<Terminal>>,
     additional_terminals: Vec<Arc<Terminal>>,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     tmux: Arc<Terminal>,
     platform: Arc<dyn Platform>,
     vnet: Mutex<Option<Arc<Vnet>>>,
@@ -250,6 +323,9 @@ pub struct Daemon {
     /// `None` on a platform that drives no desktop apps.
     pub(crate) desktop_locks: Option<muster_agent::desktop_lock::DesktopLocks>,
     /// FIFO per provider on this host; different providers are independent.
+    #[cfg(target_os = "macos")]
+    navigation_returns: navigation_restore::Returns,
+    pub(crate) desktop_tasks: desktop_tasks::DesktopTasks,
     pub(crate) agent_operations: crate::agent_bridge::ProviderQueues,
 }
 
@@ -266,11 +342,81 @@ impl Daemon {
         signer: Option<SharedSigner>,
     ) -> anyhow::Result<Arc<Self>> {
         let mut config = config;
+        if let Some(path) = &config.authorized_keys {
+            authorized_keys::retire_export(path)?;
+        }
         if config.version.trim().is_empty() {
             config.version = build_info::installed_version();
         }
+        #[cfg(not(windows))]
         std::fs::create_dir_all(&config.dir)?;
-        let store = Arc::new(Store::open(&config.dir.join("musterd.db"))?);
+        let database = config.dir.join("musterd.db");
+        #[cfg(windows)]
+        let (_identity_owner, database) = {
+            use std::os::windows::fs::OpenOptionsExt;
+            // All processes using the per-user TPM key share the same ownership
+            // lock, including an existing standalone network-only installation.
+            let resume = config.resume_existing_device.is_some();
+            if resume {
+                muster_platform::require_ordinary_user()?;
+            }
+            anyhow::ensure!(
+                !resume || (signer.is_none() && config.signer.is_none()),
+                "resuming requires the existing Windows TPM signer"
+            );
+            if !resume {
+                std::fs::create_dir_all(&config.dir)?;
+            }
+            if signer.is_none() && config.signer.is_none() {
+                let root = std::path::PathBuf::from(
+                    std::env::var_os("LOCALAPPDATA")
+                        .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA missing"))?,
+                )
+                .join("Muster");
+                let vnet = root.join("Vnet");
+                if resume {
+                    anyhow::ensure!(
+                        config.dir == root && root.is_absolute(),
+                        "resuming requires the installed account profile"
+                    );
+                } else {
+                    std::fs::create_dir_all(&vnet)?;
+                }
+                let lock = std::fs::OpenOptions::new()
+                    .create(!resume)
+                    .write(true)
+                    .truncate(false)
+                    .share_mode(0)
+                    .open(vnet.join("owner.lock"))
+                    .map_err(|e| {
+                        anyhow::anyhow!(
+                            "cannot acquire Windows device identity ownership lock: {e}"
+                        )
+                    })?;
+                let db = if config.dir == root {
+                    vnet.join("node.sqlite3")
+                } else {
+                    database
+                };
+                (Some(lock), db)
+            } else {
+                (None, database)
+            }
+        };
+        #[cfg(windows)]
+        let existing = config
+            .resume_existing_device
+            .map(muster_platform::signer::existing_device_signer)
+            .transpose()?;
+        #[cfg(windows)]
+        let store = Arc::new(match config.resume_existing_device {
+            Some(id) => Store::open_enrolled(&database, id)?,
+            None => Store::open(&database)?,
+        });
+        #[cfg(windows)]
+        let signer = existing.or(signer);
+        #[cfg(not(windows))]
+        let store = Arc::new(Store::open(&database)?);
         let signer = match (signer, &config.signer) {
             (Some(signer), _) => signer,
             (None, Some(factory)) => factory(&store)?,
@@ -285,9 +431,17 @@ impl Daemon {
             store.set_meta("device.name", config.name.as_bytes())?;
             config.name.clone()
         };
-        let kind = match store.meta_string("device.kind")? {
-            Some(kind) if config.name.is_empty() => parse_kind(&kind).unwrap_or(config.kind),
-            _ => {
+        let kind = match (config.fixed_kind, store.meta_string("device.kind")?) {
+            (Some(fixed), stored) => {
+                if stored.as_deref() != Some(kind_str(fixed)) {
+                    store.set_meta("device.kind", kind_str(fixed).as_bytes())?;
+                }
+                fixed
+            }
+            (None, Some(kind)) if config.name.is_empty() => {
+                parse_kind(&kind).unwrap_or(config.kind)
+            }
+            (None, _) => {
                 store.set_meta("device.kind", kind_str(config.kind).as_bytes())?;
                 config.kind
             }
@@ -297,11 +451,32 @@ impl Daemon {
                 store.set_meta("relay", relay.as_bytes())?;
                 Some(relay.clone())
             }
-            None => store.meta_string("relay")?,
+            None => {
+                let relay = store.meta_string("relay")?;
+                #[cfg(windows)]
+                let relay = relay.or(store.meta_string("vnet.relay")?);
+                relay
+            }
         };
         let relay = parse_relay(relay_text.as_deref()).await;
         let roster: SharedRoster = Arc::new(RwLock::new(store.load_roster()?));
-        let policy: SharedPolicy = Arc::new(RwLock::new(store.policy()?));
+        #[cfg(windows)]
+        if store.meta("policy")?.is_none() {
+            store.set_policy(&muster_core::LocalPolicy {
+                open_ports: Vec::new(),
+                offer_agent: false,
+                offer_terminal: false,
+                ..Default::default()
+            })?;
+        }
+        let mut stored_policy = store.policy()?;
+        desktop_session::permissions::migrate(
+            &store,
+            roster.read().unwrap().state(),
+            signer.public_key().device_id(),
+            &mut stored_policy,
+        )?;
+        let policy: SharedPolicy = Arc::new(RwLock::new(stored_policy));
         let node = Node::start(
             node_config(&config, relay, stored_push_token(&store)),
             signer.clone(),
@@ -311,13 +486,30 @@ impl Daemon {
         .await?;
         let (changed, _) = broadcast::channel(64);
         let agent = config.agent.clone().map(|mut agent| {
+            agent.side_chat_db = Some(config.dir.join("side-chats.sqlite"));
             agent.history_cache = Some(config.dir.join("history-index"));
+            agent.muster_archive = Some(config.dir.join("session-archive.json"));
+            // Where a look at a desktop app that ended without an answer
+            // keeps its shape, content-free and bounded (ADR 0343 D9).
+            #[cfg(target_os = "macos")]
+            muster_agent::ax_engine::ring::open(&config.dir.join("ax-ring"));
             if config.cloud && agent.cloud_http.is_none() {
                 match cloud_http::Client::connect() {
                     Ok(http) => agent.cloud_http = Some(http),
                     Err(error) => log::warn!("cloud sessions off: no HTTPS client: {error}"),
                 }
             }
+            // The owner's switch of Orca's control route, read from the
+            // policy each time it is asked (ADR 0340, section 14).
+            agent.orca.control = muster_agent::orca_ide::Switch::by({
+                let policy = policy.clone();
+                move || {
+                    control_allowed(
+                        &policy.read().unwrap(),
+                        &muster_agent::profile::ORCA_IDE_APP,
+                    )
+                }
+            });
             if agent.cli_runtime.is_none() {
                 match muster_agent::cli::runtime::NativeRuntime::open(&config.dir.join("orca")) {
                     Ok(runtime) => agent.cli_runtime = Some(runtime),
@@ -334,7 +526,7 @@ impl Daemon {
             .cloned()
             .map(Terminal::new)
             .collect();
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         let tmux = Arc::new(Terminal::Tmux(muster_terminal::tmux::TmuxService::new(
             config.dir.join("tmux.sock"),
         )));
@@ -346,6 +538,7 @@ impl Daemon {
             )
         });
         let scheduler = scheduler::Scheduler::load(&store);
+        let dispatch = dispatch::Dispatch::load(&store);
         #[cfg(target_os = "macos")]
         let blackout = if config.listen && kind == DeviceKind::Desktop {
             Some(blackout::Blackout::start(&store)?)
@@ -355,9 +548,22 @@ impl Daemon {
         #[cfg(not(target_os = "macos"))]
         let blackout = None;
         let daemon = Arc::new(Self {
+            desktop_slot: Arc::new(tokio::sync::Semaphore::new(1)),
+            #[cfg(target_os = "macos")]
+            desktop_idle: Default::default(),
+            desktop_permissions: Default::default(),
+            #[cfg(any(windows, target_os = "macos"))]
+            desktop_occupancy: Default::default(),
+            #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
+            desktop_pointer: Default::default(),
+            #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
+            desktop_confirmation: Default::default(),
             blackout,
+            #[cfg(windows)]
+            _identity_owner,
             locked_use,
             scheduler,
+            dispatch,
             multica: multica::Manager::new(&config.dir),
             config,
             store,
@@ -368,6 +574,8 @@ impl Daemon {
             network_config: tokio::sync::Mutex::new(()),
             vnet_start: tokio::sync::Mutex::new(()),
             vnet_startup: Mutex::new(None),
+            #[cfg(all(test, windows))]
+            injected_vnet_failure: Mutex::new(None),
             #[cfg(all(test, target_os = "macos"))]
             injected_vnet_open: Mutex::new(None),
             closing: std::sync::atomic::AtomicBool::new(false),
@@ -379,7 +587,7 @@ impl Daemon {
             agent,
             terminal,
             additional_terminals,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             tmux,
             platform,
             vnet: Mutex::new(None),
@@ -392,6 +600,9 @@ impl Daemon {
             covered: std::sync::atomic::AtomicBool::new(false),
             plugin_setup: std::sync::atomic::AtomicU8::new(0),
             desktop_locks,
+            #[cfg(target_os = "macos")]
+            navigation_returns: Default::default(),
+            desktop_tasks: Default::default(),
             agent_operations: crate::agent_bridge::ProviderQueues::default(),
         });
         if daemon.config.listen && cfg!(target_os = "macos") {
@@ -412,6 +623,7 @@ impl Daemon {
         daemon.wire_node(&node);
         if daemon.config.listen {
             daemon.listen().await?;
+            #[cfg(unix)]
             daemon
                 .locked_use
                 .listen(daemon.config.dir.join("locked-use.sock"))
@@ -446,14 +658,21 @@ impl Daemon {
             let task = tokio::spawn(supervisor.run());
             daemon.tasks.lock().unwrap().push(task);
         }
+        if daemon.config.listen
+            && let Some(url) = daemon.config.log_upload.clone()
+            && let Some(task) = log_upload::spawn(&daemon, url)
+        {
+            daemon.tasks.lock().unwrap().push(task);
+        }
+        if daemon.config.price_refresh
+            && let Some(task) = price_refresh::spawn(&daemon)
+        {
+            daemon.tasks.lock().unwrap().push(task);
+        }
         // A window the owner opened earlier is open again after a restart; a
         // port it can no longer bind is logged, not fatal.
         if let Err(error) = daemon.sync_web_window().await {
             log::warn!("web window: {error}");
-        }
-        if let Some(path) = daemon.config.authorized_keys.clone() {
-            let task = tokio::spawn(authorized_keys::run(Arc::downgrade(&daemon), path));
-            daemon.tasks.lock().unwrap().push(task);
         }
         // Only a platform that drives desktop apps discovers their sessions.
         #[cfg(target_os = "macos")]
@@ -465,7 +684,7 @@ impl Daemon {
                 daemon.agent_operations.clone(),
             ));
             daemon.tasks.lock().unwrap().push(bridge);
-            let plugin = tokio::spawn(agent_bridge::deepseek_plugin(agent.clone()));
+            let plugin = tokio::spawn(agent_bridge::app_links(agent.clone()));
             daemon.tasks.lock().unwrap().push(plugin);
             let compact = tokio::spawn(idle_compact::run(Arc::downgrade(&daemon)));
             daemon.tasks.lock().unwrap().push(compact);
@@ -537,10 +756,11 @@ impl Daemon {
 
     async fn listen(self: &Arc<Self>) -> anyhow::Result<()> {
         let path = self.config.socket_path();
+        #[cfg(unix)]
         if path.exists() {
             std::fs::remove_file(&path)?;
         }
-        let listener = tokio::net::UnixListener::bind(&path)?;
+        let listener = muster_local::Listener::bind(&path)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -625,58 +845,117 @@ impl Daemon {
     /// Brings up the TUN when this device holds a vip (needs the OS side:
     /// root on Linux, the NetHelper's fd on macOS).
     pub async fn maybe_start_vnet(self: &Arc<Self>) {
+        let _ = self.observe_vnet_start(false).await;
+    }
+
+    fn vnet_plan(&self) -> Option<VnetPlan> {
+        let roster = self.roster.read().unwrap();
+        let state = roster.state();
+        Some((
+            state.active(&self.device_id())?.record.vip?,
+            state.vnet_cidr?,
+        ))
+    }
+
+    fn failed_vnet_plan(&self, startup: Option<&VnetStartup>) -> Option<VnetPlan> {
+        if !cfg!(windows)
+            || !self.config.vnet
+            || self.closing.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return None;
+        }
+        let VnetAttempt::OpenFailed(plan) = *startup?.done.borrow() else {
+            return None;
+        };
+        self.vnet_plan().filter(|current| *current == plan)
+    }
+
+    fn can_retry_vnet(&self) -> bool {
+        self.failed_vnet_plan(self.vnet_startup.lock().unwrap().as_ref())
+            .is_some()
+    }
+
+    async fn observe_vnet_start(self: &Arc<Self>, retry: bool) -> Result<(), Error> {
         let mut done = {
             let mut startup = self.vnet_startup.lock().unwrap();
             if self.closing.load(std::sync::atomic::Ordering::Relaxed) {
-                return;
+                return Err(Error::Unavailable("Node is shutting down".into()));
             }
-            if startup.as_ref().is_none_or(|job| job.task.is_finished()) {
-                let (completed, done) = tokio::sync::watch::channel(false);
+            let expected = if retry {
+                Some(self.failed_vnet_plan(startup.as_ref()).ok_or_else(|| {
+                    Error::Unavailable(
+                        "No failed virtual adapter startup for the current local address".into(),
+                    )
+                })?)
+            } else {
+                None
+            };
+            if startup.as_ref().is_none_or(|job| {
+                *job.done.borrow() != VnetAttempt::Pending || job.task.is_finished()
+            }) {
+                let (completed, done) = tokio::sync::watch::channel(VnetAttempt::Pending);
                 let daemon = self.clone();
                 let task = tokio::spawn(async move {
-                    daemon.start_vnet().await;
-                    let _ = completed.send(true);
+                    let result = daemon.start_vnet(expected).await;
+                    completed.send_replace(result);
+                    let _ = daemon.changed.send(());
                 });
                 *startup = Some(VnetStartup { task, done });
+                let _ = self.changed.send(());
             }
             startup.as_ref().unwrap().done.clone()
         };
-        if tokio::time::timeout(
+        match tokio::time::timeout(
             std::time::Duration::from_secs(3),
-            done.wait_for(|done| *done),
+            done.wait_for(|state| *state != VnetAttempt::Pending),
         )
         .await
-        .is_err()
         {
-            log::warn!(
-                "vnet helper open pending after 3s; single background task will complete startup"
-            );
+            Ok(Ok(outcome)) if retry && matches!(*outcome, VnetAttempt::OpenFailed(_)) => {
+                Err(Error::Unavailable(
+                    "The virtual adapter did not start. Check Windows authorization and retry."
+                        .into(),
+                ))
+            }
+            Ok(Ok(outcome)) if retry && *outcome == VnetAttempt::Skipped => Err(
+                Error::Unavailable("Local vnet could not start for the requested address".into()),
+            ),
+            Ok(Err(_)) => Err(Error::Unavailable("Virtual adapter startup stopped".into())),
+            Err(_) => {
+                log::warn!(
+                    "vnet helper open pending after 3s; single background task will complete startup"
+                );
+                Ok(())
+            }
+            Ok(Ok(_)) => Ok(()),
         }
     }
 
-    async fn start_vnet(&self) {
+    async fn start_vnet(&self, expected: Option<VnetPlan>) -> VnetAttempt {
         let _start = self.vnet_start.lock().await;
         if self.closing.load(std::sync::atomic::Ordering::Relaxed)
             || self.vnet.lock().unwrap().is_some()
         {
-            return;
+            return VnetAttempt::Skipped;
         }
-        let has_vip = self
-            .roster
-            .read()
-            .unwrap()
-            .state()
-            .active(&self.device_id())
-            .is_some_and(|m| m.record.vip.is_some());
-        if !has_vip {
-            return;
+        let Some(plan) = self.vnet_plan() else {
+            return VnetAttempt::Skipped;
+        };
+        if expected.is_some_and(|old| old != plan) {
+            return VnetAttempt::Skipped;
         }
         #[allow(unused_mut)]
         let mut config = VnetConfig::default();
+        #[cfg(windows)]
+        {
+            config.name = Some("MusterVnet".into());
+            config.use_helper = true;
+            config.require_service = self.config.resume_existing_device.is_some();
+        }
         #[cfg(target_os = "macos")]
         let (helper, helper_address) = {
             use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
-            let address = self.device_state().vip;
+            let address = plan.0.to_string();
             let mtu = config.mtu;
             // The worker owns this one open beyond the caller's observation
             // deadline. Detached blocking results own their fd even on shutdown.
@@ -706,7 +985,7 @@ impl Daemon {
                         since.elapsed()
                     );
                     if self.closing.load(std::sync::atomic::Ordering::Relaxed) {
-                        return;
+                        return VnetAttempt::Skipped;
                     }
                     config.existing_fd = Some(fd.into_raw_fd());
                     (helper, address)
@@ -721,11 +1000,25 @@ impl Daemon {
                             _ => unreachable!(),
                         }
                     );
-                    return;
+                    return VnetAttempt::Skipped;
                 }
             }
         };
-        match Vnet::start(self.node(), config).await {
+        #[cfg(all(test, windows))]
+        let result = {
+            let injected = self.injected_vnet_failure.lock().unwrap().clone();
+            match injected {
+                Some(opens) => {
+                    let (complete, failure) = oneshot::channel();
+                    opens.send(complete).unwrap();
+                    Err(failure.await.expect("fixture supplies an open failure"))
+                }
+                None => Vnet::start_for_plan(self.node(), config, Some(plan)).await,
+            }
+        };
+        #[cfg(not(all(test, windows)))]
+        let result = Vnet::start_for_plan(self.node(), config, Some(plan)).await;
+        match result {
             Ok(vnet) => {
                 let roster = self.roster.read().unwrap();
                 let mut current = self.vnet.lock().unwrap();
@@ -743,7 +1036,7 @@ impl Daemon {
                     || roster.state().vnet_cidr != Some(vnet.cidr())
                 {
                     vnet.shutdown();
-                    return;
+                    return VnetAttempt::Skipped;
                 }
                 #[cfg(target_os = "macos")]
                 {
@@ -751,10 +1044,16 @@ impl Daemon {
                 }
                 log::info!("vnet up at {}", vnet.address());
                 *current = Some(vnet);
-                let _ = self.changed.send(());
+                return VnetAttempt::Up;
             }
-            Err(error) => log::warn!("vnet: {error}"),
+            Err(error) => {
+                log::warn!("vnet: {error}");
+                if cfg!(windows) && matches!(error, muster_net::Error::Io(_)) {
+                    return VnetAttempt::OpenFailed(plan);
+                }
+            }
         }
+        VnetAttempt::Skipped
     }
 
     fn stop_vnet(&self) {
@@ -811,8 +1110,19 @@ impl Daemon {
     pub fn policy(&self) -> &SharedPolicy {
         &self.policy
     }
+    /// Whether this machine's owner has the control route of `app` on
+    /// ([`control_allowed`]), as the policy says now.
+    pub fn control_allowed(&self, app: &muster_agent::profile::App) -> bool {
+        control_allowed(&self.policy.read().unwrap(), app)
+    }
     pub fn name(&self) -> String {
-        self.name.read().unwrap().clone()
+        self.roster()
+            .read()
+            .unwrap()
+            .state()
+            .active(&self.device_id())
+            .map(|member| member.record.name.clone())
+            .unwrap_or_else(|| self.name.read().unwrap().clone())
     }
     pub fn kind(&self) -> DeviceKind {
         *self.kind.read().unwrap()
@@ -858,7 +1168,7 @@ impl Daemon {
     pub fn own_record(&self) -> muster_core::roster::DeviceRecord {
         let mut record = muster_core::roster::DeviceRecord::new(
             self.signer.public_key(),
-            self.name(),
+            self.name.read().unwrap().clone(),
             self.kind(),
         );
         record.presence_key = self.presence_candidate().ok().flatten();
@@ -906,10 +1216,20 @@ impl Daemon {
             blackout.stop().await;
         }
         self.locked_use.shutdown();
-        for task in self.tasks.lock().unwrap().drain(..) {
+        // Drop the listening endpoint before a replacement daemon binds the same name.
+        let tasks = std::mem::take(&mut *self.tasks.lock().unwrap());
+        for task in &tasks {
             task.abort();
         }
+        for task in tasks {
+            let _ = task.await;
+        }
+        #[cfg(windows)]
+        if let Terminal::Tmux(service) = self.tmux.as_ref() {
+            service.detach_clients().await;
+        }
         self.node().shutdown().await;
+        #[cfg(unix)]
         let _ = std::fs::remove_file(self.config.socket_path());
     }
 }
@@ -920,6 +1240,10 @@ struct RemoteService {
 }
 
 impl ServiceHandler for RemoteService {
+    #[cfg(any(windows, target_os = "macos"))]
+    fn remembered_desktop(&self, peer: DeviceId) -> Option<muster_net::remote_desktop::Sharing> {
+        desktop_session::host::admit(&self.daemon.upgrade()?, peer)
+    }
     fn handle(
         &self,
         _node: Arc<Node>,
@@ -1029,6 +1353,12 @@ fn retired_websocket_host(text: &str) -> Option<&str> {
 /// The machine's name for a device that was given none: gethostname(2)
 /// without a `.local` suffix (macOS under launchd has neither
 /// /etc/hostname nor $HOSTNAME), then the file and the variable.
+#[cfg(windows)]
+fn hostname() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "device".into())
+}
+
+#[cfg(unix)]
 fn hostname() -> String {
     let mut buf = [0u8; 256];
     // SAFETY: buf is a valid, writable buffer of the stated length.
@@ -1072,6 +1402,127 @@ pub fn kind_str(kind: DeviceKind) -> &'static str {
 #[cfg(test)]
 mod relay_text_tests {
     use super::*;
+
+    #[cfg(windows)]
+    async fn windows_retry_fixture(vnet: bool) -> (tempfile::TempDir, Arc<Daemon>) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = DaemonConfig::new(dir.path());
+        config.agent = None;
+        config.cloud = false;
+        config.listen = false;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        config.vnet = vnet;
+        let signer = Arc::new(muster_core::SoftSigner::generate());
+        let daemon = Daemon::start_with(config, Arc::new(DefaultPlatform), Some(signer))
+            .await
+            .unwrap();
+        (dir, daemon)
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_vnet_retry_disabled_for_an_isolated_node() {
+        let (_dir, daemon) = windows_retry_fixture(false).await;
+        let (opens, mut requests) = tokio::sync::mpsc::unbounded_channel();
+        *daemon.injected_vnet_failure.lock().unwrap() = Some(opens);
+        daemon
+            .create_network("isolated fixture", "10.92.0.0/24")
+            .await
+            .unwrap();
+        assert!(!daemon.device_state().can_retry_vnet);
+        assert!(daemon.observe_vnet_start(true).await.is_err());
+        assert!(requests.try_recv().is_err());
+        daemon.shutdown().await;
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_vnet_retry_requires_the_failed_current_plan() {
+        let (_dir, daemon) = windows_retry_fixture(true).await;
+        let (opens, mut requests) = tokio::sync::mpsc::unbounded_channel();
+        *daemon.injected_vnet_failure.lock().unwrap() = Some(opens);
+        assert!(!daemon.device_state().can_retry_vnet);
+        assert!(daemon.observe_vnet_start(true).await.is_err());
+
+        let fixture = daemon.clone();
+        let create = tokio::spawn(async move {
+            fixture
+                .create_network("retry fixture", "10.92.0.0/24")
+                .await
+        });
+        let cancelled = || muster_net::Error::Io("fixture declined adapter open".into());
+        tokio::time::timeout(std::time::Duration::from_secs(5), requests.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .send(cancelled())
+            .unwrap();
+        create.await.unwrap().unwrap();
+        let identity = daemon.device_id();
+        assert!(daemon.device_state().can_retry_vnet);
+        assert!(!daemon.device_state().vnet_up);
+
+        use muster_proto::v1::{self, error::Code, request::Req, response::Resp};
+        use muster_rpc::{Client, Principal};
+        let client = |principal| {
+            let (caller, endpoint) = tokio::io::duplex(65536);
+            let handler = Arc::new(MusterHandler::new(Arc::downgrade(&daemon)));
+            tokio::spawn(muster_rpc::serve(endpoint, principal, handler));
+            Client::new(caller)
+        };
+        let request = || Req::NetworkRetryVnet(v1::NetworkRetryVnetRequest {});
+        let remote = client(Principal::Remote(identity));
+        assert!(matches!(
+            remote.call(request()).await,
+            Err(muster_rpc::Error::Remote {
+                code: Code::Unauthorized,
+                ..
+            })
+        ));
+        let local = client(Principal::Local);
+        assert!(matches!(
+            local
+                .call(Req::NetworkRefresh(v1::NetworkRefreshRequest {}))
+                .await,
+            Ok(Resp::NetworkStatus(_))
+        ));
+        assert!(requests.try_recv().is_err());
+        let caller = local.clone();
+        let retry = tokio::spawn(async move { caller.call(request()).await });
+        let pending = tokio::time::timeout(std::time::Duration::from_secs(5), requests.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!daemon.device_state().can_retry_vnet);
+        assert!(matches!(
+            local.call(request()).await,
+            Err(muster_rpc::Error::Remote {
+                code: Code::Unavailable,
+                ..
+            })
+        ));
+        assert!(requests.try_recv().is_err());
+        // The observer can finish while Windows still owns the open.
+        assert!(matches!(retry.await.unwrap(), Ok(Resp::Ack(_))));
+        assert!(!daemon.device_state().can_retry_vnet);
+        let mut changes = daemon.subscribe_changes();
+        pending.send(cancelled()).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while !daemon.device_state().can_retry_vnet {
+                changes.recv().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(daemon.device_id(), identity);
+
+        let mapping = [(identity.to_hex(), "10.93.0.1".into())].into();
+        daemon.readdress_network("10.93.0.0/24", &mapping).unwrap();
+        assert!(!daemon.device_state().can_retry_vnet);
+        assert!(daemon.observe_vnet_start(true).await.is_err());
+        assert!(requests.try_recv().is_err());
+        daemon.shutdown().await;
+    }
 
     #[cfg(target_os = "macos")]
     async fn delayed_helper_daemon() -> (tempfile::TempDir, Arc<Daemon>) {
@@ -1124,14 +1575,14 @@ mod relay_text_tests {
             let startup = daemon.vnet_startup.lock().unwrap();
             let startup = startup.as_ref().unwrap();
             assert_eq!(startup.task.id(), original);
-            assert!(!*startup.done.borrow());
+            assert_eq!(*startup.done.borrow(), VnetAttempt::Pending);
             startup.done.clone()
         };
         release.send(()).unwrap();
         // No more maybe_start_vnet call: the existing worker must consume it.
         tokio::time::timeout(
             std::time::Duration::from_secs(1),
-            done.wait_for(|done| *done),
+            done.wait_for(|state| *state != VnetAttempt::Pending),
         )
         .await
         .unwrap()
@@ -1172,7 +1623,7 @@ mod relay_text_tests {
         release.send(()).unwrap();
         tokio::time::timeout(
             std::time::Duration::from_secs(1),
-            done.wait_for(|done| *done),
+            done.wait_for(|state| *state != VnetAttempt::Pending),
         )
         .await
         .unwrap()
@@ -1241,5 +1692,7 @@ mod relay_text_tests {
     }
 }
 
+mod desktop_tasks;
+mod dispatch;
 mod native_create;
 mod scheduler;

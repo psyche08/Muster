@@ -1,6 +1,6 @@
 //! Everything the core knows, owned by the reducer task alone.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use muster_proto::app::{self, Screen};
 use muster_proto::v1;
@@ -9,6 +9,19 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 /// A running watch (device, agent, terminal) that ends when its token does.
+pub struct DesktopSession {
+    pub pointer: Option<mpsc::Sender<v1::desktop_session_request::Action>>,
+    pub keyboard: bool,
+    pub mouse: bool,
+    pub jpeg: Vec<u8>,
+    pub opened_from: Screen,
+    pub device: String,
+    pub id: u64,
+    pub status: String,
+    pub takeover: Option<v1::DesktopTakeoverPrompt>,
+    pub _watch: Watch,
+}
+
 pub struct Watch {
     pub token: CancellationToken,
 }
@@ -67,6 +80,11 @@ pub struct Chat {
     pub options: Option<v1::AgentChatOptions>,
     pub options_busy: bool,
     pub options_error: String,
+    /// The options were read once without being asked for (ADR 0377).
+    pub options_auto: bool,
+    /// The composer's last recording and its transcript (ADR 0377).
+    pub voice: app::ComposerVoiceView,
+    pub side_request: Option<String>,
     pub completing: bool,
     pub completion: Option<(u64, String)>,
     pub completion_error: String,
@@ -147,8 +165,8 @@ impl Chat {
     fn turns_after(&self, end: usize) -> usize {
         let ceiling = (end + CHAT_HISTORY_PAGE).min(self.messages.len());
         let mut turns = 0;
-        for i in end + 1..ceiling {
-            if muster_proto::outline::starts_turn(&self.messages[i]) {
+        for (i, message) in self.messages.iter().enumerate().take(ceiling).skip(end + 1) {
+            if muster_proto::outline::starts_turn(message) {
                 turns += 1;
                 if turns == CHAT_HISTORY_TURNS {
                     return i;
@@ -330,6 +348,10 @@ pub struct Terminal {
     pub desktop_attach_command: String,
     pub iterm2_attach_command: String,
     pub native_sources: Vec<v1::TerminalSource>,
+    /// The source application's appearance, from the latest full frame
+    /// that carried one (ADR 0376). Display only.
+    pub theme: Option<v1::TerminalTheme>,
+    pub cursor_hidden: bool,
 }
 
 /// An intent that waits for local authentication.
@@ -354,6 +376,8 @@ pub enum EffectKind {
     #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
     PrepareUpdate,
     ActivateNetwork,
+    /// macOS file protection (ADR 0378).
+    FileGuard(crate::update::file_guard::Step),
 }
 
 /// A desktop-chat request that met a busy Mac, retried on the next one.
@@ -368,6 +392,14 @@ pub enum ChatRetry {
     },
 }
 
+/// The platform and services a member last reported in a DeviceInfo poll
+/// that succeeded (ADR 0384).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KnownHost {
+    pub platform: String,
+    pub services: Vec<String>,
+}
+
 pub struct State {
     pub desktop_update: app::DesktopUpdateView,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -379,13 +411,24 @@ pub struct State {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub auto_update: crate::desktop_update::auto::Schedule,
     pub desktop_restart_required: bool,
+    /// This session saw Accessibility go from missing to granted: the one
+    /// change that brings the setup page back by itself, to offer the
+    /// restart (ADR 0227).
+    pub desktop_accessibility_granted: bool,
     pub desktop_permissions: Option<[Option<bool>; 3]>,
     pub desktop_setup_dismissed: bool,
     pub desktop_setup_error: String,
     pub browser: app::BrowserView,
     pub manual_devices: HashMap<String, v1::DeviceInfo>,
+    /// What each member last reported of itself. Unlike `manual_devices`,
+    /// a failed poll or a reconnect keeps it; it goes only when the member
+    /// leaves the network (`crate::render::host_services`).
+    pub known_hosts: HashMap<String, KnownHost>,
     pub manual_busy: std::collections::HashSet<String>,
+    /// Forced-mask requests the Mac has not reported yet: desired, sent at.
+    pub blackout_pending: HashMap<String, (bool, std::time::Instant)>,
     pub manual_watches: HashMap<String, Watch>,
+    pub locked_use_auth: Option<crate::locked_use_auth::Preference>,
     pub embedded: bool,
     pub self_id: String,
     /// What the shell was last told about the cover (desktops).
@@ -399,10 +442,15 @@ pub struct State {
     pub network: Option<v1::NetworkStatus>,
     pub pending: Vec<v1::PendingJoin>,
     pub policy: Option<v1::Policy>,
+    pub application_access_draft: Option<Vec<String>>,
     pub selected: String,
     pub invite: Option<app::InviteView>,
     pub join: app::JoinView,
     pub agents: app::AgentsView,
+    /// The one new-session form (ADR 0389).
+    pub new_session: crate::update::new_session::NewSessionState,
+    /// The open problem report (ADR 0391).
+    pub report: Option<crate::update::report::ReportState>,
     pub agents_epoch: u64,
     pub agents_search_epoch: u64,
     pub agents_search: Option<Watch>,
@@ -416,7 +464,7 @@ pub struct State {
     pub agent_catalog_pages: Vec<(String, v1::AgentCatalogGroup, v1::AgentSessionPage)>,
     pub agent_organizing: std::collections::HashSet<String>,
     pub catalog_watches: HashMap<String, Watch>,
-    pub agents_pending: usize,
+    pub agents_pending: HashSet<String>,
     pub multica: v1::MulticaStatus,
     pub multica_page: v1::MulticaPage,
     pub multica_query: v1::MulticaBrowseRequest,
@@ -433,9 +481,10 @@ pub struct State {
     pub multica_mutation_applied: bool,
     pub multica_mutation_uncertain: bool,
     pub vision: v1::VisionStatus,
-    /// Errors of the list refresh in flight; they replace the shown ones
-    /// when it completes, so a refresh does not blink them away.
-    pub agents_errors: Vec<String>,
+    pub file_guard: crate::update::file_guard::FileGuard,
+    pub voice_input: v1::VoiceInputStatus,
+    /// Latest catalog failure per device, kept across sibling updates and retries.
+    pub agents_errors: BTreeMap<String, String>,
     pub chat: Option<Chat>,
     /// Desktop Chat mode: one device's Claude or ChatGPT conversations.
     pub desktop_chats: app::DesktopChatsView,
@@ -454,8 +503,11 @@ pub struct State {
     pub terminal_creation: Option<(String, Watch)>,
     pub session_terminal: SessionTerminalState,
     pub code: crate::update::code_runs::Workbench,
+    pub files_revision: u64,
     pub files: Option<app::FilesView>,
+    pub file_revision: u64,
     pub file: Option<app::FileView>,
+    pub git_revision: u64,
     pub git: Option<app::GitView>,
     pub presence: Option<PendingPresence>,
     pub locked: Option<(String, Vec<u8>)>,
@@ -464,6 +516,9 @@ pub struct State {
     pub next_effect: u64,
     pub next_op: u64,
     pub device_watch: Option<Watch>,
+    pub desktop_preferences: crate::desktop_preferences::Preferences,
+    pub remote_selected: String,
+    pub desktop_session: Option<DesktopSession>,
     pub foreground: bool,
     pub send_recoveries: HashMap<String, Watch>,
     /// Sends this client dispatched, per conversation, kept until that
@@ -514,13 +569,17 @@ impl State {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             auto_update: Default::default(),
             desktop_restart_required: false,
+            desktop_accessibility_granted: false,
             desktop_permissions: None,
             desktop_setup_dismissed: false,
             desktop_setup_error: String::new(),
             browser: app::BrowserView::default(),
             manual_devices: HashMap::new(),
+            known_hosts: HashMap::new(),
             manual_busy: Default::default(),
+            blackout_pending: HashMap::new(),
             manual_watches: HashMap::new(),
+            locked_use_auth: None,
             embedded,
             self_id: self_id.unwrap_or_default(),
             cover_shown: None,
@@ -533,6 +592,7 @@ impl State {
             network: None,
             pending: Vec::new(),
             policy: None,
+            application_access_draft: None,
             selected: String::new(),
             invite: None,
             join: app::JoinView {
@@ -540,6 +600,8 @@ impl State {
                 message: String::new(),
             },
             agents: app::AgentsView::default(),
+            new_session: Default::default(),
+            report: None,
             agents_epoch: 0,
             agents_search_epoch: 0,
             agents_search: None,
@@ -553,7 +615,7 @@ impl State {
             agent_catalog_pages: Vec::new(),
             agent_organizing: Default::default(),
             catalog_watches: HashMap::new(),
-            agents_pending: 0,
+            agents_pending: HashSet::new(),
             multica: v1::MulticaStatus::default(),
             multica_page: v1::MulticaPage::default(),
             multica_query: v1::MulticaBrowseRequest::default(),
@@ -570,7 +632,9 @@ impl State {
             multica_mutation_applied: false,
             multica_mutation_uncertain: false,
             vision: v1::VisionStatus::default(),
-            agents_errors: Vec::new(),
+            file_guard: Default::default(),
+            voice_input: v1::VoiceInputStatus::default(),
+            agents_errors: BTreeMap::new(),
             chat: None,
             desktop_chats: app::DesktopChatsView::default(),
             desktop_chats_view: 0,
@@ -583,8 +647,11 @@ impl State {
             terminal_creation: None,
             session_terminal: SessionTerminalState::default(),
             code: Default::default(),
+            files_revision: 0,
             files: None,
+            file_revision: 0,
             file: None,
+            git_revision: 0,
             git: None,
             presence: None,
             locked: None,
@@ -593,6 +660,9 @@ impl State {
             next_effect: 1,
             next_op: 1,
             device_watch: None,
+            desktop_preferences: Default::default(),
+            remote_selected: String::new(),
+            desktop_session: None,
             foreground: true,
         }
     }
@@ -621,12 +691,18 @@ impl State {
             },
         ];
         if let Some(before) = self.desktop_permissions {
-            if before
+            let granted: Vec<bool> = before
                 .iter()
                 .zip(now)
-                .any(|(old, new)| *old == Some(false) && new == Some(true))
-            {
+                .map(|(old, new)| *old == Some(false) && new == Some(true))
+                .collect();
+            if granted.iter().any(|g| *g) {
                 self.desktop_restart_required = true;
+            }
+            // Only Accessibility reopens a page the owner closed; the other
+            // grants wait in it for when the owner opens it (ADR 0227).
+            if granted[0] {
+                self.desktop_accessibility_granted = true;
                 self.desktop_setup_dismissed = false;
             }
             for (value, previous) in now.iter_mut().zip(before) {
@@ -764,6 +840,7 @@ impl State {
             screen
         };
         if self.screen != screen {
+            self.application_access_draft = None;
             self.terminal_creation = None;
             self.stack.push(self.screen);
             if self.stack.len() > 16 {
@@ -780,6 +857,7 @@ impl State {
                 | Screen::Home
                 | Screen::Agents
                 | Screen::Terminals
+                | Screen::Remote
                 | Screen::DesktopChats
                 | Screen::Multica
         )
@@ -804,6 +882,7 @@ impl State {
                 Screen::Onboarding
                     | Screen::Agents
                     | Screen::Terminals
+                    | Screen::Remote
                     | Screen::DesktopChats
                     | Screen::Multica
             ) {
@@ -828,6 +907,7 @@ impl State {
                 matches!(
                     s,
                     Screen::Multica
+                        | Screen::Remote
                         | Screen::DesktopChats
                         | Screen::Agents
                         | Screen::Terminals
@@ -848,6 +928,7 @@ impl State {
         if !self.can_go_back() {
             return;
         }
+        self.application_access_draft = None;
         match self.stack.pop() {
             Some(previous) => {
                 self.screen = if previous == Screen::Home {
@@ -894,6 +975,7 @@ impl State {
     }
 
     pub fn cancel_all(&mut self) {
+        self.desktop_session = None;
         self.detach_session_terminal();
         self.manual_watches.clear();
         self.catalog_watches.clear();
@@ -947,10 +1029,33 @@ mod desktop_restart_tests {
         device.accessibility = "granted".into();
         state.observe_desktop_permissions(&device);
         assert!(state.desktop_restart_required);
+        assert!(state.desktop_accessibility_granted);
         assert!(!state.desktop_setup_dismissed);
         let mut relaunched = State::new(false, None);
         relaunched.observe_desktop_permissions(&device);
         assert!(!relaunched.desktop_restart_required);
+        assert!(!relaunched.desktop_accessibility_granted);
+    }
+
+    /// Another grant landing still asks for a restart, but leaves a page
+    /// the owner closed closed: Accessibility is already granted.
+    #[test]
+    fn only_an_accessibility_grant_reopens_the_setup_page() {
+        let mut state = State::new(false, None);
+        let mut device = v1::DeviceState {
+            accessibility: "granted".into(),
+            locked_use_setup: "needs_installation".into(),
+            iterm2_automation: "missing".into(),
+            ..Default::default()
+        };
+        state.observe_desktop_permissions(&device);
+        state.desktop_setup_dismissed = true;
+        device.locked_use_setup = "ready".into();
+        device.iterm2_automation = "granted".into();
+        state.observe_desktop_permissions(&device);
+        assert!(state.desktop_restart_required);
+        assert!(!state.desktop_accessibility_granted);
+        assert!(state.desktop_setup_dismissed);
     }
     #[test]
     fn restart_is_blocked_during_locked_use_or_operations() {

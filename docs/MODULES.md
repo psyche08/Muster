@@ -24,7 +24,7 @@ depends only on the layers below it, with the two exceptions named in §2.
 │ muster-agent (Agent Halo)   muster-terminal (iTerm2 / SSH)   muster-browser│
 │ muster-web (the one-origin web window)                                     │
 ├─ 2 Infrastructure ────────────────────────────────────────────────────────┤
-│ muster-store   muster-rpc   muster-net   muster-relay   muster-apns        │
+│ muster-store  muster-rpc  muster-net  muster-relay  muster-apns muster-logs│
 ├─ 1 Foundation (no I/O, no runtime) ───────────────────────────────────────┤
 │ muster-core (trust model, app registry)   muster-proto (schemas)   muster-paths │
 └───────────────────────────────────────────────────────────────────────────┘
@@ -32,12 +32,12 @@ depends only on the layers below it, with the two exceptions named in §2.
 
 | Layer | Crates | Owns | Never contains |
 |---|---|---|---|
-| 1 Foundation | `muster-core`, `muster-proto`, `muster-paths` | Device identity, the signed roster and its fold, scopes, local policy, the one `authorize()`, Locked Use proofs, the desktop app registry (`apps`); protobuf schemas; state-directory paths | I/O, async, platform code, a dependency on any other workspace crate |
-| 2 Infrastructure | `muster-store`, `muster-rpc`, `muster-net`, `muster-relay`, `muster-apns` | SQLite state and the OperationLedger; muster-rpc envelopes over any byte stream; the QUIC link, paths, gossip, pairing, forwarding, vnet; the dumb relay; the APNs provider | Product semantics (what an agent session or a terminal is), authorization decisions beyond what `muster-core` exports |
+| 1 Foundation | `muster-core`, `muster-proto`, `muster-paths`, `muster-fileguard` | Device identity, the signed roster and its fold, scopes, local policy, the one `authorize()`, Locked Use proofs, the desktop app registry (`apps`); protobuf schemas; state-directory paths; file protection rules and their pure evaluation (ADR 0378) | I/O, async, platform code, a dependency on any other workspace crate |
+| 2 Infrastructure | `muster-store`, `muster-rpc`, `muster-net`, `muster-relay`, `muster-apns`, `muster-logs` | SQLite state and the OperationLedger; muster-rpc envelopes over any byte stream; the QUIC link, paths, gossip, pairing, forwarding, vnet; the dumb relay; the APNs provider; the hourly redacted log upload and its collector (ADR 0228) | Product semantics (what an agent session or a terminal is), authorization decisions beyond what `muster-core` exports |
 | 3 Services | `muster-agent`, `muster-terminal`, `muster-browser`, `muster-web` | Agent Halo: viewers, controllers, Chat mode, question cards, queues, receipts, **app profiles**; the iTerm2 client, VT grid, SSH client; the Chrome native host; the web window onto one foreign origin (ADR 0049) | OS calls (no Accessibility, no Apple Events, no XPC); knowledge of the daemon or the shells |
 | 4 OS adapters | `muster-platform` | Traits for what only the OS provides, and their macOS implementations: Accessibility driving of the profiled apps, lock state, input counter, code signing, Secure Enclave signing, NetHelper XPC, Locked Use console helpers | Business decisions: it executes a profile's strategies and the engine's checks, it does not choose them; a dependency on `musterd` or `muster-app-core` |
 | 5 Composition | `musterd`, `muster-cli`, `muster-acp` | The daemon composes identity, roster, link, services, authorization and the Locked Use actor; the CLI and its ACP runtime adapter speak muster-rpc to it | Logic that another layer should own (a provider branch belongs in a profile, a protocol rule in `muster-core` / `muster-net`) |
-| 6 Clients | `muster-app-core`, `muster-ffi` | One reducer per feature, ViewModel projections, subscriptions, in-app SSH; nine C functions | Anything a shell could reconstruct business state from: the shell receives display-only ViewModels and sends Intents |
+| 6 Clients | `muster-app-core`, `muster-ffi`, `muster-fileguard-ffi` | One reducer per feature, ViewModel projections, subscriptions, in-app SSH; nine C functions; the file protection extension's rule store and C ABI (ADR 0378) | Anything a shell could reconstruct business state from: the shell receives display-only ViewModels and sends Intents |
 
 ## 2. Dependency Rules
 
@@ -49,14 +49,19 @@ count) and fails CI when a crate depends on one the map does not allow.
 muster-core      → (none)                     muster-proto → (none)     muster-paths → (none)
 muster-store     → core                       muster-rpc   → proto, core
 muster-net       → core                       muster-relay → core, net  muster-apns → (none)
+muster-logs      → core
 muster-agent     → proto, core                muster-terminal → proto, core
 muster-browser   → paths                      muster-web   → (none)
-muster-platform  → proto, agent, store, core
-musterd          → browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp
-muster-acp       → proto, rpc
-muster-cli       → proto, rpc, paths, browser, acp
-muster-app-core  → agent, proto, rpc, musterd, terminal, core, net
-muster-ffi       → app-core, terminal
+muster-secure-surface → local (Windows view-only helper, ADR 0397)
+muster-platform  → proto, agent, store, core, windows-tpm, linux-tpm
+muster-linux-tpm → core (the Linux TPM device key, ADR 0404)
+musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs
+muster-acp       → agent, proto, rpc
+muster-cli       → core (desktop app names), proto, rpc, paths, browser, acp
+muster-vnet     → core, net, store (Windows network-only process)
+muster-app-core  → agent, proto, rpc, musterd, terminal, core, net, fileguard
+muster-ffi       → app-core, paths, terminal
+muster-fileguard → (none)                     muster-fileguard-ffi → fileguard (the system extension's C ABI)
 ```
 
 Two edges cross the simple layer order on purpose:
@@ -67,6 +72,8 @@ Two edges cross the simple layer order on purpose:
 - `muster-platform → muster-agent`: the OS adapter implements the service's
   `Controller` trait and evaluates the service's profile selectors over live
   elements. The service never depends back on the adapter.
+
+Windows desktop RPC, browser and Web local endpoints use muster-local for owner-checked named pipes. Unix uses its existing local sockets. The muster-windows-tpm crate implements device signing for the Windows daemon and standalone vnet. The muster-linux-tpm crate implements the Linux daemon's: TPM 2.0 commands over `/dev/tpmrm0`, with no software fallback (ADR 0404).
 
 Adding a dependency means editing the map in the script and this table in
 the same change, so the direction stays a decision rather than an accident.
@@ -85,7 +92,7 @@ authorization decision to live in Shared Rust. This is where each one is:
 | Link paths, carriers, health, hysteresis | `muster-net::magicsock`, `secure_relay`, `node` | Phones use the lighter relay-only profile |
 | Pairing, gossip, forwarding, vnet filtering | `muster-net::pair`, `gossip`, `forward`, `vnet` | |
 | Operation idempotency | `muster-store` OperationLedger, `musterd::handler::ledgered` | Applied / duplicate / conflict / unknown |
-| Agent session catalog, viewers, change push | `muster-agent` (`lib.rs` service; `jsonl` engine over the profiles' record grammar with `codex` / `claude` / `deepseek` hooks, reading DeepSeek Harness's Zstandard-framed logs through `transcript`; `catdesk` store reader; `deepseek_app`, DeepSeek Harness driven through Muster's plugin, `deploy/deepseek-harness`) | |
+| Agent session catalog, viewers, change push | `muster-agent` (`service/*`, one module per concern of the agent service, state types in `lib.rs`; `provider`, the per-app drivers the service asks instead of comparing providers; `session_ref`, the session-id grammar and its five domains; `route`, what a session offers and the channel an operation takes (ADR 0341); `jsonl` engine over the profiles' record grammar with `codex` / `claude` / `deepseek` hooks, reading DeepSeek Harness's Zstandard-framed logs through `transcript`; `catdesk` store reader; `deepseek_app`, DeepSeek Harness driven through Muster's plugin, `deploy/deepseek-harness`) | |
 | Session control through Accessibility | `muster-agent::controller` trait; `muster-platform::macos::native_app`, `native_chat` | Engine checks: process signature and start time, the target app's input generation (`muster-agent::local_input`), exact echo, one press per attempt, receipts |
 | Desktop Chat mode parsing | `muster-agent::desktop_chat` | Interprets AX snapshots; the platform presses what it is given |
 | Question cards, queued prompts, send receipts | `muster-agent::questions`, `queue`, `receipt`, `unconfirmed` | |
@@ -94,6 +101,7 @@ authorization decision to live in Shared Rust. This is where each one is:
 | Multica container lifecycle, install and migration | `musterd::multica` (`mod.rs` manager, `installation.rs` bounded installer output, `browse.rs` read-only catalog) | Shared Rust owns config validation, guided-install stages/log limits, keep-alive supervision, data-root acceptance and the local-owner-only administration ABI; shells render the projection |
 | Multica runtime bridge and provider routing | `musterd::multica::bridge`, `muster-acp::native_host`, `muster-acp::scheduler`; `muster-agent::native_runtime` for destination choice | Provider wrapper handshake over the container's private gateway (token + `MUSTER_NATIVE_V1`); session key requires `MULTICA_TASK_ID`; native app preferred, CLI fallback; task credentials revoked when a turn ends and stale launchers at daemon startup |
 | Multica install progress and client state | `muster-app-core::update::multica` and the `update/mod.rs` dispatch | Polls progress only while an installation is outstanding, recovers a daemon-owned installation after reconnect, never replays an install; the shell only renders status/version/migration flags |
+| File protection rules, decisions and settings | `muster-fileguard` (rules, `evaluate`, status), `muster-fileguard-ffi` (store, C ABI for the Endpoint Security extension), `muster-app-core::update::file_guard` (install states, editor, apply) | ADR 0378. The extension translates ES messages and answers with Rust's verdict; the Swift adapter only reports OSSystemExtension and XPC facts |
 | Client state, retries, merging, ViewModels | `muster-app-core::state`, `update/*`, `render` | One module per feature in `update/`; shells never retry or merge |
 
 ## 4. Product Knowledge as Data (the Upper Layer's DSL)
@@ -132,18 +140,25 @@ grammar (`muster-core::scope`), and the app registry (`muster-core::apps`).
 1. Register its identity in `muster_core::apps` (provider, labels, bundle id,
    signing team) and add the provider to the join defaults if it should be
    granted by default.
-2. Write `profiles/<provider>.toml` and add the provider to the `APPS` list
-   in `muster-agent/build.rs`. The build fails on an unknown field, an
-   unknown strategy or an unresolved `$label`.
+2. Write `profiles/<provider>.toml`; `muster-agent/build.rs` compiles every
+   file in that directory. The build fails on an unknown field, an unknown
+   strategy, an unresolved `$label` or a provider the registry does not
+   name.
 3. Record its idle, running and (if any) question-card trees with
    `muster debug ax-dump`, redact them with `scripts/redact-ax-dump.py`, and
    prove the selectors in `profile.rs` tests against the recordings.
-4. Give it a session source (a viewer) if neither `jsonl` nor `sqlite`
-   describes it, and a resolver if none of the `session_key` strategies does.
+4. Give it a driver (`muster_agent::provider::AppDriver`, one line in
+   `provider/drivers.rs`) only for what the profile cannot say: where its
+   sessions are found, its queue, question cards, sidebar files or a route
+   other than Accessibility. Every method has a default, so an app whose
+   profile says everything has no driver. Add a resolver if none of the
+   `session_key` strategies fits.
 5. Accept each declared capability on a device (LOCKED_USE.md).
 
-No enum needs a new variant for steps 1–3: the daemon's queues, locks,
-resolvers and capability checks are built from `profile::APPS`.
+No enum needs a new variant and no file under `muster-agent/src/service/`
+needs an edit: the daemon's queues, locks, resolvers and capability checks
+are built from `profile::APPS`, and the service asks the app's driver
+(ADR 0341 records what still names an app, and why).
 
 ## 6. Size, for Orientation
 
@@ -157,7 +172,7 @@ and where a split pays first:
 | `muster-platform/src/macos/native_app.rs` | 1.7K | The Accessibility controller engine |
 | `muster-platform/src/macos/native_chat.rs` | 1.7K | The Chat-mode driver |
 | `musterd/src/handler.rs` | 1.7K | Request admission and dispatch |
-| `muster-agent/src/lib.rs` | 1.5K | The agent service |
+| `muster-agent/src/service/` | 3.0K in 16 files | The agent service, one module per concern; `lib.rs` (0.2K) keeps the module list and the state types |
 | `muster-net/src/node.rs`, `magicsock.rs` | 1.5K, 1.3K | The link and its paths |
 | `muster-core/src/roster.rs` | 1.5K | The roster fold |
 

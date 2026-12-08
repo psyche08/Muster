@@ -11,12 +11,12 @@ pub mod commands;
 pub mod ghostty;
 pub mod grid;
 pub mod iterm2;
-#[cfg(unix)]
 pub mod pty;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod runs;
 pub mod ssh;
-#[cfg(unix)]
+pub mod theme;
+#[cfg(any(unix, windows))]
 pub mod tmux;
 
 use std::path::PathBuf;
@@ -75,7 +75,8 @@ impl TerminalService {
         self.config.socket.exists()
     }
 
-    async fn connection(&self) -> Result<Arc<iterm2::Iterm2>, Error> {
+    /// Authenticate before recording a native window creation attempt.
+    pub async fn connection(&self) -> Result<Arc<iterm2::Iterm2>, Error> {
         let mut slot = self.connection.lock().await;
         if let Some(existing) = slot.as_ref()
             && !existing.is_closed()
@@ -224,10 +225,11 @@ impl TerminalService {
         Ok(lines
             .into_iter()
             .enumerate()
-            .map(|(i, text)| TerminalLine {
+            .map(|(i, row)| TerminalLine {
                 index: i as u32,
-                text,
-                styles: Vec::new(),
+                text: row.text,
+                styles: row.styles,
+                cell_widths: row.cells,
             })
             .collect())
     }
@@ -242,10 +244,118 @@ pub struct LineDelta {
 }
 
 pub fn line_delta(previous: &[String], current: &[String]) -> Option<LineDelta> {
-    let line = |(i, text): (usize, &String)| TerminalLine {
+    let rows = |lines: &[String]| -> Vec<StyledRow> {
+        lines
+            .iter()
+            .map(|text| StyledRow {
+                text: text.clone(),
+                styles: Vec::new(),
+                cells: text_cells(text),
+            })
+            .collect()
+    };
+    styled_line_delta(&rows(previous), &rows(current))
+}
+
+/// One screen row with its style runs and cell widths (the `TerminalLine`
+/// encoding, ADR 0376).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StyledRow {
+    pub text: String,
+    pub styles: Vec<u8>,
+    /// The cells each character of `text` takes; empty when every one takes one.
+    pub cells: Vec<u8>,
+}
+
+/// The `TerminalLine.cell_widths` of `text` a terminal drew itself (Ghostty):
+/// empty when every character takes one cell.
+pub fn text_cells(text: &str) -> Vec<u8> {
+    let widths = drawn_cells(text);
+    if widths.iter().all(|w| *w == 1) {
+        Vec::new()
+    } else {
+        widths
+    }
+}
+
+/// The cells of each character of text a terminal drew itself. Such
+/// terminals cluster an emoji sequence into one emoji's cells, unlike the
+/// `wcwidth` the VT grid follows: an emoji presentation selector makes the
+/// character before it take two cells, and a skin tone, or an emoji joined
+/// to the one before it by a zero-width joiner, takes none of its own.
+pub(crate) fn drawn_cells(text: &str) -> Vec<u8> {
+    let mut widths: Vec<u8> = Vec::with_capacity(text.len());
+    // The character the current cluster started with.
+    let mut base: Option<(usize, char)> = None;
+    let mut joining = false;
+    for c in text.chars() {
+        let mut cells = grid::char_cells(c);
+        let after_emoji = base.is_some_and(|(_, b)| pictographic(b));
+        if c == '\u{200D}' {
+            joining = after_emoji;
+        } else if c == '\u{FE0F}' {
+            if let Some((at, b)) = base
+                && (pictographic(b) || matches!(b, '#' | '*' | '0'..='9'))
+            {
+                widths[at] = 2;
+            }
+        } else if joining && pictographic(c) {
+            cells = 0;
+            joining = false;
+        } else if after_emoji && ('\u{1F3FB}'..='\u{1F3FF}').contains(&c) {
+            cells = 0;
+        } else if cells > 0 {
+            base = Some((widths.len(), c));
+            joining = false;
+        }
+        widths.push(cells);
+    }
+    widths
+}
+
+/// Close to Unicode's Extended_Pictographic: the characters an emoji
+/// sequence is made of.
+fn pictographic(c: char) -> bool {
+    matches!(c as u32,
+        0xA9 | 0xAE | 0x203C | 0x2049 | 0x2122 | 0x2139 | 0x2194..=0x2199
+        | 0x21A9..=0x21AA | 0x231A..=0x23FF | 0x24C2 | 0x25AA..=0x25FE
+        | 0x2600..=0x27BF | 0x2934..=0x2935 | 0x2B05..=0x2B55 | 0x3030 | 0x303D
+        | 0x3297 | 0x3299 | 0x1F000..=0x1FAFF | 0x1FC00..=0x1FFFD)
+}
+
+/// The cells a line takes: its text's characters by `widths` (empty: one each).
+pub fn row_cells(text: &str, widths: &[u8]) -> u32 {
+    if widths.is_empty() {
+        text.chars().count() as u32
+    } else {
+        widths.iter().map(|w| *w as u32).sum()
+    }
+}
+
+/// The character index (as `TerminalFrame.cursor_x` counts) of cell `x` in a
+/// line of `count` characters with `widths`. A cell past the text is a blank
+/// character of its own; a cell inside a wide character is that character.
+pub fn char_index(count: usize, widths: &[u8], x: u32) -> u32 {
+    if widths.is_empty() {
+        return x;
+    }
+    let mut cells = 0u32;
+    for (i, w) in widths.iter().enumerate() {
+        if cells + *w as u32 > x {
+            return i as u32;
+        }
+        cells += *w as u32;
+    }
+    count.max(widths.len()) as u32 + (x - cells)
+}
+
+/// `line_delta` for styled rows: a row whose colours alone changed is sent.
+pub fn styled_line_delta(previous: &[StyledRow], current: &[StyledRow]) -> Option<LineDelta> {
+    let line = |(i, row): (usize, &StyledRow)| TerminalLine {
         index: i as u32,
-        text: text.clone(),
-        styles: Vec::new(),
+        text: row.text.clone(),
+        styles: row.styles.clone(),
+        cell_widths: row.cells.clone(),
     };
     if current.len() < previous.len() {
         return Some(LineDelta {
@@ -256,7 +366,7 @@ pub fn line_delta(previous: &[String], current: &[String]) -> Option<LineDelta> 
     let changed: Vec<TerminalLine> = current
         .iter()
         .enumerate()
-        .filter(|(i, text)| previous.get(*i) != Some(text))
+        .filter(|(i, row)| previous.get(*i) != Some(row))
         .map(line)
         .collect();
     if changed.is_empty() {
@@ -273,7 +383,6 @@ pub fn line_delta(previous: &[String], current: &[String]) -> Option<LineDelta> 
 pub enum TerminalKind {
     Iterm2(TerminalConfig),
     Ghostty(GhosttyPlatform),
-    #[cfg(unix)]
     Pty(pty::PtyConfig),
 }
 
@@ -291,9 +400,8 @@ impl std::fmt::Debug for GhosttyPlatform {
 pub enum Terminal {
     Iterm2(Arc<TerminalService>),
     Ghostty(Arc<ghostty::GhosttyService>),
-    #[cfg(unix)]
     Pty(Arc<pty::PtyService>),
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     Tmux(Arc<tmux::TmuxService>),
 }
 
@@ -302,7 +410,6 @@ impl Terminal {
         Arc::new(match kind {
             TerminalKind::Iterm2(config) => Terminal::Iterm2(TerminalService::new(config)),
             TerminalKind::Ghostty(os) => Terminal::Ghostty(ghostty::GhosttyService::new(os.0)),
-            #[cfg(unix)]
             TerminalKind::Pty(config) => Terminal::Pty(pty::PtyService::new(config)),
         })
     }
@@ -311,9 +418,8 @@ impl Terminal {
         match self {
             Terminal::Iterm2(_) => "iterm2",
             Terminal::Ghostty(_) => "ghostty",
-            #[cfg(unix)]
             Terminal::Pty(_) => "pty",
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Terminal::Tmux(_) => "tmux",
         }
     }
@@ -322,9 +428,8 @@ impl Terminal {
         match self {
             Terminal::Iterm2(t) => t.available(),
             Terminal::Ghostty(t) => t.available(),
-            #[cfg(unix)]
             Terminal::Pty(t) => t.available(),
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.available(),
         }
     }
@@ -333,9 +438,8 @@ impl Terminal {
         match self {
             Terminal::Iterm2(t) => t.sessions().await,
             Terminal::Ghostty(t) => t.sessions().await,
-            #[cfg(unix)]
             Terminal::Pty(t) => t.sessions().await,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.sessions().await,
         }
     }
@@ -347,9 +451,8 @@ impl Terminal {
         match self {
             Terminal::Iterm2(t) => t.watch_sessions(out).await,
             Terminal::Ghostty(t) => t.watch_sessions(out).await,
-            #[cfg(unix)]
             Terminal::Pty(t) => t.watch_sessions(out).await,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.watch_sessions(out).await,
         }
     }
@@ -363,9 +466,8 @@ impl Terminal {
         match self {
             Terminal::Iterm2(t) => t.attach(session, since_rev, frames).await,
             Terminal::Ghostty(t) => t.attach(session, since_rev, frames).await,
-            #[cfg(unix)]
             Terminal::Pty(t) => t.attach(session, since_rev, frames).await,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.attach(session, since_rev, frames).await,
         }
     }
@@ -374,9 +476,8 @@ impl Terminal {
         match self {
             Terminal::Iterm2(t) => t.input(session, bytes).await,
             Terminal::Ghostty(t) => t.input(session, bytes).await,
-            #[cfg(unix)]
             Terminal::Pty(t) => t.input(session, bytes).await,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.input(session, bytes).await,
         }
     }
@@ -389,9 +490,8 @@ impl Terminal {
         match self {
             Terminal::Iterm2(t) => t.create(profile, background).await,
             Terminal::Ghostty(t) => t.create().await,
-            #[cfg(unix)]
             Terminal::Pty(t) => t.create(profile, background).await,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Terminal::Tmux(_) => Err(Error::Protocol("Open tmux from an agent session".into())),
         }
     }
@@ -418,9 +518,8 @@ impl Terminal {
             Terminal::Ghostty(_) => Err(Error::Unavailable(
                 "Ghostty resizing is not supported; resize its native window on the Mac".into(),
             )),
-            #[cfg(unix)]
             Terminal::Pty(t) => t.resize(session, cols, rows).await,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.resize(session, cols, rows).await,
         }
     }
@@ -429,9 +528,8 @@ impl Terminal {
         match self {
             Terminal::Iterm2(t) => t.close(session).await,
             Terminal::Ghostty(t) => t.close(session).await,
-            #[cfg(unix)]
             Terminal::Pty(t) => t.close(session).await,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.close(session).await,
         }
     }
@@ -440,9 +538,8 @@ impl Terminal {
         match self {
             Terminal::Iterm2(t) => t.history(session, lines).await,
             Terminal::Ghostty(t) => t.history(session, lines).await,
-            #[cfg(unix)]
             Terminal::Pty(t) => t.history(session, lines).await,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.history(session, lines).await,
         }
     }
@@ -660,6 +757,45 @@ mod tests {
 
     fn rows(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn cell_widths_map_cells_to_characters() {
+        assert!(text_cells("plain").is_empty());
+        assert_eq!(text_cells("中a\u{301}"), vec![2, 1, 0]);
+        // An emoji sequence takes its first emoji's two cells: a family, a
+        // skin tone, a gendered or flag sequence of text-default symbols.
+        assert_eq!(
+            text_cells("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}!"),
+            vec![2, 0, 0, 0, 0, 1]
+        );
+        assert_eq!(text_cells("\u{1F44D}\u{1F3FB}"), vec![2, 0]);
+        assert_eq!(
+            text_cells("\u{1F937}\u{200D}\u{2640}\u{FE0F} ok"),
+            vec![2, 0, 0, 0, 1, 1, 1]
+        );
+        assert_eq!(
+            text_cells("\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}"),
+            vec![2, 0, 0, 0]
+        );
+        // An emoji presentation widens its character; a keycap too.
+        assert_eq!(text_cells("\u{2764}\u{FE0F}"), vec![2, 0]);
+        assert_eq!(text_cells("#\u{FE0F}\u{20E3}"), vec![2, 0, 0]);
+        // A joiner between characters that are not emoji joins nothing.
+        assert_eq!(text_cells("中\u{200D}文"), vec![2, 0, 2]);
+        assert_eq!(text_cells("\u{200D}\u{1F600}"), vec![0, 2]);
+        assert_eq!(row_cells("中a", &text_cells("中a")), 3);
+        assert_eq!(row_cells("abc", &[]), 3);
+        let widths = [2, 1, 2];
+        let x: Vec<u32> = (0..7).map(|cell| char_index(3, &widths, cell)).collect();
+        assert_eq!(
+            x,
+            [0, 0, 1, 2, 2, 3, 4],
+            "inside a wide character, then past the text"
+        );
+        assert_eq!(char_index(3, &[], 5), 5);
+        let d = line_delta(&rows(&["a"]), &rows(&["中"])).unwrap();
+        assert_eq!(d.lines[0].cell_widths, vec![2]);
     }
 
     #[test]

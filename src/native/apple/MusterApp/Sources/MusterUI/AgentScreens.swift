@@ -8,15 +8,14 @@ import MarkdownUI
 struct AgentsView: View {
     let core: MusterCore
     let agents: Muster_App_AgentsView
-    let devices: [Muster_V1_MemberView]
+    let picker: Muster_App_DevicePickerView
     let shown: String
     @State private var creating = false
-    @State private var creatingDesktop = false
 
     init(core: MusterCore, vm: ViewModel) {
         self.core = core
         agents = vm.agents
-        devices = vm.serviceDevices
+        picker = vm.devicePicker
         shown = vm.screen == .chat ? "\(vm.chat.deviceID):\(vm.chat.session.id)" : ""
     }
 
@@ -24,15 +23,10 @@ struct AgentsView: View {
         // Row actions/highlights must not capture this view's entire catalog.
         let core = core, shown = shown
         List {
-            if !agents.createHosts.isEmpty {
+            if !agents.newSession.devices.isEmpty {
                 Button { creating = true } label: {
-                    Label(agents.creating ? "Creating CLI session…" : "New CLI session", systemImage: "plus.bubble")
-                }.disabled(agents.creating)
-            }
-            if !agents.nativeCreateHosts.isEmpty {
-                Button { creatingDesktop = true } label: {
-                    Label(agents.nativeCreating ? "Creating desktop session…" : "New desktop session", systemImage: "macwindow.badge.plus")
-                }.disabled(agents.nativeCreating)
+                    Label(agents.newSession.creating ? "Creating session…" : "New session", systemImage: "plus.bubble")
+                }.disabled(agents.newSession.creating)
             }
             if agents.loading || agents.searching {
                 HStack { ProgressView(); Text(agents.searching ? "Searching conversations…" : "Loading sessions…").foregroundStyle(.secondary) }
@@ -41,7 +35,7 @@ struct AgentsView: View {
                 ContentUnavailableView(agents.query.isEmpty ? "No sessions" : "No matches", systemImage: agents.query.isEmpty ? "bubble.left.and.text.bubble.right" : "magnifyingglass", description: Text(agents.query.isEmpty ? "Codex and Claude sessions on this device show up here." : "Try another word from the title or conversation."))
             }
             ForEach(agents.errors + agents.searchNotices, id: \.self) { error in
-                Label(error, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                Label(error, systemImage: "info.circle").chatFont(.caption).foregroundStyle(.secondary)
             }
             if agents.searchHasMore {
                 Button { core.agentCatalogAction(.searchMore, value: "") } label: {
@@ -54,7 +48,7 @@ struct AgentsView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
-                DeviceTabs(devices: devices, selected: agents.deviceID, select: { core.openAgents(device: $0) }, details: { core.selectDevice($0) })
+                DeviceTabs(picker: picker, selected: agents.deviceID, select: { core.openAgents(device: $0) }, details: { core.selectDevice($0) })
             }
             .background(.bar)
         }
@@ -65,11 +59,8 @@ struct AgentsView: View {
         #endif
         .refreshable { core.openAgents(device: agents.deviceID) }
         .sheet(isPresented: $creating) {
-            OrcaCreateSheet(core: core, hosts: agents.createHosts, agents: agents.createAgents)
-        }
-        .sheet(isPresented: $creatingDesktop) {
-            NativeCreateSheet(core: core, hosts: agents.nativeCreateHosts, apps: agents.nativeCreateApps,
-                              draft: agents.hasNativeCreateDraft ? agents.nativeCreateDraft : nil)
+            NewSessionSheet(core: core, form: agents.newSession,
+                            draft: agents.hasNativeCreateDraft ? agents.nativeCreateDraft : nil)
         }
     }
 
@@ -96,20 +87,20 @@ private struct CatalogSessionGroup: View {
                 }.disabled(section.loadingMore)
             }
             if section.expanded && section.count == 0 {
-                Text("No sessions").font(.caption).foregroundStyle(.secondary)
+                Text("No sessions").chatFont(.caption).foregroundStyle(.secondary)
             }
         } header: {
             Button { core.agentCatalogAction(.toggleSection, value: section.key) } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: section.expanded ? "chevron.down" : "chevron.right").font(.caption2)
+                    Image(systemName: section.expanded ? "chevron.down" : "chevron.right").chatFont(.micro)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(section.title).font(.subheadline.weight(.semibold))
+                        Text(section.title).chatFont(.sidebarRow)
                         if !section.subtitle.isEmpty {
-                            Text(section.subtitle).font(.caption2).foregroundStyle(.secondary)
+                            Text(section.subtitle).chatFont(.caption).foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
-                    Text("\(section.count)").font(.caption).foregroundStyle(.secondary)
+                    Text("\(section.count)").chatFont(.caption).foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).textCase(nil).disabled(searching)
             .accessibilityLabel("\(section.title), \(section.count) sessions, \(section.expanded ? "expanded" : "collapsed")")
@@ -134,19 +125,20 @@ struct CatalogSessionRow: View, Equatable {
                     .padding(.leading, CGFloat(min(row.depth, 8) - 1) * 14 + 6)
             }
             Button { core.openAgent(row.session.id, device: row.session.deviceID) } label: {
-                SessionRow(session: row.session, source: row.sourceLabel)
+                SessionRow(session: row.session, source: row.sourceLabel, launch: row.launchLabel,
+                           activity: row.activity, activityHint: row.activityHint)
             }.buttonStyle(.plain)
             if row.expandable {
                 Button { core.agentCatalogAction(.toggleFamily, value: row.key) } label: {
                     Image(systemName: row.expanded ? "chevron.down" : "chevron.right")
-                        .font(.caption).frame(width: 24, height: 28).contentShape(Rectangle())
+                        .chatFont(.caption).frame(width: 24, height: 28).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .accessibilityLabel(row.expanded ? "Collapse child conversations" : "Expand child conversations")
             }
         }
         .accessibilityIdentifier("agent-row-\(row.session.id)")
         .contextMenu {
-            if row.canOrganize { organizationActions }
+            if row.canOrganize || row.canArchive { organizationActions }
             if !row.session.parentSessionID.isEmpty {
                 Button { core.openAgent(row.session.parentSessionID, device: row.session.deviceID) } label: {
                     Label(row.session.parentTitle.isEmpty ? "Parent conversation" : row.session.parentTitle, systemImage: "arrow.turn.up.left")
@@ -155,8 +147,10 @@ struct CatalogSessionRow: View, Equatable {
         }
         #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if row.canOrganize {
+            if row.canArchive {
                 Button("Archive", role: .destructive) { perform(.archive) }.disabled(row.organizing)
+            }
+            if row.canOrganize {
                 Button(row.session.pinned ? "Unpin" : "Pin") { perform(row.session.pinned ? .unpin : .pin) }.tint(.orange).disabled(row.organizing)
             }
         }
@@ -167,100 +161,13 @@ struct CatalogSessionRow: View, Equatable {
     }
     @ViewBuilder private var organizationActions: some View {
         Group {
-            Button(row.session.pinned ? "Unpin" : "Pin", systemImage: row.session.pinned ? "pin.slash" : "pin") { perform(row.session.pinned ? .unpin : .pin) }
-            Button("Archive", systemImage: "archivebox", role: .destructive) { perform(.archive) }
+            if row.canOrganize {
+                Button(row.session.pinned ? "Unpin" : "Pin", systemImage: row.session.pinned ? "pin.slash" : "pin") { perform(row.session.pinned ? .unpin : .pin) }
+            }
+            if row.canArchive {
+                Button("Archive", systemImage: "archivebox", role: .destructive) { perform(.archive) }
+            }
         }.disabled(row.organizing)
-    }
-}
-
-private struct OrcaCreateSheet: View {
-    let core: MusterCore
-    let hosts: [Muster_V1_MemberView]
-    let agents: [String]
-    @Environment(\.dismiss) private var dismiss
-    @State private var device = ""
-    @State private var agent = ""
-    @State private var directory = ""
-    var body: some View {
-        NavigationStack {
-            Form {
-                Picker("Device", selection: $device) {
-                    ForEach(hosts, id: \.deviceID) { Text($0.name).tag($0.deviceID) }
-                }
-                Picker("CLI agent", selection: $agent) {
-                    ForEach(agents, id: \.self) { Text($0.capitalized).tag($0) }
-                }
-                TextField("Absolute directory on this device", text: $directory)
-                    .autocorrectionDisabled()
-                Text("Uses the existing directory. The selected CLI agent must be installed and signed in on that device. Session management is built into Muster.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .navigationTitle("New CLI session")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        core.createOrcaSession(device: device, directory: directory, agent: agent)
-                        dismiss()
-                    }
-                }
-            }
-            .onAppear { device = hosts.first?.deviceID ?? ""; agent = agents.first ?? "" }
-        }.frame(minWidth: 350, minHeight: 270)
-    }
-}
-
-/// A Code mode session in Claude or Codex on a Mac, started by its first
-/// message. A locked Mac asks for authentication first (ADR 0150).
-private struct NativeCreateSheet: View {
-    let core: MusterCore
-    let hosts: [Muster_V1_MemberView]
-    let apps: [String]
-    let draft: Muster_App_NativeCreate?
-    @Environment(\.dismiss) private var dismiss
-    @State private var device = ""
-    @State private var provider = ""
-    @State private var directory = ""
-    @State private var prompt = ""
-    private var ready: Bool {
-        hosts.contains { $0.deviceID == device } && apps.contains(provider)
-            && directory.trimmingCharacters(in: .whitespaces).hasPrefix("/")
-            && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-    var body: some View {
-        NavigationStack {
-            Form {
-                Picker("Mac", selection: $device) {
-                    ForEach(hosts, id: \.deviceID) { Text($0.name).tag($0.deviceID) }
-                }
-                Picker("App", selection: $provider) {
-                    ForEach(apps, id: \.self) { Text($0.capitalized).tag($0) }
-                }
-                TextField("Absolute directory on that Mac", text: $directory)
-                    .autocorrectionDisabled()
-                Section("First message") {
-                    TextEditor(text: $prompt).frame(minHeight: 100)
-                }
-                Text("Opens a new Code session in the app on that Mac and sends the first message. The app must be installed and signed in there, and the directory must exist. A locked Mac asks you to authenticate first; the session is never submitted twice.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .navigationTitle("New desktop session")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        core.createDesktopSession(device: device, provider: provider, directory: directory, prompt: prompt)
-                        dismiss()
-                    }.disabled(!ready)
-                }
-            }
-            .onAppear {
-                device = hosts.first(where: { $0.deviceID == draft?.deviceID })?.deviceID ?? hosts.first?.deviceID ?? ""
-                provider = apps.first(where: { $0 == draft?.provider }) ?? apps.first ?? ""
-                directory = draft?.directory ?? ""
-                prompt = draft?.prompt ?? ""
-            }
-        }.frame(minWidth: 380, minHeight: 360)
     }
 }
 
@@ -268,40 +175,152 @@ extension Muster_V1_AgentSession {
     var sourceKey: String { "\(deviceID):\(id)" }
 }
 
+/// The device switcher above Agents and Terminals (ADR 0389). Rust orders
+/// the devices; a few show as chips, more as the current choice and a
+/// searchable list grouped by presence.
 struct DeviceTabs: View {
-    let devices: [Muster_V1_MemberView]
+    let picker: Muster_App_DevicePickerView
     let selected: String
     let select: (String) -> Void
     let details: (String) -> Void
+    @State private var listing = false
+
+    private var current: Muster_App_DeviceChoice? { picker.devices.first { $0.deviceID == selected } }
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                tab("All devices", id: "*", symbol: "square.grid.2x2", connected: true)
-                ForEach(devices, id: \.deviceID) { member in
-                    tab(member.name, id: member.deviceID,
-                        symbol: member.kind == "phone" ? "iphone" : "desktopcomputer",
-                        connected: member.connected || member.isSelf)
-                    .contextMenu {
-                        Button("Device details") { details(member.deviceID) }
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    // With many devices and one chosen, "All devices" shrinks to its
+                    // icon so the chosen device and the list button both fit.
+                    chip("All devices", id: "*", symbol: "square.grid.2x2", online: nil,
+                         compact: picker.overflow && current != nil)
+                    if picker.overflow {
+                        if let current { device(current) }
+                    } else {
+                        ForEach(picker.devices, id: \.deviceID) { device($0) }
                     }
                 }
-            }.padding(.horizontal).padding(.vertical, 10)
+                .padding(.leading).padding(.vertical, 10)
+                .padding(.trailing, picker.overflow ? 0 : 16)
+            }
+            if picker.overflow {
+                Button { listing = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "list.bullet")
+                        Text("\(picker.online)/\(picker.devices.count)").monospacedDigit()
+                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                    }
+                    .chatFont(.control.weight(.medium))
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(Color.secondary.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Choose a device, \(picker.online) of \(picker.devices.count) online")
+                .padding(.trailing)
+                #if os(iOS)
+                .sheet(isPresented: $listing) { list.presentationDetents([.medium, .large]) }
+                #else
+                .popover(isPresented: $listing, arrowEdge: .bottom) { list.frame(width: 320, height: 420) }
+                #endif
+            }
         }
         .frame(height: 58)
         .background(.bar)
     }
-    private func tab(_ name: String, id: String, symbol: String, connected: Bool) -> some View {
+
+    private var list: some View {
+        DevicePickerList(picker: picker, selected: selected, select: { id in
+            listing = false
+            select(id)
+        }, details: { id in
+            listing = false
+            details(id)
+        })
+    }
+
+    private func device(_ choice: Muster_App_DeviceChoice) -> some View {
+        chip(choice.name, id: choice.deviceID, symbol: "desktopcomputer", online: choice.online)
+            .contextMenu { Button("Device details") { details(choice.deviceID) } }
+    }
+
+    private func chip(_ name: String, id: String, symbol: String, online: Bool?, compact: Bool = false) -> some View {
         Button { select(id) } label: {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                Text(name).lineLimit(1)
-                if id != "*" { Circle().fill(connected ? Color.green : Color.secondary).frame(width: 5, height: 5) }
+                if !compact { Text(name).lineLimit(1) }
+                if let online { Circle().fill(online ? Color.green : Color.secondary).frame(width: 5, height: 5) }
             }
-            .font(.subheadline.weight(.medium))
+            .chatFont(.control.weight(.medium))
             .padding(.horizontal, 12).padding(.vertical, 8)
             .foregroundStyle(selected == id ? Color.white : Color.primary)
             .background(selected == id ? Color.accentColor : Color.secondary.opacity(0.1), in: Capsule())
         }.buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected == id ? .isSelected : [])
+    }
+}
+
+/// Every device, searchable, online ones first (Rust's order).
+struct DevicePickerList: View {
+    let picker: Muster_App_DevicePickerView
+    let selected: String
+    let select: (String) -> Void
+    let details: (String) -> Void
+    @State private var query = ""
+
+    private var matches: [Muster_App_DeviceChoice] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return picker.devices }
+        return picker.devices.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.detail.localizedCaseInsensitiveContains(q) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if query.isEmpty {
+                    row(name: "All devices", detail: "Sessions from every device", id: "*", symbol: "square.grid.2x2", online: nil)
+                }
+                let online = matches.filter(\.online), offline = matches.filter { !$0.online }
+                if !online.isEmpty {
+                    Section("Online · \(online.count)") { ForEach(online, id: \.deviceID) { device($0) } }
+                }
+                if !offline.isEmpty {
+                    Section("Offline · \(offline.count)") { ForEach(offline, id: \.deviceID) { device($0) } }
+                }
+                if matches.isEmpty {
+                    Text("No device matches “\(query)”").foregroundStyle(.secondary)
+                }
+            }
+            .searchable(text: $query, prompt: "Search devices")
+            .navigationTitle("Devices")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+        }
+    }
+
+    private func device(_ choice: Muster_App_DeviceChoice) -> some View {
+        row(name: choice.name, detail: choice.detail, id: choice.deviceID, symbol: "desktopcomputer", online: choice.online)
+            .contextMenu { Button("Device details") { details(choice.deviceID) } }
+            .swipeActions { Button("Details") { details(choice.deviceID) }.tint(.gray) }
+    }
+
+    private func row(name: String, detail: String, id: String, symbol: String, online: Bool?) -> some View {
+        Button { select(id) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 22)
+                    .foregroundStyle(online == false ? Color.secondary : Color.primary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).lineLimit(1)
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                if selected == id { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .accessibilityAddTraits(selected == id ? .isSelected : [])
     }
 }
@@ -339,7 +358,7 @@ struct TurnFooter: View {
                     .help("API-equivalent cost; not subscription billing. Pricing snapshot: \(usage.pricingDate)")
             } else { Text("Cost unavailable") }
         }
-        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        .chatFont(.caption).monospacedDigit().foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 8)
     }
@@ -359,23 +378,40 @@ struct TurnFooter: View {
 struct SessionRow: View {
     let session: Muster_V1_AgentSession
     let source: String
+    private var activityDescription: String {
+        guard session.lastTurnUnix > 0, activity == session.lastTurnOutcome else { return activityHint }
+        let date = Date(timeIntervalSince1970: TimeInterval(session.lastTurnUnix))
+        return "\(activityHint) \(date.formatted(date: .abbreviated, time: .standard))"
+    }
+
+    /// Concrete originating client, projected by Shared Rust.
+    var launch: String = ""
+    var activity: String = ""
+    var activityHint: String = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(session.title.isEmpty ? session.id : session.title)
-                    .font(.body.weight(.medium)).lineLimit(1).truncationMode(.tail)
+                    .chatFont(.sidebarRow).lineLimit(1).truncationMode(.tail)
                     .help(session.title.isEmpty ? session.id : session.title)
                 Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 2) {
-                    StateBadge(state: session.state)
-                        .labelStyle(.titleAndIcon)
-                    if session.processState == "running" && session.state == "unknown" {
-                        Text("process alive").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }.fixedSize(horizontal: true, vertical: false)
+                StateBadge(state: activity)
+                    .labelStyle(.titleAndIcon)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .help(activityDescription)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if !launch.isEmpty {
+                    Text(launch)
+                        .chatFont(.badge.weight(.medium))
+                        .padding(.horizontal, 5)
+                        // Drawn past the text so the row keeps its height.
+                        .background(Capsule().fill(Color.secondary.opacity(0.15)).padding(.vertical, -1.5))
+                        .fixedSize()
+                        .accessibilityLabel("Started from \(launch)")
+                        .accessibilityIdentifier("agent-launch-\(session.id)")
+                }
                 Text(source).lineLimit(1).layoutPriority(1)
                 if !session.cwd.isEmpty {
                     Text(session.cwd).lineLimit(1).truncationMode(.middle)
@@ -386,9 +422,9 @@ struct SessionRow: View {
                     Text(relative(session.updatedUnix)).fixedSize().layoutPriority(1)
                         .accessibilityLabel("Last message \(relative(session.updatedUnix))")
                 }
-            }.font(.caption).foregroundStyle(.secondary)
+            }.chatFont(.caption).foregroundStyle(.secondary)
             if !session.searchSnippet.isEmpty {
-                Text(session.searchSnippet).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                Text(session.searchSnippet).chatFont(.secondary).foregroundStyle(.secondary).lineLimit(3)
             }
         }
         .padding(.vertical, 3)
@@ -400,11 +436,16 @@ struct StateBadge: View {
     let state: String
     var body: some View {
         switch state {
-        case "running": Label("working", systemImage: "circle.fill").font(.caption).foregroundStyle(.green)
-        case "waiting_approval": Label("needs you", systemImage: "hand.raised.fill").font(.caption).foregroundStyle(.orange)
-        case "idle": Text("idle").font(.caption).foregroundStyle(.secondary)
-        case "ended": Text("ended").font(.caption).foregroundStyle(.secondary)
-        default: Text("unknown").font(.caption).foregroundStyle(.secondary)
+        case "active": Label("active", systemImage: "circle.fill").chatFont(.caption).foregroundStyle(.green)
+        case "completed": Text("last turn completed").chatFont(.caption).foregroundStyle(.secondary)
+        case "interrupted": Text("last turn interrupted").chatFont(.caption).foregroundStyle(.secondary)
+        case "failed": Text("last turn failed").chatFont(.caption).foregroundStyle(.orange)
+        case "unconfirmed": Text("unconfirmed").chatFont(.caption).foregroundStyle(.secondary)
+        case "running": Label("working", systemImage: "circle.fill").chatFont(.caption).foregroundStyle(.green)
+        case "waiting_approval": Label("needs you", systemImage: "hand.raised.fill").chatFont(.caption).foregroundStyle(.orange)
+        case "idle": Text("idle").chatFont(.caption).foregroundStyle(.secondary)
+        case "ended": Text("ended").chatFont(.caption).foregroundStyle(.secondary)
+        default: Text("unknown").chatFont(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -427,18 +468,19 @@ struct ChatView: View {
     let core: MusterCore
     let terminal: Muster_App_TerminalView
     let chat: Muster_App_ChatView
+    let voiceInput: Muster_V1_VoiceInputStatus
     @State private var showChatOptions = false
     @State private var contentTab = "Conversation"
     @State private var atLatest = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
-    @ScaledMetric(relativeTo: .body) private var bodySize = ChatStyle.bodySize
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
 
     init(core: MusterCore, vm: ViewModel) {
         self.core = core
         chat = vm.chat
         terminal = vm.terminal
+        voiceInput = vm.voiceInput
     }
 
     var body: some View {
@@ -469,7 +511,7 @@ struct ChatView: View {
                 core.codeAction(.run, id: chat.codePreview.id); contentTab = "Terminal"
             })
         }
-        .font(.system(size: bodySize * style.bodyScale))
+        .chatFont(style.body)
         .foregroundStyle(palette.text)
         .background(palette.canvas)
         .environment(\.openURL, OpenURLAction { url in
@@ -510,6 +552,10 @@ struct ChatView: View {
                     }
                     if chat.canInterrupt {
                         Button { core.agentInterrupt() } label: { Label("Stop", systemImage: "stop.circle") }
+                    }
+                    ConversationRawTextToggle()
+                    Button { core.reportOpen(device: chat.session.deviceID, sessions: [chat.session.id]) } label: {
+                        Label("Report a problem…", systemImage: "exclamationmark.bubble")
                     }
                 } label: { Image(systemName: "ellipsis").accessibilityLabel("Conversation actions") }
             }
@@ -552,9 +598,14 @@ struct ChatView: View {
                 header: AnyView(conversationHeader(core: core)),
                 interactions: AnyView(VStack(alignment: .leading, spacing: 14) { interactionCards(core: core) }),
                 showsInteractions: !layout.flex,
-                blockContent: { block in AnyView(ConversationBlock(block: block) { message, path in
-                    core.openChange(summary: message, path: path)
-                }) }, jumpToLatest: latestRequest, holdPosition: earlierRequest, atLatest: $atLatest,
+                blockContent: { block in
+                    if !block.message.questions.isEmpty {
+                        return AnyView(transcriptQuestion(block.message, core: core))
+                    }
+                    return AnyView(ConversationBlock(block: block) { message, path in
+                        core.openChange(summary: message, path: path)
+                    })
+                }, jumpToLatest: latestRequest, holdPosition: earlierRequest, atLatest: $atLatest,
                 loadEarlier: { earlierRequest += 1; core.agentLoadEarlier() })
                 .overlay(alignment: .bottom) {
                     if !atLatest || chat.hasNewer_p {
@@ -612,7 +663,7 @@ struct ChatView: View {
         VStack(alignment: .leading, spacing: 12) {
             if chat.loading && chat.messageCount == 0 { ProgressView("Loading conversation…") }
             if !chat.loadError.isEmpty {
-                Label(chat.loadError, systemImage: "wifi.exclamationmark").font(.callout).foregroundStyle(.secondary)
+                Label(chat.loadError, systemImage: "wifi.exclamationmark").chatFont(.secondary).foregroundStyle(.secondary)
             }
             if !chat.loading && chat.messageCount == 0 && chat.loadError.isEmpty {
                 Text(chat.session.transcriptNotice.isEmpty ? "No messages yet" : chat.session.transcriptNotice)
@@ -649,10 +700,35 @@ struct ChatView: View {
         .accessibilityIdentifier("subagent-menu")
     }
 
+    @ViewBuilder
+    private func transcriptQuestion(_ message: Muster_V1_AgentMessage, core: MusterCore) -> some View {
+        let id = "question-" + message.toolCallID
+        if !layout.flex, let interaction = chat.interactions.first(where: { $0.id == "question:" + message.toolCallID }) {
+            InteractionCard(interaction: interaction, inlineQuestion: true,
+                            submitting: !chat.respondingInteraction.isEmpty,
+                            error: chat.responseError, outcomeUnknown: chat.responseUnknown) { option, answers in
+                core.agentRespond(interaction: interaction.id, option: option, answers: answers)
+            }.id(id)
+        } else {
+            VStack(alignment: .leading, spacing: 9) {
+                Label("Question", systemImage: "bubble.left.and.text.bubble.right").chatFont(.body.weight(.semibold))
+                ForEach(message.questions, id: \.id) { question in
+                    Text(question.prompt).textSelection(.enabled)
+                    ForEach(question.options, id: \.id) { option in
+                        Label(option.label, systemImage: "circle").foregroundStyle(.secondary)
+                    }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     /// The provider's questions and approvals: under the transcript, or in the lower pane of a stacked workspace.
     @ViewBuilder
     private func interactionCards(core: MusterCore) -> some View {
-        ForEach(chat.interactions, id: \.id) { interaction in
+        let inline = layout.flex ? Set<String>() : Set(chat.timeline.compactMap { block in
+            block.message.questions.isEmpty ? nil : "question:" + block.message.toolCallID
+        })
+        ForEach(chat.interactions.filter { !inline.contains($0.id) }, id: \.id) { interaction in
             InteractionCard(interaction: interaction,
                             compactWrapUp: chat.compactWrapUpIds.contains(interaction.id),
                             submitting: !chat.respondingInteraction.isEmpty,
@@ -669,7 +745,7 @@ struct ChatView: View {
         if !chat.lockedUseStatus.isEmpty {
             HStack {
                 ProgressView().controlSize(.small)
-                Text(chat.lockedUseStatus).font(.caption)
+                Text(chat.lockedUseStatus).chatFont(.caption)
                 Spacer()
                 if chat.canCancelLockedUse { Button("Cancel") { core.cancelLockedUse() } }
             }.padding(8)
@@ -685,10 +761,10 @@ struct ChatView: View {
         }
         // A desktop chat keeps its draft when the core moves it to
         // another Mac (every Mac shows the same conversation).
-        if chat.session.readOnly {
-            Label("Subagent · Read only", systemImage: "eye").font(.caption).foregroundStyle(.secondary).padding(12)
+        if !chat.composerDisabledReason.isEmpty {
+            Label(chat.composerDisabledReason, systemImage: "eye").chatFont(.caption).foregroundStyle(.secondary).padding(12)
         } else {
-            ChatComposer(core: core, chat: chat)
+            ChatComposer(core: core, chat: chat, voiceInput: voiceInput)
                 .id(chat.session.mode == "chat" ? chat.session.id : "\(chat.deviceID):\(chat.session.id)")
                 .frame(maxWidth: style.columnWidth)
                 .padding(.horizontal, composerInset)
@@ -725,7 +801,7 @@ struct ConversationBlock: View {
             case "compact_context": CompactContext(message: block.message)
             case "provider_card":
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(block.title).font(.caption).foregroundStyle(.secondary)
+                    Text(block.title).chatFont(.caption).foregroundStyle(.secondary)
                     MessageBubble(message: block.message, parts: block.parts)
                 }
                 .padding(12)
@@ -759,7 +835,7 @@ struct AdmittedSendRow: View, Equatable {
             MessageBubble(message: block.message).opacity(failed ? 0.65 : 0.85)
             Label(block.title, systemImage: failed ? "exclamationmark.circle"
                 : attention ? "clock.badge.questionmark" : "arrow.up.circle")
-                .font(.caption)
+                .chatFont(.caption)
                 .foregroundStyle(attention ? AnyShapeStyle(.orange) : AnyShapeStyle(palette.secondary))
                 .padding(.trailing, 4)
         }
@@ -780,11 +856,9 @@ extension EnvironmentValues {
 struct WorkingGroup: View {
     let block: Muster_App_ChatBlock
     @Environment(\.conversationStyle) private var style
-    private var disclosure = TranscriptDisclosure()
-
-    init(block: Muster_App_ChatBlock) {
-        self.block = block
-    }
+    // Not private: a plain private stored property makes the synthesized
+    // memberwise initializer private and unusable from other types.
+    var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("working", id: block.id, defaultValue: block.defaultExpanded) }
     private var expanded: Bool { expansion.wrappedValue }
 
@@ -803,7 +877,7 @@ struct WorkingGroup: View {
                 workGroup
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -820,7 +894,7 @@ struct WorkingGroup: View {
                 VStack(alignment: .leading, spacing: DeepSeekChat.rowGap) { rows }
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -831,7 +905,7 @@ struct WorkingGroup: View {
                     Image(systemName: block.completed ? "checkmark.circle" : "circle.dotted")
                     Text(block.title)
                     Spacer(minLength: 0)
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").chatFont(.caption)
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -841,7 +915,7 @@ struct WorkingGroup: View {
                 VStack(alignment: .leading, spacing: 12) { rows }
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -849,7 +923,7 @@ struct WorkingGroup: View {
         ForEach(block.children, id: \.id) { child in
             if child.kind == "activity" { ActivityGroup(block: child) }
             else if child.kind == "reasoning" { ReasoningRow(block: child) }
-            else if child.kind == "notice" { Text(child.title).font(.caption).foregroundStyle(.secondary) }
+            else if child.kind == "notice" { Text(child.title).chatFont(.caption).foregroundStyle(.secondary) }
             else { MessageBubble(message: child.message, parts: child.parts) }
         }
         WorkDetails(block: block)
@@ -869,14 +943,14 @@ struct WorkDetails: View {
                 ProgressView().controlSize(.small)
                 Text("Loading steps…")
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .chatFont(.caption).foregroundStyle(.secondary)
             .onAppear { if block.details == "unloaded" { load(block.id) } }
         case "failed":
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(block.detailsError).lineLimit(3)
                 Button("Retry") { load(block.id) }
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .chatFont(.caption).foregroundStyle(.secondary)
         default:
             EmptyView()
         }
@@ -886,17 +960,12 @@ struct WorkDetails: View {
 struct ActivityGroup: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.block == rhs.block }
     let block: Muster_App_ChatBlock
-    var expanded = false
+    var expanded: Bool? = nil
     @Environment(\.transcriptDisclosurePath) private var disclosurePath
     @Environment(\.conversationStyle) private var style
 
-    private var disclosure = TranscriptDisclosure()
-    private var expansion: Binding<Bool> { disclosure.binding("activity", id: block.id, defaultValue: expanded) }
-
-    init(block: Muster_App_ChatBlock, expanded: Bool = false) {
-        self.block = block
-        self.expanded = expanded
-    }
+    var disclosure = TranscriptDisclosure()
+    private var expansion: Binding<Bool> { disclosure.binding("activity", id: block.id, defaultValue: expanded ?? block.defaultExpanded) }
 
     var body: some View {
         if style == .deepseek { deepseekBody } else { standardBody }
@@ -917,7 +986,7 @@ struct ActivityGroup: View, Equatable {
                 .padding(.leading, DeepSeekChat.bodyIndent)
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -928,7 +997,7 @@ struct ActivityGroup: View, Equatable {
                     Image(systemName: "terminal").frame(width: 20)
                     Text(block.title.isEmpty ? "Tool activity" : block.title).lineLimit(2)
                     Spacer(minLength: 0)
-                    Image(systemName: expansion.wrappedValue ? "chevron.down" : "chevron.right").font(.caption)
+                    Image(systemName: expansion.wrappedValue ? "chevron.down" : "chevron.right").chatFont(.caption)
                 }.contentShape(Rectangle()).padding(.vertical, 4)
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -937,7 +1006,7 @@ struct ActivityGroup: View, Equatable {
                 ForEach(block.activityRows, id: \.id) { ToolActivityRow(row: $0).environment(\.transcriptDisclosurePath, disclosurePath + [block.id]) }
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -947,11 +1016,6 @@ struct ToolActivityRow: View {
     var expanded = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
-
-    init(row: Muster_App_ChatActivityRow, expanded: Bool = false) {
-        self.row = row
-        self.expanded = expanded
-    }
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
     private var symbol: String {
         switch row.category {
@@ -961,7 +1025,7 @@ struct ToolActivityRow: View {
         }
     }
 
-    private var disclosure = TranscriptDisclosure()
+    var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("tool", id: row.id, defaultValue: expanded) }
 
     var body: some View {
@@ -980,18 +1044,18 @@ struct ToolActivityRow: View {
                 DeepSeekRowBody {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(row.category == "shell" ? "Shell" : row.toolName)
-                            .font(.system(size: DeepSeekChat.secondarySize - 1))
+                            .chatFont(.caption)
                         DeepSeekBoundedText(text: row.detail, maxHeight: DeepSeekChat.bodyMaxHeight / 2)
                         if !row.output.isEmpty {
                             Divider().opacity(0.6)
-                            Text("Output").font(.system(size: DeepSeekChat.secondarySize - 1))
+                            Text("Output").chatFont(.caption)
                             DeepSeekBoundedText(text: row.output, maxHeight: DeepSeekChat.bodyMaxHeight)
                         }
                     }
                 }
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
     }
 
     private var standardBody: some View {
@@ -1002,7 +1066,7 @@ struct ToolActivityRow: View {
                     Text(row.title).lineLimit(2).truncationMode(.tail)
                     ToolStatus(status: row.status)
                     Spacer(minLength: 0)
-                    Image(systemName: expansion.wrappedValue ? "chevron.down" : "chevron.right").font(.caption)
+                    Image(systemName: expansion.wrappedValue ? "chevron.down" : "chevron.right").chatFont(.caption)
                 }.contentShape(Rectangle()).padding(.vertical, 3)
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -1012,47 +1076,42 @@ struct ToolActivityRow: View {
                     Text(row.category == "shell" ? "Shell" : row.toolName)
                         .foregroundStyle(.secondary)
                     ScrollView(.vertical) {
-                        Text(row.detail).font(.system(size: ChatStyle.bodySize - 2, design: .monospaced))
+                        Text(row.detail).chatFont(.code)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 280)
                     if !row.output.isEmpty {
                         Text("Output").foregroundStyle(.secondary)
                         ScrollView(.vertical) {
-                            Text(row.output).font(.system(size: ChatStyle.bodySize - 2, design: .monospaced))
+                            Text(row.output).chatFont(.code)
                                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         }.frame(maxHeight: 280)
                     }
                     Text(row.isResult ? "Output received" : "Arguments")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .chatFont(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .padding(16).background(palette.code, in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.border.opacity(0.5)))
             }
         }
-        .font(.system(size: ChatStyle.bodySize))
+        .chatFont(.toolRow)
     }
 }
 
 struct TurnChanges: View {
     let message: Muster_V1_AgentMessage
     var open: (String) -> Void = { _ in }
-    private var expanded = false
+    var expanded = false
 
-    private var disclosure = TranscriptDisclosure()
+    var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("changes", id: message.id, defaultValue: expanded) }
-
-    init(message: Muster_V1_AgentMessage, open: @escaping (String) -> Void = { _ in }) {
-        self.message = message
-        self.open = open
-    }
 
     var body: some View {
         if !message.usage.changes.isEmpty || message.usage.changesIncomplete {
             DisclosureGroup(isExpanded: expansion) {
                 VStack(spacing: 0) {
                     if message.usage.changesIncomplete {
-                        Text("Some recorded changes could not be displayed").font(.caption).foregroundStyle(.secondary)
+                        Text("Some recorded changes could not be displayed").chatFont(.caption).foregroundStyle(.secondary)
                     }
                     ForEach(message.usage.changes, id: \.path) { change in
                         Button { open(change.path) } label: {
@@ -1062,7 +1121,7 @@ struct TurnChanges: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(change.openPath.isEmpty ? change.path : change.openPath).lineLimit(2).truncationMode(.middle)
                                     if !change.previousPath.isEmpty {
-                                        Text("From \(change.previousPath)").font(.caption2).foregroundStyle(.secondary)
+                                        Text("From \(change.previousPath)").chatFont(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer(minLength: 4)
@@ -1072,9 +1131,9 @@ struct TurnChanges: View {
                                 } else {
                                     Text(change.kind.capitalized).foregroundStyle(.secondary)
                                 }
-                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right").chatFont(.micro).foregroundStyle(.tertiary)
                             }
-                            .font(.system(.caption, design: .monospaced))
+                            .chatFont(.code)
                             .help("Recorded additions and removals across successful edits")
                             .padding(.vertical, 10).contentShape(Rectangle())
                         }.buttonStyle(.plain)
@@ -1083,7 +1142,7 @@ struct TurnChanges: View {
                 }.padding(.top, 4)
             } label: {
                 Label("\(message.usage.changes.count) changed files", systemImage: "doc.on.doc")
-                    .font(.subheadline.weight(.medium))
+                    .chatFont(.secondary.weight(.medium))
             }
             .padding(12)
             .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
@@ -1096,14 +1155,10 @@ struct TurnChanges: View {
 struct CompactContext: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.message == rhs.message }
     let message: Muster_V1_AgentMessage
-    private var expanded = false
+    var expanded = false
 
-    private var disclosure = TranscriptDisclosure()
+    var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("context", id: message.id, defaultValue: expanded) }
-
-    init(message: Muster_V1_AgentMessage) {
-        self.message = message
-    }
 
     var body: some View {
         DisclosureGroup(isExpanded: expansion) {
@@ -1111,7 +1166,7 @@ struct CompactContext: View, Equatable {
                 .padding(.top, 8)
         } label: {
             Label("Compact context", systemImage: "text.alignleft")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .chatFont(.secondary).foregroundStyle(.secondary)
         }
         .tint(.secondary)
         .padding(.vertical, 6)
@@ -1124,7 +1179,7 @@ struct MessageBubble: View, Equatable {
     var parts: [Muster_App_MessagePart] = []
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
-    @ScaledMetric(relativeTo: .body) private var bodySize = ChatStyle.bodySize
+    @Environment(\.conversationRendering) private var rendering
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
     private var isUser: Bool { message.role == "user" }
 
@@ -1139,12 +1194,12 @@ struct MessageBubble: View, Equatable {
                             .accessibilityLabel("Image preview")
                     }
                 }
-                if parts.contains(where: { $0.kind == "code" }) {
+                if MessagePartDisplay.usesParts(parts, rendering: rendering) {
                     ConversationText(text: message.text, parts: parts)
                 } else if isUser {
-                    Text(message.text).font(.system(size: bodySize * style.bodyScale))
+                    Text(message.text).chatFont(style.body)
                         .foregroundStyle(palette.userText)
-                        .lineSpacing(bodySize * style.lineSpacing).textSelection(.enabled)
+                        .textSelection(.enabled)
                 } else {
                     ChatMarkdown(text: message.text)
                 }
@@ -1179,8 +1234,8 @@ private struct RelatedSessionView: View {
                                 StateBadge(state: session.state)
                                 Image(systemName: "chevron.right")
                             }
-                            Text(session.relationship == "fork" ? "Fork" : (session.readOnly ? "Subagent · read only" : "Sub-session"))
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text(session.relationship == "sidechat" ? "Side chat" : (session.relationship == "fork" ? "Fork" : (session.readOnly ? "Subagent · read only" : "Sub-session")))
+                                .chatFont(.caption).foregroundStyle(.secondary)
                         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(.plain)
                     Divider()
@@ -1204,8 +1259,8 @@ private struct SessionTerminalPane: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(workspace.attached ? "Connected" : "Workspace terminal", systemImage: "terminal")
-                        .font(.subheadline.weight(.semibold))
-                    Text(workspace.cwd).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        .chatFont(.secondary.weight(.semibold))
+                    Text(workspace.cwd).chatFont(.caption.monospaced).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
                 if workspace.busy { ProgressView().controlSize(.small) }
@@ -1225,13 +1280,13 @@ private struct SessionTerminalPane: View {
                     Button("End terminal", role: .destructive) { core.sessionTerminal(.end) }.disabled(!workspace.canEnd)
                 } label: { Image(systemName: "ellipsis.circle").frame(width: 36, height: 36) }
             }.padding(.horizontal, 16).padding(.vertical, 10)
-            if !workspace.error.isEmpty { Text(workspace.error).font(.caption).foregroundStyle(.red).padding(8) }
+            if !workspace.error.isEmpty { Text(workspace.error).chatFont(.caption).foregroundStyle(.red).padding(8) }
             if workspace.attached || terminal.ended {
                 TerminalGridView(terminal: terminal, core: core).id(terminal.session)
                 #if os(iOS)
                 KeyBar(core: core, canPaste: terminal.canPaste, showsKeys: keyboardPrefs.terminalSystemKeyboard)
                 #endif
-                Text(terminal.status).font(.caption).padding(4)
+                Text(terminal.status).chatFont(.caption).padding(4)
             } else { Spacer(); Text(workspace.busy ? "Starting terminal…" : "Not connected").foregroundStyle(.secondary); Spacer() }
         }.accessibilityIdentifier("session-terminal")
         .sheet(isPresented: $desktopAttach) { DesktopTerminalAttachSheet(terminal: terminal) }

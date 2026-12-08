@@ -56,10 +56,10 @@ Agent Halo's Rust orchestration binds Locked Use operations/turns and relocks us
 
 | Platform | Processes | Notes |
 |---|---|---|
-| macOS | `Muster.app` (UI + app-core, bundle id `dev.linsheng.muster`, same name/id on iOS) + `musterd` (user LaunchAgent in the Aqua session) + `muster-nethelper` (root LaunchDaemon) | Register both daemons from the App bundle through `SMAppService` (`.agent` / `.daemon`), with one-time user approval in System Settings. `musterd` must run in the user's GUI session to call AX on its Apps, use iTerm2 API, and keep running while locked. **No bridge, SEP helper, TLS broker, or NetworkExtension (decided).** |
+| macOS | `Muster.app` (UI + app-core, bundle id `dev.linsheng.muster`, same name/id on iOS) + `musterd` (user LaunchAgent in the Aqua session) + `muster-nethelper` (root LaunchDaemon) | `musterd` runs from the system LaunchAgent `/Library/LaunchAgents/dev.linsheng.musterd.plist`, a copy of the template in the bundle that the App writes once with the administrator's password; loading and starting it are the user's own launchd operations, and the App asks before its main page when `musterd` is not running ([ADR 0227](../adr/0227-system-launchagent-startup-gate-and-full-restart.md)). The root helper is registered through `SMAppService.daemon`, with one-time user approval in System Settings. `musterd` must run in the user's GUI session to call AX on its Apps, use iTerm2 API, and keep running while locked. **No bridge, SEP helper, TLS broker, or NetworkExtension (decided).** |
 | iOS / Android / HarmonyOS | App only, with in-process `app-core` | **No VPN extension (decided).** AgentHalo uses in-process PeerLink; the built-in SSH client reaches peer `musterd` through forwarding streams. Third-party phone Apps cannot use vnet. Phones dial out only and offer no services, needing neither a listener nor the passive side of hole punching. |
-| Windows | UI + `musterd` (user session) + network service (SYSTEM, wintun) | UI Automation is the Windows AX equivalent; TPM uses NCrypt |
-| Linux (server) | `musterd` (systemd `--user`) | An administrator precreates a persistent TUN owned by the user (`ip tuntap add mode tun user <u>`); `musterd` needs no root |
+| Windows | Interactive GUI, one full daemon under the enrolled user, SCM network and physical-console Remote services | The daemon owns NCrypt identity, policy and QUIC. The GUI uses account-scoped IPC. Migration from interactive daemon startup and device acceptance are tracked in [ADR 0318](../adr/0318-windows-background-device-owner.md). |
+| Linux (server) | `musterd` (systemd system service, root for the TUN and `/dev/tpmrm0`) | A controlled-only device ([ADR 0404](../adr/0404-linux-controlled-only-with-tpm.md)): it serves members that hold a grant for it and never acts on another device, creates or administers a network. Its device key is a TPM 2.0 primary key; without a TPM `musterd` does not start |
 | Relay | One `muster-relay` process | See 3.5 |
 
 **The macOS root helper performs only these privileged OS operations**:
@@ -73,6 +73,29 @@ Agent Halo's Rust orchestration binds Locked Use operations/turns and relocks us
 The App-managed service is `dev.linsheng.muster.helper`, registered with `SMAppService.daemon` and built from `src/native/apple/NetHelper`. Retain the manually installed `dev.linsheng.muster.nethelper` until network migration finishes; its continued operation does not prove the new plugin-installation capability is ready. Its source left the tree on 2026-10-02 (§8.5).
 
 It then passes the utun fd to `musterd` through XPC and **never reads or writes packets itself**. Caller verification reuses the existing implementation (audit token + SecRequirement for the fixed team ID and `musterd` identifier). `musterd` calls it directly through the libxpc C API (as the existing backend already calls tls-broker), eliminating `muster-net-bridge`.
+
+**File protection (optional, macOS)**: builds made with
+`MUSTER_FILEGUARD=YES` embed the Endpoint Security system extension
+`dev.linsheng.muster.fileguard` in `Contents/Library/SystemExtensions`. Once
+the owner approves it and grants it Full Disk Access it runs as root, answers
+AUTH file events under the protected paths with verdicts from Shared Rust
+(`muster-fileguard-ffi`), stores its rules in a root-owned directory, and
+serves only the team's `Muster.app` over XPC. Because the rules bind every
+account on the Mac, Rust also authorizes each XPC caller by account: the
+first administrator to apply rules manages them (recorded by user id and
+GeneratedUID, and only while it stays an administrator), and other accounts
+see the rules but neither change them nor read the event records. Rust
+matches paths as case-insensitive APFS compares names (Unicode
+normalization and full case folding), and refuses mounting a volume over a
+protected path or any folder above it. The app's Swift adapter only submits
+`OSSystemExtensionRequest`s and relays status and rules (also to an
+extension another build installed); `muster-app-core` owns the settings
+state machine and validates every rule. Block rules are refused on volumes
+other than the startup disk and over folder trees that contain another
+volume's mount point, because such a volume can be unmounted and mounted
+elsewhere; rules there can only audit. It fails open on deadlines and
+errors. See
+[ADR 0378](../adr/0378-endpoint-security-file-protection.md).
 
 **SEP signing**: CryptoKit SEP blobs are accessible only from Swift, so use an approximately 200-line Swift static library (`@_cdecl` exports `create` / `sign` / `public_key`) linked into `musterd` for in-process signing. Same-UID attackers are explicitly outside the threat model, so broker isolation is unnecessary.
 

@@ -6,6 +6,7 @@ import MusterCore
 struct InteractionCard: View {
     let interaction: Muster_V1_PendingInteraction
     var compactWrapUp = false
+    var inlineQuestion = false
     let submitting: Bool
     let error: String
     let outcomeUnknown: Bool
@@ -36,11 +37,11 @@ struct InteractionCard: View {
                         }
                     }
             }
-        } else if interaction.optional {
+        } else if interaction.optional && !inlineQuestion {
             DisclosureGroup(isExpanded: $expanded) {
                 card.padding(.top, 10)
             } label: {
-                Label("可选回答", systemImage: "bubble.left").font(.subheadline)
+                Label("可选回答", systemImage: "bubble.left").chatFont(.secondary)
             }.tint(palette.secondary)
         } else {
             card
@@ -85,7 +86,7 @@ struct InteractionCard: View {
             responseFeedback
         }
         .disabled(submitting || outcomeUnknown)
-        .font(.system(size: ChatStyle.bodySize)).foregroundStyle(palette.text)
+        .chatFont(.body).foregroundStyle(palette.text)
         .padding(15)
         .background(palette.canvas, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(palette.border))
@@ -101,7 +102,7 @@ struct InteractionCard: View {
                 }
                 respond("", [answer])
             } label: {
-                Text(option.label).fontWeight(.medium)
+                Text(option.label).chatFont(.control.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .foregroundStyle(primary ? palette.canvas : palette.text)
@@ -116,11 +117,11 @@ struct InteractionCard: View {
     @ViewBuilder private var responseFeedback: some View {
         if !error.isEmpty {
             Label(error, systemImage: outcomeUnknown ? "questionmark.circle" : "exclamationmark.circle")
-                .font(.callout).foregroundStyle(.red)
+                .chatFont(.secondary).foregroundStyle(.red)
         }
         if outcomeUnknown {
             Text("Check the answer in the desktop app before trying again.")
-                .font(.caption).foregroundStyle(palette.secondary)
+                .chatFont(.caption).foregroundStyle(palette.secondary)
         }
     }
 
@@ -128,7 +129,7 @@ struct InteractionCard: View {
         VStack(alignment: .leading, spacing: 18) {
             Label(interaction.optional ? "可选回答" : (interaction.kind == "question" ? "Your input is needed" : "Approval needed"),
                   systemImage: interaction.kind == "question" ? "bubble.left.and.text.bubble.right" : "hand.raised")
-                .font(.headline)
+                .chatFont(.body.weight(.semibold))
             if !interaction.prompt.isEmpty {
                 Text(interaction.prompt).textSelection(.enabled)
             }
@@ -147,8 +148,8 @@ struct InteractionCard: View {
                             if !question.header.isEmpty { Text(question.header) }
                             Spacer()
                             Text(question.multiSelect ? "Select all that apply" : "Select one")
-                        }.font(.caption).foregroundStyle(palette.secondary)
-                        Text(question.prompt).font(.body.weight(.medium)).textSelection(.enabled)
+                        }.chatFont(.caption).foregroundStyle(palette.secondary)
+                        Text(question.prompt).chatFont(.body.weight(.medium)).textSelection(.enabled)
                         ForEach(question.options, id: \.id) { option in
                             let selected = selections[question.id, default: []].contains(option.id)
                             Button {
@@ -244,9 +245,9 @@ private struct OptionRow: View {
                 .foregroundStyle(selected ? Color.accentColor : palette.secondary)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
-                Text(label).font(.body.weight(selected ? .semibold : .regular))
+                Text(label).chatFont(.body.weight(selected ? .semibold : .regular))
                 if !detail.isEmpty {
-                    Text(detail).font(.callout).foregroundStyle(palette.secondary)
+                    Text(detail).chatFont(.secondary).foregroundStyle(palette.secondary)
                 }
             }
             Spacer(minLength: 0)

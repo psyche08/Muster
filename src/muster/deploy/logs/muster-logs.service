@@ -1,0 +1,52 @@
+# The log collector (ADR 0228, 0391, 0394): plain HTTP on loopback behind
+# nginx on v.linsheng.dev, which serves muster-logs-cdn.linsheng.dev to
+# Cloudflare and names each client in X-Real-IP. Nothing but the local proxy can reach it. When
+# /etc/muster/logs.env configures problem reports, it files them over HTTPS
+# at api.github.com.
+[Unit]
+Description=muster log collector (hourly redacted desktop logs and problem reports)
+Documentation=https://github.com/psyche08/muster
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=muster-logs
+Group=muster-logs
+EnvironmentFile=/etc/muster/logs.env
+Environment=RUST_LOG=info
+ExecStart=/opt/muster/bin/muster-logs serve --plain \
+    --listen ${LOGS_LISTEN} \
+    --root /var/lib/muster-logs \
+    --retention-days ${LOGS_RETENTION_DAYS} \
+    --device-daily-mib ${LOGS_DEVICE_DAILY_MIB}
+StateDirectory=muster-logs
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+
+# Hardening: the only writable place is the state directory, and the
+# listener is loopback only (--plain refuses any other address).
+# No IPAddressDeny=any / IPAddressAllow=localhost any more (ADR 0391):
+# problem reports go out to api.github.com, systemd filters by address, not
+# by name, and GitHub's addresses change. A host that never files reports
+# can restore the filter with a drop-in (README, "Outbound network").
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

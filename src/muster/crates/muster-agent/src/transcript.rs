@@ -103,9 +103,22 @@ impl Tail {
         }
     }
 
-    /// A tail that starts at the current end of a plain JSONL file.
+    /// The tail of a log, decoding its frames when its name says it is
+    /// compressed ([`compressed`]).
+    pub fn open(path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        if compressed(&path) {
+            Self::zstd(path)
+        } else {
+            Self::new(path)
+        }
+    }
+
+    /// A tail that starts at the current end of a log: only frames or
+    /// lines written after this count (their offsets then start at 0 in the
+    /// decoded stream of a compressed log).
     pub fn from_end(path: &Path) -> std::io::Result<Self> {
-        let mut tail = Self::new(path);
+        let mut tail = Self::open(path);
         tail.offset = std::fs::metadata(path)?.len();
         Ok(tail)
     }
@@ -270,6 +283,61 @@ impl<R: Read> Read for FrameReader<R> {
     }
 }
 
+/// Whether a log's name says it is a stream of Zstandard frames: DeepSeek
+/// Harness writes `.jsonl.zstd`, Codex compresses a finished rollout to
+/// `.jsonl.zst`.
+pub fn compressed(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "zst" || e == "zstd")
+}
+
+/// A whole log read front to back with bounded memory: a compressed one is
+/// decoded block by block, frame after frame, so reading its head or
+/// streaming it once never holds the whole file. A frame that does not
+/// decode (one still being written) ends the stream.
+pub fn reader(path: &Path) -> std::io::Result<Box<dyn Read>> {
+    let file = std::io::BufReader::new(std::fs::File::open(path)?);
+    Ok(if compressed(path) {
+        Box::new(Decoded {
+            frame: ruzstd::decoding::StreamingDecoder::new(file).ok(),
+        })
+    } else {
+        Box::new(file)
+    })
+}
+
+type Frame = ruzstd::decoding::StreamingDecoder<
+    std::io::BufReader<std::fs::File>,
+    ruzstd::decoding::FrameDecoder,
+>;
+
+/// The decoded bytes of consecutive Zstandard frames, decoded as they are
+/// read.
+struct Decoded {
+    frame: Option<Frame>,
+}
+
+impl Read for Decoded {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let Some(frame) = self.frame.as_mut() else {
+                return Ok(0);
+            };
+            match frame.read(buf) {
+                Ok(0) if !buf.is_empty() => {
+                    // This frame is done; the next one, if any, follows.
+                    let source = self.frame.take().expect("a frame").into_inner();
+                    self.frame = ruzstd::decoding::StreamingDecoder::new(source).ok();
+                }
+                Ok(n) => return Ok(n),
+                Err(_) => {
+                    self.frame = None;
+                    return Ok(0);
+                }
+            }
+        }
+    }
+}
+
 pub struct Read1 {
     /// (byte offset of the record's first byte, the parsed record)
     pub records: Vec<(u64, Value)>,
@@ -369,5 +437,39 @@ mod tests {
             .read_to_string(&mut text)
             .unwrap();
         assert_eq!(text, format!("{{\"a\":1}}\n{{\"a\":\"{body}\"}}\n"));
+    }
+
+    /// Codex compresses a finished rollout into one frame named `.jsonl.zst`:
+    /// it streams like a plain log, frame after frame, and a tail from its
+    /// end sees only what is appended.
+    #[test]
+    fn compressed_rollouts_stream_and_tail_from_their_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("rollout-example.jsonl");
+        let packed = dir.path().join("rollout-example.jsonl.zst");
+        std::fs::write(&plain, "{\"a\":1}\n").unwrap();
+        let mut log = frame("{\"a\":1}\n{\"a\":");
+        log.extend(frame("2}\n"));
+        std::fs::write(&packed, &log).unwrap();
+        assert!(compressed(&packed) && !compressed(&plain));
+        let mut text = String::new();
+        reader(&packed).unwrap().read_to_string(&mut text).unwrap();
+        assert_eq!(text, "{\"a\":1}\n{\"a\":2}\n");
+        let mut text = String::new();
+        reader(&plain).unwrap().read_to_string(&mut text).unwrap();
+        assert_eq!(text, "{\"a\":1}\n");
+
+        let mut tail = Tail::open(&packed);
+        assert_eq!(tail.read().unwrap().records.len(), 2);
+        let mut tail = Tail::from_end(&packed).unwrap();
+        assert!(tail.read().unwrap().records.is_empty());
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&packed)
+            .unwrap();
+        f.write_all(&frame("{\"a\":3}\n")).unwrap();
+        let r = tail.read().unwrap();
+        assert_eq!(r.records.len(), 1);
+        assert_eq!(r.records[0].1["a"], 3);
     }
 }

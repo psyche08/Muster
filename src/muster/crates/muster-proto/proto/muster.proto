@@ -126,6 +126,7 @@ message Request {
     AgentChatOptionsRequest agent_chat_options = 54;
     AgentChatSetOptionsRequest agent_chat_set_options = 55;
     NetworkReaddressRequest network_readdress = 56;
+    NetworkRenameRequest network_rename = 150;
     DesktopUpdateLeaseRequest desktop_update_lease = 57;
     AgentInspectRequest agent_inspect = 58;
     DiagnosticsUploadRequest diagnostics_upload = 59;
@@ -133,6 +134,7 @@ message Request {
     LockedUseExtendRequest locked_use_extend = 61;
     NetworkRefreshRequest network_refresh = 62;
     OrcaCreateRequest orca_create = 63;
+    AgentSideQuestionRequest agent_side_question = 151;
     AgentCompleteRequest agent_complete = 64;
     DevicePresenceRequest device_presence = 65;
     NetworkPresenceRequest network_presence = 66;
@@ -163,6 +165,24 @@ message Request {
     MulticaServiceRequest multica_service = 78;
     MulticaMutation multica_mutation = 79;
     DeviceSetCoverRequest device_set_blackout = 80;
+    // Local owner only: a named local service's standing dispatch grant
+    // (ADR 0199).
+    AgentDispatchRequest agent_dispatch = 81;
+    DesktopSessionRequest desktop_session = 153; // local streaming lease, canceled on disconnect
+    NetworkRetryVnetRequest network_retry_vnet = 152; // local only
+    NetworkSetAccessModeRequest network_set_access_mode = 154;
+    // Local owner only: voice input's speech-to-text service (ADR 0377).
+    VoiceInputRequest voice_input = 340;
+    // Local owner only: one recording, transcribed by that service.
+    TranscribeRequest transcribe = 341;
+    AuthorizeLoginKeyRequest authorize_login_key = 342; // local sshd lookup, returns Ack on allow
+    // A member who may create agent sessions here browses for the folder
+    // (ADR 0389).
+    DirectoryListRequest directory_list = 343;
+    // A member who may read agent sessions here prepares and files a problem
+    // report about them (ADR 0391).
+    ReportPrepareRequest report_prepare = 344;
+    ReportSubmitRequest report_submit = 345;
   }
 }
 
@@ -170,7 +190,7 @@ message Request {
 message OrcaCreateRequest {
   string op_id = 1;
   string directory = 2;
-  string agent = 3; // codex | claude
+  string agent = 3; // codex-cli | claude-cli; legacy executables codex | claude
   // Environment for this session's provider child, supplied by whoever opens
   // the session — an external scheduler's per-task credential, for example,
   // so the agent can use that scheduler's CLI as itself. Session-scoped and
@@ -179,6 +199,85 @@ message OrcaCreateRequest {
   // credential. Names must match [A-Za-z_][A-Za-z0-9_]*; dynamic-linker names
   // are refused because they subvert every binary the child starts.
   map<string, string> env = 4;
+  // Claude's permission mode: "" or "default" asks before every tool use;
+  // "auto" lets Claude's classifier approve what it judges safe and still
+  // asks for the rest. Modes that skip prompts (bypassPermissions, dontAsk)
+  // and every mode for Codex are refused. Kept with the session.
+  string permission_mode = 5;
+  // Run the session in a Git worktree of the repository holding `directory`,
+  // at <main checkout>/.claude/worktrees/<worktree>, where Claude Code keeps
+  // its own. An existing worktree of that repository is reused as it is; a
+  // new one is added detached at the main checkout's HEAD, and
+  // .claude/worktrees/ is added to the repository's info/exclude unless
+  // already ignored. Muster never fetches. Names are 1-64 of [A-Za-z0-9._-].
+  string worktree = 6;
+  // Claude only: record the session directory as trusted in Claude Code's
+  // config (projects[dir].hasTrustDialogAccepted in
+  // $CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json), so the project's
+  // own permission rules and settings apply. Written under Claude's own
+  // config lock, leaving every other entry as it was.
+  bool trust = 7;
+  // Optional model ID for the host-local gateway; requires CLI_CATBOSS support.
+  string catboss_model = 8;
+  // The CLI's own model for the new session, as the CLI names it (an alias
+  // or an ID); empty keeps the CLI's default. Kept with the session like a
+  // model chosen later (ADR 0377); not with catboss_model. A host without
+  // CLI_CREATE_MODEL ignores it (ADR 0389).
+  string model = 9;
+}
+
+// The sub-folders of one folder on the device, for choosing where a new
+// agent session runs (ADR 0389). Names only: no file is listed or read.
+message DirectoryListRequest {
+  string path = 1;   // absolute; "" is the user's home folder
+  bool places = 2;   // also list the device's projects and environments
+}
+message DirectoryEntry {
+  string name = 1;
+  bool repository = 2; // holds a .git
+  string path = 3;     // the folder's full path, in the device's own form
+}
+// A named folder the device's own apps know: a Codex project's root or a
+// Claude environment's main folder.
+message DirectoryPlace {
+  string kind = 1;     // project | environment
+  string provider = 2; // codex | claude
+  string name = 3;
+  string path = 4;
+}
+message DirectoryList {
+  string path = 1;   // the folder listed, resolved
+  string parent = 2; // "" at the top of its volume
+  string home = 3;
+  repeated DirectoryEntry entries = 4; // folders only, by name; hidden ones left out
+  bool truncated = 5;
+  repeated DirectoryPlace places = 6;  // when asked for
+}
+
+// A problem report (ADR 0391): the tails of this device's logs and the
+// chosen sessions as text, redacted here. Nothing leaves the device until the
+// prepared report is submitted.
+message ReportPrepareRequest {
+  repeated string sessions = 1; // agent sessions to include, at most 8
+  string description = 2;      // what went wrong, in the owner's words
+  bool logs = 3;               // include this device's log tails
+}
+message ReportFile {
+  string name = 1;    // musterd.log, session-1.md, ...
+  uint64 bytes = 2;   // redacted size
+  string excerpt = 3; // the redacted text's start, for review
+}
+message ReportPrepared {
+  string report = 1; // pass to ReportSubmitRequest
+  repeated ReportFile files = 2;
+  uint64 expires_unix = 3;
+}
+message ReportSubmitRequest {
+  string report = 1;
+  string title = 2;
+}
+message ReportFiled {
+  string issue_url = 1;
 }
 
 message Response {
@@ -208,13 +307,20 @@ message Response {
     AgentChatCatalog agent_chats = 52;
     AgentChatOptions agent_chat_options = 54;
     DiagnosticsSaved diagnostics_saved = 55;
+    AgentSideAnswer agent_side_answer = 151;
     AgentCompletion agent_completion = 56;
     PresenceInfo presence_info = 65;
     MulticaStatus multica = 70;
     MulticaPage multica_page = 71;
     MulticaService multica_service = 78;
     VisionStatus vision = 74;
+    VoiceInputStatus voice_input = 340;
+    Transcript transcript = 341;
+    DirectoryList directory_list = 342;
+    ReportPrepared report_prepared = 343;
+    ReportFiled report_filed = 344;
     AgentSchedulerStatus agent_scheduler = 76;
+    AgentDispatchStatus agent_dispatch = 81;
   }
 }
 
@@ -227,6 +333,9 @@ message Event {
     TerminalSessionList terminal_sessions = 30;
     TerminalFrame terminal_frame = 31;
     AgentEvent agent_event = 41;
+    DesktopSessionProgress desktop_session = 153;
+    bytes desktop_video = 155; // local ordered Annex B H.264 access unit
+    bytes desktop_frame = 154; // local RPC only
     Ack desktop_update_ready = 57; // local streaming lease; held until cancellation/disconnect
     ForwardOpened forward_opened = 68;
     RpcTiming rpc_timing = 69; // Optional read-only diagnostics; never a business event.
@@ -254,6 +363,72 @@ message DesktopUpdateLeaseRequest {}
 // more round of bounded connection attempts (muster_net::presence). Local
 // only; answers NetworkStatus.
 message NetworkRefreshRequest {}
+enum DesktopAccess { DESKTOP_ACCESS_NONE = 0; DESKTOP_ACCESS_VIEW = 1; DESKTOP_ACCESS_MOUSE = 2; }
+message DesktopStreamSettings {
+  uint32 long_edge = 1;
+  uint32 fps = 2;
+  uint32 bitrate_kbps = 3; // zero means unrestricted
+  uint32 jpeg_quality = 4;
+  bool show_cursor = 5;
+}
+message ConfiguredDesktopViewer {
+  uint64 session = 1;
+  DesktopStreamSettings settings = 2;
+}
+message DesktopSessionRequest {
+  string device = 1;
+  oneof action {
+    Ack share_view = 2;
+    Ack share_mouse = 3;
+    uint64 view_in_window = 4; // local owner window, never forwarded
+    ConfiguredDesktopViewer view_video = 10;
+    ConfiguredDesktopViewer view_configured = 9;
+    uint64 view_native = 7; // local presentation lease
+    DesktopKeyboard keyboard = 11;
+    DesktopPointer pointer = 8; // local presentation input
+    uint64 confirm_takeover = 6; // pending local viewer decision, never forwarded
+    DesktopAccess remember_access = 5; // local owner only; NONE revokes
+  }
+}
+message DesktopPointer {
+  enum Kind { MOVE = 0; PRIMARY = 1; SECONDARY = 2; SCROLL = 3; DRAG_START = 4; DRAG_MOVE = 5; DRAG_END = 6; }
+  uint64 session = 1;
+  Kind kind = 2;
+  uint32 x = 3; // normalized 0..65535
+  uint32 y = 4;
+  sint32 scroll = 5;
+}
+message DesktopKeyboard {
+  enum Key { UNSPECIFIED = 0; BACKSPACE = 1; RETURN = 2; ESCAPE = 3; }
+  // One physical key transition. `code` is a Windows virtual-key code, the
+  // key identity GameStream carries; `modifiers` is the GameStream mask of
+  // modifiers held after the transition: 1 Shift, 2 Control, 4 Alt/Option,
+  // 8 Meta/Command.
+  message Stroke {
+    uint32 code = 1;
+    bool down = 2;
+    uint32 modifiers = 3;
+  }
+  uint64 session = 1;
+  oneof input {
+    string text = 2;
+    Key key = 3;
+    Stroke stroke = 4;
+  }
+}
+message DesktopSessionProgress {
+  enum Phase { OFFERED = 0; STARTING = 1; VISIBLE = 2; OCCUPIED = 3; }
+  Phase phase = 1;
+  DesktopTakeoverPrompt takeover = 2;
+  bool mouse = 3; // native profile only
+  bool keyboard = 4;
+}
+message DesktopTakeoverPrompt {
+  uint64 confirmation = 1;
+  string controller = 2;
+}
+
+message NetworkRetryVnetRequest {}
 
 message NetworkReaddressRequest {
   string vnet_cidr = 1;
@@ -333,6 +508,9 @@ message DeviceState {
   // (Screen Recording: what lets the daemon read an app's window pixels when
   // a native send fails, ADR 0116).
   string screen_recording = 17;
+  bool can_retry_vnet = 19; // a failed local adapter open for the current signed address
+  bool desktop_host_available = 20; // local package contains its host helper
+  bool desktop_viewer_available = 21; // local package contains its native player
   DisplayBlackout blackout = 18; // present when this desktop offers the mode
 }
 
@@ -373,6 +551,16 @@ message LockedUseOperation {
 // Read-only AX inspection, bound to one session and a fresh operation id.
 message AgentInspectRequest { string session = 1; string op_id = 2; }
 // Protected native Tab input; never submits a message.
+// The host owns the child identity, history, turn admission and end state.
+message AgentSideQuestionRequest {
+  enum Action { CREATE = 0; ASK = 1; END = 2; }
+  string session = 1; // parent for CREATE, child for ASK / END
+  string question = 2; // optional initial question on CREATE
+  Action action = 3;
+  string op_id = 4;
+}
+message AgentSideAnswer { AgentSession session = 1; }
+
 message AgentCompleteRequest { string session = 1; string op_id = 2; }
 message AgentCompletion { string session = 1; string text = 2; }
 
@@ -434,6 +622,7 @@ message NetworkStatus {
   string relay = 7;
   string reflected_addr = 8;
   uint32 pending_joins = 9;
+  string access_mode = 10; // basic | advanced
 }
 
 message MemberView {
@@ -464,6 +653,8 @@ message MemberView {
   // Offline and unreachable members are not polled; their sessions are
   // hidden.
   string presence = 16;
+  optional bool presence_enrolled = 18; // mutable desktop/server Presence; absent for original pairing keys
+  DesktopAccess desktop_access = 17; // host-local display of the remembered choice
 }
 
 message NetworkCreateRequest {
@@ -523,10 +714,22 @@ message NetworkRemoveRequest {
   string device_id = 1;
 }
 
+message NetworkRenameRequest {
+  string device_id = 1;
+  string name = 2;
+}
 message NetworkSetScopesRequest {
   string device_id = 1;
   repeated string scopes = 2;
   string role = 3;  // "" keeps
+}
+
+message NetworkSetAccessModeRequest {
+  string mode = 1; // basic | advanced
+}
+
+message AuthorizeLoginKeyRequest {
+  string blob = 1; // OpenSSH %k, the offered public key blob in base64
 }
 
 message PolicyGetRequest {}
@@ -544,6 +747,30 @@ message Policy {
   bool offer_tasks = 6;
   // The web window (ADR 0049); absent is off.
   WebWindow web_window = 7;
+  optional bool offer_network = 8; // absent retains the existing open-port offer
+  ServiceGrants service_grants = 9;
+}
+
+// A missing service retains its earlier authorization rule. A present
+// assigned-only set with no rules grants no access.
+message ServiceGrants {
+  GrantSet agents = 1;
+  GrantSet terminals = 2;
+  GrantSet network = 3;
+  GrantSet desktop = 4;
+  // A desktop-aware editor can explicitly return to signed member grants.
+  bool manages_desktop = 5;
+}
+
+message GrantSet {
+  bool all_devices = 1;
+  repeated DeviceGrant rules = 2;
+}
+
+message DeviceGrant {
+  bool keyboard = 3; // legacy: desktop.mouse now includes the keyboard; stored but not read for admission
+  string scope = 1; // e.g. agents, agents:codex, terminals, terminal.view, net:tcp/22
+  repeated string device_ids = 2;
 }
 
 // One origin this machine serves to members that cannot reach it, fetched by
@@ -611,10 +838,17 @@ message TerminalAttachRequest {
   uint64 since_rev = 2;  // 0 = full snapshot
 }
 
+// `text`, the style runs and a frame's `cursor_x` count characters (Unicode
+// scalars), one per character of `text`; units past the text are blank cells
+// (ADR 0376). The right half of a wide character is not a character.
 message TerminalLine {
   uint32 index = 1;
   string text = 2;
-  bytes styles = 3;  // per-cell style runs, encoding owned by muster-terminal
+  bytes styles = 3;  // style runs per character, encoding owned by muster-terminal
+  // How many cells each character of `text` takes, one byte each: 0 (it
+  // combines with the one before), 1 or 2. Empty: every character takes one.
+  // Display only; `TerminalFrame.cols` counts cells.
+  bytes cell_widths = 4;
 }
 
 // A full snapshot (all rows) or the rows that changed since the last frame.
@@ -632,6 +866,30 @@ message TerminalFrame {
   string desktop_attach_command = 10;
   string iterm2_attach_command = 11;
   repeated TerminalSource native_sources = 12;
+  // How the terminal looks on its own device, on full snapshots when the
+  // source can tell (an iTerm2 profile, a Ghostty configuration). Absent:
+  // the client keeps the theme it has, or its default (ADR 0376).
+  TerminalTheme theme = 13;
+  // The program hid the cursor (DECTCEM). Display only.
+  bool cursor_hidden = 14;
+}
+
+// A terminal's appearance as its own application draws it. Display only:
+// never an authorization or session input. Colours use the TerminalLine style
+// encoding (0x01RRGGBB; 0 = the client's default).
+message TerminalTheme {
+  uint32 foreground = 1;
+  uint32 background = 2;
+  uint32 cursor = 3;
+  uint32 cursor_text = 4;
+  uint32 selection = 5;
+  repeated uint32 palette = 6;  // ANSI colours 0-15; fewer = client defaults for the rest
+  string font_family = 7;       // PostScript or family name; empty = the system monospaced font
+  float font_size = 8;          // points; 0 = the client's default
+  string cursor_shape = 9;      // "block" | "bar" | "underline"; empty = block
+  bool cursor_blink = 10;
+  bool bold_is_bright = 11;     // bold text in ANSI 0-7 uses the bright colour
+  uint32 bold = 12;             // the profile's own bold colour, 0 = none
 }
 
 message TerminalInputRequest {
@@ -704,7 +962,17 @@ message AgentSession {
   bool pinned = 26; // native provider metadata; display only
   string search_snippet = 24; // read-only title/body match, never input authority
   repeated AgentSession subsessions = 21; // direct independently controlled desktop sessions
-
+  // How the provider recorded this session being started, from the
+  // provider's own transcript metadata: desktop | cli | ide | sdk | exec |
+  // muster | empty (unrecorded). Display only; never input authority.
+  string launch = 27;
+  // The daemon can archive this session in its own catalog (ADR 0212): a
+  // CLI-started session the provider's desktop app does not list. Provider
+  // stores are never written.
+  bool muster_archivable = 28;
+  // Historical evidence for display only. Superseded by the next submission.
+  string last_turn_outcome = 29; // completed | interrupted | failed | empty
+  uint64 last_turn_unix = 30;
 }
 
 message AgentSection {
@@ -783,6 +1051,7 @@ message AgentMessage {
   string tool_name = 8;
   string tool_call_id = 9; // provider identity for correlating a call and its output
   string tool_status = 10; // provider-recorded running | completed | failed | interrupted; empty if unknown
+  repeated InteractionQuestion questions = 13; // Recorded prompts. Only a matching pending interaction can receive an answer.
   repeated bytes preview_jpegs = 12; // bounded thumbnails in provider order
   AgentWorkSpan work = 11; // kind "work": a completed turn's collapsed work (ADR 0160)
 }
@@ -1046,6 +1315,9 @@ message AgentChatOptions {
   repeated AgentChatOption efforts = 3; // empty when the effort cannot be set through Accessibility
   string effort = 4;                    // the current effort as the app states it
   string note = 5;                      // why efforts cannot be set, when so
+  // The model is fixed for this session (a CatBoss CLI session, ADR 0336):
+  // `models` names it, selected, and a choice is refused (ADR 0377).
+  bool model_fixed = 6;
 }
 
 // Shows the conversation, opens the pickers next to its prompt and closes
@@ -1174,7 +1446,8 @@ message MulticaService {
 }
 
 message MulticaRequest {
-  enum Action { CHECK = 0; SAVE = 1; INSTALL = 2; PROGRESS = 3; }
+  // ROUTE stores `route` for one provider and nothing else (ADR 0374).
+  enum Action { CHECK = 0; SAVE = 1; INSTALL = 2; PROGRESS = 3; ROUTE = 4; }
   Action action = 1;
   string data_dir = 2;
   string installer_url = 3;
@@ -1182,6 +1455,38 @@ message MulticaRequest {
   string app_url = 5;
   bool keep_alive = 6;
   string container_name = 7;
+  // Read only by ROUTE; SAVE and INSTALL keep the stored routes.
+  MulticaRoute route = 8;
+}
+// How new Multica tasks for one provider reach a runtime on this Mac (ADR 0374).
+message MulticaRoute {
+  // AUTO is the desktop-first policy of ADR 0064. ORCA is Codex only.
+  enum Kind { AUTO = 0; DESKTOP = 1; CLI = 2; ORCA = 3; CATBOSS = 4; CUSTOM = 5; }
+  string provider = 1;
+  Kind kind = 2;
+  // CATBOSS only: a model ID from the local gateway's catalog.
+  string catboss_model = 3;
+  // CUSTOM only: an absolute path to a native executable.
+  string custom_path = 4;
+}
+// One route a provider can take, as Rust observed it on this Mac.
+message MulticaRouteChoice {
+  MulticaRoute.Kind kind = 1;
+  string title = 2;
+  bool available = 3;
+  // The resolved executable, or why the route is unavailable.
+  string detail = 4;
+}
+// Read-only route projection for one provider; the shell renders it as is.
+message MulticaRouteStatus {
+  string provider = 1;
+  string title = 2;
+  MulticaRoute route = 3;
+  repeated MulticaRouteChoice choices = 4;
+  // What a new task would use now; tasks already started keep their own.
+  string effective = 5;
+  // Why the stored route cannot take new tasks now; empty when it can.
+  string message = 6;
 }
 message MulticaStatus {
   bool supported = 1;
@@ -1203,6 +1508,8 @@ message MulticaStatus {
   // Guest Multica CLI version, read-only (`multica --version`); empty when unknown.
   // Muster never upgrades Multica in place; see ADR 0077.
   string version = 15;
+  // Per-provider runtime routes, Codex then Claude (ADR 0374).
+  repeated MulticaRouteStatus routes = 16;
 }
 // Transient local-owner installation diagnostics; never an authorization receipt.
 message MulticaInstallation {
@@ -1309,6 +1616,55 @@ message VisionStatus {
   bool busy = 9; // projected by the app while a request is outstanding
 }
 
+// Voice input (ADR 0377): the owner's own speech-to-text service. Local
+// owner only: a desktop configures its own musterd, a phone its embedded
+// core. The API key is write-only: it is kept in that platform's keychain
+// and never returned.
+message VoiceInputRequest {
+  enum Action { GET = 0; SAVE = 1; TEST = 2; CLEAR_KEY = 3; }
+  Action action = 1;
+  bool enabled = 2;
+  // openai: {base_url}/audio/transcriptions (OpenAI-compatible, multipart
+  //   file + model + optional language).
+  // deepseek: {base_url}/v1/tools/asr (DeepSeek's ASR tool: multipart file
+  //   only, 16-bit PCM WAV or Ogg Opus, at most 120 s).
+  string api_format = 3;
+  string base_url = 4;
+  string model = 5;    // openai only, e.g. gpt-4o-mini-transcribe
+  string language = 6; // openai only: optional ISO-639-1 hint, e.g. zh
+  string api_key = 7;  // SAVE only; empty keeps the stored key
+}
+// A starting point the settings screen offers; Rust owns the values.
+message VoiceInputPreset {
+  string id = 1;     // openai | deepseek | custom
+  string label = 2;
+  string api_format = 3;
+  string base_url = 4;
+  string model = 5;
+  string hint = 6;
+}
+message VoiceInputStatus {
+  bool supported = 1;
+  bool enabled = 2;
+  string api_format = 3;
+  string base_url = 4;
+  string model = 5;
+  string language = 6;
+  bool key_stored = 7;
+  // The result of the last SAVE or TEST, or why the feature is unavailable.
+  string message = 8;
+  bool busy = 9; // projected by the app while a request is outstanding
+  repeated VoiceInputPreset presets = 10;
+}
+// One bounded recording the shell made; never stored or logged.
+message TranscribeRequest {
+  bytes audio = 1;
+  string media_type = 2; // audio/wav (what the Apple shells record), audio/ogg, audio/mp4, …
+}
+message Transcript {
+  string text = 1;
+}
+
 // Local owner only (ADR 0097). One task's scheduler grant: at most a producer
 // and a reviewer session of one provider in one directory, bounded quotas and
 // lifetime, its desktop operations under Locked Use while the console is
@@ -1403,4 +1759,48 @@ message AgentSchedulerStatus {
   // The operation reconcile was asked about, after reconciliation.
   AgentSchedulerOp op = 18;
   repeated string adopted = 19;  // roles whose session was adopted, not created
+}
+
+// A standing grant for one named local service (ADR 0199): it creates
+// sessions under its roots and sends to the sessions its own creations bound,
+// on a locked Mac under this Mac's own scheduled Locked Use lease. Local
+// socket only.
+message AgentDispatchRequest {
+  oneof action {
+    AgentDispatchGrant grant = 1;
+    AgentDispatchName revoke = 2;
+    AgentDispatchName status = 3;
+    // Answered with the op_result of agent_native_create.
+    AgentDispatchCreate create = 4;
+    // Answered with the op_result of agent_send. Text only.
+    AgentDispatchSend send = 5;
+  }
+}
+message AgentDispatchGrant {
+  string name = 1;
+  repeated string providers = 2;  // claude | codex
+  repeated string roots = 3;      // existing directories; creations in or below them
+  uint64 ttl_seconds = 4;         // at most 30 days
+}
+message AgentDispatchName { string name = 1; }
+message AgentDispatchCreate {
+  string grant = 1;
+  AgentNativeCreateRequest request = 2;
+}
+message AgentDispatchSend {
+  string grant = 1;
+  AgentSendRequest request = 2;
+}
+message AgentDispatchStatus {
+  string name = 1;
+  repeated string providers = 2;
+  repeated string roots = 3;
+  uint64 issued_unix_ms = 4;
+  uint64 expires_unix_ms = 5;
+  uint64 revoked_unix_ms = 6;  // 0: not revoked
+  bool live = 7;
+  uint32 sessions = 8;          // bound by this grant's creation receipts
+  uint32 locked_last_hour = 9;  // locked leases reserved in the last hour
+  uint32 records = 10;          // operations on record
+  uint32 unknown = 11;          // of which unknown: never replayed
 }

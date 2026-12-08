@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -49,12 +51,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
@@ -143,6 +148,10 @@ class KeyboardTarget(
     val key: ((String) -> Unit)? = null,
     /** Text fields: arrows, word and line moves, deletions and the clipboard; `extend` (Shift) moves only the selection's head. */
     val edit: ((KeyboardEdit, Boolean) -> Unit)? = null,
+    /** The edit row's copy key, for a target that copies by itself; text fields copy through `edit`. */
+    val copy: (() -> Unit)? = null,
+    /** The edit row's paste key, for a target that reads the clipboard by itself; text fields get it through `insert`. */
+    val paste: (() -> Unit)? = null,
 )
 
 /** The field (or terminal) the keyboard currently types into; the root shows the keyboard while one is set. */
@@ -279,8 +288,11 @@ private val CONTROL_EDITS = mapOf(
 /** The modifiers that apply to one key press. */
 private class Held(val shift: Boolean, val ctrl: Boolean, val alt: Boolean, val cmd: Boolean, val fn: Boolean)
 
+/** Edit-row keys that repeat while held. */
+private val REPEATING_EDITS = setOf("left", "up", "down", "right", "pageup", "pagedown")
+
 /** The keyboard's state and key logic; the composables below only draw it. */
-private class KeyboardState(val target: KeyboardTarget, val enterLabel: String) {
+private class KeyboardState(val target: KeyboardTarget, val enterLabel: String, val clipboard: () -> String?) {
     var page by mutableStateOf(Page.LETTERS)
     /** Shift, Ctrl, Alt (option), Command and fn: 0 off, 1 for the next key, 2 locked. */
     var shift by mutableIntStateOf(0)
@@ -537,7 +549,41 @@ private class KeyboardState(val target: KeyboardTarget, val enterLabel: String) 
         if (edit == null) return
         flush()
         if (id == "tab") { edit(KeyboardEdit.TAB, false); return }
-        fieldArrow(id, held)?.let { edit(it, held.shift) }
+        fieldMove(id, held)?.let { edit(it, held.shift) }
+    }
+
+    /** Home and End move within the line, Page Up and Down to the text's ends. */
+    private fun fieldMove(id: String, held: Held): KeyboardEdit? = when (id) {
+        "home" -> KeyboardEdit.LINE_START
+        "end" -> KeyboardEdit.LINE_END
+        "pageup" -> KeyboardEdit.START
+        "pagedown" -> KeyboardEdit.END
+        else -> fieldArrow(id, held)
+    }
+
+    /** Whether an edit-row key does anything for this target. */
+    fun editEnabled(id: String): Boolean = when (id) {
+        "copy" -> target.copy != null || target.edit != null
+        "paste" -> true
+        else -> target.key != null || target.edit != null
+    }
+
+    /**
+     * The edit row: the clipboard, then Home/End/Page Up/Page Down and the
+     * arrows, which take the held modifiers as any other named key does.
+     */
+    fun editAction(id: String) {
+        if (id != "copy" && id != "paste") { macAction(id); return }
+        take()
+        flush()
+        val copy = target.copy
+        val paste = target.paste
+        when {
+            id == "copy" && copy != null -> copy()
+            id == "copy" -> target.edit?.invoke(KeyboardEdit.COPY, false)
+            paste != null -> paste()
+            else -> clipboard()?.takeIf { it.isNotEmpty() }?.let { target.insert(it) }
+        }
     }
 
     private fun fieldArrow(id: String, held: Held): KeyboardEdit? {
@@ -585,7 +631,8 @@ private class KeyboardState(val target: KeyboardTarget, val enterLabel: String) 
 fun MusterKeyboard(target: KeyboardTarget, enterLabel: String = "换行", compact: Boolean = false, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val density = LocalDensity.current
-    val state = remember(target) { KeyboardState(target, enterLabel) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val state = remember(target) { KeyboardState(target, enterLabel) { clipboard.getText()?.text } }
     var width by remember { mutableStateOf(0.dp) }
     val wide = width >= MAC_MIN_WIDTH
     LaunchedEffect(target) {
@@ -780,6 +827,7 @@ private fun DeleteKey(state: KeyboardState, modifier: Modifier) {
 @Composable
 private fun MacLayout(state: KeyboardState, compact: Boolean, gap: Dp) {
     val height = if (compact) COMPACT_KEY_HEIGHT else KEY_HEIGHT
+    MacRow(state, MAC_EDIT_ROW, height * 0.7f, compact, gap)
     if (state.raw) MacRow(state, MAC_FUNCTION_ROW, height * 0.7f, compact, gap)
     MAC_ROWS.forEach { MacRow(state, it, height, compact, gap) }
 }
@@ -788,8 +836,8 @@ private fun MacLayout(state: KeyboardState, compact: Boolean, gap: Dp) {
 private fun MacRow(state: KeyboardState, keys: List<MacKey>, height: Dp, compact: Boolean, gap: Dp) {
     Row(Modifier.fillMaxWidth().height(height)) {
         keys.forEach { key ->
-            if (key.kind == MacKeyKind.ARROWS) {
-                ArrowCluster(state, Modifier.weight(key.weight.toFloat()).fillMaxHeight(), gap)
+            if (key.kind == MacKeyKind.GAP) {
+                Spacer(Modifier.weight(key.weight.toFloat()))
             } else {
                 Box(Modifier.weight(key.weight.toFloat()).fillMaxHeight().padding(horizontal = gap / 2)) {
                     when (key.kind) {
@@ -807,6 +855,7 @@ private fun MacRow(state: KeyboardState, keys: List<MacKey>, height: Dp, compact
                         MacKeyKind.NAMED -> Cap(Modifier.fillMaxWidth().fillMaxHeight(), MaterialTheme.colorScheme.surfaceVariant, 5.dp, false, { state.macAction(key.id) }) {
                             Text(key.bottom, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
                         }
+                        MacKeyKind.EDIT -> EditCap(state, key, compact)
                         else -> ActionCap(state, key, compact)
                     }
                 }
@@ -860,28 +909,39 @@ private fun ActionCap(state: KeyboardState, key: MacKey, compact: Boolean) {
     }
 }
 
-/** Inverted T: full-height ← and →, half-height ↑ over ↓, as on current MacBooks. */
+/** The edit row: symbols for the clipboard (with its name) and the arrows, short labels for the page keys. Arrows and page keys repeat. */
 @Composable
-private fun ArrowCluster(state: KeyboardState, modifier: Modifier, gap: Dp) {
-    val fill = MaterialTheme.colorScheme.surfaceVariant
+private fun EditCap(state: KeyboardState, key: MacKey, compact: Boolean) {
+    val enabled = state.editEnabled(key.id)
     val tint = MaterialTheme.colorScheme.onSurface
-    Row(modifier) {
-        Cap(Modifier.weight(1f).fillMaxHeight().padding(horizontal = gap / 2), fill, 5.dp, false, { state.macAction("left") }, repeat = true) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "left", Modifier.size(14.dp), tint = tint)
-        }
-        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = gap / 2), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Cap(Modifier.weight(1f).fillMaxWidth(), fill, 5.dp, false, { state.macAction("up") }, repeat = true) {
-                Icon(Icons.Default.KeyboardArrowUp, "up", Modifier.size(12.dp), tint = tint)
+    val icon = when (key.id) {
+        "copy" -> Icons.Default.ContentCopy
+        "paste" -> Icons.Default.ContentPaste
+        "left" -> Icons.AutoMirrored.Filled.KeyboardArrowLeft
+        "right" -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+        "up" -> Icons.Default.KeyboardArrowUp
+        "down" -> Icons.Default.KeyboardArrowDown
+        else -> null
+    }
+    val name = EDIT_NAMES[key.id] ?: key.id
+    Cap(
+        Modifier.fillMaxWidth().fillMaxHeight().alpha(if (enabled) 1f else 0.4f).semantics { contentDescription = name },
+        MaterialTheme.colorScheme.surfaceVariant, 5.dp, false, { if (enabled) state.editAction(key.id) },
+        repeat = key.id in REPEATING_EDITS,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = tint)
+            if (icon == null || key.id == "copy" || key.id == "paste") {
+                Text(key.bottom, fontSize = if (compact) 10.sp else 11.sp, color = tint, maxLines = 1)
             }
-            Cap(Modifier.weight(1f).fillMaxWidth(), fill, 5.dp, false, { state.macAction("down") }, repeat = true) {
-                Icon(Icons.Default.KeyboardArrowDown, "down", Modifier.size(12.dp), tint = tint)
-            }
-        }
-        Cap(Modifier.weight(1f).fillMaxHeight().padding(horizontal = gap / 2), fill, 5.dp, false, { state.macAction("right") }, repeat = true) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "right", Modifier.size(14.dp), tint = tint)
         }
     }
 }
+
+private val EDIT_NAMES = mapOf(
+    "copy" to "Copy", "paste" to "Paste", "home" to "Home", "end" to "End", "pageup" to "Page up", "pagedown" to "Page down",
+    "left" to "Left arrow", "up" to "Up arrow", "down" to "Down arrow", "right" to "Right arrow",
+)
 
 // ---------------------------------------------------------------- top bar
 

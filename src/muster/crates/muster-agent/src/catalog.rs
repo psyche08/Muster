@@ -7,6 +7,36 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub const PAGE_SIZE: usize = 10;
 pub const CODEX_PINNED_SECTION: &str = "01984de2-8f74-7c91-a3b2-5c5e937cf318";
 
+pub(crate) fn merge_bound_transcripts(
+    rows: &mut Vec<AgentSession>,
+    bindings: &HashMap<String, String>,
+) -> HashMap<String, String> {
+    let sdk: HashSet<_> = rows
+        .iter()
+        .filter(|s| s.provider == "claude" && s.launch == "sdk")
+        .map(|s| (&s.device_id, &s.id))
+        .collect();
+    let mut aliases = HashMap::new();
+    let mut hidden = HashSet::new();
+    for row in rows
+        .iter()
+        .filter(|s| s.provider == "claude-cli" && !s.read_only)
+    {
+        if let Some(id) = bindings.get(&row.id)
+            && sdk.contains(&(&row.device_id, id))
+        {
+            aliases.insert(row.id.clone(), id.clone());
+            hidden.insert((row.device_id.clone(), id.clone()));
+        }
+    }
+    rows.retain(|s| {
+        !(s.provider == "claude"
+            && s.launch == "sdk"
+            && hidden.contains(&(s.device_id.clone(), s.id.clone())))
+    });
+    aliases
+}
+
 pub fn session_key(s: &AgentSession) -> String {
     serde_json::to_string(&(&s.device_id, &s.provider, &s.id)).unwrap()
 }
@@ -43,6 +73,17 @@ pub fn display_key(group: &AgentCatalogGroup) -> String {
     .into()
 }
 
+/// Side chats live under their parent's sub-sessions, never in the catalog,
+/// its continuation pages or search (ADR 0383): neither Muster's journal
+/// children nor provider threads a parent attached as a side chat.
+pub fn listed(s: &AgentSession) -> bool {
+    !s.archived && s.relationship != "sidechat" && !crate::side_chat::is_child(&s.id)
+}
+
+pub fn family_link(s: &AgentSession) -> bool {
+    s.provider == "claude" && matches!(s.relationship.as_str(), "subsession" | "fork")
+}
+
 /// Orphans are independent roots; cycles never hide conversations. Cross-device
 /// or cross-provider parent IDs cannot join a family.
 pub fn family_roots(sessions: &[AgentSession]) -> HashMap<String, String> {
@@ -54,9 +95,7 @@ pub fn family_roots(sessions: &[AgentSession]) -> HashMap<String, String> {
             let mut at = s;
             let mut seen = HashSet::from([own.clone()]);
             let root = loop {
-                if at.provider != "claude"
-                    || !matches!(at.relationship.as_str(), "subsession" | "fork")
-                {
+                if !family_link(at) {
                     break session_key(at);
                 }
                 let parent =
@@ -128,7 +167,7 @@ fn page_impl(
         }
         Some(parsed)
     };
-    let sessions: Vec<_> = sessions.into_iter().filter(|s| !s.archived).collect();
+    let sessions: Vec<_> = sessions.into_iter().filter(listed).collect();
     let roots = family_roots(&sessions);
     let mut families: HashMap<String, Vec<&AgentSession>> = HashMap::new();
     for s in &sessions {
@@ -240,6 +279,32 @@ fn page_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_visible_bound_sdk_rows_merge_before_paging() {
+        let row = |host: &str, provider: &str, id: &str, launch: &str| AgentSession {
+            id: id.into(),
+            device_id: host.into(),
+            provider: provider.into(),
+            launch: launch.into(),
+            title: "Shared title".into(),
+            cwd: "/project".into(),
+            ..Default::default()
+        };
+        let sdk = row("one", "claude", "bound", "sdk");
+        let cli = row("one", "claude-cli", "owner", "muster");
+        let independent = row("one", "claude", "other", "sdk");
+        let peer = row("two", "claude", "bound", "sdk");
+        let bindings = HashMap::from([("owner".into(), "bound".into())]);
+        let mut rows = vec![sdk.clone(), cli.clone(), independent.clone(), peer.clone()];
+        assert_eq!(merge_bound_transcripts(&mut rows, &bindings), bindings);
+        assert_eq!(rows, [cli.clone(), independent, peer]);
+        let mut readonly = cli;
+        readonly.read_only = true;
+        let mut restricted = vec![sdk.clone(), readonly];
+        assert!(merge_bound_transcripts(&mut restricted, &bindings).is_empty());
+        assert_eq!(restricted[0], sdk);
+    }
+
     #[test]
     fn provider_pages_share_pin_budget_and_continue_without_duplicates() {
         let all: Vec<_> = ["claude", "codex"]
@@ -441,6 +506,54 @@ mod tests {
         .unwrap();
         assert_eq!(last.sessions.len(), 10);
         assert!(last.groups[0].next_cursor.is_empty());
+    }
+
+    #[test]
+    fn side_chats_stay_out_of_every_page_and_count() {
+        const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+        let row = |id: &str, provider: &str, relationship: &str, parent: &str| AgentSession {
+            id: id.into(),
+            provider: provider.into(),
+            relationship: relationship.into(),
+            parent_session_id: parent.into(),
+            updated_unix: 50,
+            ..Default::default()
+        };
+        let sessions = vec![
+            row(PARENT, "claude", "", ""),
+            // Muster's journal child, also when its parent is not listed.
+            row(
+                &format!("btw:{PARENT}:{:032x}", 1),
+                "claude",
+                "sidechat",
+                PARENT,
+            ),
+            row(
+                &format!("btw:missing:{:032x}", 2),
+                "codex",
+                "sidechat",
+                "missing",
+            ),
+            // A provider thread its parent attached as a side chat.
+            row(
+                "22222222-2222-4222-8222-222222222222",
+                "codex",
+                "sidechat",
+                "33333333-3333-4333-8333-333333333333",
+            ),
+            row(
+                "44444444-4444-4444-8444-444444444444",
+                "claude",
+                "subsession",
+                PARENT,
+            ),
+        ];
+        for paginate in [page, provider_page] {
+            let out = paginate(sessions.clone(), vec![], "", "", &[]).unwrap();
+            let ids: Vec<_> = out.sessions.iter().map(|s| s.id.as_str()).collect();
+            assert_eq!(ids, [PARENT, "44444444-4444-4444-8444-444444444444"]);
+            assert_eq!(out.groups.iter().map(|g| g.count).sum::<u32>(), 1);
+        }
     }
 
     #[test]

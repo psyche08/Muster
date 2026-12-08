@@ -6,7 +6,398 @@ use std::path::{Path, PathBuf};
 pub enum Destination {
     Desktop,
     Cli(PathBuf),
+    /// The provider CLI with its model traffic sent to the host's local
+    /// CatBoss gateway and a private CLI profile (ADRs 0336 and 0374).
+    Gateway {
+        program: PathBuf,
+        model: String,
+    },
     Unavailable,
+}
+
+/// How new Multica tasks for one provider reach a runtime (ADR 0374).
+/// `Auto` is the desktop-first policy of [`destination`]; every other kind is
+/// an explicit choice that never falls back to another one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RouteKind {
+    #[default]
+    Auto,
+    /// The subscription desktop application.
+    Desktop,
+    /// The CLI [`cli`] resolves, preferring a desktop app's bundled copy.
+    Cli,
+    /// The standalone `codex` Orca's terminal runs; Codex only.
+    Orca,
+    /// The CLI [`cli`] resolves, through the local CatBoss gateway.
+    Catboss,
+    /// A native executable the owner chose.
+    Custom,
+}
+
+impl RouteKind {
+    pub const ALL: [Self; 6] = [
+        Self::Auto,
+        Self::Desktop,
+        Self::Cli,
+        Self::Orca,
+        Self::Catboss,
+        Self::Custom,
+    ];
+
+    /// The stored name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Desktop => "desktop",
+            Self::Cli => "cli",
+            Self::Orca => "orca",
+            Self::Catboss => "catboss",
+            Self::Custom => "custom",
+        }
+    }
+
+    /// A stored name; empty is `Auto`. `None` for a name this build does not
+    /// know, which the caller must treat as unavailable, never as `Auto`.
+    pub fn parse(name: &str) -> Option<Self> {
+        if name.is_empty() {
+            return Some(Self::Auto);
+        }
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+}
+
+/// One provider's configured route and the fields its kind uses.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Route {
+    pub kind: RouteKind,
+    pub catboss_model: String,
+    pub custom_path: PathBuf,
+}
+
+/// What this host offers one provider right now. Validation, destinations
+/// and the Settings projection all read this one value.
+#[derive(Clone, Debug)]
+pub struct Inventory {
+    /// Whether the desktop application is installed; `None` when the
+    /// application inventory cannot be read.
+    pub desktop: Option<bool>,
+    /// The provider's native CLI. Every route that runs a CLI, `Auto`
+    /// included, needs a native executable (ADR 0374).
+    pub cli: Option<PathBuf>,
+    pub orca: Option<PathBuf>,
+    /// The local CatBoss gateway port, or why the configured one is invalid.
+    pub catboss_port: Result<u16, String>,
+}
+
+impl Inventory {
+    pub fn probe(provider: &str, desktop: Option<bool>, orca_installed: Option<bool>) -> Self {
+        use crate::cli::runtime::catboss;
+        Self {
+            desktop,
+            cli: cli(provider).filter(|path| native_executable(path)),
+            orca: orca_cli(provider, orca_installed),
+            catboss_port: catboss::port().map_err(|error| match error {
+                Error::Invalid(message) => message,
+                other => other.to_string(),
+            }),
+        }
+    }
+
+    /// The native CLI, if there is one.
+    fn native_cli(&self) -> Option<&PathBuf> {
+        self.cli.as_ref().filter(|path| native_executable(path))
+    }
+
+    /// The program and port a CatBoss route uses: a native CLI and a valid
+    /// gateway port, or the reason it cannot be used (`None` for a missing
+    /// native CLI, `Some` with the port error).
+    pub fn catboss(&self) -> Result<(&Path, u16), Option<&str>> {
+        let program = self.native_cli().ok_or(None)?;
+        let port = self.catboss_port.as_ref().map_err(|e| Some(e.as_str()))?;
+        Ok((program, *port))
+    }
+}
+
+/// The `codex` Orca runs. Orca bundles no Codex CLI; its terminal runs the
+/// `codex` the user's shell finds, so this is the standalone native CLI in the
+/// user's directories, not a desktop app's bundled copy. Only while Orca is
+/// installed.
+pub fn orca_cli(provider: &str, orca_installed: Option<bool>) -> Option<PathBuf> {
+    if provider != "codex" || orca_installed != Some(true) {
+        return None;
+    }
+    crate::cli::runtime::program::resolve_standalone(provider)
+}
+
+/// A native executable file: scripts and Node wrappers are refused.
+pub fn native_executable(path: &Path) -> bool {
+    crate::cli::runtime::program::native_executable(path)
+}
+
+fn custom_program(path: &Path) -> Result<(), Error> {
+    let text = path.to_str().unwrap_or_default();
+    if text.is_empty()
+        || text.len() > 4096
+        || !path.is_absolute()
+        || text.chars().any(char::is_control)
+    {
+        return Err(Error::Invalid(
+            "Enter the absolute path of a native executable".into(),
+        ));
+    }
+    if !native_executable(path) {
+        return Err(Error::Invalid(
+            "The custom runtime must be an executable Mach-O or ELF file, not a script".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Check a requested route against this host before it is stored, and return
+/// its stored form: fields the kind does not use are cleared. A choice the
+/// host cannot serve now is refused rather than stored.
+pub fn validate_route(provider: &str, route: Route, inventory: &Inventory) -> Result<Route, Error> {
+    if !matches!(provider, "codex" | "claude") {
+        return Err(Error::Invalid("Choose the Codex or Claude runtime".into()));
+    }
+    let kind = route.kind;
+    let label = if provider == "codex" {
+        "Codex"
+    } else {
+        "Claude"
+    };
+    match kind {
+        RouteKind::Auto => {}
+        RouteKind::Desktop => match inventory.desktop {
+            Some(true) => {}
+            Some(false) => {
+                return Err(Error::Invalid(format!(
+                    "The {label} desktop application is not installed"
+                )));
+            }
+            None => {
+                return Err(Error::Unavailable(
+                    "Desktop application inventory is unavailable".into(),
+                ));
+            }
+        },
+        RouteKind::Cli | RouteKind::Catboss if inventory.native_cli().is_none() => {
+            return Err(Error::Invalid(format!(
+                "No native {label} CLI was found on this Mac"
+            )));
+        }
+        RouteKind::Cli => {}
+        RouteKind::Orca if provider != "codex" => {
+            return Err(Error::Invalid("The Orca route is for Codex only".into()));
+        }
+        RouteKind::Orca if !inventory.orca.as_deref().is_some_and(native_executable) => {
+            return Err(Error::Invalid(
+                "Orca is not installed, or no standalone native codex CLI was found for it".into(),
+            ));
+        }
+        RouteKind::Orca => {}
+        RouteKind::Catboss => {
+            crate::cli::runtime::catboss::model_id(&route.catboss_model)?;
+            if let Err(Some(port)) = inventory.catboss() {
+                return Err(Error::Invalid(port.to_owned()));
+            }
+        }
+        RouteKind::Custom => custom_program(&route.custom_path)?,
+    }
+    Ok(Route {
+        kind,
+        catboss_model: if kind == RouteKind::Catboss {
+            route.catboss_model
+        } else {
+            String::new()
+        },
+        custom_path: if kind == RouteKind::Custom {
+            route.custom_path
+        } else {
+            PathBuf::new()
+        },
+    })
+}
+
+/// The destination a new task takes under `route`. `Auto` is the
+/// [`destination`] policy over the native CLI. An explicit route whose
+/// runtime is missing now is `Unavailable`: the task is refused, never sent
+/// to another runtime. Every CLI destination is a native executable, the
+/// same rule a pinned task is resumed under.
+pub fn route_destination(route: &Route, inventory: &Inventory) -> Result<Destination, Error> {
+    let cli = inventory.native_cli().cloned();
+    let selected = match route.kind {
+        RouteKind::Auto => destination(inventory.desktop, cli)?,
+        RouteKind::Desktop => match inventory.desktop {
+            Some(true) => Destination::Desktop,
+            Some(false) => Destination::Unavailable,
+            None => {
+                return Err(Error::Unavailable(
+                    "Desktop application inventory is unavailable".into(),
+                ));
+            }
+        },
+        RouteKind::Cli => cli.map_or(Destination::Unavailable, Destination::Cli),
+        RouteKind::Orca => inventory
+            .orca
+            .clone()
+            .map_or(Destination::Unavailable, Destination::Cli),
+        RouteKind::Catboss => match (inventory.catboss(), catboss_model(&route.catboss_model)) {
+            (Ok((program, _)), Some(model)) => Destination::Gateway {
+                program: program.to_path_buf(),
+                model,
+            },
+            _ => Destination::Unavailable,
+        },
+        RouteKind::Custom => match custom_program(&route.custom_path) {
+            Ok(()) => Destination::Cli(route.custom_path.clone()),
+            Err(_) => Destination::Unavailable,
+        },
+    };
+    Ok(match selected {
+        Destination::Cli(program) | Destination::Gateway { program, .. }
+            if !native_executable(&program) =>
+        {
+            Destination::Unavailable
+        }
+        selected => selected,
+    })
+}
+
+fn catboss_model(model: &str) -> Option<String> {
+    crate::cli::runtime::catboss::model_id(model)
+        .ok()
+        .map(|()| model.to_owned())
+}
+
+/// The console owner observed before choosing a window. Foreground actions
+/// also require the quiet-window proof in ADR 0298.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NativeConsole {
+    Covered,
+    Provider,
+    Background(u32),
+    Waiting,
+}
+
+/// Poll one intentional foreground transition. Only the original process may
+/// remain in front while waiting, and the target has to prove its window next.
+pub fn handoff_arrived(
+    previous: u32,
+    target: u32,
+    foreground: crate::local_input::Owner,
+    input_changed: bool,
+) -> Result<bool, Error> {
+    use crate::local_input::Owner;
+    if input_changed {
+        return Err(Error::Conflict(
+            "User input during foreground handoff".into(),
+        ));
+    }
+    match foreground {
+        Owner::Process(pid) if pid == target => Ok(true),
+        Owner::Process(pid) if pid == previous => Ok(false),
+        _ => Err(Error::Conflict("Foreground changed during handoff".into())),
+    }
+}
+
+impl NativeConsole {
+    /// A visible surface does not need permission to navigate. For a hidden one
+    /// the original focus owner must still be known, or this must be covered.
+    pub fn check_navigation(self, current: Self) -> Result<(), Error> {
+        if self == Self::Waiting || self != current {
+            return Err(Error::Conflict(
+                "Foreground owner changed or is unavailable during session navigation".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// A known foreground owner permits the adapter to check window admission.
+    pub fn may_create(self) -> bool {
+        self != Self::Waiting
+    }
+
+    /// Whether a creation admitted in this console may go on in `now`. A
+    /// background creation goes on while any other app owns the foreground:
+    /// a switch among other apps does not touch the provider. It stops once
+    /// the provider is the active app or no app owns the foreground (ADR 0220,
+    /// rule 1; ADR 0221).
+    pub fn creation_continues(self, now: Self) -> bool {
+        match self {
+            Self::Background(_) => matches!(now, Self::Background(_)),
+            _ => self == now,
+        }
+    }
+
+    /// With no usable background route or known focus, fail before submission.
+    pub fn check_wait(self, provider: &str) -> Result<(), Error> {
+        match self {
+            Self::Covered | Self::Provider => Ok(()),
+            Self::Background(_) => Err(Error::Conflict(format!(
+                "{provider} has no safe background route; nothing was submitted"
+            ))),
+            Self::Waiting => Err(Error::Conflict(format!(
+                "Cannot identify the foreground window for {provider}; nothing was submitted"
+            ))),
+        }
+    }
+
+    /// Creation can use a non-activating route inside a Locked Use lease.
+    /// This chooses navigation only. The caller retains the lease and its
+    /// system-wide input guard throughout the operation.
+    pub fn for_creation(covered: bool, pid: Option<u32>, focus: crate::local_input::Owner) -> Self {
+        let actual = Self::observe(false, pid, focus);
+        if covered && pid.is_none() {
+            Self::Covered
+        } else {
+            actual
+        }
+    }
+
+    pub fn target_scoped_input(self, covered: bool) -> bool {
+        !covered && matches!(self, Self::Background(_))
+    }
+
+    pub fn creation_focus_holds(self, covered: bool, actual: Self) -> bool {
+        match (covered, self) {
+            (true, Self::Covered) => true,
+            (true, Self::Background(_)) => self == actual,
+            _ => self.creation_continues(actual),
+        }
+    }
+
+    pub fn observe(covered: bool, provider: Option<u32>, focus: crate::local_input::Owner) -> Self {
+        use crate::local_input::Owner;
+        if covered {
+            return Self::Covered;
+        }
+        match (provider, focus) {
+            (Some(pid), Owner::Process(front)) if pid == front => Self::Provider,
+            (Some(_), Owner::Process(front)) => Self::Background(front),
+            _ => Self::Waiting,
+        }
+    }
+}
+
+/// Only a window allocated by this daemon in this provider process can be
+/// reclaimed for another creation. Window order and focus are not identities.
+pub struct CreationWindow<T> {
+    process: (u32, u64),
+    window: T,
+}
+
+impl<T: PartialEq> CreationWindow<T> {
+    pub fn new(pid: u32, start: u64, window: T) -> Self {
+        Self {
+            process: (pid, start),
+            window,
+        }
+    }
+
+    pub fn live(&self, pid: u32, start: u64, windows: &[T]) -> Option<&T> {
+        (self.process == (pid, start) && windows.contains(&self.window)).then_some(&self.window)
+    }
 }
 
 /// Choose an opaque new-session window. A reusable main shell must have been
@@ -112,20 +503,251 @@ pub fn directory_label_matches(label: &str, cwd: &Path, home: Option<&Path>) -> 
         .is_some_and(|relative| !relative.is_empty() && label == format!("~/{relative}"))
 }
 
+/// A rich-text Codex composer can store literal input as Markdown, including
+/// hard breaks. Compare the whole expected serialization, never a substring.
+pub fn first_prompt_matches(provider: &str, recorded: &str, expected: &str) -> bool {
+    let recorded = recorded.trim_end();
+    let expected = expected.trim_end();
+    if recorded == expected {
+        return true;
+    }
+    if provider != "codex" {
+        return false;
+    }
+    codex_composer_record(expected) == recorded
+}
+
+fn codex_composer_record(expected: &str) -> String {
+    let mut rendered = String::with_capacity(expected.len());
+    for (i, line) in expected.split('\n').enumerate() {
+        if i != 0 {
+            rendered.push_str("\\\n");
+        }
+        let heading = line.bytes().take_while(|c| *c == b'#').count();
+        if (1..=6).contains(&heading) && line.as_bytes().get(heading) == Some(&b' ') {
+            rendered.push('\\');
+        }
+        for ch in line.chars() {
+            if matches!(ch, '\\' | '*' | '`' | '<') {
+                rendered.push('\\');
+            }
+            rendered.push(ch);
+        }
+    }
+    rendered
+}
+
+/// First turn reconstructed independently from the enrolled service issue.
+pub fn multica_issue_prompt(issue: &str, title: &str, body: &str) -> String {
+    format!(
+        "Multica issue {issue}\n\n{}\n\n{}",
+        title.trim(),
+        body.trim()
+    )
+    .trim_end()
+    .to_owned()
+}
+
+/// A Multica run's working directory is `<workspace>/<run[..8]>/workdir`.
+/// Its native session is created in `<workspace>`, a folder the owner adds
+/// to each app once, never in the per-run directory (ADR 0221).
+pub fn multica_workspace_directory<'a>(workdir: &'a Path, run: &str) -> Option<&'a Path> {
+    use std::path::Component;
+    let task = run
+        .get(..8)
+        .filter(|t| t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))?;
+    if !workdir.is_absolute()
+        || !workdir
+            .components()
+            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
+        || workdir.file_name()? != "workdir"
+    {
+        return None;
+    }
+    let run_dir = workdir.parent()?;
+    if run_dir.file_name()? != task {
+        return None;
+    }
+    let workspace = run_dir.parent()?;
+    workspace.file_name().is_some().then_some(workspace)
+}
+
+/// Sent before a Multica first turn that runs in the workspace folder, so
+/// the agent works in the run's own directory (ADR 0221).
+pub fn multica_workspace_brief(workdir: &str) -> String {
+    format!(
+        "This Multica task's working directory is {workdir}. Before anything else, \
+         change to it and read its AGENTS.md if it has one. Run every command and \
+         make every change there; the other folders here belong to other tasks."
+    )
+}
+
+/// The first turn submitted in the workspace folder: the brief, a blank
+/// line, then the run's own first turn unchanged.
+pub fn multica_workspace_prompt(workdir: &str, text: &str) -> String {
+    format!("{}\n\n{text}", multica_workspace_brief(workdir))
+}
+
+/// The run's own first turn, when `submitted` is its workspace prompt.
+pub fn strip_multica_workspace_brief<'a>(workdir: &str, submitted: &'a str) -> Option<&'a str> {
+    submitted
+        .strip_prefix(&multica_workspace_brief(workdir))?
+        .strip_prefix("\n\n")
+}
+
+/// The only alternative considered for a digest-bound receipt is a complete
+/// reversible serialization. The caller still checks the original SHA-256.
+pub fn codex_composer_original(record: &str) -> Option<String> {
+    let mut original = String::with_capacity(record.len());
+    let mut chars = record.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            original.push(ch);
+            continue;
+        }
+        let escaped = chars.next()?;
+        if !matches!(escaped, '\\' | '\n' | '#' | '*' | '`' | '<') {
+            return None;
+        }
+        original.push(escaped);
+    }
+    (original != record && codex_composer_record(&original) == record).then_some(original)
+}
+
 /// An identity proven against the provider's selected local project and exact root.
 /// Retain it across form preparation; a different selection invalidates the proof.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodexProject(String);
 
+/// Only a single unambiguous selection can supply the project identity.
+fn selected_codex_project(json: &serde_json::Value) -> Option<&serde_json::Value> {
+    let mut scoped = json
+        .as_object()?
+        .iter()
+        .filter(|(k, _)| {
+            k.strip_prefix("electron-owner-value:selected-project:")
+                .is_some_and(|owner| !owner.is_empty())
+        })
+        .map(|(_, v)| v);
+    let first = scoped.next();
+    match (json.get("selected-project"), first) {
+        (_, Some(_)) if scoped.next().is_some() => None,
+        (Some(legacy), Some(current)) if legacy != current => None,
+        (_, Some(current)) => Some(current),
+        (legacy, None) => legacy,
+    }
+}
+
+/// Exact registry label for the sidebar action or the new-chat project picker.
+/// The live selection is verified independently after navigation.
+pub fn codex_sidebar_project(bytes: &[u8], cwd: &Path) -> Option<String> {
+    let state: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let projects = state["local-projects"].as_object()?;
+    let cwd = cwd.to_str().filter(|_| cwd.is_absolute())?;
+    let mut matches = projects.values().filter(|p| {
+        p["rootPaths"]
+            .as_array()
+            .is_some_and(|roots| roots.len() == 1 && roots[0].as_str() == Some(cwd))
+    });
+    let label = matches.next()?["name"].as_str()?;
+    if label.trim().is_empty()
+        || matches.next().is_some()
+        || projects
+            .values()
+            .filter(|p| p["name"].as_str() == Some(label))
+            .count()
+            != 1
+    {
+        return None;
+    }
+    Some(label.to_owned())
+}
+
+/// The picker can only choose a displayed name. Prove its identity before
+/// navigating, including when a form already shows that name.
+pub fn require_codex_project(state: &[u8], cwd: &Path) -> Result<String, Error> {
+    if codex_lists_directory(state, cwd) == Some(false) {
+        return Err(Error::Invalid(
+            "Directory is not a project in the ChatGPT app".into(),
+        ));
+    }
+    codex_sidebar_project(state, cwd).ok_or_else(|| {
+        Error::Conflict("Codex project is unreadable, ambiguous or has multiple roots".into())
+    })
+}
+
+/// Whether any of the app's local projects has `cwd` among its roots. A
+/// directory none lists cannot be reached without adding a project, which
+/// Muster never does (ADR 0220). Unreadable state proves nothing either way.
+pub fn codex_lists_directory(bytes: &[u8], cwd: &Path) -> Option<bool> {
+    let state: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let projects = state["local-projects"].as_object()?;
+    Some(projects.values().any(|p| {
+        p["rootPaths"]
+            .as_array()
+            .is_some_and(|roots| roots.iter().any(|r| r.as_str() == cwd.to_str()))
+    }))
+}
+
+/// The name of the one local Claude environment whose main folder is `cwd`,
+/// read from the app's own `ccd-session-presets.json`. Its extra folders do
+/// not matter: a session started from it runs in the main folder and has the
+/// extra folders attached (ADR 0230). The form shows an environment only by
+/// name, so a name that any other environment also uses names no folder.
+/// Unreadable state or a remote target prove nothing.
+pub fn claude_environment(bytes: &[u8], cwd: &Path) -> Option<String> {
+    let state: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let cwd = cwd.to_str().filter(|_| cwd.is_absolute())?;
+    let presets: Vec<&serde_json::Value> = state["byAccount"]
+        .as_object()?
+        .values()
+        .filter_map(|account| account["presets"].as_array())
+        .flatten()
+        .collect();
+    let exact = |p: &serde_json::Value| {
+        let target = &p["target"];
+        target["kind"].as_str() == Some("local") && target["cwd"].as_str() == Some(cwd)
+    };
+    let mut names = presets
+        .iter()
+        .filter(|p| exact(p))
+        .filter_map(|p| p["name"].as_str().map(str::trim))
+        // The form's own local choice carries this name.
+        .filter(|n| !n.is_empty() && *n != "This computer");
+    let name = names.next()?;
+    if names.any(|n| n != name)
+        || presets
+            .iter()
+            .any(|p| p["name"].as_str().map(str::trim) == Some(name) && !exact(p))
+    {
+        return None;
+    }
+    Some(name.to_owned())
+}
+
+pub fn selected_codex_directory(bytes: &[u8], cwd: &Path) -> bool {
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return false;
+    };
+    project_in_directory(&json, None, cwd).is_some()
+}
+
 pub fn codex_project(bytes: &[u8], label: &str, cwd: &Path) -> Option<CodexProject> {
-    let json: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    let selected = &json["selected-project"];
+    project_in_directory(&serde_json::from_slice(bytes).ok()?, Some(label), cwd)
+}
+
+fn project_in_directory(
+    json: &serde_json::Value,
+    label: Option<&str>,
+    cwd: &Path,
+) -> Option<CodexProject> {
+    let selected = selected_codex_project(json)?;
     if selected["type"].as_str() != Some("local") || !cwd.is_absolute() {
         return None;
     }
     let id = selected["projectId"].as_str().filter(|id| !id.is_empty())?;
     let project = json["local-projects"].as_object()?.get(id)?;
-    if project["name"].as_str() != Some(label)
+    if label.is_some_and(|name| project["name"].as_str() != Some(name))
         || project
             .get("id")
             .is_some_and(|value| value.as_str() != Some(id))
@@ -139,6 +761,249 @@ pub fn codex_project(bytes: &[u8], label: &str, cwd: &Path) -> Option<CodexProje
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_foreground_handoff_stops_on_input_or_an_unexpected_owner() {
+        use crate::local_input::Owner;
+        assert!(!handoff_arrived(1, 2, Owner::Process(1), false).unwrap());
+        assert!(handoff_arrived(1, 2, Owner::Process(2), false).unwrap());
+        for front in [
+            Owner::Process(1),
+            Owner::Process(2),
+            Owner::Process(3),
+            Owner::Unknown,
+        ] {
+            assert!(handoff_arrived(1, 2, front, true).is_err());
+        }
+        assert!(handoff_arrived(1, 2, Owner::Process(3), false).is_err());
+    }
+
+    #[test]
+    fn project_admission_distinguishes_an_unlisted_root_from_an_ambiguous_label() {
+        let state = br#"{"local-projects":{"1":{"name":"Work","rootPaths":["/first"]},"2":{"name":"Work","rootPaths":["/second"]},"3":{"name":"Other","rootPaths":["/other"]}}}"#;
+        assert_eq!(
+            require_codex_project(state, Path::new("/other")).unwrap(),
+            "Other"
+        );
+        assert!(matches!(
+            require_codex_project(state, Path::new("/first")),
+            Err(Error::Conflict(_))
+        ));
+        assert!(matches!(
+            require_codex_project(state, Path::new("/absent")),
+            Err(Error::Invalid(_))
+        ));
+    }
+    #[test]
+    fn covered_codex_keeps_lease_input_scope_and_the_background_owner() {
+        use crate::local_input::Owner;
+        use NativeConsole::*;
+        let mode = NativeConsole::for_creation(true, Some(9), Owner::Process(7));
+        assert_eq!(mode, Background(7));
+        assert!(!mode.target_scoped_input(true));
+        assert!(mode.creation_focus_holds(true, Background(7)));
+        for changed in [Background(8), Provider, Waiting] {
+            assert!(!mode.creation_focus_holds(true, changed));
+        }
+        assert!(mode.check_wait("codex").is_err());
+        assert_eq!(
+            NativeConsole::for_creation(true, Some(9), Owner::Unknown),
+            Waiting
+        );
+        assert_eq!(
+            NativeConsole::for_creation(true, Some(9), Owner::Process(9)),
+            Provider
+        );
+        assert_eq!(
+            NativeConsole::for_creation(true, None, Owner::Process(7)),
+            Covered
+        );
+        assert_eq!(
+            NativeConsole::for_creation(true, Some(9), Owner::Process(7)),
+            Background(7)
+        );
+        assert!(mode.target_scoped_input(false));
+        assert!(mode.creation_focus_holds(false, Background(8)));
+    }
+
+    #[test]
+    fn a_claude_environment_names_its_main_folder() {
+        let state = |presets: &str| {
+            format!(r#"{{"byAccount":{{"a":{{"presets":[{presets}]}},"b":{{"builtIns":{{}}}}}}}}"#)
+        };
+        let ws = Path::new("/srv/multica/ws-1");
+        let own = r#"{"name":"WS","target":{"kind":"local","cwd":"/srv/multica/ws-1"}}"#;
+        assert_eq!(
+            claude_environment(state(own).as_bytes(), ws).as_deref(),
+            Some("WS")
+        );
+        let empty_extra = r#"{"name":"WS","target":{"kind":"local","cwd":"/srv/multica/ws-1","additionalFolders":[]}}"#;
+        assert_eq!(
+            claude_environment(state(empty_extra).as_bytes(), ws).as_deref(),
+            Some("WS")
+        );
+        // Extra folders are attached to the session; its folder is the main one.
+        let extra = r#"{"name":"WS","target":{"kind":"local","cwd":"/srv/multica/ws-1","additionalFolders":["/srv/x","/srv/y"]}}"#;
+        assert_eq!(
+            claude_environment(state(extra).as_bytes(), ws).as_deref(),
+            Some("WS")
+        );
+        // Only the main folder names the environment, never an extra one.
+        assert_eq!(
+            claude_environment(state(extra).as_bytes(), Path::new("/srv/x")),
+            None
+        );
+        for presets in [
+            // Another folder, a remote target, no name.
+            r#"{"name":"WS","target":{"kind":"local","cwd":"/srv/multica/ws-2"}}"#,
+            r#"{"name":"WS","target":{"kind":"ssh","cwd":"/srv/multica/ws-1"}}"#,
+            r#"{"name":"WS","target":{"kind":"ssh","cwd":"/srv/multica/ws-1","additionalFolders":["/srv/x"]}}"#,
+            r#"{"target":{"kind":"local","cwd":"/srv/multica/ws-1"}}"#,
+            r#"{"name":"This computer","target":{"kind":"local","cwd":"/srv/multica/ws-1"}}"#,
+            r#"{"name":"This computer","target":{"kind":"local","cwd":"/srv/multica/ws-1","additionalFolders":["/srv/x"]}}"#,
+            // The same name on another folder, or two names for the folder.
+            &format!(r#"{own},{{"name":"WS","target":{{"kind":"local","cwd":"/srv/other"}}}}"#),
+            &format!(r#"{extra},{{"name":"WS","target":{{"kind":"local","cwd":"/srv/other"}}}}"#),
+            &format!(
+                r#"{own},{{"name":"WS2","target":{{"kind":"local","cwd":"/srv/multica/ws-1"}}}}"#
+            ),
+            &format!(
+                r#"{extra},{{"name":"WS2","target":{{"kind":"local","cwd":"/srv/multica/ws-1","additionalFolders":["/srv/z"]}}}}"#
+            ),
+        ] {
+            assert_eq!(
+                claude_environment(state(presets).as_bytes(), ws),
+                None,
+                "{presets}"
+            );
+        }
+        assert_eq!(claude_environment(b"not json", ws), None);
+        assert_eq!(
+            claude_environment(state(own).as_bytes(), Path::new("srv/multica/ws-1")),
+            None
+        );
+    }
+
+    #[test]
+    fn multica_sessions_live_in_the_workspace_folder() {
+        let run = "6df77065-0000-4000-8000-000000000001";
+        let workdir = Path::new("/srv/multica/ws-1/6df77065/workdir");
+        assert_eq!(
+            multica_workspace_directory(workdir, run),
+            Some(Path::new("/srv/multica/ws-1"))
+        );
+        for other in [
+            "/srv/multica/ws-1/6df77066/workdir",
+            "/srv/multica/ws-1/6df77065/work",
+            "/srv/multica/ws-1/../6df77065/workdir",
+            "srv/multica/ws-1/6df77065/workdir",
+            "/6df77065/workdir",
+        ] {
+            assert_eq!(multica_workspace_directory(Path::new(other), run), None);
+        }
+        assert_eq!(multica_workspace_directory(workdir, "short"), None);
+        let dir = workdir.to_str().unwrap();
+        let prompt = multica_workspace_prompt(dir, "## Task\n\nDo it.");
+        assert!(prompt.starts_with("This Multica task's working directory is /srv/"));
+        assert_eq!(
+            strip_multica_workspace_brief(dir, &prompt),
+            Some("## Task\n\nDo it.")
+        );
+        assert_eq!(strip_multica_workspace_brief("/other", &prompt), None);
+        assert_eq!(strip_multica_workspace_brief(dir, "## Task"), None);
+        // Codex records the whole submission in its composer form, which
+        // reverses to the original before the brief is removed.
+        let recorded = codex_composer_record(&prompt);
+        let original = codex_composer_original(&recorded).unwrap();
+        assert_eq!(
+            strip_multica_workspace_brief(dir, &original),
+            Some("## Task\n\nDo it.")
+        );
+    }
+
+    #[test]
+    fn desktop_receipt_requires_the_complete_expected_input() {
+        let prompt = "## Task\n\nRead `x` and **return** <one>.";
+        let record = "\\## Task\\\n\\\nRead \\`x\\` and \\*\\*return\\*\\* \\<one>.\n";
+        assert_eq!(
+            codex_composer_original(record.trim_end()).as_deref(),
+            Some(prompt)
+        );
+        assert!(codex_composer_original("unrelated\\#text").is_none());
+        assert!(first_prompt_matches("codex", record, prompt));
+        assert!(!first_prompt_matches("claude", record, prompt));
+        assert!(!first_prompt_matches("codex", record, "## Task"));
+        assert!(!first_prompt_matches(
+            "codex",
+            &format!("extra{record}"),
+            prompt
+        ));
+    }
+
+    #[test]
+    fn background_or_unknown_focus_never_admits_foreground_work() {
+        use crate::local_input::Owner::*;
+        use NativeConsole::*;
+        assert_eq!(
+            NativeConsole::observe(false, Some(2), Process(1)),
+            Background(1)
+        );
+        assert_eq!(NativeConsole::observe(false, Some(2), Process(2)), Provider);
+        for owner in [Nobody, Unknown] {
+            assert_eq!(NativeConsole::observe(false, Some(2), owner), Waiting);
+        }
+        assert_eq!(NativeConsole::observe(false, None, Process(1)), Waiting);
+        assert_eq!(NativeConsole::observe(true, None, Nobody), Covered);
+    }
+
+    #[test]
+    fn a_background_creation_stops_only_when_the_provider_or_nobody_is_in_front() {
+        use NativeConsole::*;
+        assert!(Background(7).creation_continues(Background(7)));
+        assert!(Background(7).creation_continues(Background(8)));
+        for now in [Provider, Waiting, Covered] {
+            assert!(!Background(7).creation_continues(now));
+        }
+        assert!(Covered.creation_continues(Covered));
+        for now in [Provider, Waiting, Background(7)] {
+            assert!(!Covered.creation_continues(now));
+        }
+    }
+
+    #[test]
+    fn session_navigation_binds_the_observed_console_at_dispatch() {
+        use NativeConsole::*;
+        for before in [Waiting, Provider, Background(7), Background(8), Covered] {
+            for now in [Waiting, Provider, Background(7), Background(8), Covered] {
+                assert_eq!(
+                    before.check_navigation(now).is_ok(),
+                    before == now && before != Waiting
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_provider_in_front_can_prepare_after_the_window_quiet_check() {
+        use NativeConsole::*;
+        for mode in [Provider, Covered, Background(3)] {
+            assert!(mode.may_create());
+        }
+        assert!(!Waiting.may_create());
+        assert!(Provider.check_wait("codex").is_ok());
+        assert!(Background(3).check_wait("codex").is_err());
+    }
+
+    #[test]
+    fn only_the_allocated_window_in_the_same_process_is_reused() {
+        let pin = CreationWindow::new(10, 20, 2);
+        for windows in [[1, 2], [2, 1], [3, 2]] {
+            assert_eq!(pin.live(10, 20, &windows), Some(&2));
+        }
+        assert_eq!(pin.live(10, 20, &[1]), None);
+        assert_eq!(pin.live(10, 21, &[2]), None);
+        assert_eq!(pin.live(11, 20, &[2]), None);
+    }
+
     #[test]
     fn only_new_or_proved_activation_windows_are_eligible() {
         assert_eq!(
@@ -170,6 +1035,10 @@ mod tests {
             None
         );
         assert!(session_window(&[1], &[1], &[1, 2, 3], true, Some(&1)).is_err());
+        assert_eq!(
+            session_window(&[1], &[1], &[1, 2], true, Some(&1)).unwrap(),
+            Some(2)
+        );
     }
     #[test]
     fn directory_labels_require_the_entire_authorized_path() {
@@ -228,6 +1097,359 @@ mod tests {
             Destination::Cli("/bin/cli".into())
         );
     }
+    #[test]
+    fn route_names_round_trip_and_unknown_names_are_not_auto() {
+        for kind in RouteKind::ALL {
+            assert_eq!(RouteKind::parse(kind.name()), Some(kind));
+        }
+        assert_eq!(RouteKind::parse(""), Some(RouteKind::Auto));
+        assert_eq!(RouteKind::parse("future-route"), None);
+        assert_eq!(RouteKind::parse("Desktop"), None);
+    }
+
+    /// Native and script executables in a temporary directory.
+    #[cfg(unix)]
+    struct Fixtures {
+        dir: tempfile::TempDir,
+        cli: PathBuf,
+        orca: PathBuf,
+        script: PathBuf,
+    }
+
+    #[cfg(unix)]
+    fn fixtures() -> Fixtures {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let cli = file("fixture-cli", b"\xcf\xfa\xed\xfe");
+        let orca = file("fixture-orca-codex", b"\xcf\xfa\xed\xfe");
+        let script = file("fixture-script", b"#!/bin/sh\n");
+        Fixtures {
+            dir,
+            cli,
+            orca,
+            script,
+        }
+    }
+
+    #[cfg(unix)]
+    fn inventory(desktop: Option<bool>, cli: Option<&Path>, orca: Option<&Path>) -> Inventory {
+        Inventory {
+            desktop,
+            cli: cli.map(Path::to_path_buf),
+            orca: orca.map(Path::to_path_buf),
+            catboss_port: Ok(3425),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_auto_route_is_the_desktop_first_policy_over_a_native_cli() {
+        let f = fixtures();
+        for desktop in [Some(true), Some(false), None] {
+            for cli in [None, Some(f.cli.as_path())] {
+                let host = inventory(desktop, cli, Some(&f.orca));
+                let auto = route_destination(&Route::default(), &host);
+                let policy = destination(desktop, cli.map(Path::to_path_buf));
+                assert_eq!(auto.is_ok(), policy.is_ok());
+                if let (Ok(auto), Ok(policy)) = (auto, policy) {
+                    assert_eq!(auto, policy);
+                }
+            }
+        }
+        // A script CLI cannot be pinned, so no route selects it.
+        let script = inventory(Some(false), Some(&f.script), None);
+        assert_eq!(
+            route_destination(&Route::default(), &script).unwrap(),
+            Destination::Unavailable
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_explicit_route_never_falls_back_to_another_runtime() {
+        let f = fixtures();
+        let route = |kind| Route {
+            kind,
+            catboss_model: "example/coding".into(),
+            ..Default::default()
+        };
+        let installed = inventory(Some(true), Some(&f.cli), Some(&f.orca));
+        assert_eq!(
+            route_destination(&route(RouteKind::Cli), &installed).unwrap(),
+            Destination::Cli(f.cli.clone())
+        );
+        assert_eq!(
+            route_destination(&route(RouteKind::Orca), &installed).unwrap(),
+            Destination::Cli(f.orca.clone())
+        );
+        assert_eq!(
+            route_destination(&route(RouteKind::Catboss), &installed).unwrap(),
+            Destination::Gateway {
+                program: f.cli.clone(),
+                model: "example/coding".into()
+            }
+        );
+        let bare = inventory(Some(false), None, None);
+        for kind in [
+            RouteKind::Desktop,
+            RouteKind::Cli,
+            RouteKind::Orca,
+            RouteKind::Catboss,
+            RouteKind::Custom,
+        ] {
+            assert_eq!(
+                route_destination(&route(kind), &bare).unwrap(),
+                Destination::Unavailable,
+                "{kind:?}"
+            );
+        }
+        // An app-only host does not send a CLI route to the app.
+        let app_only = inventory(Some(true), None, None);
+        assert_eq!(
+            route_destination(&route(RouteKind::Cli), &app_only).unwrap(),
+            Destination::Unavailable
+        );
+        // A stored CatBoss route whose model is no longer acceptable is refused.
+        let mut stale = route(RouteKind::Catboss);
+        stale.catboss_model = "-x".into();
+        assert_eq!(
+            route_destination(&stale, &installed).unwrap(),
+            Destination::Unavailable
+        );
+        assert!(
+            route_destination(&route(RouteKind::Desktop), &inventory(None, None, None)).is_err()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn catboss_needs_a_native_cli_and_a_valid_gateway_port() {
+        let f = fixtures();
+        let catboss = Route {
+            kind: RouteKind::Catboss,
+            catboss_model: "example/coding".into(),
+            ..Default::default()
+        };
+        // A script CLI is neither accepted nor used: its pin could not be read.
+        for cli in [None, Some(f.script.as_path())] {
+            let host = inventory(Some(true), cli, None);
+            assert!(matches!(host.catboss(), Err(None)));
+            assert!(validate_route("claude", catboss.clone(), &host).is_err());
+            assert_eq!(
+                route_destination(&catboss, &host).unwrap(),
+                Destination::Unavailable
+            );
+            for kind in [RouteKind::Cli, RouteKind::Auto] {
+                let route = Route {
+                    kind,
+                    ..Default::default()
+                };
+                assert_ne!(
+                    route_destination(&route, &host).unwrap(),
+                    Destination::Cli(f.script.clone())
+                );
+            }
+            assert!(
+                validate_route(
+                    "claude",
+                    Route {
+                        kind: RouteKind::Cli,
+                        ..Default::default()
+                    },
+                    &host
+                )
+                .is_err()
+            );
+        }
+        // An invalid gateway port refuses the route and every new task on it.
+        let mut host = inventory(Some(true), Some(&f.cli), None);
+        host.catboss_port = Err("MUSTER_CATBOSS_PORT must be a port from 1 to 65535".into());
+        assert_eq!(
+            host.catboss(),
+            Err(Some("MUSTER_CATBOSS_PORT must be a port from 1 to 65535"))
+        );
+        let refused = validate_route("codex", catboss.clone(), &host).unwrap_err();
+        assert!(format!("{refused:?}").contains("MUSTER_CATBOSS_PORT"));
+        assert_eq!(
+            route_destination(&catboss, &host).unwrap(),
+            Destination::Unavailable
+        );
+        host.catboss_port = Ok(3425);
+        assert_eq!(host.catboss(), Ok((f.cli.as_path(), 3425)));
+        assert!(validate_route("codex", catboss.clone(), &host).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn routes_are_validated_against_the_host_and_stored_without_unused_fields() {
+        let f = fixtures();
+        let native = f.cli.clone();
+        let host = inventory(Some(false), Some(&f.cli), None);
+        let request = |kind, model: &str, path: &Path| Route {
+            kind,
+            catboss_model: model.into(),
+            custom_path: path.to_path_buf(),
+        };
+
+        let stored = validate_route(
+            "codex",
+            request(RouteKind::Catboss, "example/coding", &native),
+            &host,
+        )
+        .unwrap();
+        assert_eq!(stored.catboss_model, "example/coding");
+        assert_eq!(stored.custom_path, PathBuf::new());
+        let stored = validate_route(
+            "claude",
+            request(RouteKind::Custom, "unused", &native),
+            &host,
+        )
+        .unwrap();
+        assert_eq!(stored.custom_path, native);
+        assert!(stored.catboss_model.is_empty());
+        assert_eq!(
+            validate_route("codex", request(RouteKind::Auto, "x", &native), &host).unwrap(),
+            Route::default()
+        );
+
+        for (provider, route) in [
+            ("kiro", request(RouteKind::Auto, "", Path::new(""))),
+            ("codex", request(RouteKind::Desktop, "", Path::new(""))),
+            ("codex", request(RouteKind::Orca, "", Path::new(""))),
+            ("claude", request(RouteKind::Orca, "", Path::new(""))),
+            ("codex", request(RouteKind::Catboss, "", Path::new(""))),
+            (
+                "codex",
+                request(RouteKind::Catboss, "two words", Path::new("")),
+            ),
+            (
+                "codex",
+                request(RouteKind::Custom, "", Path::new("relative/codex")),
+            ),
+            ("codex", request(RouteKind::Custom, "", &f.script)),
+            (
+                "codex",
+                request(RouteKind::Custom, "", &f.dir.path().join("missing")),
+            ),
+            ("codex", request(RouteKind::Custom, "", f.dir.path())),
+        ] {
+            assert!(
+                validate_route(provider, route.clone(), &host).is_err(),
+                "{provider} {route:?}"
+            );
+        }
+        let no_cli = inventory(Some(true), None, Some(&f.orca));
+        for kind in [RouteKind::Cli, RouteKind::Catboss] {
+            assert!(
+                validate_route("codex", request(kind, "example/coding", &native), &no_cli).is_err()
+            );
+        }
+        assert!(validate_route("codex", request(RouteKind::Orca, "", &native), &no_cli).is_ok());
+        assert!(validate_route("codex", request(RouteKind::Desktop, "", &native), &no_cli).is_ok());
+        // A custom executable that later becomes a script is not launched.
+        let custom = request(RouteKind::Custom, "", &native);
+        assert_eq!(
+            route_destination(&custom, &host).unwrap(),
+            Destination::Cli(native.clone())
+        );
+        std::fs::write(&native, "#!/bin/sh\n").unwrap();
+        assert_eq!(
+            route_destination(&custom, &host).unwrap(),
+            Destination::Unavailable
+        );
+    }
+
+    #[test]
+    fn orca_offers_only_codex_and_only_while_installed() {
+        for (provider, installed) in [
+            ("claude", Some(true)),
+            ("codex", Some(false)),
+            ("codex", None),
+        ] {
+            assert_eq!(orca_cli(provider, installed), None, "{provider}");
+        }
+    }
+
+    #[test]
+    fn owner_scoped_project_needs_one_consistent_record_and_exact_path() {
+        let mut state = serde_json::json!({
+            "electron-owner-value:selected-project:fixture": {"type":"local","projectId":"p"},
+            "local-projects":{"p":{"id":"p","name":"Task","rootPaths":["/tmp/test-work"]}}
+        });
+        let matches = |s: &serde_json::Value| {
+            let bytes = serde_json::to_vec(s).unwrap();
+            selected_codex_directory(&bytes, Path::new("/tmp/test-work"))
+                && codex_project(&bytes, "Task", Path::new("/tmp/test-work")).is_some()
+        };
+        let bytes = serde_json::to_vec(&state).unwrap();
+        assert_eq!(
+            codex_sidebar_project(&bytes, Path::new("/tmp/test-work")).as_deref(),
+            Some("Task")
+        );
+        let mut duplicate = state.clone();
+        duplicate["local-projects"]["other"] =
+            serde_json::json!({"name":"Task","rootPaths":["/tmp/elsewhere"]});
+        assert!(
+            codex_sidebar_project(
+                &serde_json::to_vec(&duplicate).unwrap(),
+                Path::new("/tmp/test-work")
+            )
+            .is_none()
+        );
+        assert!(matches(&state));
+        for (state, dir, listed) in [
+            (&state, "/tmp/test-work", Some(true)),
+            (&duplicate, "/tmp/test-work", Some(true)),
+            (&state, "/tmp/other", Some(false)),
+        ] {
+            let bytes = serde_json::to_vec(state).unwrap();
+            assert_eq!(codex_lists_directory(&bytes, Path::new(dir)), listed);
+        }
+        assert_eq!(
+            codex_lists_directory(b"{}", Path::new("/tmp/test-work")),
+            None
+        );
+        assert!(!selected_codex_directory(
+            &serde_json::to_vec(&state).unwrap(),
+            Path::new("/tmp/other")
+        ));
+        state["selected-project"] = serde_json::json!({"type":"local","projectId":"other"});
+        assert!(!matches(&state));
+        state.as_object_mut().unwrap().remove("selected-project");
+        state["electron-owner-value:selected-project:another"] =
+            state["electron-owner-value:selected-project:fixture"].clone();
+        assert!(!matches(&state));
+    }
+
+    #[test]
+    fn navigation_requires_one_exact_root_and_unique_registry_label() {
+        let cwd = Path::new("/srv/work");
+        let first = serde_json::json!({"name":"Example","rootPaths":["/srv/work"]});
+        let resolve = |projects| {
+            let state = serde_json::json!({"local-projects": projects});
+            codex_sidebar_project(&serde_json::to_vec(&state).unwrap(), cwd)
+        };
+        assert_eq!(
+            resolve(serde_json::json!({"a":first})).as_deref(),
+            Some("Example")
+        );
+        for projects in [
+            serde_json::json!({}),
+            serde_json::json!({"a":{"name":"work","rootPaths":["/tmp/work"]}}),
+            serde_json::json!({"a":{"name":"Example","rootPaths":["/srv/work","/srv/extra"]}}),
+            serde_json::json!({"a":first,"b":{"name":"Other","rootPaths":["/srv/work"]}}),
+            serde_json::json!({"a":first,"b":{"name":"Example","rootPaths":["/tmp/work"]}}),
+        ] {
+            assert_eq!(resolve(projects), None);
+        }
+    }
+
     #[test]
     fn project_requires_selected_identity_and_exact_single_root() {
         let cwd = Path::new("/tmp/one/workdir");

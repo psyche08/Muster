@@ -6,6 +6,33 @@
 
 use super::*;
 
+// This binding exists only while the admitted actor worker is being polled.
+// The display cover toggle and unrelated tasks cannot manufacture it.
+tokio::task_local! { static COVERED_NAVIGATION: (); }
+
+fn covered_worker<F>(
+    check: Arc<dyn Fn() -> bool + Send + Sync>,
+    operation: F,
+) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    muster_agent::control_guard::spawn_blocking_async(muster_agent::control_guard::scope(
+        check,
+        COVERED_NAVIGATION.scope((), operation),
+    ))
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn navigation_is_covered() -> Result<bool, muster_agent::Error> {
+    if COVERED_NAVIGATION.try_with(|_| ()).is_err() {
+        return Ok(false);
+    }
+    muster_agent::control_guard::check()?;
+    Ok(true)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run(
     owner: Arc<Owner>,
@@ -466,12 +493,11 @@ pub(super) async fn run(
                     );
                     action = Some(job);
                     action_delivery = Some(delivery);
-                } else if admitted && let Some(LocalJob::Scheduled { task_id, job }) = &local {
+                } else if admitted && let Some(LocalJob::Scheduled { job }) = &local {
                     log::info!("Locked Use: scheduled operation admitted after OS unlock");
                     live.store(true, std::sync::atomic::Ordering::SeqCst);
                     let (handle, delivery) = start_scheduled(
                         daemon.clone(),
-                        task_id.clone(),
                         (**job).clone(),
                         started,
                         os.clone(),
@@ -848,16 +874,18 @@ pub(super) fn start_action(
                     ) == muster_core::Decision::Allow
                 })
     });
-    let job = tokio::spawn(async move {
-        // The delivery scope is inherited by the blocking worker, so presses
-        // there are visible to the owner and to the operation's ledger row.
-        scoped
-            .scope(work.scope(muster_agent::control_guard::scope(check, async move {
+    let job = tokio::spawn(muster_agent::control_guard::execution(
+        Instant::now(),
+        async move {
+            // The delivery scope is inherited by the blocking worker, so presses
+            // there are visible to the owner and to the operation's ledger row.
+            scoped
+            .scope(work.scope(async move {
                 // Aborting this async caller must also cancel readiness/receipt
                 // waits on the OS worker. A synchronous AX call still drains first,
                 // and its WorkQueue permit keeps the cover in place until then.
                 let (_cancel_worker, cancelled) = oneshot::channel::<()>();
-                muster_agent::control_guard::spawn_blocking_async(async move {
+                covered_worker(check, async move {
                     muster_agent::control_guard::check()?;
                     // Creation may be inside an OS call when cancellation arrives.
                     // Keep the work permit until it drains; the owner retains cover.
@@ -874,9 +902,10 @@ pub(super) fn start_action(
                 .map_err(|error| {
                     Error::Unavailable(format!("native operation worker failed: {error}"))
                 })?
-            })))
+            }))
             .await
-    });
+        },
+    ));
     (job, delivery)
 }
 
@@ -918,11 +947,13 @@ pub(super) fn start_compact(
                 .is_ok_and(|p| p.allow_locked_control && p.offer_agent)
             && crate::idle_compact::enabled(&checked)
     });
-    let job = tokio::spawn(async move {
-        scoped
-            .scope(work.scope(muster_agent::control_guard::scope(check, async move {
+    let job = tokio::spawn(muster_agent::control_guard::execution(
+        Instant::now(),
+        async move {
+            scoped
+            .scope(work.scope(async move {
                 let (_cancel_worker, cancelled) = oneshot::channel::<()>();
-                muster_agent::control_guard::spawn_blocking_async(async move {
+                covered_worker(check, async move {
                     muster_agent::control_guard::check()?;
                     tokio::select! {
                         biased;
@@ -941,21 +972,22 @@ pub(super) fn start_compact(
                 .map_err(|error| {
                     Error::Unavailable(format!("native operation worker failed: {error}"))
                 })?
-            })))
+            }))
             .await
-    });
+        },
+    ));
     (job, delivery)
 }
 
-/// One operation of a task scheduler grant under its scheduled lease (ADR
-/// 0097). Each OS call is admitted only while the lease is live, inside its
-/// first window, on the same console with no local input, unlocked, while
-/// this Mac still allows Locked Use and agent control of the app, and while
-/// the task's grant is neither revoked nor expired.
+/// One operation of a task scheduler grant (ADR 0097) or a local dispatch
+/// grant (ADR 0199) under its scheduled lease. Each OS call is admitted only
+/// while the lease is live, inside its first window, on the same console with
+/// no local input, unlocked, while this Mac still allows Locked Use and agent
+/// control of the app, and while the job's grant is neither revoked nor
+/// expired.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn start_scheduled(
     daemon: Arc<Daemon>,
-    task_id: String,
     job: crate::scheduler::Job,
     started: Instant,
     os: Arc<dyn LockedUseOs>,
@@ -972,6 +1004,7 @@ pub(super) fn start_scheduled(
     let scoped = delivery.clone();
     let checked = daemon.clone();
     let provider = job.provider().to_owned();
+    let holder = job.holder().clone();
     let check = Arc::new(move || {
         let sample = os.observe();
         live.load(std::sync::atomic::Ordering::SeqCst)
@@ -986,13 +1019,15 @@ pub(super) fn start_scheduled(
                     && muster_core::apps::app(&provider)
                         .is_some_and(|app| p.ax_allowlist.iter().any(|id| id == app.bundle_id))
             })
-            && checked.scheduler.live(&task_id)
+            && holder.live(&checked)
     });
-    let job = tokio::spawn(async move {
-        scoped
-            .scope(work.scope(muster_agent::control_guard::scope(check, async move {
+    let job = tokio::spawn(muster_agent::control_guard::execution(
+        Instant::now(),
+        async move {
+            scoped
+            .scope(work.scope(async move {
                 let (_cancel_worker, cancelled) = oneshot::channel::<()>();
-                muster_agent::control_guard::spawn_blocking_async(async move {
+                covered_worker(check, async move {
                     muster_agent::control_guard::check()?;
                     tokio::select! {
                         biased;
@@ -1004,9 +1039,10 @@ pub(super) fn start_scheduled(
                 .map_err(|error| {
                     Error::Unavailable(format!("native operation worker failed: {error}"))
                 })?
-            })))
+            }))
             .await
-    });
+        },
+    ));
     (job, delivery)
 }
 
@@ -1068,5 +1104,46 @@ pub(super) async fn stop_unlock(job: &mut Option<UnlockJob>) {
     if let Some(job) = job.take() {
         job.cancel.cancel();
         let _ = job.finish().await;
+    }
+}
+
+#[cfg(test)]
+mod covered_navigation_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn only_the_admitted_worker_can_navigate_as_covered_while_live() {
+        let live = Arc::new(AtomicBool::new(true));
+        let checked = live.clone();
+        let (entered, worker_ready) = oneshot::channel();
+        let (resume, revoked) = oneshot::channel();
+        let worker = covered_worker(
+            Arc::new(move || checked.load(Ordering::SeqCst)),
+            async move {
+                assert!(navigation_is_covered().unwrap());
+                // A separate request cannot borrow the active worker's lease.
+                assert!(
+                    !tokio::spawn(async { navigation_is_covered().unwrap() })
+                        .await
+                        .unwrap()
+                );
+                entered.send(()).unwrap();
+                revoked.await.unwrap();
+                assert!(navigation_is_covered().is_err());
+                // Nested OS actions still inherit the revocable action check.
+                assert!(
+                    muster_agent::control_guard::spawn_blocking(muster_agent::control_guard::check)
+                        .await
+                        .unwrap()
+                        .is_err()
+                );
+            },
+        );
+        worker_ready.await.unwrap();
+        assert!(!navigation_is_covered().unwrap());
+        live.store(false, Ordering::SeqCst);
+        resume.send(()).unwrap();
+        worker.await.unwrap();
     }
 }

@@ -9,6 +9,11 @@ pub fn parse(json: &str) -> Result<muster_browser::Request, Error> {
     }
     let request: muster_browser::Request =
         serde_json::from_str(json).map_err(|e| Error::Invalid(e.to_string()))?;
+    if matches!(request, muster_browser::Request::JumperWhoami {}) {
+        return Err(Error::Invalid(
+            "jumperWhoami requires the local browser CLI".into(),
+        ));
+    }
     request
         .validate()
         .map_err(|e| Error::Invalid(e.to_string()))?;
@@ -21,39 +26,89 @@ pub fn permission(request: &muster_browser::Request) -> muster_core::Permission 
     }
 }
 
+#[cfg(windows)]
+fn registered_host() -> Option<std::path::PathBuf> {
+    use winreg::{RegKey, enums::*};
+    let key = format!(
+        r"Software\Google\Chrome\NativeMessagingHosts\{}",
+        muster_browser::HOST
+    );
+    for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        for view in [KEY_WOW64_32KEY, KEY_WOW64_64KEY] {
+            if let Ok(entry) = RegKey::predef(hive).open_subkey_with_flags(&key, KEY_READ | view)
+                && let Ok(path) = entry.get_value::<String, _>("")
+            {
+                return Some(path.into());
+            }
+        }
+    }
+    None
+}
+
 pub async fn setup(daemon: &Daemon, install: bool) -> Result<v1::BrowserStatus, Error> {
     let executable = std::env::current_exe().map_err(|e| Error::Unavailable(e.to_string()))?;
-    let contents = executable
-        .parent()
-        .and_then(|p| p.parent())
-        .ok_or_else(|| Error::Unavailable("Muster app bundle unavailable".into()))?;
-    let extension = contents.join("Resources/AgentHaloBrowser");
-    let host = contents.join("Helpers/muster-browser-host");
-    let home = std::env::var_os("HOME")
-        .ok_or_else(|| Error::Unavailable("home directory unavailable".into()))?;
-    let manifest_dir = if cfg!(target_os = "macos") {
-        std::path::PathBuf::from(home)
-            .join("Library/Application Support/Google/Chrome/NativeMessagingHosts")
-    } else {
-        std::path::PathBuf::from(home).join(".config/google-chrome/NativeMessagingHosts")
-    };
-    if install {
-        if !extension.join("manifest.json").is_file() {
+    #[cfg(windows)]
+    let (extension, installed) = {
+        let manifest = registered_host();
+        let dir = manifest
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .or_else(|| executable.parent())
+            .ok_or_else(|| Error::Unavailable("installation directory missing".into()))?;
+        let extension = dir.join("AgentHaloBrowser");
+        let installed = manifest
+            .as_ref()
+            .and_then(|file| std::fs::read(file).ok())
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|m| {
+                m["path"] == "muster-browser-host.exe"
+                    && m["name"] == muster_browser::HOST
+                    && m["allowed_origins"] == serde_json::json!([muster_browser::ORIGIN])
+            })
+            && dir.join("muster-browser-host.exe").is_file();
+        if install && !installed {
             return Err(Error::Unavailable(
-                "Install the current Muster desktop app containing Agent Halo Browser first".into(),
+                "Run Apply-Update.ps1 from the extracted Windows package to register the browser host".into(),
             ));
         }
-        muster_browser::install_host(&host, &manifest_dir)
-            .map_err(|e| Error::Unavailable(e.to_string()))?;
-    }
-    let installed = std::fs::read(manifest_dir.join(format!("{}.json", muster_browser::HOST)))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .is_some_and(|m| {
-            m["path"].as_str() == host.to_str()
-                && m["allowed_origins"] == serde_json::json!([muster_browser::ORIGIN])
-                && host.is_file()
-        });
+        (extension, installed)
+    };
+    #[cfg(not(windows))]
+    let (extension, installed) = {
+        let contents = executable
+            .parent()
+            .and_then(|p| p.parent())
+            .ok_or_else(|| Error::Unavailable("Muster app bundle unavailable".into()))?;
+        let extension = contents.join("Resources/AgentHaloBrowser");
+        let host = contents.join("Helpers/muster-browser-host");
+        let home = std::env::var_os("HOME")
+            .ok_or_else(|| Error::Unavailable("home directory unavailable".into()))?;
+        let manifest_dir = if cfg!(target_os = "macos") {
+            std::path::PathBuf::from(home)
+                .join("Library/Application Support/Google/Chrome/NativeMessagingHosts")
+        } else {
+            std::path::PathBuf::from(home).join(".config/google-chrome/NativeMessagingHosts")
+        };
+        if install {
+            if !extension.join("manifest.json").is_file() {
+                return Err(Error::Unavailable(
+                    "Install the current Muster desktop app containing Agent Halo Browser first"
+                        .into(),
+                ));
+            }
+            muster_browser::install_host(&host, &manifest_dir)
+                .map_err(|e| Error::Unavailable(e.to_string()))?;
+        }
+        let installed = std::fs::read(manifest_dir.join(format!("{}.json", muster_browser::HOST)))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|m| {
+                m["path"].as_str() == host.to_str()
+                    && m["allowed_origins"] == serde_json::json!([muster_browser::ORIGIN])
+                    && host.is_file()
+            });
+        (extension, installed)
+    };
     let connected = muster_browser::call(
         &muster_browser::socket_in(&daemon.config.dir),
         &muster_browser::Request::Ping {},

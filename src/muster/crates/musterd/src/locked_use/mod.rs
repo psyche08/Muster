@@ -23,11 +23,14 @@ use receipt::ReceiptWait;
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use actor::navigation_is_covered;
 use actor::*;
 
 type Reply = oneshot::Sender<Result<Resp, Error>>;
 #[derive(Clone)]
 struct Current {
+    desktop_turn: bool,
     receipt: Option<ReceiptWait>,
     tx: mpsc::Sender<Command>,
     scope: Option<(DeviceId, String)>,
@@ -71,11 +74,9 @@ impl std::ops::Deref for Current {
 pub(crate) enum LocalJob {
     /// `/compact` in one conversation (ADR 0087).
     Compact(String),
-    /// One operation a task scheduler grant reserved (ADR 0097).
-    Scheduled {
-        task_id: String,
-        job: Box<crate::scheduler::Job>,
-    },
+    /// One operation a task scheduler grant (ADR 0097) or a local dispatch
+    /// grant (ADR 0199) reserved. The job names its grant.
+    Scheduled { job: Box<crate::scheduler::Job> },
 }
 
 struct Queued {
@@ -164,6 +165,23 @@ impl Owner {
     }
 
     pub async fn prepare(
+        self: &Arc<Self>,
+        daemon: Arc<Daemon>,
+        peer: DeviceId,
+        operation: v1::LockedUseOperation,
+    ) -> Result<Resp, Error> {
+        if muster_proto::locked_use::request(&operation)
+            .is_some_and(|r| !matches!(r, Req::TerminalCreate(_)))
+        {
+            return daemon
+                .desktop_tasks
+                .run(self.prepare_at_head(daemon.clone(), peer, operation))
+                .await;
+        }
+        self.prepare_at_head(daemon, peer, operation).await
+    }
+
+    async fn prepare_at_head(
         self: &Arc<Self>,
         daemon: Arc<Daemon>,
         peer: DeviceId,
@@ -305,6 +323,7 @@ impl Owner {
         let runtime = owner_runtime()?;
         let (tx, rx) = mpsc::channel(16);
         *self.current.lock().unwrap() = Some(Current {
+            desktop_turn: crate::desktop_tasks::current().is_some(),
             receipt: ReceiptWait::new(&daemon, peer, &request),
             tx,
             scope: provider.clone().map(|p| (peer, p)),
@@ -370,6 +389,7 @@ impl Owner {
         let runtime = owner_runtime()?;
         let (tx, rx) = mpsc::channel(16);
         *self.current.lock().unwrap() = Some(Current {
+            desktop_turn: crate::desktop_tasks::current().is_some(),
             receipt: None,
             tx,
             scope: manual.then(|| (peer, String::new())),
@@ -435,6 +455,7 @@ impl Owner {
         let runtime = owner_runtime()?;
         let (tx, rx) = mpsc::channel(16);
         *self.current.lock().unwrap() = Some(Current {
+            desktop_turn: crate::desktop_tasks::current().is_some(),
             receipt: None,
             tx,
             scope: None,
@@ -461,8 +482,9 @@ impl Owner {
         self.ask(|reply| Command::Unattended { reply }).await
     }
 
-    /// One operation of a task scheduler grant on a locked console (ADR
-    /// 0097): this Mac's own lease, opened only by the grant's reservation,
+    /// One operation of a task scheduler grant (ADR 0097) or a local
+    /// dispatch grant (ADR 0199) on a locked console: this Mac's own lease,
+    /// opened only by the grant's reservation,
     /// for exactly that operation. The lease, its cover, watchdog, input
     /// takeover, one plugin consumption and relock are those of every other
     /// Locked Use; nothing waits for the model inside it.
@@ -476,6 +498,12 @@ impl Owner {
             Error::Unavailable("Locked Use is unsupported on this platform".into())
         })?;
         os.available().map_err(Error::Unavailable)?;
+        // The job runs only for the grant that reserved it.
+        if reservation.task_id() != job.holder().task_id() {
+            return Err(Error::Invalid(
+                "the reservation belongs to another grant".into(),
+            ));
+        }
         // Never preempt: another owner's lease keeps the console.
         let write = self
             .writes
@@ -502,6 +530,7 @@ impl Owner {
         let runtime = owner_runtime()?;
         let (tx, rx) = mpsc::channel(16);
         *self.current.lock().unwrap() = Some(Current {
+            desktop_turn: crate::desktop_tasks::current().is_some(),
             receipt: None,
             tx,
             scope: None,
@@ -524,10 +553,7 @@ impl Owner {
             write,
             None,
             None,
-            Some(LocalJob::Scheduled {
-                task_id: reservation.task_id().to_owned(),
-                job: Box::new(job),
-            }),
+            Some(LocalJob::Scheduled { job: Box::new(job) }),
         )?;
         self.ask(|reply| Command::Unattended { reply }).await
     }
@@ -553,7 +579,9 @@ impl Owner {
         let owner = self.clone();
         let weak = Arc::downgrade(daemon);
         let challenge = c.clone();
+        let turn = crate::desktop_tasks::current();
         tokio::task::spawn_blocking(move || {
+            let _turn = turn;
             runtime.block_on(async move {
                 run(
                     owner.clone(),
@@ -731,6 +759,24 @@ impl Owner {
     /// Route before ordinary console-write admission, even during temporary
     /// unlock. Only the same authenticated requester and signed provider enter.
     /// Enqueue and the owner's empty-queue close share `current` as a barrier.
+    pub(crate) fn wait_for_desktop_turn(
+        &self,
+        daemon: &Daemon,
+        peer: DeviceId,
+        request: &Req,
+    ) -> bool {
+        let active = self.current.lock().unwrap().clone();
+        let Some(active) = active.filter(|a| a.desktop_turn) else {
+            return false;
+        };
+        daemon.desktop_tasks.has_waiters()
+            || !active.accepting.load(std::sync::atomic::Ordering::SeqCst)
+            || !active.scope.is_some_and(|(owner, provider)| {
+                owner == peer
+                    && crate::handler::native_provider(daemon, request).is_ok_and(|p| provider == p)
+            })
+    }
+
     pub async fn enqueue(
         &self,
         daemon: &Arc<Daemon>,
@@ -892,6 +938,7 @@ impl Owner {
         Ok(Resp::Ack(v1::Ack {}))
     }
 
+    #[cfg(unix)]
     pub async fn listen(self: &Arc<Self>, path: std::path::PathBuf) -> anyhow::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         let Some(os) = self.os.clone() else {

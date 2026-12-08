@@ -60,8 +60,24 @@ pub(crate) async fn compact(daemon: &Arc<Daemon>, id: &str) -> Result<(), Error>
         .ok_or_else(|| Error::Unavailable("agent control is off".into()))?
         .clone();
     let _app = crate::agent_bridge::hold_session(daemon, &agent, id, "compact").await?;
-    crate::agent_bridge::ensure_native(daemon.platform().as_ref(), agent.clone(), id).await?;
-    agent.compact(id).await.map_err(Error::from)
+    let operation = async {
+        crate::agent_bridge::ensure_native(daemon, agent.clone(), id, false).await?;
+        agent.compact(id).await.map_err(Error::from)
+    };
+    #[cfg(target_os = "macos")]
+    if let Some((app, _)) = crate::agent_bridge::session_app(&agent, id) {
+        return crate::navigation_restore::run(
+            daemon,
+            app,
+            Some(id),
+            crate::locked_use::navigation_is_covered()?,
+            Arc::new(_app),
+            Default::default(),
+            operation,
+        )
+        .await;
+    }
+    operation.await
 }
 
 #[cfg(target_os = "macos")]
@@ -101,7 +117,11 @@ async fn once(daemon: &Arc<Daemon>, tracker: &mut muster_agent::idle_compact::Tr
     let Some(session) = due.into_iter().find(|s| tracker.untried(s)) else {
         return;
     };
-    // A Locked Use transaction owns the console: look again next tick.
+    let turn = daemon.desktop_tasks.enter().await;
+    if !enabled(daemon) {
+        return;
+    }
+    // A manual console lease has independent ownership.
     if daemon.locked_use.writes.try_read().is_err() {
         return;
     }
@@ -110,7 +130,7 @@ async fn once(daemon: &Arc<Daemon>, tracker: &mut muster_agent::idle_compact::Tr
         if !locked_allowed(daemon) {
             return;
         }
-        locked(daemon, &session).await
+        turn.run(locked(daemon, &session)).await
     } else {
         unlocked(daemon, &agent, &session).await
     };

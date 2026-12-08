@@ -7,6 +7,8 @@ use muster_platform::locked_use::{ConsoleSample, GuardSample};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 pub(super) struct Os {
+    /// Display guards made: the owner makes one in the tick that arms a lease.
+    guards: AtomicUsize,
     creates: AtomicUsize,
     hold_create: AtomicBool,
     unlocked: AtomicBool,
@@ -33,6 +35,7 @@ pub(super) struct Os {
 impl Os {
     fn new() -> Arc<Self> {
         Arc::new(Self {
+            guards: AtomicUsize::new(0),
             creates: AtomicUsize::new(0),
             hold_create: AtomicBool::new(false),
             unlocked: AtomicBool::new(false),
@@ -115,6 +118,7 @@ impl LockedUseOs for Port {
         initial: Screen,
     ) -> Result<Box<dyn ConsoleGuard>, String> {
         assert_eq!(self.observe().screen, initial);
+        self.0.guards.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(Guard(self.0.clone())))
     }
     async fn request_unlock(&self, check: UnlockCheck) -> Result<(), String> {
@@ -142,6 +146,7 @@ impl LockedUseOs for Port {
         self.0.locks.fetch_add(1, Ordering::SeqCst);
         self.0.unlocked.store(false, Ordering::SeqCst);
     }
+    #[cfg(unix)]
     fn plugin_peer(&self, _: &std::os::unix::net::UnixStream) -> bool {
         false
     }
@@ -350,6 +355,7 @@ async fn start_fixture(
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
@@ -439,6 +445,7 @@ async fn start_fixture(
     });
     let (tx, rx) = mpsc::channel(16);
     *owner.current.lock().unwrap() = Some(Current {
+        desktop_turn: false,
         receipt: None,
         tx,
         scope: None,
@@ -476,8 +483,17 @@ async fn start_fixture(
     let job = tokio::task::spawn_blocking(move || runtime.block_on(task));
     (dir, daemon, owner, os, c, presence, peer, job)
 }
+/// How long a wait for something the owner or its OS job will do may take
+/// before the test fails. It bounds a hang; no step relies on it as a pause.
+const SETTLE: Duration = Duration::from_secs(10);
+
+/// Sends the signed request and returns once the owner has armed it. A
+/// consume sent before that is refused, and the owner reads the command on
+/// its own thread, so a fixed pause is not enough on a loaded machine
+/// (ADR 0385).
 async fn execute(
     owner: Arc<Owner>,
+    os: &Os,
     c: &Challenge,
     key: &SoftSigner,
     peer: DeviceId,
@@ -486,9 +502,17 @@ async fn execute(
         challenge: c.encode(),
         signature: key.sign(&c.signing_message()).unwrap(),
     };
+    let armed = os.guards.load(Ordering::SeqCst);
     let job =
         tokio::spawn(async move { owner.execute(peer, request, CancellationToken::new()).await });
-    tokio::time::sleep(Duration::from_millis(120)).await;
+    let deadline = Instant::now() + SETTLE;
+    while os.guards.load(Ordering::SeqCst) == armed {
+        assert!(
+            Instant::now() < deadline,
+            "the owner never armed the request"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     job
 }
 async fn consume(owner: &Owner) -> [u8; 32] {
@@ -529,10 +553,12 @@ async fn unlock_started(os: &Os) {
     }
 }
 
-/// A failure returns while the owner relocks; wait for it to finish.
+/// A failure returns while the owner relocks; wait for it to finish. The
+/// owner clears `current` before it releases the console's write lock, so a
+/// wait on `current` alone can still find the lock held.
 async fn ended(owner: &Owner) {
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while owner.current.lock().unwrap().is_some() {
+    let deadline = Instant::now() + SETTLE;
+    while owner.current.lock().unwrap().is_some() || owner.writes.try_write().is_err() {
         assert!(Instant::now() < deadline, "owner did not finish");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -683,7 +709,7 @@ async fn updater_cancel_timeout_and_orphan_protection_never_stop_owner() {
 #[tokio::test]
 async fn watchdog_witness_settles_unlock_missed_by_owner() {
     let (_dir, _daemon, owner, os, c, key, peer, job) = start().await;
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let nonce = consume(&owner).await;
     owner
         .current
@@ -739,7 +765,7 @@ async fn same_requester_waits_for_closing_owner_before_fresh_admission() {
 #[tokio::test(flavor = "current_thread")]
 async fn owner_keeps_pulsing_when_the_rpc_executor_is_blocked() {
     let (_dir, _daemon, owner, os, c, key, peer, job) = start().await;
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let before = os.pulses.load(Ordering::SeqCst);
     // Reproduce a synchronous scan longer than the watchdog's 350 ms.
     std::thread::sleep(Duration::from_millis(550));
@@ -801,7 +827,7 @@ async fn closed_queue_reports_recovery_without_claiming_a_different_requester() 
 async fn failed_watchdog_rejects_before_unlock_without_waiting_for_ttl() {
     let (_dir, _daemon, owner, os, c, key, peer, job) = start().await;
     os.guard_failed.store(true, Ordering::SeqCst);
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let error = tokio::time::timeout(Duration::from_secs(1), reply)
         .await
         .unwrap()
@@ -819,7 +845,7 @@ async fn failed_watchdog_rejects_before_unlock_without_waiting_for_ttl() {
 async fn unlock_waits_for_actual_cover_readiness() {
     let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
     os.covered.store(false, Ordering::SeqCst);
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     assert!(!os.unlock_started.load(Ordering::SeqCst));
     os.covered.store(true, Ordering::SeqCst);
     tokio::time::timeout(Duration::from_secs(1), async {
@@ -843,7 +869,7 @@ async fn unlock_waits_for_actual_cover_readiness() {
 async fn cancellation_joins_pending_unlock_before_releasing_console() {
     let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
     os.delay_unlock.store(true, Ordering::SeqCst);
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     unlock_started(&os).await;
     owner.cancel(peer, c.nonce(), None).await.unwrap();
     tokio::time::timeout(Duration::from_secs(3), job)
@@ -863,23 +889,26 @@ async fn cancellation_joins_pending_unlock_before_releasing_console() {
 async fn owner_joins_submission_on_local_input_or_console_change() {
     for console_changed in [false, true] {
         let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
-        os.delay_unlock.store(true, Ordering::SeqCst);
-        let reply = execute(owner.clone(), &c, &key, peer).await;
-        unlock_started(&os).await;
+        // The OS job stops between its two checks and is never resumed, so
+        // the change lands while a submission is in flight however slowly
+        // this test runs, and only the owner's own cancellation can end the
+        // job (ADR 0385). A fixed 500 ms OS delay let a starved test change
+        // the console after the job had already submitted.
+        os.hold_unlock.store(true, Ordering::SeqCst);
+        let reply = execute(owner.clone(), &os, &c, &key, peer).await;
+        tokio::time::timeout(SETTLE, os.before_submit.notified())
+            .await
+            .unwrap();
         if console_changed {
             os.audit_session.store(43, Ordering::SeqCst);
         } else {
             os.input.store(1, Ordering::SeqCst);
         }
-        tokio::time::timeout(Duration::from_secs(1), job)
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(SETTLE, job).await.unwrap().unwrap();
         assert!(reply.await.unwrap().is_err());
         assert!(os.released.load(Ordering::SeqCst));
         assert_eq!(os.locks.load(Ordering::SeqCst), 0);
         assert!(owner.writes.clone().try_read_owned().is_ok());
-        tokio::time::sleep(Duration::from_millis(550)).await;
         assert!(!os.unlock_submitted.load(Ordering::SeqCst));
         daemon.shutdown().await;
     }
@@ -889,7 +918,7 @@ async fn owner_joins_submission_on_local_input_or_console_change() {
 async fn os_submission_failure_releases_an_unconsumed_lease_promptly() {
     let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
     os.fail_unlock.store(true, Ordering::SeqCst);
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let error = tokio::time::timeout(Duration::from_secs(1), reply)
         .await
         .unwrap()
@@ -911,7 +940,7 @@ async fn os_failure_after_consume_keeps_cover_until_plugin_terminal() {
     let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
     os.hold_unlock.store(true, Ordering::SeqCst);
     os.fail_unlock.store(true, Ordering::SeqCst);
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     tokio::time::timeout(Duration::from_secs(1), os.before_submit.notified())
         .await
         .unwrap();
@@ -942,7 +971,7 @@ async fn os_failure_after_consume_keeps_cover_until_plugin_terminal() {
 #[tokio::test]
 async fn failed_native_action_still_relocks_and_releases_only_after_lock() {
     let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let nonce = consume(&owner).await;
     assert!(owner.writes.clone().try_read_owned().is_err());
     let tx = owner.current.lock().unwrap().clone().unwrap();
@@ -974,7 +1003,7 @@ async fn failed_native_action_still_relocks_and_releases_only_after_lock() {
 async fn completion_and_cancellation_keep_cover_and_console_until_ax_queue_drains() {
     for stop in ["completion", "cancel", "cover lost"] {
         let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
-        let reply = execute(owner.clone(), &c, &key, peer).await;
+        let reply = execute(owner.clone(), &os, &c, &key, peer).await;
         let nonce = consume(&owner).await;
         let (finish, wait) = std::sync::mpsc::channel();
         // Deliberately return the unjoined OS task to simulate an async
@@ -1048,7 +1077,7 @@ async fn completion_and_cancellation_keep_cover_and_console_until_ax_queue_drain
 #[tokio::test]
 async fn cancellation_quarantines_a_consumed_grant_until_its_late_unlock() {
     let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let nonce = consume(&owner).await;
     owner.cancel(peer, &nonce, None).await.unwrap();
     tokio::time::sleep(Duration::from_millis(150)).await;
@@ -1107,6 +1136,9 @@ impl muster_agent::controller::Controller for QueueController {
     }
     async fn send(&self, text: &str) -> Result<(), muster_agent::Error> {
         muster_agent::control_guard::check()?;
+        if text == "covered-navigation" && !super::navigation_is_covered()? {
+            return Err(muster_agent::Error::Conflict("foreground required".into()));
+        }
         if matches!(text, "pressed" | "lost") {
             muster_agent::control_guard::delivery_attempt();
         }
@@ -1214,6 +1246,13 @@ async fn stopped_operation_is_not_sent_only_before_its_delivery_press() {
     );
 }
 #[tokio::test]
+async fn signed_send_reaches_the_controller_with_covered_navigation() {
+    let (status, ledger, _, _) = outcome_case("covered-navigation").await;
+    assert_eq!(status, v1::op_result::Status::Applied);
+    assert_eq!(ledger.as_deref(), Some("applied"));
+}
+
+#[tokio::test]
 async fn unknown_before_any_press_is_recorded_as_not_sent() {
     let (status, ledger, message, replay) = outcome_case("blocked").await;
     assert_eq!(status, v1::op_result::Status::Rejected);
@@ -1275,7 +1314,7 @@ async fn outcome_case(
         panic!()
     };
     let c = Challenge::decode(&prepared.challenge).unwrap();
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let nonce = consume(&owner).await;
     let tx = owner.current.lock().unwrap().clone().unwrap();
     tx.send(Command::Terminal {
@@ -1348,7 +1387,7 @@ async fn delivery_case(text: &str) -> (v1::op_result::Status, Option<String>, St
         panic!()
     };
     let c = Challenge::decode(&prepared.challenge).unwrap();
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let nonce = consume(&owner).await;
     let tx = owner.current.lock().unwrap().clone().unwrap();
     tx.send(Command::Terminal {
@@ -1479,7 +1518,7 @@ async fn queue_case(stop: &str) {
     assert!(futures_util::poll!(third.as_mut()).is_pending());
     let mut replay = Box::pin(owner.enqueue(&daemon, peer, first, CancellationToken::new()));
     assert!(futures_util::poll!(replay.as_mut()).is_pending());
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let nonce = consume(&owner).await;
     let tx = owner.current.lock().unwrap().clone().unwrap();
     tx.send(Command::Terminal {
@@ -1594,7 +1633,7 @@ async fn open_terminal(
     key: &SoftSigner,
     peer: DeviceId,
 ) -> TerminalLease {
-    let reply = execute(owner.clone(), c, key, peer).await;
+    let reply = execute(owner.clone(), os, c, key, peer).await;
     let nonce = consume(owner).await;
     let tx = owner.current.lock().unwrap().clone().unwrap();
     tx.send(Command::Terminal {
@@ -1738,7 +1777,7 @@ async fn chat_options_wait_for_signed_unlock_and_reply_only_after_relock() {
             panic!()
         };
         let c = Challenge::decode(&prepared.challenge).unwrap();
-        let reply = execute(owner.clone(), &c, &key, peer).await;
+        let reply = execute(owner.clone(), &os, &c, &key, peer).await;
         assert!(run.entered.lock().unwrap().is_empty());
         let nonce = consume(&owner).await;
         let owner_tx = owner.current.lock().unwrap().clone().unwrap();
@@ -1819,7 +1858,7 @@ async fn manual_cover_returns_each_receipt_without_relocking_and_drains_io_on_ca
         };
         let c = Challenge::decode(&prepared.challenge).unwrap();
         let lease = if initially_unlocked {
-            let reply = execute(owner.clone(), &c, &key, peer).await;
+            let reply = execute(owner.clone(), &os, &c, &key, peer).await;
             assert_eq!(
                 status(
                     tokio::time::timeout(Duration::from_secs(3), reply)
@@ -1988,7 +2027,7 @@ async fn locked_creation_is_one_shot_and_drains_before_releasing_cover() {
         assert!(owner.renew(peer, c.nonce()).await.is_err());
         assert!(owner.terminal_lease(peer, "ghostty:new-window").is_none());
         os.hold_create.store(true, Ordering::SeqCst);
-        let reply = execute(owner.clone(), &c, &key, peer).await;
+        let reply = execute(owner.clone(), &os, &c, &key, peer).await;
         let nonce = consume(&owner).await;
         let owner_tx = owner.current.lock().unwrap().clone().unwrap();
         owner_tx
@@ -2082,7 +2121,7 @@ async fn late_agent_receipt_returns_after_relock_without_another_submission() {
         panic!()
     };
     let c = Challenge::decode(&prepared.challenge).unwrap();
-    let reply = execute(owner.clone(), &c, &key, peer).await;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
     let nonce = consume(&owner).await;
     let tx = owner.current.lock().unwrap().clone().unwrap();
     tx.send(Command::Terminal {
@@ -2093,13 +2132,7 @@ async fn late_agent_receipt_returns_after_relock_without_another_submission() {
     .unwrap();
     tokio::time::sleep(Duration::from_millis(60)).await;
     os.unlocked.store(true, Ordering::SeqCst);
-    tokio::time::timeout(Duration::from_secs(3), async {
-        while owner.current.lock().unwrap().is_some() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
+    ended(&owner).await;
     assert!(!os.unlocked.load(Ordering::SeqCst));
     assert!(os.released.load(Ordering::SeqCst));
     assert!(owner.writes.clone().try_write_owned().is_ok());
@@ -2113,7 +2146,7 @@ async fn late_agent_receipt_returns_after_relock_without_another_submission() {
         .ledger()
         .confirm("late-receipt", "agent.send", &hash, session.as_bytes())
         .unwrap();
-    let result = tokio::time::timeout(Duration::from_secs(2), reply)
+    let result = tokio::time::timeout(SETTLE, reply)
         .await
         .unwrap()
         .unwrap()
@@ -2135,10 +2168,42 @@ async fn scheduled(
     Arc<AtomicBool>,
     tokio::task::JoinHandle<Result<Resp, Error>>,
 ) {
-    let os = Os::new();
-    let owner = Arc::new(Owner::new(Some(Arc::new(Port(os.clone())))));
     let hold = Arc::new(AtomicBool::new(false));
     let (reservation, job) = crate::scheduler::test_reservation(daemon, "t1", op_id, hold.clone());
+    lease(daemon, reservation, job, hold).await
+}
+
+/// This Mac's own scheduled lease for one reserved creation of the dispatch
+/// grant "svc" (ADR 0199).
+async fn dispatched(
+    daemon: &Arc<Daemon>,
+    op_id: &str,
+) -> (
+    Arc<Owner>,
+    Arc<Os>,
+    crate::scheduler::Job,
+    Arc<AtomicBool>,
+    tokio::task::JoinHandle<Result<Resp, Error>>,
+) {
+    let hold = Arc::new(AtomicBool::new(false));
+    let (reservation, job) = crate::dispatch::test_reservation(daemon, "svc", op_id, hold.clone());
+    lease(daemon, reservation, job, hold).await
+}
+
+async fn lease(
+    daemon: &Arc<Daemon>,
+    reservation: muster_core::scheduler_grant::Reservation,
+    job: crate::scheduler::Job,
+    hold: Arc<AtomicBool>,
+) -> (
+    Arc<Owner>,
+    Arc<Os>,
+    crate::scheduler::Job,
+    Arc<AtomicBool>,
+    tokio::task::JoinHandle<Result<Resp, Error>>,
+) {
+    let os = Os::new();
+    let owner = Arc::new(Owner::new(Some(Arc::new(Port(os.clone())))));
     let (task_owner, task_daemon, task_job) = (owner.clone(), daemon.clone(), job.clone());
     let reply = tokio::spawn(async move {
         task_owner
@@ -2215,6 +2280,73 @@ async fn a_revoked_grant_stops_its_scheduled_lease_before_the_desktop() {
     assert!(outcome.is_err(), "{outcome:?}");
     assert!(!job.started());
     relocked(&owner, &os).await;
+    daemon.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_dispatch_lease_unlocks_under_cover_runs_its_one_operation_and_relocks() {
+    let (_dir, daemon, _owner, _os, _c, _key, peer, _job) = start().await;
+    let (owner, os, job, _hold, reply) = dispatched(&daemon, "op-d1").await;
+    unlock_started(&os).await;
+    assert!(!job.started());
+    let queued = owner
+        .enqueue(
+            &daemon,
+            peer,
+            send_request("missing", "hello", "op-2"),
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(matches!(queued, Some(Err(_))), "{queued:?}");
+    authorize_unlock(&owner, &os).await;
+    let resp = tokio::time::timeout(Duration::from_secs(3), reply)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let Resp::OpResult(r) = resp else {
+        panic!("{resp:?}")
+    };
+    assert_eq!(r.result_id, "probe-session");
+    assert!(job.started());
+    relocked(&owner, &os).await;
+    daemon.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_revoked_dispatch_grant_stops_its_lease_before_the_desktop() {
+    let (_dir, daemon, _owner, _os, _c, _key, _peer, _job) = start().await;
+    let (owner, os, job, _hold, reply) = dispatched(&daemon, "op-d1").await;
+    crate::dispatch::test_revoke(&daemon, "svc");
+    authorize_unlock(&owner, &os).await;
+    let outcome = tokio::time::timeout(Duration::from_secs(3), reply)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert!(!job.started());
+    relocked(&owner, &os).await;
+    daemon.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_lease_never_runs_another_grants_job() {
+    let (_dir, daemon, _owner, _os, _c, _key, _peer, _job) = start().await;
+    let os = Os::new();
+    let owner = Arc::new(Owner::new(Some(Arc::new(Port(os.clone())))));
+    let hold = Arc::new(AtomicBool::new(false));
+    let (task, task_job) = crate::scheduler::test_reservation(&daemon, "t1", "op-s1", hold.clone());
+    let (dispatch, dispatch_job) = crate::dispatch::test_reservation(&daemon, "svc", "op-d1", hold);
+    for (reservation, job) in [(task, dispatch_job), (dispatch, task_job)] {
+        let error = owner
+            .scheduled(daemon.clone(), reservation, job.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Invalid(_)), "{error}");
+        assert!(!job.started());
+    }
+    assert!(!os.unlock_started.load(Ordering::SeqCst));
+    assert!(owner.current.lock().unwrap().is_none());
     daemon.shutdown().await;
 }
 
@@ -2493,16 +2625,23 @@ async fn a_locked_inspection_is_prepared_only_without_a_provider_queue() {
     ));
     assert!(owner.current.lock().unwrap().is_none());
     operation.provider_queue.clear();
-    let Resp::LockedUseChallenge(prepared) = owner
-        .prepare(daemon.clone(), peer, operation)
-        .await
-        .unwrap()
-    else {
+    let active = daemon.desktop_tasks.enter().await;
+    let mut prepare = Box::pin(owner.prepare(daemon.clone(), peer, operation));
+    assert!(futures_util::poll!(&mut prepare).is_pending());
+    assert!(owner.current.lock().unwrap().is_none());
+    assert!(!os.unlock_started.load(Ordering::SeqCst));
+    drop(active);
+    let Resp::LockedUseChallenge(prepared) = prepare.await.unwrap() else {
         panic!()
     };
+    let mut following = Box::pin(daemon.desktop_tasks.enter());
+    assert!(futures_util::poll!(&mut following).is_pending());
     let c = Challenge::decode(&prepared.challenge).unwrap();
     assert_eq!(c.turn(), "inspect-1");
     owner.cancel(peer, c.nonce(), None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), following)
+        .await
+        .unwrap();
     assert!(!os.unlock_started.load(Ordering::SeqCst));
     daemon.shutdown().await;
 }

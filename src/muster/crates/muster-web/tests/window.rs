@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 
 use muster_web::{Fetch, Gate, Grant, Origin, Reply, Upstream, Window};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
 
 /// Stands in for the browser: records what it was asked for, answers with a
 /// canned reply, so a test can show that nothing reached it at all.
@@ -114,7 +113,7 @@ async fn open(stub: Arc<Stub>) -> Opened {
 /// One request through the owner's socket, raw, so a test can write a
 /// request line no client library would send.
 async fn ask(window: &Window, request: &str) -> String {
-    let mut stream = UnixStream::connect(window.socket())
+    let mut stream = muster_local::connect(window.socket())
         .await
         .expect("the window's socket");
     stream
@@ -187,19 +186,22 @@ async fn a_page_comes_through_under_the_origins_own_url() {
 /// not take over one that is still being served.
 #[tokio::test]
 async fn the_window_is_a_socket_only_its_user_can_open() {
-    use std::os::unix::fs::PermissionsExt;
     let stub = Stub::new(page());
     let Opened { window, _dir } = open(stub.clone()).await;
 
-    let mode = |path: &std::path::Path| {
-        std::fs::metadata(path)
-            .expect("metadata")
-            .permissions()
-            .mode()
-            & 0o777
-    };
-    assert_eq!(mode(window.socket()), 0o600);
-    assert_eq!(mode(window.socket().parent().expect("a directory")), 0o700);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &std::path::Path| {
+            std::fs::metadata(path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        assert_eq!(mode(window.socket()), 0o600);
+        assert_eq!(mode(window.socket().parent().expect("a directory")), 0o700);
+    }
 
     let second = Window::open(origin(), window.socket(), stub).await;
     assert!(second.is_err(), "a live window is not replaced");

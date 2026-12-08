@@ -1,5 +1,5 @@
 //! macOS facts and effects for the Rust-owned console transaction.
-use super::{ax, codesign, input, procs};
+use super::{ax, codesign, cover, input, procs};
 use crate::locked_use::{ConsoleGuard, ConsoleSample, GuardSample, LockedUseOs, UnlockCheck};
 use async_trait::async_trait;
 use muster_core::locked_use::{Console, Screen};
@@ -19,10 +19,7 @@ unsafe extern "C" {
     fn muster_console_wake_end(assertion: u32) -> bool;
     fn muster_console_display_awake_begin(remaining_ms: u64, assertion: *mut u32) -> bool;
     fn muster_console_sample(uid: *mut u32, asid: *mut u32, locked: *mut bool) -> bool;
-    fn muster_console_cover() -> bool;
-    fn muster_console_cover_healthy(unlocked: bool) -> bool;
     fn muster_console_pump();
-    fn muster_console_uncover();
     fn muster_console_lock() -> bool;
     fn muster_locked_peer(fd: i32, requirement: *const std::ffi::c_char, uid: u32) -> bool;
 }
@@ -119,11 +116,23 @@ impl LockedUseOs for MacLockedUse {
             .arg(initial)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| e.to_string())?;
         let input = child.stdin.take().unwrap();
         let mut output = child.stdout.take().unwrap();
+        // The daemon's own stderr reaches no file under launchd, so the reason
+        // a watchdog exits early was lost (ADR 0308). The helper keeps no
+        // logger: what it writes here is its exit error or a panic.
+        let errors = child.stderr.take().unwrap();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(errors).lines() {
+                let Ok(line) = line else { break };
+                let line: String = line.chars().take(300).collect();
+                log::warn!("Locked Use watchdog stderr: {line}");
+            }
+        });
         // Never backpressure the pipe reader while the owner is sampling the
         // OS. Eight queued 40 ms reports used to strand newer evidence behind
         // a blocked send and make a healthy cover look older than 250 ms.
@@ -133,6 +142,36 @@ impl LockedUseOs for MacLockedUse {
         std::thread::spawn(move || {
             let mut byte = [0];
             while output.read_exact(&mut byte).is_ok() {
+                if byte[0] == b'D' {
+                    let mut counts = [0; 2];
+                    if output.read_exact(&mut counts).is_err() {
+                        break;
+                    }
+                    let [black, panels] = counts;
+                    log::info!(
+                        "Locked Use watchdog: displays black={black}; under the black panel={panels}"
+                    );
+                    continue;
+                }
+                if byte[0] == b'S' {
+                    let mut code = [0; 1];
+                    if output.read_exact(&mut code).is_err() {
+                        break;
+                    }
+                    log::warn!("Locked Use watchdog: {}", cover::Note::describe(code[0]));
+                    continue;
+                }
+                if byte[0] == b'L' {
+                    let mut payload = [0; 3];
+                    if output.read_exact(&mut payload).is_err() {
+                        break;
+                    }
+                    log::warn!(
+                        "Locked Use watchdog: cover lost: {}",
+                        cover::Fault::describe(payload)
+                    );
+                    continue;
+                }
                 let event = if byte[0] == b'U' {
                     let mut payload = [0; 24];
                     if output.read_exact(&mut payload).is_err() {
@@ -155,6 +194,7 @@ impl LockedUseOs for MacLockedUse {
             input,
             rx,
             last: None,
+            exited: false,
         }))
     }
     async fn request_unlock(&self, check: UnlockCheck) -> Result<(), String> {
@@ -431,6 +471,8 @@ struct Guard {
     input: ChildStdin,
     rx: std::sync::mpsc::Receiver<GuardEvent>,
     last: Option<(u8, Instant)>,
+    /// Whether the watchdog's exit has been logged.
+    exited: bool,
 }
 fn drain_guard_events(
     rx: &std::sync::mpsc::Receiver<GuardEvent>,
@@ -462,8 +504,14 @@ fn drain_guard_events(
 }
 impl ConsoleGuard for Guard {
     fn pulse(&mut self) -> GuardSample {
-        let alive =
-            self.child.try_wait().ok().flatten().is_none() && self.input.write_all(b"h").is_ok();
+        let exit = self.child.try_wait().ok().flatten();
+        if let Some(status) = exit
+            && !self.exited
+        {
+            self.exited = true;
+            log::warn!("Locked Use watchdog exited: {status}");
+        }
+        let alive = exit.is_none() && self.input.write_all(b"h").is_ok();
         let observed_unlock = fresh_guard_events(&self.rx, &mut self.last, alive);
         let covered = self.last.is_some_and(|(b, at)| {
             b == b'R' && at.elapsed() < muster_core::locked_use::MAX_OBSERVATION_AGE
@@ -499,6 +547,13 @@ impl ConsoleGuard for Guard {
         self.input.write_all(&frame).map_err(|e| e.to_string())
     }
     fn release(&mut self) -> Result<(), String> {
+        // A watchdog that could not raise its cover has already removed its
+        // marker, confirmed with `F` and exited (ADR 0308); `f` would only
+        // meet a closed pipe.
+        drain_guard_events(&self.rx, &mut self.last);
+        if released(self.last) {
+            return Ok(());
+        }
         self.input.write_all(b"f").map_err(|e| e.to_string())?;
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
@@ -510,6 +565,13 @@ impl ConsoleGuard for Guard {
             }
         }
     }
+}
+
+/// Whether the watchdog's newest report is its release confirmation: the
+/// cover is down and its marker removed. No report or any other status means
+/// the release still has to be asked for and confirmed.
+fn released(last: Option<(u8, Instant)>) -> bool {
+    last.is_some_and(|(code, _)| code == b'F')
 }
 
 /// A slow WindowServer sample at unlock can put the next report just behind
@@ -546,6 +608,7 @@ fn fresh_guard_events(
 }
 // Dropping a Child does not kill it: EOF makes the independent watchdog
 // quarantine the display until a different login audit session is observed.
+// Its cover, black table or panel, stays for that long.
 
 fn initial_screen_matches(expected: &str, observed: Screen) -> bool {
     matches!(
@@ -581,17 +644,32 @@ pub fn watchdog(args: &[String]) -> Result<(), String> {
         .mode(0o600)
         .open(&marker)
         .map_err(|e| e.to_string())?;
-    writeln!(
-        file,
-        "{}:{}:{}",
-        console.uid, console.audit_session, args[1]
-    )
-    .map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())?;
-    if !unsafe { muster_console_cover() } {
-        return Err("cannot cover every display".into());
-    }
+    // Whatever ends the watchdog takes the cover with it: the panels close
+    // and macOS puts the gamma tables back.
+    let raised = before_cover(&marker, || {
+        writeln!(
+            file,
+            "{}:{}:{}",
+            console.uid, console.audit_session, args[1]
+        )
+        .map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        cover::Shield::raise()
+    });
+    let mut shield = match raised {
+        Ok(shield) => shield,
+        Err((error, cleared)) => {
+            if cleared {
+                // The release confirmation: no cover, no marker, exiting.
+                unsafe { libc::write(1, b"F".as_ptr().cast(), 1) };
+            }
+            return Err(error);
+        }
+    };
+    let mut frame = vec![b'D'];
+    frame.extend_from_slice(&shield.counts());
     unsafe {
+        libc::write(1, frame.as_ptr().cast(), frame.len());
         libc::fcntl(0, libc::F_SETFL, libc::O_NONBLOCK);
         libc::fcntl(1, libc::F_SETFL, libc::O_NONBLOCK);
     }
@@ -645,8 +723,8 @@ pub fn watchdog(args: &[String]) -> Result<(), String> {
                         // Only the live Rust transaction owner can send this;
                         // the pipe is inherited, never a public IPC endpoint.
                         std::fs::remove_file(&marker).map_err(|e| e.to_string())?;
+                        shield.release();
                         unsafe {
-                            muster_console_uncover();
                             libc::write(1, b"F".as_ptr().cast(), 1);
                         }
                         return Ok(());
@@ -667,8 +745,20 @@ pub fn watchdog(args: &[String]) -> Result<(), String> {
         } else {
             None
         };
+        // The displays are blackened once the console is unlocked and they
+        // have been steady for a while; the owner logs the new counts.
+        if !stopping && shield.settle(now.screen == Screen::Unlocked) {
+            let mut frame = vec![b'D'];
+            frame.extend_from_slice(&shield.counts());
+            unsafe { libc::write(1, frame.as_ptr().cast(), frame.len()) };
+        }
+        if let Some(note) = shield.take_note() {
+            let frame = note.frame();
+            unsafe { libc::write(1, frame.as_ptr().cast(), frame.len()) };
+        }
         let cover_started = Instant::now();
-        let healthy = unsafe { muster_console_cover_healthy(now.screen == Screen::Unlocked) };
+        let fault = shield.fault(now.screen == Screen::Unlocked);
+        let healthy = fault.is_none();
         if cover_started.elapsed() > Duration::from_millis(100) {
             log::warn!(
                 "Locked Use watchdog: display cover query took {} ms",
@@ -693,8 +783,17 @@ pub fn watchdog(args: &[String]) -> Result<(), String> {
                 b'V'
             };
             stopping = true;
+            if stop_code == b'V'
+                && let Some(fault) = fault
+            {
+                // Four bytes, below PIPE_BUF: all of it or nothing.
+                let frame = fault.frame();
+                unsafe { libc::write(1, frame.as_ptr().cast(), frame.len()) };
+            }
         }
         if stopping {
+            // Nothing more is blackened once the cover begins to end.
+            shield.quiet();
             // Quarantine may outlive an interrupted operation. It must not
             // keep the display awake after authority has ended.
             display_awake.take();
@@ -702,9 +801,7 @@ pub fn watchdog(args: &[String]) -> Result<(), String> {
         if now.console.is_some_and(|c| c != console) {
             // Never lock a different user's console. Logout destroys the old
             // session's possible authorization; a new login may clear marker.
-            unsafe {
-                muster_console_uncover();
-            }
+            shield.release();
             return Ok(());
         }
         if stopping
@@ -732,6 +829,23 @@ pub fn watchdog(args: &[String]) -> Result<(), String> {
             last_report = Instant::now();
         }
     }
+}
+
+/// Runs the watchdog's startup after `locked-use.pending` exists and before
+/// its first report. Until the watchdog reports a ready cover (`R`) the owner
+/// does not ask the lock screen for authorization and the plugin cannot
+/// consume the nonce, so a startup that fails here cannot have let an
+/// authorization start: the marker is removed again instead of keeping the
+/// login in quarantine (ADR 0308). The flag says whether it was removed; if
+/// not, the marker stays and the quarantine with it.
+fn before_cover<T>(
+    marker: &Path,
+    startup: impl FnOnce() -> Result<T, String>,
+) -> Result<T, (String, bool)> {
+    startup().map_err(|error| match std::fs::remove_file(marker) {
+        Ok(()) => (error, true),
+        Err(e) => (format!("{error}; marker kept: {e}"), false),
+    })
 }
 
 /// The owner must write a heartbeat at least this often.
@@ -868,6 +982,47 @@ mod heartbeat_tests {
                         || (expected == "unlocked" && observed == Screen::Unlocked)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_startup_that_fails_before_the_cover_removes_its_marker() {
+        let dir = std::env::temp_dir().join(format!(
+            "muster-locked-use-marker-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("locked-use.pending");
+
+        // No display to cover: nothing was reported, so nothing can have been
+        // authorized, and the login is not quarantined.
+        std::fs::write(&marker, "501:100002:00\n").unwrap();
+        let failed = before_cover::<()>(&marker, || Err("no display to cover".into()));
+        assert_eq!(failed, Err(("no display to cover".into(), true)));
+        assert!(!marker.exists());
+
+        // A raised cover keeps the marker until the owner's release.
+        std::fs::write(&marker, "501:100002:00\n").unwrap();
+        assert_eq!(before_cover(&marker, || Ok(7)), Ok(7));
+        assert!(marker.exists());
+
+        // A marker that cannot be removed stays, and so does the quarantine.
+        std::fs::remove_file(&marker).unwrap();
+        let (error, cleared) =
+            before_cover::<()>(&marker, || Err("cannot cover every display".into())).unwrap_err();
+        assert!(!cleared);
+        assert!(error.starts_with("cannot cover every display; marker kept: "));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_watchdogs_confirmation_counts_as_released() {
+        let now = Instant::now();
+        assert!(released(Some((b'F', now))));
+        assert!(!released(None));
+        for status in *b"RVHICEQ" {
+            assert!(!released(Some((status, now))));
         }
     }
 

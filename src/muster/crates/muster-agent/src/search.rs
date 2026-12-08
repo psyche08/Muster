@@ -59,6 +59,7 @@ impl AgentService {
         query: &str,
         cursor: &str,
         sessions: Vec<AgentSession>,
+        transcripts: &std::collections::HashMap<String, String>,
         limit: usize,
     ) -> Result<AgentSessionPage, Error> {
         let query = query.trim().to_string();
@@ -77,7 +78,14 @@ impl AgentService {
             sessions
                 .into_iter()
                 .map(|s| {
-                    let d = inner.catalog.get(&s.id).cloned();
+                    let (id, provider) = transcripts
+                        .get(&s.id)
+                        .map_or((&s.id, s.provider.as_str()), |sdk| (sdk, "claude"));
+                    let d = inner
+                        .catalog
+                        .get(id)
+                        .filter(|d| d.provider.as_str() == provider)
+                        .cloned();
                     (s, d)
                 })
                 .collect()
@@ -128,15 +136,9 @@ fn scan(
             page.sessions.push(session);
             continue;
         }
-        let Some(d) = discovered.filter(|d| {
-            !d.archived
-                && d.provider.as_str() == session.provider
-                && !d.hidden
-                && matches!(
-                    d.provider,
-                    crate::Provider::Codex | crate::Provider::Claude | crate::Provider::Deepseek
-                )
-        }) else {
+        let Some(d) = discovered
+            .filter(|d| !d.archived && !d.hidden && d.provider.profile().records.is_some())
+        else {
             partial = true;
             continue;
         };
@@ -163,7 +165,7 @@ fn scan(
         };
         // A log of Zstandard frames is searched in its decoded stream: the
         // limits and offsets count decoded bytes, as the viewer's do.
-        let file: Box<dyn Read> = if d.path.extension().is_some_and(|e| e == "zstd") {
+        let file: Box<dyn Read> = if crate::transcript::compressed(&d.path) {
             Box::new(crate::transcript::FrameReader::new(file))
         } else {
             Box::new(file)
@@ -300,10 +302,7 @@ mod tests {
 #[cfg(test)]
 mod transcript_tests {
     use super::*;
-    use crate::{
-        model::{Provider, SessionMeta},
-        viewer::Discovered,
-    };
+    use crate::{model::SessionMeta, viewer::Discovered};
     #[test]
     fn searches_provider_text_but_not_tool_output_or_system_wrappers() {
         let dir = tempfile::tempdir().unwrap();
@@ -320,7 +319,7 @@ mod transcript_tests {
         .unwrap();
         let d = Discovered {
             id: "session".into(),
-            provider: Provider::Claude,
+            provider: crate::claude::PROVIDER,
             path,
             modified: std::time::SystemTime::now(),
             size: 0,
@@ -331,6 +330,8 @@ mod transcript_tests {
             meta: SessionMeta::default(),
             custom_title: false,
             entrypoint: None,
+            launch: "",
+            muster_archivable: false,
         };
         let docs = vec![(
             AgentSession {
@@ -393,7 +394,7 @@ mod transcript_tests {
         std::fs::write(&path, log).unwrap();
         let d = Discovered {
             id: id.into(),
-            provider: Provider::Deepseek,
+            provider: crate::deepseek::PROVIDER,
             path,
             modified: std::time::SystemTime::now(),
             size: 0,
@@ -404,6 +405,8 @@ mod transcript_tests {
             meta: SessionMeta::default(),
             custom_title: false,
             entrypoint: None,
+            launch: "",
+            muster_archivable: false,
         };
         let docs = vec![(
             AgentSession {

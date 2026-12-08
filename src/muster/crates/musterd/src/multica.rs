@@ -1,5 +1,6 @@
 //! Local-owner Apple container lifecycle; credentials never cross the app ABI.
 use crate::Error;
+use muster_agent::native_runtime;
 use muster_proto::v1;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -8,10 +9,12 @@ use std::{
 };
 mod bridge;
 mod browse;
+mod host_state;
 mod image;
 mod installation;
 pub(crate) mod operations;
 pub(crate) mod ownership;
+mod routes;
 pub(crate) mod service;
 mod task_session;
 
@@ -29,6 +32,63 @@ struct Config {
     installed: bool,
     // Stable shared path retained after a physical data-directory migration.
     mount_dir: String,
+    // Per-provider runtime routes (ADR 0374), changed only by the ROUTE
+    // action. A missing provider is `auto`. Daemons before ADR 0374 ignore
+    // this field and keep the automatic route.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    routes: std::collections::BTreeMap<String, RouteConfig>,
+}
+/// One stored route. The kind stays text so a name from a newer daemon is
+/// read back as unknown (and refused) instead of making the file unreadable.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct RouteConfig {
+    kind: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    catboss_model: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    custom_path: String,
+}
+impl Config {
+    /// The stored route for `provider`; `None` when its kind is unknown to
+    /// this daemon, which takes no new task rather than guessing.
+    fn route(&self, provider: &str) -> Option<native_runtime::Route> {
+        let Some(saved) = self.routes.get(provider) else {
+            return Some(native_runtime::Route::default());
+        };
+        Some(native_runtime::Route {
+            kind: native_runtime::RouteKind::parse(&saved.kind)?,
+            catboss_model: saved.catboss_model.clone(),
+            custom_path: PathBuf::from(&saved.custom_path),
+        })
+    }
+    fn set_route(&mut self, provider: &str, route: &native_runtime::Route) {
+        if route.kind == native_runtime::RouteKind::Auto {
+            self.routes.remove(provider);
+            return;
+        }
+        self.routes.insert(
+            provider.into(),
+            RouteConfig {
+                kind: route.kind.name().into(),
+                catboss_model: route.catboss_model.clone(),
+                custom_path: route.custom_path.to_string_lossy().into_owned(),
+            },
+        );
+    }
+}
+/// Read a stored configuration; a missing file is the default one.
+fn read_config(path: &Path) -> Result<Config, Error> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|_| Error::Invalid("Multica configuration is unreadable".into())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config {
+            data_dir: default_root(),
+            container_name: "muster-multica".into(),
+            ..Default::default()
+        }),
+        Err(e) => Err(io(e)),
+    }
 }
 pub struct Manager {
     installation: installation::Installation,
@@ -82,22 +142,51 @@ impl Manager {
             .await
     }
     fn load(&self) -> Result<Config, Error> {
-        match std::fs::read(&self.path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|_| Error::Invalid("Multica configuration is unreadable".into())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config {
-                data_dir: default_root(),
-                container_name: "muster-multica".into(),
-                ..Default::default()
-            }),
-            Err(e) => Err(io(e)),
-        }
+        read_config(&self.path)
     }
     fn save(&self, config: &Config) -> Result<(), Error> {
         let bytes = serde_json::to_vec(config).map_err(|e| Error::Invalid(e.to_string()))?;
         let temp = self.path.with_extension("json.tmp");
         private_write(&temp, &bytes)?;
         std::fs::rename(temp, &self.path).map_err(io)
+    }
+    /// Store one provider's route after checking it against this host. Only
+    /// an installed or adopted configuration takes a route: writing the file
+    /// first would change how an existing container is adopted.
+    fn set_route(
+        &self,
+        r: v1::MulticaRoute,
+        inventory: impl Fn(&str) -> native_runtime::Inventory,
+    ) -> Result<(), Error> {
+        if !self.path.is_file() {
+            return Err(Error::Invalid(
+                "Install or adopt Multica before choosing a runtime route".into(),
+            ));
+        }
+        let kind = v1::multica_route::Kind::try_from(r.kind)
+            .ok()
+            .map(routes::route_kind)
+            .ok_or_else(|| Error::Invalid("Unknown runtime route".into()))?;
+        let route = native_runtime::Route {
+            kind,
+            catboss_model: r.catboss_model.trim().into(),
+            custom_path: PathBuf::from(r.custom_path.trim()),
+        };
+        let inventory = inventory(&r.provider);
+        let route = native_runtime::validate_route(&r.provider, route, &inventory)?;
+        let mut c = self.load()?;
+        // A program the container can write would never be run; refuse it
+        // rather than store a route that takes no task.
+        if route.kind != native_runtime::RouteKind::Auto
+            && routes::resolve(&route, &inventory, &routes::mounted_roots(&c))?
+                == native_runtime::Destination::Unavailable
+        {
+            return Err(Error::Invalid(
+                "The selected runtime is inside a directory the Multica container can write".into(),
+            ));
+        }
+        c.set_route(&r.provider, &route);
+        self.save(&c)
     }
     async fn observed(&self, mut c: Config) -> Result<(Config, Option<serde_json::Value>), Error> {
         let list = self
@@ -188,6 +277,11 @@ impl Manager {
             .gate
             .try_lock()
             .map_err(|_| Error::Busy("Multica setup is already running".into()))?;
+        if action == v1::multica_request::Action::Route {
+            // Boxed so a second reconciliation future does not enlarge the
+            // RPC dispatch future, which already runs close to its stack.
+            return Box::pin(self.route(r.route.unwrap_or_default(), socket)).await;
+        }
         let installing = action == v1::multica_request::Action::Install;
         let _attempt = installing.then(|| self.installation.begin());
         let mut result = self.request_inner(r, socket, action).await;
@@ -213,6 +307,25 @@ impl Manager {
             }
         }
         result
+    }
+    /// ROUTE: store one provider's route, then apply it to a running
+    /// container's wrappers. Never starts a container, daemon or task.
+    async fn route(
+        &self,
+        route: v1::MulticaRoute,
+        socket: &Path,
+    ) -> Result<v1::MulticaStatus, Error> {
+        self.set_route(route, routes::inventory)?;
+        let c = self.load()?;
+        if c.keep_alive || c.runtime_bridge {
+            *self.last_error.lock().unwrap() = self
+                .reconcile_runtime(&c, socket)
+                .await
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+        }
+        self.status().await
     }
     async fn request_inner(
         &self,
@@ -321,7 +434,7 @@ impl Manager {
                     "set -eu; command -v git >/dev/null && command -v ssh >/dev/null && command -v socat >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git openssh-client socat; }"], 300).await?;
             }
             if action == v1::multica_request::Action::Install
-                && !Path::new(&c.data_dir).join("bin/multica").is_file()
+                && !host_state::host_cli(&self.path, &routes::mounted_roots(&c))?.is_file()
             {
                 install_host(self, &c).await?;
             }
@@ -402,7 +515,15 @@ impl Manager {
             quote(&c.container_name)
         );
         let progress = self.installation.snapshot();
+        // Routes are offered only where ROUTE can store one: an adopted
+        // container without a saved configuration gets none.
+        let routes = if self.path.is_file() {
+            routes::statuses(&c)
+        } else {
+            Vec::new()
+        };
         Ok(v1::MulticaStatus {
+            routes,
             supported: true,
             installed,
             running: daemon,
@@ -430,7 +551,7 @@ impl Manager {
         if c.data_dir.is_empty() || (!c.keep_alive && !c.runtime_bridge) {
             return;
         }
-        if let Err(error) = bridge::revoke_stale(&c) {
+        if let Err(error) = bridge::revoke_stale(&self.path, &c) {
             log::warn!("Multica task credential cleanup failed: {error}");
         }
     }
@@ -509,6 +630,7 @@ impl Manager {
         })?;
         if row["status"]["state"] != "running" {
             image::prepare(self, c).await?;
+            host_state::plain_mount_sources(&shared_roots(c), mount_sources(&row))?;
             self.command(&["start", &c.container_name], 60).await?;
         }
         if c.managed || c.runtime_bridge {
@@ -640,6 +762,9 @@ fn validate(r: v1::MulticaRequest, old: &Config) -> Result<Config, Error> {
         runtime_bridge: old.runtime_bridge,
         installed: old.installed,
         mount_dir: old.mount_dir.clone(),
+        // Only ROUTE changes routes; a SAVE or INSTALL, including one from a
+        // shell that predates them, keeps what is stored.
+        routes: old.routes.clone(),
     })
 }
 // A save adopts a completed offline migration. It never creates a legacy
@@ -695,6 +820,23 @@ fn mounts_match(c: &Config, row: &serde_json::Value) -> bool {
         mounted(data, data)
     }
 }
+/// The bind-mount sources Apple `container` records for a container.
+fn mount_sources(row: &serde_json::Value) -> impl Iterator<Item = &Path> {
+    row["configuration"]["mounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|mount| mount["source"].as_str().map(Path::new))
+}
+/// The data root and the shared path it is mounted at: the roots below which
+/// every bind-mount source must be a plain directory (ADR 0379).
+fn shared_roots(c: &Config) -> Vec<PathBuf> {
+    [&c.data_dir, &c.mount_dir]
+        .into_iter()
+        .filter(|root| !root.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
 /// The first line of a guest `multica --version` probe, bounded and printable.
 fn version_text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)
@@ -708,16 +850,39 @@ fn version_text(bytes: &[u8]) -> String {
         .trim()
         .to_owned()
 }
+/// Replace `path` with a private file holding `bytes`. The container can
+/// write the data root and could leave a link where a host write lands, so
+/// the bytes go to a new randomly named file, created exclusively (a link
+/// there refuses it), which is then renamed over `path`: a rename replaces a
+/// link at `path` instead of writing through it (ADR 0379).
 fn private_write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     use std::io::Write;
+    let name = path
+        .file_name()
+        .ok_or_else(|| Error::Invalid("A private file needs a name".into()))?;
+    let temp = path.with_file_name(format!(
+        ".{}.{}.tmp",
+        name.to_string_lossy(),
+        hex::encode(rand::random::<[u8; 8]>())
+    ));
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(path).map_err(io)?.write_all(bytes).map_err(io)
+    let written = options
+        .open(&temp)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written.map_err(io)
 }
 async fn run(executable: &Path, args: &[&str], seconds: u64) -> Result<Vec<u8>, Error> {
     let mut command = tokio::process::Command::new(executable);
@@ -791,7 +956,7 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
     }
     std::fs::create_dir_all(root).map_err(io)?;
     private_write(&marker, b"muster-multica-v1")?;
-    for child in ["config", "workspaces", "bin"] {
+    for child in ["config", "workspaces"] {
         std::fs::create_dir_all(root.join(child)).map_err(io)?;
     }
     #[cfg(unix)]
@@ -804,6 +969,11 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
         include_bytes!("../../../deploy/multica/runtime-command"),
     )?;
     if create {
+        let shared = PathBuf::from(workspaces(c));
+        host_state::plain_mount_sources(
+            &shared_roots(c),
+            [root, root.join("config").as_path(), shared.as_path()],
+        )?;
         manager
             .installation
             .stage("下载容器镜像并创建容器（可能需要几分钟）");
@@ -861,9 +1031,10 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
     install_host(manager, c).await
 }
 
-async fn install_host(manager: &Manager, c: &Config) -> Result<(), Error> {
-    let root = Path::new(&c.data_dir);
-    manager.installation.stage("安装本机 Multica CLI");
+/// Copy a host Multica CLI already installed on this Mac into the host-only
+/// store (ADR 0379); `false` when none answers as Multica. Nothing is
+/// downloaded, so maintenance may call it.
+async fn provision_local_host_cli(manager: &Manager, c: &Config) -> Result<bool, Error> {
     #[cfg(test)]
     let mut candidates = manager.host_cli_candidates.clone().unwrap_or_default();
     #[cfg(not(test))]
@@ -877,59 +1048,82 @@ async fn install_host(manager: &Manager, c: &Config) -> Result<(), Error> {
             PathBuf::from("/usr/local/bin/multica"),
         ]);
     }
+    let roots = routes::mounted_roots(c);
     for candidate in candidates {
+        // A copy the container could have written is never a source.
+        if !candidate.is_absolute() || host_state::inside(&candidate, &roots) {
+            continue;
+        }
         if let Ok(version) = run(&candidate, &["--version"], 5).await
             && String::from_utf8_lossy(&version)
                 .trim_start()
                 .starts_with("multica ")
         {
-            std::fs::create_dir_all(root.join("bin")).map_err(io)?;
-            std::fs::copy(&candidate, root.join("bin/multica")).map_err(io)?;
+            let target = host_state::host_cli(&manager.path, &roots)?;
+            let temp = target.with_file_name(".multica.tmp");
+            let _ = std::fs::remove_file(&temp);
+            std::fs::copy(&candidate, &temp).map_err(io)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(
-                    root.join("bin/multica"),
-                    std::fs::Permissions::from_mode(0o755),
-                )
-                .map_err(io)?;
+                std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o755))
+                    .map_err(io)?;
             }
-            return Ok(());
+            std::fs::rename(&temp, &target).map_err(io)?;
+            return Ok(true);
         }
+    }
+    Ok(false)
+}
+
+/// Install the host Multica CLI into the host-only store beside the
+/// configuration, never into the data root the container mounts (ADR 0379).
+async fn install_host(manager: &Manager, c: &Config) -> Result<(), Error> {
+    manager.installation.stage("安装本机 Multica CLI");
+    if provision_local_host_cli(manager, c).await? {
+        return Ok(());
     }
     if c.installer_url.is_empty() {
         return Err(Error::Invalid(
             "Enter the trusted HTTPS Multica installer URL".into(),
         ));
     }
-    let installer = root.join("install.sh");
-    manager
-        .installation
-        .run(
-            tokio::process::Command::new("/usr/bin/curl")
-                .args([
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "-fsSL",
-                    &c.installer_url,
-                    "-o",
-                ])
-                .arg(&installer),
-            60,
-        )
-        .await?;
-    manager
-        .installation
-        .run(
-            tokio::process::Command::new("/bin/bash")
-                .arg(&installer)
-                .env("MULTICA_BIN_DIR", root.join("bin")),
-            120,
-        )
-        .await?;
-    if !root.join("bin/multica").is_file() {
+    let roots = routes::mounted_roots(c);
+    let bin = host_state::host_bin(&manager.path, &roots)?;
+    let installer = host_state::installer(&manager.path, &roots)?;
+    let _ = std::fs::remove_file(&installer);
+    let result = async {
+        manager
+            .installation
+            .run(
+                tokio::process::Command::new("/usr/bin/curl")
+                    .args([
+                        "--proto",
+                        "=https",
+                        "--proto-redir",
+                        "=https",
+                        "-fsSL",
+                        &c.installer_url,
+                        "-o",
+                    ])
+                    .arg(&installer),
+                60,
+            )
+            .await?;
+        manager
+            .installation
+            .run(
+                tokio::process::Command::new("/bin/bash")
+                    .arg(&installer)
+                    .env("MULTICA_BIN_DIR", &bin),
+                120,
+            )
+            .await
+    }
+    .await;
+    let _ = std::fs::remove_file(&installer);
+    result?;
+    if !bin.join("multica").is_file() {
         return Err(Error::Unavailable(
             "Host Multica CLI installation failed".into(),
         ));
@@ -1026,6 +1220,144 @@ mod tests {
                 .iter()
                 .any(|a| a == "MULTICA_CODEX_PATH=/usr/local/bin/codex")
         );
+    }
+    fn route_request(provider: &str, kind: v1::multica_route::Kind) -> v1::MulticaRoute {
+        v1::MulticaRoute {
+            provider: provider.into(),
+            kind: kind as i32,
+            ..Default::default()
+        }
+    }
+    /// A native executable that is never run.
+    #[cfg(unix)]
+    fn native_fixture(path: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"\xcf\xfa\xed\xfe").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_path_buf()
+    }
+    /// A host whose only runtime is the native CLI `cli`.
+    fn fixture_host(cli: &Path) -> impl Fn(&str) -> native_runtime::Inventory {
+        move |_: &str| native_runtime::Inventory {
+            desktop: Some(false),
+            cli: Some(cli.to_path_buf()),
+            orca: None,
+            catboss_port: Ok(3425),
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn routes_default_to_auto_and_survive_saves_and_restarts() {
+        use native_runtime::{Route, RouteKind};
+        use v1::multica_route::Kind;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::new(dir.path());
+        let cli = native_fixture(&dir.path().join("host-bin/fixture-cli"));
+        let fixture_host = fixture_host(&cli);
+        let fixture_host = &fixture_host;
+        let data = dir.path().join("Multica");
+        // A configuration written before ADR 0374 has no routes.
+        std::fs::write(
+            &manager.path,
+            serde_json::json!({"data_dir": data, "container_name": "mlt", "runtime_bridge": true})
+                .to_string(),
+        )
+        .unwrap();
+        let old = manager.load().unwrap();
+        assert!(old.routes.is_empty());
+        for provider in ["codex", "claude"] {
+            assert_eq!(old.route(provider), Some(Route::default()));
+        }
+
+        let mut catboss = route_request("codex", Kind::Catboss);
+        catboss.catboss_model = " example/coding ".into();
+        catboss.custom_path = "/ignored".into();
+        manager.set_route(catboss, fixture_host).unwrap();
+        let stored = Manager::new(dir.path()).load().unwrap();
+        assert_eq!(
+            stored.route("codex"),
+            Some(Route {
+                kind: RouteKind::Catboss,
+                catboss_model: "example/coding".into(),
+                custom_path: PathBuf::new(),
+            })
+        );
+        assert_eq!(stored.route("claude"), Some(Route::default()));
+        assert!(stored.runtime_bridge);
+
+        // A SAVE or INSTALL, including one from a shell without routes,
+        // keeps them.
+        let saved = validate(request(Path::new(&stored.data_dir)), &stored).unwrap();
+        assert_eq!(saved.routes, stored.routes);
+
+        // Refused choices change nothing, among them a custom program in a
+        // root the container can write.
+        let mounted = native_fixture(&data.join("workspaces/codex"));
+        let mut in_mount = route_request("codex", Kind::Custom);
+        in_mount.custom_path = mounted.to_string_lossy().into_owned();
+        let mut outside = in_mount.clone();
+        outside.custom_path = cli.to_string_lossy().into_owned();
+        for refused in [
+            route_request("claude", Kind::Desktop),
+            route_request("codex", Kind::Orca),
+            route_request("claude", Kind::Custom),
+            route_request("kiro", Kind::Cli),
+            in_mount,
+            v1::MulticaRoute {
+                provider: "codex".into(),
+                kind: 99,
+                ..Default::default()
+            },
+        ] {
+            assert!(
+                manager.set_route(refused.clone(), fixture_host).is_err(),
+                "{refused:?}"
+            );
+        }
+        assert_eq!(manager.load().unwrap().routes, stored.routes);
+        manager.set_route(outside, fixture_host).unwrap();
+        assert_eq!(
+            manager.load().unwrap().route("codex").unwrap().custom_path,
+            cli
+        );
+
+        // Back to automatic removes the entry and the key.
+        manager
+            .set_route(route_request("codex", Kind::Auto), fixture_host)
+            .unwrap();
+        let text = std::fs::read_to_string(&manager.path).unwrap();
+        assert!(!text.contains("routes"), "{text}");
+    }
+    #[test]
+    fn routes_need_an_installed_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::new(dir.path());
+        assert!(
+            manager
+                .set_route(
+                    route_request("codex", v1::multica_route::Kind::Cli),
+                    fixture_host(Path::new("/unused"))
+                )
+                .is_err()
+        );
+        assert!(
+            !manager.path.exists(),
+            "a route must not create the file that decides container adoption"
+        );
+    }
+    #[test]
+    fn a_route_from_a_newer_daemon_is_unavailable_not_automatic() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::new(dir.path());
+        std::fs::write(
+            &manager.path,
+            r#"{"container_name":"mlt","routes":{"codex":{"kind":"future-route","detail":1}}}"#,
+        )
+        .unwrap();
+        let c = manager.load().unwrap();
+        assert_eq!(c.route("codex"), None);
+        assert_eq!(c.route("claude"), Some(native_runtime::Route::default()));
     }
     #[test]
     fn migration_requires_removed_old_root_and_matching_mounts() {
@@ -1221,6 +1553,91 @@ esac
         }
     }
 
+    /// A stopped installed container whose recorded bind mounts are the data
+    /// root, its `config` and its `workspaces`, as `install` creates them.
+    #[cfg(unix)]
+    fn mounted_container(dir: &Path, data: &Path) -> PathBuf {
+        let script = dir.join("container-fixture");
+        let mounts = serde_json::json!([
+            {"source": data, "destination": "/muster"},
+            {"source": data.join("config"), "destination": "/root/.multica"},
+            {"source": data.join("workspaces"), "destination": data.join("workspaces")},
+        ]);
+        std::fs::write(
+            &script,
+            format!(
+                r#"#!/bin/sh
+set -eu
+root=$(dirname "$0")
+printf '%s\n' "$*" >> "$root/calls"
+case "$1" in
+list) printf '%s' '[{{"id":"mlt","status":{{"state":"stopped"}},"configuration":{{"mounts":{mounts}}}}}]' ;;
+*) exit 0 ;;
+esac
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        script
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_container_never_starts_or_is_created_over_a_linked_mount_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("Multica");
+        let victim = dir.path().join("victim");
+        for path in [data.join("config"), data.join("workspaces"), victim.clone()] {
+            std::fs::create_dir_all(&path).unwrap();
+        }
+        let mut manager = Manager::new(dir.path());
+        manager.executable = Some(mounted_container(dir.path(), &data));
+        let c = Config {
+            container_name: "mlt".into(),
+            data_dir: data.to_string_lossy().into_owned(),
+            managed: true,
+            keep_alive: true,
+            ..Default::default()
+        };
+        manager.save(&c).unwrap();
+        let calls = || std::fs::read_to_string(dir.path().join("calls")).unwrap_or_default();
+
+        // A task replaced `config` with a link to a host directory: Apple
+        // `container` would mount the link's target at the next start.
+        std::fs::rename(data.join("config"), data.join("config-moved")).unwrap();
+        std::os::unix::fs::symlink(&victim, data.join("config")).unwrap();
+        manager.maintain(Path::new("unused.sock")).await;
+        assert!(
+            !calls().lines().any(|line| line.starts_with("start ")),
+            "{}",
+            calls()
+        );
+        let error = manager.last_error.lock().unwrap().clone();
+        assert!(error.contains("not a plain directory"), "{error}");
+
+        // Install never creates a container over the link either.
+        std::fs::write(data.join(".muster-owned"), b"muster-multica-v1").unwrap();
+        manager.host_cli_candidates = Some(vec![fake_host_cli(dir.path())]);
+        assert!(install(&manager, &c, true).await.is_err());
+        assert!(
+            !calls().lines().any(|line| line.starts_with("run ")),
+            "{}",
+            calls()
+        );
+        assert!(std::fs::read_dir(&victim).unwrap().next().is_none());
+
+        // Restored as a directory, the container starts again.
+        std::fs::remove_file(data.join("config")).unwrap();
+        std::fs::rename(data.join("config-moved"), data.join("config")).unwrap();
+        manager.maintain(Path::new("unused.sock")).await;
+        assert!(
+            calls().lines().any(|line| line == "start mlt"),
+            "{}",
+            calls()
+        );
+    }
+
     fn fake_container(root: &Path, fail_run: bool) -> PathBuf {
         let script = root.join("container");
         std::fs::write(
@@ -1275,11 +1692,14 @@ esac
             std::fs::read(data.join(".muster-owned")).unwrap(),
             b"muster-multica-v1"
         );
-        for child in ["config", "workspaces", "bin"] {
+        for child in ["config", "workspaces"] {
             assert!(data.join(child).is_dir(), "{child}");
         }
         assert!(data.join("runtime-command").is_file());
-        let host_cli = data.join("bin/multica");
+        // The host CLI is kept beside the configuration, never in the data
+        // root the container mounts (ADR 0379).
+        assert!(!data.join("bin").exists());
+        let host_cli = dir.path().join("multica-bin/multica");
         assert!(host_cli.is_file());
         #[cfg(unix)]
         {
@@ -1303,6 +1723,30 @@ esac
         ] {
             assert!(log.contains(stage), "{stage}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_host_cli_is_copied_only_from_outside_the_data_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut manager = Manager::new(dir.path());
+        let data = dir.path().join("Multica");
+        std::fs::create_dir_all(data.join("bin")).unwrap();
+        let planted = fake_host_cli(&data.join("bin"));
+        let c = Config {
+            data_dir: data.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let target = dir.path().join("multica-bin/multica");
+        manager.host_cli_candidates = Some(vec![planted.clone(), "relative/multica".into()]);
+        assert!(!provision_local_host_cli(&manager, &c).await.unwrap());
+        assert!(!target.exists());
+        let host = fake_host_cli(dir.path());
+        manager.host_cli_candidates = Some(vec![planted, host.clone()]);
+        assert!(provision_local_host_cli(&manager, &c).await.unwrap());
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            std::fs::read(&host).unwrap()
+        );
     }
 
     #[tokio::test]
@@ -1395,6 +1839,59 @@ esac
         let status = manager.status().await.unwrap();
         assert!(status.migration_required);
         assert_eq!(status.version, "multica 0.6.5");
+    }
+
+    #[tokio::test]
+    async fn routes_are_offered_only_where_they_can_be_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("Multica");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = serde_json::json!([{
+            "id": "mlt",
+            "status": {"state": "running"},
+            "configuration": {"mounts": [{"source": data, "destination": data}]},
+        }]);
+        let script = dir.path().join("container");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in\n  'list --all --format json') echo '{row}' ;;\n  *) exit 0 ;;\nesac\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut manager = Manager::new(dir.path());
+        manager.executable = Some(script);
+
+        // An adopted container without a saved configuration: ROUTE would be
+        // refused, so Settings is offered no route.
+        let adopted = manager.status().await.unwrap();
+        assert!(adopted.installed, "{adopted:?}");
+        assert!(adopted.routes.is_empty());
+        let route = v1::MulticaRoute {
+            provider: "codex".into(),
+            kind: v1::multica_route::Kind::Auto as i32,
+            ..Default::default()
+        };
+        assert!(
+            manager
+                .set_route(route, |_: &str| -> native_runtime::Inventory {
+                    unreachable!("no route is checked without a configuration")
+                })
+                .is_err()
+        );
+
+        // Once the configuration is saved, every provider's route is offered.
+        manager
+            .save(&Config {
+                data_dir: data.to_string_lossy().into_owned(),
+                container_name: "mlt".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let saved = manager.status().await.unwrap();
+        let providers: Vec<&str> = saved.routes.iter().map(|r| r.provider.as_str()).collect();
+        assert_eq!(providers, ["codex", "claude"]);
     }
 
     #[tokio::test]

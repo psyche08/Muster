@@ -125,7 +125,7 @@ struct WorkspaceWelcome: View {
     var body: some View {
         VStack(spacing: 14) {
             MusterMark(size: 72)
-            Text(chat ? "Chat with \(appName)" : "Your agents").font(.title2.weight(.semibold))
+            Text(chat ? "Chat with \(appName)" : "Your agents").chatFont(.screenTitle)
             Text(chat
                  ? "Choose a conversation on the left, or start a new one. It is shown in \(appName) on a Mac, and its replies are read from there."
                  : "Choose a Claude or Codex session on the left to follow it and send it messages.")
@@ -143,10 +143,11 @@ struct WorkspaceWelcome: View {
     }
 }
 
-/// A desktop chat's model and effort, as the app on the Mac offers them.
-/// Opening reads them there (the Mac shows its picker briefly); a tap
-/// chooses by name. What cannot be set through Accessibility is shown with
-/// the app's reason.
+/// A session's model and effort with their descriptions: the secondary
+/// entry beside the composer's model menu (ADR 0377), on the Mac and the
+/// phone alike. Opening reads them (a desktop app's picker shows briefly);
+/// a tap chooses by name. What cannot be set is shown with its reason; a
+/// fixed model is shown but not offered.
 struct ChatOptionsSheet: View {
     let core: MusterCore
     let chat: Muster_App_ChatView
@@ -168,7 +169,7 @@ struct ChatOptionsSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(model.name)
                                     if !model.detail.isEmpty {
-                                        Text(model.detail).font(.caption).foregroundStyle(.secondary)
+                                        Text(model.detail).chatFont(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer()
@@ -177,7 +178,7 @@ struct ChatOptionsSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(chat.chatOptionsBusy || model.selected)
+                        .disabled(chat.chatOptionsBusy || model.selected || !chat.modelEditable)
                     }
                 }
                 Section {
@@ -190,7 +191,7 @@ struct ChatOptionsSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(effort.name)
                                     if !effort.detail.isEmpty {
-                                        Text(effort.detail).font(.caption).foregroundStyle(.secondary)
+                                        Text(effort.detail).chatFont(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer()
@@ -199,7 +200,7 @@ struct ChatOptionsSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(chat.chatOptionsBusy || effort.selected)
+                        .disabled(chat.chatOptionsBusy || effort.selected || !chat.modelEditable)
                     }
                 } header: {
                     Text("Reasoning")

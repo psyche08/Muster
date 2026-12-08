@@ -1,7 +1,10 @@
 //! Owns native provider children and their durable CLI session journal.
+pub mod catboss;
+mod options;
 mod process;
 pub(crate) mod program;
 mod translate;
+mod workspace;
 use super::{Action, Error, diagnostic, render, string};
 use muster_proto::v1::{AgentSession, QuestionAnswer};
 use process::Process;
@@ -16,12 +19,22 @@ use std::sync::{
 };
 use std::time::Duration;
 
+struct CatalogEvidence {
+    updated: u64,
+    pending_generation: Option<String>,
+    outcome: Option<String>,
+    observed: Option<u64>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Session {
     id: String,
     agent: String,
     cwd: String,
     provider_id: String,
+    // Existing persisted sessions retain the key used by receipts and callbacks.
+    #[serde(default)]
+    scoped_session_id: bool,
     #[serde(default)]
     stream_message: String,
     generation: String,
@@ -29,6 +42,56 @@ struct Session {
     state: String,
     #[serde(default)]
     created_at: u64,
+    /// Claude's `--permission-mode`; empty is `default`. Kept with the
+    /// session so a child started again after a restart runs the same way.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    permission_mode: String,
+    /// The worktree name this session was opened in, if any; `cwd` is its path.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    worktree: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    catboss_model: String,
+    /// The model and service tier the provider reported for this session,
+    /// used only to price turn usage (ADR 0375). Display only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    usage_model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    usage_tier: String,
+    /// The last cumulative token total Codex reported for this thread, so a
+    /// repeated report is not counted as a new request in a later turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    usage_total: Option<u64>,
+    /// The model and reasoning effort chosen in Muster (ADR 0377), as the
+    /// CLI names them; empty keeps the CLI's own. Kept with the session so a
+    /// child started again after a restart runs the same way. Older
+    /// journals lack them and read as empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    effort: String,
+}
+/// What a create may ask for beyond its directory and agent; see
+/// `OrcaCreateRequest` fields 5-7. The default is a session in the named
+/// directory itself, Claude in its default permission mode, nothing trusted.
+#[derive(Clone, Debug, Default)]
+pub struct CreateOptions {
+    /// `""`/`default`, or `auto` for Claude.
+    pub permission_mode: String,
+    /// Run in `<main checkout>/.claude/worktrees/<name>` of the directory's
+    /// repository, added detached at `HEAD` if it does not exist.
+    pub worktree: String,
+    /// Record the session directory as trusted in Claude Code's config.
+    pub trust: bool,
+    /// Empty selects the CLI's ordinary account and configuration.
+    pub catboss_model: String,
+    /// The CLI's own model, as it names it; empty keeps its default. Kept
+    /// with the session like a model chosen later (ADR 0377, 0389).
+    pub model: String,
+}
+impl Session {
+    fn cli(&self) -> &'static muster_core::apps::NativeCli {
+        muster_core::apps::native_cli_for_agent(&self.agent).expect("validated stored CLI agent")
+    }
 }
 struct Store {
     db: Connection,
@@ -41,6 +104,7 @@ pub struct NativeRuntime {
     mutations: tokio::sync::Mutex<()>,
     stopped: AtomicBool,
     owner: Weak<Self>,
+    journal_dir: PathBuf,
     programs: HashMap<String, PathBuf>,
     /// Per-session environment for the provider child, by session id.
     ///
@@ -92,6 +156,9 @@ impl NativeRuntime {
                 .map(|row| {
                     let mut s: Session = serde_json::from_str(&row.map_err(db_error)?)
                         .map_err(|_| unavailable("CLI session store is corrupt"))?;
+                    if muster_core::apps::native_cli_for_agent(&s.agent).is_none() {
+                        return Err(unavailable("Unknown CLI agent in session store"));
+                    }
                     // A persisted state never proves that an old child is alive.
                     s.generation.clear();
                     s.turn.clear();
@@ -100,6 +167,9 @@ impl NativeRuntime {
                 })
                 .collect::<Result<HashMap<_, _>, Error>>()?
         };
+        let journal_dir = dir
+            .canonicalize()
+            .map_err(|_| unavailable("CLI journal directory unavailable"))?;
         let runtime = Arc::new_cyclic(|owner| Self {
             store: Mutex::new(Store { db, sessions }),
             running: tokio::sync::Mutex::new(HashMap::new()),
@@ -108,6 +178,7 @@ impl NativeRuntime {
             stopped: AtomicBool::new(false),
             owner: owner.clone(),
             programs,
+            journal_dir,
             session_env: Mutex::new(HashMap::new()),
         });
         // Pending callbacks belonged to the previous process generation.
@@ -125,11 +196,11 @@ impl NativeRuntime {
         Ok(runtime)
     }
     fn program(&self, agent: &str) -> Result<PathBuf, Error> {
+        if muster_core::apps::native_cli_for_agent(agent).is_none() {
+            return Err(Error::Invalid("Unsupported CLI agent".into()));
+        }
         if let Some(path) = self.programs.get(agent) {
             return Ok(path.clone());
-        }
-        if !matches!(agent, "codex" | "claude") {
-            return Err(Error::Invalid("Unsupported CLI agent".into()));
         }
         if let Some(path) = program::resolve(agent) {
             return Ok(path);
@@ -177,6 +248,21 @@ impl NativeRuntime {
     fn items(&self, session: &str) -> Result<Vec<Value>, Error> {
         Self::read_items(&self.store.lock().unwrap(), session)
     }
+    /// One journal item's body, without reading the whole session.
+    fn item_body(&self, session: &str, id: &str) -> Result<Option<Value>, Error> {
+        let store = self.store.lock().unwrap();
+        let body: Option<String> = store
+            .db
+            .query_row(
+                "SELECT body FROM items WHERE session=? AND id=?",
+                params![session, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        body.map(|b| serde_json::from_str(&b).map_err(|_| unavailable("CLI journal is corrupt")))
+            .transpose()
+    }
     fn read_items(store: &Store, session: &str) -> Result<Vec<Value>, Error> {
         let mut q = store.db.prepare("SELECT id,seq,revision,observed,body FROM items WHERE session=? ORDER BY seq LIMIT 10001").map_err(db_error)?;
         let rows = q
@@ -215,63 +301,98 @@ impl NativeRuntime {
         agent: &str,
         operation: &str,
         vars: &HashMap<String, String>,
+        options: &CreateOptions,
     ) -> Result<String, Error> {
         self.ensure_active()?;
         if operation.is_empty() || operation.len() > 8192 {
             return Err(Error::Invalid("Invalid CLI creation operation id".into()));
         }
         self.program(agent)?;
+        catboss::validate(&options.catboss_model, options.trust)?;
+        if !options.model.is_empty() {
+            if !options::valid_value(&options.model) {
+                return Err(Error::Invalid("Choose a model the CLI names".into()));
+            }
+            if !options.catboss_model.is_empty() {
+                return Err(Error::Invalid(
+                    "A CatBoss session's model is its CatBoss model".into(),
+                ));
+            }
+        }
         let env = session_env(vars)?;
+        let mode = workspace::permission_mode(agent, &options.permission_mode)?;
+        if !options.worktree.is_empty() {
+            workspace::check_name(&options.worktree)?;
+        }
+        if options.trust && agent != "claude" {
+            return Err(Error::Invalid(
+                "Folder trust applies to Claude sessions only".into(),
+            ));
+        }
         let path = Path::new(directory);
         if !path.is_absolute() || !path.is_dir() {
             return Err(Error::Invalid(
                 "Choose an existing absolute directory on the target device".into(),
             ));
         }
-        let cwd = std::fs::canonicalize(path)
+        let requested = std::fs::canonicalize(path)
             .map_err(|_| unavailable("Directory unavailable"))?
             .to_str()
             .ok_or_else(|| Error::Invalid("Directory must be UTF-8".into()))?
             .to_owned();
+        let wanted = Wanted {
+            operation,
+            directory: &requested,
+            agent,
+            mode: &mode,
+            worktree: &options.worktree,
+            catboss_model: &options.catboss_model,
+        };
+        let replayed = Self::replayed(&self.store.lock().unwrap(), &wanted)?;
+        if let Some(id) = replayed {
+            return Ok(self.restore_env(id, env));
+        }
+        // Prepared outside the store lock: Git and Claude's config lock can
+        // each take a moment, and neither needs the journal.
+        let cwd = if options.worktree.is_empty() {
+            requested.clone()
+        } else {
+            workspace::worktree(path, &options.worktree)?
+                .to_str()
+                .ok_or_else(|| Error::Invalid("Worktree path must be UTF-8".into()))?
+                .to_owned()
+        };
+        if options.trust {
+            let config =
+                workspace::claude_config(vars.get("CLAUDE_CONFIG_DIR").map(String::as_str))?;
+            workspace::trust(&config, &cwd)?;
+        }
         let mut store = self.store.lock().unwrap();
-        let prior: Option<(String, String, String)> = store
-            .db
-            .query_row(
-                "SELECT directory,agent,session FROM creates WHERE operation=?",
-                [operation],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()
-            .map_err(db_error)?;
-        if let Some((dir, provider, id)) = prior {
-            return if dir == cwd && provider == agent {
-                // A replayed create answers with the session it already made.
-                // Its environment lives only in memory, so take this call's:
-                // after a restart this is the only chance to restore it, and
-                // the ledger has already refused a replay with a different
-                // body.
-                if !env.is_empty() {
-                    self.session_env
-                        .lock()
-                        .unwrap()
-                        .insert(id.clone(), env.clone());
-                }
-                Ok(id)
-            } else {
-                Err(Error::Conflict("Creation operation was reused".into()))
-            };
+        // The same operation may have finished on another call meanwhile.
+        if let Some(id) = Self::replayed(&store, &wanted)? {
+            drop(store);
+            return Ok(self.restore_env(id, env));
         }
         let id = random();
         let s = Session {
             id: id.clone(),
             agent: agent.to_owned(),
-            cwd: cwd.clone(),
+            cwd,
             provider_id: String::new(),
+            scoped_session_id: true,
             stream_message: String::new(),
             generation: String::new(),
             turn: String::new(),
             state: "completed".into(),
             created_at: now(),
+            permission_mode: mode,
+            worktree: options.worktree.clone(),
+            catboss_model: options.catboss_model.clone(),
+            usage_model: String::new(),
+            usage_tier: String::new(),
+            usage_total: None,
+            model: options.model.clone(),
+            effort: String::new(),
         };
         let tx = store.db.transaction().map_err(db_error)?;
         tx.execute(
@@ -279,17 +400,56 @@ impl NativeRuntime {
             params![id, serde_json::to_string(&s).map_err(|_| unknown())?],
         )
         .map_err(db_error)?;
+        // The requested directory, not the worktree: a replay names that one.
         tx.execute(
             "INSERT INTO creates VALUES (?,?,?,?)",
-            params![operation, cwd, agent, id],
+            params![operation, requested, agent, id],
         )
         .map_err(db_error)?;
         tx.commit().map_err(db_error)?;
         store.sessions.insert(id.clone(), s);
+        drop(store);
         if !env.is_empty() {
             self.session_env.lock().unwrap().insert(id.clone(), env);
         }
         Ok(id)
+    }
+    /// The session an earlier create with this operation made, when it asked
+    /// for the same thing; a reused operation id asking for anything else is
+    /// refused.
+    fn replayed(store: &Store, wanted: &Wanted) -> Result<Option<String>, Error> {
+        let prior: Option<(String, String, String)> = store
+            .db
+            .query_row(
+                "SELECT directory,agent,session FROM creates WHERE operation=?",
+                [wanted.operation],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some((dir, provider, id)) = prior else {
+            return Ok(None);
+        };
+        let same_session = store.sessions.get(&id).is_none_or(|s| {
+            s.permission_mode == wanted.mode
+                && s.worktree == wanted.worktree
+                && s.catboss_model == wanted.catboss_model
+        });
+        if dir == wanted.directory && provider == wanted.agent && same_session {
+            Ok(Some(id))
+        } else {
+            Err(Error::Conflict("Creation operation was reused".into()))
+        }
+    }
+    /// A replayed create answers with the session it already made. Its
+    /// environment lives only in memory, so take this call's: after a restart
+    /// this is the only chance to restore it, and the ledger has already
+    /// refused a replay with a different body.
+    fn restore_env(&self, id: String, env: Vec<(String, String)>) -> String {
+        if !env.is_empty() {
+            self.session_env.lock().unwrap().insert(id.clone(), env);
+        }
+        id
     }
     async fn process(&self, id: &str) -> Result<Arc<Process>, Error> {
         let mut running = self.running.lock().await;
@@ -301,6 +461,11 @@ impl NativeRuntime {
         }
         let s = self.session(id)?;
         let program = self.program(&s.agent)?;
+        let mode = if s.permission_mode.is_empty() {
+            "default"
+        } else {
+            s.permission_mode.as_str()
+        };
         let mut args: Vec<String> = if s.agent == "codex" {
             vec!["app-server".into(), "--listen".into(), "stdio://".into()]
         } else {
@@ -316,7 +481,7 @@ impl NativeRuntime {
                 "--permission-prompt-tool",
                 "stdio",
                 "--permission-mode",
-                "default",
+                mode,
             ]
             .into_iter()
             .map(str::to_owned)
@@ -325,6 +490,16 @@ impl NativeRuntime {
         if s.agent == "claude" && !s.provider_id.is_empty() {
             args.extend(["--resume".into(), s.provider_id.clone()]);
         }
+        // The journaled choice (ADR 0377); a CatBoss session's gateway names
+        // its own model. Values were checked when they were chosen.
+        if s.agent == "claude" && s.catboss_model.is_empty() {
+            if options::valid_value(&s.model) {
+                args.extend(["--model".into(), s.model.clone()]);
+            }
+            if options::valid_value(&s.effort) {
+                args.extend(["--effort".into(), s.effort.clone()]);
+            }
+        }
         let env = self
             .session_env
             .lock()
@@ -332,6 +507,12 @@ impl NativeRuntime {
             .get(id)
             .cloned()
             .unwrap_or_default();
+        let path = child_path().await;
+        let gateway = if s.catboss_model.is_empty() {
+            None
+        } else {
+            Some(catboss::Launch::new(&self.journal_dir, &s)?)
+        };
         let process = Process::spawn(
             &program,
             &args,
@@ -339,7 +520,9 @@ impl NativeRuntime {
             s.agent == "claude",
             self.owner.clone(),
             id.into(),
+            path.as_deref(),
             &env,
+            gateway.as_ref(),
         )?;
         self.update(id, |s| s.generation = process.generation.clone())?;
         let result = async {
@@ -356,25 +539,15 @@ impl NativeRuntime {
                 process
                     .write(json!({"method":"initialized","params":{}}))
                     .await?;
-                let mut params = json!({
-                    "cwd":s.cwd, "approvalPolicy":"on-request", "sandbox":"workspace-write"
-                });
-                let method = if s.provider_id.is_empty() {
-                    "thread/start"
-                } else {
-                    params["threadId"] = json!(s.provider_id);
-                    "thread/resume"
-                };
-                let reply = process.request(method, params).await?;
-                let thread = string(&reply["thread"], "id")?;
-                if !s.provider_id.is_empty() && thread != s.provider_id {
-                    return Err(Error::Conflict("Codex resumed a different thread".into()));
-                }
-                self.update(id, |s| s.provider_id = thread)?;
+                // The thread waits for the first send (`thread`): reading
+                // options needs only an initialized app-server (ADR 0377).
             } else {
-                process
+                let reply = process
                     .request("initialize", json!({"subtype":"initialize","hooks":{}}))
                     .await?;
+                if let Some(models) = reply["models"].as_array() {
+                    *process.models.lock().unwrap() = Some(models.clone());
+                }
             }
             Ok::<_, Error>(())
         }
@@ -385,6 +558,91 @@ impl NativeRuntime {
         }
         running.insert(id.into(), process.clone());
         Ok(process)
+    }
+    /// Codex: the session's thread on this child, started or resumed once.
+    /// Codex saves a thread only with its first turn, so a thread is started
+    /// only to send one; reading options never starts one (ADR 0377).
+    async fn thread(&self, id: &str, process: &Arc<Process>) -> Result<(), Error> {
+        if process.thread.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let _opening = process.opening.lock().await;
+        if process.thread.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let s = self.session(id)?;
+        if let Err(error) = self.open_thread(id, &s, process).await {
+            process.stop();
+            let mut running = self.running.lock().await;
+            if running.get(id).is_some_and(|p| Arc::ptr_eq(p, process)) {
+                running.remove(id);
+            }
+            return Err(error);
+        }
+        process.thread.store(true, Ordering::Release);
+        Ok(())
+    }
+    async fn open_thread(&self, id: &str, s: &Session, process: &Process) -> Result<(), Error> {
+        let mut params = json!({
+            "cwd":s.cwd, "approvalPolicy":"on-request", "sandbox":"workspace-write"
+        });
+        if !s.catboss_model.is_empty() {
+            params["model"] = json!(s.catboss_model);
+            params["modelProvider"] = json!("catboss");
+        }
+        let (reply, resumed) = if s.provider_id.is_empty() {
+            (process.request("thread/start", params).await?, false)
+        } else {
+            let mut resume = params.clone();
+            resume["threadId"] = json!(s.provider_id);
+            match process.request("thread/resume", resume).await {
+                Ok(reply) => (reply, true),
+                // A thread that never had a turn was not saved ("no rollout
+                // found for thread id"), so it cannot be resumed. With no
+                // answer or turn journaled nothing is lost (at most the
+                // user's own message of a first turn that never ran): start
+                // a new one rather than failing every later send.
+                Err(Error::Conflict(_)) if !self.has_conversation(id)? => {
+                    self.update(id, |s| s.provider_id.clear())?;
+                    (process.request("thread/start", params).await?, false)
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        *process.reported.lock().unwrap() = (
+            reply["model"].as_str().unwrap_or_default().to_owned(),
+            reply["reasoningEffort"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        );
+        let thread = string(&reply["thread"], "id")?;
+        if resumed && thread != s.provider_id {
+            return Err(Error::Conflict("Codex resumed a different thread".into()));
+        }
+        // What the turns of this thread are priced at.
+        let (model, tier) = (
+            reply["model"].as_str().unwrap_or_default().to_owned(),
+            reply["serviceTier"].as_str().unwrap_or_default().to_owned(),
+        );
+        self.update(id, |s| {
+            s.provider_id = thread;
+            s.usage_model = model;
+            s.usage_tier = tier;
+        })?;
+        Ok(())
+    }
+    /// Whether the CLI ever ran a turn of this session: a turn, or any
+    /// message but the user's own, which is journaled before the turn is.
+    fn has_conversation(&self, id: &str) -> Result<bool, Error> {
+        Ok(self.items(id)?.iter().any(|item| {
+            let body = &item["body"];
+            match body["kind"].as_str() {
+                Some("turn") => true,
+                Some("message") => body["role"] != "user",
+                _ => false,
+            }
+        }))
     }
     /// Drop every session environment. A session can be prompted again, and
     /// its child respawned, for as long as this runtime lives, so entries are
@@ -404,6 +662,15 @@ impl NativeRuntime {
     }
 }
 use rusqlite::OptionalExtension;
+/// One create request, as a replay of it is checked against the journal.
+struct Wanted<'a> {
+    operation: &'a str,
+    directory: &'a str,
+    agent: &'a str,
+    mode: &'a str,
+    worktree: &'a str,
+    catboss_model: &'a str,
+}
 /// Longest environment this session layer accepts, and the longest value.
 /// A provider child needs a handful of task variables; these bound what a
 /// caller can push into another process's environment.
@@ -416,6 +683,28 @@ const MAX_ENV_VALUE: usize = 4096;
 /// variables are refused outright: they change which code *every* binary the
 /// child starts will load, which is a different and larger power than running
 /// a command inside the session the caller already controls.
+/// The PATH a provider child starts with, worked out at each start so a
+/// Node switched with nvm since the last one is picked up; see
+/// [`program::child_path`]. A session's own `PATH` still replaces it.
+#[cfg(unix)]
+async fn child_path() -> Option<std::ffi::OsString> {
+    let home = std::env::home_dir();
+    let nvm = match &home {
+        Some(home) => program::nvm_current(home).await,
+        None => None,
+    };
+    program::child_path(
+        std::env::var_os("PATH").as_deref(),
+        home.as_deref(),
+        nvm.as_deref(),
+    )
+}
+
+#[cfg(not(unix))]
+async fn child_path() -> Option<std::ffi::OsString> {
+    None
+}
+
 fn session_env(map: &HashMap<String, String>) -> Result<Vec<(String, String)>, Error> {
     if map.len() > MAX_ENV_ENTRIES {
         return Err(Error::Invalid(format!(
@@ -557,19 +846,66 @@ impl NativeRuntime {
         }
         Ok(())
     }
-    pub(super) fn session_key(&self, id: &str) -> String {
-        format!("orca:{}:{}", hex::encode(&self.runtime), hex::encode(id))
+    pub(super) fn session_key(&self, id: &str) -> Result<String, Error> {
+        Ok(self.key(&self.session(id)?))
     }
-    pub(super) fn catalog(&self) -> Result<Vec<(String, AgentSession)>, Error> {
+    fn key(&self, session: &Session) -> String {
+        let namespace = if session.scoped_session_id {
+            session.cli().provider
+        } else {
+            "orca"
+        };
+        format!(
+            "{namespace}:{}:{}",
+            hex::encode(&self.runtime),
+            hex::encode(&session.id)
+        )
+    }
+    pub(super) fn claude_bindings(&self) -> HashMap<String, String> {
+        self.store
+            .lock()
+            .unwrap()
+            .sessions
+            .values()
+            .filter(|s| s.agent == "claude" && !s.provider_id.is_empty())
+            .map(|s| (self.key(s), s.provider_id.clone()))
+            .collect()
+    }
+
+    pub(super) fn catalog(
+        &self,
+        claude_titles: Option<&HashMap<String, String>>,
+    ) -> Result<Vec<(String, AgentSession)>, Error> {
         self.ensure_active()?;
         let store = self.store.lock().unwrap();
         let mut query = store
             .db
-            .prepare("SELECT session, MAX(observed) FROM items GROUP BY session")
+            .prepare(
+                "WITH summary AS (
+                SELECT session, MAX(observed) AS updated,
+                       MAX(CASE WHEN id GLOB 'user:*' OR id GLOB 'turn:*' THEN seq END) AS boundary,
+                       MAX(CASE WHEN id GLOB 'prompt:*' THEN
+                           CASE WHEN json_extract(body,'$.resolution.state') = 'pending'
+                                THEN json_extract(body,'$.generation') END END) AS pending
+                FROM items GROUP BY session
+            )
+            SELECT summary.session, updated, pending,
+                   CASE WHEN item.id GLOB 'turn:*' THEN json_extract(item.body,'$.state') END,
+                   item.observed
+            FROM summary LEFT JOIN items AS item ON item.seq = boundary",
+            )
             .map_err(db_error)?;
-        let updated: HashMap<String, u64> = query
+        let evidence: HashMap<String, CatalogEvidence> = query
             .query_map([], |row| {
-                Ok((row.get(0)?, row.get::<_, i64>(1)?.max(0) as u64))
+                Ok((
+                    row.get(0)?,
+                    CatalogEvidence {
+                        updated: row.get::<_, i64>(1)?.max(0) as u64,
+                        pending_generation: row.get(2)?,
+                        outcome: row.get(3)?,
+                        observed: row.get::<_, Option<i64>>(4)?.map(|n| n.max(0) as u64),
+                    },
+                ))
             })
             .map_err(db_error)?
             .collect::<Result<_, _>>()
@@ -578,23 +914,59 @@ impl NativeRuntime {
             .sessions
             .values()
             .map(|s| {
-                let title = Path::new(&s.cwd)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("CLI session");
+                let evidence = evidence.get(&s.id);
+                let live = !s.generation.is_empty();
+                let pending = live
+                    && evidence.and_then(|e| e.pending_generation.as_ref()) == Some(&s.generation);
+                let outcome = evidence
+                    .and_then(|e| e.outcome.as_deref())
+                    .unwrap_or_default();
+                let custom = claude_titles
+                    .filter(|_| s.agent == "claude" && !s.provider_id.is_empty())
+                    .and_then(|titles| titles.get(&s.provider_id));
+                let title = custom.cloned().unwrap_or_else(|| {
+                    let directory = Path::new(&s.cwd)
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("CLI session");
+                    if s.catboss_model.is_empty() {
+                        format!("{} · {directory}", s.cli().label)
+                    } else {
+                        format!("{} · {} · {directory}", s.cli().label, s.catboss_model)
+                    }
+                });
                 (
                     s.id.clone(),
                     AgentSession {
-                        id: self.session_key(&s.id),
-                        title: format!("{} · {title}", s.agent),
+                        id: self.key(s),
+                        title,
                         cwd: s.cwd.clone(),
-                        updated_unix: updated.get(&s.id).copied().unwrap_or(s.created_at) / 1000,
-                        // Stable across mixed-version peers and existing access grants.
-                        provider: "orca".into(),
-                        mode: "orca".into(),
-                        controller: "orca".into(),
-                        process_state: "unknown".into(),
-                        state: "unknown".into(),
+                        updated_unix: evidence.map_or(s.created_at, |e| e.updated) / 1000,
+                        last_turn_outcome: outcome.to_owned(),
+                        last_turn_unix: evidence
+                            .filter(|_| !outcome.is_empty())
+                            .and_then(|e| e.observed)
+                            .unwrap_or(0)
+                            / 1000,
+                        provider: s.cli().provider.into(),
+                        mode: "cli".into(),
+                        controller: s.cli().provider.into(),
+                        process_state: if live { "running" } else { "unknown" }.into(),
+                        state: if pending {
+                            "waiting_approval"
+                        } else if live && s.state == "running" {
+                            "running"
+                        } else if live
+                            && matches!(s.state.as_str(), "completed" | "interrupted" | "idle")
+                        {
+                            "idle"
+                        } else {
+                            "unknown"
+                        }
+                        .into(),
+                        launch: crate::launch::MUSTER.into(),
+                        // Muster owns this store; archiving never touches it.
+                        muster_archivable: true,
                         ..Default::default()
                     },
                 )
@@ -656,6 +1028,9 @@ impl NativeRuntime {
             ));
         }
         let process = self.process(id).await?;
+        if self.session(id)?.agent == "codex" {
+            self.thread(id, &process).await?;
+        }
         let s = self.session(id)?;
         self.item(
             id,
@@ -664,11 +1039,24 @@ impl NativeRuntime {
         )?;
         self.update(id, |s| s.state = "running".into())?;
         let sent = if s.agent == "codex" {
+            let mut params =
+                json!({"threadId":s.provider_id,"input":[{"type":"text","text":text}]});
+            // Codex keeps a turn's model and effort for later turns too;
+            // sending the journaled choice each time also covers a thread
+            // resumed after a restart (ADR 0377).
+            if s.catboss_model.is_empty() {
+                if !s.model.is_empty() {
+                    params["model"] = json!(s.model);
+                    // Price this turn at the model it runs on (ADR 0375).
+                    let model = s.model.clone();
+                    self.update(id, |s| s.usage_model = model)?;
+                }
+                if !s.effort.is_empty() {
+                    params["effort"] = json!(s.effort);
+                }
+            }
             process
-                .request(
-                    "turn/start",
-                    json!({"threadId":s.provider_id,"input":[{"type":"text","text":text}]}),
-                )
+                .request("turn/start", params)
                 .await
                 .map(|r| r["turn"]["id"].as_str().is_some())
         } else {
@@ -692,6 +1080,177 @@ impl NativeRuntime {
             };
         }
         Ok(())
+    }
+    /// The session's model and effort choices, after choosing `set` (a model
+    /// and/or an effort by name; empty keeps it). Starts the child when it
+    /// is not running, since the catalog is the CLI's own, but never a Codex
+    /// thread. A CatBoss session's model is fixed and refuses a choice.
+    pub(super) async fn options(
+        &self,
+        id: &str,
+        key: &str,
+        set: Option<(&str, &str)>,
+    ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
+        let _guard = self.mutations.lock().await;
+        self.ensure_active()?;
+        let s = self.session(id)?;
+        if !s.catboss_model.is_empty() {
+            if set.is_some_and(|(model, effort)| !model.is_empty() || !effort.is_empty()) {
+                return Err(Error::Invalid(
+                    "A CatBoss session keeps the model chosen when it was created".into(),
+                ));
+            }
+            return Ok(options::fixed(key, &s.catboss_model));
+        }
+        let process = self.process(id).await?;
+        let mut models = self.model_catalog(&s, &process).await?;
+        let (reported_model, reported_effort) = self.reported(&s, &process).await?;
+        let catalog = models.len();
+        options::include_running(&mut models, &s.model, &reported_model);
+        let mut model = options::selected(&models, &s.model, &reported_model);
+        let mut effort = if s.effort.is_empty() {
+            reported_effort
+        } else {
+            s.effort.clone()
+        };
+        if let Some((model_name, effort_name)) = set {
+            // Every name is checked before anything is written.
+            let picked = if model_name.is_empty() {
+                None
+            } else {
+                Some(options::pick(&models, model_name)?)
+            };
+            let target = picked.or(model);
+            let effort_value = if effort_name.is_empty() {
+                None
+            } else {
+                let current = target
+                    .ok_or_else(|| Error::Invalid("Choose a model before its effort".into()))?;
+                Some(options::pick_effort(current, effort_name)?)
+            };
+            if let Some(picked) = picked {
+                // The effort carries over where the new model offers it.
+                // Otherwise it is replaced in the journal and in the CLI
+                // alike, since both CLIs keep an effort across a model
+                // change, so the next turn runs the effort that is shown.
+                let carried = options::carried_effort(picked, &effort);
+                let replaced = carried != effort;
+                if s.agent == "claude" {
+                    process
+                        .request(
+                            "set_model",
+                            json!({"subtype":"set_model","model":picked.value}),
+                        )
+                        .await?;
+                    if replaced && effort_value.is_none() && !carried.is_empty() {
+                        process
+                            .request(
+                                "apply_flag_settings",
+                                json!({"subtype":"apply_flag_settings","settings":{"effortLevel":carried}}),
+                            )
+                            .await?;
+                    }
+                }
+                self.update(id, |s| {
+                    s.model = picked.value.clone();
+                    if replaced {
+                        s.effort = carried.clone();
+                    }
+                })?;
+                effort = carried;
+                model = Some(picked);
+            }
+            if let Some(value) = effort_value {
+                if s.agent == "claude" {
+                    process
+                        .request(
+                            "apply_flag_settings",
+                            json!({"subtype":"apply_flag_settings","settings":{"effortLevel":value}}),
+                        )
+                        .await?;
+                }
+                self.update(id, |s| s.effort = value.clone())?;
+                effort = value;
+            }
+        }
+        // A row listed only for the model the session ran (`include_running`)
+        // goes once another is chosen: it could no longer be picked.
+        let value = model.map(|m| m.value.clone());
+        if models.len() > catalog && value.as_deref() != Some(models[catalog].value.as_str()) {
+            models.truncate(catalog);
+        }
+        let model = value.and_then(|v| models.iter().find(|m| m.value == v));
+        Ok(options::shown(key, &models, model, &effort))
+    }
+    /// The model and effort the CLI says it runs: Claude's applied settings;
+    /// Codex's thread, or, before the first send starts one, the
+    /// configuration a thread would start with.
+    async fn reported(&self, s: &Session, process: &Process) -> Result<(String, String), Error> {
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        if s.agent == "claude" {
+            let reply = process
+                .request("get_settings", json!({"subtype":"get_settings"}))
+                .await?;
+            return Ok((
+                text(&reply["applied"]["model"]),
+                text(&reply["applied"]["effort"]),
+            ));
+        }
+        if process.thread.load(Ordering::Acquire) {
+            return Ok(process.reported.lock().unwrap().clone());
+        }
+        // An app-server without `config/read` leaves the CLI's default row.
+        let config = process
+            .request("config/read", json!({"cwd": s.cwd}))
+            .await
+            .map(|reply| reply["config"].clone())
+            .unwrap_or(Value::Null);
+        Ok((
+            text(&config["model"]),
+            text(&config["model_reasoning_effort"]),
+        ))
+    }
+    /// The CLI's model catalog, read once per child.
+    async fn model_catalog(
+        &self,
+        s: &Session,
+        process: &Process,
+    ) -> Result<Vec<options::Model>, Error> {
+        let known = process.models.lock().unwrap().clone();
+        let raw = match known {
+            Some(raw) => raw,
+            None if s.agent == "codex" => {
+                let mut data = Vec::new();
+                let mut cursor = Value::Null;
+                // A handful of pages; the catalog is a picker, not an archive.
+                for _ in 0..8 {
+                    let reply = process
+                        .request("model/list", json!({"cursor":cursor,"includeHidden":false}))
+                        .await?;
+                    data.extend(reply["data"].as_array().cloned().unwrap_or_default());
+                    cursor = reply["nextCursor"].clone();
+                    if !cursor.is_string() {
+                        break;
+                    }
+                }
+                *process.models.lock().unwrap() = Some(data.clone());
+                data
+            }
+            None => {
+                return Err(unavailable(
+                    "This Claude Code CLI did not list its models; update it",
+                ));
+            }
+        };
+        let models = if s.agent == "codex" {
+            options::codex_models(&raw)
+        } else {
+            options::claude_models(&raw)
+        };
+        if models.is_empty() {
+            return Err(unavailable("The CLI offered no models"));
+        }
+        Ok(models)
     }
     async fn interrupt(&self, id: &str) -> Result<(), Error> {
         let process = self
@@ -731,7 +1290,7 @@ impl NativeRuntime {
             .find(|item| render::interaction_id(item) == interaction)
             .ok_or_else(|| Error::Conflict("Prompt changed or was already answered".into()))?;
         let item_id = string(&item, "itemId")?;
-        let (_, prompts) = render::project(&self.session_key(id), std::slice::from_ref(&item))?;
+        let (_, prompts) = render::project(&self.session_key(id)?, std::slice::from_ref(&item))?;
         let prompt = prompts
             .first()
             .ok_or_else(|| Error::Conflict("Prompt is no longer actionable".into()))?;
@@ -803,6 +1362,157 @@ impl NativeRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR 0377: a Codex thread journaled without a turn (as an options read
+    /// once left one) was never saved, so Codex cannot resume it. With no
+    /// conversation journaled the next send starts a new thread; once the
+    /// session has one, a refused resume is still an error.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unsaved_codex_thread_is_replaced_only_before_a_conversation() {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+        for conversation in [false, true] {
+            let journal = tempfile::tempdir().unwrap();
+            let cwd = tempfile::tempdir().unwrap();
+            let programs = HashMap::from([("codex".into(), fixture.clone())]);
+            let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+            let id = runtime
+                .create(
+                    cwd.path().to_str().unwrap(),
+                    "codex",
+                    "create",
+                    &HashMap::new(),
+                    &CreateOptions::default(),
+                )
+                .unwrap();
+            runtime
+                .update(&id, |s| s.provider_id = "thread-1".into())
+                .unwrap();
+            // The user's own message of a first turn that never ran is not
+            // a conversation; an answer is.
+            runtime
+                .item(
+                    &id,
+                    "user:earlier",
+                    json!({"kind":"message","role":"user","blocks":[]}),
+                )
+                .unwrap();
+            if conversation {
+                runtime
+                    .item(
+                        &id,
+                        "earlier",
+                        json!({"kind":"message","role":"assistant","blocks":[]}),
+                    )
+                    .unwrap();
+            }
+            let sent = runtime
+                .apply(&id, "send", Action::Send("hello".into()))
+                .await;
+            let methods: Vec<String> =
+                std::fs::read_to_string(cwd.path().join("provider-requests.jsonl"))
+                    .unwrap()
+                    .lines()
+                    .filter_map(|line| {
+                        serde_json::from_str::<Value>(line).unwrap()["method"]
+                            .as_str()
+                            .map(str::to_owned)
+                    })
+                    .filter(|m| m.starts_with("thread/") || m == "turn/start")
+                    .collect();
+            if conversation {
+                assert!(sent.is_err());
+                assert_eq!(methods, ["thread/resume"]);
+                assert_eq!(runtime.session(&id).unwrap().provider_id, "thread-1");
+            } else {
+                sent.unwrap();
+                assert_eq!(methods, ["thread/resume", "thread/start", "turn/start"]);
+            }
+            drop(runtime);
+        }
+    }
+
+    /// ADR 0375 with ADR 0377: a Codex turn run on a chosen model is priced
+    /// at that model, not at the one the thread reported when it opened.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_codex_turn_is_priced_at_its_chosen_model() {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let programs = HashMap::from([("codex".into(), fixture)]);
+        let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "codex",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        runtime.update(&id, |s| s.model = "model-b".into()).unwrap();
+        runtime
+            .apply(&id, "send", Action::Send("hello".into()))
+            .await
+            .unwrap();
+        assert_eq!(runtime.session(&id).unwrap().usage_model, "model-b");
+        drop(runtime);
+    }
+
+    /// ADR 0377: a choice the catalog dropped is listed while it is the
+    /// session's model, and no longer once another is chosen.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_dropped_choice_is_listed_until_another_is_chosen() {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let programs = HashMap::from([("codex".into(), fixture)]);
+        let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "codex",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        runtime.update(&id, |s| s.model = "model-x".into()).unwrap();
+        let names = |shown: &muster_proto::v1::AgentChatOptions| {
+            shown
+                .models
+                .iter()
+                .map(|m| (m.name.clone(), m.selected))
+                .collect::<Vec<_>>()
+        };
+        let shown = runtime.options(&id, "k", None).await.unwrap();
+        assert_eq!(
+            names(&shown),
+            [
+                ("Model A".to_string(), false),
+                ("Model B".to_string(), false),
+                ("model-x".to_string(), true)
+            ]
+        );
+        let chosen = runtime
+            .options(&id, "k", Some(("Model A", "")))
+            .await
+            .unwrap();
+        assert_eq!(
+            names(&chosen),
+            [
+                ("Model A".to_string(), true),
+                ("Model B".to_string(), false)
+            ]
+        );
+        drop(runtime);
+    }
+
     #[test]
     fn one_owner_per_store() {
         let dir = tempfile::tempdir().unwrap();
@@ -810,6 +1520,86 @@ mod tests {
         assert!(NativeRuntime::open(dir.path()).is_err());
         drop(first);
         assert!(NativeRuntime::open(dir.path()).is_ok());
+    }
+    #[tokio::test]
+    async fn catalog_uses_bound_claude_titles_across_refresh_and_reopen() {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let programs = HashMap::from([("claude".into(), std::env::current_exe().unwrap())]);
+        let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+        let create = |operation| {
+            runtime
+                .create(
+                    cwd.path().to_str().unwrap(),
+                    "claude",
+                    operation,
+                    &HashMap::new(),
+                    &CreateOptions::default(),
+                )
+                .unwrap()
+        };
+        let first = create("first");
+        let second = create("second");
+        let unbound = create("unbound");
+        runtime
+            .update(&first, |s| {
+                s.provider_id = "provider-a".into();
+                s.scoped_session_id = false;
+            })
+            .unwrap();
+        runtime
+            .update(&second, |s| s.provider_id = "provider-b".into())
+            .unwrap();
+        runtime
+            .item(
+                &first,
+                "turn:old",
+                json!({"kind":"turn","state":"completed"}),
+            )
+            .unwrap();
+        runtime
+            .item(
+                &second,
+                "turn:old",
+                json!({"kind":"turn","state":"completed"}),
+            )
+            .unwrap();
+        runtime
+            .item(&second, "user:new", json!({"kind":"message","role":"user"}))
+            .unwrap();
+        let keys = [&first, &second, &unbound].map(|id| runtime.session_key(id).unwrap());
+        drop(runtime);
+
+        let runtime = NativeRuntime::open(journal.path()).unwrap();
+        let (events, _) = tokio::sync::broadcast::channel(8);
+        let source = crate::cli::Source::new(runtime, events);
+        let fallback = format!(
+            "Claude Code CLI · {}",
+            cwd.path().file_name().unwrap().to_str().unwrap()
+        );
+        let mut titles = HashMap::from([
+            ("provider-a".into(), "First review".into()),
+            ("provider-b".into(), "Second review".into()),
+        ]);
+        source.discover_with_titles(Some(&titles)).await.unwrap();
+        let completed = source.session(&keys[0]).unwrap();
+        assert_eq!(completed.last_turn_outcome, "completed");
+        assert!(completed.last_turn_unix > 0);
+        assert_eq!(completed.process_state, "unknown");
+        assert!(
+            source
+                .session(&keys[1])
+                .unwrap()
+                .last_turn_outcome
+                .is_empty()
+        );
+        let names = || keys.clone().map(|key| source.session(&key).unwrap().title);
+        assert_eq!(names(), ["First review", "Second review", &fallback]);
+        titles.insert("provider-a".into(), "Renamed review".into());
+        titles.remove("provider-b");
+        source.discover_with_titles(Some(&titles)).await.unwrap();
+        source.discover().await.unwrap();
+        assert_eq!(names(), ["Renamed review", &fallback, &fallback]);
     }
     #[tokio::test]
     #[ignore = "requires installed native Codex and Claude CLIs"]
@@ -829,7 +1619,13 @@ mod tests {
                 home.path().to_str().unwrap().to_owned(),
             )]);
             let id = rt
-                .create(cwd.path().to_str().unwrap(), agent, agent, &vars)
+                .create(
+                    cwd.path().to_str().unwrap(),
+                    agent,
+                    agent,
+                    &vars,
+                    &CreateOptions::default(),
+                )
                 .unwrap();
             let p = rt
                 .process(&id)

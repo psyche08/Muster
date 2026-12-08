@@ -10,6 +10,16 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=SDKROOT");
+    // Linux devices sign only with the TPM (ADR 0404); a test build with
+    // `linux-soft-key` keeps the software key. OpenHarmony is target_os
+    // "linux" too, but its phones sign through HUKS in the app.
+    println!("cargo::rustc-check-cfg=cfg(tpm_only)");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("ohos")
+        && env::var_os("CARGO_FEATURE_LINUX_SOFT_KEY").is_none()
+    {
+        println!("cargo::rustc-cfg=tpm_only");
+    }
     let target_macos = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos");
     let host_macos = env::var("HOST").is_ok_and(|h| h.contains("apple-darwin"));
     if !(target_macos && host_macos) {
@@ -22,7 +32,9 @@ fn main() {
     let mut objects = Vec::new();
     for (source, object) in [
         ("LockedUse/Console.m", "console.o"),
+        ("LockedUse/Gamma.m", "gamma.o"),
         ("Display/Blackout.m", "blackout.o"),
+        ("Display/Remote.m", "remote.o"),
         ("Notice/Notice.m", "notice.o"),
         ("Vision/Vision.m", "vision.o"),
         ("Process/AppHost.m", "apphost.o"),

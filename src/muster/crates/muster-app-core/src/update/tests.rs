@@ -1,6 +1,7 @@
 //! The reducer's chat flows against a quiet shell.
 
 use super::*;
+use muster_core::{HwSigner, SoftSigner};
 
 fn running_chat() -> State {
     let mut state = State::new(false, Some("local".into()));
@@ -213,6 +214,169 @@ fn native_completion_is_optional_and_cannot_follow_a_new_turn_or_another_chat() 
     );
 }
 
+#[test]
+fn side_chat_end_confirmation_is_scoped_to_the_open_composer() {
+    let mut state = running_chat();
+    let chat = state.chat.as_mut().unwrap();
+    chat.session.id = "btw:11111111-1111-4111-8111-111111111111:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into();
+    chat.draft.key = "fixture-host-a-child".into();
+    let captured = state.chat.as_ref().unwrap().draft.clone();
+    assert!(side_chat::confirmed_child_is_open(&state, Some(&captured)));
+    assert!(!side_chat::confirmed_child_is_open(&state, None));
+    state.screen = Screen::Agents;
+    assert!(!side_chat::confirmed_child_is_open(&state, Some(&captured)));
+    state.screen = Screen::Chat;
+    state.chat.as_mut().unwrap().draft.key = "fixture-host-b-child".into();
+    assert!(!side_chat::confirmed_child_is_open(&state, Some(&captured)));
+    assert!(crate::render::view_model(&state).chat.unwrap().can_end_side_chat);
+    state.chat.as_mut().unwrap().session.read_only = true;
+    assert!(!crate::render::view_model(&state).chat.unwrap().can_end_side_chat);
+}
+
+#[tokio::test]
+async fn only_an_ended_side_chat_or_an_archive_refuses_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let shell = Arc::new(QuietShell);
+    let config = crate::AppConfig {
+        dir: dir.path().into(),
+        mode: crate::Mode::Embedded {
+            relay: None,
+            name: "example".into(),
+            kind: "phone".into(),
+            bind: "127.0.0.1:0".parse().unwrap(),
+            version: String::new(),
+        },
+        allow_loopback: true,
+    };
+    let backend = Arc::new(
+        crate::backend::Backend::connect(&config, shell.clone())
+            .await
+            .unwrap(),
+    );
+    let (tx, _) = mpsc::unbounded_channel();
+    let ctx = Ctx {
+        backend,
+        shell,
+        tx,
+        cache: Arc::new(crate::cache::Cache::new(dir.path().join("cache"))),
+    };
+    let send = |state: &mut State, text: &str| {
+        agents::intent_agent_send(
+            state,
+            &ctx,
+            app::AgentSend {
+                text: text.into(),
+                ..Default::default()
+            },
+        )
+    };
+    let parent = "11111111-1111-4111-8111-111111111111";
+    let voiced = |session: v1::AgentSession| {
+        let mut state = running_chat();
+        state.voice_input = v1::VoiceInputStatus {
+            supported: true,
+            enabled: true,
+            key_stored: true,
+            ..Default::default()
+        };
+        state.chat.as_mut().unwrap().session = session;
+        state
+    };
+    let ordinary = v1::AgentSession {
+        id: parent.into(),
+        provider: "claude".into(),
+        mode: "code".into(),
+        state: "running".into(),
+        ..Default::default()
+    };
+
+    // A side question never enters the parent's send queue.
+    let mut state = voiced(ordinary.clone());
+    send(&mut state, "/btw Why?");
+    assert!(state.chat.as_ref().unwrap().side_request.is_some());
+    assert!(!state.chat.as_ref().unwrap().sending && admitted_rows(&state).is_empty());
+
+    // The parent's app or worker process exited: the conversation is still
+    // resumable, shown idle, and both kinds of send are admitted. Each case
+    // is its own session, so no earlier send is awaiting confirmation.
+    for (i, (own, process)) in [("ended", "ended"), ("ended", ""), ("unknown", "ended")]
+        .into_iter()
+        .enumerate()
+    {
+        let mut state = voiced(v1::AgentSession {
+            id: format!("22222222-2222-4222-8222-22222222222{i}"),
+            state: own.into(),
+            process_state: process.into(),
+            ..ordinary.clone()
+        });
+        let view = crate::render::view_model(&state).chat.unwrap();
+        assert!(view.composer_disabled_reason.is_empty(), "{own}/{process}");
+        assert!(view.can_create_side_chat && view.voice.unwrap().available);
+        assert_ne!(view.session.unwrap().state, "ended");
+        send(&mut state, "/btw A side question");
+        assert!(state.chat.as_ref().unwrap().side_request.is_some());
+        state.chat.as_mut().unwrap().side_request = None;
+        send(&mut state, "An ordinary send");
+        assert!(state.chat.as_ref().unwrap().sending, "{own}/{process}");
+        assert_eq!(admitted_rows(&state).len(), 1);
+        assert!(state.toasts.is_empty(), "{:?}", state.toasts);
+    }
+
+    // An ended side chat is history: its composer and both sends refuse.
+    let mut state = voiced(v1::AgentSession {
+        id: format!("btw:{parent}:{:032x}", 1),
+        mode: "sidechat".into(),
+        relationship: "sidechat".into(),
+        parent_session_id: parent.into(),
+        state: "ended".into(),
+        read_only: true,
+        ..ordinary.clone()
+    });
+    let view = crate::render::view_model(&state).chat.unwrap();
+    assert_eq!(view.composer_disabled_reason, "Side chat ended · Read only");
+    assert_eq!(view.session.unwrap().state, "ended");
+    assert!(!view.can_create_side_chat && !view.can_end_side_chat);
+    assert!(!view.voice.unwrap().available);
+    for text in ["A follow-up", "/btw A late side question"] {
+        send(&mut state, text);
+    }
+    let chat = state.chat.as_ref().unwrap();
+    assert!(chat.side_request.is_none() && !chat.sending && admitted_rows(&state).is_empty());
+    assert!(
+        state
+            .toasts
+            .iter()
+            .all(|t| t.text == "This side chat has ended; its history is read-only")
+    );
+
+    // An archived session says so rather than claiming it ended.
+    let mut state = voiced(v1::AgentSession {
+        archived: true,
+        state: "ended".into(),
+        ..ordinary.clone()
+    });
+    let view = crate::render::view_model(&state).chat.unwrap();
+    assert_eq!(view.composer_disabled_reason, "Archived · Read only");
+    assert!(!view.can_create_side_chat && !view.voice.unwrap().available);
+    send(&mut state, "An ordinary send");
+    assert!(!state.chat.as_ref().unwrap().sending && admitted_rows(&state).is_empty());
+    assert_eq!(
+        state.toasts[0].text,
+        "This session is archived; its history is read-only"
+    );
+}
+
+pub(super) struct SignedTestShell(pub(super) SoftSigner);
+impl crate::Shell for SignedTestShell {
+    fn on_view(&self, _: &[u8]) {}
+    fn on_effect(&self, _: u64, _: &[u8]) {}
+    fn hw_public_key(&self) -> Option<Vec<u8>> {
+        Some(self.0.public_key().raw().to_vec())
+    }
+    fn hw_sign(&self, message: &[u8]) -> Option<Vec<u8>> {
+        self.0.sign(message).ok()
+    }
+}
 struct QuietShell;
 impl crate::Shell for QuietShell {
     fn on_view(&self, _: &[u8]) {}
@@ -228,7 +392,7 @@ impl crate::Shell for QuietShell {
 #[tokio::test]
 async fn background_phone_cancels_display_watches_and_network_change_keeps_them_stopped() {
     let dir = tempfile::tempdir().unwrap();
-    let shell = std::sync::Arc::new(QuietShell);
+    let shell = std::sync::Arc::new(SignedTestShell(SoftSigner::generate()));
     let config = crate::AppConfig {
         dir: dir.path().into(),
         mode: crate::Mode::Embedded {
@@ -245,7 +409,7 @@ async fn background_phone_cancels_display_watches_and_network_change_keeps_them_
             .await
             .unwrap(),
     );
-    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let ctx = Ctx {
         shell,
         backend: backend.clone(),
@@ -412,11 +576,67 @@ async fn background_phone_cancels_display_watches_and_network_change_keeps_them_
         Ok(Resp::AgentChatOptions(_))
     ));
     assert!(state.locked.is_none());
-    // Desktop manual leases must wait for a native Presence effect even when
-    // this test backend has a working device signer. Expiration must release
-    // busy UI state and ignore a late successful authentication result.
+    // Load the same local preference as a socket-backed Mac or Windows client at startup.
     state.embedded = false;
     state.self_info.as_mut().unwrap().kind = "desktop".into();
+    state.locked_use_auth = Some(crate::locked_use_auth::Preference::load(dir.path()));
+    assert!(!crate::render::view_model(&state).require_locked_use_auth);
+    let origin = Some(("session".to_owned(), "draft".to_owned()));
+    msg(
+        &mut state,
+        &ctx,
+        Msg::PresenceNeeded {
+            response_origin: origin.clone(),
+            what: "send",
+            device: device.clone(),
+            call_id: 7,
+            request: Box::new(Req::LockedUseExecute(v1::LockedUseExecuteRequest {
+                challenge: challenge.encode(),
+                signature: vec![],
+            })),
+            message: challenge.signing_message(),
+        },
+    );
+    assert!(state.locked.is_some() && state.presence.is_none() && state.effects.is_empty());
+    // The test daemon never issued this nonce. Its reply proves the reducer
+    // dispatched and retained the original draft identity for reconciliation.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while let Some(crate::Loop::Msg(reply)) = rx.recv().await {
+            if let Msg::OpDone {
+                response_origin,
+                locked_nonce,
+                ..
+            } = *reply
+                && response_origin == origin
+            {
+                assert_eq!(locked_nonce.as_deref(), Some(challenge.nonce().as_slice()));
+                return;
+            }
+        }
+        panic!("missing Locked Use reply");
+    })
+    .await
+    .unwrap();
+    state.locked = None;
+    let set_auth = |state: &mut State, required| {
+        intent(
+            state,
+            &ctx,
+            app::Intent {
+                it: Some(It::SetRequireLockedUseAuth(required)),
+            },
+        );
+        assert_eq!(
+            crate::render::view_model(state).require_locked_use_auth,
+            required
+        );
+        assert_eq!(
+            crate::locked_use_auth::Preference::load(dir.path()).required(),
+            required
+        );
+    };
+    set_auth(&mut state, true);
+    // With opt-in, expiry or cancellation releases the UI and ignores late proof.
     for cancelled in [false, true] {
         state.manual_busy.insert(device.clone());
         msg(
@@ -483,6 +703,7 @@ async fn background_phone_cancels_display_watches_and_network_change_keeps_them_
     );
     assert!(!state.manual_busy.contains(&device));
     assert!(state.locked.is_none());
+    set_auth(&mut state, false);
     msg(
         &mut state,
         &ctx,
@@ -540,6 +761,25 @@ fn file_links_are_relative_to_the_session_and_cannot_escape_it() {
         session_file_link("/repo", "file:///repo/src/a.rs"),
         Ok("src/a.rs".into())
     );
+    assert_eq!(
+        session_file_link(r"C:\Example\repo", "docs/a%20b.md#part"),
+        Ok("docs/a b.md".into())
+    );
+    assert_eq!(
+        session_file_link(r"C:\Example\repo", "file:///c:/Example/repo/new.txt"),
+        Ok("new.txt".into())
+    );
+    assert_eq!(
+        session_file_link(r"\\server\share\repo", "docs/a.txt"),
+        Ok("docs/a.txt".into())
+    );
+    assert_eq!(
+        session_file_link("/space #/100%/demo", "a.md"),
+        Ok("a.md".into())
+    );
+    assert_eq!(session_file_link("/", "a.md"), Ok("a.md".into()));
+    assert!(session_file_link(r"C:\Example", "file:///D:/Example/a").is_err());
+    assert!(session_file_link(r"\\server\share", "file://other/share/a").is_err());
     assert!(session_file_link("/repo", "../private/key").is_err());
     assert!(session_file_link("/repo", "file:///outside/key").is_err());
     assert!(session_file_link("/repo", "https://example.com/a").is_err());
@@ -596,9 +836,12 @@ fn change_preview_requires_a_loaded_summary_and_keeps_deleted_diff() {
         options: None,
         options_busy: false,
         options_error: String::new(),
+        options_auto: false,
+        voice: Default::default(),
         completing: false,
         completion: None,
         completion_error: String::new(),
+        side_request: None,
     });
     open_change(
         &mut state,
@@ -779,6 +1022,8 @@ async fn pasted_text_reaches_ssh_bracketed_when_asked_and_oversized_pastes_do_no
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     });
     let paste = |text: &str| app::TerminalPaste { text: text.into() };
     let written =
@@ -832,7 +1077,7 @@ async fn pasted_text_reaches_ssh_bracketed_when_asked_and_oversized_pastes_do_no
 
 async fn phone() -> (tempfile::TempDir, Ctx, State) {
     let dir = tempfile::tempdir().unwrap();
-    let shell = std::sync::Arc::new(QuietShell);
+    let shell = std::sync::Arc::new(SignedTestShell(SoftSigner::generate()));
     let config = crate::AppConfig {
         dir: dir.path().into(),
         mode: crate::Mode::Embedded {
@@ -860,6 +1105,155 @@ async fn phone() -> (tempfile::TempDir, Ctx, State) {
     (dir, ctx, state)
 }
 
+#[tokio::test]
+async fn user_cancellation_withdraws_a_pending_operation_and_leaves_later_reads_alone() {
+    let (_dir, ctx, mut state) = phone().await;
+    state.screen = Screen::Chat;
+    state.chat = Some(Chat {
+        sending: true,
+        draft: app::ChatDraft {
+            text: "Unsent example".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let device = state.self_id.clone();
+    state.locked = Some((device.clone(), vec![1; 32]));
+    let view = |s: &State| crate::render::view_model(s).chat.unwrap();
+    assert!(view(&state).can_cancel_locked_use);
+    assert!(view(&state).locked_use_status.contains("relock"));
+    state.presence = Some(crate::state::PendingPresence {
+        response_origin: None,
+        action_id: "read-example".into(),
+        call_id: 1,
+        device,
+        request: Req::DeviceInfo(v1::DeviceInfoRequest {}),
+        effect_id: 1,
+    });
+    state.effects.insert(1, EffectKind::Authenticate);
+    assert!(view(&state).locked_use_status.contains("Confirm"));
+    let cancel = app::Intent {
+        it: Some(It::CancelLockedUse(app::CancelLockedUse {})),
+    };
+    intent(&mut state, &ctx, cancel.clone());
+    assert!(state.locked.is_none() && state.presence.is_none() && !state.effects.contains_key(&1));
+    let cancelled = view(&state);
+    assert!(!cancelled.can_cancel_locked_use && cancelled.locked_use_status.is_empty());
+    assert_eq!(cancelled.draft.unwrap().text, "Unsent example");
+
+    let (read, mut result) = tokio::sync::oneshot::channel();
+    state.chat_calls.insert("next-read".into(), read);
+    let epoch = state.chat_call_epoch;
+    intent(&mut state, &ctx, cancel);
+    assert_eq!(state.chat_call_epoch, epoch);
+    assert!(state.chat_calls.contains_key("next-read"));
+    assert!(matches!(
+        result.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+    ));
+    ctx.backend.shutdown().await;
+}
+
+#[test]
+fn settings_orca_switch_and_bundle_list_edit_the_same_draft() {
+    let mut state = State::new(false, None);
+    state.go(Screen::Settings);
+    let orca = muster_agent::profile::ORCA_IDE_APP.app.bundle_id;
+    state.policy = Some(v1::Policy {
+        ax_allowlist: vec!["com.example.editor".into(), orca.into(), orca.into()],
+        ..Default::default()
+    });
+    let view = |s: &State| crate::render::view_model(s).application_access.unwrap();
+    let edit = |s: &mut State, id: &str, enabled| {
+        network::edit_application_access(
+            s,
+            app::EditApplicationAccess {
+                bundle_id: id.into(),
+                enabled,
+            },
+        );
+    };
+
+    let saved = view(&state);
+    assert!(saved.orca_enabled && !saved.changed);
+    edit(&mut state, &saved.orca_bundle_id, false);
+    let off = view(&state);
+    assert!(off.changed && !off.orca_enabled);
+    assert_eq!(off.bundles, ["com.example.editor"]);
+    edit(&mut state, orca, true);
+    edit(&mut state, orca, true);
+    let on = view(&state);
+    assert!(on.orca_enabled);
+    assert_eq!(on.bundles, ["com.example.editor", orca]);
+
+    state.back();
+    state.go(Screen::Settings);
+    assert_eq!(view(&state), saved);
+}
+
+#[tokio::test]
+async fn settings_saves_the_locally_displayed_policy_after_selecting_a_peer() {
+    let (_dir, mut ctx, mut state) = phone().await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    ctx.tx = tx;
+    state.selected = "previous-member".into();
+    state.go(Screen::Settings);
+    let daemon = ctx.backend.daemon().unwrap();
+    let mut expected = daemon.policy_view();
+    state.policy = Some(expected.clone());
+    let orca = muster_agent::profile::ORCA_IDE_APP.app.bundle_id;
+    intent(
+        &mut state,
+        &ctx,
+        app::Intent {
+            it: Some(It::EditApplicationAccess(app::EditApplicationAccess {
+                bundle_id: orca.into(),
+                enabled: true,
+            })),
+        },
+    );
+    expected.ax_allowlist.push(orca.into());
+    expected.open_ports = vec!["tcp/40222".into()];
+    for valid in [true, false] {
+        let mut draft = expected.clone();
+        draft.ax_allowlist = state.policy.as_ref().unwrap().ax_allowlist.clone();
+        if !valid {
+            draft.open_ports = vec!["udp/40223".into(), "not-a-rule".into()];
+        }
+        intent(
+            &mut state,
+            &ctx,
+            app::Intent {
+                it: Some(It::SetPolicy(app::SetPolicy {
+                    policy: Some(draft),
+                })),
+            },
+        );
+        let Some(Loop::Msg(reply)) =
+            tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                .await
+                .unwrap()
+        else {
+            panic!("expected a policy response");
+        };
+        let Msg::Done {
+            what: "policy",
+            result,
+        } = *reply
+        else {
+            panic!("expected a local policy reply");
+        };
+        if valid {
+            result.unwrap();
+        } else {
+            assert!(result.unwrap_err().to_string().contains("port rule"));
+        }
+        assert_eq!(daemon.policy_view(), expected);
+        assert_eq!(state.selected, "previous-member");
+    }
+    ctx.backend.shutdown().await;
+}
+
 fn remote_terminal() -> Terminal {
     Terminal {
         device: "mac".into(),
@@ -881,6 +1275,8 @@ fn remote_terminal() -> Terminal {
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     }
 }
 
@@ -930,6 +1326,42 @@ async fn back_releases_the_chat_watch_and_a_remote_terminal() {
 }
 
 #[tokio::test]
+async fn opening_a_session_from_a_worktree_detail_discards_the_old_detail_path() {
+    let (_dir, ctx, mut state) = phone().await;
+    let session = v1::AgentSession {
+        device_id: "host-b".into(),
+        id: "second".into(),
+        ..Default::default()
+    };
+    state.agents.sessions.push(session);
+    for detail in [Screen::File, Screen::Git] {
+        state.screen = Screen::Agents;
+        state.go(Screen::Chat);
+        state.go(Screen::Files);
+        state.go(detail);
+        state.files = Some(Default::default());
+        state.file = Some(Default::default());
+        state.git = Some(Default::default());
+        agents::intent_open_agent(
+            &mut state,
+            &ctx,
+            app::OpenAgent {
+                device_id: "host-b".into(),
+                session: "second".into(),
+            },
+        );
+        assert_eq!(state.chat.as_ref().unwrap().session.id, "second");
+        assert_eq!(
+            state.navigation_path(),
+            [Screen::Agents as i32, Screen::Chat as i32]
+        );
+        assert!(state.files.is_none() && state.file.is_none() && state.git.is_none());
+        state.back();
+        assert_eq!(state.screen, Screen::Agents);
+    }
+}
+
+#[tokio::test]
 async fn native_back_menu_validates_the_displayed_path_and_releases_hidden_chat() {
     let (_dir, ctx, mut state) = phone().await;
     state.screen = Screen::Agents;
@@ -971,7 +1403,7 @@ async fn a_list_refresh_keeps_the_view_steady_until_it_completes() {
     let (_dir, ctx, mut state) = phone().await;
     state.screen = Screen::Agents;
     state.agents_epoch = 7;
-    state.agents_pending = 2;
+    state.agents_pending = ["mac".into(), "mini".into()].into();
     state.agents.loading = false;
     state.agents.errors = vec!["old".into()];
     let failure = || Err(crate::Error::Unavailable("mac offline".into()));
@@ -988,12 +1420,12 @@ async fn a_list_refresh_keeps_the_view_steady_until_it_completes() {
     assert!(!state.agents.loading);
     assert_eq!(
         state.agents.errors,
-        vec!["unavailable: mac offline".to_string()]
+        vec!["mac: unavailable: mac offline".to_string()]
     );
 
     // A first load shows loading until every device answered.
     state.agents_epoch = 8;
-    state.agents_pending = 2;
+    state.agents_pending = ["mac".into(), "mini".into()].into();
     state.agents.loading = true;
     agents::msg_agents(
         &mut state,
@@ -1010,6 +1442,144 @@ async fn a_list_refresh_keeps_the_view_steady_until_it_completes() {
         "mini".into(),
         Ok(v1::AgentSessionPage::default()),
     );
+    assert!(!state.agents.loading);
+    assert!(state.agents.errors.is_empty());
+}
+
+/// Side chats live under their parent (ADR 0383). A page from an older host
+/// still refreshes the open chat's side chats, but neither the list, its
+/// sections nor the flat list a shell renders shows one; an ordinary session
+/// whose process exited is listed idle, never ended.
+#[tokio::test]
+async fn side_chats_refresh_their_parent_but_never_join_the_list() {
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const SUBSESSION: &str = "33333333-3333-4333-8333-333333333333";
+    let (_dir, ctx, mut state) = phone().await;
+    state.screen = Screen::Agents;
+    state.agents_epoch = 3;
+    state.agents_pending = ["mac".into()].into();
+    let side = format!("btw:{PARENT}:{:032x}", 1);
+    let row = |id: &str, relationship: &str, parent: &str, title: &str| v1::AgentSession {
+        id: id.into(),
+        provider: "claude".into(),
+        mode: "code".into(),
+        title: title.into(),
+        relationship: relationship.into(),
+        parent_session_id: parent.into(),
+        device_id: "mac".into(),
+        updated_unix: 10,
+        ..Default::default()
+    };
+    state.chat = Some(Chat {
+        device: "mac".into(),
+        session: v1::AgentSession {
+            subsessions: vec![row(&side, "sidechat", PARENT, "old")],
+            ..row(PARENT, "", "", "Parent")
+        },
+        ..Default::default()
+    });
+    let exited = v1::AgentSession {
+        state: "ended".into(),
+        process_state: "ended".into(),
+        ..row(PARENT, "", "", "Parent")
+    };
+    agents::msg_agents(
+        &mut state,
+        &ctx,
+        3,
+        "mac".into(),
+        Ok(v1::AgentSessionPage {
+            sessions: vec![
+                exited,
+                row(&side, "sidechat", PARENT, "new"),
+                row(
+                    &format!("btw:missing:{:032x}", 2),
+                    "sidechat",
+                    "missing",
+                    "orphan",
+                ),
+                row(
+                    "22222222-2222-4222-8222-222222222222",
+                    "sidechat",
+                    PARENT,
+                    "attached",
+                ),
+                row(SUBSESSION, "subsession", PARENT, "Subsession"),
+            ],
+            ..Default::default()
+        }),
+    );
+    let chat = state.chat.as_ref().unwrap();
+    assert_eq!(chat.session.subsessions[0].title, "new");
+    let mut listed: Vec<_> = state
+        .agents
+        .sessions
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect();
+    listed.sort();
+    assert_eq!(listed, [PARENT, SUBSESSION]);
+    let agents = crate::render::view_model(&state).agents.unwrap();
+    assert_eq!(agents.sessions.len(), 2);
+    assert!(agents.sessions.iter().all(|s| s.state != "ended"));
+    let rows: Vec<_> = agents.sections.iter().flat_map(|g| &g.rows).collect();
+    let mut shown: Vec<_> = rows
+        .iter()
+        .map(|r| r.session.as_ref().unwrap().id.as_str())
+        .collect();
+    shown.sort();
+    assert_eq!(shown, [PARENT, SUBSESSION]);
+    let parent = rows
+        .iter()
+        .find(|r| r.session.as_ref().unwrap().id == PARENT)
+        .unwrap();
+    assert_eq!(parent.activity, "idle");
+    assert!(parent.activity_hint.contains("not running"));
+}
+
+#[tokio::test]
+async fn live_catalog_outcomes_belong_to_the_reporting_device() {
+    let (_dir, ctx, mut state) = phone().await;
+    let mut first = mac("a", "online");
+    first.name = "Example workstation".into();
+    state.network = Some(network_of(vec![first, mac("b", "online")]));
+    agents::open_agents(&mut state, &ctx);
+    let epoch = state.agents_epoch;
+    let page = || Ok(v1::AgentSessionPage::default());
+    let denied = || {
+        Err(crate::Error::Unauthorized(
+            "unauthorized: sharing is off".into(),
+        ))
+    };
+    let lost = || Err(crate::Error::Unavailable("link lost".into()));
+
+    for _ in 0..2 {
+        agents::msg_agents(&mut state, &ctx, epoch, "a".into(), denied());
+        assert!(state.agents.loading, "only one device has answered");
+    }
+    agents::msg_agents(&mut state, &ctx, epoch, "b".into(), lost());
+    assert!(!state.agents.loading);
+    assert_eq!(
+        state.agents.errors,
+        [
+            "Example workstation: access denied (sharing is off)",
+            "b: unavailable: link lost"
+        ]
+    );
+    agents::msg_agents(&mut state, &ctx, epoch, "b".into(), page());
+    agents::msg_agents(&mut state, &ctx, epoch, "b".into(), page());
+    assert_eq!(
+        state.agents.errors,
+        ["Example workstation: access denied (sharing is off)"]
+    );
+    agents::msg_agents(&mut state, &ctx, epoch - 1, "a".into(), page());
+    assert_eq!(state.agents.errors.len(), 1);
+    agents::msg_agents(&mut state, &ctx, epoch, "a".into(), page());
+    assert!(state.agents.errors.is_empty());
+
+    agents::msg_agents(&mut state, &ctx, epoch, "b".into(), lost());
+    state.network = Some(network_of(vec![mac("b", "offline")]));
+    agents::load_catalog(&mut state, &ctx);
     assert!(!state.agents.loading);
     assert!(state.agents.errors.is_empty());
 }
@@ -1253,7 +1823,11 @@ async fn an_offline_macs_sessions_are_neither_polled_nor_shown() {
     );
     state.agents.sessions = vec![session_on("mini", "a"), session_on("pro", "b")];
     agents::open_agents(&mut state, &ctx);
-    assert_eq!(state.agents_pending, 1, "only the online Mac is asked");
+    assert_eq!(
+        state.agents_pending.len(),
+        1,
+        "only the online Mac is asked"
+    );
     assert!(state.agents.sessions.iter().all(|s| s.device_id == "mini"));
     // A late answer from the offline Mac changes nothing.
     let epoch = state.agents_epoch;
@@ -1297,7 +1871,7 @@ async fn a_mac_coming_back_online_is_listed_again() {
         mac("pro", "offline"),
     ]));
     agents::open_agents(&mut state, &ctx);
-    assert_eq!(state.agents_pending, 1);
+    assert_eq!(state.agents_pending.len(), 1);
     let epoch = state.agents_epoch;
     // A reconnect inside its retries is not a change worth a reload.
     network::msg_network(
@@ -1312,7 +1886,7 @@ async fn a_mac_coming_back_online_is_listed_again() {
         network_of(vec![mac("mini", "online"), mac("pro", "online")]),
     );
     assert_eq!(state.agents_epoch, epoch + 1);
-    assert_eq!(state.agents_pending, 2);
+    assert_eq!(state.agents_pending.len(), 2);
 }
 
 /// A failed chat watch names the Mac, says when the daemon reports it
@@ -1367,6 +1941,259 @@ async fn a_chat_names_its_offline_mac_and_rewatches_when_it_returns() {
     );
     let chat = state.chat.as_ref().unwrap();
     assert!(chat.watch.as_ref().is_some_and(|w| !w.token.is_cancelled()));
+}
+
+/// A Windows host's desktop threads stay limited to a prompt while its
+/// DeviceInfo poll fails or it reconnects, because its last report is
+/// kept; the limit goes with the member (ADR 0384).
+#[tokio::test]
+async fn a_windows_hosts_limit_outlasts_a_failed_poll_and_leaves_with_the_member() {
+    use muster_agent::route::{CapabilitySet, SEND_ONLY};
+    let (_dir, ctx, mut state) = phone().await;
+    network::msg_network(&mut state, &ctx, network_of(vec![mac("pc", "online")]));
+    let thread = v1::AgentSession {
+        id: "10000000-0000-4000-8000-000000000001".into(),
+        provider: "codex".into(),
+        mode: "code".into(),
+        device_id: "pc".into(),
+        ..Default::default()
+    };
+    let limit = |state: &State| crate::render::host_limit(state, &thread);
+    // Not heard from yet: not limited.
+    assert_eq!(limit(&state), CapabilitySet::ALL);
+    assert_eq!(crate::render::host_services(&state, "pc"), None);
+    let windows = v1::DeviceInfo {
+        platform: "windows".into(),
+        services: vec!["agent".into()],
+        ..Default::default()
+    };
+    msg(
+        &mut state,
+        &ctx,
+        Msg::ManualDevice("pc".into(), Ok(windows)),
+    );
+    assert_eq!(limit(&state), SEND_ONLY);
+    let services = ["agent".to_string()];
+    assert_eq!(
+        crate::render::host_services(&state, "pc"),
+        Some(("windows", &services[..]))
+    );
+    // A poll times out: the live report goes, the last one stays.
+    msg(
+        &mut state,
+        &ctx,
+        Msg::ManualDevice(
+            "pc".into(),
+            Err(Error::Unavailable("device status timed out".into())),
+        ),
+    );
+    assert!(!state.manual_devices.contains_key("pc"));
+    assert_eq!(limit(&state), SEND_ONLY);
+    assert_eq!(
+        crate::render::host_services(&state, "pc"),
+        Some(("windows", &services[..]))
+    );
+    // Reconnecting, and offline: still a member, still limited.
+    for presence in ["reconnecting", "offline"] {
+        network::msg_network(&mut state, &ctx, network_of(vec![mac("pc", presence)]));
+        assert_eq!(limit(&state), SEND_ONLY, "{presence}");
+    }
+    // Removed from the network: forgotten, and a late answer is not kept.
+    network::msg_network(&mut state, &ctx, network_of(vec![mac("mini", "online")]));
+    assert_eq!(crate::render::host_services(&state, "pc"), None);
+    assert_eq!(limit(&state), CapabilitySet::ALL);
+    msg(
+        &mut state,
+        &ctx,
+        Msg::ManualDevice(
+            "pc".into(),
+            Ok(v1::DeviceInfo {
+                platform: "windows".into(),
+                ..Default::default()
+            }),
+        ),
+    );
+    assert!(!state.known_hosts.contains_key("pc"));
+}
+
+/// A host before ADR 0383 refuses a send or a side chat on an ordinary
+/// session whose process exited. Against such a host the client keeps that
+/// rule and its list does not promise a resume. A host that advertises
+/// `AGENT_SEND_EXITED`, a host not heard from yet and this device's own
+/// daemon resume the session.
+#[tokio::test]
+async fn an_exited_session_is_resumed_only_where_its_host_says_so() {
+    let (_dir, ctx, mut state) = phone().await;
+    network::msg_network(&mut state, &ctx, network_of(vec![mac("mac", "online")]));
+    state.screen = Screen::Chat;
+    state.voice_input = v1::VoiceInputStatus {
+        supported: true,
+        enabled: true,
+        key_stored: true,
+        ..Default::default()
+    };
+    let exited = |n: u8, device: &str| v1::AgentSession {
+        id: format!("11111111-1111-4111-8111-11111111111{n}"),
+        provider: "claude".into(),
+        mode: "code".into(),
+        state: "ended".into(),
+        process_state: "ended".into(),
+        device_id: device.into(),
+        device_name: "Studio".into(),
+        ..Default::default()
+    };
+    let open = |state: &mut State, session: v1::AgentSession| {
+        state.agents.sessions = vec![session.clone()];
+        state.chat = Some(crate::state::Chat {
+            device: session.device_id.clone(),
+            session,
+            ..Default::default()
+        });
+        state.toasts.clear();
+    };
+    let hint = |state: &State| -> (String, String) {
+        let vm = crate::render::view_model(state);
+        let id = &state.chat.as_ref().unwrap().session.id;
+        vm.agents
+            .unwrap()
+            .sections
+            .iter()
+            .flat_map(|g| &g.rows)
+            .find(|r| r.session.as_ref().is_some_and(|s| &s.id == id))
+            .map(|r| (r.activity.clone(), r.activity_hint.clone()))
+            .unwrap()
+    };
+    let send = |state: &mut State, text: &str| {
+        agents::intent_agent_send(
+            state,
+            &ctx,
+            app::AgentSend {
+                text: text.into(),
+                ..Default::default()
+            },
+        )
+    };
+    let resumes = |state: &mut State, session: v1::AgentSession, what: &str| {
+        open(state, session);
+        let view = crate::render::view_model(state).chat.unwrap();
+        assert!(view.composer_disabled_reason.is_empty(), "{what}");
+        assert!(view.can_create_side_chat, "{what}");
+        assert!(view.voice.unwrap().available, "{what}");
+        assert_eq!(
+            hint(state).1,
+            "The session is not running; sending a message tries to resume it.",
+            "{what}"
+        );
+        send(state, "An ordinary send");
+        assert!(state.chat.as_ref().unwrap().sending, "{what}");
+        assert!(state.toasts.is_empty(), "{what}: {:?}", state.toasts);
+    };
+    let report = |services: Vec<String>| {
+        Msg::ManualDevice(
+            "mac".into(),
+            Ok(v1::DeviceInfo {
+                platform: "macos".into(),
+                services,
+                ..Default::default()
+            }),
+        )
+    };
+
+    // Not heard from yet: the host decides.
+    resumes(&mut state, exited(1, "mac"), "unknown host");
+
+    // An older host: read-only as before, without promising a resume.
+    msg(&mut state, &ctx, report(vec!["agent".into()]));
+    open(&mut state, exited(2, "mac"));
+    let reason = "Not running · Update Muster on Studio to resume it";
+    let view = crate::render::view_model(&state).chat.unwrap();
+    assert_eq!(view.composer_disabled_reason, reason);
+    assert!(!view.can_create_side_chat && !view.voice.unwrap().available);
+    assert_eq!(view.session.unwrap().state, "idle");
+    assert_eq!(
+        hint(&state),
+        (
+            "idle".into(),
+            "Update Muster on the host to resume this session.".into()
+        )
+    );
+    // A cloud turn the older host reports as ended (its worker still runs)
+    // keeps the same hint, although the row already reads idle.
+    open(
+        &mut state,
+        v1::AgentSession {
+            process_state: "running".into(),
+            ..exited(7, "mac")
+        },
+    );
+    assert_eq!(
+        hint(&state).1,
+        "Update Muster on the host to resume this session."
+    );
+    open(&mut state, exited(2, "mac"));
+    for text in ["An ordinary send", "/btw A side question"] {
+        send(&mut state, text);
+    }
+    side_chat::action(
+        &mut state,
+        &ctx,
+        v1::agent_side_question_request::Action::Create,
+        "",
+        "",
+        None,
+    );
+    let chat = state.chat.as_ref().unwrap();
+    assert!(!chat.sending && chat.side_request.is_none());
+    assert!(admitted_rows(&state).is_empty());
+    assert_eq!(state.toasts.len(), 3);
+    assert!(state.toasts.iter().all(|t| t.text == reason));
+    // Without a device name the host is named generically; a running
+    // session on the same host is unaffected.
+    open(
+        &mut state,
+        v1::AgentSession {
+            device_name: String::new(),
+            ..exited(3, "mac")
+        },
+    );
+    assert_eq!(
+        crate::render::view_model(&state)
+            .chat
+            .unwrap()
+            .composer_disabled_reason,
+        "Not running · Update Muster on the host to resume it"
+    );
+    open(
+        &mut state,
+        v1::AgentSession {
+            state: "running".into(),
+            process_state: "running".into(),
+            ..exited(4, "mac")
+        },
+    );
+    assert!(
+        crate::render::view_model(&state)
+            .chat
+            .unwrap()
+            .composer_disabled_reason
+            .is_empty()
+    );
+
+    // An updated host says it resumes exited sessions.
+    msg(
+        &mut state,
+        &ctx,
+        report(vec!["agent".into(), muster_proto::AGENT_SEND_EXITED.into()]),
+    );
+    resumes(&mut state, exited(5, "mac"), "updated host");
+
+    // This device's own daemon is this build, whatever it reported.
+    state.self_info = Some(v1::DeviceInfo {
+        services: vec!["agent".into()],
+        ..Default::default()
+    });
+    let local = state.self_id.clone();
+    resumes(&mut state, exited(6, &local), "this device");
 }
 
 /// A watch that ends before its first event reports the final response (a
@@ -1476,7 +2303,7 @@ async fn blocked_cards_notify_once_in_background_including_optional_to_blocked_t
 #[tokio::test]
 async fn session_terminal_rejects_late_results_and_detaches_without_closing_shell() {
     let dir = tempfile::tempdir().unwrap();
-    let shell = Arc::new(QuietShell);
+    let shell = Arc::new(SignedTestShell(SoftSigner::generate()));
     let config = crate::AppConfig {
         dir: dir.path().into(),
         mode: crate::Mode::Embedded {
@@ -1561,6 +2388,8 @@ async fn session_terminal_rejects_late_results_and_detaches_without_closing_shel
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
         native_sources: Vec::new(),
+        theme: None,
+        cursor_hidden: false,
     });
     state.session_terminal.active = true;
     let vm = crate::render::view_model(&state);
@@ -2035,6 +2864,10 @@ fn native_frames_preserve_host_choices_across_cursor_deltas_and_clear_shrunken_r
             source: "ghostty".into(),
             label: "Ghostty".into(),
         }],
+        theme: Some(v1::TerminalTheme {
+            background: 0x0128_2c34,
+            ..Default::default()
+        }),
         ..Default::default()
     };
     terminals::msg_terminal_frame(&mut state, "other-device".into(), "s".into(), full.clone());
@@ -2055,11 +2888,14 @@ fn native_frames_preserve_host_choices_across_cursor_deltas_and_clear_shrunken_r
             rev: 2,
             cursor_x: 4,
             cursor_y: 1,
+            cursor_hidden: true,
             ..Default::default()
         },
     );
     let terminal = state.terminal.as_ref().unwrap();
     assert_eq!(terminal.cursor, (4, 1));
+    assert!(terminal.cursor_hidden);
+    assert_eq!(terminal.theme.as_ref().unwrap().background, 0x0128_2c34);
     assert_eq!(terminal.lines.len(), 2);
     assert_eq!(terminal.native_sources[0].source, "ghostty");
     terminals::msg_terminal_frame(
@@ -2080,6 +2916,10 @@ fn native_frames_preserve_host_choices_across_cursor_deltas_and_clear_shrunken_r
         },
     );
     assert_eq!(state.terminal.as_ref().unwrap().lines.len(), 1);
+    assert!(
+        state.terminal.as_ref().unwrap().theme.is_some(),
+        "a full frame without a theme keeps the one the source sent"
+    );
     terminals::msg_terminal_frame(
         &mut state,
         "mac".into(),
@@ -2189,7 +3029,7 @@ async fn native_creation_targets_the_terminal_device_and_sends_only_the_managed_
     }
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("fixture.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(Server(Mutex::new(Vec::new()), false.into()));
     let handler = server.clone();
     let accept = tokio::spawn(async move {
@@ -2352,7 +3192,7 @@ async fn remote_terminal_bursts_wait_for_ack_and_preserve_input_order() {
     }
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("input.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let (calls, mut received) = mpsc::unbounded_channel();
     let server = Arc::new(Server(calls));
     let accept = tokio::spawn(async move {
@@ -2928,6 +3768,41 @@ async fn permission_reads_are_bounded_cancelled_and_yield_to_initial_cards() {
             .unwrap(),
         Some(Loop::Msg(m)) if matches!(*m, Msg::Ignored)
     ));
+    // A deferred inspection is quiet, holds only its watch and schedules one retry.
+    let retry = CancellationToken::new();
+    approval_cards::finished(
+        &mut state,
+        &ctx,
+        retry.clone(),
+        "mac".into(),
+        session.clone(),
+        Some(format!(
+            "unavailable: {}",
+            muster_proto::INSPECT_LOCAL_INPUT
+        )),
+    );
+    assert!(state.chat.as_ref().unwrap().approval_refresh_pending);
+    assert!(state.toasts.is_empty());
+    retry.cancel();
+    assert!(matches!(rx.recv().await,Some(Loop::Msg(m)) if matches!(*m,Msg::Ignored)));
+    // A failed entry read of a running worker with no reported approval is
+    // quiet; a reported pending approval says its card could not be read.
+    let sidebar = "unavailable: The desktop app did not expose this session in its sidebar; nothing was submitted";
+    for (activity, toasts) in [("idle", 0), ("running", 0), ("waiting_approval", 1)] {
+        let chat = state.chat.as_mut().unwrap();
+        chat.session.state = activity.into();
+        chat.session.process_state = "running".into();
+        approval_cards::finished(
+            &mut state,
+            &ctx,
+            CancellationToken::new(),
+            "mac".into(),
+            session.clone(),
+            Some(sidebar.into()),
+        );
+        assert_eq!(state.toasts.len(), toasts, "{activity}");
+    }
+    assert!(state.toasts[0].error && state.toasts[0].text.contains(sidebar));
     // A late delayed message cannot start a read after navigation/cancellation.
     approval_cards::refresh(&mut state, &ctx, token, "mac".into(), session);
     assert!(state.chat_calls.is_empty());
@@ -3000,10 +3875,21 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
         mac("mini", "online"),
         mac("pro", "offline"),
         v1::MemberView {
+            is_self: true,
+            ..mac("workstation", "online")
+        },
+        mac("peer", "online"),
+        v1::MemberView {
             kind: "server".into(),
             ..mac("box", "online")
         },
     ]));
+    let windows = v1::DeviceInfo {
+        platform: "windows".into(),
+        ..Default::default()
+    };
+    state.self_info = Some(windows.clone());
+    state.manual_devices.insert("peer".into(), windows);
     let view = crate::render::view_model(&state).agents.unwrap();
     let hosts: Vec<_> = view
         .native_create_hosts
@@ -3017,8 +3903,17 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
         provider: "codex".into(),
         directory: " /srv/example ".into(),
         prompt: "Synthetic first message".into(),
+        model: String::new(),
     };
     for invalid in [
+        app::NativeCreate {
+            device_id: "workstation".into(),
+            ..input.clone()
+        },
+        app::NativeCreate {
+            device_id: "peer".into(),
+            ..input.clone()
+        },
         app::NativeCreate {
             device_id: "pro".into(),
             ..input.clone()
@@ -3040,11 +3935,11 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
             ..input.clone()
         },
     ] {
-        let toasts = state.toasts.len();
+        state.toasts.clear();
         native_create::create(&mut state, &ctx, invalid);
         assert!(!state.agents.native_creating);
         assert!(state.agents.native_create_draft.is_none());
-        assert_eq!(state.toasts.len(), toasts + 1);
+        assert!(state.toasts.last().is_some_and(|toast| toast.error));
     }
     native_create::create(&mut state, &ctx, input.clone());
     assert!(state.agents.native_creating);
@@ -3420,7 +4315,7 @@ async fn a_locked_permission_card_read_reserves_no_provider_queue() {
     }
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("fixture.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(Server(Mutex::new(Vec::new())));
     let handler = server.clone();
     let accept = tokio::spawn(async move {
@@ -3497,4 +4392,533 @@ async fn a_locked_permission_card_read_reserves_no_provider_queue() {
     ));
     assert_eq!(prepared[1].provider_queue, "claude");
     accept.abort();
+}
+
+/// Asking for Accessibility that is already granted shows nothing: no
+/// system prompt from musterd and no Settings pane (ADR 0227).
+#[tokio::test]
+async fn a_granted_accessibility_is_never_asked_for_again() {
+    struct Effects(std::sync::Mutex<usize>);
+    impl crate::Shell for Effects {
+        fn on_view(&self, _: &[u8]) {}
+        fn on_effect(&self, _: u64, _: &[u8]) {
+            *self.0.lock().unwrap() += 1;
+        }
+        fn hw_public_key(&self) -> Option<Vec<u8>> {
+            None
+        }
+        fn hw_sign(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("musterd.sock");
+    let _listener = muster_local::Listener::bind(&path).unwrap();
+    let shell = Arc::new(Effects(std::sync::Mutex::new(0)));
+    let config = crate::AppConfig {
+        dir: dir.path().into(),
+        mode: crate::Mode::Socket { path },
+        allow_loopback: false,
+    };
+    let backend = Arc::new(
+        crate::backend::Backend::connect(&config, shell.clone())
+            .await
+            .unwrap(),
+    );
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let ctx = Ctx {
+        shell: shell.clone(),
+        backend,
+        tx,
+        cache: Arc::new(crate::cache::Cache::new(dir.path().join("cache"))),
+    };
+    let mut state = State::new(false, None);
+    let mac = |accessibility: &str| v1::DeviceInfo {
+        platform: "macos".into(),
+        state: Some(v1::DeviceState {
+            accessibility: accessibility.into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    state.self_info = Some(mac("granted"));
+    network::intent_request_accessibility(&mut state, &ctx);
+    assert_eq!(state.busy, 0);
+    assert_eq!(*shell.0.lock().unwrap(), 0);
+    state.self_info = Some(mac("missing"));
+    network::intent_request_accessibility(&mut state, &ctx);
+    assert_eq!(state.busy, 1, "the daemon is asked to prompt");
+    assert_eq!(*shell.0.lock().unwrap(), 1, "and the Settings pane opens");
+}
+
+#[tokio::test]
+async fn worktree_only_applies_latest_read_of_each_kind() {
+    let (_dir, ctx, _) = phone().await;
+    let mut state = running_chat();
+    let (device, session) = state.chat_target().unwrap();
+
+    open_files(&mut state, &ctx, "first".into());
+    let old_dir = state.files_revision;
+    open_files(&mut state, &ctx, "next".into());
+    open_file(&mut state, &ctx, "notes.md".into());
+    let old_file = state.file_revision;
+    open_file(&mut state, &ctx, "notes.md".into());
+    open_git(&mut state, &ctx, String::new());
+    let old_git = state.git_revision;
+    open_git(&mut state, &ctx, "abc123".into());
+
+    files::msg_files(
+        &mut state,
+        old_dir,
+        device.clone(),
+        session.clone(),
+        Ok(v1::FileList {
+            path: "first".into(),
+            ..Default::default()
+        }),
+    );
+    files::msg_file(
+        &mut state,
+        old_file,
+        device.clone(),
+        session.clone(),
+        "notes.md".into(),
+        Err(Error::Unavailable("stale file error".into())),
+    );
+    files::msg_git(
+        &mut state,
+        old_git,
+        device.clone(),
+        session.clone(),
+        Err(Error::Unavailable("stale log error".into())),
+    );
+    assert!(state.files.as_ref().unwrap().loading);
+    assert_eq!(state.files.as_ref().unwrap().path, "next");
+    assert!(state.file.as_ref().unwrap().loading && state.file.as_ref().unwrap().error.is_empty());
+    assert!(state.git.as_ref().unwrap().loading && state.toasts.is_empty());
+
+    let (dir, file, git) = (
+        state.files_revision,
+        state.file_revision,
+        state.git_revision,
+    );
+    files::msg_files(
+        &mut state,
+        dir,
+        device.clone(),
+        session.clone(),
+        Ok(v1::FileList {
+            path: "next".into(),
+            ..Default::default()
+        }),
+    );
+    files::msg_file(
+        &mut state,
+        file,
+        device.clone(),
+        session.clone(),
+        "notes.md".into(),
+        Ok(v1::FileContent {
+            path: "notes.md".into(),
+            content: b"latest".to_vec(),
+            ..Default::default()
+        }),
+    );
+    files::msg_git(
+        &mut state,
+        git,
+        device,
+        session,
+        Ok(v1::GitLog {
+            diff: "+latest".into(),
+            ..Default::default()
+        }),
+    );
+    assert!(!state.files.as_ref().unwrap().loading);
+    assert_eq!(state.file.as_ref().unwrap().content, b"latest");
+    assert_eq!(state.git.as_ref().unwrap().diff, "+latest");
+}
+
+/// ADR 0389: one form lists each reachable device with every provider it
+/// can start a session in, remembers the choice, suggests places and
+/// models, and routes the creation to the CLI or the app path.
+#[tokio::test]
+async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
+    let (_dir, ctx, mut state) = phone().await;
+    state.network = Some(network_of(vec![
+        mac("mini", "online"),
+        mac("pro", "offline"),
+        mac("peer", "online"),
+    ]));
+    let windows = v1::DeviceInfo {
+        platform: "windows".into(),
+        services: vec!["agent.orca.v1".into()],
+        ..Default::default()
+    };
+    state.manual_devices.insert("peer".into(), windows);
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    let devices: Vec<_> = form
+        .devices
+        .iter()
+        .map(|d| {
+            (
+                d.device_id.as_str(),
+                d.providers
+                    .iter()
+                    .map(|p| p.id.as_str())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        devices,
+        [
+            ("mini", vec!["codex-cli", "claude-cli", "claude", "codex"]),
+            ("peer", vec!["codex-cli", "claude-cli"]),
+        ],
+        "offline devices are left out; only a Mac offers the apps"
+    );
+    assert_eq!(form.device_id, "mini");
+    assert_eq!(form.provider, "codex-cli");
+    assert!(
+        form.can_browse,
+        "a host not yet heard from may list folders"
+    );
+    assert!(form.models.is_empty());
+
+    // The choice is kept; Claude Code's aliases stand in for a catalog.
+    new_session::select(
+        &mut state,
+        &ctx,
+        app::NewSessionSelect {
+            device_id: "peer".into(),
+            provider: "claude-cli".into(),
+        },
+    );
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    assert_eq!(
+        (form.device_id.as_str(), form.provider.as_str()),
+        ("peer", "claude-cli")
+    );
+    assert_eq!(form.models, ["opus", "sonnet", "haiku"]);
+    assert!(
+        !form.can_browse,
+        "a known host without the service lists nothing"
+    );
+
+    // A read catalog replaces the aliases for that provider.
+    new_session::remember_models(
+        &mut state,
+        "mini",
+        "claude-cli",
+        &v1::AgentChatOptions {
+            models: vec![v1::AgentChatOption {
+                name: "Model A".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    );
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    assert_eq!(form.models, ["Model A"]);
+
+    // Places: recent folders on the device, then its projects and environments.
+    state.agents.sessions = vec![
+        v1::AgentSession {
+            device_id: "mini".into(),
+            cwd: "/srv/old".into(),
+            updated_unix: 1,
+            ..Default::default()
+        },
+        v1::AgentSession {
+            device_id: "mini".into(),
+            cwd: "/srv/new/".into(),
+            updated_unix: 2,
+            ..Default::default()
+        },
+        v1::AgentSession {
+            device_id: "peer".into(),
+            cwd: "/srv/elsewhere".into(),
+            ..Default::default()
+        },
+    ];
+    state.new_session.device_id = "mini".into();
+    state.new_session.browse_seq = 7;
+    state.new_session.browser.device_id = "mini".into();
+    new_session::listed(
+        &mut state,
+        7,
+        "mini".into(),
+        Ok(v1::DirectoryList {
+            path: "/home/example".into(),
+            entries: vec![v1::DirectoryEntry {
+                name: "repo".into(),
+                repository: true,
+                path: "/home/example/repo".into(),
+            }],
+            places: vec![v1::DirectoryPlace {
+                kind: "project".into(),
+                provider: "codex".into(),
+                name: "Work".into(),
+                path: "/srv/work".into(),
+            }],
+            ..Default::default()
+        }),
+    );
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    let places: Vec<_> = form
+        .places
+        .iter()
+        .map(|p| (p.kind.as_str(), p.name.as_str(), p.path.as_str()))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            ("recent", "new", "/srv/new/"),
+            ("recent", "old", "/srv/old"),
+            ("project", "Work", "/srv/work"),
+        ]
+    );
+    let browser = form.browser.unwrap();
+    assert_eq!(browser.path, "/home/example");
+    assert!(!browser.loading && browser.entries[0].repository);
+    // A stale answer is dropped.
+    new_session::listed(&mut state, 6, "mini".into(), Err(Error::Rpc("late".into())));
+    assert!(state.new_session.browser.error.is_empty());
+
+    // An app provider takes the desktop path, a CLI the CLI path.
+    new_session::create(
+        &mut state,
+        &ctx,
+        app::NewSessionCreate {
+            device_id: "mini".into(),
+            provider: "claude".into(),
+            directory: "/srv/work".into(),
+            prompt: "Synthetic first message".into(),
+            ..Default::default()
+        },
+    );
+    assert!(state.agents.native_creating && !state.agents.creating);
+    assert_eq!(
+        state.agents.native_create_draft.as_ref().unwrap().provider,
+        "claude"
+    );
+    new_session::create(
+        &mut state,
+        &ctx,
+        app::NewSessionCreate {
+            device_id: "peer".into(),
+            provider: "codex-cli".into(),
+            directory: "C:\\work".into(),
+            model: "model-x".into(),
+            ..Default::default()
+        },
+    );
+    assert!(state.agents.creating);
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    assert!(form.creating);
+    assert_eq!(
+        (form.device_id.as_str(), form.provider.as_str()),
+        ("peer", "codex-cli")
+    );
+
+    // A provider the device does not offer is refused.
+    state.agents.creating = false;
+    new_session::create(
+        &mut state,
+        &ctx,
+        app::NewSessionCreate {
+            device_id: "peer".into(),
+            provider: "claude".into(),
+            directory: "/srv".into(),
+            prompt: "x".into(),
+            ..Default::default()
+        },
+    );
+    assert!(!state.agents.creating);
+
+    // Opening the form follows the device the Agents screen shows; All
+    // devices keeps the last choice.
+    let opened = |state: &mut State| {
+        new_session::select(state, &ctx, app::NewSessionSelect::default());
+        crate::render::view_model(state)
+            .agents
+            .unwrap()
+            .new_session
+            .unwrap()
+            .device_id
+    };
+    state.agents.device_id = "mini".into();
+    assert_eq!(opened(&mut state), "mini");
+    state.agents.device_id = "*".into();
+    assert_eq!(opened(&mut state), "mini");
+}
+
+#[tokio::test]
+async fn a_problem_report_is_prepared_on_a_device_reviewed_and_filed() {
+    use app::report_action::Kind;
+    let (_dir, ctx, mut state) = phone().await;
+    state.network = Some(network_of(vec![
+        mac("mini", "online"),
+        mac("old", "online"),
+    ]));
+    let takes_reports = v1::DeviceInfo {
+        platform: "macos".into(),
+        services: vec![muster_proto::REPORTS.into()],
+        ..Default::default()
+    };
+    state.manual_devices.insert("mini".into(), takes_reports);
+    state.manual_devices.insert(
+        "old".into(),
+        v1::DeviceInfo {
+            platform: "macos".into(),
+            ..Default::default()
+        },
+    );
+    let session = |id: &str, device: &str, updated: u64| v1::AgentSession {
+        id: id.into(),
+        title: format!("Fixture {id}"),
+        provider: "claude".into(),
+        device_id: device.into(),
+        updated_unix: updated,
+        ..Default::default()
+    };
+    state.agents.sessions = vec![
+        session("s1", "mini", 10),
+        session("s2", "mini", 20),
+        session("s3", "old", 30),
+    ];
+    let view = |state: &State| crate::render::view_model(state).report;
+    let act = |state: &mut State, action: app::ReportAction| report::action(state, &ctx, action);
+    assert!(view(&state).is_none());
+
+    act(
+        &mut state,
+        app::ReportAction {
+            kind: Kind::Open as i32,
+            sessions: vec!["s1".into()],
+            ..Default::default()
+        },
+    );
+    let open = view(&state).unwrap();
+    let ids = |v: &[app::ReportDevice]| v.iter().map(|d| d.device_id.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        ids(&open.devices),
+        ["mini"],
+        "only devices that take reports"
+    );
+    assert_eq!(open.device_id, "mini");
+    assert_eq!(open.selected, ["s1"]);
+    let sessions: Vec<_> = open.sessions.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        sessions,
+        ["s2", "s1"],
+        "that device's sessions, newest first"
+    );
+
+    // Nothing chosen: refused here, nothing sent.
+    act(
+        &mut state,
+        app::ReportAction {
+            kind: Kind::Prepare as i32,
+            device_id: "mini".into(),
+            ..Default::default()
+        },
+    );
+    let refused = view(&state).unwrap();
+    assert!(!refused.preparing && !refused.error.is_empty());
+
+    act(
+        &mut state,
+        app::ReportAction {
+            kind: Kind::Prepare as i32,
+            device_id: "mini".into(),
+            sessions: vec!["s1".into()],
+            description: "Send stalls".into(),
+            logs: true,
+            ..Default::default()
+        },
+    );
+    assert!(view(&state).unwrap().preparing);
+    let seq = state.report.as_ref().unwrap().seq;
+    let file = |name: &str| v1::ReportFile {
+        name: name.into(),
+        bytes: 4,
+        excerpt: "line".into(),
+    };
+    // An answer to an older request is dropped.
+    report::prepared(
+        &mut state,
+        seq - 1,
+        "mini".into(),
+        Ok(v1::ReportPrepared {
+            report: "stale".into(),
+            files: vec![file("stale.log")],
+            expires_unix: 0,
+        }),
+    );
+    assert!(view(&state).unwrap().files.is_empty());
+    report::prepared(
+        &mut state,
+        seq,
+        "mini".into(),
+        Ok(v1::ReportPrepared {
+            report: "r1".into(),
+            files: vec![file("musterd.log"), file("session-1.md")],
+            expires_unix: 0,
+        }),
+    );
+    let review = view(&state).unwrap();
+    assert!(!review.preparing);
+    assert_eq!(review.files.len(), 2);
+
+    act(
+        &mut state,
+        app::ReportAction {
+            kind: Kind::Submit as i32,
+            title: "Send stalls on the fixture host".into(),
+            ..Default::default()
+        },
+    );
+    assert!(view(&state).unwrap().submitting);
+    let seq = state.report.as_ref().unwrap().seq;
+    report::filed(
+        &mut state,
+        seq,
+        Ok(v1::ReportFiled {
+            issue_url: "https://example.invalid/reports/issues/1".into(),
+        }),
+    );
+    let filed = view(&state).unwrap();
+    assert_eq!(filed.issue_url, "https://example.invalid/reports/issues/1");
+    assert!(!filed.submitting && filed.files.is_empty(), "filed once");
+
+    act(
+        &mut state,
+        app::ReportAction {
+            kind: Kind::Close as i32,
+            ..Default::default()
+        },
+    );
+    assert!(view(&state).is_none());
 }

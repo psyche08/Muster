@@ -143,6 +143,7 @@ fun TerminalScreen(core: MusterCore, vm: ViewModel) {
     val layout = LocalWorkspaceLayout.current
     val systemKeyboard = KeyboardPrefs.terminalSystemKeyboard
     var keyboardHidden by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     val target = remember(core) {
         KeyboardTarget(
             insert = { core.terminalText(it) },
@@ -150,6 +151,8 @@ fun TerminalScreen(core: MusterCore, vm: ViewModel) {
             enter = { core.terminalKey(TerminalKeys.ENTER) },
             hide = { keyboardHidden = true },
             key = { core.terminalKey(it) },
+            // The edit row's paste takes the key bar's path; the grid has no selection to copy.
+            paste = { clipboard.getText()?.text?.takeIf { it.isNotEmpty() }?.let { core.terminalPaste(it) } },
         )
     }
     LaunchedEffect(systemKeyboard, keyboardHidden, layout.flex, target) {
@@ -299,44 +302,57 @@ fun TerminalGrid(terminal: TerminalView, core: MusterCore, modifier: Modifier) {
     Canvas(modifier.padding(4.dp).onSizeChanged { size -> width = size.width; height = size.height }) {
         val canvas = drawContext.canvas.nativeCanvas
         val cols = max(terminal.cols, 1)
+        // The cursor stays inside the grid, whatever position the core sent.
+        val cursorY = if (terminal.rows > 0) min(max(terminal.cursorY, 0), terminal.rows - 1) else max(terminal.cursorY, 0)
+        var cursorRow: TerminalRowLayout? = null
         for (line in terminal.linesList) {
             val top = line.index * cellHeight
             val baseline = top - metrics.ascent
+            // The core places every character (ADR 0376): text, style runs and
+            // the cursor count characters, `cell_widths` gives their cells.
+            val layout = TerminalRowLayout(line.text, line.cellWidths.toByteArray())
+            if (line.index == cursorY) cursorRow = layout
             val runs = StyleRun.decode(line.styles.toByteArray())
-            val text = line.text
-            var col = 0
-            if (runs.isEmpty()) {
-                paint.color = 0xffffffff.toInt()
-                paint.isFakeBoldText = false
-                paint.isUnderlineText = false
-                paint.isStrikeThruText = false
-                canvas.drawText(text, 0f, baseline, paint)
-                continue
-            }
-            for (run in runs) {
-                if (col >= text.length) break
-                val end = minOf(text.length, col + run.length, cols)
-                var fg = StyleRun.argb(run.fg, palette256) ?: 0xffffffff.toInt()
-                var bg = StyleRun.argb(run.bg, palette256)
-                if (run.inverse) { val swap = fg; fg = bg ?: 0xff000000.toInt(); bg = swap }
-                val x = col * cellWidth
+            val units = TerminalRowLayout.unitRuns(runs.map { it.length }, layout.count + cols)
+            val style = { unit: Int -> if (unit < units.size) units[unit] else -1 }
+            for (piece in layout.pieces(cols, style)) {
+                val run = runs.getOrNull(style(piece.first))
+                val (fg, bg) = colors(run)
+                val x = piece.column * cellWidth
                 if (bg != null) {
                     paint.color = bg
-                    canvas.drawRect(x, top, x + (end - col) * cellWidth, top + cellHeight, paint)
+                    canvas.drawRect(x, top, x + piece.cells * cellWidth, top + cellHeight, paint)
                 }
-                paint.color = if (run.dim) (fg and 0x00ffffff) or 0x99000000.toInt() else fg
-                paint.isFakeBoldText = run.bold
-                paint.isUnderlineText = run.underline
-                paint.isStrikeThruText = run.strike
-                canvas.drawText(text, col, end, x, baseline, paint)
-                col = end
+                paint.color = if (run?.dim == true) (fg and 0x00ffffff) or 0x99000000.toInt() else fg
+                paint.isFakeBoldText = run?.bold == true
+                paint.isUnderlineText = run?.underline == true
+                paint.isStrikeThruText = run?.strike == true
+                canvas.drawText(layout.text, piece.from, piece.to, x, baseline, paint)
+            }
+            // Backgrounds of styled cells past the text (e.g. a coloured bar).
+            for (unit in layout.count until units.size) {
+                val column = layout.column(unit)
+                if (column >= cols) break
+                val bg = colors(runs.getOrNull(units[unit])).second ?: continue
+                paint.color = bg
+                canvas.drawRect(column * cellWidth, top, (column + 1) * cellWidth, top + cellHeight, paint)
             }
         }
         if (!terminal.ended) {
+            // On a row the frame left out, every column before the cursor is blank.
+            val cursor = (cursorRow ?: TerminalRowLayout("", ByteArray(0))).cursor(terminal.cursorX, cols)
             paint.color = 0x99ffffff.toInt()
-            val x = terminal.cursorX * cellWidth
-            val y = terminal.cursorY * cellHeight
-            canvas.drawRect(x, y, x + cellWidth, y + cellHeight, paint)
+            val x = cursor.column * cellWidth
+            val y = cursorY * cellHeight
+            canvas.drawRect(x, y, x + cursor.cells * cellWidth, y + cellHeight, paint)
         }
     }
+}
+
+/** A style run's foreground and background (null: the grid's own), inverse applied. */
+private fun colors(run: StyleRun?): Pair<Int, Int?> {
+    var fg = run?.let { StyleRun.argb(it.fg, palette256) } ?: 0xffffffff.toInt()
+    var bg = run?.let { StyleRun.argb(it.bg, palette256) }
+    if (run?.inverse == true) { val swap = fg; fg = bg ?: 0xff000000.toInt(); bg = swap }
+    return fg to bg
 }

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds libmuster_ffi.a for the Apple targets the apps link (run on a Mac).
-#   scripts/build-ffi.sh            # macOS arm64, iOS arm64, iOS simulator arm64
+#   scripts/build-ffi.sh            # macOS arm64, iOS arm64, iOS simulator arm64,
+#                                   # plus libmuster_fileguard_ffi.a for macOS
 #   scripts/build-ffi.sh --debug    # unoptimized
 # Output: <target dir>/<triple>/{release,debug}/libmuster_ffi.a, which
 # project.yml points OTHER_LDFLAGS at per SDK. The target dir is
@@ -27,9 +28,14 @@ else
   RUSTFLAGS="${RUSTFLAGS:-} -C force-frame-pointers=yes"
   export RUSTFLAGS
 fi
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}"
 for target in aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim; do
   rustup target add "$target" >/dev/null 2>&1 || true
   # shellcheck disable=SC2086
   cargo build $flag -p muster-ffi --target "$target"
   ls -la "${CARGO_TARGET_DIR:-target}/$target/$profile/libmuster_ffi.a"
 done
+# The file protection system extension's engine (ADR 0378), macOS only.
+# shellcheck disable=SC2086
+cargo build $flag -p muster-fileguard-ffi --target aarch64-apple-darwin
+ls -la "${CARGO_TARGET_DIR:-target}/aarch64-apple-darwin/$profile/libmuster_fileguard_ffi.a"

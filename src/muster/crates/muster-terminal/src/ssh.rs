@@ -53,6 +53,26 @@ pub fn ssh_public_key(key: &PublicKey) -> Result<russh::keys::PublicKey, Error> 
     ))
 }
 
+/// Translate sshd's canonical %k token into the same identity used by PeerLink.
+pub fn login_device_id(blob: &str) -> Option<muster_core::DeviceId> {
+    use russh::keys::ssh_key::public::EcdsaPublicKey;
+    use russh::keys::{PublicKeyBase64, parse_public_key_base64};
+
+    // A P-256 public key blob fits in 256 base64 characters.
+    if blob.len() > 256 {
+        return None;
+    }
+    let key = parse_public_key_base64(blob).ok()?;
+    let EcdsaPublicKey::NistP256(point) = key.key_data().ecdsa()? else {
+        return None;
+    };
+    // The CLI prints this token as one field in an authorized_keys line.
+    if key.public_key_base64() != blob {
+        return None;
+    }
+    Some(PublicKey::from_raw(point.as_bytes()).ok()?.device_id())
+}
+
 /// The authorized_keys line for this device.
 pub fn authorized_key_line(key: &PublicKey, comment: &str) -> Result<String, Error> {
     let mut pk = ssh_public_key(key)?;
@@ -206,7 +226,7 @@ where
             .disconnect(Disconnect::ByApplication, "authentication refused", "")
             .await;
         return Err(Error::Unavailable(
-            "the server did not accept this device's key; add it to authorized_keys".into(),
+            "the server refused this device key; check the target's SSH login command and TCP 22 access".into(),
         ));
     }
     let channel = handle

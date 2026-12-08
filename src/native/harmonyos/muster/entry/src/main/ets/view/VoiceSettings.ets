@@ -1,0 +1,181 @@
+// The owner's own speech-to-text service for the composer's microphone
+// (ADR 0377, ADR 0389), as on the Apple shells: presets fill the fields, the
+// key field is write-only, and Shared Rust validates, stores and tests
+// (`ViewModel.voice_input`, `Intent.voice_input`). Recording itself is not
+// on this shell yet; the composer's mic opens these settings while
+// `ComposerVoiceView.setup` holds.
+import { MusterCore } from '../core/MusterCore';
+import { MusterTextInput } from '../input/KeyboardFields';
+import { muster as pb } from '../proto/muster';
+
+@ComponentV2
+export struct VoiceInputSettings {
+  @Param @Require core: MusterCore;
+  @Param @Require status: pb.v1.IVoiceInputStatus;
+  @Local preset: string = 'custom';
+  @Local format: string = 'openai';
+  @Local baseUrl: string = '';
+  @Local model: string = '';
+  @Local language: string = '';
+  @Local apiKey: string = '';
+  @Local enabled: boolean = true;
+  private loaded: boolean = false;
+
+  aboutToAppear(): void { this.load(); }
+
+  @Monitor('status')
+  statusChanged(): void { this.load(); }
+
+  private presets(): pb.v1.IVoiceInputPreset[] { return this.status.presets ?? []; }
+  private current(): pb.v1.IVoiceInputPreset | undefined {
+    return this.presets().find((p: pb.v1.IVoiceInputPreset): boolean => p.id === this.preset);
+  }
+  private urlPrompt(): string { return this.current()?.baseUrl || 'https://example.com/v1'; }
+  private busy(): boolean { return this.status.busy === true; }
+
+  /** A preset fills the fields; Custom keeps what is typed. */
+  private choose(id: string): void {
+    this.preset = id;
+    const chosen = this.presets().find((p: pb.v1.IVoiceInputPreset): boolean => p.id === id);
+    if (chosen === undefined) return;
+    this.format = chosen.apiFormat || 'openai';
+    if ((chosen.baseUrl ?? '') !== '') this.baseUrl = chosen.baseUrl ?? '';
+    if (id !== 'custom') this.model = chosen.model ?? '';
+    if (this.format !== 'openai') this.language = '';
+  }
+
+  /** The saved settings once, or the first preset (the default) when nothing is saved. */
+  private load(): void {
+    if (this.loaded || this.presets().length === 0) return;
+    this.loaded = true;
+    if (this.status.keyStored !== true && (this.status.baseUrl ?? '') === '') {
+      this.choose(this.presets()[0].id ?? 'custom');
+      return;
+    }
+    this.format = this.status.apiFormat || 'openai';
+    this.baseUrl = this.status.baseUrl ?? '';
+    this.model = this.status.model ?? '';
+    this.language = this.status.language ?? '';
+    this.enabled = this.status.enabled === true;
+    this.preset = this.presets().find((p: pb.v1.IVoiceInputPreset): boolean =>
+      p.id !== 'custom' && p.apiFormat === this.format && p.baseUrl === this.baseUrl)?.id ?? 'custom';
+  }
+
+  private save(): void {
+    const key = this.apiKey;
+    this.apiKey = '';
+    this.loaded = true;
+    this.core.send({ voiceInput: {
+      action: pb.v1.VoiceInputRequest.Action.SAVE, enabled: this.enabled, apiFormat: this.format,
+      baseUrl: this.baseUrl.trim(), model: this.model.trim(), language: this.language.trim(), apiKey: key } });
+  }
+
+  @Builder
+  fieldLabel(label: string) {
+    Text(label).fontSize(14).fontWeight(FontWeight.Medium)
+  }
+
+  build() {
+    Column({ space: 14 }) {
+      if (this.status.supported !== true) {
+        if ((this.status.message ?? '') !== '') {
+          Text(this.status.message ?? '').fontSize(14).fontColor($r('sys.color.font_secondary'))
+            .copyOption(CopyOptions.LocalDevice)
+        }
+      } else {
+        Column({ space: 8 }) {
+          this.fieldLabel('服务')
+          Select(this.presets().map((p: pb.v1.IVoiceInputPreset): SelectOption => ({ value: p.label || p.id || '' })))
+            .selected(Math.max(0, this.presets().findIndex((p: pb.v1.IVoiceInputPreset): boolean => p.id === this.preset)))
+            .value(this.current()?.label || this.preset)
+            .width('100%').height(44).borderRadius(10).accessibilityDescription('服务')
+            .onSelect((index: number): void => { this.choose(this.presets()[index]?.id ?? 'custom'); })
+        }.width('100%').alignItems(HorizontalAlign.Start)
+        Column({ space: 8 }) {
+          this.fieldLabel('API 地址')
+          MusterTextInput({ text: this.baseUrl, placeholder: this.urlPrompt(), monospace: true,
+            onChange: (value: string): void => { this.baseUrl = value; } })
+        }.width('100%').alignItems(HorizontalAlign.Start)
+        if (this.format === 'openai') {
+          Column({ space: 8 }) {
+            this.fieldLabel('模型')
+            MusterTextInput({ text: this.model, placeholder: '语音转文字模型',
+              onChange: (value: string): void => { this.model = value; } })
+          }.width('100%').alignItems(HorizontalAlign.Start)
+          Column({ space: 8 }) {
+            this.fieldLabel('语言')
+            MusterTextInput({ text: this.language, placeholder: '可选，如 zh 或 en；留空自动识别',
+              onChange: (value: string): void => { this.language = value; } })
+          }.width('100%').alignItems(HorizontalAlign.Start)
+        }
+        Column({ space: 8 }) {
+          this.fieldLabel('API Key')
+          // Write-only, and never offered to the password vault.
+          TextInput({ text: this.apiKey, placeholder: this.status.keyStored ? '已保存；留空则保留' : '必填' })
+            .type(InputType.Password).enableAutoFill(false).width('100%').height(44).borderRadius(10)
+            .onChange((value: string): void => { this.apiKey = value; })
+        }.width('100%').alignItems(HorizontalAlign.Start)
+        Row() {
+          Text('在输入框显示麦克风').fontSize(14).layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.enabled })
+            .onChange((on: boolean): void => { this.enabled = on; })
+        }.width('100%')
+        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+          Button('保存').height(40).borderRadius(10).margin({ right: 8, bottom: 8 })
+            .backgroundColor($r('sys.color.font_primary')).fontColor($r('sys.color.font_on_primary'))
+            .enabled(!this.busy()).onClick((): void => this.save())
+          Button('测试连接').height(40).borderRadius(10).margin({ right: 8, bottom: 8 })
+            .backgroundColor($r('sys.color.comp_background_tertiary')).fontColor($r('sys.color.font_primary'))
+            .enabled(!this.busy() && this.status.keyStored === true && (this.status.baseUrl ?? '') !== '')
+            .onClick((): void => {
+              this.core.send({ voiceInput: { action: pb.v1.VoiceInputRequest.Action.TEST } });
+            })
+          if (this.status.keyStored) {
+            Button('删除 API Key').height(40).borderRadius(10).margin({ right: 8, bottom: 8 })
+              .backgroundColor($r('sys.color.comp_background_tertiary')).fontColor('#C62828')
+              .enabled(!this.busy())
+              .onClick((): void => {
+                this.apiKey = '';
+                this.enabled = false;
+                this.core.send({ voiceInput: { action: pb.v1.VoiceInputRequest.Action.CLEAR_KEY } });
+              })
+          }
+          if (this.busy()) { LoadingProgress().width(24).height(24).margin({ bottom: 8 }) }
+        }.width('100%')
+        if ((this.status.message ?? '') !== '') {
+          Text(this.status.message ?? '').fontSize(13).fontColor($r('sys.color.font_secondary'))
+            .copyOption(CopyOptions.LocalDevice)
+        }
+        if ((this.current()?.hint ?? '') !== '') {
+          Text(this.current()?.hint ?? '').fontSize(12).fontColor($r('sys.color.font_secondary'))
+        }
+      }
+    }
+    .alignItems(HorizontalAlign.Start).width('100%')
+  }
+}
+
+/**
+ * The composer's mic before voice input is set up (ADR 0389): the settings
+ * in a sheet, read fresh when it opens. The composer closes it once Rust
+ * reports the microphone available.
+ */
+@ComponentV2
+export struct VoiceSetupSheet {
+  @Param @Require core: MusterCore;
+  @Param @Require status: pb.v1.IVoiceInputStatus;
+
+  aboutToAppear(): void {
+    this.core.send({ voiceInput: { action: pb.v1.VoiceInputRequest.Action.GET } });
+  }
+
+  build() {
+    Scroll() {
+      Column() {
+        VoiceInputSettings({ core: this.core, status: this.status })
+      }
+      .padding(24).width('100%').constraintSize({ maxWidth: 560 })
+    }
+    .width('100%').height('100%').align(Alignment.Top)
+  }
+}

@@ -16,6 +16,8 @@ capabilities to code on the delete list. Superseded documents live in
 - Platform code must not duplicate, reconstruct, or independently infer Shared Rust business state from JSON, booleans, HTTP success, cached metadata, or other serializable projections. Trust-bearing state and transitions must remain Rust-owned and use opaque handles or narrowly scoped platform callbacks.
 - When a product capability is missing from the Shared Rust ABI, extend Shared Rust and its ABI first. Do not implement a platform-specific business-logic fallback.
 
+For Windows GUI development and debugging, see [the agent guide](docs/WINDOWS_AGENT_DEVELOPMENT.md).
+
 ## Small-change execution defaults
 
 - Treat bounded edits (such as wording, styling or a localized input behavior) as small changes by default. Make the smallest coherent fix; do not add unrelated refactors, dependencies or a new test framework.
@@ -25,6 +27,10 @@ capabilities to code on the delete list. Superseded documents live in
 - Explain any material scope expansion before undertaking it, including the evidence and necessary extra verification. Security, authorization, protocol, concurrency and data-integrity risks can require deeper work even for a small diff. Continue already-authorized work; ask only when a decision or permission is actually missing.
 - Prefer a short, focused chat and a lighter model/lower reasoning effort when adequate, but do not create a chat, change model settings or delegate without authorization. In an existing long chat, keep new context and tool output minimal; do not claim that shorter replies alone remove prior context costs.
 - These defaults do not waive architecture, ADR, public-content, commit, PR, CI or landing requirements. Group the required work efficiently and report verification limits honestly.
+
+For changes to Agent identity, workspace reads, cross-device delivery, native AX
+operations or transcript rendering, run the applicable [paired Agent harness](tests/harness/README.md)
+cases and report installed-device results separately from CI.
 
 ## Architecture Decision Records (ADR)
 

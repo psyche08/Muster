@@ -5,9 +5,10 @@ import { keyboardPrefs } from '../input/Keyboard';
 import { MODEL_KEY, MusterModel } from '../core/MusterModel';
 import { AppStorageV2 } from '@kit.ArkUI';
 import { muster as pb } from '../proto/muster';
-import { OnboardingView, HomeView, InviteView, JoinView, DeviceView, SettingsView } from '../view/NetworkViews';
+import { OnboardingView, HomeView, InviteView, JoinView, DeviceView, SettingsGroup, SettingsView } from '../view/NetworkViews';
 import { ChatView, chatSubtitle } from '../view/ChatViews';
 import { ChatOptionsSheet, DesktopChatsView } from '../view/DesktopChatViews';
+import { RemoteView } from '../view/RemoteView';
 import { WorkspaceSwitcher } from '../view/Workspace';
 import { TerminalsView, TerminalView } from '../view/TerminalViews';
 import { FilesView, FileView, GitView } from '../view/WorkTreeViews';
@@ -19,6 +20,7 @@ struct Index {
   @Local model: MusterModel = AppStorageV2.connect<MusterModel>(MusterModel, MODEL_KEY, (): MusterModel => new MusterModel())!;
 
   @Local workspace: WorkspaceArea = new WorkspaceArea();
+  @Local settingsGroup: SettingsGroup = SettingsGroup.Index;
   @Local chatOptions: boolean = false;
   @Local subagents: boolean = false;
 
@@ -49,7 +51,7 @@ struct Index {
       case pb.app.Screen.TERMINALS: return 'Terminals';
       case pb.app.Screen.TERMINAL:
         return vm.terminal?.session ? `${vm.terminal.source} · ${vm.terminal.session.substring(0, 8)}` : 'Terminal';
-      case pb.app.Screen.SETTINGS: return 'Settings';
+      case pb.app.Screen.SETTINGS: return this.settingsGroup;
       case pb.app.Screen.DESKTOP_CHATS: return 'Chat';
       case pb.app.Screen.FILES: return vm.files?.path || 'Files';
       case pb.app.Screen.FILE: return vm.file?.path ?? 'File';
@@ -62,7 +64,7 @@ struct Index {
   /** The tabs' own screens: the switcher replaces the title (the core offers no Back there). */
   private atRoot(): boolean {
     const screen = this.model.vm.screen;
-    return screen === pb.app.Screen.AGENTS || screen === pb.app.Screen.DESKTOP_CHATS || screen === pb.app.Screen.TERMINALS;
+    return screen === pb.app.Screen.AGENTS || screen === pb.app.Screen.DESKTOP_CHATS || screen === pb.app.Screen.TERMINALS || screen === pb.app.Screen.REMOTE;
   }
 
   /** What a side-by-side split shows beside the workspace's list. */
@@ -71,7 +73,7 @@ struct Index {
 
   /** The workspace's list on the left, the conversation or terminal on the right. */
   private split(): boolean {
-    return this.layout().side && (this.atRoot() || Index.details.indexOf(this.model.vm.screen) >= 0);
+    return this.model.vm.screen !== pb.app.Screen.REMOTE && this.layout().side && (this.atRoot() || Index.details.indexOf(this.model.vm.screen) >= 0);
   }
 
   private canGoBack(): boolean {
@@ -84,7 +86,7 @@ struct Index {
   /** Where the layout button applies: a conversation, a terminal or a split workspace. */
   private showsLayout(): boolean {
     const screen = this.model.vm.screen;
-    return this.split() || this.atRoot() || screen === pb.app.Screen.CHAT || screen === pb.app.Screen.TERMINAL;
+    return this.split() || (this.atRoot() && screen !== pb.app.Screen.REMOTE) || screen === pb.app.Screen.CHAT || screen === pb.app.Screen.TERMINAL;
   }
 
   private layoutMenu(): MenuElement[] {
@@ -106,6 +108,10 @@ struct Index {
   // beside the list; only the title bar drops its Back button there.
   onBackPress(): boolean {
     const vm = this.model.vm;
+    if (vm.screen === pb.app.Screen.SETTINGS && this.settingsGroup !== SettingsGroup.Index && this.model.authenticating === '') {
+      this.settingsGroup = SettingsGroup.Index;
+      return true;
+    }
     if (vm.canGoBack !== true || this.model.authenticating !== '' || this.model.core === null) return false;
     this.model.core.back();
     return true;
@@ -137,7 +143,7 @@ struct Index {
             SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(22).fontColor([$r('sys.color.font_primary')])
           }
           .width(40).height(40).backgroundColor(Color.Transparent).accessibilityText('Back')
-          .onClick((): void => { this.model.core?.back(); })
+          .onClick((): void => { this.onBackPress(); })
         }
         if ((this.atRoot() || this.split()) && this.model.core !== null) {
           WorkspaceSwitcher({ core: this.model.core, vm: this.model.vm })
@@ -182,7 +188,7 @@ struct Index {
           }
           .width(40).height(40).backgroundColor(Color.Transparent)
           .accessibilityText((this.model.vm.pending ?? []).length > 0 ? 'Settings, a device is waiting to join' : 'Settings')
-          .onClick((): void => { this.model.core?.navigate(pb.app.Screen.SETTINGS); })
+          .onClick((): void => { this.settingsGroup = SettingsGroup.Index; this.model.core?.navigate(pb.app.Screen.SETTINGS); })
         }
       }
       .width('100%').height(52).padding({ left: 8, right: 8 }).alignItems(VerticalAlign.Center)
@@ -295,6 +301,8 @@ struct Index {
         JoinView({ core: this.model.core, vm: this.model.vm })
       } else if (this.model.vm.screen === pb.app.Screen.DEVICE) {
         DeviceView({ core: this.model.core, vm: this.model.vm })
+      } else if (this.model.vm.screen === pb.app.Screen.REMOTE && this.model.vm.remoteWorkspace) {
+        RemoteView({ core: this.model.core, workspace: this.model.vm.remoteWorkspace })
       } else if (this.model.vm.screen === pb.app.Screen.AGENTS) {
         HomeView({ core: this.model.core, vm: this.model.vm })
       } else if (this.model.vm.screen === pb.app.Screen.DESKTOP_CHATS) {
@@ -306,7 +314,8 @@ struct Index {
       } else if (this.model.vm.screen === pb.app.Screen.TERMINAL) {
         TerminalView({ core: this.model.core, vm: this.model.vm, layout: this.layout() })
       } else if (this.model.vm.screen === pb.app.Screen.SETTINGS) {
-        SettingsView({ core: this.model.core, vm: this.model.vm, model: this.model })
+        SettingsView({ core: this.model.core, vm: this.model.vm, model: this.model, group: this.settingsGroup,
+          select: (group: SettingsGroup): void => { this.settingsGroup = group; } })
       } else if (this.model.vm.screen === pb.app.Screen.FILES) {
         FilesView({ core: this.model.core, vm: this.model.vm })
       } else if (this.model.vm.screen === pb.app.Screen.FILE) {

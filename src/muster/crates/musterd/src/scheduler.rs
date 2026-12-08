@@ -33,8 +33,6 @@ pub(crate) struct Scheduler {
     /// nothing is written, so no count or unknown operation is ever reset.
     registry: Mutex<Result<Registry, String>>,
     pending_multica: Mutex<Option<v1::AgentSchedulerStatus>>,
-    /// One scheduler operation at a time on this Mac.
-    running: tokio::sync::Mutex<()>,
 }
 
 fn now_ms() -> u64 {
@@ -78,7 +76,6 @@ impl Scheduler {
         Self {
             registry: Mutex::new(registry),
             pending_multica: Mutex::new(None),
-            running: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -123,10 +120,38 @@ impl Scheduler {
     }
 }
 
+/// Which grant a scheduled operation belongs to. Every OS call of the
+/// operation checks that this grant is still live.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Holder {
+    /// A task scheduler grant (ADR 0097).
+    Task(String),
+    /// A local dispatch grant (ADR 0199).
+    Dispatch(String),
+}
+
+impl Holder {
+    pub(crate) fn live(&self, daemon: &Daemon) -> bool {
+        match self {
+            Holder::Task(id) => daemon.scheduler.live(id),
+            Holder::Dispatch(name) => daemon.dispatch.live(name),
+        }
+    }
+
+    /// The task id this holder's reservations carry.
+    pub(crate) fn task_id(&self) -> String {
+        match self {
+            Holder::Task(id) => id.clone(),
+            Holder::Dispatch(name) => format!("dispatch:{name}"),
+        }
+    }
+}
+
 /// The desktop operation a reservation runs: the exact inner request.
 #[derive(Clone)]
 pub(crate) struct Job {
     provider: String,
+    holder: Holder,
     inner: Inner,
     /// Set when the operation itself begins. Unset afterwards proves it never
     /// reached the desktop (the lease or the console was refused first).
@@ -144,11 +169,45 @@ enum Inner {
 }
 
 impl Job {
+    /// A creation for a grant other than a task's (ADR 0199).
+    pub(crate) fn create(holder: Holder, r: v1::AgentNativeCreateRequest) -> Self {
+        Self {
+            provider: r.provider.clone(),
+            holder,
+            inner: Inner::Create(r),
+            started: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// A send for a grant other than a task's (ADR 0199).
+    pub(crate) fn send(holder: Holder, provider: String, r: v1::AgentSendRequest) -> Self {
+        Self {
+            provider,
+            holder,
+            inner: Inner::Operation(Req::AgentSend(r)),
+            started: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Tests: a probe for `holder`, held while `hold` is set.
+    #[cfg(test)]
+    pub(crate) fn probe(holder: Holder, hold: Arc<AtomicBool>) -> Self {
+        Self {
+            provider: "claude".into(),
+            holder,
+            inner: Inner::Probe(hold),
+            started: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
     pub(crate) fn provider(&self) -> &str {
         &self.provider
     }
 
-    #[cfg(test)]
+    pub(crate) fn holder(&self) -> &Holder {
+        &self.holder
+    }
+
     pub(crate) fn started(&self) -> bool {
         self.started.load(Ordering::SeqCst)
     }
@@ -232,11 +291,18 @@ fn parse(o: &v1::AgentSchedulerOperate, scope: &grant::Scope) -> Result<Parsed, 
     }
     let (inner, ledger) = match kind {
         Kind::Create => {
+            // A Multica run's grant binds its own directory and text; its
+            // session goes to the workspace folder (ADR 0221).
+            let (directory, prompt) = if scope.task_id.starts_with("multica:") {
+                multica_create::native_destination(&scope.task_id, &scope.directory, &o.text)?
+            } else {
+                (scope.directory.clone(), o.text.clone())
+            };
             let r = v1::AgentNativeCreateRequest {
                 op_id: o.op_id.clone(),
                 provider: scope.provider.clone(),
-                directory: scope.directory.clone(),
-                prompt: o.text.clone(),
+                directory,
+                prompt,
                 // The scheduler grant (ADR 0097) names no model or effort:
                 // the app's current choice is kept.
                 ..Default::default()
@@ -361,12 +427,14 @@ pub(crate) async fn call_cancellable(
                 .ok_or(Error::NotFound(e)),
             other => other,
         },
+        // Boxed: each arm is a large state machine, and inline they
+        // overflow a 2 MiB stack in unoptimized builds.
         Action::Operate(o) if o.kind == "multica_create" => {
-            multica_create::start(daemon, o, cancel).await
+            Box::pin(multica_create::start(daemon, o, cancel)).await
         }
-        Action::Operate(o) => operate(daemon, o).await,
-        Action::Reconcile(o) => reconcile(daemon, o).await,
-        Action::Adopt(a) => adopt(daemon, a).await,
+        Action::Operate(o) => Box::pin(operate(daemon, o)).await,
+        Action::Reconcile(o) => Box::pin(reconcile(daemon, o)).await,
+        Action::Adopt(a) => Box::pin(adopt(daemon, a)).await,
     }
 }
 
@@ -525,41 +593,28 @@ async fn operate(daemon: &Arc<Daemon>, o: v1::AgentSchedulerOperate) -> Result<R
             .ok_or_else(|| refused(Refusal::NotFound))
     })?;
     let parsed = parse(&o, &scope)?;
-    let Ok(_running) = scheduler.running.try_lock() else {
-        // Answer a repeat of a recorded request; anything else waits.
-        return scheduler.read(|r| {
-            let g = r
+    let admission = || {
+        scheduler.read(|r| {
+            let mut g = r
                 .get(&o.task_id)
-                .ok_or_else(|| refused(Refusal::NotFound))?;
-            Ok(match g.lookup(&request(&o, &parsed)) {
-                Ok(op) => recorded(&op.state),
-                Err(Refusal::NotFound) => op_result(
-                    Status::Rejected,
-                    "another scheduler operation is running; nothing was reserved or sent",
-                    "",
-                ),
-                Err(refusal) => return Err(refused(refusal)),
-            })
-        });
+                .ok_or_else(|| refused(Refusal::NotFound))?
+                .clone();
+            g.reserve(&request(&o, &parsed), Vec::new(), now_ms())
+                .map_err(refused)
+        })
     };
-    // Scope, liveness, quota and op_id are decided before anything else and
-    // whatever the desktop's state; a repeat answers what was recorded.
-    let dry_run = scheduler.read(|r| {
-        let mut g = r
-            .get(&o.task_id)
-            .ok_or_else(|| refused(Refusal::NotFound))?
-            .clone();
-        g.reserve(&request(&o, &parsed), Vec::new(), now_ms())
-            .map_err(refused)
-    })?;
-    if let Admission::Recorded(state) = dry_run {
+    if let Admission::Recorded(state) = admission()? {
         return Ok(recorded(&state));
     }
     preflight(daemon, &scope.provider)?;
-    let baseline = if parsed.kind == Kind::Create {
-        crate::native_create::baseline(daemon, &scope.provider, &scope.directory)
-    } else {
-        Vec::new()
+    let turn = daemon.desktop_tasks.enter().await;
+    if let Admission::Recorded(state) = admission()? {
+        return Ok(recorded(&state));
+    }
+    preflight(daemon, &scope.provider)?;
+    let baseline = match &parsed.inner {
+        Inner::Create(r) => crate::native_create::baseline(daemon, &r.provider, &r.directory),
+        _ => Vec::new(),
     };
     // Reserved and stored before anything touches the desktop.
     let admission = scheduler.update(daemon.store(), |r| {
@@ -575,6 +630,7 @@ async fn operate(daemon: &Arc<Daemon>, o: v1::AgentSchedulerOperate) -> Result<R
     };
     let job = Job {
         provider: scope.provider.clone(),
+        holder: Holder::Task(o.task_id.clone()),
         inner: parsed.inner.clone(),
         started: Arc::new(AtomicBool::new(false)),
     };
@@ -586,14 +642,18 @@ async fn operate(daemon: &Arc<Daemon>, o: v1::AgentSchedulerOperate) -> Result<R
         parsed.role.as_str(),
         if locked { "locked" } else { "unlocked" }
     );
-    let result = if locked {
-        daemon
-            .locked_use
-            .scheduled(daemon.clone(), reservation, job.clone())
-            .await
-    } else {
-        unlocked(daemon, &o.task_id, &job).await
-    };
+    let result = turn
+        .run(async {
+            if locked {
+                daemon
+                    .locked_use
+                    .scheduled(daemon.clone(), reservation, job.clone())
+                    .await
+            } else {
+                unlocked(daemon, &job).await
+            }
+        })
+        .await;
     let outcome = classify(daemon, &o.op_id, &parsed, &job, &result);
     log::info!(
         "scheduler: op={:?} settled {:?}",
@@ -610,6 +670,7 @@ async fn operate(daemon: &Arc<Daemon>, o: v1::AgentSchedulerOperate) -> Result<R
             .settle(&o.op_id, outcome.clone())
             .map_err(refused)
     })?;
+    drop(turn);
     match outcome {
         Outcome::Applied(id) => Ok(match result {
             Ok(resp @ Resp::AgentChatOptions(_)) => resp,
@@ -646,9 +707,17 @@ async fn operate(daemon: &Arc<Daemon>, o: v1::AgentSchedulerOperate) -> Result<R
     }
 }
 
+/// Whether operating `provider`'s app goes through its windows, so that
+/// the daemon must hold the Accessibility grant. An app served through a
+/// local interface (Orca, DeepSeek Harness) is not read or driven through
+/// Accessibility; what its owner allows is the allowlist entry alone.
+fn through_accessibility(provider: &str) -> bool {
+    muster_agent::route::Route::of_app(provider).needs_accessibility()
+}
+
 /// Refusals that need no reservation: nothing would be attempted.
-fn preflight(daemon: &Daemon, provider: &str) -> Result<(), Error> {
-    if daemon.platform().accessibility() != Some(true) {
+pub(crate) fn preflight(daemon: &Daemon, provider: &str) -> Result<(), Error> {
+    if through_accessibility(provider) && daemon.platform().accessibility() != Some(true) {
         return Err(Error::Unavailable(
             "Accessibility is not granted to musterd; nothing was reserved".into(),
         ));
@@ -671,27 +740,25 @@ fn preflight(daemon: &Daemon, provider: &str) -> Result<(), Error> {
 
 /// An unlocked console: only after local input has been quiet, while no
 /// Locked Use owns the console, with the grant re-checked on every OS call.
-async fn unlocked(daemon: &Arc<Daemon>, task_id: &str, job: &Job) -> Result<Resp, Error> {
+pub(crate) async fn unlocked(daemon: &Arc<Daemon>, job: &Job) -> Result<Resp, Error> {
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (daemon, task_id, job);
+        let _ = (daemon, job);
         Err(Error::Unavailable(
             "scheduler desktop control requires macOS".into(),
         ))
     }
     #[cfg(target_os = "macos")]
     {
-        use muster_agent::idle_compact::{QUIET, QUIET_WAIT};
-        use muster_platform::macos::input::user_input_idle;
         let checked = daemon.clone();
-        let task = task_id.to_owned();
+        let holder = job.holder.clone();
+        let windows = through_accessibility(&job.provider);
         let check = Arc::new(move || {
             !checked.platform().locked()
-                && checked.platform().accessibility() == Some(true)
-                && checked.scheduler.live(&task)
+                && (!windows || checked.platform().accessibility() == Some(true))
+                && holder.live(&checked)
         });
         muster_agent::control_guard::scope(check, async {
-            muster_agent::control_guard::wait_for_quiet(user_input_idle, QUIET, QUIET_WAIT).await?;
             let Ok(console) = daemon.locked_use.writes.clone().try_read_owned() else {
                 return Err(Error::Conflict(
                     "a Locked Use transaction owns the console".into(),
@@ -729,32 +796,44 @@ fn classify(
         });
     }
     if let Some((kind, body)) = &parsed.ledger {
-        let ledger = daemon.store().ledger();
-        return match ledger.status(op_id) {
-            Ok(None) => Outcome::NotStarted(failure),
-            Ok(Some(_)) => match ledger.outcome(op_id, kind, body) {
-                Ok(muster_store::Outcome::Applied(id)) => {
-                    Outcome::Applied(String::from_utf8_lossy(&id).into_owned())
-                }
-                Ok(muster_store::Outcome::Rejected(reason)) => {
-                    Outcome::NotStarted(String::from_utf8_lossy(&reason).into_owned())
-                }
-                Ok(muster_store::Outcome::Conflict) => {
-                    Outcome::Unknown("the operation ledger holds a different request".into())
-                }
-                _ => Outcome::Unknown(if failure.is_empty() {
-                    "no provider receipt yet".into()
-                } else {
-                    failure
-                }),
-            },
-            Err(e) => Outcome::Unknown(format!("operation ledger unreadable: {e}")),
-        };
+        return from_ledger(daemon, op_id, kind, body, failure);
     }
     match result {
         Ok(Resp::AgentChatOptions(options)) => Outcome::Applied(options_summary(options)),
         _ if parsed.kind == Kind::ReadOptions => Outcome::NotStarted(failure),
         _ => Outcome::Unknown(failure),
+    }
+}
+
+/// A ledgered operation that began is what its ledger row says: no row means
+/// it never reached submission, a pending row is unknown.
+pub(crate) fn from_ledger(
+    daemon: &Daemon,
+    op_id: &str,
+    kind: &str,
+    body: &[u8],
+    failure: String,
+) -> Outcome {
+    let ledger = daemon.store().ledger();
+    match ledger.status(op_id) {
+        Ok(None) => Outcome::NotStarted(failure),
+        Ok(Some(_)) => match ledger.outcome(op_id, kind, body) {
+            Ok(muster_store::Outcome::Applied(id)) => {
+                Outcome::Applied(String::from_utf8_lossy(&id).into_owned())
+            }
+            Ok(muster_store::Outcome::Rejected(reason)) => {
+                Outcome::NotStarted(String::from_utf8_lossy(&reason).into_owned())
+            }
+            Ok(muster_store::Outcome::Conflict) => {
+                Outcome::Unknown("the operation ledger holds a different request".into())
+            }
+            _ => Outcome::Unknown(if failure.is_empty() {
+                "no provider receipt yet".into()
+            } else {
+                failure
+            }),
+        },
+        Err(e) => Outcome::Unknown(format!("operation ledger unreadable: {e}")),
     }
 }
 
@@ -888,12 +967,7 @@ pub(crate) fn test_reservation(
             }
         })
         .unwrap();
-    let job = Job {
-        provider: "claude".into(),
-        inner: Inner::Probe(hold),
-        started: Arc::new(AtomicBool::new(false)),
-    };
-    (reservation, job)
+    (reservation, Job::probe(Holder::Task(task_id.into()), hold))
 }
 
 #[cfg(test)]
@@ -926,6 +1000,60 @@ mod tests {
         _dir: tempfile::TempDir,
         daemon: Arc<Daemon>,
         work: String,
+    }
+
+    /// A host that reports the Accessibility grant it is given.
+    struct Host(bool);
+    impl crate::Platform for Host {
+        fn accessibility(&self) -> Option<bool> {
+            Some(self.0)
+        }
+    }
+
+    #[tokio::test]
+    async fn accessibility_is_asked_only_for_an_app_driven_through_its_windows() {
+        let (claude, orca) = (&muster_core::apps::CLAUDE, &muster_core::apps::ORCA_IDE);
+        let offering = |granted: bool, allowed: Vec<String>| async move {
+            let dir = tempfile::tempdir().unwrap();
+            let mut config = crate::DaemonConfig::new(dir.path());
+            config.listen = false;
+            config.agent = None;
+            config.cloud = false;
+            config.bind = "127.0.0.1:0".parse().unwrap();
+            let daemon = Daemon::start_with(
+                config,
+                Arc::new(Host(granted)),
+                Some(Arc::new(muster_core::SoftSigner::generate())),
+            )
+            .await
+            .unwrap();
+            {
+                let mut policy = daemon.policy().write().unwrap();
+                policy.offer_agent = true;
+                policy.ax_allowlist = allowed;
+            }
+            (dir, daemon)
+        };
+        let both = || vec![claude.bundle_id.to_string(), orca.bundle_id.to_string()];
+
+        // Without the grant: an app driven through its windows is refused,
+        // Orca is not.
+        let (_dir, daemon) = offering(false, both()).await;
+        let refused = preflight(&daemon, claude.provider).unwrap_err();
+        assert!(matches!(&refused, Error::Unavailable(m) if m.contains("Accessibility")));
+        preflight(&daemon, orca.provider).unwrap();
+
+        // With it: both pass.
+        let (_dir, daemon) = offering(true, both()).await;
+        preflight(&daemon, claude.provider).unwrap();
+        preflight(&daemon, orca.provider).unwrap();
+
+        // The allowlist entry is Orca's switch and is asked either way.
+        for granted in [false, true] {
+            let (_dir, daemon) = offering(granted, Vec::new()).await;
+            let refused = preflight(&daemon, orca.provider).unwrap_err();
+            assert!(matches!(refused, Error::Unauthorized(_)));
+        }
     }
 
     async fn fixture() -> Fixture {
@@ -1403,6 +1531,7 @@ mod tests {
             .unwrap();
         let job = |p: &Parsed, started: bool| Job {
             provider: "claude".into(),
+            holder: Holder::Task("t1".into()),
             inner: p.inner.clone(),
             started: Arc::new(AtomicBool::new(started)),
         };

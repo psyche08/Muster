@@ -445,20 +445,12 @@ pub(super) fn recovered(
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::SignedTestShell as Shell;
     use super::*;
-    struct Shell;
-    impl crate::Shell for Shell {
-        fn on_view(&self, _: &[u8]) {}
-        fn on_effect(&self, _: u64, _: &[u8]) {}
-        fn hw_public_key(&self) -> Option<Vec<u8>> {
-            None
-        }
-        fn hw_sign(&self, _: &[u8]) -> Option<Vec<u8>> {
-            None
-        }
-    }
+    use muster_core::SoftSigner;
+
     async fn fixture(path: &std::path::Path) -> (State, Ctx) {
-        let shell = Arc::new(Shell);
+        let shell = Arc::new(Shell(SoftSigner::generate()));
         let config = crate::AppConfig {
             dir: path.join("backend"),
             mode: crate::Mode::Embedded {
@@ -704,7 +696,7 @@ mod tests {
         for ignore in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let socket = dir.path().join("rpc.sock");
-            let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+            let listener = muster_local::Listener::bind(&socket).unwrap();
             let server = Arc::new(Server {
                 sends: Default::default(),
             });
@@ -718,7 +710,7 @@ mod tests {
                     ));
                 }
             });
-            let shell = Arc::new(Shell);
+            let shell = Arc::new(Shell(SoftSigner::generate()));
             let backend = Arc::new(
                 crate::backend::Backend::connect(
                     &crate::AppConfig {
@@ -887,7 +879,7 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("rpc.sock");
-        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let listener = muster_local::Listener::bind(&socket).unwrap();
         let server = Arc::new(Server {
             confirmed: false.into(),
             queries: 0.into(),
@@ -902,7 +894,7 @@ mod tests {
                 ));
             }
         });
-        let shell = Arc::new(Shell);
+        let shell = Arc::new(Shell(SoftSigner::generate()));
         let backend = Arc::new(
             crate::backend::Backend::connect(
                 &crate::AppConfig {
@@ -1019,7 +1011,7 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("rpc.sock");
-        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let listener = muster_local::Listener::bind(&socket).unwrap();
         let server = Arc::new(Server {
             confirmed: false.into(),
             queries: 0.into(),
@@ -1034,7 +1026,7 @@ mod tests {
                 ));
             }
         });
-        let shell = Arc::new(Shell);
+        let shell = Arc::new(Shell(SoftSigner::generate()));
         let backend = Arc::new(
             crate::backend::Backend::connect(
                 &crate::AppConfig {

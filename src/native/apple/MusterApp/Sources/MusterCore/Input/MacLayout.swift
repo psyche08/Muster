@@ -1,6 +1,7 @@
 // The keyboard's wide layout follows a MacBook (US ANSI): the same keys in
 // the same rows with the same relative widths, so every row spans 14.5 key
-// units and the columns line up. Pure data, so the tests check it.
+// units and the columns line up. An edit row above the F-keys holds the
+// clipboard, the page keys and the arrows. Pure data, so the tests check it.
 import Foundation
 
 public enum MacKeyKind: Equatable {
@@ -12,8 +13,11 @@ public enum MacKeyKind: Equatable {
     case named
     /// Modifiers, editing keys and the space bar: small corner legends.
     case action
-    /// The inverted-T arrow cluster, three units wide.
-    case arrows
+    /// The row above the F-keys: the clipboard, Home/End/Page Up/Page Down
+    /// and the arrows, each a centred symbol or short label.
+    case edit
+    /// Space between groups of keys in the edit row.
+    case gap
 }
 
 public struct MacKey: Equatable {
@@ -50,6 +54,24 @@ private func action(_ id: String, _ weight: Double, _ top: String, _ bottom: Str
     key(id, .action, weight, top, bottom, end)
 }
 
+/// Above the F-keys, for editing and moving without a trackpad: copy and
+/// paste, then Home, End, Page Up and Page Down, then the four arrows, which
+/// are the widest keys of the row.
+public let macEditRow: [MacKey] = [
+    key("copy", .edit, 1.5, "", "copy", false),
+    key("paste", .edit, 1.5, "", "paste", false),
+    key("gap", .gap, 0.25, "", "", false),
+    key("home", .edit, 1.25, "", "home", false),
+    key("end", .edit, 1.25, "", "end", false),
+    key("pageup", .edit, 1.25, "", "pg up", false),
+    key("pagedown", .edit, 1.25, "", "pg dn", false),
+    key("gap", .gap, 0.25, "", "", false),
+    key("left", .edit, 1.5, "", "←", false),
+    key("up", .edit, 1.5, "", "↑", false),
+    key("down", .edit, 1.5, "", "↓", false),
+    key("right", .edit, 1.5, "", "→", false),
+]
+
 /// Esc and F1–F12; a MacBook's Touch ID slot is shared out among the F-keys.
 public let macFunctionRow: [MacKey] = [action("escape", 1.5, "", "esc", false)]
     + (1...12).map { key("f\($0)", .named, 13.0 / 12.0, "", "F\($0)", false) }
@@ -61,15 +83,18 @@ public let macRows: [[MacKey]] = [
         + [action("return", 1.75, "", "return", true)],
     [action("shift", 2.25, "⇧", "shift", false)] + letters("zxcvbnm") + symbols(",<.>/?")
         + [action("shift", 2.25, "⇧", "shift", true)],
+    // The arrows moved to the edit row: the modifiers either side of the
+    // space bar are wider and Control has a right-hand key, as on a desktop
+    // keyboard.
     [
         action("fn", 1, "fn", "", false),
-        action("control", 1, "⌃", "control", true),
-        action("option", 1, "⌥", "option", true),
-        action("command", 1.25, "⌘", "command", true),
-        action("space", 5, "", "", false),
-        action("command", 1.25, "⌘", "command", false),
-        action("option", 1, "⌥", "option", false),
-        key("arrows", .arrows, 3, "", "", false),
+        action("control", 1.25, "⌃", "control", true),
+        action("option", 1.25, "⌥", "option", true),
+        action("command", 1.5, "⌘", "command", true),
+        action("space", 5.5, "", "", false),
+        action("command", 1.5, "⌘", "command", false),
+        action("option", 1.25, "⌥", "option", false),
+        action("control", 1.25, "⌃", "control", false),
     ],
 ]
 

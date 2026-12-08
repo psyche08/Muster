@@ -6,15 +6,16 @@ import Foundation
 import MusterCore
 
 /// Keyboard choices shared by every field: the system keyboard instead of
-/// the in-app one, the same choice for terminals, and the last language. In
-/// text fields the in-app keyboard is off until it has been verified on a
-/// device, so typing never depends on it; a terminal uses it by default,
-/// since the system keyboard has no Esc, F-keys, Ctrl or Alt.
+/// the in-app one, the same choice for terminals and Remote desktops, and the
+/// last language. In text fields the in-app keyboard is off until it has been
+/// verified on a device, so typing never depends on it; a terminal or a
+/// Remote desktop uses it by default, since the system keyboard has no Esc,
+/// F-keys, Ctrl or Alt.
 @MainActor
 final class KeyboardPrefs: ObservableObject {
     static let shared = KeyboardPrefs()
     @Published var systemKeyboard: Bool { didSet { defaults.set(systemKeyboard, forKey: "systemKeyboard") } }
-    /// The system keyboard in a terminal instead of the in-app one.
+    /// The system keyboard in a terminal and on a Remote desktop instead of the in-app one.
     @Published var terminalSystemKeyboard: Bool { didSet { defaults.set(terminalSystemKeyboard, forKey: "terminalSystemKeyboard") } }
     @Published var chinese: Bool { didSet { defaults.set(chinese, forKey: "keyboardChinese") } }
     private let defaults = UserDefaults.standard
@@ -69,6 +70,13 @@ struct KeyboardTarget {
     var key: ((String) -> Void)?
     /// Text fields: arrows, word and line moves, deletions and the clipboard; `extend` (Shift) moves only the selection's head.
     var edit: ((KeyboardEdit, Bool) -> Void)?
+    /// A remote desktop: held modifiers go to `key` as real chords (⌘ meta-, ⌥ alt-, ⌃ ctrl-,
+    /// ⇧ shift-) instead of a terminal's rewrites, so the host sees the keys as pressed.
+    var chords = false
+    /// The copy key, for a target that copies by itself; text fields copy through `edit`.
+    var copy: (() -> Void)?
+    /// The paste key, for a target that reads the clipboard by itself; text fields get it through `insert`.
+    var paste: (() -> Void)?
 }
 
 /// The keyboard's heights, so its UIKit input view can size itself before SwiftUI lays it out.
@@ -78,12 +86,13 @@ enum KeyboardMetrics {
     /// From this width the Mac keyboard shows full corner legends.
     static let macMinWidth: CGFloat = 560
 
+    /// The top bar, the edit row and the F-keys (both short), then the five MacBook rows.
     static func height(wide: Bool, compact: Bool, raw: Bool) -> CGFloat {
         let key = compact ? compactKeyHeight : keyHeight
         let gap: CGFloat = compact ? 4 : 6
         let top: CGFloat = compact ? 36 : 46
-        let function: CGFloat = (key * 0.7).rounded() + gap
-        return 4 + top + gap + function + 5 * key + 4 * gap + (compact ? 4 : 8)
+        let short: CGFloat = (key * 0.7).rounded() + gap
+        return 4 + top + gap + 2 * short + 5 * key + 4 * gap + (compact ? 4 : 8)
     }
 }
 #endif

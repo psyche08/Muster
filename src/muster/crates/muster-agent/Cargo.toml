@@ -12,9 +12,10 @@ muster-proto = { path = "../muster-proto" }
 muster-core = { path = "../muster-core" }
 thiserror.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# raw_value: Claude's config is edited without re-encoding what it does not change.
+serde_json = { workspace = true, features = ["raw_value"] }
 rusqlite.workspace = true
-rusty-leveldb = "4.0.2"
+rusty-leveldb = { version = "4.0.2", default-features = false }
 log.workspace = true
 tokio.workspace = true
 sha2.workspace = true
@@ -32,11 +33,15 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 ruzstd = { version = "0.8", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx"] }
 
 [dev-dependencies]
+# The snapshot regression creates a disk-backed source database.
+rusty-leveldb = { version = "4.0.2", default-features = false, features = ["fs"] }
 tempfile = "3"
 env_logger.workspace = true
+# Paused time for the step budget tests (native_step).
+tokio = { workspace = true, features = ["test-util"] }
 
 # build.rs compiles profiles/*.toml (the desktop app profiles, §3.6.4) into
 # the statics of `profile`.

@@ -42,11 +42,15 @@ fn path(root: &Path, session: &str, source: &Path) -> PathBuf {
             .and_then(|p| stamp(&p))
             .unwrap_or_default()
     });
+    // Projections carry turn costs, so a newly installed price catalog
+    // (ADR 0390) prices them again.
+    let prices = crate::price_catalog::revision();
     let mut hash = Sha256::new();
     for part in [
         session.as_bytes(),
         source.as_os_str().as_encoded_bytes(),
         binary.as_bytes(),
+        prices.as_bytes(),
     ] {
         hash.update((part.len() as u64).to_be_bytes());
         hash.update(part);
@@ -88,7 +92,7 @@ pub(crate) fn write(
     // that start a turn marked for turn pages.
     db.execute_batch("CREATE TABLE IF NOT EXISTS metadata (version INTEGER, stamp TEXT); CREATE TABLE IF NOT EXISTS messages (position INTEGER PRIMARY KEY, id TEXT, body BLOB); CREATE INDEX IF NOT EXISTS message_ids ON messages(id,position); CREATE TABLE IF NOT EXISTS outline (position INTEGER PRIMARY KEY, id TEXT, body BLOB, turn INTEGER); CREATE INDEX IF NOT EXISTS outline_ids ON outline(id,position); CREATE INDEX IF NOT EXISTS outline_turns ON outline(turn,position);").ok()?;
     let existing: Option<String> = db
-        .query_row("SELECT stamp FROM metadata WHERE version=3", [], |row| {
+        .query_row("SELECT stamp FROM metadata WHERE version=5", [], |row| {
             row.get(0)
         })
         .optional()
@@ -139,7 +143,7 @@ pub(crate) fn write(
     if stamp(source).as_deref() != Some(expected) {
         return None;
     }
-    tx.execute("INSERT INTO metadata VALUES (3,?1)", [expected])
+    tx.execute("INSERT INTO metadata VALUES (5,?1)", [expected])
         .ok()?;
     tx.commit().ok()?;
     drop(db);
@@ -198,7 +202,7 @@ pub(crate) fn read(
     .ok()?;
     let tx = db.transaction().ok()?;
     let saved: String = tx
-        .query_row("SELECT stamp FROM metadata WHERE version=3", [], |row| {
+        .query_row("SELECT stamp FROM metadata WHERE version=5", [], |row| {
             row.get(0)
         })
         .ok()?;
@@ -293,6 +297,7 @@ mod tests {
                 phase: String::new(),
                 tool_name: String::new(),
                 tool_call_id: String::new(),
+                questions: Vec::new(),
                 preview_jpegs: Vec::new(),
                 tool_status: String::new(),
             })
@@ -341,6 +346,7 @@ mod tests {
             phase: String::new(),
             tool_name: String::new(),
             tool_call_id: String::new(),
+            questions: Vec::new(),
             preview_jpegs: Vec::new(),
             tool_status: String::new(),
         };

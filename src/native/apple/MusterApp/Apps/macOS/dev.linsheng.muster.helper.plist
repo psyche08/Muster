@@ -8,6 +8,7 @@
         <string>--conf</string><string>/Library/Application Support/Muster/helper.conf</string>
     </array>
     <key>MachServices</key><dict><key>dev.linsheng.muster.helper</key><true/></dict>
+    <key>RunAtLoad</key><true/>
     <key>AssociatedBundleIdentifiers</key><array><string>dev.linsheng.muster</string></array>
     <key>ProcessType</key><string>Background</string>
 </dict></plist>

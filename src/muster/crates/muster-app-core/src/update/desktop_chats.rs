@@ -20,21 +20,29 @@ pub(super) fn open_desktop_chats(state: &mut State, ctx: &Ctx, provider: String)
         return;
     };
     let provider = app.provider().as_str().to_string();
+    let mut preferred = None;
     if state.desktop_chats.provider != provider || state.desktop_chats.catalog.is_none() {
         state.desktop_chats_view += 1;
         state.desktop_chat_retry = None;
-        state.desktop_chats = ctx
-            .cache
-            .get::<app::DesktopChatsView>(&cache_key(state, "chat-list-v2", "", &provider))
-            .unwrap_or_else(|| app::DesktopChatsView {
-                provider,
-                ..Default::default()
-            });
-        state.desktop_chats.opening.clear();
+        let cached = ctx.cache.get::<app::DesktopChatsView>(&cache_key(
+            state,
+            "chat-list-v2",
+            "",
+            &provider,
+        ));
+        let mut view = app::DesktopChatsView {
+            provider,
+            ..Default::default()
+        };
+        if let Some(saved) = cached {
+            preferred = Some(saved.device_id);
+            view.catalog = saved.catalog;
+        }
+        state.desktop_chats = view;
     }
     state.desktop_chats.error.clear();
     state.go(Screen::DesktopChats);
-    load_desktop_chats(state, ctx);
+    load_desktop_chats_preferring(state, ctx, preferred);
 }
 
 pub(super) fn chat_route(state: &State, device: &str) -> String {
@@ -79,12 +87,16 @@ pub(super) async fn chat_catalog_of(
         }
         if provider == "codex" && !info.services.iter().any(|s| s == "agent.chat.catalog.v1") {
             return Err(Error::Invalid(
-                "update Muster on this Mac for the typed ChatGPT catalog".into(),
+                "update Muster on this desktop for the typed ChatGPT catalog".into(),
             ));
         }
-        if !info.services.iter().any(|s| s == "agent.chat.locked.v1") {
+        if !info
+            .services
+            .iter()
+            .any(|s| s == "agent.chat.locked.v1" || s == "agent.chat.interactive.v1")
+        {
             return Err(Error::Unavailable(
-                "update Muster on this Mac to load Chat through Locked Use".into(),
+                "update Muster on this desktop to enable chat control".into(),
             ));
         }
         match unary(
@@ -165,6 +177,10 @@ pub(super) async fn pick_chat_host(
 }
 
 pub(super) fn load_desktop_chats(state: &mut State, ctx: &Ctx) {
+    load_desktop_chats_preferring(state, ctx, None);
+}
+
+fn load_desktop_chats_preferring(state: &mut State, ctx: &Ctx, preferred: Option<String>) {
     use muster_agent::desktop_chat::ChatApp;
     let Some(app) = ChatApp::from_provider(&state.desktop_chats.provider) else {
         return;
@@ -183,7 +199,11 @@ pub(super) fn load_desktop_chats(state: &mut State, ctx: &Ctx) {
         .collect();
     let view = &mut state.desktop_chats;
     view.loading = true;
-    let sticky = (!view.device_id.is_empty()).then(|| view.device_id.clone());
+    if !hosts.iter().any(|host| host.device == view.device_id) {
+        view.device_id.clear();
+        view.device_name.clear();
+    }
+    let sticky = preferred.or_else(|| (!view.device_id.is_empty()).then(|| view.device_id.clone()));
     state.desktop_chats_load += 1;
     let load = state.desktop_chats_load;
     let backend = ctx.backend.clone();
@@ -367,17 +387,22 @@ pub(super) fn desktop_chat_open(
 /// Reads (or first chooses) the open native session's model and effort on the
 /// Mac. One request at a time; the answer is the app's own list afterwards.
 pub(super) fn chat_options(state: &mut State, ctx: &Ctx, set: Option<(String, String)>) {
+    let chooses = state
+        .chat
+        .as_ref()
+        .is_some_and(|chat| crate::render::chooses_model(state, &chat.session));
     let Some(chat) = &mut state.chat else { return };
     if matches!(chat.session.mode.as_str(), "cloud" | "orca")
+        || (chat.session.mode == "cli" && !chooses)
         || chat.session.read_only
         || chat.options_busy
     {
         return;
     }
-    let service = if chat.session.mode == "chat" {
-        "agent.chat.options"
-    } else {
-        "agent.options.v1"
+    let service = match chat.session.mode.as_str() {
+        "chat" => "agent.chat.options",
+        "cli" => muster_proto::CLI_MODEL_OPTIONS,
+        _ => "agent.options.v1",
     };
     chat.options_busy = true;
     chat.options_error.clear();
@@ -429,6 +454,41 @@ pub(super) fn chat_options(state: &mut State, ctx: &Ctx, set: Option<(String, St
             result,
         }
     });
+}
+
+/// Reads the open session's model and effort once, unasked, where reading
+/// can never need Locked Use (ADR 0377): a Codex or Claude Code CLI child,
+/// which the host daemon serves whether or not it is locked. Every app
+/// session waits until the person opens the composer's model menu: a
+/// desktop app's pickers are read through Accessibility, and even an app
+/// with its own local interface (Orca IDE) is a Locked Use operation when a
+/// remote device asks a locked Mac.
+pub(super) fn auto_options(state: &mut State, ctx: &Ctx) {
+    let Some(chat) = &state.chat else { return };
+    if chat.options_auto
+        || chat.options.is_some()
+        || chat.options_busy
+        || !state.foreground
+        || !reads_options_quietly(&chat.session)
+        || !crate::render::chooses_model(state, &chat.session)
+    {
+        return;
+    }
+    if let Some(chat) = &mut state.chat {
+        chat.options_auto = true;
+    }
+    chat_options(state, ctx, None);
+}
+
+/// Whether reading `session`'s options needs no window and no Locked Use.
+pub(crate) fn reads_options_quietly(session: &v1::AgentSession) -> bool {
+    use muster_agent::route::{Capability, capabilities};
+    use muster_agent::session_ref::Domain;
+    !session.read_only
+        && session.mode == "cli"
+        && Domain::of(&session.id) == Domain::Cli
+        && capabilities(&session.provider, Domain::Cli)
+            .is_some_and(|c| c.offers(Capability::ModelOptions))
 }
 
 pub(super) fn intent_chat_set_options(state: &mut State, ctx: &Ctx, o: app::ChatSetOptions) {
@@ -522,10 +582,15 @@ pub(super) fn msg_chat_options(
     session: String,
     result: Result<v1::AgentChatOptions, Error>,
 ) {
-    let Some(chat) = &mut state.chat else { return };
+    let Some(chat) = &state.chat else { return };
     if chat.device != device || chat.session.id != session {
         return;
     }
+    if let Ok(options) = &result {
+        let provider = chat.session.provider.clone();
+        super::new_session::remember_models(state, &device, &provider, options);
+    }
+    let Some(chat) = &mut state.chat else { return };
     chat.options_busy = false;
     match result {
         Ok(options) => {
@@ -625,5 +690,55 @@ pub(super) fn msg_desktop_chat_opened(
             state.desktop_chats.error = text.clone();
             state.toast(text, true);
         }
+    }
+}
+
+#[cfg(test)]
+mod quiet_options_tests {
+    use super::*;
+
+    fn session(id: &str, provider: &str, mode: &str) -> v1::AgentSession {
+        v1::AgentSession {
+            id: id.into(),
+            provider: provider.into(),
+            mode: mode.into(),
+            ..Default::default()
+        }
+    }
+
+    /// ADR 0377: only a CLI session reads its models when the chat opens.
+    /// An app session, even one with its own local interface, waits for the
+    /// user to open the model menu: on a locked Mac that read is a Locked
+    /// Use operation.
+    #[test]
+    fn only_cli_sessions_read_their_models_when_opened() {
+        assert!(!reads_options_quietly(&session(
+            "0193f2aa-0000-7000-8000-000000000001",
+            "orca-ide",
+            "desktop"
+        )));
+        assert!(reads_options_quietly(&session(
+            "codex-cli:00:01",
+            "codex-cli",
+            "cli"
+        )));
+        assert!(reads_options_quietly(&session(
+            "claude-cli:00:01",
+            "claude-cli",
+            "cli"
+        )));
+        assert!(!reads_options_quietly(&session(
+            "orca:00:01",
+            "codex",
+            "orca"
+        )));
+        assert!(!reads_options_quietly(&session(
+            "cloud:codex:r1",
+            "codex",
+            "cloud"
+        )));
+        let mut read_only = session("codex-cli:00:01", "codex-cli", "cli");
+        read_only.read_only = true;
+        assert!(!reads_options_quietly(&read_only));
     }
 }

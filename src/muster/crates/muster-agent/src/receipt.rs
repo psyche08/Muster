@@ -24,6 +24,8 @@ enum Inner {
         /// the press without the text before it.
         turn_ended: Option<u64>,
     },
+    /// A paginated thread without a verifiable rollout may still produce queue evidence.
+    NoRollout,
     /// CatDesk keeps no transcript file: its store is read instead.
     Catdesk(crate::catdesk::Receipt),
 }
@@ -38,18 +40,20 @@ impl Receipt {
             turn_ended: None,
         }))
     }
+    /// The receipt CatDesk's store gives.
+    pub(crate) fn catdesk(receipt: crate::catdesk::Receipt) -> Self {
+        Self(Inner::Catdesk(receipt))
+    }
     /// The receipt for a discovered session, from whatever its provider keeps.
     pub fn for_session(session: &Discovered, text: &str) -> std::io::Result<Self> {
-        if session.provider == Provider::Catdesk {
-            return crate::catdesk::Receipt::new(&session.path, &session.id, text)
-                .map(|r| Self(Inner::Catdesk(r)));
+        if let Some(own) = session.provider.driver().receipt(session, text) {
+            return own;
         }
-        if session.provider == Provider::Deepseek {
-            // Its profile declares no send; its log is not a raw transcript.
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "DeepSeek Harness sessions take no prompts",
-            ));
+        if crate::codex_history::is(session) {
+            return match crate::codex_history::receipt_rollout(session) {
+                Some(path) => Self::new(&path, session.provider, text),
+                None => Ok(Self(Inner::NoRollout)),
+            };
         }
         Self::new(&session.path, session.provider, text)
     }
@@ -59,6 +63,7 @@ impl Receipt {
         match &self.0 {
             Inner::Transcript { invalidated, .. } => *invalidated,
             Inner::Catdesk(receipt) => receipt.invalidated(),
+            Inner::NoRollout => false,
         }
     }
     /// When a turn first ended after the press with the text still absent
@@ -84,6 +89,7 @@ impl Receipt {
                 turn_ended,
             } => (tail, *provider, text, invalidated, turn_ended),
             Inner::Catdesk(receipt) => return receipt.confirmed(),
+            Inner::NoRollout => return false,
         };
         let Ok(read) = tail.read() else {
             return false;
@@ -110,13 +116,17 @@ impl Receipt {
     }
 }
 
-/// Only Codex's equal-label URL wrapping is equivalent to the submitted text.
+/// Recognize Codex's observed URL wrapping and full multiline composer serialization.
 /// Normalize the observed side only: literal Markdown in a prompt stays literal.
 pub fn text_matches(provider: Provider, submitted: &str, observed: &str) -> bool {
     let submitted = submitted.trim_end();
     let observed = observed.trim_end();
-    submitted == observed
-        || (provider == Provider::Codex && unwrap_url_links(observed) == submitted)
+    if submitted == observed {
+        return true;
+    }
+    provider
+        .jsonl()
+        .is_some_and(|(_, hooks)| hooks.rewritten_prompt(submitted, observed))
 }
 
 pub(crate) fn unwrap_url_links(text: &str) -> String {
@@ -167,12 +177,10 @@ fn user_text(record: &Value, provider: Provider) -> Option<String> {
     let content = field(message, records.message.content);
     let text = match content.as_str() {
         Some(text) => text.to_owned(),
-        None => block_prompt(content, records, record, provider)?,
+        None => block_prompt(content, records, record, hooks)?,
     };
-    if provider == Provider::Claude
-        && let Some(command) = slash_command(&text)
-    {
-        return Some(command);
+    if let Some(typed) = hooks.typed_text(&text) {
+        return Some(typed);
     }
     Some(text)
 }
@@ -182,7 +190,7 @@ fn block_prompt(
     content: &Value,
     records: &crate::profile::Records,
     record: &Value,
-    provider: Provider,
+    hooks: &dyn crate::jsonl::Hooks,
 ) -> Option<String> {
     use crate::profile::Where;
     let parts = content.as_array()?;
@@ -192,24 +200,7 @@ fn block_prompt(
         return None;
     }
     let texts = crate::jsonl::block_texts(content, records.message.text_blocks);
-    // Claude Desktop 2.1.299 prepends linked-session notifications as separate
-    // text blocks to a human prompt. Keep exact matching for the remaining
-    // prompt, and do not treat quoted text or an automatic event as a receipt.
-    let human_desktop = provider == Provider::Claude
-        && record["origin"]["kind"] == "human"
-        && record["turnOrigin"] == "human"
-        && record["entrypoint"] == "claude-desktop";
-    let skipped = if human_desktop {
-        texts
-            .iter()
-            .take_while(|text| {
-                let text = text.trim();
-                text.starts_with("<system-reminder>\n") && text.ends_with("\n</system-reminder>")
-            })
-            .count()
-    } else {
-        0
-    };
+    let skipped = hooks.prompt_preamble(record, &texts);
     Some(texts[skipped..].join("\n"))
 }
 
@@ -217,7 +208,7 @@ fn block_prompt(
 /// `<command-name>/compact</command-name>` with its message and arguments
 /// (written once the command finishes). Only a record made of nothing but
 /// those tags stands for the typed `/name args`.
-fn slash_command(text: &str) -> Option<String> {
+pub(crate) fn slash_command(text: &str) -> Option<String> {
     let mut rest = text.trim();
     let (mut name, mut args) = (None, "");
     while !rest.is_empty() {
@@ -250,32 +241,92 @@ mod tests {
     use std::io::Write;
 
     #[test]
+    fn paginated_receipt_follows_only_new_records_in_the_registered_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = "11111111-1111-4111-8111-111111111111";
+        let session = Discovered {
+            id: id.into(),
+            provider: crate::codex::PROVIDER,
+            path: dir.path().join("thread_history_1.sqlite"),
+            modified: std::time::SystemTime::UNIX_EPOCH,
+            size: 0,
+            archived: false,
+            hidden: false,
+            parent_id: None,
+            relation: "",
+            meta: Default::default(),
+            custom_title: false,
+            entrypoint: Some("paginated".into()),
+            launch: "",
+            muster_archivable: false,
+        };
+        let state = rusqlite::Connection::open(dir.path().join("state_5.sqlite")).unwrap();
+        state
+            .execute_batch("CREATE TABLE threads(id TEXT PRIMARY KEY,rollout_path TEXT)")
+            .unwrap();
+        let make = |file: &str, session_id: &str| {
+            let mut f = std::fs::File::create(dir.path().join(file)).unwrap();
+            writeln!(
+                f,
+                "{}",
+                serde_json::json!({"type":"session_meta","payload":{"id":session_id}})
+            )
+            .unwrap();
+            f
+        };
+        let mut own = make("own.jsonl", id);
+        let mut other = make("other.jsonl", "22222222-2222-4222-8222-222222222222");
+        state
+            .execute("INSERT INTO threads VALUES(?1,'other.jsonl')", [id])
+            .unwrap();
+        let prompt = "First line\n第二行";
+        let record = serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"First line\\\n第二行"}]}});
+        let mut wrong = Receipt::for_session(&session, prompt).unwrap();
+        writeln!(other, "{record}").unwrap();
+        assert!(!wrong.confirmed());
+        state
+            .execute(
+                "UPDATE threads SET rollout_path='own.jsonl' WHERE id=?1",
+                [id],
+            )
+            .unwrap();
+        writeln!(own, "{record}").unwrap();
+        let mut receipt = Receipt::for_session(&session, prompt).unwrap();
+        writeln!(other, "{record}").unwrap();
+        assert!(!receipt.confirmed());
+        write!(own, "{record}").unwrap();
+        assert!(!receipt.confirmed());
+        writeln!(own).unwrap();
+        assert!(receipt.confirmed());
+    }
+
+    #[test]
     fn codex_equal_url_formatting_is_not_general_markdown_equivalence() {
         let prompt = "read https://example.com/article?a=1 then http://example.org/x ";
         let formatted = "read [https://example.com/article?a=1](https://example.com/article?a=1) then [http://example.org/x](http://example.org/x)\n";
-        assert!(text_matches(Provider::Codex, prompt, formatted));
-        assert!(!text_matches(Provider::Claude, prompt, formatted));
+        assert!(text_matches(crate::codex::PROVIDER, prompt, formatted));
+        assert!(!text_matches(crate::claude::PROVIDER, prompt, formatted));
         for changed in [
             "read [https://example.com/article?a=1](https://example.com/other) then http://example.org/x",
             "read [article](https://example.com/article?a=1) then http://example.org/x",
             "read ![https://example.com/article?a=1](https://example.com/article?a=1) then http://example.org/x",
             "Read https://example.com/article?a=1 then http://example.org/x",
         ] {
-            assert!(!text_matches(Provider::Codex, prompt, changed));
+            assert!(!text_matches(crate::codex::PROVIDER, prompt, changed));
         }
         assert!(!text_matches(
-            Provider::Codex,
+            crate::codex::PROVIDER,
             "`https://example.com`",
             "`[https://example.com](https://example.com)`"
         ));
         assert!(
-            !text_matches(Provider::Codex, formatted, prompt),
+            !text_matches(crate::codex::PROVIDER, formatted, prompt),
             "do not strip user-authored literal Markdown"
         );
         let mut file = tempfile::NamedTempFile::new().unwrap();
         let record = serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":formatted}]}});
         writeln!(file, "{record}").unwrap();
-        let mut receipt = Receipt::new(file.path(), Provider::Codex, prompt).unwrap();
+        let mut receipt = Receipt::new(file.path(), crate::codex::PROVIDER, prompt).unwrap();
         assert!(
             !receipt.confirmed(),
             "an older equal message is not this send"
@@ -302,19 +353,19 @@ mod tests {
             ]}
         });
         assert_eq!(
-            user_text(&human, Provider::Claude).as_deref(),
+            user_text(&human, crate::claude::PROVIDER).as_deref(),
             Some("send me")
         );
         let mut automatic = human.clone();
         automatic["origin"]["kind"] = "automatic".into();
         assert_ne!(
-            user_text(&automatic, Provider::Claude).as_deref(),
+            user_text(&automatic, crate::claude::PROVIDER).as_deref(),
             Some("send me")
         );
         let mut quoted = human.clone();
         quoted["message"]["content"][0]["text"] = "Quoted notification: send me".into();
         assert_ne!(
-            user_text(&quoted, Provider::Claude).as_deref(),
+            user_text(&quoted, crate::claude::PROVIDER).as_deref(),
             Some("send me")
         );
         let mut tool = human.clone();
@@ -322,32 +373,29 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .push(serde_json::json!({"type": "tool_result", "content": "send me"}));
-        assert_eq!(user_text(&tool, Provider::Claude), None);
+        assert_eq!(user_text(&tool, crate::claude::PROVIDER), None);
         let mut embedded = human.clone();
         embedded["message"]["content"] = serde_json::json!([
             {"type":"text","text":"<system-reminder>\nnotification\n</system-reminder>\n\nsend me"}
         ]);
         assert_ne!(
-            user_text(&embedded, Provider::Claude).as_deref(),
+            user_text(&embedded, crate::claude::PROVIDER).as_deref(),
             Some("send me")
         );
 
         let mut file = tempfile::NamedTempFile::new().unwrap();
-        let mut receipt = Receipt::new(file.path(), Provider::Claude, "send me").unwrap();
+        let mut receipt = Receipt::new(file.path(), crate::claude::PROVIDER, "send me").unwrap();
         writeln!(file, "{human}").unwrap();
         assert!(receipt.confirmed());
     }
     #[test]
     fn receipt_requires_a_new_complete_user_record() {
-        for provider in [Provider::Claude, Provider::Codex] {
+        for provider in [crate::claude::PROVIDER, crate::codex::PROVIDER] {
             let mut file = tempfile::NamedTempFile::new().unwrap();
-            let record = match provider {
-                Provider::Claude => {
-                    serde_json::json!({"type":"user","message":{"role":"user","content":"send me"}})
-                }
-                _ => {
-                    serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"send me"}]}})
-                }
+            let record = if provider == crate::claude::PROVIDER {
+                serde_json::json!({"type":"user","message":{"role":"user","content":"send me"}})
+            } else {
+                serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"send me"}]}})
             };
             writeln!(file, "{record}").unwrap();
             let mut receipt = Receipt::new(file.path(), provider, "send me").unwrap();
@@ -376,12 +424,13 @@ mod tests {
             let mut file = tempfile::NamedTempFile::new().unwrap();
             // An identical earlier submission is never an acknowledgement.
             writeln!(file, "{evidence}").unwrap();
-            let mut receipt = Receipt::new(file.path(), Provider::Claude, "send me").unwrap();
+            let mut receipt =
+                Receipt::new(file.path(), crate::claude::PROVIDER, "send me").unwrap();
             assert!(!receipt.confirmed());
             writeln!(file, "{evidence}").unwrap();
             assert!(receipt.confirmed(), "{evidence}");
             // Codex transcripts never carry Claude queue records.
-            assert!(user_text(evidence, Provider::Codex).is_none());
+            assert!(user_text(evidence, crate::codex::PROVIDER).is_none());
         }
         for other in [
             serde_json::json!({"type":"queue-operation","operation":"remove","reason":"absorbed_mid_turn","content":"send me"}),
@@ -391,7 +440,10 @@ mod tests {
             serde_json::json!({"type":"attachment","isSidechain":true,"attachment":{"type":"queued_command","commandMode":"prompt","prompt":"send me"}}),
             serde_json::json!({"type":"attachment","attachment":{"type":"file","prompt":"send me"}}),
         ] {
-            assert!(user_text(&other, Provider::Claude).is_none(), "{other}");
+            assert!(
+                user_text(&other, crate::claude::PROVIDER).is_none(),
+                "{other}"
+            );
         }
     }
     #[test]
@@ -400,7 +452,7 @@ mod tests {
         // press landed during a running turn, but Claude Code never queued
         // the prompt; the turn ended at 03:40:28Z and nothing followed.
         let mut file = tempfile::NamedTempFile::new().unwrap();
-        let mut receipt = Receipt::new(file.path(), Provider::Claude, "send me").unwrap();
+        let mut receipt = Receipt::new(file.path(), crate::claude::PROVIDER, "send me").unwrap();
         for record in [
             serde_json::json!({"type":"assistant","timestamp":"2026-10-04T03:39:20Z","message":{"role":"assistant","stop_reason":"tool_use","content":[]}}),
             serde_json::json!({"type":"assistant","isSidechain":true,"timestamp":"2026-10-04T03:39:30Z","message":{"role":"assistant","stop_reason":"end_turn","content":[]}}),
@@ -431,7 +483,7 @@ mod tests {
         assert!(receipt.confirmed());
 
         let mut file = tempfile::NamedTempFile::new().unwrap();
-        let mut receipt = Receipt::new(file.path(), Provider::Codex, "send me").unwrap();
+        let mut receipt = Receipt::new(file.path(), crate::codex::PROVIDER, "send me").unwrap();
         writeln!(file, "{}", serde_json::json!({"type":"event_msg","timestamp":"2026-10-04T03:40:28Z","payload":{"type":"task_complete"}})).unwrap();
         assert!(!receipt.confirmed());
         assert_eq!(receipt.turn_ended(), Some(1_791_085_228));
@@ -448,14 +500,14 @@ mod tests {
             serde_json::json!({"type":"user","isSidechain":true,"message":{"role":"user","content":"send me"}}),
             serde_json::json!({"type":"assistant","message":{"role":"assistant","content":"send me"}}),
         ] {
-            assert!(user_text(&record, Provider::Claude).is_none());
+            assert!(user_text(&record, crate::claude::PROVIDER).is_none());
         }
     }
 
     #[test]
     fn a_claude_slash_command_record_confirms_the_typed_command() {
         let mut file = tempfile::NamedTempFile::new().unwrap();
-        let mut receipt = Receipt::new(file.path(), Provider::Claude, "/compact").unwrap();
+        let mut receipt = Receipt::new(file.path(), crate::claude::PROVIDER, "/compact").unwrap();
         // Claude Desktop writes the compaction first, the command record last.
         for record in [
             serde_json::json!({"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}),
@@ -469,7 +521,7 @@ mod tests {
         assert!(receipt.confirmed());
 
         let record = |content: &str| serde_json::json!({"type":"user","message":{"role":"user","content":content}});
-        let typed = |content: &str| user_text(&record(content), Provider::Claude);
+        let typed = |content: &str| user_text(&record(content), crate::claude::PROVIDER);
         assert_eq!(
             typed("<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>42</command-args>").as_deref(),
             Some("/review 42")
@@ -490,7 +542,7 @@ mod tests {
         // Codex records no such tags; its text stays literal.
         let codex = serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<command-name>/compact</command-name>"}]}});
         assert_eq!(
-            user_text(&codex, Provider::Codex).as_deref(),
+            user_text(&codex, crate::codex::PROVIDER).as_deref(),
             Some("<command-name>/compact</command-name>")
         );
     }

@@ -222,7 +222,7 @@ records a specific decision and does not revive code on its delete list.
 | [0121](0121-generated-xcode-project-follows-project-yml.md) | Accepted; source verified, fleet build pending | `project.yml` is the Mac project's only version, and drift is reported |
 | [0122](0122-wait-for-the-app-to-exit-before-replacing-it.md) | Accepted; source verified, install verified | Wait for Muster to exit before replacing its bundle |
 | [0123](0123-the-daemon-leaves-the-dock.md) | Superseded by 0127 | The daemon leaves the Dock instead of moving out of the bundle |
-| [0124](0124-prompt-for-screen-recording-and-move-terminal-authorization.md) | Accepted; partly superseded by ADR 0125 | Prompt for Screen Recording at startup, and move terminal authorization to the Terminals page |
+| [0124](0124-prompt-for-screen-recording-and-move-terminal-authorization.md) | Accepted; partly superseded by ADR 0125 and ADR 0227 | Prompt for Screen Recording at startup, and move terminal authorization to the Terminals page |
 | [0125](0125-screen-recording-is-the-bundles-and-only-a-restart-takes-it.md) | Accepted; source and tests verified, device evidence recorded | Screen Recording is the bundle's grant, and only a daemon restart takes it |
 | [0126](0126-multica-bridge-follows-the-container-gateway.md) | Accepted; source and tests verified, installation and runtime pending | The Multica runtime bridge follows the container gateway |
 | [0127](0127-the-daemon-stays-out-of-launch-services.md) | Accepted; premise corrected by 0131 | The daemon stays out of Launch Services instead of leaving the Dock |
@@ -271,7 +271,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0153](0153-large-session-history-costs.md) | Accepted; source verified, device acceptance pending | Bound repeated cache, validation, provider history and display work |
 | [0154](0154-wait-for-slow-codex-windows.md) | Accepted; installed, local Codex creation accepted, scheduler recovered; Claude, remote and locked creation pending | Wait up to 90 s for slow Codex windows before navigation, and install 1.1.27 (117) |
 | [0155](0155-remove-finish-session-script.md) | Accepted | Remove `scripts/finish-session.sh`; land with the AGENTS.md steps run directly |
-| [0156](0156-container-process-resource-lifecycle.md) | Accepted; source verified; installation pending | Bound container exec resources and wrapper reconciliation |
+| [0156](0156-container-process-resource-lifecycle.md) | Accepted; source verified; runtime installed, container migrated to init; end-to-end pending | Bound container exec resources and wrapper reconciliation |
 | [0157](0157-publish-apple-1-1-27.md) | Accepted | Publish the paired macOS and iOS 1.1.27 (117) OTA release |
 | [0158](0158-queued-message-actions-and-codex-paginated-runtime.md) | Accepted; source and tests verified, installation and runtime acceptance pending | Retire Claude queued prompts by dequeue priority and Send now requeues, add queued Send now and Delete actions, and read paginated Codex runtime state |
 | [0159](0159-grow-the-history-window.md) | Accepted; source and tests verified, installation and device acceptance pending | Grow the conversation history window on earlier and newer navigation, up to 1,000 records, instead of sliding it |
@@ -304,4 +304,220 @@ superseding decisions get new numbers and bidirectional links.
 | [0186](0186-dev-builds-keep-line-tables-only.md) | Accepted; measured on clean test builds | Keep only line tables in dev and test builds |
 | [0187](0187-trusted-multica-dispatch.md) | Accepted, unattended issue verified | Authorize a direct Multica assignment on the enrolled host |
 | [0188](0188-publish-macos-trusted-dispatch.md) | Accepted | Publish trusted Multica dispatch on macOS 1.1.37 (127) |
-| [0189](0189-restart-without-a-modal-sheet.md) | Accepted; debug-build acceptance recorded, signed installed acceptance pending | Restart the Mac app without depending on a modal sheet |
+| [0189](0189-reuse-native-create-windows.md) | Accepted | Reuse a dedicated Codex window and prefer the Claude main shell |
+| [0190](0190-background-desktop-admission.md) | Accepted | Admit desktop operations on the executor without taking foreground |
+| [0191](0191-native-multica-receipts.md) | Accepted | Verify native composer receipts and supply task-scoped issue context |
+| [0192](0192-unlocked-multica-project-directory.md) | Accepted | Bind an unlocked Multica project to its registered Codex directory |
+| [0193](0193-jumper-browser-identity-probe.md) | Accepted; local Chrome verified | Verify one terminal host's identity through the signed-in browser |
+| [0194](0194-close-menu-read-decides.md) | Accepted, not verified on a device | Let a finished read decide that the model/effort menu closed |
+| [0195](0195-publish-browser-terminal.md) | Accepted; published and installed on the test Mac | Publish the Chrome terminal identity probe in Apple 1.1.38 |
+| [0196](0196-foreground-waits-and-provider-queue.md) | Accepted | Keep foreground handoffs out of occupied provider queues |
+| [0197](0197-inline-recorded-work.md) | Accepted | Show recorded reasoning and tool descriptions inline |
+| [0198](0198-publish-apple-1-1-39.md) | Accepted | Publish Apple 1.1.39 and select build 129 for public TestFlight |
+| [0199](0199-local-dispatch-grant-for-locked-use.md) | Proposed; source and tests only | Let a named local service create and drive its own sessions on a locked Mac |
+| [0200](0200-optional-requester-locked-use-auth.md) | Accepted | Make the macOS requester's Locked Use identity check optional |
+| [0201](0201-background-claude-card-selection.md) | Accepted | Locate local Claude approval cards through the background sidebar |
+| [0202](0202-publish-apple-1-1-40.md) | Accepted | Publish Apple 1.1.40 (130) for desktop, OTA and public beta |
+| [0203](0203-restore-native-navigation.md) | Proposed | Restore a borrowed native session after Muster finishes |
+| [0204](0204-release-apple-1-1-41.md) | Accepted | Release Apple 1.1.41 with native session restoration |
+| [0205](0205-background-native-tasks.md) | Accepted | Locate desktop sessions in the background for every operation |
+| [0206](0206-publish-apple-1-1-42.md) | Accepted | Publish Apple 1.1.42 with background session selection |
+| [0207](0207-apple-143-retest.md) | Accepted | Identify the macOS retest with Apple build 133 |
+| [0208](0208-one-window-per-native-session-operation.md) | Accepted | Bind existing desktop session operations to one window |
+| [0209](0209-release-apple-1-1-44.md) | Accepted | Release Apple 1.1.44 with single-window session selection |
+| [0210](0210-refresh-turn-pricing.md) | Accepted | Refresh offline model and speed rates used in turn estimates |
+| [0211](0211-release-apple-1-1-45.md) | Accepted | Publish Apple 1.1.45 with refreshed turn cost estimates |
+| [0212](0212-forced-mask-tiles-and-session-launch.md) | Accepted | Put the forced mask beside Locked Use, label session launch origin and archive CLI sessions in Muster |
+| [0213](0213-bare-sidebar-badges-and-quiet-speculative-card-reads.md) | Accepted | Recognize bare single-PR and fork sidebar badges, and keep failed speculative permission-card reads quiet |
+| [0214](0214-member-display-name.md) | Accepted | Rename an enrolled device using a signed roster update |
+| [0215](0215-side-questions.md) | Accepted; partly superseded by ADR 0383 | Show Codex and Claude side chats as independently addressable sub-sessions |
+| [0216](0216-background-approval-window.md) | Accepted | Resolve a background Claude window for approval inspection |
+| [0217](0217-transcript-view-initializers-internal.md) | Accepted; source verified, iOS simulator build passes | Keep the transcript views' memberwise initializers internal under Xcode 26.4 |
+| [0218](0218-removed-device-readd.md) | Accepted; source and tests verified, paired-device acceptance pending | Let a removed device rejoin through a fresh admin-approved Add |
+| [0219](0219-release-apple-1-1-46.md) | Accepted | Publish Apple 1.1.46 with device readmission and background approval reads |
+| [0220](0220-background-only-native-creation.md) | Accepted; source and tests verified, device acceptance pending | Create native sessions only while the provider is in the background |
+| [0221](0221-multica-workspace-folder-sessions.md) | Accepted; source and tests verified, device acceptance pending; decision 7 superseded by 0230 | Create Multica sessions in the run's workspace folder |
+| [0222](0222-locked-use-dims-displays.md) | Superseded by 0223 | Locked Use dims the displays instead of covering them |
+| [0223](0223-locked-use-blackens-displays-with-a-gamma-table.md) | Accepted; device verified | Locked Use blackens the displays with a gamma table |
+| [0224](0224-claude-sidebar-status-in-row-name.md) | Accepted; source and tests verified, device acceptance pending | Match Claude sidebar rows whose name includes their status word |
+| [0225](0225-multica-run-grant-closes-after-its-first-turn.md) | Accepted; source and tests verified, device acceptance pending | Close a Multica run's grant once its first turn returns |
+| [0226](0226-task-local-scopes-are-plain-functions.md) | Accepted; source and tests verified | Make task-local scopes plain functions so they stop doubling futures |
+| [0227](0227-system-launchagent-startup-gate-and-full-restart.md) | Accepted; installed and verified on the owner's Mac, except the next login, an update, and the restart button itself | musterd runs from a system LaunchAgent, the app starts it before its main page, and a restart restarts every Muster process |
+| [0228](0228-hourly-redacted-log-upload.md) | Accepted; source and tests verified; endpoint and deployment superseded by 0229 | Desktops upload redacted log increments hourly, grouped by network |
+| [0229](0229-log-collector-behind-nginx-on-8443.md) | Superseded by 0394 | Put the log collector behind nginx as muster-logs.linsheng.dev:8443 |
+| [0230](0230-claude-environment-by-main-folder.md) | Accepted; source and tests verified, device acceptance pending | Pick a Claude environment by its main folder, extra folders included |
+| [0231](0231-release-apple-1-1-47.md) | Accepted; versions prepared, build and publication pending | Publish Apple 1.1.47 with Claude environments by main folder |
+| [0232](0232-windows-vnet-node.md) | Accepted for development | Run a network-only node on Windows |
+| [0233](0233-windows-desktop-msi.md) | In development | Windows desktop and MSI distribution |
+| [0234](0234-windows-desktop-control.md) | In development | Windows desktop chat control and presence |
+| [0235](0235-integrate-windows-desktop.md) | In development | Integrate the Windows desktop with the current shared runtime |
+| [0236](0236-unprivileged-windows-development.md) | In development | Run the Windows client and isolated daemon fixtures under a standard user token |
+| [0237](0237-windows-composer-draft-revisions.md) | In development | Bind Windows chat actions to the active editor revision |
+| [0238](0238-windows-composer-attachments-and-return.md) | In development | Adapt chat attachments and Return to Windows |
+| [0239](0239-windows-single-maximized-desktop.md) | In development | Open one maximized Windows desktop per user session |
+| [0240](0240-windows-portable-distribution.md) | In development | Distribute the full Windows application as a per-user ZIP |
+| [0241](0241-windows-agent-session-actions.md) | In development | Expose session creation and catalog actions on Windows |
+| [0242](0242-muster-remote-desktop-engines.md) | Proposed; not enabled | Bundle remote desktop engines behind Muster authorization |
+| [0243](0243-windows-session-file-previews.md) | In development | Show session files and recorded changes on Windows |
+| [0244](0244-windows-terminal-catalog.md) | Accepted | Select the terminal host on Windows |
+| [0245](0245-windows-interactive-terminal-grid.md) | Accepted | Render and operate the shared terminal grid on Windows |
+| [0246](0246-desktop-chat-history-availability.md) | Accepted | Distinguish unobserved desktop chat history from an empty conversation |
+| [0247](0247-windows-conversation-terminal.md) | Accepted | Open the session terminal from a Windows conversation |
+| [0248](0248-windows-transcript-work-steps.md) | Accepted | Inspect conversation work steps on Windows |
+| [0249](0249-windows-desktop-chat-sidebar.md) | Accepted | Keep the desktop chat directory beside the Windows conversation |
+| [0250](0250-windows-isolated-gui-development.md) | Accepted | Run the Windows development GUI with its own local daemon |
+| [0251](0251-windows-local-relay-settings.md) | Accepted | Show and configure the local relay on Windows |
+| [0252](0252-windows-network-member-details.md) | Accepted | Display the selected network member on Windows |
+| [0253](0253-windows-network-invitations.md) | Accepted | Display and paste network invitations on Windows |
+| [0254](0254-windows-conversation-options.md) | Accepted | Show conversation model and reasoning options in a Windows dialog |
+| [0255](0255-windows-managed-terminal-handoff.md) | Accepted | Attach a Windows desktop client to a conversation shell |
+| [0256](0256-windows-button-menu-lifetime.md) | Accepted | Bind Windows action menus to their anchor control |
+| [0257](0257-windows-tmux-server-start-deadline.md) | Accepted | Allow the Windows tmux server to start again after its last session ends |
+| [0258](0258-windows-transcript-file-diffs.md) | Accepted | Inspect and copy per-file diffs in Windows conversations |
+| [0259](0259-windows-jump-to-latest.md) | Accepted | Jump to the latest conversation messages on Windows |
+| [0260](0260-windows-chrome-extension-setup.md) | Accepted | Expose Chrome extension setup and connection checks on Windows |
+| [0261](0261-windows-chrome-management-address.md) | Accepted | Copy the Chrome extension management address on Windows |
+| [0262](0262-local-settings-port-policy.md) | Accepted | Save the Settings port policy on the device that supplied it |
+| [0263](0263-windows-back-and-settings-shortcuts.md) | Accepted | Use shared Back availability and desktop navigation shortcuts on Windows |
+| [0264](0264-windows-agent-directory.md) | Accepted | Keep the Agents directory visible beside Windows session details |
+| [0265](0265-windows-queued-messages.md) | Accepted | Show the provider message queue beside the Windows composer |
+| [0266](0266-windows-conversation-locked-use-status.md) | Accepted | Show pending Locked Use in Windows conversations |
+| [0267](0267-catalog-failure-notices.md) | Accepted | Preserve the cause and host of catalog failures |
+| [0268](0268-windows-turn-summary.md) | Accepted | Render per-turn usage and cost in Windows conversations |
+| [0269](0269-windows-transcript-links.md) | Accepted | Open Markdown links from Windows conversations |
+| [0270](0270-windows-reader-accessibility.md) | Accepted | Name Windows conversation, file and page readers for accessibility |
+| [0271](0271-windows-vnet-retry.md) | Accepted | Retry a failed local Windows vnet open on the running node |
+| [0272](0272-windows-side-chat-end-confirmation.md) | Accepted | Confirm ending a side chat on Windows |
+| [0273](0273-desktop-chat-cached-host.md) | Accepted | Verify the host before enabling restored desktop chats |
+| [0274](0274-windows-keep-awake.md) | Accepted | Keep the Windows desktop awake while Muster is running |
+| [0275](0275-windows-workspace-layout.md) | Accepted | Separate the Windows directory and conversation panes |
+| [0276](0276-windows-chat-markdown-and-composer.md) | Accepted | Render conversation Markdown and distinguish user input on Windows |
+| [0277](0277-paired-desktop-host-offer.md) | Accepted | Bind remote desktop sharing to the selected member and local owner |
+| [0278](0278-sunshine-session-input.md) | Accepted | Start Sunshine with one session certificate |
+| [0279](0279-gamestream-session-bridge.md) | Accepted | Carry fixed GameStream engine channels within an admitted session |
+| [0280](0280-native-paired-desktop.md) | Proposed | Open a paired desktop from the native device view |
+| [0281](0281-windows-codex-desktop-send.md) | Proposed; continued in ADR 0384 | Verify the Windows Codex thread before sending |
+| [0282](0282-source-built-desktop-engines.md) | Implemented | Build the paired desktop engines from Muster source |
+| [0283](0283-muster-mac-capture-identity.md) | Accepted | Authorize Muster for paired desktop capture |
+| [0284](0284-basic-network-and-device-service-access.md) | Accepted; deployment pending | Basic network grants and device-owned service access |
+| [0285](0285-fallback-relay.md) | Proposed | Reach a peer through an independent fallback relay |
+| [0286](0286-remember-paired-desktop-access.md) | Accepted | Remember incoming desktop access for one pairing |
+| [0287](0287-desktop-service-authorization.md) | Accepted | Authorize remote desktop as a persistent service |
+| [0288](0288-desktop-viewer-media-status.md) | Accepted | Report native viewer failures to the desktop session |
+| [0289](0289-desktop-host-session-lifetime.md) | Accepted | Keep the capture engine active for the paired desktop session |
+| [0290](0290-desktop-media-bursts.md) | Accepted | Buffer video packet bursts in the paired desktop broker |
+| [0291](0291-watch-recovery-and-terminal-setup.md) | Accepted | Preserve watch failure reasons and distinguish terminal setup from creation |
+| [0292](0292-working-composer-queue-receipt.md) | Accepted | Confirm queue acceptance when a working composer returns to Stop |
+| [0293](0293-multiline-prompt-display-and-paginated-receipts.md) | Accepted | Display Codex hard breaks and bind paginated receipts to the thread rollout |
+| [0294](0294-desktop-host-idle-and-viewer-window.md) | Accepted | Retire idle desktop hosts and use an independent viewer window |
+| [0295](0295-desktop-takeover-confirmation.md) | Accepted | Confirm replacement of the current desktop viewer |
+| [0296](0296-embedded-remote-workspace.md) | Accepted | Embed remote desktop in the Windows Remote workspace |
+| [0297](0297-codex-background-project-picker.md) | Proposed | Select a Codex project from the background new-chat form |
+| [0298](0298-desktop-task-execution.md) | Proposed | Serialize desktop tasks and admit quiet foreground windows |
+| [0299](0299-apple-remote-workspace.md) | Accepted | View paired desktops in the Apple Remote workspace |
+| [0300](0300-apple-remote-stream-settings.md) | Accepted | Configure Apple Remote stream settings |
+| [0301](0301-desktop-gamestream-roles.md) | Proposed | Use Sunshine hosts and Moonlight controllers for Remote |
+| [0302](0302-codex-transcript-question-cards.md) | Accepted | Render Codex questions at their transcript position |
+| [0303](0303-apple-udp-receive-route-errors.md) | Proposed | Retry an isolated Apple UDP receive route error |
+| [0304](0304-mobile-remote-native-pixels.md) | Accepted | Display mobile Remote video at native pixel size |
+| [0305](0305-ios-workspace-navigation-menu.md) | Accepted | Switch iOS workspaces from a navigation menu |
+| [0306](0306-physical-lock-screen-remote.md) | Accepted requirement; implementation pending | Control the physical lock screen from Remote |
+| [0307](0307-claude-scans-read-only-their-own-region.md) | Accepted; source and tests verified; question and queue walks' panel rule pending installation and runtime acceptance | Claude's scans read only their own region of the window |
+| [0308](0308-a-watchdog-that-cannot-cover-leaves-no-quarantine.md) | Accepted; runtime acceptance pending | A watchdog that cannot raise its cover leaves no quarantine |
+| [0309](0309-macos-remote-screencapturekit.md) | Proposed | Try ScreenCaptureKit on the signed-in physical console |
+| [0310](0310-windows-elevated-release-updates.md) | Accepted; deployment acceptance pending | Install Windows release files with UAC |
+| [0311](0311-remote-continues-after-mac-unlock.md) | Proposed | Continue an active Remote connection after macOS unlock |
+| [0312](0312-sunshine-display-sample.md) | Proposed | Check physical display sampling in the macOS Sunshine host |
+| [0313](0313-mobile-remote-display-points.md) | Accepted | Display one video pixel per mobile layout point |
+| [0314](0314-mobile-remote-keyboard.md) | Proposed | Type into an authorized Remote desktop from a mobile keyboard |
+| [0315](0315-grouped-settings-and-permission-editors.md) | Accepted | Group settings and expose native permission controls |
+| [0316](0316-post-login-device-identity.md) | Accepted for verification | Verify the enrolled device identity outside the login session |
+| [0317](0317-resume-an-enrolled-windows-network-node.md) | Accepted for network startup | Resume an enrolled Windows network node by full device ID |
+| [0318](0318-windows-background-device-owner.md) | Accepted direction; migration in progress | Separate the Windows device owner from the interactive console |
+| [0319](0319-macos-remote-hardware-keyboard.md) | Accepted; key set superseded by 0349 | Type on the focused macOS Remote video surface |
+| [0320](0320-focused-windows-remote-keyboard.md) | Proposed | Send keyboard input from the focused Windows Remote viewer |
+| [0322](0322-native-cli-provider-identities.md) | Accepted | Give native CLI sessions provider-specific identities |
+| [0323](0323-cli-session-worktree-trust-and-auto-mode.md) | Accepted, installed-device acceptance pending | Open a CLI session in a trusted worktree, with Claude in auto mode |
+| [0324](0324-resident-windows-stream-host.md) | Accepted direction | Keep the Windows stream host running and select the physical console |
+| [0325](0325-ordinary-console-stream-worker.md) | Proposed | Lease the ordinary Windows physical desktop across daemon sessions |
+| [0326](0326-select-console-by-session.md) | Accepted | Select the physical console independently of its login account |
+| [0327](0327-native-desktop-release.md) | Accepted for packaging | Build both desktop releases from the same merged commit |
+| [0328](0328-l4forwarder-exits-on-signal.md) | Accepted; source verified, release pending | Let a supervised l4forwarder exit on a signal |
+| [0329](0329-cli-child-path.md) | Accepted; source and tests verified, release pending | Give a CLI child the user's directories on its PATH |
+| [0330](0330-focused-remote-escape.md) | Accepted for implementation | Forward Escape from the focused Mac Remote viewer |
+| [0331](0331-windows-lockapp-window.md) | Proposed | Bind locked Windows capture to the foreground LockApp window |
+| [0332](0332-windows-requester-locked-use-auth.md) | Accepted for implementation | Make local confirmation optional for Windows Locked Use requests |
+| [0333](0333-windows-rtsp-time-wait.md) | Proposed | Verify Windows media socket ownership against live endpoints |
+| [0334](0334-harmony-leveldb-link.md) | Accepted, build verified | Link the in-memory LevelDB backend in application builds |
+| [0335](0335-harmony-device-version-47.md) | Accepted for packaging | Package HarmonyOS device build 47 |
+| [0336](0336-catboss-cli-sessions.md) | Accepted for implementation | Select a local CatBoss model for a native CLI session |
+| [0337](0337-harmony-agent-and-remote.md) | Accepted for implementation | Present Agent creation, catalog management and the paired desktop viewer on HarmonyOS |
+| [0338](0338-harmony-remote-presentation.md) | Accepted for implementation | Divide the HarmonyOS Remote workspace into device selection and a compact viewer |
+| [0339](0339-harmony-agent-catalog-layout.md) | Accepted for implementation | Give HarmonyOS agent sessions a title-first catalog |
+| [0340](0340-orca-app-provider.md) | Proposed | Adapt Orca.app as an App provider over its own runtime interface |
+| [0341](0341-provider-registry-and-session-routes.md) | Proposed; design recorded, implementation pending | One provider registry, typed session routes, and a provider-neutral agent service |
+| [0342](0342-codex-typography-tokens.md) | Accepted for implementation | Align Agent-session typography with Codex desktop through one token table |
+| [0343](0343-snapshot-first-accessibility-engine.md) | Proposed; census and design recorded | Drive every AX flow from bounded snapshots decided in Shared Rust, through one port per target process |
+| [0344](0344-version-1-2-0.md) | Accepted for packaging | Release Muster 1.2.0 |
+| [0345](0345-name-a-mouse-only-remote-session.md) | Accepted; physical acceptance pending | Name a mouse-only Remote session instead of discarding keys silently |
+| [0346](0346-desktop-control-includes-the-keyboard.md) | Accepted; physical acceptance pending | Desktop control is one permission covering mouse and keyboard |
+| [0347](0347-repeated-failure-log-levels.md) | Accepted | Report a repeated failure once, not on every retry |
+| [0348](0348-shared-download-store.md) | Accepted | Keep pinned build downloads in a store shared across checkouts |
+| [0349](0349-remote-key-forwarding-and-input-capture.md) | Accepted; corrected by 0350; physical acceptance pending | Forward every key and capture input on the macOS Remote viewer |
+| [0350](0350-host-engine-key-transitions.md) | Accepted; hands-on acceptance pending | Deliver real key transitions in the Remote host engine |
+| [0351](0351-covered-lease-skips-foreground-admission.md) | Proposed; phone-to-locked-Mac send verified | A covered Locked Use lease skips foreground window admission |
+| [0352](0352-reasoning-collapsed-by-default.md) | Accepted | Reasoning starts collapsed in a session |
+| [0353](0353-supervised-macos-install.md) | Accepted for this installation | Require peer confirmation for a remote-only macOS replacement |
+| [0354](0354-bound-claude-cli-titles.md) | Accepted | Show custom Claude titles on bound CLI sessions |
+| [0355](0355-peer-confirmed-staged-install.md) | Accepted | Confirm staged macOS installation from a paired viewer |
+| [0356](0356-bound-sdk-catalog-rows.md) | Accepted | Present one actionable row for a bound Claude SDK transcript |
+| [0357](0357-windows-workspace-validation.md) | Accepted | Build the Rust workspace on Windows |
+| [0358](0358-windows-reasoning-disclosure.md) | Accepted | Honor reasoning disclosure in the Windows transcript |
+| [0359](0359-commit-derived-desktop-version.md) | Accepted | Derive desktop release numbers from the integration history |
+| [0360](0360-windows-installer-signed-patches.md) | Accepted for implementation | Use Windows Installer publisher-signed patches for standard-user updates |
+| [0361](0361-windows-capture-startup-diagnostics.md) | Accepted | Record Windows capture startup failures |
+| [0362](0362-fresh-private-capture-launch-connection.md) | Accepted | Use a fresh connection for the private capture launch |
+| [0363](0363-mac-remote-activation-click.md) | Accepted | Deliver the macOS viewer activation click to the remote surface |
+| [0364](0364-windows-presence-request-deadline.md) | Accepted | Explain and expire interactive Windows presence requests |
+| [0365](0365-live-macos-transcript-items.md) | Accepted | Update live macOS transcript items in place |
+| [0366](0366-session-list-activity-and-client.md) | Accepted | Show a single catalog activity and client origin |
+| [0367](0367-overlapping-remote-pointer-gestures.md) | Accepted | Keep Apple Remote video running across overlapping pointer gestures |
+| [0368](0368-apple-release-1-3-5.md) | Accepted | Publish the paired Apple 1.3.5 release |
+| [0369](0369-native-cli-session-workspace-reads.md) | Accepted | Resolve native CLI workspace reads through the owning session |
+| [0370](0370-paired-agent-acceptance-harness.md) | Accepted | Keep paired Agent acceptance cases with the test harness |
+| [0371](0371-tabbed-codex-conversation-composer.md) | Accepted | Recognize the primary Codex conversation in a tabbed window |
+| [0372](0372-main-release-line.md) | Released | Continue the desktop release sequence on main |
+| [0373](0373-settings-general-about-and-acknowledgements.md) | Accepted | Put the build, updates and open-source acknowledgements in General settings |
+| [0374](0374-multica-runtime-routing.md) | Accepted; source and tests verified, live Multica tasks pending | Choose a runtime route for each Multica provider |
+| [0375](0375-turn-usage-for-new-conversations.md) | Accepted | Show per-turn usage for new conversations |
+| [0376](0376-terminal-source-appearance.md) | Accepted | Draw terminals with their source application's appearance |
+| [0377](0377-orca-style-composer-model-and-voice.md) | Accepted for implementation; device acceptance pending | Name the model in the composer and add voice input |
+| [0378](0378-endpoint-security-file-protection.md) | Proposed | Protect chosen files with an Endpoint Security system extension |
+| [0379](0379-multica-host-only-launchers.md) | Accepted; source and tests verified, live Multica tasks pending | Keep what the Multica host trusts out of the container's reach |
+| [0380](0380-pairing-under-load-and-flaky-tests.md) | Accepted | Make pairing robust to load and fix three flaky tests |
+| [0381](0381-box-large-daemon-futures.md) | Accepted | Box large daemon futures so tests do not overflow the stack |
+| [0382](0382-chatgpt-desktop-client-label.md) | Accepted | Name the ChatGPT app "ChatGPT Desktop" in session lists |
+| [0383](0383-only-side-chats-end.md) | Accepted; paired Windows child lifecycle verified | Only side chats end; side chats live under their parent |
+| [0384](0384-windows-codex-desktop-diagnosable-and-send-only.md) | Accepted; paired Windows send and AX-02 verified in ADR 0398; other device steps pending | Make the Windows Codex desktop adapter diagnosable and offer only what it supports |
+| [0385](0385-tests-and-transport-under-starvation.md) | Accepted | Synchronize flaky tests on events and forgive local stalls in the transport |
+| [0386](0386-windows-remote-frame-paint.md) | Accepted | Preserve the Windows remote picture between frames |
+| [0387](0387-windows-remote-host-input-method.md) | Accepted | Compose with the remote host's input method from Windows |
+| [0388](0388-live-openssh-device-authorization.md) | Accepted; physical Mac login pending | Check device authorization at OpenSSH login |
+| [0389](0389-mobile-devices-sessions-voice-and-keyboard.md) | Accepted; source, tests, Apple, Android and Windows builds verified, HarmonyOS not compiled, device acceptance pending | One device picker, one new-session form, a voice entry and a direct Remote keyboard on mobile |
+| [0390](0390-daily-price-catalog-refresh.md) | Accepted; source, tests and a live download verified, installed desktops pending | Refresh the turn price catalog daily on desktops |
+| [0391](0391-problem-reports-to-a-private-repository.md) | Accepted; source and tests verified, collector deployment and the private repository pending | File redacted problem reports as issues in a private repository |
+| [0392](0392-mermaid-diagrams-and-raw-text.md) | Accepted; source, tests and Apple builds verified, iOS rendering on a device pending | Render Mermaid diagrams and offer raw message text |
+| [0393](0393-transcript-records-from-two-weeks-of-sessions.md) | Accepted; source and tests verified, desktop diff view for Codex file changes pending | Read the transcript records found in two weeks of real sessions |
+| [0394](0394-log-collector-on-v-behind-cloudflare.md) | Accepted; collector deployed on v and checked through Cloudflare, reports filed as a GitHub App (ADR 0395), desktop release pending | Run the log collector on v.linsheng.dev behind Cloudflare |
+| [0395](0395-file-reports-as-a-github-app.md) | Accepted; App set up and installed on v, first real report pending | File problem reports as a GitHub App |
+| [0396](0396-remote-debug-runner-for-ios.md) | Accepted; runner and client verified on the iOS simulator and a physical iPhone | Drive the installed iOS app remotely with an XCUITest runner |
+| [0397](0397-windows-uac-secure-desktop.md) | Accepted; phase 1 (view only) implemented, device acceptance pending; phase 2 not implemented | Show the Windows UAC secure desktop through a SYSTEM surface helper |
+| [0398](0398-windows-codex-desktop-send-calibration.md) | Accepted; paired send and AX-02 verified | Calibrate the Windows Codex desktop send on a device |
+| [0399](0399-apple-events-permission-checks-off-the-runtime.md) | Accepted | Ask Apple Events permission off the daemon's runtime |
+| [0400](0400-paired-host-path-validation.md) | Accepted | Validate paired test directories on the host platform |
+| [0401](0401-promote-pairing-with-one-reader.md) | Accepted | Keep the existing reader when promoting a pairing connection |
+| [0402](0402-product-version-1-5-0.md) | Accepted | Set the native product version to 1.5.0 |
+| [0403](0403-product-version-1-6-0-on-main.md) | Accepted; released | Release 1.6.0 from main with the 1.5.0 line merged in |
+| [0404](0404-linux-controlled-only-with-tpm.md) | Accepted; source and Linux CI verified, device acceptance pending | Linux devices are controlled only, with a TPM device key |
+| [0405](0405-macos-launchagent-local-install-and-autostart.md) | Accepted; focused source tests passed, installed-device acceptance pending | Create the macOS LaunchAgent locally and start services automatically |
+| [0406](0406-dismiss-the-setup-sheet-before-restarting.md) | Accepted; source tests recorded, signed installed acceptance pending | Dismiss the setup sheet before restarting the Mac app |

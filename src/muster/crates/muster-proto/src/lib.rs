@@ -14,9 +14,38 @@ pub mod app {
 
 pub use prost::Message;
 pub mod attachments;
+pub mod desktop_settings;
 pub mod diagnostics;
 pub mod locked_use;
 pub mod outline;
+
+/// DeviceInfo capability for isolated host-local model routing on CLI creation.
+pub const CLI_CATBOSS: &str = "agent.cli.catboss.v1";
+/// DeviceInfo capability for a native CLI session's model and effort
+/// choices (ADR 0377).
+pub const CLI_MODEL_OPTIONS: &str = "agent.cli.options.v1";
+/// DeviceInfo capability: `DirectoryListRequest` lists a folder's
+/// sub-folders and the device's projects and environments (ADR 0389).
+pub const AGENT_DIRECTORIES: &str = "agent.directories.v1";
+/// DeviceInfo capability: `ReportPrepareRequest` and `ReportSubmitRequest`
+/// file a redacted problem report (ADR 0391).
+pub const REPORTS: &str = "device.reports.v1";
+/// DeviceInfo capability: `OrcaCreateRequest.model` opens the CLI session
+/// with that model (ADR 0389).
+pub const CLI_CREATE_MODEL: &str = "agent.cli.create.model.v1";
+/// DeviceInfo capability for reading recorded workspace command results.
+pub const TERMINAL_RUN_HISTORY: &str = "terminal.runs.v1";
+/// DeviceInfo capability: the host's Accessibility adapter controls a
+/// desktop app's agent sessions beyond sending a prompt (interrupt,
+/// answers, queue, organization, inspection, model choices). Every host but
+/// a Windows one advertises it; a Windows host's Codex adapter only sends
+/// (ADR 0384).
+pub const APP_CONTROL: &str = "agent.app.control.v1";
+/// DeviceInfo capability: the host resumes an ordinary session whose app or
+/// worker process exited, and starts a side chat on it, instead of refusing
+/// both as ended (ADR 0383). A client keeps the older read-only gate for a
+/// host it knows lacks this.
+pub const AGENT_SEND_EXITED: &str = "agent.send.exited.v1";
 
 pub const MAX_ENVELOPE: usize = 8 * 1024 * 1024;
 /// The largest diagnostics upload; fits an envelope with room to spare.
@@ -182,3 +211,6 @@ mod native_request_wire_compatibility {
         ));
     }
 }
+
+/// Stable Unavailable detail for an inspection deferred before desktop navigation.
+pub const INSPECT_LOCAL_INPUT: &str = "native inspection deferred: local user active";

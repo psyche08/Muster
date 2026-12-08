@@ -1,6 +1,11 @@
 #if canImport(SwiftUI)
 import MarkdownUI
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 // A local rendering preference, independent of the session's agent/provider.
 // It does not change Rust-owned messages, authorization or send state.
@@ -36,19 +41,19 @@ enum ConversationStyle: String, CaseIterable, Identifiable {
         case .deepseek: return 28
         }
     }
-    var bodyScale: CGFloat {
+    /// The conversation body. Codex is the baseline token; the Claude look
+    /// keeps its larger serif-sized body and the DeepSeek look DSH's tighter
+    /// leading (ADR 0342).
+    var body: ChatFont {
         switch self {
-        case .codex: return 1
-        case .claude: return 1.125
-        case .deepseek: return 1
+        case .codex: return .body
+        case .claude: return ChatFont.body.scaled(1.125).lineHeight(1.575)
+        case .deepseek: return ChatFont.body.lineHeight(1.5)
         }
     }
-    var lineSpacing: CGFloat {
-        switch self {
-        case .codex: return 0.28
-        case .claude: return 0.38
-        case .deepseek: return 0.30
-        }
+    /// The composer's editor text follows the body's scale.
+    var composer: ChatFont {
+        self == .claude ? ChatFont.composer.scaled(1.125) : .composer
     }
     // Claude matches Claude.app's new-chat composer (claude.ai i18n `ye34lid+ov`).
     // DeepSeek matches DeepSeek Harness's composer hint.
@@ -99,15 +104,181 @@ struct ConversationStylePicker: View {
 // Presentation only. Provider messages and timeline grouping remain Rust-owned.
 enum ChatStyle {
     #if os(macOS)
-    static let bodySize: CGFloat = 14
-    static let secondarySize: CGFloat = 12
     static let inset: CGFloat = 24
     #else
-    static let bodySize: CGFloat = 17
-    static let secondarySize: CGFloat = 15
     static let inset: CGFloat = 16
     #endif
 }
+
+// MARK: - Typography tokens
+
+/// One typography role for the Agent-session surfaces: the session list, the
+/// conversation, code and diffs, tool rows, cards, the composer and the
+/// session header. macOS uses Codex desktop's default values (UI 14px, code
+/// 12px; ADR 0342 has the source table). iOS keeps Dynamic Type: each role
+/// names the text style it scales with, and its size is that style's size at
+/// the user's setting, multiplied by `scale`.
+///
+/// Presentation only: a token never carries session, provider or send state.
+struct ChatFont: Equatable {
+    /// The macOS point size (Codex CSS pixels map 1:1 to points).
+    let size: CGFloat
+    /// The Dynamic Type style this role follows on iOS.
+    let textStyle: Font.TextStyle
+    var weight: Font.Weight = .regular
+    var design: Font.Design = .default
+    /// The line height as a multiple of the point size (CSS `line-height`).
+    var lineHeightMultiple: CGFloat
+    /// A style-specific enlargement over the role's base size.
+    var scale: CGFloat = 1
+
+    func weight(_ weight: Font.Weight) -> ChatFont {
+        var copy = self
+        copy.weight = weight
+        return copy
+    }
+
+    var monospaced: ChatFont {
+        var copy = self
+        copy.design = .monospaced
+        return copy
+    }
+
+    func lineHeight(_ multiple: CGFloat) -> ChatFont {
+        var copy = self
+        copy.lineHeightMultiple = multiple
+        return copy
+    }
+
+    func scaled(_ factor: CGFloat) -> ChatFont {
+        var copy = self
+        copy.scale = factor
+        return copy
+    }
+
+    /// The point size at the given Dynamic Type setting. macOS has no
+    /// Dynamic Type, so it always returns the Codex size.
+    func pointSize(_ dynamicTypeSize: DynamicTypeSize = .large) -> CGFloat {
+        #if os(iOS)
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        return UIFont.preferredFont(forTextStyle: textStyle.uiTextStyle, compatibleWith: traits).pointSize * scale
+        #else
+        return size * scale
+        #endif
+    }
+
+    func font(_ dynamicTypeSize: DynamicTypeSize = .large) -> Font {
+        .system(size: pointSize(dynamicTypeSize), weight: weight, design: design)
+    }
+
+    /// The extra space between lines that turns the font's natural line
+    /// height into the token's line height.
+    func lineSpacing(_ dynamicTypeSize: DynamicTypeSize = .large) -> CGFloat {
+        let size = pointSize(dynamicTypeSize)
+        return max(0, size * lineHeightMultiple - ChatFont.naturalLineHeight(size, design: design))
+    }
+
+    /// The same spacing in ems, for MarkdownUI's relative line spacing.
+    func lineSpacingEm(_ dynamicTypeSize: DynamicTypeSize = .large) -> CGFloat {
+        lineSpacing(dynamicTypeSize) / pointSize(dynamicTypeSize)
+    }
+
+    static func naturalLineHeight(_ size: CGFloat, design: Font.Design) -> CGFloat {
+        #if os(macOS)
+        let font = design == .monospaced
+            ? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+            : NSFont.systemFont(ofSize: size)
+        return font.ascender - font.descender + font.leading
+        #else
+        let font = design == .monospaced
+            ? UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+            : UIFont.systemFont(ofSize: size)
+        return font.lineHeight
+        #endif
+    }
+}
+
+extension ChatFont {
+    // Text. Codex: `text-size-chat` / MarkdownRoot, 14px, line-height 1.625.
+    static let body = ChatFont(size: 14, textStyle: .body, lineHeightMultiple: 1.625)
+    // Codex `text-size-chat-sm` and `text-sm`: 13px, line-height 1.25/0.875.
+    static let secondary = ChatFont(size: 13, textStyle: .subheadline, lineHeightMultiple: 1.25 / 0.875)
+    // Codex `text-xs`: 12px, line-height 1/0.75. Metadata, timestamps, chips.
+    static let caption = ChatFont(size: 12, textStyle: .footnote, lineHeightMultiple: 1 / 0.75)
+    // Codex `text-[11px] leading-[14px]`: badges and counters.
+    static let badge = ChatFont(size: 11, textStyle: .caption, lineHeightMultiple: 14.0 / 11)
+    // Codex `text-[10px] leading-none`: the smallest status marks.
+    static let micro = ChatFont(size: 10, textStyle: .caption2, lineHeightMultiple: 1)
+
+    // Code. Codex `text-size-code` and `--diffs-font-size`: SF Mono 12px,
+    // `--diffs-line-height` 1.8.
+    static let code = ChatFont(size: 12, textStyle: .subheadline, design: .monospaced, lineHeightMultiple: 1.8)
+    // Codex `text-size-code-sm leading-5`: 11px on a 20px line (tool output).
+    static let codeSmall = ChatFont(size: 11, textStyle: .footnote, design: .monospaced, lineHeightMultiple: 20.0 / 11)
+
+    // Markdown headings, relative to the body (Codex `Heading`): 1.5, 1.25,
+    // 1.125 and 1 em, semibold, on 8, 7, 7 and 6 quarter-em lines.
+    static let heading1 = ChatFont(size: 21, textStyle: .title2, weight: .semibold, lineHeightMultiple: 28.0 / 21)
+    static let heading2 = ChatFont(size: 17.5, textStyle: .title3, weight: .semibold, lineHeightMultiple: 24.5 / 17.5)
+    static let heading3 = ChatFont(size: 15.75, textStyle: .headline, weight: .semibold, lineHeightMultiple: 24.5 / 15.75)
+    static let heading4 = ChatFont(size: 14, textStyle: .body, weight: .semibold, lineHeightMultiple: 1.5)
+
+    // Surfaces.
+    // Codex sidebar nav rows: `text-base`, 14px, line-height 1.5.
+    static let sidebarRow = ChatFont(size: 14, textStyle: .body, lineHeightMultiple: 1.5)
+    // Codex `text-conversation-title font-[510]`: 13px in the Electron window.
+    static let sessionTitle = ChatFont(size: 13, textStyle: .headline, weight: .medium, lineHeightMultiple: 1.25 / 0.875)
+    // Codex tool and command rows: chat size on a `chat + 8px` line.
+    static let toolRow = ChatFont(size: 14, textStyle: .body, lineHeightMultiple: 22.0 / 14)
+    // Codex composer: chat size on `--line-height-composer` (20px).
+    static let composer = ChatFont(size: 14, textStyle: .body, lineHeightMultiple: 20.0 / 14)
+    // Codex controls (`--control-font-size-md`, `--text-button-composer`):
+    // 13px on an 18px line.
+    static let control = ChatFont(size: 13, textStyle: .subheadline, lineHeightMultiple: 18.0 / 13)
+    // Codex `text-heading-sm leading-6 font-semibold`: 18px on 24px, for a
+    // screen's own title.
+    static let screenTitle = ChatFont(size: 18, textStyle: .title2, weight: .semibold, lineHeightMultiple: 24.0 / 18)
+}
+
+private struct ChatFontModifier: ViewModifier {
+    let token: ChatFont
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View {
+        content
+            .font(token.font(dynamicTypeSize))
+            .lineSpacing(token.lineSpacing(dynamicTypeSize))
+    }
+}
+
+extension View {
+    /// Applies a typography token: its font and the line spacing that gives
+    /// its line height.
+    func chatFont(_ token: ChatFont) -> some View {
+        modifier(ChatFontModifier(token: token))
+    }
+}
+
+#if os(iOS)
+private extension Font.TextStyle {
+    var uiTextStyle: UIFont.TextStyle {
+        switch self {
+        case .largeTitle: return .largeTitle
+        case .title: return .title1
+        case .title2: return .title2
+        case .title3: return .title3
+        case .headline: return .headline
+        case .subheadline: return .subheadline
+        case .body: return .body
+        case .callout: return .callout
+        case .footnote: return .footnote
+        case .caption: return .caption1
+        case .caption2: return .caption2
+        @unknown default: return .body
+        }
+    }
+}
+#endif
 
 struct ChatPalette {
     let scheme: ColorScheme
@@ -226,23 +397,31 @@ struct ChatMarkdown: View {
     let text: String
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
-    @ScaledMetric(relativeTo: .body) private var bodySize = ChatStyle.bodySize
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.conversationRendering) private var rendering
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
+    private var bodyFont: ChatFont { style.body }
+    /// One body em in points, for Codex's em-based block margins.
+    private var bodyEm: CGFloat { bodyFont.pointSize(dynamicTypeSize) }
 
     var body: some View {
-        Markdown(text)
-            .markdownTheme(theme)
-            .markdownImageProvider(ChatImageProvider())
-            .markdownInlineImageProvider(ChatInlineImageProvider())
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
+        if rendering == .raw {
+            RawMessageText(text: text)
+        } else {
+            Markdown(text)
+                .markdownTheme(theme)
+                .markdownImageProvider(ChatImageProvider())
+                .markdownInlineImageProvider(ChatInlineImageProvider())
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
     }
 
     private var theme: Theme {
         Theme.basic
             .text {
                 FontFamily(style == .claude ? .custom("Georgia") : .system(.default))
-                FontSize(bodySize * style.bodyScale)
+                FontSize(bodyFont.pointSize(dynamicTypeSize))
                 FontWeight(.regular)
                 ForegroundColor(palette.text)
                 BackgroundColor(nil)
@@ -251,33 +430,34 @@ struct ChatMarkdown: View {
             .link { ForegroundColor(palette.link) }
             .code {
                 FontFamilyVariant(.monospaced)
-                FontSize(.em(0.93))
+                // Codex `InlineCode`: 0.92em.
+                FontSize(.em(0.92))
                 BackgroundColor(palette.surface)
             }
             .paragraph { configuration in
                 configuration.label
                     .fixedSize(horizontal: false, vertical: true)
-                    .relativeLineSpacing(.em(style.lineSpacing))
-                    .markdownMargin(top: 0, bottom: style == .claude ? 16 : (style == .deepseek ? 14 : 12))
+                    .relativeLineSpacing(.em(bodyFont.lineSpacingEm(dynamicTypeSize)))
+                    // Codex separates paragraphs by four quarter-ems (1em).
+                    .markdownMargin(top: 0, bottom: style == .claude ? 16 : (style == .deepseek ? 14 : bodyEm))
             }
             .heading1 { configuration in
-                configuration.label
-                    .markdownTextStyle { FontSize(.em(1.5)); FontWeight(.semibold) }
-                    .markdownMargin(top: 20, bottom: 10)
+                heading(configuration, .heading1, top: 1, bottom: 0.5)
             }
             .heading2 { configuration in
-                configuration.label
-                    .markdownTextStyle { FontSize(.em(1.25)); FontWeight(.semibold) }
-                    .markdownMargin(top: 18, bottom: 8)
+                heading(configuration, .heading2, top: 1, bottom: 0.25)
             }
             .heading3 { configuration in
-                configuration.label
-                    .markdownTextStyle { FontSize(.em(1.1)); FontWeight(.semibold) }
-                    .markdownMargin(top: 16, bottom: 8)
+                heading(configuration, .heading3, top: 1, bottom: 0.25)
+            }
+            .heading4 { configuration in
+                heading(configuration, .heading4, top: 1, bottom: 0)
             }
             .codeBlock { configuration in
-                ChatCodeBlock(configuration: configuration, palette: palette)
-                    .markdownMargin(top: 4, bottom: 12)
+                ChatCodeBlock(configuration: configuration, palette: palette,
+                              relativeSize: ChatFont.code.pointSize(dynamicTypeSize) / ChatFont.body.pointSize(dynamicTypeSize))
+                    // Codex `CodeBlock`: five quarter-ems above and below.
+                    .markdownMargin(top: bodyEm * 1.25, bottom: bodyEm * 1.25)
             }
             .blockquote { configuration in
                 HStack(spacing: 12) {
@@ -289,10 +469,30 @@ struct ChatMarkdown: View {
             }
             .table { configuration in
                 configuration.label
+                    // Codex tables use the small markdown size (0.875em).
+                    .markdownTextStyle { FontSize(.em(0.875)) }
                     .markdownTableBorderStyle(.init(color: palette.border))
                     .markdownTableBackgroundStyle(.alternatingRows(.clear, palette.surface))
                     .markdownMargin(top: 4, bottom: 12)
             }
+    }
+}
+
+extension ChatMarkdown {
+    /// A Codex heading: the token's size and weight relative to the body, its
+    /// line height, and margins in body ems.
+    fileprivate func heading(_ configuration: BlockConfiguration, _ token: ChatFont,
+                             top: CGFloat, bottom: CGFloat) -> some View {
+        let em = token.size / ChatFont.body.size
+        // The heading renders at `em` body sizes, so its spacing is measured
+        // against that size rather than the token's iOS text style.
+        let size = bodyEm * em
+        let natural = ChatFont.naturalLineHeight(size, design: token.design)
+        let lineSpacing = max(0, size * token.lineHeightMultiple - natural) / size
+        return configuration.label
+            .relativeLineSpacing(.em(lineSpacing))
+            .markdownTextStyle { FontSize(.em(em)); FontWeight(token.weight) }
+            .markdownMargin(top: bodyEm * top, bottom: bodyEm * bottom)
     }
 }
 
@@ -301,6 +501,9 @@ struct ChatMarkdown: View {
 private struct ChatCodeBlock: View {
     let configuration: CodeBlockConfiguration
     let palette: ChatPalette
+    /// The code token's size over the body's (Codex: 12px under 14px).
+    let relativeSize: CGFloat
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var copyFeedback: UUID?
 
     private var buttonSize: CGFloat {
@@ -337,10 +540,10 @@ private struct ChatCodeBlock: View {
                 configuration.label
                     .markdownTextStyle {
                         FontFamilyVariant(.monospaced)
-                        FontSize(.em(0.93))
+                        FontSize(.em(relativeSize))
                         BackgroundColor(nil)
                     }
-                    .relativeLineSpacing(.em(0.25))
+                    .relativeLineSpacing(.em(ChatFont.code.lineSpacingEm(dynamicTypeSize)))
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
             }

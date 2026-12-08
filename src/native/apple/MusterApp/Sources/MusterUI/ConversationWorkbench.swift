@@ -13,13 +13,18 @@ extension EnvironmentValues {
 struct ConversationText: View {
     let text: String
     let parts: [Muster_App_MessagePart]
+    @Environment(\.conversationRendering) private var rendering
     var body: some View {
-        if parts.isEmpty { ChatMarkdown(text: text) }
+        // Raw text is the whole source; ChatMarkdown draws it verbatim.
+        if parts.isEmpty || rendering == .raw { ChatMarkdown(text: text) }
         else {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                    if part.kind == "code" { ExecutableCodeCard(part: part) }
-                    else { ChatMarkdown(text: part.text) }
+                    switch MessagePartDisplay(part, rendering: rendering) {
+                    case .markdown: ChatMarkdown(text: part.text)
+                    case .code: ExecutableCodeCard(part: part)
+                    case .diagram: MermaidDiagram(part: part)
+                    }
                 }
             }
         }
@@ -35,9 +40,9 @@ struct ExecutableCodeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "terminal").font(.caption.weight(.semibold))
+                Image(systemName: "terminal").chatFont(.caption.weight(.semibold))
                 Text(part.language.isEmpty ? "CODE" : part.language.uppercased())
-                    .font(.caption2.weight(.semibold)).tracking(0.8)
+                    .chatFont(.badge.weight(.semibold)).tracking(0.8)
                 Spacer()
                 Button { copyToPasteboard(part.text); copied = true } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 36, height: 40)
@@ -45,7 +50,7 @@ struct ExecutableCodeCard: View {
                 #if os(iOS)
                 if !part.commandID.isEmpty {
                     Button { execute(part.commandID) } label: {
-                        Label("Run", systemImage: "play.fill").font(.caption.weight(.semibold))
+                        Label("Run", systemImage: "play.fill").chatFont(.control.weight(.semibold))
                             .padding(.horizontal, 12).frame(height: 30)
                             .background(Color.accentColor.opacity(0.12), in: Capsule())
                     }.foregroundStyle(Color.accentColor).accessibilityLabel("Run in Terminal and return result")
@@ -55,13 +60,13 @@ struct ExecutableCodeCard: View {
             Divider().opacity(0.5)
             if wraps {
                 Text(part.text.trimmingCharacters(in: .newlines))
-                    .font(.system(size: 13, design: .monospaced)).lineSpacing(5)
+                    .chatFont(.code)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(14)
             } else {
                 ScrollView(.horizontal) {
                     Text(part.text.trimmingCharacters(in: .newlines))
-                        .font(.system(size: 13, design: .monospaced)).lineSpacing(5)
+                        .chatFont(.code)
                         .textSelection(.enabled).padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -80,18 +85,18 @@ struct CodeExecutionPreview: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Label("Run in your workspace", systemImage: "terminal").font(.title2.weight(.semibold))
+                    Label("Run in your workspace", systemImage: "terminal").chatFont(.screenTitle)
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(preview.deviceName).font(.subheadline.weight(.medium))
-                        Text(preview.cwd).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(preview.deviceName).chatFont(.secondary.weight(.medium))
+                        Text(preview.cwd).chatFont(.caption.monospaced).foregroundStyle(.secondary).textSelection(.enabled)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                     ExecutableCodeCard(part: .with { $0.kind = "code"; $0.language = preview.language; $0.text = preview.code }, wraps: true)
                     Label("The exit code and output will be sent back to this conversation when the command finishes.", systemImage: "arrow.turn.up.left")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .chatFont(.secondary).foregroundStyle(.secondary)
                 }.padding(20)
             }
             .safeAreaInset(edge: .bottom) {
-                Button(action: run) { Label("Run & return result", systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10) }
+                Button(action: run) { Label("Run & return result", systemImage: "play.fill").chatFont(.body.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 10) }
                     .buttonStyle(.borderedProminent).controlSize(.large).padding(16).background(.bar)
             }
             .navigationTitle("Review command")
@@ -110,16 +115,16 @@ struct CodeRunHistory: View {
     @State private var selected: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.orange) }
+            if !error.isEmpty { Text(error).chatFont(.caption).foregroundStyle(.orange) }
             if !runs.isEmpty {
-                HStack { Text("RECENT RUNS").font(.caption2.weight(.semibold)).tracking(1); Spacer(); Text("\(runs.count)").font(.caption2) }.foregroundStyle(.secondary)
+                HStack { Text("RECENT RUNS").chatFont(.badge.weight(.semibold)).tracking(1); Spacer(); Text("\(runs.count)").chatFont(.badge) }.foregroundStyle(.secondary)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(runs, id: \.run.id) { item in
                             Button { selected = item.run.id } label: {
                                 VStack(alignment: .leading, spacing: 8) {
-                                    HStack { Image(systemName: icon(item)); Text(status(item)).font(.caption.weight(.medium)); Spacer(); Image(systemName: "chevron.right").font(.caption2) }
-                                    Text(item.run.code).font(.system(.caption, design: .monospaced)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                                    HStack { Image(systemName: icon(item)); Text(status(item)).chatFont(.caption.weight(.medium)); Spacer(); Image(systemName: "chevron.right").chatFont(.micro) }
+                                    Text(item.run.code).chatFont(.code).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                                 }.padding(12).frame(width: 250).background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                             }.buttonStyle(.plain)
                         }
@@ -132,13 +137,13 @@ struct CodeRunHistory: View {
                 NavigationStack {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            Label(status(item), systemImage: icon(item)).font(.headline)
-                            Text(item.run.cwd).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Label(status(item), systemImage: icon(item)).chatFont(.body.weight(.semibold))
+                            Text(item.run.cwd).chatFont(.caption.monospaced).foregroundStyle(.secondary)
                             ExecutableCodeCard(part: .with { $0.kind = "code"; $0.language = item.run.language; $0.text = item.run.code })
-                            if item.run.exitKnown { Text("Exit code \(item.run.exitCode)").font(.caption.monospaced()) }
-                            if item.run.truncated { Text("Output truncated").font(.caption).foregroundStyle(.orange) }
-                            Text(item.run.output.isEmpty ? (item.run.state == "completed" ? "No output" : "Waiting for output…") : item.run.output).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                            if !item.error.isEmpty { Text(item.error).font(.caption).foregroundStyle(.orange) }
+                            if item.run.exitKnown { Text("Exit code \(item.run.exitCode)").chatFont(.caption.monospaced) }
+                            if item.run.truncated { Text("Output truncated").chatFont(.caption).foregroundStyle(.orange) }
+                            Text(item.run.output.isEmpty ? (item.run.state == "completed" ? "No output" : "Waiting for output…") : item.run.output).chatFont(.codeSmall).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            if !item.error.isEmpty { Text(item.error).chatFont(.caption).foregroundStyle(.orange) }
                             if item.canReturn { Button("Return result to conversation") { send(item.run.id) }.buttonStyle(.borderedProminent) }
                         }.padding(20)
                     }.navigationTitle("Execution result")

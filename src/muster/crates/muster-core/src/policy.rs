@@ -1,7 +1,7 @@
 //! The one authorization function (ARCHITECTURE §3.4):
 //!
 //!   allowed = roster.active(subject)
-//!           && roster.scopes(subject) grant permission
+//!           && the applicable member scope or target-owned grant allows it
 //!           && local_policy.allows(permission, target_state)
 //!           && (!permission.high_risk || presence_proof)
 //!
@@ -13,7 +13,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::identity::DeviceId;
-use crate::roster::{Role, State};
+use crate::roster::{NetworkAccessMode, Role, State};
 use crate::scope::{Proto, Scope};
 
 /// What one request asks of its caller. The roster holds `Scope`s; this is
@@ -33,6 +33,9 @@ pub enum Permission {
     },
     Terminal {
         control: bool,
+    },
+    Desktop {
+        mouse: bool,
     },
     Browser {
         control: bool,
@@ -69,6 +72,11 @@ impl Permission {
             }
             Permission::Agent { provider, control } => {
                 module_grants(scopes, Scope::Agents, provider, Scope::agent_provider)
+                    || (has(Scope::Agents)
+                        && legacy_cli_grants(
+                            scopes.iter().filter_map(Scope::agent_provider),
+                            provider.as_deref(),
+                        ))
                     || has(if *control {
                         Scope::AgentControl
                     } else {
@@ -82,6 +90,9 @@ impl Permission {
                     } else {
                         Scope::TerminalView
                     })
+            }
+            Permission::Desktop { mouse } => {
+                has(Scope::DesktopMouse) || (!mouse && has(Scope::DesktopView))
             }
             Permission::Browser { control } => has(if *control {
                 Scope::BrowserControl
@@ -106,6 +117,26 @@ impl Permission {
 
 /// A module's provider scopes count only under its device-level switch;
 /// `None` asks whether any provider is on.
+/// A signed pre-split aggregate covered only the two native workers. A
+/// narrower explicit native selection for this subject supersedes it.
+fn legacy_cli_grants<'a>(held: impl Iterator<Item = &'a str>, wanted: Option<&str>) -> bool {
+    let Some(wanted) = wanted else { return false };
+    if wanted != "orca" && crate::apps::native_cli(wanted).is_none() {
+        return false;
+    }
+    let mut legacy = false;
+    let mut explicit = false;
+    for provider in held {
+        legacy |= provider == "orca";
+        explicit |= crate::apps::native_cli(provider).is_some();
+    }
+    if wanted == "orca" {
+        legacy || explicit
+    } else {
+        legacy && !explicit
+    }
+}
+
 fn module_grants(
     scopes: &BTreeSet<Scope>,
     switch: Scope,
@@ -134,6 +165,11 @@ impl fmt::Display for Permission {
                 control,
             } => write!(f, "agents:{p} ({})", verb(*control)),
             Permission::Terminal { control } => write!(f, "terminals ({})", verb(*control)),
+            Permission::Desktop { mouse } => f.write_str(if *mouse {
+                "desktop.mouse"
+            } else {
+                "desktop.view"
+            }),
             Permission::Browser { control } => write!(f, "browser.{}", verb(*control)),
             Permission::Multica { control, .. } => write!(f, "multica.{}", verb(*control)),
             Permission::LockedControl => f.write_str("locked.control"),
@@ -150,12 +186,97 @@ impl fmt::Display for Permission {
     }
 }
 
+/// Receiver-owned rules. Absence of a category preserves its legacy grants.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceGrants {
+    pub agents: Option<GrantSet>,
+    pub terminals: Option<GrantSet>,
+    pub network: Option<GrantSet>,
+    pub desktop: Option<GrantSet>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantSet {
+    pub all_devices: bool,
+    pub rules: Vec<DeviceGrant>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceGrant {
+    #[serde(default)]
+    pub keyboard: bool,
+    pub scope: Scope,
+    pub devices: BTreeSet<DeviceId>,
+}
+
+impl ServiceGrants {
+    fn for_permission(&self, wanted: &Permission) -> Option<&GrantSet> {
+        match wanted {
+            Permission::Agent { .. } => self.agents.as_ref(),
+            Permission::Terminal { .. } => self.terminals.as_ref(),
+            Permission::Net { .. } => self.network.as_ref(),
+            Permission::Desktop { .. } => self.desktop.as_ref(),
+            _ => None,
+        }
+    }
+}
+
+impl GrantSet {
+    fn allows(&self, subject: &DeviceId, wanted: &Permission, mode: NetworkAccessMode) -> bool {
+        self.all_devices
+            || matches!(wanted, Permission::Agent { provider, .. } if legacy_cli_grants(
+                self.rules.iter().filter(|r| r.devices.contains(subject)).filter_map(|r| r.scope.agent_provider()),
+                provider.as_deref(),
+            ))
+            || self.rules.iter().any(|rule| {
+                if !rule.devices.contains(subject) {
+                    return false;
+                }
+                match (&rule.scope, wanted) {
+                    (Scope::DesktopMouse, Permission::Desktop { .. })
+                    | (Scope::DesktopView, Permission::Desktop { mouse: false })
+                    | (Scope::Agents, Permission::Agent { .. })
+                    | (Scope::Terminals, Permission::Terminal { .. })
+                    | (Scope::TerminalView, Permission::Terminal { control: false })
+                    | (Scope::TerminalControl, Permission::Terminal { control: true }) => true,
+                    (Scope::AgentProvider(granted), Permission::Agent { provider, .. }) => {
+                        provider.as_ref().is_none_or(|wanted| wanted == granted)
+                    }
+                    (
+                        Scope::Net {
+                            proto: Proto::Any,
+                            port: None,
+                        },
+                        Permission::Net { .. },
+                    ) => true,
+                    (scope @ Scope::Net { .. }, Permission::Net { proto, port })
+                        if mode == NetworkAccessMode::Advanced =>
+                    {
+                        scope.covers(&Scope::Net {
+                            proto: *proto,
+                            port: Some(*port),
+                        })
+                    }
+                    _ => false,
+                }
+            })
+    }
+}
+
 /// This machine's own say over what it offers. Local configuration, never
 /// part of the roster.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalPolicy {
     /// Ports reachable over vnet and forward; empty means none.
     pub open_ports: Vec<PortRule>,
+    /// None retains the stored port offer; Basic uses an explicit offer as a switch.
+    #[serde(default)]
+    pub offer_network: Option<bool>,
+    #[serde(default)]
+    pub service_grants: ServiceGrants,
+    /// Pair admissions attached to explicitly assigned desktop viewers.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub desktop_pairings: std::collections::BTreeMap<DeviceId, DesktopPairing>,
     pub allow_locked_control: bool,
     /// Bundle identifiers the AX controller may drive.
     pub ax_allowlist: Vec<String>,
@@ -197,6 +318,9 @@ impl Default for LocalPolicy {
                 proto: Proto::Tcp,
                 port: Some(22),
             }],
+            offer_network: None,
+            service_grants: ServiceGrants::default(),
+            desktop_pairings: Default::default(),
             allow_locked_control: false,
             // CatDesk is allowed explicitly per target, not by default.
             ax_allowlist: vec![
@@ -231,12 +355,13 @@ impl LocalPolicy {
         self.open_ports.iter().any(|rule| rule.matches(proto, port))
     }
 
-    fn allows(&self, wanted: &Permission, target: &TargetState) -> bool {
+    fn allows(&self, wanted: &Permission, target: &TargetState, mode: NetworkAccessMode) -> bool {
         // Chats are desktop apps' own conversations, offered with Agent Halo.
         let offered = match wanted {
             Permission::Chat { .. } | Permission::Agent { .. } | Permission::Browser { .. } => {
                 self.offer_agent
             }
+            Permission::Desktop { .. } => !target.locked,
             Permission::Terminal { .. } => self.offer_terminal,
             Permission::Multica { workspace, .. } => {
                 self.offer_multica
@@ -247,13 +372,43 @@ impl LocalPolicy {
             }
             Permission::LockedControl => self.allow_locked_control,
             Permission::NetworkAdmin => true,
-            Permission::Net { proto, port } => self.port_open(*proto, *port),
+            Permission::Net { proto, port } => match self.offer_network {
+                Some(false) => false,
+                Some(true) if mode == NetworkAccessMode::Basic => true,
+                _ => self.port_open(*proto, *port),
+            },
         };
         offered
             && (!target.locked
                 || wanted.high_risk()
                 || matches!(wanted, Permission::Net { .. })
                 || self.allow_locked_control)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopPairing {
+    pub network: crate::roster::EntryHash,
+    pub host: crate::roster::EntryHash,
+    pub viewer: crate::roster::EntryHash,
+}
+
+impl DesktopPairing {
+    pub fn current(state: &State, host: DeviceId, peer: DeviceId) -> Option<Self> {
+        let viewer = state.active(&peer)?;
+        if peer == host
+            || !matches!(
+                viewer.record.kind,
+                crate::roster::DeviceKind::Desktop | crate::roster::DeviceKind::Phone
+            )
+        {
+            return None;
+        }
+        Some(Self {
+            network: state.network_id?,
+            host: state.active(&host)?.joined_at?,
+            viewer: viewer.joined_at?,
+        })
     }
 }
 
@@ -287,10 +442,38 @@ pub fn authorize(
     let Some(member) = state.active(subject) else {
         return Decision::Deny("not an active member");
     };
-    if !wanted.granted(&member.record.scopes, member.record.role) {
+    // Linux devices are controlled only: they serve, never act (ADR 0404).
+    // The kind comes from the admin-signed roster, not from the caller.
+    if member.record.kind.controlled_only() {
+        return Decision::Deny("a controlled-only device cannot act on other devices");
+    }
+    let is_network = matches!(wanted, Permission::Net { .. });
+    let mode = if is_network {
+        state.network_access_mode()
+    } else {
+        NetworkAccessMode::Basic
+    };
+    let grants = policy.service_grants.for_permission(wanted);
+    let member_granted = || {
+        if is_network && mode == NetworkAccessMode::Basic {
+            member.record.scopes.contains(&Scope::ALL_NET)
+        } else {
+            wanted.granted(&member.record.scopes, member.record.role)
+        }
+    };
+    if (is_network || grants.is_none()) && !member_granted() {
         return Decision::Deny("scope not granted");
     }
-    if !policy.allows(wanted, target) {
+    if matches!(wanted, Permission::Desktop { .. })
+        && grants.is_some_and(|g| g.all_devices)
+        && member.record.kind != crate::roster::DeviceKind::Desktop
+    {
+        return Decision::Deny("blanket desktop access covers desktops only");
+    }
+    if grants.is_some_and(|grants| !grants.allows(subject, wanted, mode)) {
+        return Decision::Deny("device not assigned to this service");
+    }
+    if !policy.allows(wanted, target, mode) {
         return Decision::Deny("refused by local policy");
     }
     if wanted.high_risk() {
@@ -520,6 +703,63 @@ mod tests {
         (roster, phone.public_key().device_id())
     }
 
+    /// ADR 0404: a Linux device is refused as a subject whatever its record
+    /// holds and whatever the target's own service rules allow.
+    #[test]
+    fn controlled_only_subject_is_always_refused() {
+        let (roster, _) = roster_with(&[]);
+        let linux = SoftSigner::generate();
+        let id = linux.public_key().device_id();
+        // Role and scopes as an older admin could have signed them.
+        let mut record = DeviceRecord::new(linux.public_key(), "spark", DeviceKind::Server);
+        record.role = Role::Admin;
+        record.scopes = ["net:*", "terminals", "agents", "network.admin"]
+            .iter()
+            .map(|s| s.parse().unwrap())
+            .collect();
+        let mut state = roster.state().clone();
+        let hash = crate::roster::EntryHash([7; 32]);
+        state.members.insert(
+            id,
+            crate::roster::Member {
+                joined_at: Some(hash),
+                record,
+                removed: false,
+                defined_by: hash,
+                last_update: (9, hash),
+                presence_epoch: None,
+            },
+        );
+        let mut policy = LocalPolicy {
+            open_ports: vec![PortRule {
+                proto: Proto::Tcp,
+                port: None,
+            }],
+            ..LocalPolicy::default()
+        };
+        policy.service_grants.terminals = Some(GrantSet {
+            all_devices: true,
+            rules: Vec::new(),
+        });
+        for wanted in [
+            Permission::Net {
+                proto: Proto::Tcp,
+                port: 22,
+            },
+            Permission::Terminal { control: true },
+            agent(None, false),
+            Permission::NetworkAdmin,
+            Permission::LockedControl,
+        ] {
+            assert_eq!(
+                authorize(&state, &id, &wanted, &policy, &TargetState::default()),
+                Decision::Deny("a controlled-only device cannot act on other devices"),
+                "{wanted}"
+            );
+        }
+        assert!(!state.is_admin(&id));
+    }
+
     fn agent(provider: Option<&str>, control: bool) -> Permission {
         Permission::Agent {
             provider: provider.map(str::to_string),
@@ -531,6 +771,111 @@ mod tests {
         Permission::Chat {
             provider: provider.map(str::to_string),
         }
+    }
+
+    #[test]
+    fn old_cli_grants_cover_only_native_workers_until_narrowed() {
+        let subject = DeviceId([1; 32]);
+        let other = DeviceId([2; 32]);
+        for (native, codex, claude) in [
+            (vec!["orca"], true, true),
+            (vec!["orca", "codex-cli"], true, false),
+            (vec!["claude-cli"], false, true),
+            (vec![], false, false),
+        ] {
+            let scopes = std::iter::once(Scope::Agents)
+                .chain(native.iter().map(|id| Scope::AgentProvider((*id).into())))
+                .collect();
+            let mut grants = GrantSet {
+                all_devices: false,
+                rules: native
+                    .iter()
+                    .map(|id| DeviceGrant {
+                        scope: Scope::AgentProvider((*id).into()),
+                        devices: [subject].into(),
+                        keyboard: false,
+                    })
+                    .collect(),
+            };
+            grants.rules.push(DeviceGrant {
+                scope: Scope::AgentProvider("claude-cli".into()),
+                devices: [other].into(),
+                keyboard: false,
+            });
+            for (name, expected) in [
+                ("codex-cli", codex),
+                ("claude-cli", claude),
+                ("orca-ide", false),
+                ("codex", false),
+            ] {
+                let wanted = agent(Some(name), true);
+                assert_eq!(wanted.granted(&scopes, Role::Member), expected);
+                assert_eq!(
+                    grants.allows(&subject, &wanted, NetworkAccessMode::Basic),
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn owner_assignments_gate_service_and_selector() {
+        let (roster, peer) = roster_with(&["net:*"]);
+        let grant = |scope: &str| GrantSet {
+            all_devices: false,
+            rules: vec![DeviceGrant {
+                keyboard: false,
+                scope: scope.parse().unwrap(),
+                devices: BTreeSet::from([peer]),
+            }],
+        };
+        let mut policy = LocalPolicy {
+            offer_network: Some(true),
+            service_grants: ServiceGrants {
+                agents: Some(grant("agents:codex")),
+                terminals: Some(grant("terminal.view")),
+                network: Some(grant("net:*")),
+                ..Default::default()
+            },
+            ..LocalPolicy::default()
+        };
+        let decide = |wanted: Permission| {
+            authorize(
+                roster.state(),
+                &peer,
+                &wanted,
+                &policy,
+                &TargetState::default(),
+            )
+        };
+        assert!(decide(agent(Some("codex"), true)).is_allow());
+        assert!(!decide(agent(Some("claude"), false)).is_allow());
+        assert!(decide(Permission::Terminal { control: false }).is_allow());
+        assert!(!decide(Permission::Terminal { control: true }).is_allow());
+        assert!(
+            !authorize(
+                roster.state(),
+                &SoftSigner::generate().public_key().device_id(),
+                &agent(Some("codex"), false),
+                &policy,
+                &TargetState::default(),
+            )
+            .is_allow()
+        );
+        assert!(authorize_port(roster.state(), &peer, &policy, Proto::Udp, 2049).is_allow());
+        policy.service_grants.network = Some(grant("net:udp/2049"));
+        assert!(!authorize_port(roster.state(), &peer, &policy, Proto::Udp, 2049).is_allow());
+
+        let mut advanced = roster.state().clone();
+        advanced.network_access = Some(NetworkAccessMode::Advanced);
+        policy.open_ports.push(PortRule {
+            proto: Proto::Udp,
+            port: Some(2049),
+        });
+        assert!(authorize_port(&advanced, &peer, &policy, Proto::Udp, 2049).is_allow());
+        assert!(!authorize_port(&advanced, &peer, &policy, Proto::Tcp, 22).is_allow());
+        policy.offer_network = Some(false);
+        assert!(!authorize_port(&advanced, &peer, &policy, Proto::Udp, 2049).is_allow());
     }
 
     #[test]

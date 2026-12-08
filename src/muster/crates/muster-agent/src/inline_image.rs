@@ -195,7 +195,6 @@ pub(crate) fn deepseek(block: &Value, root: &Path) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Provider;
     use crate::viewer::{Discovered, Viewer};
     use serde_json::json;
     use std::fs;
@@ -221,15 +220,15 @@ mod tests {
         let mut previews = Vec::new();
         for (provider, record) in [
             (
-                Provider::Claude,
+                crate::claude::PROVIDER,
                 json!({"type":"user","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","data":data}}]}}),
             ),
             (
-                Provider::Codex,
+                crate::codex::PROVIDER,
                 json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":format!("data:image/png;base64,{data}")}]}}),
             ),
             (
-                Provider::Deepseek,
+                crate::deepseek::PROVIDER,
                 json!({"type":"user/message","data":{"role":"user","source":{"kind":"user"},"content":[{"type":"image","attachment":{"attachmentId":format!("sha256:{digest}")}}]}}),
             ),
         ] {
@@ -248,6 +247,8 @@ mod tests {
                 meta: Default::default(),
                 custom_title: false,
                 entrypoint: None,
+                launch: "",
+                muster_archivable: false,
             };
             let (rules, hooks) = provider.jsonl().unwrap();
             let mut viewer = crate::jsonl::JsonlViewer::open(&d, rules, hooks);

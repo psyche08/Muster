@@ -33,18 +33,26 @@ mod catalog;
 mod cli;
 pub(crate) mod code_runs;
 mod desktop_chats;
+mod desktop_session;
+pub(crate) mod device_blackout;
+pub(crate) mod file_guard;
 mod files;
 pub(crate) mod manual_locked_use;
 pub(crate) mod multica;
 pub(crate) mod native_create;
 mod network;
+pub(crate) mod new_session;
 mod operations;
+mod remote_type;
+pub(crate) mod report;
 mod send_recovery;
 mod shell;
+mod side_chat;
 mod terminals;
 #[cfg(test)]
 mod tests;
 mod vision;
+pub(crate) mod voice;
 
 pub(crate) use agents::flush_chat_cache;
 use agents::*;
@@ -58,6 +66,9 @@ use terminals::*;
 
 /// What tasks report back.
 pub enum Msg {
+    DesktopFrame(u64, std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>),
+    DesktopProgress(u64, v1::DesktopSessionProgress),
+    DesktopFinished(u64, Result<(), Error>),
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     UpdateChecked(Result<Option<crate::desktop_update::Candidate>, String>),
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -90,6 +101,23 @@ pub enum Msg {
         what: &'static str,
         result: Result<Option<v1::NetworkStatus>, Error>,
     },
+    /// A problem report prepared for review (ADR 0391).
+    ReportPrepared {
+        seq: u64,
+        device: String,
+        result: Result<v1::ReportPrepared, Error>,
+    },
+    /// A problem report filed, or why not (ADR 0391).
+    ReportFiled {
+        seq: u64,
+        result: Result<v1::ReportFiled, Error>,
+    },
+    /// A folder listing for the new-session form (ADR 0389).
+    NewSessionListed {
+        seq: u64,
+        device: String,
+        result: Result<v1::DirectoryList, Error>,
+    },
     OrcaCreated {
         network: Option<String>,
         device: String,
@@ -99,6 +127,14 @@ pub enum Msg {
     NativeCreated {
         network: Option<String>,
         device: String,
+        result: Result<v1::AgentSession, Error>,
+    },
+    SideAnswer {
+        token: String,
+        device: String,
+        origin: String,
+        draft_id: String,
+        draft: Option<app::ChatDraft>,
         result: Result<v1::AgentSession, Error>,
     },
     SendRecovered {
@@ -151,6 +187,15 @@ pub enum Msg {
     },
     Multica(Result<v1::MulticaStatus, Error>),
     Vision(Result<v1::VisionStatus, Error>),
+    /// Time to ask the file protection extension again (ADR 0378).
+    FileGuardPoll,
+    VoiceInput(Result<v1::VoiceInputStatus, Error>),
+    Transcript {
+        device: String,
+        session: String,
+        id: String,
+        result: Result<String, Error>,
+    },
     MulticaProgress(v1::MulticaInstallation),
     MulticaPage {
         generation: u64,
@@ -167,6 +212,8 @@ pub enum Msg {
     },
     Organized {
         key: String,
+        /// Archived in the daemon's own catalog rather than the native app.
+        muster: bool,
         result: Result<Resp, Error>,
     },
     CatalogMore {
@@ -275,6 +322,7 @@ pub enum Msg {
         result: Result<v1::TerminalSessionList, Error>,
     },
     CodeTick,
+    CodeHistoryUnsupported(String),
     CodeStarted {
         prepared: Box<code_runs::Prepared>,
         auto_return: bool,
@@ -331,17 +379,20 @@ pub enum Msg {
         status: String,
     },
     Files {
+        revision: u64,
         device: String,
         session: String,
         result: Result<v1::FileList, Error>,
     },
     File {
+        revision: u64,
         device: String,
         session: String,
         path: String,
         result: Result<v1::FileContent, Error>,
     },
     Git {
+        revision: u64,
         device: String,
         session: String,
         result: Result<v1::GitLog, Error>,
@@ -388,6 +439,7 @@ pub fn init(state: &mut State, ctx: &Ctx) {
     multica::request(state, ctx, v1::MulticaRequest::default());
     multica::start_discovery(state, ctx);
     vision::request(state, ctx, v1::VisionRequest::default());
+    voice::request(state, ctx, v1::VoiceInputRequest::default());
 }
 
 // ------------------------------------------------------------- intents
@@ -399,6 +451,11 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
             return;
         };
         if matches!(action, It::ComposerAction(_)) {
+            return;
+        }
+        if matches!(&action, It::SideChatAction(a) if a.end)
+            && !side_chat::confirmed_child_is_open(state, snapshot.draft.as_ref())
+        {
             return;
         }
         let durable = crate::drafts::saves_before(&action);
@@ -439,6 +496,9 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         }
         It::Multica(request) => multica::request(state, ctx, request),
         It::Vision(request) => vision::request(state, ctx, request),
+        It::FileGuard(action) => file_guard::intent(state, ctx, action),
+        It::VoiceInput(request) => voice::request(state, ctx, request),
+        It::VoiceTranscribe(t) => voice::transcribe(state, ctx, t),
         It::Refresh(_) => intent_refresh(state, ctx),
         It::Navigate(n) => intent_navigate(state, ctx, n),
         It::UploadDiagnostics(u) => network::intent_upload_diagnostics(state, ctx, u),
@@ -448,13 +508,33 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::JoinNetwork(j) => network::intent_join_network(state, ctx, j),
         It::DecideJoin(d) => network::intent_decide_join(state, ctx, d),
         It::RemoveDevice(r) => network::intent_remove_device(state, ctx, r),
+        It::RenameDevice(r) => {
+            network::admin_request(state, ctx, "rename", String::new(), Req::NetworkRename(r))
+        }
+        It::SetMemberPresence(r) => network::admin_request(
+            state,
+            ctx,
+            "Presence enrollment",
+            String::new(),
+            Req::NetworkPresence(r),
+        ),
         It::SetScopes(s) => network::intent_set_scopes(state, ctx, s),
+        It::SetNetworkAccessMode(r) => network::intent_set_network_access_mode(state, ctx, r),
+        It::EditApplicationAccess(edit) => network::edit_application_access(state, edit),
         It::SetPolicy(p) => network::intent_set_policy(state, ctx, p),
         It::SelectDevice(s) => network::intent_select_device(state, s),
         It::SetDeviceLockedUse(r) => manual_locked_use::set(state, ctx, r),
-        It::CancelLockedUse(_) => cancel_locked(state, ctx, CancelReason::User),
+        It::CancelLockedUse(_) => {
+            if state.locked.is_some() {
+                cancel_locked(state, ctx, CancelReason::User);
+            }
+        }
         It::OrcaCreate(o) => cli::create(state, ctx, o),
         It::NativeCreate(c) => native_create::create(state, ctx, c),
+        It::NewSessionSelect(s) => new_session::select(state, ctx, s),
+        It::NewSessionBrowse(b) => new_session::browse(state, ctx, b),
+        It::NewSessionCreate(c) => new_session::create(state, ctx, c),
+        It::Report(a) => report::action(state, ctx, a),
         It::AgentCatalogAction(a) => catalog::intent(state, ctx, a),
         It::AgentOrganize(a) => catalog::organize(state, ctx, a),
         It::OpenAgents(o) => agents::intent_open_agents(state, ctx, o),
@@ -462,6 +542,18 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::OpenDesktopChats(o) => open_desktop_chats(state, ctx, o.provider),
         It::DesktopChatOpen(o) => desktop_chat_open(state, ctx, o.chat, o.desktop, false),
         It::ChatOptionsLoad(_) => chat_options(state, ctx, None),
+        It::SideChatAction(a) => side_chat::action(
+            state,
+            ctx,
+            if a.end {
+                v1::agent_side_question_request::Action::End
+            } else {
+                v1::agent_side_question_request::Action::Create
+            },
+            "",
+            "",
+            None,
+        ),
         It::ComposerComplete(_) => desktop_chats::complete(state, ctx),
         It::ChatSetOptions(o) => desktop_chats::intent_chat_set_options(state, ctx, o),
         It::AgentSend(s) => agents::intent_agent_send(state, ctx, s),
@@ -484,22 +576,57 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::OpenChange(o) => open_change(state, o),
         It::OpenFileLink(o) => files::intent_open_file_link(state, ctx, o),
         It::OpenGit(o) => open_git(state, ctx, o.diff_commit),
-        It::SetBlackout(c) => {
-            if c.device_id == state.target()
-                && crate::render::device_actions(state).blackout.is_some()
+        It::SetBlackout(c) => device_blackout::set(state, ctx, c),
+        It::SetRequireLockedUseAuth(required) => {
+            if let Some(pref) = &mut state.locked_use_auth
+                && let Err(error) = pref.set(required)
             {
-                network::admin_request(
-                    state,
-                    ctx,
-                    "Blackout",
-                    c.device_id,
-                    Req::DeviceSetBlackout(v1::DeviceSetCoverRequest { on: c.on }),
+                state.toast(
+                    format!("Could not save Locked Use preference: {error}"),
+                    true,
                 );
             }
         }
         It::SetCover(c) => network::intent_set_cover(state, ctx, c),
         It::DesktopUpdateAction(action) => {
             network::intent_desktop_update_action(state, ctx, action)
+        }
+        It::SetDesktopStreamSettings(settings) => {
+            if state.screen == Screen::Remote && state.desktop_session.is_none() {
+                if let Err(e) = state.desktop_preferences.save(settings) {
+                    state.toast(e.to_string(), true);
+                }
+            }
+        }
+        It::OpenRemote(selection) => {
+            if state.desktop_session.is_none()
+                && !selection.device_id.is_empty()
+                && crate::render::remote_workspace(state)
+                    .devices
+                    .iter()
+                    .any(|d| d.device_id == selection.device_id)
+            {
+                state.remote_selected = selection.device_id;
+            }
+            intent_navigate(
+                state,
+                ctx,
+                app::Navigate {
+                    screen: Screen::Remote as i32,
+                    ..Default::default()
+                },
+            );
+        }
+        It::DesktopSession(request) => desktop_session::start(state, ctx, request),
+        It::RemoteType(request) => remote_type::intent(state, request),
+        It::EndDesktopSession(device) => {
+            if state
+                .desktop_session
+                .as_ref()
+                .is_some_and(|s| s.device == device)
+            {
+                state.desktop_session = None;
+            }
         }
         It::DesktopSetupAction(action) => network::intent_desktop_setup_action(state, ctx, action),
         It::RequestAccessibility(_) => network::intent_request_accessibility(state, ctx),
@@ -572,6 +699,7 @@ fn intent_navigate(state: &mut State, ctx: &Ctx, n: app::Navigate) {
         }
         if screen == Screen::Settings {
             vision::request(state, ctx, v1::VisionRequest::default());
+            voice::request(state, ctx, v1::VoiceInputRequest::default());
         }
         if screen == Screen::DesktopChats {
             open_desktop_chats(state, ctx, String::new());
@@ -585,7 +713,10 @@ fn intent_navigate(state: &mut State, ctx: &Ctx, n: app::Navigate) {
 
 pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
     match msg {
-        Msg::CodeTick => code_runs::poll(state, ctx),
+        Msg::CodeTick => code_runs::poll(state, ctx, false),
+        Msg::CodeHistoryUnsupported(scope) => {
+            state.code.polling.remove(&scope);
+        }
         Msg::CodeStarted {
             prepared,
             auto_return,
@@ -613,25 +744,59 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::Pending(p) => network::msg_pending(state, ctx, p),
         Msg::BrowserStatus { device, result } => network::msg_browser_status(state, device, result),
         Msg::BrowserResult { device, result } => network::msg_browser_result(state, device, result),
-        Msg::Policy(Ok(policy)) => state.policy = Some(policy),
+        Msg::Policy(Ok(policy)) => {
+            if state.policy.as_ref() != Some(&policy) {
+                state.application_access_draft = None;
+                state.policy = Some(policy);
+            }
+        }
         Msg::Policy(Err(error)) => log::debug!("policy: {error}"),
         Msg::Invite(result) => network::msg_invite(state, result),
         Msg::JoinProgress(phase, message) => state.join = app::JoinView { phase, message },
         Msg::JoinDone(result) => network::msg_join_done(state, ctx, result),
-        Msg::ManualDevice(id, result) => match result {
-            Ok(info) => {
-                state.manual_devices.insert(id, info);
+        Msg::ManualDevice(id, result) => {
+            match result {
+                Ok(info) => {
+                    // A late answer for a member that has left is not kept.
+                    let member = state
+                        .network
+                        .iter()
+                        .flat_map(|n| &n.members)
+                        .any(|m| !m.is_self && m.device_id == id);
+                    if member {
+                        state.known_hosts.insert(
+                            id.clone(),
+                            crate::state::KnownHost {
+                                platform: info.platform.clone(),
+                                services: info.services.clone(),
+                            },
+                        );
+                    }
+                    state.manual_devices.insert(id.clone(), info);
+                }
+                // What the host last said of itself stays known
+                // (`known_hosts`): a reconnect does not change its platform.
+                Err(_) => {
+                    state.manual_devices.remove(&id);
+                }
             }
-            Err(_) => {
-                state.manual_devices.remove(&id);
-            }
-        },
+            device_blackout::observed(state, &id);
+        }
         Msg::ManualDone(id, result) => {
             state.manual_busy.remove(&id);
             if let Err(error) = result {
                 state.toast(format!("Locked Use: {error}"), true);
             }
         }
+        Msg::DesktopFrame(id, frame) => {
+            if let Some(s) = state.desktop_session.as_mut().filter(|s| s.id == id) {
+                if let Some(bytes) = frame.lock().unwrap().take() {
+                    s.jpeg = bytes;
+                }
+            }
+        }
+        Msg::DesktopProgress(id, phase) => desktop_session::progress(state, id, phase),
+        Msg::DesktopFinished(id, result) => desktop_session::finish(state, id, result),
         Msg::Done { what, result } => network::msg_done(state, ctx, what, result),
         Msg::SendRecovered {
             device,
@@ -666,7 +831,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             device,
             session,
             error,
-        } => approval_cards::finished(state, token, device, session, error),
+        } => approval_cards::finished(state, ctx, token, device, session, error),
         Msg::ChatControl {
             epoch,
             device,
@@ -731,6 +896,14 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::MulticaPage { generation, result } => multica::apply_page(state, generation, result),
         Msg::Multica(result) => multica::apply_result(state, result),
         Msg::Vision(result) => vision::apply_result(state, result),
+        Msg::FileGuardPoll => file_guard::poll(state, ctx),
+        Msg::VoiceInput(result) => voice::apply_result(state, result),
+        Msg::Transcript {
+            device,
+            session,
+            id,
+            result,
+        } => voice::apply_transcript(state, device, session, id, result),
         Msg::MulticaProgress(progress) => {
             if state.multica.busy {
                 state.multica.installation = Some(progress);
@@ -744,7 +917,11 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             device,
             result,
         } => catalog::result(state, epoch, device, result),
-        Msg::Organized { key, result } => catalog::organized(state, ctx, key, result),
+        Msg::Organized {
+            key,
+            muster,
+            result,
+        } => catalog::organized(state, ctx, key, muster, result),
         Msg::CatalogMore {
             epoch,
             device,
@@ -775,6 +952,14 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             work,
             result,
         } => agents::msg_chat_work(state, token, &device, &session, work, result),
+        Msg::SideAnswer {
+            token,
+            device,
+            origin,
+            draft_id,
+            draft,
+            result,
+        } => side_chat::answer(state, ctx, &token, device, origin, draft_id, draft, result),
         Msg::Completion {
             device,
             session,
@@ -867,6 +1052,17 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             device,
             result,
         } => terminals::msg_terminals(state, epoch, device, result),
+        Msg::ReportPrepared {
+            seq,
+            device,
+            result,
+        } => report::prepared(state, seq, device, result),
+        Msg::ReportFiled { seq, result } => report::filed(state, seq, result),
+        Msg::NewSessionListed {
+            seq,
+            device,
+            result,
+        } => new_session::listed(state, seq, device, result),
         Msg::OrcaCreated {
             network,
             device,
@@ -921,21 +1117,24 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         } => terminals::msg_ssh_connected(state, session, key_type, fingerprint),
         Msg::SshOutput { session, bytes } => terminals::msg_ssh_output(state, session, bytes),
         Msg::Files {
+            revision,
             device,
             session,
             result,
-        } => files::msg_files(state, device, session, result),
+        } => files::msg_files(state, revision, device, session, result),
         Msg::File {
+            revision,
             device,
             session,
             path,
             result,
-        } => files::msg_file(state, device, session, path, result),
+        } => files::msg_file(state, revision, device, session, path, result),
         Msg::Git {
+            revision,
             device,
             session,
             result,
-        } => files::msg_git(state, device, session, result),
+        } => files::msg_git(state, revision, device, session, result),
         Msg::SshEnded { session, status } => terminals::msg_ssh_ended(state, session, status),
     }
 }

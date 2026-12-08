@@ -1,0 +1,85 @@
+using Muster.App;
+using Muster.V1;
+using Muster.Windows;
+using Organize = Muster.V1.AgentOrganizeRequest.Types.Action;
+
+internal static class Program
+{
+    static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    static T Field<T>(Form form, string name) where T : Control =>
+        (T)form.Controls.Find(name, true).Single();
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        Application.SetHighDpiMode(HighDpiMode.SystemAware);
+        Application.EnableVisualStyles();
+        Application.SetDefaultFont(WorkspaceStyle.BodyFont);
+        Application.SetCompatibleTextRenderingDefault(false);
+        string? captures = args switch {
+            [] => null,
+            ["--screenshots", var directory] => Directory.CreateDirectory(directory).FullName,
+            _ => throw new ArgumentException("Usage: WindowsAgentCatalog [--screenshots DIRECTORY]")
+        };
+        DesktopViewerTests.Run();
+        using (var ports = new OpenPortsDialog(["tcp/22", "udp/5353"]))
+        {
+            var field = Field<TextBox>(ports, "PortRules");
+            var save = ports.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<FlowLayoutPanel>()
+                .Single().Controls.OfType<Button>().Single(b => b.Text == "Save");
+            Check(!save.Enabled && ports.Rules.SequenceEqual(["tcp/22", "udp/5353"]), "Port editor lost its initial list");
+            field.Lines = [" udp/53 ", "", "tcp/8080"];
+            Check(save.Enabled && ports.Rules.SequenceEqual(["udp/53", "tcp/8080"]), "Port editor changed the draft");
+            field.Clear();
+            Check(save.Enabled && ports.Rules.Length == 0, "Cannot clear all ports");
+            ports.Shown += (_, _) => ports.BeginInvoke(() => ports.CancelButton!.PerformClick());
+            Check(ports.ShowDialog() == DialogResult.Cancel, "Cancel accepted a port edit");
+        }
+        WorkspaceLayoutTests.Run(captures);
+        PowerMenuTests.Run();
+        Console.WriteLine("Passed power preferences, GUI thread requests, persistence and release.");
+        LockedUseStatusTests.Run(captures);
+        QueuedMessagesTests.Run(captures);
+        AgentSidebarTests.Run(captures);
+        BrowserPanelTests.Run();
+        PresencePromptTests.Run();
+        ChatOptionsTests.Run();
+        Console.WriteLine("Passed conversation options, refresh and scope changes.");
+        InvitePanelTests.Run();
+        Console.WriteLine("Passed network invite pixel decoding, copy, renewal, expiry and clearing.");
+        DesktopChatSidebarTests.Run(captures);
+        DevicePickerTests.Run();
+        NewSessionDialogTests.Run(captures);
+        VoiceInputDialogTests.Run();
+        const string host = "fixture-m";
+        var row = new AgentCatalogRow {
+            Key = "issued-row-key", Session = new() { Id = "child", DeviceId = host, ParentSessionId = "parent" },
+            CanOrganize = true, CanArchive = true
+        };
+        var sent = new List<Intent>();
+        using (var menu = new ContextMenuStrip())
+        {
+            AgentRowMenu.Populate(menu, row, sent.Add);
+            foreach (ToolStripItem item in menu.Items) item.PerformClick();
+            Check(sent.Count == 3 && sent[0].AgentOrganize.Action == Organize.Pin
+                && sent[1].AgentOrganize.Action == Organize.Archive
+                && sent.Take(2).All(i => i.AgentOrganize.RowKey == row.Key)
+                && sent[2].OpenAgent.DeviceId == host && sent[2].OpenAgent.Session == "parent",
+                "typed actions use the selected row");
+        }
+        row.Session.Pinned = true;
+        row.CanArchive = false;
+        row.Organizing = true;
+        using (var menu = new ContextMenuStrip())
+        {
+            AgentRowMenu.Populate(menu, row, sent.Add);
+            Check(menu.Items.Count == 2 && menu.Items[0].Text == "Unpin" && !menu.Items[0].Enabled
+                && menu.Items[1].Enabled, "pending organization and independent parent navigation");
+        }
+        Console.WriteLine("Passed catalog row actions.");
+    }
+}

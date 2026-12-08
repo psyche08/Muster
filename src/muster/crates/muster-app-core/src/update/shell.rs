@@ -84,6 +84,9 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
                 "authentication_cancelled"
             });
             if !result.ok || result.data.is_empty() {
+                if matches!(pending.request, Req::DeviceSetBlackout(_)) {
+                    super::device_blackout::failed(state, Some(&pending.device));
+                }
                 if matches!(pending.request, Req::BrowserCall(_)) {
                     state.browser.busy = false;
                     state.browser.result = "Authentication cancelled".into();
@@ -197,6 +200,7 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
                 log::warn!("OS network activation: {}", result.error);
             }
         }
+        EffectKind::FileGuard(step) => super::file_guard::effect_result(state, ctx, step, result),
         EffectKind::Other => {}
     }
 }
@@ -220,6 +224,9 @@ pub fn lifecycle(state: &mut State, ctx: &Ctx, event: app::Lifecycle) {
         }
         app::Lifecycle::Background => {
             state.foreground = false;
+            if state.embedded {
+                state.desktop_session = None;
+            }
             multica::background(state);
             state.catalog_watches.clear();
             state.agents_search = None;

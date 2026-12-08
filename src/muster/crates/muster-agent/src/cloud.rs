@@ -27,7 +27,7 @@ use crate::profile::{Cloud, CloudApi, field};
 use crate::text::clip;
 
 /// Cloud session ids carry the provider: `cloud:claude:session_…`.
-pub const PREFIX: &str = "cloud:";
+pub const PREFIX: &str = crate::session_ref::CLOUD_PREFIX;
 /// Sessions per page of the Claude list, and how many pages one listing reads.
 const PAGE: usize = 100;
 const MAX_PAGES: usize = 5;
@@ -51,14 +51,10 @@ pub fn session_id(provider: Provider, remote: &str) -> String {
 
 /// The provider and the provider's own id behind a cloud session id.
 pub fn parse(id: &str) -> Option<(Provider, &str)> {
-    let rest = id.strip_prefix(PREFIX)?;
-    let (provider, remote) = rest.split_once(':')?;
-    let provider = Provider::parse(provider)?;
-    let safe = !remote.is_empty()
-        && remote
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-    safe.then_some((provider, remote))
+    match crate::session_ref::SessionRef::parse(id) {
+        crate::session_ref::SessionRef::Cloud { provider, remote } => Some((provider, remote)),
+        _ => None,
+    }
 }
 
 pub fn is_cloud(id: &str) -> bool {
@@ -266,6 +262,11 @@ pub struct RemoteSession {
     pub remote_id: String,
     pub title: String,
     pub state: SessionState,
+    /// How the latest turn ended when `state` is `Ended`: `failed` or
+    /// `interrupted` (a stopped worker, a cancelled task), else empty. A
+    /// cloud session's `ended` is a turn's outcome, not the conversation's
+    /// end, and the list shows it as that turn's result (ADR 0383).
+    pub outcome: &'static str,
     pub updated_unix: u64,
     pub archived: bool,
     /// Where it works, as people name it (`owner/repo@branch`, an
@@ -294,6 +295,8 @@ pub struct Fetched {
     /// `messages` are the whole transcript, replacing what was shown.
     pub replace: bool,
     pub state: Option<SessionState>,
+    /// The latest turn's outcome, where the read tells it (Codex).
+    pub outcome: Option<&'static str>,
     pub title: Option<String>,
 }
 
@@ -526,9 +529,10 @@ impl Source {
                 let url = format!("{}/wham/tasks/{remote}", self.cloud.base_url);
                 let details = self.call("GET", url, None).await?;
                 let messages = codex_messages(&details);
-                let state = details["current_assistant_turn"]["turn_status"]
+                let status = details["current_assistant_turn"]["turn_status"]
                     .as_str()
                     .map(codex_state);
+                let (state, outcome) = (status.map(|s| s.0), status.map(|s| s.1));
                 let mut hasher = DefaultHasher::new();
                 for message in &messages {
                     (&message.id, message.kind.as_str(), &message.text).hash(&mut hasher);
@@ -537,6 +541,7 @@ impl Source {
                 if *seen == Some(hash) {
                     return Ok(Fetched {
                         state,
+                        outcome,
                         ..Fetched::default()
                     });
                 }
@@ -545,6 +550,7 @@ impl Source {
                     messages,
                     replace: true,
                     state,
+                    outcome,
                     title: None,
                 })
             }
@@ -590,6 +596,8 @@ impl Source {
             messages,
             replace: false,
             state: Some(reader.state()),
+            // The transcript does not say how a worker stopped; the listing does.
+            outcome: None,
             title,
         })
     }
@@ -651,8 +659,8 @@ fn claude_sessions(page: &Value) -> Vec<RemoteSession> {
                 return None;
             }
             let archived = session["status"].as_str() == Some("archived");
-            let state = if archived {
-                SessionState::Ended
+            let (state, outcome) = if archived {
+                (SessionState::Ended, "")
             } else {
                 claude_state(session["worker_status"].as_str().unwrap_or("idle"))
             };
@@ -665,6 +673,7 @@ fn claude_sessions(page: &Value) -> Vec<RemoteSession> {
                 remote_id: id.to_string(),
                 title: title.to_string(),
                 state,
+                outcome,
                 updated_unix,
                 archived,
                 repo: repo_label(session),
@@ -673,13 +682,16 @@ fn claude_sessions(page: &Value) -> Vec<RemoteSession> {
         .collect()
 }
 
-fn claude_state(worker_status: &str) -> SessionState {
+/// The session's state and, when its worker stopped, how.
+fn claude_state(worker_status: &str) -> (SessionState, &'static str) {
     match worker_status {
-        "running" | "working" => SessionState::Running,
-        "requires_action" | "waiting" => SessionState::WaitingApproval,
-        "idle" | "completed" => SessionState::Idle,
-        "failed" | "stopped" | "ended" | "archived" => SessionState::Ended,
-        _ => SessionState::Unknown,
+        "running" | "working" => (SessionState::Running, ""),
+        "requires_action" | "waiting" => (SessionState::WaitingApproval, ""),
+        "idle" | "completed" => (SessionState::Idle, ""),
+        "failed" => (SessionState::Ended, "failed"),
+        "stopped" => (SessionState::Ended, "interrupted"),
+        "ended" | "archived" => (SessionState::Ended, ""),
+        _ => (SessionState::Unknown, ""),
     }
 }
 
@@ -727,10 +739,10 @@ fn codex_tasks(page: &Value) -> Vec<RemoteSession> {
                 title.to_string()
             };
             let display = &task["task_status_display"];
-            let state = display["latest_turn_status_display"]["turn_status"]
+            let (state, outcome) = display["latest_turn_status_display"]["turn_status"]
                 .as_str()
                 .map(codex_state)
-                .unwrap_or(SessionState::Unknown);
+                .unwrap_or((SessionState::Unknown, ""));
             let repo = display["environment_label"]
                 .as_str()
                 .unwrap_or("")
@@ -740,6 +752,7 @@ fn codex_tasks(page: &Value) -> Vec<RemoteSession> {
                 remote_id: id.to_string(),
                 title,
                 state,
+                outcome,
                 updated_unix: unix_time(&task["updated_at"]),
                 archived: false,
                 repo,
@@ -748,12 +761,14 @@ fn codex_tasks(page: &Value) -> Vec<RemoteSession> {
         .collect()
 }
 
-fn codex_state(turn_status: &str) -> SessionState {
+/// The task's state and, when its latest turn did not complete, how it ended.
+fn codex_state(turn_status: &str) -> (SessionState, &'static str) {
     match turn_status {
-        "in_progress" | "pending" => SessionState::Running,
-        "completed" => SessionState::Idle,
-        "failed" | "cancelled" => SessionState::Ended,
-        _ => SessionState::Unknown,
+        "in_progress" | "pending" => (SessionState::Running, ""),
+        "completed" => (SessionState::Idle, ""),
+        "failed" => (SessionState::Ended, "failed"),
+        "cancelled" => (SessionState::Ended, "interrupted"),
+        _ => (SessionState::Unknown, ""),
     }
 }
 
@@ -939,6 +954,7 @@ fn message(id: &str, role: Role, kind: MessageKind, text: String, ts_unix: u64) 
         phase: String::new(),
         tool_name: String::new(),
         tool_call_id: String::new(),
+        questions: Vec::new(),
         preview_jpegs: Vec::new(),
         tool_status: String::new(),
     }
@@ -1077,7 +1093,7 @@ mod tests {
 
     fn claude_source(home: &Path, http: Arc<FakeHttp>) -> Source {
         Source::new(
-            Provider::Claude,
+            crate::claude::PROVIDER,
             crate::profile::cloud("claude").unwrap(),
             home.into(),
             http,
@@ -1086,7 +1102,7 @@ mod tests {
 
     fn codex_source(home: &Path, http: Arc<FakeHttp>) -> Source {
         Source::new(
-            Provider::Codex,
+            crate::codex::PROVIDER,
             crate::profile::cloud("codex").unwrap(),
             home.into(),
             http,
@@ -1095,9 +1111,9 @@ mod tests {
 
     #[test]
     fn ids_carry_the_provider_and_refuse_unsafe_remote_ids() {
-        let id = session_id(Provider::Claude, "session_01AB");
+        let id = session_id(crate::claude::PROVIDER, "session_01AB");
         assert_eq!(id, "cloud:claude:session_01AB");
-        assert_eq!(parse(&id), Some((Provider::Claude, "session_01AB")));
+        assert_eq!(parse(&id), Some((crate::claude::PROVIDER, "session_01AB")));
         assert!(is_cloud("cloud:codex:task_e_123"));
         assert!(!is_cloud("cloud:codex:"));
         assert!(!is_cloud("cloud:codex:a/b"));
@@ -1236,6 +1252,7 @@ mod tests {
             remote_id: "session_live".into(),
             title: "Fix the build".into(),
             state: SessionState::Running,
+            outcome: "",
             updated_unix: 1,
             archived: false,
             repo: String::new(),
@@ -1455,6 +1472,25 @@ mod tests {
             3,
             "a refused send never reaches the API"
         );
+    }
+
+    /// A cloud session's `ended` is how its latest turn ended (ADR 0383).
+    #[test]
+    fn ended_cloud_turns_carry_their_outcome() {
+        assert_eq!(claude_state("failed"), (SessionState::Ended, "failed"));
+        assert_eq!(
+            claude_state("stopped"),
+            (SessionState::Ended, "interrupted")
+        );
+        assert_eq!(claude_state("ended"), (SessionState::Ended, ""));
+        assert_eq!(claude_state("idle"), (SessionState::Idle, ""));
+        assert_eq!(codex_state("failed"), (SessionState::Ended, "failed"));
+        assert_eq!(
+            codex_state("cancelled"),
+            (SessionState::Ended, "interrupted")
+        );
+        assert_eq!(codex_state("completed"), (SessionState::Idle, ""));
+        assert_eq!(codex_state("in_progress"), (SessionState::Running, ""));
     }
 
     #[test]

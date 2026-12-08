@@ -5,6 +5,8 @@
 // certificate while starting), so a hop to ArkTS would wait on itself. The
 // public points arrive with create(); signatures come from HUKS's C API,
 // which is synchronous where its ArkTS API is not.
+#include <charconv>
+#include "remote_video.h"
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -18,6 +20,7 @@
 namespace {
 
 struct Shell {
+    RemoteVideo video;
     MusterCore *core = nullptr;
     MusterPlatform platform{};
     napi_threadsafe_function on_view = nullptr;
@@ -225,6 +228,9 @@ napi_value Create(napi_env env, napi_callback_info info) {
         napi_throw_error(env, nullptr, message.c_str());
         return nullptr;
     }
+    muster_core_set_video_callback(shell->core, [](void *ctx, uint64_t id, const uint8_t *bytes, size_t len) {
+        static_cast<Shell *>(ctx)->video.submit(id, bytes, len);
+    });
     napi_value handle;
     napi_create_int64(env, static_cast<int64_t>(reinterpret_cast<intptr_t>(shell)), &handle);
     return handle;
@@ -288,6 +294,41 @@ napi_value SshPublicKey(napi_env env, napi_callback_info info) {
     return result;
 }
 
+uint64_t decimal(napi_env env, napi_value value) {
+    std::string text = string_of(env, value);
+    uint64_t id = 0;
+    auto result = std::from_chars(text.data(), text.data() + text.size(), id);
+    return result.ec == std::errc{} && result.ptr == text.data() + text.size() ? id : 0;
+}
+
+napi_value VideoSurface(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3];
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    if (argc == 3) {
+        auto *shell = shell_of(env, argv[0]);
+        if (shell) shell->video.surface(decimal(env, argv[1]), decimal(env, argv[2]));
+    }
+    return nullptr;
+}
+
+napi_value VideoExtent(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2], array;
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    napi_create_array(env, &array);
+    auto *shell = argc == 2 ? shell_of(env, argv[0]) : nullptr;
+    if (shell) {
+        auto [w, h] = shell->video.extent(decimal(env, argv[1]));
+        napi_value width, height;
+        napi_create_int32(env, w, &width);
+        napi_create_int32(env, h, &height);
+        napi_set_element(env, array, 0, width);
+        napi_set_element(env, array, 1, height);
+    }
+    return array;
+}
+
 napi_value Destroy(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value argv[1];
@@ -325,6 +366,8 @@ napi_value Init(napi_env env, napi_value exports) {
         {"effectResult", nullptr, EffectResult, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"lifecycle", nullptr, Lifecycle, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"sshPublicKey", nullptr, SshPublicKey, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"videoSurface", nullptr, VideoSurface, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"videoExtent", nullptr, VideoExtent, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"destroy", nullptr, Destroy, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"logInit", nullptr, LogInit, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"version", nullptr, Version, nullptr, nullptr, nullptr, napi_default, nullptr},

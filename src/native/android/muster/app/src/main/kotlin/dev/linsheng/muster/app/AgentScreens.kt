@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -113,6 +115,7 @@ import muster.v1.PendingInteraction
 import muster.v1.QuestionAnswer
 import muster.v1.agentAttachment
 import muster.v1.questionAnswer
+import muster.v1.VoiceInputStatus
 import java.io.ByteArrayOutputStream
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -156,10 +159,25 @@ fun AgentsScreen(core: MusterCore, vm: ViewModel) {
     val agents = vm.agents
     /** The session shown beside the list (a split workspace). */
     val shown = if (vm.screen == Screen.CHAT) "${vm.chat.deviceId}:${vm.chat.session.id}" else ""
+    var creating by remember { mutableStateOf(false) }
+    if (creating) {
+        NewSessionScreen(core, agents.newSession, if (agents.hasNativeCreateDraft()) agents.nativeCreateDraft else null) { creating = false }
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         DeviceTabs(vm, agents.deviceId, select = { core.openAgents(it) }, details = { core.selectDevice(it) })
         PullToRefreshBox(isRefreshing = false, onRefresh = { core.openAgents(agents.deviceId) }, modifier = Modifier.fillMaxWidth().weight(1f)) {
             LazyColumn(Modifier.fillMaxSize()) {
+                // One form for every provider a device offers (ADR 0389).
+                if (agents.newSession.devicesList.isNotEmpty()) {
+                    item(key = "new-session") {
+                        TextButton(onClick = { creating = true }, enabled = !agents.newSession.creating, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (agents.newSession.creating) "Creating session…" else "New session")
+                        }
+                    }
+                }
                 items(agents.errorsList, key = { "error-$it" }) { ErrorLine(it) }
                 if (agents.sessionsList.isEmpty()) {
                     item(key = "empty") {
@@ -171,11 +189,12 @@ fun AgentsScreen(core: MusterCore, vm: ViewModel) {
                         }
                     }
                 }
-                items(agents.sessionsList, key = { "${it.deviceId}:${it.id}" }) { session ->
+                itemsIndexed(agents.sessionsList, key = { _, it -> "${it.deviceId}:${it.id}" }) { index, session ->
                     val key = "${session.deviceId}:${session.id}"
                     SessionRow(
                         session,
-                        Modifier.background(if (shown == key) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent)
+                        launch = agents.launchLabelsList.getOrElse(index) { "" },
+                        modifier = Modifier.background(if (shown == key) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent)
                             .clickable { core.openAgent(session.id, session.deviceId) },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -186,7 +205,7 @@ fun AgentsScreen(core: MusterCore, vm: ViewModel) {
 }
 
 @Composable
-fun SessionRow(session: AgentSession, modifier: Modifier = Modifier) {
+fun SessionRow(session: AgentSession, modifier: Modifier = Modifier, launch: String = "") {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier.fillMaxWidth().padding(16.dp, 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -206,6 +225,11 @@ fun SessionRow(session: AgentSession, modifier: Modifier = Modifier) {
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // How it was started (Desktop, CLI, …), as Rust labels it.
+            if (launch.isNotEmpty()) {
+                Text(launch, Modifier.background(secondary.copy(alpha = 0.15f), RoundedCornerShape(8.dp)).padding(horizontal = 5.dp),
+                    style = MaterialTheme.typography.labelSmall, color = secondary)
+            }
             if (session.deviceName.isNotEmpty()) {
                 Text(session.deviceName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
             }
@@ -383,8 +407,15 @@ fun ChatScreen(core: MusterCore, vm: ViewModel) {
                     if (chat.canCancelLockedUse) TextButton(onClick = { core.cancelLockedUse() }) { Text("Cancel") }
                 }
             }
-            // One composer per conversation: a new key starts an empty draft.
-            key(sessionKey) { ChatComposer(core, chat, stacked = layout.flex) }
+            // Rust names why this conversation takes no new message; the reason
+            // replaces the composer. One composer per conversation: a new key
+            // starts an empty draft.
+            if (chat.composerDisabledReason.isNotEmpty()) {
+                Text(chat.composerDisabledReason, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                key(sessionKey) { ChatComposer(core, chat, stacked = layout.flex, voiceInput = vm.voiceInput) }
+            }
             if (layout.flex) {
                 chat.interactionsList.forEach { interaction ->
                     key(interaction.id) {
@@ -486,7 +517,14 @@ private fun readUpTo(context: Context, uri: Uri, limit: Int): ByteArray =
  * so a failed send keeps what the user wrote.
  */
 @Composable
-fun ChatComposer(core: MusterCore, chat: ChatView, modifier: Modifier = Modifier, stacked: Boolean = false) {
+fun ChatComposer(
+    core: MusterCore,
+    chat: ChatView,
+    modifier: Modifier = Modifier,
+    stacked: Boolean = false,
+    /** The device's voice settings, for the setup sheet the mic opens before a service is configured (ADR 0389). */
+    voiceInput: VoiceInputStatus = VoiceInputStatus.getDefaultInstance(),
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(chat.draft.text) }
@@ -496,6 +534,7 @@ fun ChatComposer(core: MusterCore, chat: ChatView, modifier: Modifier = Modifier
     var importing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<PickedAttachment?>(null) }
+    var voiceSetup by remember { mutableStateOf(false) }
     var submittedDraft by remember { mutableStateOf("") }
     var submittedRevision by remember { mutableStateOf("") }
     val busy = chat.sending || importing
@@ -628,6 +667,12 @@ fun ChatComposer(core: MusterCore, chat: ChatView, modifier: Modifier = Modifier
                         }
                     }
                     Spacer(Modifier.weight(1f))
+                    // Not set up yet: the mic opens the voice settings (recording itself is Apple-only so far).
+                    if (chat.voice.setup) {
+                        IconButton(onClick = { voiceSetup = true }) {
+                            Icon(Icons.Default.Mic, "Set up voice input", Modifier.alpha(0.7f))
+                        }
+                    }
                     if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     if (chat.canInterrupt && empty && !chat.sending) {
                         IconButton(onClick = { core.agentInterrupt() }) { Icon(Icons.Default.Stop, "Stop", tint = Color(0xFF3D63ED)) }
@@ -643,6 +688,7 @@ fun ChatComposer(core: MusterCore, chat: ChatView, modifier: Modifier = Modifier
             Text(error, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
+    if (voiceSetup) VoiceSetupSheet(core, voiceInput, ready = chat.voice.available) { voiceSetup = false }
     preview?.let { item ->
         Dialog(onDismissRequest = { preview = null }) {
             Surface(shape = RoundedCornerShape(16.dp)) {
@@ -917,7 +963,7 @@ private fun WorkDetails(block: ChatBlock, core: MusterCore?) {
 
 @Composable
 fun ActivityGroup(block: ChatBlock) {
-    var expanded by remember(block.id) { mutableStateOf(false) }
+    var expanded by remember(block.id) { mutableStateOf(block.defaultExpanded) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(

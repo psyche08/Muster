@@ -1,5 +1,6 @@
 [package]
 name = "musterd"
+default-run = "musterd"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +12,11 @@ description = "The device daemon: identity, roster, link, and the Device/Network
 # The Secure Enclave device key on macOS (muster-platform's SepSign build);
 # build.rs adds the Swift runtime's rpath to the binary.
 sep = ["muster-platform/sep"]
+# Tests and CI only (ADR 0404): on Linux, a software device key and any
+# device kind, so one host can run an admin daemon next to a controlled one
+# (scripts/vnet-netns-test.sh). A release Linux musterd signs with the TPM
+# and is always a controlled-only `server`.
+linux-test-device = ["muster-platform/linux-soft-key"]
 
 [lib]
 path = "src/lib.rs"
@@ -20,6 +26,7 @@ name = "musterd"
 path = "src/main.rs"
 
 [dependencies]
+muster-local = { path = "../muster-local" }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 sha2.workspace = true
@@ -36,6 +43,7 @@ muster-terminal = { path = "../muster-terminal" }
 muster-agent = { path = "../muster-agent" }
 muster-platform = { path = "../muster-platform" }
 muster-paths = { path = "../muster-paths" }
+muster-logs = { path = "../muster-logs", default-features = false }
 anyhow.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -53,11 +61,30 @@ notify.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 async-trait = "0.1"
+rand.workspace = true
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rcgen = { workspace = true, features = ["pem"] }
+tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
 rustls-platform-verifier = "0.7.1"
 
+# Voice input on a phone (ADR 0377): the API key in the app's own keychain,
+# and the device's own trust for the speech-to-text service.
+[target.'cfg(target_os = "ios")'.dependencies]
+security-framework = "3"
+rustls-platform-verifier = "0.7.1"
+
+[target.'cfg(windows)'.dependencies]
+muster-secure-surface = { path = "../muster-secure-surface" }
+winreg = "0.10"
+windows-sys = { version = "0.61", features = ["Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging", "Win32_Security"] }
+
 [dev-dependencies]
+# Tests start daemons without a TPM (ADR 0404).
+muster-platform = { path = "../muster-platform", features = ["linux-soft-key"] }
 futures-util.workspace = true
 muster-relay = { path = "../muster-relay" }
 tempfile = "3"

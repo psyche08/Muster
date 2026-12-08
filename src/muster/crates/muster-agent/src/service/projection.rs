@@ -1,0 +1,385 @@
+//! Projecting catalog entries into the sessions and lists clients see.
+
+use crate::*;
+
+impl AgentService {
+    /// Summarize verified activity without changing any session's own turn or
+    /// controller state. Walk upward so descendants outside the 200-child wire
+    /// summary still count, with provider boundaries and cycle protection.
+    /// With `sides`, side chats count too: they are listed only under their
+    /// parent (ADR 0383), so a Codex thread the parent attached and a Muster
+    /// side chat that is answering show on the parent's row. The parent's own
+    /// conversation leaves them out: its indicator says "Subagents", and a
+    /// side chat is not one.
+    pub(crate) fn descendant_activity(inner: &Inner, sides: bool) -> HashMap<String, String> {
+        let nested = |relation: &str| {
+            matches!(relation, "subagent" | "subsession") || (sides && relation == "sidechat")
+        };
+        let mut activity = HashMap::new();
+        let mut raise = |origin: &str, parent: Option<&str>, provider: &str, state: &str| {
+            let mut visited = HashSet::from([origin]);
+            let mut next = parent;
+            while let Some(parent) = next
+                .and_then(|id| inner.catalog.get(id))
+                .filter(|p| p.provider.as_str() == provider && visited.insert(p.id.as_str()))
+            {
+                let value = activity
+                    .entry(parent.id.clone())
+                    .or_insert_with(|| state.to_owned());
+                if state == "waiting_approval" {
+                    *value = state.to_owned();
+                }
+                next = parent
+                    .parent_id
+                    .as_deref()
+                    .filter(|_| nested(parent.relation));
+            }
+        };
+        for child in inner
+            .catalog
+            .values()
+            .filter(|d| nested(d.relation) && !d.archived)
+        {
+            let Some(summary) = Self::project_summary(inner, &child.id) else {
+                continue;
+            };
+            if matches!(summary.state.as_str(), "running" | "waiting_approval") {
+                raise(
+                    &child.id,
+                    child.parent_id.as_deref(),
+                    child.provider.as_str(),
+                    &summary.state,
+                );
+            }
+        }
+        // Muster's own side chats are journal rows, not catalog entries.
+        for side in inner
+            .sides
+            .iter()
+            .filter(|_| sides)
+            .flat_map(|store| store.rows.values())
+            .filter(|s| s.state == "running" && !s.archived)
+        {
+            raise(
+                &side.id,
+                Some(&side.parent_session_id),
+                &side.provider,
+                &side.state,
+            );
+        }
+        activity
+    }
+
+    /// Newest first: conversation time, then the change stamp, then the id
+    /// descending so the whole key can be compared in one direction.
+    pub(crate) fn child_recency(
+        d: &Discovered,
+    ) -> (u64, std::time::SystemTime, std::cmp::Reverse<&str>) {
+        (
+            d.meta.updated_unix,
+            d.modified,
+            std::cmp::Reverse(d.id.as_str()),
+        )
+    }
+
+    pub(crate) fn project_locked(inner: &Inner, id: &str) -> Option<AgentSession> {
+        let mut session = Self::project_summary(inner, id)?;
+        session.descendant_activity = Self::descendant_activity(inner, false)
+            .remove(id)
+            .unwrap_or_default();
+        // Its sub-session rows are rows: a side chat's activity shows there.
+        let activity = Self::descendant_activity(inner, true);
+        let mut children: Vec<_> = inner
+            .catalog
+            .values()
+            .filter(|d| {
+                d.hidden
+                    && d.parent_id.as_deref() == Some(id)
+                    && d.provider.as_str() == session.provider
+                    && d.id != id
+            })
+            .collect();
+        // Conversation time orders these; a child with none is not therefore
+        // the oldest, so fall back to the change stamp before the id. The
+        // stamp only breaks that tie: it is never shown as a message time.
+        children.sort_by(|a, b| Self::child_recency(b).cmp(&Self::child_recency(a)));
+        session.subagents = children
+            .into_iter()
+            .take(200)
+            .filter_map(|d| Self::project_summary(inner, &d.id))
+            .collect();
+        let mut subsessions: Vec<_> = inner
+            .catalog
+            .values()
+            .filter(|d| {
+                matches!(d.relation, "subsession" | "fork" | "sidechat")
+                    && !d.archived
+                    && d.parent_id.as_deref() == Some(id)
+                    && d.provider.as_str() == session.provider
+                    && d.id != id
+            })
+            .collect();
+        subsessions.sort_by(|a, b| Self::child_recency(b).cmp(&Self::child_recency(a)));
+        session.subsessions = subsessions
+            .into_iter()
+            .take(200)
+            .filter_map(|d| Self::project_summary(inner, &d.id))
+            .collect();
+        if let Some(store) = &inner.sides {
+            session.subsessions.extend(
+                store
+                    .rows
+                    .values()
+                    .filter(|s| s.parent_session_id == id && s.provider == session.provider)
+                    .cloned(),
+            );
+            session.subsessions.sort_by(|a, b| {
+                b.updated_unix
+                    .cmp(&a.updated_unix)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            session.subsessions.truncate(200);
+        }
+        for child in session
+            .subagents
+            .iter_mut()
+            .chain(session.subsessions.iter_mut())
+        {
+            child.descendant_activity = activity.get(&child.id).cloned().unwrap_or_default();
+        }
+        Some(session)
+    }
+
+    pub(crate) fn project_summary(inner: &Inner, id: &str) -> Option<AgentSession> {
+        match SessionRef::parse(id) {
+            SessionRef::SideChat { .. } => return inner.sides.as_ref()?.rows.get(id).cloned(),
+            SessionRef::Chat { .. } => return Self::project_chat(inner, id),
+            SessionRef::Cloud { .. } => return Self::project_cloud(inner, id),
+            SessionRef::Cli { .. } | SessionRef::App { .. } => {}
+        }
+        let d = inner.catalog.get(id)?;
+        let open = inner.open.get(id);
+        let controller = inner.controllers.get(id).filter(|_| !d.hidden);
+        let runtime = inner
+            .runtime
+            .get(id)
+            .filter(|r| r.observed.elapsed() < RUNTIME_FRESHNESS);
+        let process_state = if let Some(runtime) = runtime {
+            runtime.process_state
+        } else {
+            controller
+                .filter(|_| d.provider.driver().controller_knows_process())
+                .map(|c| c.process_state())
+                .unwrap_or_else(|| {
+                    if inner.exited.contains(id) {
+                        ProcessState::Ended
+                    } else {
+                        ProcessState::Unknown
+                    }
+                })
+        };
+        let state = match process_state {
+            ProcessState::Running => {
+                let ax = controller
+                    .map(|c| c.state())
+                    .unwrap_or(SessionState::Unknown);
+                match runtime.map(|r| r.activity) {
+                    _ if ax == SessionState::WaitingApproval => ax,
+                    Some(state) if state != SessionState::Unknown => state,
+                    _ => ax,
+                }
+            }
+            ProcessState::Ended => SessionState::Ended,
+            ProcessState::Unknown => SessionState::Unknown,
+        };
+        let mut meta = open
+            .map(|o| o.meta.clone())
+            .unwrap_or_else(|| d.meta.clone());
+        meta.title = Self::title_locked(inner, d).to_owned();
+        if meta.cwd.as_os_str().is_empty() {
+            // A project the app reported after the viewer opened.
+            meta.cwd = d.meta.cwd.clone();
+        }
+        let mut session = AgentSession {
+            id: id.to_string(),
+            provider: d.provider.as_str().into(),
+            title: meta.title,
+            cwd: meta.cwd.to_string_lossy().into_owned(),
+            state: state.as_str().into(),
+            process_state: process_state.as_str().into(),
+            updated_unix: d.meta.updated_unix,
+            message_count: open.map(|o| o.messages.len() as u32).unwrap_or(0),
+            controller: controller
+                .map(|c| c.kind())
+                .unwrap_or(ControllerKind::None)
+                .as_str()
+                .into(),
+            archived: d.archived,
+            device_id: String::new(),
+            device_name: String::new(),
+            mode: "code".into(),
+            read_only: d.hidden,
+            launch: d.launch.into(),
+            muster_archivable: d.muster_archivable && !d.hidden,
+            relationship: d.relation.into(),
+            parent_title: d
+                .parent_id
+                .as_ref()
+                .and_then(|id| inner.catalog.get(id))
+                .filter(|p| p.provider == d.provider)
+                .map(|p| Self::title_locked(inner, p).to_owned())
+                .unwrap_or_default(),
+            transcript_notice: open.map(|o| o.notice.clone()).unwrap_or_default(),
+            // A suggestion follows a finished turn, never a running one.
+            composer_suggestion: inner
+                .predictions
+                .get(id)
+                .and_then(|p| p.text.clone())
+                .filter(|_| !matches!(state, SessionState::Running | SessionState::WaitingApproval))
+                .unwrap_or_default(),
+            parent_session_id: d
+                .parent_id
+                .as_ref()
+                .filter(|parent| {
+                    inner
+                        .catalog
+                        .get(*parent)
+                        .is_some_and(|p| p.provider == d.provider)
+                })
+                .cloned()
+                .unwrap_or_default(),
+            ..Default::default()
+        };
+        inner.sections.apply(&mut session);
+        Some(session)
+    }
+
+    /// Resolve the provider for access checks without constructing a detail tree.
+    pub fn session_provider(&self, id: &str) -> Option<String> {
+        self.provider_for_session(id, SessionRef::parse(id))
+    }
+
+    fn provider_for_session(&self, id: &str, session: SessionRef<'_>) -> Option<String> {
+        let provider = match session {
+            SessionRef::Cli { .. } => return self.cli.as_ref()?.session_provider(id),
+            SessionRef::Chat { app, .. } => app.provider(),
+            SessionRef::SideChat { .. } => {
+                let inner = self.inner.lock().unwrap();
+                return Some(inner.sides.as_ref()?.rows.get(id)?.provider.clone());
+            }
+            SessionRef::Cloud { .. } => self.inner.lock().unwrap().cloud.get(id)?.provider,
+            SessionRef::App { .. } => self.inner.lock().unwrap().catalog.get(id)?.provider,
+        };
+        Some(provider.as_str().into())
+    }
+
+    /// What a request needs to know about its session before it is carried
+    /// out: its domain, provider, capabilities and the channel operations
+    /// take. As cheap as `session_provider`.
+    pub fn route(&self, id: &str) -> Option<route::SessionRoute> {
+        let session = SessionRef::parse(id);
+        let provider = self.provider_for_session(id, session)?;
+        Some(route::SessionRoute::of(session.domain(), provider))
+    }
+
+    pub fn session(&self, id: &str) -> Option<AgentSession> {
+        if Domain::of(id) == Domain::Cli {
+            return self.cli.as_ref()?.session(id);
+        }
+        Self::project_locked(&self.inner.lock().unwrap(), id)
+    }
+
+    pub fn sections(&self) -> Vec<muster_proto::v1::AgentSection> {
+        self.inner.lock().unwrap().sections.sections.clone()
+    }
+
+    pub fn section_notices(&self) -> Vec<(String, String)> {
+        self.inner.lock().unwrap().sections.notices.clone()
+    }
+
+    /// Coalesce only the caller's visible rows on this host. The returned map
+    /// lets search read the SDK document under its own access check.
+    pub fn merge_bound_transcripts(&self, rows: &mut Vec<AgentSession>) -> HashMap<String, String> {
+        let Some(cli) = &self.cli else {
+            return HashMap::new();
+        };
+        crate::catalog::merge_bound_transcripts(rows, &cli.claude_bindings())
+    }
+
+    /// Every unarchived session this host lists, side chats included, newest
+    /// first. Lookups need side chats: the session that owns a pending
+    /// interaction, whether an agent is working, an AX selection prefix. A
+    /// list a person sees filters them with `catalog::listed` (ADR 0383).
+    pub fn list(&self, provider: Option<Provider>, limit: usize) -> Vec<AgentSession> {
+        let inner = self.inner.lock().unwrap();
+        self.list_locked(&inner, provider, limit)
+    }
+
+    /// Membership and native names from the same committed discovery snapshot.
+    /// Side chats are reached through their parent's sub-sessions, so the
+    /// catalog leaves them out (ADR 0383).
+    pub fn catalog_snapshot(&self) -> CatalogSnapshot {
+        let inner = self.inner.lock().unwrap();
+        let mut sessions = self.list_locked(&inner, None, usize::MAX);
+        sessions.retain(crate::catalog::listed);
+        CatalogSnapshot {
+            sessions,
+            sections: inner.sections.sections.clone(),
+            notices: inner.sections.notices.clone(),
+        }
+    }
+
+    pub(crate) fn list_locked(
+        &self,
+        inner: &Inner,
+        provider: Option<Provider>,
+        limit: usize,
+    ) -> Vec<AgentSession> {
+        let mut activity = Self::descendant_activity(inner, true);
+        let mut sessions: Vec<AgentSession> = inner
+            .catalog
+            .iter()
+            .filter(|(_, d)| !d.hidden && !d.archived)
+            .filter(|(_, d)| provider.is_none_or(|p| d.provider == p))
+            .filter_map(|(id, _)| {
+                let mut session = Self::project_summary(inner, id)?;
+                session.descendant_activity = activity.remove(id).unwrap_or_default();
+                Some(session)
+            })
+            .chain(
+                inner
+                    .cloud
+                    .iter()
+                    .filter(|(_, e)| !e.remote.archived)
+                    .filter(|(_, e)| provider.is_none_or(|p| e.provider == p))
+                    .filter_map(|(id, _)| Self::project_cloud(inner, id)),
+            )
+            .collect();
+        if let Some(store) = &inner.sides {
+            sessions.extend(
+                store
+                    .rows
+                    .values()
+                    .filter(|s| provider.is_none_or(|p| p.as_str() == s.provider))
+                    .cloned(),
+            );
+        }
+        if provider.is_none() {
+            if let Some(cli) = &self.cli {
+                sessions.extend(
+                    cli.list()
+                        .into_iter()
+                        .filter(|s| !self.archive.hides(&s.id, s.updated_unix)),
+                );
+            }
+        }
+        sessions.sort_by(|a, b| {
+            b.updated_unix
+                .cmp(&a.updated_unix)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let limit = if limit == 0 { 200 } else { limit };
+        sessions.truncate(limit);
+        sessions
+    }
+}

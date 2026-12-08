@@ -1,0 +1,266 @@
+using Muster.App;
+
+namespace Muster.Windows;
+
+// The core supplies ordered blocks, tool/result pairing, status and lazy detail state.
+internal sealed partial class TranscriptSteps
+{
+    ChatView? chat;
+    object scope = new();
+    readonly Dictionary<string, bool> groups = new();
+    readonly HashSet<(string Work, string Activity, string Tool)> tools = new();
+
+    public void Display(ChatView? next)
+    {
+        if (chat?.DeviceId != next?.DeviceId || chat?.Session?.Id != next?.Session?.Id)
+        {
+            groups.Clear();
+            tools.Clear();
+            expandedDiffs.Clear();
+            scope = new();
+        }
+        chat = next;
+    }
+
+    static bool HasSteps(ChatBlock b) =>
+        b.Kind == "working" && (b.Children.Count > 0 || b.Details.Length > 0)
+        || b.Kind == "activity" && b.ActivityRows.Count > 0;
+    public bool HasStepsMenu => VisibleBlocks().Any(e => HasSteps(e.Block) || e.Block.Kind == "reasoning");
+    bool IsOpen(ChatBlock b) => groups.GetValueOrDefault(b.Id, b.DefaultExpanded);
+
+    public void AppendTo(List<string> lines, List<TranscriptImage> images, List<TranscriptBlock>? blocks = null,
+        List<TranscriptLink>? links = null, HashSet<int>? speakers = null, List<TranscriptStyle>? styles = null)
+    {
+        if (chat == null) return;
+        if (chat.MessageCount == 0)
+        {
+            if (chat.Loading) lines.Add("Loading conversation…");
+            else if (chat.LoadError.Length == 0)
+                lines.Add(chat.Session?.TranscriptNotice is { Length: > 0 } notice ? notice : "No messages yet");
+        }
+        foreach (var (block, work, expanded) in VisibleBlocks())
+        {
+            if (block.Id.Length > 0) blocks?.Add(new(block.Id, lines.Count, images.Count));
+            if (block.Title.Length > 0) lines.Add(block.Title);
+            if (block.Kind == "reasoning" && !expanded) continue;
+            if (block.Kind is not ("summary" or "diff") && block.Message is { Role.Length: > 0 } author)
+            {
+                speakers?.Add(lines.Count);
+                lines.Add(author.Role switch { "user" => "You", "assistant" => "Assistant", _ => author.Role });
+            }
+            if (block.Message is {} message)
+                foreach (var bytes in message.PreviewJpegs)
+                    images.Add(new TranscriptImage(lines.Count, bytes));
+            foreach (var text in Block(block, work, expanded, lines, links, styles)) lines.Add(text);
+        }
+    }
+
+    IEnumerable<(ChatBlock Block, string Work, bool Expanded)> VisibleBlocks()
+    {
+        if (chat == null) yield break;
+        foreach (var root in chat.Timeline)
+            foreach (var entry in Walk(root, root.Id, !HasSteps(root) || IsOpen(root))) yield return entry;
+
+        IEnumerable<(ChatBlock, string, bool)> Walk(ChatBlock block, string work, bool expanded)
+        {
+            if (block.Kind == "reasoning") expanded = IsOpen(block);
+            yield return (block, work, expanded);
+            if (expanded)
+                foreach (var child in block.Children)
+                    foreach (var entry in Walk(child, work, true)) yield return entry;
+        }
+    }
+
+    IEnumerable<string> Block(ChatBlock b, string work, bool expanded, List<string> lines, List<TranscriptLink>? links, List<TranscriptStyle>? styles)
+    {
+        if (b.Kind == "diff" && b.Diffs.Count != 0)
+        {
+            foreach (var file in b.Diffs)
+            {
+                yield return DiffLabel(file);
+                if (expandedDiffs.Contains((file.Id, file.Path)))
+                    foreach (string line in DiffLines(file)) yield return line;
+            }
+            yield break;
+        }
+        if (b.Kind == "summary" && b.Message is {} summary)
+        {
+            foreach (var line in TurnFooter(summary)) yield return line;
+            yield break;
+        }
+        if (b.Message is {} m)
+        {
+            string Prose(string text, string prefix) => links == null ? prefix + text
+                : MarkdownLinks.Display(text, prefix, lines.Count, links, styles);
+            if (m.Role == "user" && !b.Parts.Any(p => p.Kind == "code"))
+                styles?.Add(new(lines.Count, 0, m.Text.ReplaceLineEndings("\n").Length, TextStyle.Prompt));
+            if (b.Parts.Any(p => p.Kind == "code"))
+            {
+                foreach (var part in b.Parts)
+                {
+                    // Any kind but Markdown (code, mermaid, a later kind) shows as code.
+                    if (part.Kind != "markdown") yield return CodeLabel(part);
+                    if (part.Kind != "markdown") styles?.Add(new(lines.Count, 0, part.Text.ReplaceLineEndings("\n").Length, TextStyle.Code));
+                    yield return part.Kind == "markdown" && m.Role != "user" ? Prose(part.Text, "")
+                        : part.Text.ReplaceLineEndings(Environment.NewLine);
+                }
+            }
+            else yield return m.Role == "user" ? m.Text : Prose(m.Text, "");
+        }
+        if (!expanded) yield break;
+        if (b.Details == "loading") yield return "Loading steps…";
+        if (b.Details == "failed") yield return b.DetailsError;
+        foreach (var row in b.ActivityRows)
+        {
+            yield return row.Status.Length == 0 ? row.Title : $"{row.Title} · {row.Status}";
+            if (!tools.Contains((work, b.Id, row.Id))) continue;
+            if (row.ToolName.Length > 0) yield return row.ToolName;
+            if (row.Detail.Length > 0) yield return row.Detail;
+            if (row.Output.Length > 0) yield return $"Output\r\n{row.Output}";
+        }
+    }
+
+    static IEnumerable<string> TurnFooter(Muster.V1.AgentMessage message)
+    {
+        var usage = message.Usage;
+        string time = WorktreeNavigation.Time(message.TsUnix);
+        string ended = time.Length == 0 ? "End time unavailable" : $"Ended {time}";
+        yield return usage?.Model is { Length: > 0 } model ? $"{ended} · {model}" : ended;
+
+        if (usage?.TokensKnown == true)
+        {
+            string hit = usage.CacheHitKnown ? $"{usage.CacheHitPercent:F1}%" : "unavailable";
+            yield return $"Turn input {usage.InputTokens:N0} · Output {usage.OutputTokens:N0} · Cache hit {hit}";
+        }
+        else if (usage?.RequestCount > 0)
+            yield return $"Partial turn input {usage.InputTokens:N0} · Output {usage.OutputTokens:N0} · Cache hit unavailable";
+        else
+            yield return "Token usage unavailable";
+
+        if (usage?.CostKnown == true)
+        {
+            string source = usage.CostSource == "recorded" ? "Recorded" : "Estimated";
+            string snapshot = usage.PricingDate.Length > 0 ? $" · Pricing snapshot {usage.PricingDate}" : "";
+            yield return $"{source} API-equivalent cost USD {usage.CostUsd:F5}{snapshot}";
+        }
+        else
+            yield return "Cost unavailable";
+    }
+
+    static string CodeLabel(MessagePart part) => part.Language.Length > 0 ? $"Code · {part.Language}" : "Code";
+
+    sealed record CodeBlock(string Message, int Index, string Language, string Text);
+
+    IEnumerable<CodeBlock> VisibleCode()
+    {
+        foreach (var (block, _, expanded) in VisibleBlocks())
+        {
+            if (block.Message == null || (block.Kind == "reasoning" && !expanded)) continue;
+            for (int index = 0; index < block.Parts.Count; index++)
+                if (block.Parts[index] is { Kind: not "markdown", Text.Length: > 0 } part)
+                    yield return new(block.Message.Id, index, part.Language, part.Text);
+        }
+    }
+
+    public bool HasCode => VisibleCode().Any();
+
+    public ContextMenuStrip? CopyCode(Action<string> copy)
+    {
+        var blocks = VisibleCode().ToArray();
+        if (blocks.Length == 1)
+        {
+            copy(blocks[0].Text);
+            return null;
+        }
+        if (blocks.Length == 0) return null;
+        var openedIn = scope;
+        var menu = new ContextMenuStrip { AccessibleName = "Copy code block" };
+        for (int index = 0; index < blocks.Length; index++)
+        {
+            var block = blocks[index];
+            string language = block.Language.Length > 0 ? Label(block.Language) : "Code";
+            menu.Items.Add($"{index + 1}. {language} — {Label(block.Text)}", null, (_, _) =>
+            {
+                if (scope == openedIn && VisibleCode().Contains(block)) copy(block.Text);
+            });
+        }
+        return menu;
+    }
+
+    static IEnumerable<(string Activity, ChatActivityRow Row)> Rows(ChatBlock block)
+    {
+        foreach (var row in block.ActivityRows) yield return (block.Id, row);
+        foreach (var child in block.Children)
+            foreach (var entry in Rows(child)) yield return entry;
+    }
+
+    static string Label(string text)
+    {
+        int length = Math.Min(text.Length, 60);
+        if (length > 0 && length < text.Length && char.IsHighSurrogate(text[length - 1])) length--;
+        string line = string.Join(" ", text[..length].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return (length < text.Length ? line + "…" : line).Replace("&", "&&");
+    }
+
+    public ContextMenuStrip Menu(Action<Intent> send, Action redraw)
+    {
+        var menu = new ContextMenuStrip { Name = "TranscriptStepsMenu", AccessibleName = "Work steps" };
+        var openedIn = scope;
+        ChatBlock? Current(string id) => scope == openedIn ? chat?.Timeline.FirstOrDefault(b => b.Id == id && HasSteps(b)) : null;
+        string prompt = "";
+        int ordinal = 0;
+        if (chat == null) return menu;
+        foreach (var (b, work, visibleBody) in VisibleBlocks())
+        {
+            if (b.Kind == "reasoning")
+            {
+                string action = visibleBody ? "Hide reasoning" : "Show reasoning";
+                menu.Items.Add($"{++ordinal}. {action}" + (prompt.Length > 0 ? $" — {prompt}" : ""), null, (_, _) =>
+                {
+                    if (scope != openedIn || !VisibleBlocks().Any(e => e.Block.Kind == "reasoning" &&
+                        e.Block.Id == b.Id && e.Expanded == visibleBody)) return;
+                    groups[b.Id] = !visibleBody;
+                    redraw();
+                });
+                continue;
+            }
+            if (b.Id != work) continue;
+            if (b.Message is { Role: "user" } message) prompt = Label(message.Text);
+            if (!HasSteps(b)) continue;
+            string label = $"{++ordinal}. {Label(b.Title)}";
+            var group = new ToolStripMenuItem(prompt.Length > 0 ? $"{label} — {prompt}" : label);
+            menu.Items.Add(group);
+            bool expanded = IsOpen(b);
+            group.DropDownItems.Add(expanded ? "Hide steps" : "Show steps", null, (_, _) =>
+            {
+                if (Current(b.Id) is not {} live || IsOpen(live) != expanded) return;
+                groups[live.Id] = !expanded;
+                if (!expanded && live.Details == "unloaded")
+                    send(new() { AgentLoadWork = new() { Block = live.Id } });
+                redraw();
+            });
+            if (expanded && b.Details is "failed" or "unloaded")
+                group.DropDownItems.Add(b.Details == "failed" ? "Retry loading steps" : "Load steps", null, (_, _) =>
+                {
+                    if (Current(b.Id) is {} live && IsOpen(live) && live.Details is "failed" or "unloaded")
+                        send(new() { AgentLoadWork = new() { Block = live.Id } });
+                });
+            if (!expanded) continue;
+            foreach (var (activity, row) in Rows(b))
+            {
+                var key = (b.Id, activity, row.Id);
+                bool shown = tools.Contains(key);
+                var tool = new ToolStripMenuItem(Label(row.Title)) { Checked = shown };
+                tool.Click += (_, _) =>
+                {
+                    if (Current(b.Id) is not {} live || !IsOpen(live) ||
+                        !Rows(live).Any(e => e.Activity == activity && e.Row.Id == row.Id)) return;
+                    if (shown) tools.Remove(key); else tools.Add(key);
+                    redraw();
+                };
+                group.DropDownItems.Add(tool);
+            }
+        }
+        return menu;
+    }
+}

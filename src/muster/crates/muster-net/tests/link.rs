@@ -617,3 +617,185 @@ async fn member_connection_direction_and_phone_service_boundary() {
     }
     relay_task.abort();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vnet_only_member_accepts_datagrams_and_refuses_service_streams() {
+    let (relay, relay_task) = spawn_relay().await;
+    let admin = Arc::new(SoftSigner::generate());
+    let member = Arc::new(SoftSigner::generate());
+    let mut roster = Roster::new();
+    let genesis = Author {
+        roster: &roster,
+        signer: admin.as_ref(),
+    }
+    .genesis(
+        "vnet",
+        (Ipv4Addr::new(192, 168, 14, 0), 24),
+        DeviceRecord::new(admin.public_key(), "admin", DeviceKind::Desktop),
+    )
+    .unwrap();
+    roster.insert(genesis).unwrap();
+    let add = Author {
+        roster: &roster,
+        signer: admin.as_ref(),
+    }
+    .add(DeviceRecord::new(
+        member.public_key(),
+        "win",
+        DeviceKind::Desktop,
+    ))
+    .unwrap();
+    roster.insert(add).unwrap();
+    let roster = Arc::new(RwLock::new(roster));
+    let policy = Arc::new(RwLock::new(LocalPolicy::default()));
+    let peer = Node::start(config(relay), admin, roster.clone(), policy.clone())
+        .await
+        .unwrap();
+    let win = Node::start_vnet_only(config(relay), member, roster, policy)
+        .await
+        .unwrap();
+    win.set_handler(Arc::new(Echo));
+    wait_for("member link", Duration::from_secs(10), || {
+        peer.connection_to(&win.device_id()).is_some()
+    })
+    .await;
+    for service in [
+        "echo",
+        muster_net::forward::SERVICE,
+        muster_net::pair::SERVICE,
+    ] {
+        assert!(matches!(
+            peer.open(win.device_id(), service, 1).await,
+            Err(muster_net::Error::Unauthorized(_))
+        ));
+    }
+    let mut rx = win.take_datagrams().unwrap();
+    let data = bytes::Bytes::from_static(b"vnet packet");
+    peer.connection_to(&win.device_id())
+        .unwrap()
+        .send_datagram(data.clone())
+        .unwrap();
+    let (source, received) = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((source, received), (peer.device_id(), data));
+    win.shutdown().await;
+    peer.shutdown().await;
+    relay_task.abort();
+}
+
+/// A device that has just learnt of its removal still has that removal's
+/// membership enforcement pending when it pairs again. Its roster then lists
+/// nobody, but the link to the admin it is joining through must stay open
+/// until the admin's roster arrives (ADR 0380).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn membership_enforcement_spares_a_join_in_progress() {
+    let (relay, relay_task) = spawn_relay().await;
+    let admin_signer: Arc<dyn HwSigner> = Arc::new(SoftSigner::generate());
+    let admin_id = admin_signer.public_key().device_id();
+    let admin_roster = Arc::new(RwLock::new(Roster::new()));
+    {
+        let mut roster = admin_roster.write().unwrap();
+        let record = DeviceRecord::new(admin_signer.public_key(), "mac-a", DeviceKind::Desktop);
+        let genesis = Author {
+            roster: &roster,
+            signer: admin_signer.as_ref(),
+        }
+        .genesis("home", (Ipv4Addr::new(192, 168, 14, 0), 24), record)
+        .unwrap();
+        roster.insert(genesis).unwrap();
+    }
+    let admin = Node::start(
+        config(relay),
+        admin_signer.clone(),
+        admin_roster.clone(),
+        Arc::new(RwLock::new(LocalPolicy::default())),
+    )
+    .await
+    .unwrap();
+    // The admin decides only when the test says so.
+    let (asked_tx, mut asked) = tokio::sync::mpsc::unbounded_channel();
+    admin
+        .pairing()
+        .set_approver(Arc::new(move |candidate: Candidate| {
+            let (verdict, rx) = tokio::sync::oneshot::channel();
+            asked_tx.send((candidate, verdict)).ok();
+            rx
+        }));
+    let network_id = admin_roster.read().unwrap().network_id().unwrap();
+    let invite = Invite::new(
+        network_id,
+        "home",
+        admin_signer.public_key(),
+        &relay.to_string(),
+        600,
+    );
+    admin.open_invite(invite.clone());
+
+    let joiner_signer: Arc<dyn HwSigner> = Arc::new(SoftSigner::generate());
+    let joiner_id = joiner_signer.public_key().device_id();
+    let joiner_roster = Arc::new(RwLock::new(Roster::new()));
+    let joiner = Node::start(
+        config(relay),
+        joiner_signer.clone(),
+        joiner_roster.clone(),
+        Arc::new(RwLock::new(LocalPolicy::default())),
+    )
+    .await
+    .unwrap();
+    let record = DeviceRecord::new(joiner_signer.public_key(), "iphone", DeviceKind::Phone);
+    let joining = joiner.clone();
+    let join = tokio::spawn(async move { joining.join(&invite, record).await });
+    let (candidate, verdict) = tokio::time::timeout(Duration::from_secs(20), asked.recv())
+        .await
+        .expect("the join request reaches the admin")
+        .unwrap();
+    assert_eq!(candidate.record.device_id, joiner_id);
+
+    let link = joiner
+        .connection_to(&admin_id)
+        .expect("the pairing link is up while the admin decides");
+    joiner.enforce_membership();
+    assert!(
+        link.close_reason().is_none(),
+        "membership enforcement closed the pairing link"
+    );
+    verdict.send(Verdict::Approve(candidate.record)).ok();
+    tokio::time::timeout(Duration::from_secs(20), join)
+        .await
+        .expect("pairing finishes")
+        .unwrap()
+        .expect("pairing succeeds");
+    assert!(
+        joiner_roster
+            .read()
+            .unwrap()
+            .state()
+            .active(&joiner_id)
+            .is_some()
+    );
+    // Once the join is over, the exemption is gone with it.
+    assert!(!joiner.pairing().is_joining(&admin_id));
+    assert!(admin.connection_to(&joiner_id).is_some());
+    let (closed_tx, mut closes) = tokio::sync::mpsc::unbounded_channel();
+    admin.set_close_observer(Arc::new(move |peer, _| {
+        if peer == joiner_id {
+            let _ = closed_tx.send(());
+        }
+    }));
+    admin.shutdown().await;
+    drop(admin);
+    let observed = tokio::time::timeout(Duration::from_secs(10), async {
+        let mut count = 0;
+        while closes.recv().await.is_some() {
+            count += 1;
+        }
+        count
+    })
+    .await
+    .expect("all admin connection readers exited");
+    assert_eq!(observed, 1, "one close notification per promoted link");
+    joiner.shutdown().await;
+    relay_task.abort();
+}

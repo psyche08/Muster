@@ -1,0 +1,137 @@
+//! Select from window metadata before reading any session content.
+use super::{ax::Element, native_app::cli_session_from_url};
+use muster_agent::{
+    Error,
+    native_navigation::restore::{Inspection, Navigation},
+    native_scan::{inspection_window, preferred_window},
+    profile::Controls,
+};
+
+/// A window that can hold a session: not a dialog and not a floating one.
+fn holds_sessions(window: &Element) -> bool {
+    window.role() == "AXWindow"
+        && !matches!(
+            window.string("AXSubrole").as_deref(),
+            Some("AXDialog" | "AXSystemDialog" | "AXFloatingWindow")
+        )
+}
+
+/// Whether `root` is the only window of `app` that can hold a session,
+/// minimised ones counted: read-only, and false when the windows cannot
+/// be read. The focused and the main window count even where `AXWindows`
+/// leaves them out.
+pub(super) fn sole(app: &Element, root: &Element) -> bool {
+    let Ok(listed) = app.attribute_result("AXWindows") else {
+        return false;
+    };
+    let mut windows: Vec<Element> = Vec::new();
+    for window in Element::elements_of(&listed)
+        .into_iter()
+        .chain(app.element("AXFocusedWindow"))
+        .chain(app.element("AXMainWindow"))
+    {
+        if holds_sessions(&window) && !windows.contains(&window) {
+            windows.push(window);
+        }
+    }
+    windows.len() == 1 && windows[0] == *root
+}
+
+pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result<Element, Error> {
+    // A failed read is kept apart from an empty list (ADR 0343 D5).
+    let (mut windows, read_error) = match app.attribute_result("AXWindows") {
+        Ok(value) => (Element::elements_of(&value), None),
+        Err(code) => (Vec::new(), Some(code)),
+    };
+    let focused = app.element("AXFocusedWindow");
+    let main = app.element("AXMainWindow");
+    let eligible = holds_sessions;
+    let selected = if let Some(target) = inspection {
+        let pid = app
+            .pid()
+            .ok_or_else(|| Error::Unavailable("Claude process unavailable".into()))?;
+        let resolves = |url: &str| cli_session_from_url(url).as_deref() == Some(&*target.session);
+        // A renderer handle previously attached to this exact session may
+        // still identify its window while AXWindows omits it. Re-prove the
+        // live URL and window relationship before using the handle.
+        let retained = target
+            .hint
+            .as_ref()
+            .and_then(|h| h.downcast_ref::<(Element, Element)>())
+            .filter(|(w, area)| {
+                w.pid() == Some(pid)
+                    && area.string("AXURL").is_some_and(|url| resolves(&url))
+                    && w.contains(area)
+            })
+            .map(|(w, _)| w);
+        for w in focused
+            .iter()
+            .chain(main.iter())
+            .chain(retained)
+            .cloned()
+            .chain(app.children())
+        {
+            if !windows.contains(&w) && w.role() == "AXWindow" {
+                windows.push(w);
+            }
+        }
+        let places: Vec<_> = windows
+            .iter()
+            .filter(|w| w.pid() == Some(pid) && eligible(w))
+            .map(|w| {
+                let exact = retained == Some(w)
+                    || ["AXDocument", "AXURL"]
+                        .iter()
+                        .any(|a| w.string(a).is_some_and(|url| resolves(&url)));
+                (w.clone(), exact, w.bool("AXMinimized") == Some(true))
+            })
+            .collect();
+        inspection_window(&places, focused.as_ref(), main.as_ref()).cloned()
+    } else {
+        preferred_window(&windows, focused.as_ref(), main.as_ref(), |w| {
+            eligible(w) && w.bool("AXMinimized") != Some(true)
+        })
+        .cloned()
+    };
+    selected.ok_or_else(|| {
+        use muster_agent::ax_engine::failure::Context;
+        use muster_agent::ax_engine::frame::{FrameState, Windows};
+        let usable: Vec<_> = windows.iter().filter(|w| eligible(w)).collect();
+        let facts = Windows {
+            read_error,
+            listed: windows.len(),
+            eligible: usable.len(),
+            minimized: usable
+                .iter()
+                .filter(|w| w.bool("AXMinimized") == Some(true))
+                .count(),
+        };
+        let locked = super::lock::session_state().is_some_and(|s| s.screen_locked || !s.login_done);
+        let state = FrameState::of(locked, &facts, inspection.is_some());
+        let failure = state.failure();
+        // The caller reports the refusal; this records which case it was.
+        log::debug!(
+            "{} frame={} windows={} eligible={} minimized={}",
+            failure.line(&Context::default()),
+            state.name(),
+            facts.listed,
+            facts.eligible,
+            facts.minimized
+        );
+        failure.into_error(state.message())
+    })
+}
+
+pub(crate) fn root(app: &Element) -> Result<Element, Error> {
+    Navigation::bind_window(selected(app, Navigation::inspection().as_ref())?)
+}
+
+/// Where an operation of the app reads: the one window bound to it where
+/// the profile says so, else the application.
+pub(super) fn for_profile(app: &Element, controls: &Controls) -> Result<Element, Error> {
+    if controls.bound_window {
+        root(app)
+    } else {
+        Ok(app.clone())
+    }
+}

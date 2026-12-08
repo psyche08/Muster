@@ -18,16 +18,85 @@ final class MacConversationTests: XCTestCase {
         chat.messageCount = UInt32(chat.timeline.count); return chat
     }
     func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
-    func update(_ c: MacConversationController, _ chat: Muster_App_ChatView, jump: Int = 0, hold: Int = 0) {
+    func update(_ c: MacConversationController, _ chat: Muster_App_ChatView, jump: Int = 0, hold: Int = 0, settleAfter: Bool = true) {
         c.update(chat: chat, showsInteractions: false, spacing: 14, columnWidth: 760,
             appearance: "test", jump: jump, hold: hold, header: AnyView(Text("Earlier")),
             interactions: AnyView(EmptyView()), content: { AnyView(ConversationBlock(block: $0)) })
-        settle()
+        if settleAfter { settle() }
     }
     func show(_ c: MacConversationController) -> NSWindow {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.contentViewController = c; w.setContentSize(NSSize(width: 600, height: 600)); w.orderFront(nil); settle(); return w
     }
+    /// The session header's raw-text switch must redraw the conversation that
+    /// is open, as reopening it does (ADR 0392 device acceptance).
+    func testRawTextSwitchRedrawsTheOpenConversation() throws {
+        let defaults = UserDefaults.standard, key = ConversationRendering.preferenceKey
+        let saved = defaults.object(forKey: key)
+        defer { if let saved { defaults.set(saved, forKey: key) } else { defaults.removeObject(forKey: key) } }
+        var value = chat(0..<1)
+        value.timeline[0].message.text = "# Heading\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- one\n- two"
+        func open() -> (NSWindow, NSHostingController<RenderingSwitchFixture>) {
+            let host = NSHostingController(rootView: RenderingSwitchFixture(chat: value))
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false; w.contentViewController = host; w.setContentSize(NSSize(width: 600, height: 600)); w.orderFront(nil); settle()
+            return (w, host)
+        }
+        func height(_ host: NSViewController) throws -> CGFloat {
+            let collection = try XCTUnwrap(find(host.view))
+            return try XCTUnwrap(collection.layoutAttributesForItem(at: IndexPath(item: 1, section: 0))).frame.height
+        }
+        func find(_ view: NSView) -> MacConversationCollection? {
+            if let found = view as? MacConversationCollection { return found }
+            return view.subviews.lazy.compactMap { find($0) }.first
+        }
+        defaults.set(ConversationRendering.raw.rawValue, forKey: key)
+        var (window, host) = open()
+        let raw = try height(host)
+        window.close()
+        defaults.set(ConversationRendering.rendered.rawValue, forKey: key)
+        (window, host) = open()
+        defer { window.close() }
+        let rendered = try height(host)
+        XCTAssertGreaterThan(abs(rendered - raw), 4, "The fixture must look different raw")
+        defaults.set(ConversationRendering.raw.rawValue, forKey: key); settle(); settle()
+        XCTAssertEqual(try height(host), raw, accuracy: 1, "Raw text must reach the open conversation")
+        defaults.set(ConversationRendering.rendered.rawValue, forKey: key); settle(); settle()
+        XCTAssertEqual(try height(host), rendered, accuracy: 1)
+    }
+
+    func testStreamingUpdatesPreserveVisibleHost() throws {
+        let c = MacConversationController()
+        var value = chat(0..<2)
+        update(c, value)
+        let window = show(c)
+        defer { window.close() }
+        let path = IndexPath(item: 2, section: 0)
+        let original = try XCTUnwrap(c.collection.item(at: path))
+        let host = try XCTUnwrap(original.view.subviews.first)
+        let initialHeight = host.bounds.height
+        for revision in 1...5 {
+            value.timeline[1].message.text += "\nStreaming revision \(revision)"
+            if revision == 3 {
+                value.timeline.append(chat(2..<3).timeline[0])
+                value.messageCount += 1
+            }
+            update(c, value)
+            XCTAssertTrue(c.collection.item(at: path) === original)
+            XCTAssertTrue(host.superview === original.view)
+            XCTAssertGreaterThan(host.bounds.height, 1)
+        }
+        XCTAssertGreaterThan(host.bounds.height, initialHeight)
+        for i in 3..<9 {
+            value.timeline.insert(chat(i..<(i + 1)).timeline[0], at: 2)
+            value.messageCount += 1
+            update(c, value, settleAfter: false)
+        }
+        settle()
+        XCTAssertEqual(c.collection.numberOfItems(inSection: 0), value.timeline.count + 1)
+        XCTAssertTrue(c.collection.item(at: path) === original)
+    }
+
     func testRepeatedFittingReusesHeightUntilContentOrWidthChanges() throws {
         let item = MacConversationItem()
         let probe = MacMeasurementProbe(frame: NSRect(x: 0, y: 0, width: 500, height: 200))
@@ -502,4 +571,16 @@ private struct MacCollectionFixture: NSViewControllerRepresentable {
             interactions: AnyView(MacDraftFixture()), content: { AnyView(ConversationBlock(block: $0)) })
     }
 }
+private struct RenderingSwitchFixture: View {
+    @AppStorage(ConversationRendering.preferenceKey) private var rendering = ConversationRendering.rendered
+    let chat: Muster_App_ChatView
+    @State private var atLatest = true
+    var body: some View {
+        RecycledConversation(chat: chat, header: AnyView(Text("Earlier")), interactions: AnyView(EmptyView()),
+                             showsInteractions: false, blockContent: { AnyView(ConversationBlock(block: $0)) },
+                             jumpToLatest: 0, holdPosition: 0, atLatest: $atLatest)
+            .environment(\.conversationRendering, rendering)
+    }
+}
+
 #endif

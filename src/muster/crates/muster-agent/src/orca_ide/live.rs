@@ -1,0 +1,2947 @@
+//! Orca's chats, driven while the app runs: the link the daemon reads on a
+//! period and one controller per listed chat (ADR 0340).
+//!
+//! What waits for a person and what runs is read from the store; every
+//! change goes through [`super::rpc`], bound to the launch of Orca the link
+//! was checked on. Nothing is sent twice: an operation Orca may have
+//! carried out is asked about, never repeated.
+//!
+//! The driver builds the link only while the route's switch is on. The
+//! request and result shapes used here come from Orca 1.4.278's installed code and are
+//! not confirmed on a running instance (ADR 0340, "To confirm on a running
+//! instance").
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use async_trait::async_trait;
+use muster_proto::v1::QuestionAnswer;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use super::create::{self, Launched};
+use super::journal::{self, Prompt, Turn};
+use super::options::{self, Choices};
+use super::rpc::{self, CallError, Request};
+use super::source;
+use super::store::{self, Lease};
+use crate::app_link::Host;
+use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessState};
+use crate::model::{ControllerKind, PendingInteraction, SessionState};
+use crate::{AgentService, Error};
+
+/// How often the daemon reads the link.
+const PERIOD: Duration = Duration::from_secs(2);
+/// How long Orca may stay silent on a read or an answer.
+const TIMEOUT: Duration = Duration::from_secs(5);
+/// How long Orca may stay silent on a send.
+const SEND_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long Orca may stay silent while it starts a chat.
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The prefix of an interaction id: `orca-prompt:<item id>@<revision>`.
+const PROMPT: &str = "orca-prompt:";
+/// Orca holds a message sent during a turn in its queue only when it
+/// offers this.
+const QUEUED_MESSAGES: &str = "agent-session.queued-messages.v2";
+
+/// What a refused change means. Only a refusal Orca is known to give
+/// before it starts anything says that nothing changed
+/// ([`rpc::Refusal::not_started`]); any other leaves the outcome unknown,
+/// so that the change is never made again under a new operation id.
+impl From<rpc::Refusal> for Error {
+    fn from(refusal: rpc::Refusal) -> Self {
+        if refusal.already_resolved() {
+            Error::Conflict("This was already answered in Orca".into())
+        } else if refusal.stale() {
+            Error::Conflict("This changed in Orca since it was read; read it again".into())
+        } else if refusal.not_started() {
+            Error::Unavailable(format!(
+                "Orca refused ({}): {}; nothing was changed",
+                refusal.code, refusal.message
+            ))
+        } else if refusal.outcome_unknown() {
+            Error::UnknownOutcome("Orca does not know what became of the request".into())
+        } else {
+            Error::UnknownOutcome(format!(
+                "Orca refused ({}): {}; whether anything changed is not known",
+                refusal.code, refusal.message
+            ))
+        }
+    }
+}
+
+/// What a failed change means.
+impl From<CallError> for Error {
+    fn from(error: CallError) -> Self {
+        match error {
+            CallError::NotSent(why) => Error::Unavailable(format!("Orca: {why}; nothing was sent")),
+            CallError::Unknown(why) => Error::UnknownOutcome(format!("Orca: {why}")),
+            CallError::Refused(refusal) => refusal.into(),
+        }
+    }
+}
+
+/// A read that failed changed nothing, whatever came back.
+fn unread(error: CallError) -> Error {
+    Error::Unavailable(format!("Orca: {error}; nothing was changed"))
+}
+
+/// Whether a `sendRecorded` result says the message is recorded. Only an
+/// explicit `true` is evidence.
+fn recorded(result: &Value) -> bool {
+    result["recorded"] == true || (result["ok"] == true && result["value"]["recorded"] == true)
+}
+
+/// What one chat shows: its state, what waits for a person, its last turn.
+#[derive(Clone, Debug, PartialEq)]
+struct View {
+    state: SessionState,
+    prompts: Vec<Prompt>,
+    turn: Option<Turn>,
+}
+
+fn interaction_id(prompt: &Prompt) -> String {
+    format!("{PROMPT}{}@{}", prompt.item_id, prompt.revision)
+}
+
+/// What an option is called on a card: its label, or its id when Orca gave
+/// it none.
+fn option_name(option: &muster_proto::v1::QuestionOption) -> &str {
+    if option.label.is_empty() {
+        &option.id
+    } else {
+        &option.label
+    }
+}
+
+impl View {
+    fn interactions(&self, session: &str) -> Vec<PendingInteraction> {
+        self.prompts
+            .iter()
+            .map(|prompt| {
+                if !prompt.approval {
+                    return PendingInteraction {
+                        id: interaction_id(prompt),
+                        session: session.into(),
+                        kind: "question".into(),
+                        prompt: String::new(),
+                        options: Vec::new(),
+                        questions: prompt.questions.clone(),
+                        optional: false,
+                    };
+                }
+                let card = prompt.questions.first();
+                let text = match card {
+                    Some(card) if !card.header.is_empty() && !card.prompt.is_empty() => {
+                        format!("{}: {}", card.header, card.prompt)
+                    }
+                    Some(card) if !card.prompt.is_empty() => card.prompt.clone(),
+                    Some(card) => card.header.clone(),
+                    None => prompt.title.clone(),
+                };
+                PendingInteraction {
+                    id: interaction_id(prompt),
+                    session: session.into(),
+                    kind: "approval".into(),
+                    prompt: text,
+                    options: card
+                        .map(|card| {
+                            card.options
+                                .iter()
+                                .map(|option| option_name(option).to_owned())
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    questions: Vec::new(),
+                    optional: false,
+                }
+            })
+            .collect()
+    }
+}
+
+/// One read of the store: every chat that may be doing something.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Snapshot {
+    /// The store's stamp at the read; `None` when the read failed, so the
+    /// next refresh reads again.
+    stamp: Option<(SystemTime, u64)>,
+    /// Whether the session records were read. A chat they show at rest has
+    /// no view, and is idle only when they were read.
+    catalog: bool,
+    views: HashMap<String, View>,
+}
+
+impl Snapshot {
+    fn interactions(&self, session: &str) -> Vec<PendingInteraction> {
+        self.views
+            .get(session)
+            .map(|view| view.interactions(session))
+            .unwrap_or_default()
+    }
+
+    /// A chat the read did not have to look into is idle.
+    fn state(&self, session: &str) -> SessionState {
+        match self.views.get(session) {
+            Some(view) => view.state,
+            None if self.catalog => SessionState::Idle,
+            None => SessionState::Unknown,
+        }
+    }
+}
+
+/// What a chat is bound to: the launch of Orca and the runtime that launch
+/// serves. Orca can start its runtime anew inside one launch, and a binding
+/// made under one runtime id is void under the next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Serving {
+    process: ProcessIdentity,
+    runtime: Arc<str>,
+}
+
+impl Serving {
+    fn of(link: &rpc::Link) -> Self {
+        Self {
+            process: link.process(),
+            runtime: link.runtime_id().into(),
+        }
+    }
+
+    fn is(&self, link: &rpc::Link) -> bool {
+        self.process == link.process() && *self.runtime == *link.runtime_id()
+    }
+}
+
+#[derive(Clone)]
+enum Status {
+    /// Orca's runtime could not be read. The launch that served it last is
+    /// kept while it is not known to have exited, so that its exit is
+    /// still noticed.
+    Unreachable(Option<ProcessIdentity>),
+    Live(Arc<rpc::Link>, Snapshot),
+    /// The launch that served it exited.
+    Gone(ProcessIdentity),
+}
+
+impl Status {
+    /// The launch that serves the runtime now.
+    fn process(&self) -> Option<ProcessIdentity> {
+        match self {
+            Status::Live(link, _) => Some(link.process()),
+            _ => None,
+        }
+    }
+
+    /// The launch whose controllers are still attached: the one that
+    /// serves now, or the one that served last and has not exited.
+    fn served(&self) -> Option<ProcessIdentity> {
+        match self {
+            Status::Live(link, _) => Some(link.process()),
+            Status::Unreachable(process) => *process,
+            Status::Gone(_) => None,
+        }
+    }
+
+    fn shown(&self, process: ProcessIdentity) -> Option<&Snapshot> {
+        match self {
+            Status::Live(link, snapshot) if link.process() == process => Some(snapshot),
+            _ => None,
+        }
+    }
+}
+
+/// Who serves the runtime socket, for a call a controller makes between
+/// two reads of the link. The daemon's [`Host`] verified the launch at the
+/// last read; here the kernel names the socket's process and only that
+/// launch's pid is accepted. As with every link, a pid reused inside one
+/// period would be noticed at the next read, not by this call.
+struct Launch(ProcessIdentity);
+
+impl Host for Launch {
+    fn verify(&self, pid: u32) -> Option<ProcessIdentity> {
+        (pid == self.0.pid).then_some(self.0)
+    }
+    fn exited(&self, _: ProcessIdentity) -> bool {
+        false
+    }
+    #[cfg(unix)]
+    fn socket_peer(&self, socket: &std::os::unix::net::UnixStream) -> Option<u32> {
+        crate::deepseek_app::peer_pid(socket)
+    }
+}
+
+#[derive(Clone)]
+struct PendingSend {
+    /// Muster's operation.
+    operation: String,
+    /// The operation id Orca was given for it.
+    orca: String,
+    confirmation: Option<crate::control_guard::Confirmation>,
+}
+
+/// What a request is told while the owner's switch is off.
+const OFF: &str = "its control through Muster is turned off on this Mac";
+
+/// The owner's switch as one request found it: `Leave(true)` while Orca's
+/// control route may be used. Read once per request ([`Bridge::leave`]).
+#[derive(Clone, Copy)]
+struct Leave(bool);
+
+/// Orca's live link.
+pub struct Bridge {
+    /// The owner's switch: while it is off nothing of Orca's runtime is
+    /// read and nothing is sent.
+    control: super::Switch,
+    home: PathBuf,
+    db: PathBuf,
+    status: Mutex<Status>,
+    /// The send of each chat that Orca has not confirmed.
+    pending: Mutex<HashMap<String, PendingSend>>,
+    /// The last confirmed send of each chat.
+    confirmed: Mutex<HashMap<String, String>>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
+/// A new Orca operation id for a request that is made once.
+fn fresh_id() -> Result<String, Error> {
+    let mut entropy = [0u8; 16];
+    rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut entropy);
+    rpc::operation_id(now_ms(), entropy)
+}
+
+/// The part of an Orca operation id that follows from Muster's operation:
+/// sixteen bytes of a hash over what the request is for.
+fn mark(purpose: &str, subject: &str, operation: &str) -> [u8; 16] {
+    let mut hasher = Sha256::new();
+    for part in [purpose, subject, operation] {
+        hasher.update(part.as_bytes());
+        hasher.update(b"\0");
+    }
+    let digest = hasher.finalize();
+    let mut mark = [0u8; 16];
+    mark.copy_from_slice(&digest[..16]);
+    mark
+}
+
+/// A send's mark, so that the send can be found again after a daemon
+/// restart.
+fn send_mark(session: &str, operation: &str) -> [u8; 16] {
+    mark("muster.orca.send", session, operation)
+}
+
+impl Bridge {
+    /// The link of the Orca whose data directory is `home`. It reads
+    /// nothing until the daemon refreshes it.
+    pub fn new(home: PathBuf, control: super::Switch) -> Arc<Self> {
+        Arc::new(Self {
+            control,
+            db: home.join(store::DB),
+            home,
+            status: Mutex::new(Status::Unreachable(None)),
+            pending: Mutex::new(HashMap::new()),
+            confirmed: Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// What the owner's switch says now. A request asks once, when it
+    /// arrives, and everything it does goes by that one answer ([`Leave`]):
+    /// a switch that is turned while the request runs changes nothing of
+    /// it, so no step after a write is refused for the switch.
+    fn leave(&self) -> Leave {
+        Leave(self.control.is_on())
+    }
+
+    /// Why a chat's instance is not there to ask: the owner's switch when
+    /// that was off, `otherwise` when it was on.
+    fn absent(leave: Leave, otherwise: &str) -> String {
+        if leave.0 {
+            otherwise.into()
+        } else {
+            OFF.into()
+        }
+    }
+
+    fn live(&self, leave: Leave, at: &Serving) -> Option<(Arc<rpc::Link>, Snapshot)> {
+        if !leave.0 {
+            return None;
+        }
+        match &*self.status.lock().unwrap() {
+            Status::Live(link, snapshot) if at.is(link) => Some((link.clone(), snapshot.clone())),
+            _ => None,
+        }
+    }
+
+    fn view(&self, leave: Leave, at: &Serving, session: &str) -> Option<View> {
+        self.live(leave, at)?.1.views.get(session).cloned()
+    }
+
+    /// Reads the chats that may be doing something. The store is read only
+    /// when it changed since `previous`.
+    fn snapshot(&self, previous: &Snapshot) -> Snapshot {
+        let stamp = crate::catdesk::stamp(&self.db).ok();
+        if stamp.is_some() && stamp == previous.stamp {
+            return previous.clone();
+        }
+        let catalog = match store::sessions(&self.db) {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                log::debug!(target: "agent", "Orca's session store is not read: {error}");
+                return Snapshot {
+                    stamp: None,
+                    catalog: false,
+                    views: previous.views.clone(),
+                };
+            }
+        };
+        let mut views = HashMap::new();
+        let mut whole = true;
+        for session in catalog.sessions.iter().filter(|s| s.listable()) {
+            let open = session.last_turn.as_ref().is_some_and(|turn| turn.open);
+            if !open && session.lease != Lease::Live {
+                continue;
+            }
+            let Ok(waiting) = journal::waiting(&self.db, &session.id) else {
+                // What it does is not known this time, and it is not taken
+                // for idle: the prompts read last stay listed (Orca checks
+                // an answer's revision itself), no turn is named, and the
+                // store is read again at the next refresh.
+                whole = false;
+                views.insert(
+                    session.id.clone(),
+                    View {
+                        state: SessionState::Unknown,
+                        prompts: previous
+                            .views
+                            .get(&session.id)
+                            .map(|view| view.prompts.clone())
+                            .unwrap_or_default(),
+                        turn: None,
+                    },
+                );
+                continue;
+            };
+            let state = if !waiting.prompts.is_empty() {
+                SessionState::WaitingApproval
+            } else if open && session.lease == Lease::Live {
+                SessionState::Running
+            } else {
+                session.persisted_state()
+            };
+            views.insert(
+                session.id.clone(),
+                View {
+                    state,
+                    prompts: waiting.prompts,
+                    turn: waiting.turn,
+                },
+            );
+        }
+        Snapshot {
+            stamp: stamp.filter(|_| whole),
+            catalog: true,
+            views,
+        }
+    }
+
+    /// Finds the running Orca and reads it, bound to its launch.
+    fn read(&self, host: &dyn Host) -> Status {
+        let previous = self.status.lock().unwrap().clone();
+        // Turned off: the runtime file is not read, the host is asked
+        // nothing and no socket is opened. A launch that was served is
+        // given up as if it had exited, so its controllers detach.
+        if !self.control.is_on() {
+            return match &previous {
+                Status::Gone(process) => Status::Gone(*process),
+                other => other
+                    .served()
+                    .map_or(Status::Unreachable(None), Status::Gone),
+            };
+        }
+        // The launch read last still answers: keep its link.
+        if let Status::Live(link, snapshot) = &previous
+            && link.call(host, &Request::status(), TIMEOUT).is_ok()
+        {
+            return Status::Live(link.clone(), self.snapshot(snapshot));
+        }
+        let config = rpc::Config {
+            enabled: true,
+            home: self.home.clone(),
+        };
+        match rpc::Link::open(&config, host) {
+            Ok(link) => {
+                // What was read under another launch or another runtime is
+                // not carried over.
+                let known = match &previous {
+                    Status::Live(old, snapshot) if Serving::of(old).is(&link) => snapshot.clone(),
+                    _ => Snapshot::default(),
+                };
+                Status::Live(Arc::new(link), self.snapshot(&known))
+            }
+            Err(error) => {
+                log::debug!(target: "agent", "Orca's runtime: {error}");
+                let served = match &previous {
+                    Status::Gone(process) => Some(*process),
+                    other => other.served(),
+                };
+                match served {
+                    Some(process) if host.exited(process) => Status::Gone(process),
+                    served => Status::Unreachable(served),
+                }
+            }
+        }
+    }
+
+    /// One request to the instance a chat is bound to.
+    fn operate(
+        &self,
+        leave: Leave,
+        at: &Serving,
+        request: &Request,
+        limit: Duration,
+    ) -> Result<Value, CallError> {
+        let Some((link, _)) = self.live(leave, at) else {
+            return Err(CallError::NotSent(Self::absent(
+                leave,
+                "it is not running in the launch this session was read from",
+            )));
+        };
+        link.call(&Launch(at.process), request, limit)
+    }
+
+    /// A change, and what Orca made of it.
+    fn change(
+        &self,
+        leave: Leave,
+        at: &Serving,
+        request: &Request,
+        limit: Duration,
+    ) -> Result<Value, Error> {
+        self.operate(leave, at, request, limit)
+            .and_then(rpc::outcome)
+            .map_err(Error::from)
+    }
+
+    /// The Orca operation ids a send may have gone out under: the one this
+    /// daemon holds, then the ones Orca's own record has for it.
+    fn sent_as(&self, session: &str, operation: &str) -> Vec<String> {
+        let mut ids = Vec::new();
+        if let Some(row) = self
+            .pending
+            .lock()
+            .unwrap()
+            .get(session)
+            .filter(|row| row.operation == operation)
+        {
+            ids.push(row.orca.clone());
+        }
+        let mark = hex::encode(send_mark(session, operation));
+        for id in store::operations(&self.db, session, &mark).unwrap_or_default() {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
+    /// Read-only evidence that Orca recorded the message of a send. `false`
+    /// is "not shown", never "not sent".
+    fn lookup(
+        &self,
+        leave: Leave,
+        at: &Serving,
+        session: &str,
+        operation: &str,
+    ) -> Result<bool, Error> {
+        let shown = self.sent_as(session, operation).iter().any(|id| {
+            Request::send_recorded(session, id)
+                .ok()
+                .and_then(|request| self.operate(leave, at, &request, TIMEOUT).ok())
+                .is_some_and(|result| recorded(&result))
+        });
+        if !shown {
+            return Ok(false);
+        }
+        // A send found only in Orca's record (this daemon started since)
+        // has no row to settle.
+        if !self.settle(session, operation)? {
+            self.confirmed
+                .lock()
+                .unwrap()
+                .insert(session.into(), operation.into());
+        }
+        Ok(true)
+    }
+
+    /// The instance of Orca the link is read on. An error says why no chat
+    /// can be created now; nothing was asked of Orca.
+    pub fn serving(&self) -> Result<Serving, Error> {
+        match &*self.status.lock().unwrap() {
+            Status::Live(link, _) => Ok(Serving::of(link)),
+            _ => Err(Error::Unavailable(
+                "Orca is not running on this Mac, or this Orca version is not verified".into(),
+            )),
+        }
+    }
+
+    /// Starts a chat in the Orca workspace at `directory` with `text` as
+    /// its first message, under Orca's default agent (ADR 0340, section
+    /// 11). The two reads that choose the workspace and the agent create
+    /// nothing. The launch is one request under one operation id: a reply
+    /// that is lost is asked for again with that same request, which Orca
+    /// answers from its record of the operation, and a second silence is
+    /// an unknown outcome. Blocking.
+    pub fn create(
+        &self,
+        at: Serving,
+        operation: &str,
+        directory: &str,
+        text: &str,
+    ) -> Result<Launched, Error> {
+        self.create_as(at, operation, directory, text, None)
+    }
+
+    /// The agents a chat can be started under in the Orca workspace at
+    /// `directory`. Two reads; nothing is created. Blocking.
+    pub fn agents(&self, at: &Serving, directory: &str) -> Result<Vec<create::Offered>, Error> {
+        let leave = self.leave();
+        let Some((link, _)) = self.live(leave, at) else {
+            return Err(Error::Unavailable(format!(
+                "Orca: {}",
+                Self::absent(leave, "it is no longer running in the launch that was read")
+            )));
+        };
+        let (_, installed) = Self::workspace(&link, &Launch(at.process), directory)?;
+        Ok(installed.offered())
+    }
+
+    /// The workspace at `directory` and the agents installed for it.
+    fn workspace(
+        link: &rpc::Link,
+        host: &Launch,
+        directory: &str,
+    ) -> Result<(create::Workspace, create::Installed), Error> {
+        let shown = match link.call(host, &Request::worktree_show(directory)?, TIMEOUT) {
+            Ok(shown) => shown,
+            Err(CallError::Refused(refusal)) if refusal.code == "selector_not_found" => {
+                return Err(Error::Unavailable(
+                    "Orca has no workspace at this directory; nothing was created".into(),
+                ));
+            }
+            Err(CallError::Refused(refusal)) => {
+                return Err(Error::Unavailable(format!(
+                    "Orca refused to look the workspace up ({}); nothing was created",
+                    refusal.code
+                )));
+            }
+            Err(other) => return Err(unread(other)),
+        };
+        let workspace = create::workspace(&shown)?;
+        let found = link
+            .call(
+                host,
+                &Request::installed_agents(&workspace.id, workspace.host.as_deref())?,
+                TIMEOUT,
+            )
+            .map_err(unread)?;
+        let installed = create::installed(&found)?;
+        Ok((workspace, installed))
+    }
+
+    /// [`Bridge::create`] under `agent` rather than Orca's default. The
+    /// agent must be one Orca lists as installed and enabled for the
+    /// workspace; no other agent is started in its place.
+    pub fn create_as(
+        &self,
+        at: Serving,
+        operation: &str,
+        directory: &str,
+        text: &str,
+        agent: Option<&str>,
+    ) -> Result<Launched, Error> {
+        // The switch is read here and not again: the reads, the launch and
+        // its one repeat all go out on this link.
+        let leave = self.leave();
+        let Some((link, _)) = self.live(leave, &at) else {
+            return Err(Error::Unavailable(format!(
+                "Orca: {}; nothing was created",
+                Self::absent(leave, "it is no longer running in the launch that was read")
+            )));
+        };
+        let host = Launch(at.process);
+        let (workspace, installed) = Self::workspace(&link, &host, directory)?;
+        let agent = installed.chosen(agent)?;
+        let id = rpc::operation_id(now_ms(), mark("muster.orca.launch", directory, operation))?;
+        let replay = link.host().offers(rpc::LAUNCH_REPLAY_REQUIRED);
+        let request = Request::launch(&id, agent, &workspace.id, text, replay)?;
+        let launch = || link.call(&host, &request, LAUNCH_TIMEOUT);
+        let result = match launch() {
+            // The first attempt may have created the chat, whatever the
+            // second one met.
+            Err(CallError::Unknown(_)) => launch().map_err(|error| {
+                Error::UnknownOutcome(format!(
+                    "Orca did not confirm the launch ({error}); it is not sent again"
+                ))
+            })?,
+            other => other?,
+        };
+        // A launch's result is not wrapped as a session mutation's is; a
+        // shape that does not name a chat is an unknown outcome there.
+        create::launched(&result)
+    }
+
+    /// Records a send Orca confirmed: the daemon's own record first, then
+    /// this link's. `Ok(false)` when this link neither holds a send of this
+    /// operation nor settled it already. A record that cannot be written
+    /// keeps the send held, and the outcome is not "not sent": Orca has the
+    /// message.
+    fn settle(&self, session: &str, operation: &str) -> Result<bool, Error> {
+        let confirmation = {
+            let pending = self.pending.lock().unwrap();
+            match pending.get(session) {
+                Some(row) if row.operation == operation => row.confirmation.clone(),
+                // Another caller that asked about the same send settled it.
+                _ => {
+                    let confirmed = self.confirmed.lock().unwrap();
+                    return Ok(confirmed.get(session).is_some_and(|op| op == operation));
+                }
+            }
+        };
+        // Disk work, outside the lock.
+        if let Some(confirm) = confirmation
+            && let Err(error) = confirm()
+        {
+            return Err(Error::UnknownOutcome(format!(
+                "Orca took the message, but recording that failed ({error}); it is not sent again"
+            )));
+        }
+        let mut pending = self.pending.lock().unwrap();
+        if pending
+            .get(session)
+            .is_some_and(|row| row.operation == operation)
+        {
+            pending.remove(session);
+        }
+        self.confirmed
+            .lock()
+            .unwrap()
+            .insert(session.into(), operation.into());
+        Ok(true)
+    }
+
+    /// Gives up the hold of a send that provably wrote nothing.
+    fn release(&self, session: &str, operation: &str) {
+        let mut pending = self.pending.lock().unwrap();
+        if pending
+            .get(session)
+            .is_some_and(|row| row.operation == operation)
+        {
+            pending.remove(session);
+        }
+    }
+
+    fn send(
+        &self,
+        at: &Serving,
+        session: &str,
+        operation: Option<String>,
+        text: &str,
+        confirmation: Option<crate::control_guard::Confirmation>,
+    ) -> Result<(), Error> {
+        // One answer of the owner's switch for the whole send: the write
+        // and every question about it afterwards go by it.
+        let leave = self.leave();
+        // A send nobody named cannot be asked about later; it still gets
+        // an id of its own.
+        let operation = match operation {
+            Some(operation) => operation,
+            None => format!("unnamed-{}", fresh_id()?),
+        };
+        let id = rpc::operation_id(now_ms(), send_mark(session, &operation))?;
+        // One unconfirmed send per chat. Whether one is held and taking
+        // the hold are one step under the lock, so two sends cannot both
+        // find the chat free.
+        loop {
+            let held = {
+                let mut pending = self.pending.lock().unwrap();
+                match pending.get(session) {
+                    Some(held) => Some(held.operation.clone()),
+                    None => {
+                        if self.confirmed.lock().unwrap().get(session) == Some(&operation) {
+                            return Ok(());
+                        }
+                        pending.insert(
+                            session.to_owned(),
+                            PendingSend {
+                                operation: operation.clone(),
+                                orca: id.clone(),
+                                confirmation: confirmation.clone(),
+                            },
+                        );
+                        None
+                    }
+                }
+            };
+            let Some(held) = held else { break };
+            if !self.lookup(leave, at, session, &held)? {
+                return Err(Error::Unconfirmed {
+                    operation: held,
+                    message: "The previous Orca send is still unconfirmed".into(),
+                });
+            }
+            if held == operation {
+                return Ok(());
+            }
+        }
+        // The hold is taken. Every way out that wrote nothing gives it
+        // back; every other keeps it.
+        let Some((link, snapshot)) = self.live(leave, at) else {
+            self.release(session, &operation);
+            return Err(CallError::NotSent(Self::absent(
+                leave,
+                "it is not running in the launch this session was read from",
+            ))
+            .into());
+        };
+        // Without Orca's queue a message sent during a turn would steer
+        // that turn, which is not what a send means here.
+        let queue = link.host().offers(QUEUED_MESSAGES);
+        if !queue && snapshot.state(session) != SessionState::Idle {
+            self.release(session, &operation);
+            return Err(Error::Unavailable(
+                "This Orca version cannot hold a message while a turn runs; nothing was sent"
+                    .into(),
+            ));
+        }
+        // Orca's own record of this operation, from a daemon that ran
+        // before this one: a record is the send, and nothing is written a
+        // second time. A record that cannot be read proves nothing either
+        // way, so nothing is written then.
+        let mark = hex::encode(send_mark(session, &operation));
+        match store::operations(&self.db, session, &mark) {
+            Err(error) => {
+                self.release(session, &operation);
+                return Err(Error::Unavailable(format!(
+                    "Orca's record of earlier sends cannot be read ({error}); nothing was sent"
+                )));
+            }
+            Ok(found) if !found.is_empty() => {
+                return if self.lookup(leave, at, session, &operation)? {
+                    Ok(())
+                } else {
+                    Err(Error::UnknownOutcome(
+                        "Orca already took this send; waiting for its record of the message. It is not sent again".into(),
+                    ))
+                };
+            }
+            Ok(_) => {}
+        }
+        let request = match Request::send(session, &id, text, queue) {
+            Ok(request) => request,
+            Err(error) => {
+                self.release(session, &operation);
+                return Err(error);
+            }
+        };
+        let answer = link
+            .call(&Launch(at.process), &request, SEND_TIMEOUT)
+            .and_then(rpc::outcome);
+        match answer {
+            Ok(_) => {
+                if self.settle(session, &operation)? {
+                    Ok(())
+                } else {
+                    Err(Error::UnknownOutcome(
+                        "Orca took the message, but its send was released here meanwhile".into(),
+                    ))
+                }
+            }
+            Err(CallError::NotSent(why)) => {
+                self.release(session, &operation);
+                Err(CallError::NotSent(why).into())
+            }
+            Err(CallError::Refused(refusal)) if refusal.not_started() => {
+                self.release(session, &operation);
+                Err(refusal.into())
+            }
+            // No answer, an answer that cannot be read, or a refusal that
+            // does not say nothing started: Orca is asked once whether it
+            // has the message, and the send is never written again.
+            Err(error) => {
+                if self.lookup(leave, at, session, &operation)? {
+                    Ok(())
+                } else {
+                    Err(match error {
+                        CallError::Refused(refusal) => refusal.into(),
+                        _ => Error::UnknownOutcome(
+                            "Waiting for Orca's record of the message; it is not sent again".into(),
+                        ),
+                    })
+                }
+            }
+        }
+    }
+}
+
+/// One Orca chat, driven through the runtime one app launch serves.
+pub struct Chat {
+    session: String,
+    at: Serving,
+    bridge: Arc<Bridge>,
+}
+
+impl Chat {
+    fn new(session: String, at: Serving, bridge: Arc<Bridge>) -> Arc<Self> {
+        Arc::new(Self {
+            session,
+            at,
+            bridge,
+        })
+    }
+
+    /// The waiting prompt an interaction id names, as it was last read.
+    fn prompt(&self, leave: Leave, interaction: &str) -> Result<Prompt, Error> {
+        self.bridge
+            .view(leave, &self.at, &self.session)
+            .and_then(|view| {
+                view.prompts
+                    .into_iter()
+                    .find(|prompt| interaction_id(prompt) == interaction)
+            })
+            .ok_or_else(|| Error::NotFound(format!("interaction {interaction}")))
+    }
+
+    /// Runs one change off the runtime and reads its outcome.
+    async fn change(&self, leave: Leave, request: Request) -> Result<Value, Error> {
+        let (bridge, at) = (self.bridge.clone(), self.at.clone());
+        crate::control_guard::spawn_blocking(move || bridge.change(leave, &at, &request, TIMEOUT))
+            .await
+            .map_err(|e| Error::UnknownOutcome(e.to_string()))?
+    }
+
+    /// Asks Orca for the chat's model and effort choices.
+    async fn options(&self, leave: Leave) -> Result<Value, CallError> {
+        let request =
+            Request::options(&self.session).map_err(|e| CallError::NotSent(e.to_string()))?;
+        let (bridge, at) = (self.bridge.clone(), self.at.clone());
+        tokio::task::spawn_blocking(move || bridge.operate(leave, &at, &request, TIMEOUT))
+            .await
+            .map_err(|e| CallError::NotSent(e.to_string()))?
+    }
+
+    /// The chat's choices, read before anything is changed.
+    async fn choices(&self, leave: Leave) -> Result<Choices, Error> {
+        options::parse(&self.options(leave).await.map_err(unread)?)
+    }
+
+    /// The chat's choices, read again after a change; a failure is the
+    /// reason alone, for the caller to say what was changed before it.
+    async fn choices_again(&self, leave: Leave) -> Result<Choices, String> {
+        let result = self
+            .options(leave)
+            .await
+            .map_err(|e| format!("Orca: {e}"))?;
+        options::parse(&result).map_err(|error| match error {
+            Error::Unavailable(why) => why,
+            other => other.to_string(),
+        })
+    }
+
+    async fn set_option(&self, leave: Leave, key: &str, value: &str) -> Result<(), Error> {
+        let request = Request::set_option(&self.session, &fresh_id()?, key, value)?;
+        self.change(leave, request).await.map(|_| ())
+    }
+}
+
+#[async_trait]
+impl Controller for Chat {
+    fn reports_delivery(&self) -> bool {
+        // `rpc::Link::call` marks the attempt before every changing request.
+        true
+    }
+    fn kind(&self) -> ControllerKind {
+        ControllerKind::Plugin
+    }
+    fn session_id(&self) -> String {
+        self.session.clone()
+    }
+    fn state(&self) -> SessionState {
+        self.bridge
+            .live(self.bridge.leave(), &self.at)
+            .map_or(SessionState::Unknown, |(_, snapshot)| {
+                snapshot.state(&self.session)
+            })
+    }
+    fn process_identity(&self) -> ProcessIdentity {
+        self.at.process
+    }
+    /// Ended also when the same launch serves another runtime: this
+    /// controller's binding is void then, and the next refresh replaces it.
+    fn process_state(&self) -> ProcessState {
+        match &*self.bridge.status.lock().unwrap() {
+            Status::Live(link, _) if self.at.is(link) => ProcessState::Running,
+            Status::Live(..) => ProcessState::Ended,
+            Status::Gone(process) if *process == self.at.process => ProcessState::Ended,
+            _ => ProcessState::Unknown,
+        }
+    }
+    fn pending(&self) -> Vec<PendingInteraction> {
+        self.bridge
+            .live(self.bridge.leave(), &self.at)
+            .map(|(_, snapshot)| snapshot.interactions(&self.session))
+            .unwrap_or_default()
+    }
+
+    async fn send(&self, text: &str) -> Result<(), Error> {
+        let operation = crate::control_guard::current_operation().filter(|s| !s.is_empty());
+        let confirmation = crate::control_guard::current_delivery().and_then(|d| d.confirmation());
+        let (bridge, at, session, text) = (
+            self.bridge.clone(),
+            self.at.clone(),
+            self.session.clone(),
+            text.to_owned(),
+        );
+        crate::control_guard::spawn_blocking(move || {
+            bridge.send(&at, &session, operation, &text, confirmation)
+        })
+        .await
+        .map_err(|e| Error::UnknownOutcome(e.to_string()))?
+    }
+
+    async fn lookup_send(&self, operation: &str) -> Result<bool, Error> {
+        let (bridge, at, session, operation) = (
+            self.bridge.clone(),
+            self.at.clone(),
+            self.session.clone(),
+            operation.to_owned(),
+        );
+        // Turned off, Orca is not asked: the answer is "not shown", and
+        // the send stays held.
+        tokio::task::spawn_blocking(move || {
+            bridge.lookup(bridge.leave(), &at, &session, &operation)
+        })
+        .await
+        .map_err(|e| Error::Unavailable(e.to_string()))?
+    }
+
+    fn release_unconfirmed(&self, operation: &str) -> Result<(), Error> {
+        // A hold is given up only after Orca was asked whether it has the
+        // message. With the owner's switch off it cannot be asked.
+        let leave = self.bridge.leave();
+        if !leave.0 {
+            return Err(Error::Unavailable(format!(
+                "Orca: {OFF}; whether it recorded the message cannot be asked, so the send stays held"
+            )));
+        }
+        if self
+            .bridge
+            .lookup(leave, &self.at, &self.session, operation)?
+            || self
+                .bridge
+                .confirmed
+                .lock()
+                .unwrap()
+                .get(&self.session)
+                .is_some_and(|op| op == operation)
+        {
+            return Err(Error::Conflict(
+                "Orca already recorded the original message".into(),
+            ));
+        }
+        let mut pending = self.bridge.pending.lock().unwrap();
+        match pending.get(&self.session) {
+            Some(row) if row.operation == operation => {
+                pending.remove(&self.session);
+                Ok(())
+            }
+            Some(_) => Err(Error::Conflict("Another Orca send is unconfirmed".into())),
+            None => Ok(()),
+        }
+    }
+
+    fn confirm_delivered(
+        &self,
+        operation: &str,
+        persist: &crate::control_guard::Confirmation,
+    ) -> Result<(), Error> {
+        persist()?;
+        let mut pending = self.bridge.pending.lock().unwrap();
+        if pending
+            .get(&self.session)
+            .is_some_and(|row| row.operation == operation)
+        {
+            pending.remove(&self.session);
+            self.bridge
+                .confirmed
+                .lock()
+                .unwrap()
+                .insert(self.session.clone(), operation.to_owned());
+        }
+        Ok(())
+    }
+
+    async fn respond(&self, interaction: &str, option: &str, answer: &str) -> Result<(), Error> {
+        let leave = self.bridge.leave();
+        let prompt = self.prompt(leave, interaction)?;
+        if !prompt.approval {
+            return Err(Error::Invalid("Use the structured question card".into()));
+        }
+        if !answer.is_empty() {
+            return Err(Error::Invalid("An Orca approval takes no text".into()));
+        }
+        // The card shows names; Orca is told the id of the one option that
+        // carries the chosen name.
+        let mut named = prompt
+            .questions
+            .first()
+            .map(|card| card.options.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .filter(|candidate| option_name(candidate) == option);
+        let chosen = match (named.next(), named.next()) {
+            (Some(chosen), None) if !chosen.id.is_empty() => chosen,
+            _ => return Err(Error::Invalid("This option is not offered".into())),
+        };
+        let request = Request::respond_to_approval(
+            &self.session,
+            &fresh_id()?,
+            &prompt.item_id,
+            prompt.revision.max(0) as u64,
+            &chosen.id,
+        )?;
+        self.change(leave, request).await.map(|_| ())
+    }
+
+    async fn answer_questions(
+        &self,
+        interaction: &str,
+        answers: &[QuestionAnswer],
+    ) -> Result<(), Error> {
+        let leave = self.bridge.leave();
+        let prompt = self.prompt(leave, interaction)?;
+        if prompt.approval {
+            return Err(Error::Invalid(
+                "Choose one of the approval's options".into(),
+            ));
+        }
+        let pending = self
+            .pending()
+            .into_iter()
+            .find(|pending| pending.id == interaction)
+            .ok_or_else(|| Error::NotFound(format!("interaction {interaction}")))?;
+        let plans = crate::questions::validate(&pending, answers)?;
+        let mut replies = Vec::new();
+        for plan in plans {
+            let given = answers
+                .iter()
+                .find(|answer| answer.question_id == plan.question.id)
+                .ok_or_else(|| Error::Invalid("Missing question answer".into()))?;
+            // An option Orca gave no id cannot be named back to it.
+            if plan.question.id.is_empty() || given.option_ids.iter().any(String::is_empty) {
+                return Err(Error::Unavailable(
+                    "This question cannot be answered from here; answer it in Orca".into(),
+                ));
+            }
+            replies.push(rpc::Answer {
+                question_id: plan.question.id,
+                option_ids: given.option_ids.clone(),
+                other: (!plan.text.is_empty()).then_some(plan.text),
+            });
+        }
+        let request = Request::respond_to_question(
+            &self.session,
+            &fresh_id()?,
+            &prompt.item_id,
+            prompt.revision.max(0) as u64,
+            &replies,
+        )?;
+        self.change(leave, request).await.map(|_| ())
+    }
+
+    /// The choices come from Orca each time, and a choice is set by the
+    /// value Orca listed under the name. Orca applies it to the next turn.
+    async fn model_options(
+        &self,
+        set: Option<(&str, &str)>,
+    ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
+        const AGAIN: &str = "Orca's choices could not be read again";
+        // One answer of the owner's switch for both changes and the reads
+        // around them.
+        let leave = self.bridge.leave();
+        let mut choices = self.choices(leave).await?;
+        let (model, effort) = set.unwrap_or_default();
+        if !model.is_empty() {
+            let value = choices.model(model)?.to_owned();
+            self.set_option(leave, options::MODEL, &value).await?;
+            // The efforts offered are those of the model now chosen.
+            choices = match self.choices_again(leave).await {
+                Ok(choices) => choices,
+                Err(why) if effort.is_empty() => {
+                    return Err(Error::Unavailable(format!(
+                        "The model was changed, but {AGAIN}: {why}"
+                    )));
+                }
+                Err(why) => {
+                    return Err(Error::Conflict(format!(
+                        "The model was changed; the effort was not, because {AGAIN}: {why}"
+                    )));
+                }
+            };
+        }
+        if !effort.is_empty() {
+            let set = match choices.effort(effort) {
+                Ok(value) => self.set_option(leave, options::EFFORT, value).await,
+                Err(error) => Err(error),
+            };
+            let changed = match set {
+                Ok(()) if model.is_empty() => "The effort was changed",
+                Ok(()) => "The model and the effort were changed",
+                Err(error) if model.is_empty() => return Err(error),
+                // The first of the two changes was made.
+                Err(Error::UnknownOutcome(why)) => {
+                    return Err(Error::UnknownOutcome(format!(
+                        "The model was changed; whether the effort was is not known: {why}"
+                    )));
+                }
+                Err(Error::Invalid(why) | Error::Unavailable(why) | Error::Conflict(why)) => {
+                    return Err(Error::Conflict(format!(
+                        "The model was changed; the effort was not: {why}"
+                    )));
+                }
+                Err(error) => return Err(error),
+            };
+            choices = self
+                .choices_again(leave)
+                .await
+                .map_err(|why| Error::Unavailable(format!("{changed}, but {AGAIN}: {why}")))?;
+        }
+        Ok(choices.shown(&self.session))
+    }
+
+    async fn queued_action(
+        &self,
+        interaction: &str,
+        action: crate::queue::Action,
+    ) -> Result<(), Error> {
+        // The queue is read again: Orca is told the message id its store
+        // has now, and a row that changed since it was shown is not found.
+        let (db, session) = (self.bridge.db.clone(), self.session.clone());
+        let rows = tokio::task::spawn_blocking(move || source::queued(&db, &session, true))
+            .await
+            .map_err(|e| Error::Unavailable(e.to_string()))??;
+        let card = rows
+            .into_iter()
+            .find(|(_, row)| row.id == interaction)
+            .map(|(card, _)| card)
+            .ok_or_else(|| {
+                Error::NotFound("This queued message changed or was already sent".into())
+            })?;
+        let leave = self.bridge.leave();
+        let id = fresh_id()?;
+        let request = match action {
+            crate::queue::Action::SendNow => {
+                Request::queued_message_send(&self.session, &id, &card.message_id)?
+            }
+            crate::queue::Action::Delete => {
+                Request::queued_message_delete(&self.session, &id, &card.message_id)?
+            }
+        };
+        let result = self.change(leave, request).await?;
+        if action == crate::queue::Action::SendNow {
+            return Ok(());
+        }
+        match result["deleted"].as_bool() {
+            Some(true) => Ok(()),
+            Some(false) => Err(Error::Conflict(
+                "Orca no longer held this message in its queue".into(),
+            )),
+            None => Err(Error::UnknownOutcome(
+                "Orca did not say whether the message was deleted".into(),
+            )),
+        }
+    }
+
+    async fn interrupt(&self) -> Result<(), Error> {
+        // The turn named is the one last read, so a turn that started
+        // since is not the one stopped.
+        let leave = self.bridge.leave();
+        let turn = self
+            .bridge
+            .view(leave, &self.at, &self.session)
+            .and_then(|view| view.turn)
+            .filter(|turn| turn.state == "running")
+            .ok_or_else(|| Error::Unavailable("Orca shows no running turn to stop".into()))?;
+        let request = Request::cancel(&self.session, &fresh_id()?, &turn.id)?;
+        let result = self.change(leave, request).await?;
+        match result["cancelled"].as_bool() {
+            Some(true) => Ok(()),
+            Some(false) => Err(Error::Conflict(
+                "Orca had no running turn to stop by the time it was asked".into(),
+            )),
+            None => Err(Error::UnknownOutcome(
+                "Orca did not say whether the turn was stopped".into(),
+            )),
+        }
+    }
+
+    async fn stop(&self) {}
+}
+
+impl crate::app_link::AppLink for Bridge {
+    fn period(&self) -> Duration {
+        PERIOD
+    }
+    fn refresh(self: Arc<Self>, agent: &AgentService, host: &dyn Host) {
+        refresh(agent, &self, host);
+    }
+    fn as_any(self: Arc<Self>) -> Arc<dyn std::any::Any + Send + Sync> {
+        self
+    }
+}
+
+/// Reads Orca once and brings the service up to date: controllers for the
+/// listed chats bound to the instance that serves the runtime, their state
+/// and waiting prompts, and their detachment when that launch exits or
+/// another replaces it. Blocking; the daemon runs it off its runtime.
+pub fn refresh(agent: &AgentService, bridge: &Arc<Bridge>, host: &dyn Host) {
+    let previous = bridge.status.lock().unwrap().clone();
+    let status = bridge.read(host);
+    *bridge.status.lock().unwrap() = status.clone();
+    let events = agent.controller_events();
+    let send = |session: &str, event: ControllerEvent| {
+        let _ = events.try_send((session.to_string(), event));
+    };
+    // A launch that exited, or that another replaced, takes its controllers
+    // with it, also when the runtime could not be read in between. What it
+    // showed is resolved first, and all of it before the next launch's
+    // controllers are attached: the service drops a detachment that names
+    // another launch than the one attached, never one that names its own.
+    let ended = match (previous.served(), &status) {
+        (Some(old), Status::Live(link, _)) if old != link.process() => Some(old),
+        (Some(old), Status::Gone(_)) => Some(old),
+        _ => None,
+    };
+    if let Some(process) = ended {
+        let shown = previous.shown(process);
+        for (session, _) in agent
+            .controllers_of(ControllerKind::Plugin)
+            .iter()
+            .filter(|(_, p)| *p == process)
+        {
+            for interaction in shown.map(|s| s.interactions(session)).unwrap_or_default() {
+                let interaction = interaction.id;
+                send(session, ControllerEvent::Resolved { interaction });
+            }
+            send(session, ControllerEvent::Detached { process });
+        }
+    }
+    if let Status::Live(link, _) = &status {
+        let at = Serving::of(link);
+        for session in agent.list(Some(super::PROVIDER), 0) {
+            let controller = Chat::new(session.id, at.clone(), bridge.clone());
+            agent.attach_native(controller as Arc<dyn Controller>);
+        }
+    }
+    let mut launches = Vec::new();
+    for process in [previous.process(), status.process()].into_iter().flatten() {
+        if Some(process) != ended && !launches.contains(&process) {
+            launches.push(process);
+        }
+    }
+    let controllers = agent.controllers_of(ControllerKind::Plugin);
+    let none = Snapshot::default();
+    for process in launches {
+        let (old, new) = (previous.shown(process), status.shown(process));
+        if old == new {
+            continue;
+        }
+        let (old, new) = (old.unwrap_or(&none), new.unwrap_or(&none));
+        for (session, _) in controllers.iter().filter(|(_, p)| *p == process) {
+            let (was, now) = (old.interactions(session), new.interactions(session));
+            for interaction in now.iter().filter(|i| !was.iter().any(|w| w.id == i.id)) {
+                send(session, ControllerEvent::Interaction(interaction.clone()));
+            }
+            for interaction in was.iter().filter(|w| !now.iter().any(|i| i.id == w.id)) {
+                let interaction = interaction.id.clone();
+                send(session, ControllerEvent::Resolved { interaction });
+            }
+            send(session, ControllerEvent::State(new.state(session)));
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::orca_ide::store::tests::{add_record, lease, record, settled, store as new_store};
+    use serde_json::json;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    const SESSION: &str = "0f3c9a52-6d0e-4f6e-9a55-3f0c1a2b3c4d";
+    const STRUCTURED: &str = "agent-session.structured.v1";
+    const RECORDED: &str = "agent-session.send-recorded.v1";
+    const ANSWERS: &str = "agent-session.question-answers.v1";
+
+    /// The daemon's host, as a test tells it: the socket's process is
+    /// whoever the kernel says (this test process), and it is Orca.
+    struct Machine;
+
+    impl Host for Machine {
+        fn verify(&self, pid: u32) -> Option<ProcessIdentity> {
+            Some(ProcessIdentity { pid, start: 7 })
+        }
+        fn exited(&self, _: ProcessIdentity) -> bool {
+            true
+        }
+        fn private_file(&self, _: &Path) -> bool {
+            true
+        }
+        fn socket_peer(&self, socket: &std::os::unix::net::UnixStream) -> Option<u32> {
+            crate::deepseek_app::peer_pid(socket)
+        }
+    }
+
+    /// A host whose answers a test changes: the launch the socket's
+    /// process belongs to, and whether a launch has exited.
+    struct Mac {
+        start: AtomicU64,
+        exited: AtomicBool,
+    }
+
+    impl Mac {
+        fn new() -> Self {
+            Self {
+                start: AtomicU64::new(7),
+                exited: AtomicBool::new(false),
+            }
+        }
+    }
+
+    impl Host for Mac {
+        fn verify(&self, pid: u32) -> Option<ProcessIdentity> {
+            let start = self.start.load(Ordering::SeqCst);
+            Some(ProcessIdentity { pid, start })
+        }
+        fn exited(&self, _: ProcessIdentity) -> bool {
+            self.exited.load(Ordering::SeqCst)
+        }
+        fn private_file(&self, _: &Path) -> bool {
+            true
+        }
+        fn socket_peer(&self, socket: &std::os::unix::net::UnixStream) -> Option<u32> {
+            crate::deepseek_app::peer_pid(socket)
+        }
+    }
+
+    type Script = Box<dyn Fn(&Value) -> Option<Value> + Send>;
+
+    fn write_runtime(dir: &Path, id: &str) {
+        let file = dir.join(rpc::RUNTIME_FILE);
+        let socket = dir.join("o-1.sock");
+        let runtime = json!({"runtimeId": id, "pid": std::process::id(),
+            "startedAt": 1, "authToken": "synthetic-token",
+            "transports": [{"kind": "unix", "endpoint": socket.to_str().unwrap()}]});
+        std::fs::write(&file, runtime.to_string()).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    /// A scripted Orca with a synthetic token, serving a synthetic store.
+    /// The script answers every request but `status.get`; `None` closes
+    /// the connection without a reply.
+    struct Orca {
+        dir: tempfile::TempDir,
+        db: PathBuf,
+        seen: Arc<Mutex<Vec<Value>>>,
+        /// While set, every connection is closed unanswered.
+        down: Arc<AtomicBool>,
+        runtime: Arc<Mutex<String>>,
+    }
+
+    impl Orca {
+        fn start(capabilities: &'static [&'static str], script: Script) -> Self {
+            // A short directory name: a Unix socket path is bounded.
+            let dir = tempfile::Builder::new().prefix("o").tempdir().unwrap();
+            let listener = UnixListener::bind(dir.path().join("o-1.sock")).unwrap();
+            write_runtime(dir.path(), "runtime-1");
+            let db = new_store(dir.path());
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let down = Arc::new(AtomicBool::new(false));
+            let runtime = Arc::new(Mutex::new("runtime-1".to_owned()));
+            let (log, closed, serving) = (seen.clone(), down.clone(), runtime.clone());
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { return };
+                    if closed.load(Ordering::SeqCst) {
+                        continue;
+                    }
+                    let mut line = String::new();
+                    if BufReader::new(&stream).read_line(&mut line).unwrap_or(0) == 0 {
+                        continue;
+                    }
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    let id = serving.lock().unwrap().clone();
+                    let result = if request["method"] == "status.get" {
+                        Some(json!({"runtimeId": id, "runtimeProtocolVersion": 3,
+                            "minCompatibleRuntimeClientVersion": 2, "graphStatus": "ready",
+                            "appVersion": "1.4.278", "capabilities": capabilities}))
+                    } else {
+                        log.lock().unwrap().push(request.clone());
+                        script(&request)
+                    };
+                    if let Some(result) = result {
+                        let reply = json!({"id": request["id"], "ok": true, "result": result,
+                            "_meta": {"runtimeId": id}});
+                        let _ = stream.write_all(format!("{reply}\n").as_bytes());
+                    }
+                }
+            });
+            Self {
+                dir,
+                db,
+                seen,
+                down,
+                runtime,
+            }
+        }
+
+        /// Orca starts its runtime anew inside the same launch.
+        fn serve_as(&self, id: &str) {
+            *self.runtime.lock().unwrap() = id.to_owned();
+            write_runtime(self.dir.path(), id);
+        }
+
+        /// The requests seen, without the status reads.
+        fn methods(&self) -> Vec<String> {
+            self.seen
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|request| request["method"].as_str().unwrap().to_owned())
+                .collect()
+        }
+
+        fn sends(&self) -> usize {
+            self.methods()
+                .iter()
+                .filter(|method| *method == "agentSession.send")
+                .count()
+        }
+
+        fn params(&self, index: usize) -> Value {
+            self.seen.lock().unwrap()[index]["params"].clone()
+        }
+
+        fn sql(&self, statement: &str) {
+            rusqlite::Connection::open(&self.db)
+                .unwrap()
+                .execute(statement, [])
+                .unwrap();
+        }
+
+        /// A chat with a live lease and an unsettled turn.
+        fn running_chat(&self) {
+            add_record(
+                &self.db,
+                SESSION,
+                &record(
+                    SESSION,
+                    lease("live", true, false, 3),
+                    json!({"state": "open", "at": 1_764_201_660_000_i64}),
+                ),
+            );
+            self.item(
+                "turn-1",
+                1,
+                1,
+                json!({"kind": "turn", "turnId": "t-1", "state": "running"}),
+            );
+        }
+
+        fn item(&self, id: &str, revision: i64, sequence: i64, body: Value) {
+            let conn = rusqlite::Connection::open(&self.db).unwrap();
+            conn.execute(
+                "INSERT OR REPLACE INTO journal_chat_state
+                    (session_id, workspace_id, epoch, last_sequence)
+                 VALUES (?1, 'ws-1', 'epoch-1', ?2)",
+                rusqlite::params![SESSION, sequence],
+            )
+            .unwrap();
+            let payload = json!({"itemId": id, "revision": revision, "sequence": sequence,
+                "observedAt": 1_764_201_600_000_i64, "body": body});
+            conn.execute(
+                "INSERT OR REPLACE INTO journal_items
+                    (session_id, epoch, item_id, ordinal, revision, sequence, sequence_index,
+                     hidden, root, subagent_row, kind, payload_json)
+                 VALUES (?1, 'epoch-1', ?2, ?3, ?4, ?3, 0, 0, 1, 0, ?5, ?6)",
+                rusqlite::params![
+                    SESSION,
+                    id,
+                    sequence,
+                    revision,
+                    body["kind"].as_str(),
+                    payload.to_string()
+                ],
+            )
+            .unwrap();
+        }
+
+        /// A link that was read once, and the controller of the chat.
+        fn chat(&self) -> (Arc<Bridge>, Arc<Chat>) {
+            let bridge = Bridge::new(self.dir.path().to_owned(), crate::orca_ide::Switch::on());
+            read(&bridge, &Machine);
+            let at = bridge.serving().expect("the scripted Orca is read");
+            let chat = Chat::new(SESSION.into(), at, bridge.clone());
+            (bridge, chat)
+        }
+    }
+
+    /// One read of the link, as a refresh makes it.
+    fn read(bridge: &Bridge, host: &dyn Host) {
+        let status = bridge.read(host);
+        *bridge.status.lock().unwrap() = status;
+    }
+
+    fn send(bridge: &Bridge, chat: &Chat, operation: &str) -> Result<(), Error> {
+        bridge.send(&chat.at, SESSION, Some(operation.into()), "hello", None)
+    }
+
+    fn held(bridge: &Bridge) -> Option<String> {
+        let pending = bridge.pending.lock().unwrap();
+        pending.get(SESSION).map(|row| row.operation.clone())
+    }
+
+    fn refusal(code: &str) -> Value {
+        json!({"ok": false, "refusal": {"code": code, "message": "refused"}})
+    }
+
+    fn accepted() -> Script {
+        Box::new(|request| {
+            Some(match request["method"].as_str().unwrap() {
+                "agentSession.sendRecorded" => json!({"recorded": true}),
+                "agentSession.cancel" => json!({"ok": true, "value": {"cancelled": true}}),
+                _ => json!({"ok": true, "value": {}}),
+            })
+        })
+    }
+
+    fn approval() -> Value {
+        json!({"kind": "approval", "title": "Run the tests", "toolName": "Bash",
+            "options": [{"id": "allow-once", "label": "Allow"}, {"id": "deny", "label": "Deny"}],
+            "resolution": {"state": "pending"}})
+    }
+
+    #[test]
+    fn a_read_shows_what_runs_and_what_waits() {
+        let orca = Orca::start(&[STRUCTURED], accepted());
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        assert_eq!(chat.state(), SessionState::Running);
+        assert!(chat.pending().is_empty());
+        assert_eq!(chat.process_state(), ProcessState::Running);
+
+        orca.item("approval-1", 2, 2, approval());
+        read(&bridge, &Machine);
+        assert_eq!(chat.state(), SessionState::WaitingApproval);
+        let pending = chat.pending();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, "orca-prompt:approval-1@2");
+        assert_eq!(pending[0].kind, "approval");
+        assert_eq!(pending[0].prompt, "Bash: Run the tests");
+        assert_eq!(pending[0].options, ["Allow", "Deny"]);
+        // Nothing but status reads reached Orca.
+        assert!(orca.methods().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_approval_is_answered_by_option_id_at_the_revision_read() {
+        let orca = Orca::start(&[STRUCTURED], accepted());
+        orca.running_chat();
+        orca.item("approval-1", 2, 2, approval());
+        let (_bridge, chat) = orca.chat();
+        let id = "orca-prompt:approval-1@2";
+        assert!(matches!(
+            chat.respond(id, "Always", "").await,
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            chat.respond(id, "Allow", "because").await,
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            chat.respond("orca-prompt:approval-1@1", "Allow", "").await,
+            Err(Error::NotFound(_))
+        ));
+        assert!(orca.methods().is_empty());
+
+        chat.respond(id, "Allow", "").await.unwrap();
+        assert_eq!(orca.methods(), ["agentSession.respondToApproval"]);
+        let params = orca.params(0);
+        assert_eq!(params["itemId"], "approval-1");
+        assert_eq!(params["expectedRevision"], 2);
+        assert_eq!(params["optionId"], "allow-once");
+        assert_eq!(params["envelope"]["sessionId"], SESSION);
+    }
+
+    #[tokio::test]
+    async fn a_refused_answer_says_why_and_is_not_repeated() {
+        let orca = Orca::start(
+            &[STRUCTURED],
+            Box::new(|_| {
+                Some(json!({"ok": false, "refusal": {
+                    "code": "agent_session_already_resolved", "message": "resolved"}}))
+            }),
+        );
+        orca.running_chat();
+        orca.item("approval-1", 2, 2, approval());
+        let (_bridge, chat) = orca.chat();
+        assert!(matches!(
+            chat.respond("orca-prompt:approval-1@2", "Deny", "").await,
+            Err(Error::Conflict(_))
+        ));
+        assert_eq!(orca.methods().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn questions_are_answered_with_orcas_ids() {
+        let orca = Orca::start(&[STRUCTURED, ANSWERS], accepted());
+        orca.running_chat();
+        orca.item(
+            "question-1",
+            1,
+            2,
+            json!({"kind": "question", "resolution": {"state": "pending"},
+                "questions": [
+                    {"id": "q-a", "header": "Endpoint", "question": "Which endpoint?",
+                     "options": [{"id": "rpc", "label": "RPC"}, {"id": "http", "label": "HTTP"}]},
+                    {"id": "q-b", "question": "Anything else?", "freeTextInput": {},
+                     "options": [{"id": "no", "label": "No"}]}]}),
+        );
+        let (_bridge, chat) = orca.chat();
+        let pending = chat.pending();
+        assert_eq!(pending[0].kind, "question");
+        assert_eq!(pending[0].questions.len(), 2);
+        let id = pending[0].id.clone();
+        assert!(matches!(
+            chat.respond(&id, "RPC", "").await,
+            Err(Error::Invalid(_))
+        ));
+        let answers = [
+            QuestionAnswer {
+                question_id: "q-a".into(),
+                option_ids: vec!["http".into()],
+                text: String::new(),
+            },
+            QuestionAnswer {
+                question_id: "q-b".into(),
+                option_ids: Vec::new(),
+                text: "also the docs".into(),
+            },
+        ];
+        chat.answer_questions(&id, &answers[..1]).await.unwrap_err();
+        chat.answer_questions(&id, &answers).await.unwrap();
+        assert_eq!(orca.methods(), ["agentSession.respondToQuestion"]);
+        let params = orca.params(0);
+        assert_eq!(params["itemId"], "question-1");
+        assert_eq!(
+            params["answers"],
+            json!([{"questionId": "q-a", "optionIds": ["http"]},
+                {"questionId": "q-b", "optionIds": [], "other": "also the docs"}])
+        );
+    }
+
+    #[tokio::test]
+    async fn an_interrupt_names_the_turn_last_read() {
+        let orca = Orca::start(&[STRUCTURED], accepted());
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        chat.interrupt().await.unwrap();
+        assert_eq!(orca.methods(), ["agentSession.cancel"]);
+        assert_eq!(orca.params(0)["turnId"], "t-1");
+
+        // A turn that settled is not stopped.
+        orca.item(
+            "turn-1",
+            2,
+            1,
+            json!({"kind": "turn", "turnId": "t-1", "state": "completed"}),
+        );
+        read(&bridge, &Machine);
+        assert!(matches!(chat.interrupt().await, Err(Error::Unavailable(_))));
+        assert_eq!(orca.methods().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_send_is_queued_under_one_operation_id_and_confirmed() {
+        let orca = Orca::start(&[STRUCTURED, QUEUED_MESSAGES, RECORDED], accepted());
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        chat.send("hello").await.unwrap();
+        assert_eq!(orca.methods(), ["agentSession.send"]);
+        let params = orca.params(0);
+        assert_eq!(params["delivery"], "queue-if-active");
+        assert_eq!(params["body"]["blocks"][0]["text"], "hello");
+        assert!(rpc::valid_operation_id(
+            params["envelope"]["clientOperationId"].as_str().unwrap()
+        ));
+        assert!(bridge.pending.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn without_orcas_queue_a_message_is_not_sent_into_a_running_turn() {
+        let orca = Orca::start(&[STRUCTURED], accepted());
+        orca.running_chat();
+        let (_bridge, chat) = orca.chat();
+        assert!(matches!(
+            chat.send("hello").await,
+            Err(Error::Unavailable(_))
+        ));
+        assert!(orca.methods().is_empty());
+    }
+
+    const SENDS: [&str; 3] = [STRUCTURED, QUEUED_MESSAGES, RECORDED];
+
+    #[test]
+    fn a_lost_reply_is_asked_about_and_never_sent_again() {
+        // The send gets no reply; Orca then says it has no such message.
+        let orca = Orca::start(
+            &SENDS,
+            Box::new(|request| match request["method"].as_str().unwrap() {
+                "agentSession.send" => None,
+                _ => Some(json!({"recorded": false})),
+            }),
+        );
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert_eq!(
+            orca.methods(),
+            ["agentSession.send", "agentSession.sendRecorded"]
+        );
+        let sent = orca.params(0)["envelope"]["clientOperationId"].clone();
+        assert_eq!(orca.params(1)["clientMessageId"], sent);
+        assert!(
+            !bridge
+                .lookup(bridge.leave(), &chat.at, SESSION, "op-1")
+                .unwrap()
+        );
+
+        // The same operation again, and another one: neither is written.
+        for operation in ["op-1", "op-2"] {
+            assert!(matches!(
+                send(&bridge, &chat, operation),
+                Err(Error::Unconfirmed { .. })
+            ));
+        }
+        assert_eq!(orca.sends(), 1);
+
+        // An explicit release lets the next send through.
+        chat.release_unconfirmed("op-1").unwrap();
+        assert_eq!(held(&bridge), None);
+    }
+
+    #[test]
+    fn a_recorded_message_confirms_the_send_without_a_second_write() {
+        let orca = Orca::start(
+            &SENDS,
+            Box::new(|request| match request["method"].as_str().unwrap() {
+                "agentSession.send" => None,
+                _ => Some(json!({"recorded": true})),
+            }),
+        );
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        send(&bridge, &chat, "op-1").unwrap();
+        // The same operation asked again is already done.
+        send(&bridge, &chat, "op-1").unwrap();
+        assert_eq!(
+            orca.methods(),
+            ["agentSession.send", "agentSession.sendRecorded"]
+        );
+        assert!(matches!(
+            chat.release_unconfirmed("op-1"),
+            Err(Error::Conflict(_))
+        ));
+    }
+
+    #[test]
+    fn an_answer_to_a_send_that_cannot_be_read_is_asked_about() {
+        // Neither of the two shapes a session mutation answers with.
+        let orca = Orca::start(
+            &SENDS,
+            Box::new(|request| match request["method"].as_str().unwrap() {
+                "agentSession.send" => Some(json!({"accepted": 1})),
+                _ => Some(json!({"recorded": false})),
+            }),
+        );
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert_eq!(
+            orca.methods(),
+            ["agentSession.send", "agentSession.sendRecorded"]
+        );
+        assert_eq!(held(&bridge).as_deref(), Some("op-1"));
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_cannot_be_read_is_not_taken_for_done() {
+        let orca = Orca::start(&[STRUCTURED], Box::new(|_| Some(json!({}))));
+        orca.running_chat();
+        orca.item("approval-1", 2, 2, approval());
+        let (_bridge, chat) = orca.chat();
+        assert!(matches!(
+            chat.respond("orca-prompt:approval-1@2", "Allow", "").await,
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert!(matches!(
+            chat.interrupt().await,
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert_eq!(orca.methods().len(), 2);
+    }
+
+    #[test]
+    fn only_a_refusal_known_to_start_nothing_frees_the_chat() {
+        // Orca's generic failure says nothing about what it did.
+        let orca = Orca::start(
+            &SENDS,
+            Box::new(|request| match request["method"].as_str().unwrap() {
+                "agentSession.send" => Some(refusal("runtime_error")),
+                _ => Some(json!({"recorded": false})),
+            }),
+        );
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert_eq!(
+            orca.methods(),
+            ["agentSession.send", "agentSession.sendRecorded"]
+        );
+        assert_eq!(held(&bridge).as_deref(), Some("op-1"));
+        assert!(matches!(
+            send(&bridge, &chat, "op-2"),
+            Err(Error::Unconfirmed { .. })
+        ));
+        assert_eq!(orca.sends(), 1);
+
+        // Orca refuses this one before it starts anything.
+        let orca = Orca::start(
+            &SENDS,
+            Box::new(|_| Some(refusal("agent_session_operation_capacity"))),
+        );
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::Unavailable(_))
+        ));
+        assert_eq!(orca.methods(), ["agentSession.send"]);
+        assert_eq!(held(&bridge), None);
+    }
+
+    #[tokio::test]
+    async fn a_turn_orca_did_not_stop_is_not_reported_stopped() {
+        let orca = Orca::start(
+            &[STRUCTURED],
+            Box::new(|_| Some(json!({"ok": true, "value": {"cancelled": false}}))),
+        );
+        orca.running_chat();
+        let (_bridge, chat) = orca.chat();
+        // Another turn started since the read; the one named is still the
+        // one that was read.
+        orca.item(
+            "turn-2",
+            1,
+            2,
+            json!({"kind": "turn", "turnId": "t-2", "state": "running"}),
+        );
+        assert!(matches!(chat.interrupt().await, Err(Error::Conflict(_))));
+        assert_eq!(orca.params(0)["turnId"], "t-1");
+    }
+
+    #[tokio::test]
+    async fn a_queued_message_is_sent_now_or_deleted_by_the_id_orca_gave_it() {
+        use crate::queue::Action;
+        let orca = Orca::start(
+            &[STRUCTURED, QUEUED_MESSAGES],
+            Box::new(|request| {
+                Some(match request["method"].as_str().unwrap() {
+                    "agentSession.queuedMessageDelete" => json!({"ok": true, "value": {
+                        "deleted": request["params"]["messageId"] == "q-1",
+                        "messageId": request["params"]["messageId"]}}),
+                    _ => json!({"ok": true, "value": {}}),
+                })
+            }),
+        );
+        orca.running_chat();
+        for (id, position) in [("q-1", 1), ("q-2", 2)] {
+            orca.sql(&format!(
+                "INSERT INTO journal_queue_cards
+                    (session_id, epoch, message_id, revision, state, position, payload_json)
+                 VALUES ('{SESSION}', 'epoch-1', '{id}', 1, 'waiting', {position},
+                    '{{\"body\": \"message {id}\"}}')"
+            ));
+        }
+        let (_bridge, chat) = orca.chat();
+        let rows = source::queued(&orca.db, SESSION, true).unwrap();
+        let (first, second) = (rows[0].1.id.clone(), rows[1].1.id.clone());
+
+        chat.queued_action(&first, Action::SendNow).await.unwrap();
+        chat.queued_action(&first, Action::Delete).await.unwrap();
+        assert_eq!(
+            orca.methods(),
+            [
+                "agentSession.queuedMessageSend",
+                "agentSession.queuedMessageDelete"
+            ]
+        );
+        assert_eq!(orca.params(0)["messageId"], "q-1");
+        assert_eq!(orca.params(1)["messageId"], "q-1");
+        // Orca no longer held this one.
+        assert!(matches!(
+            chat.queued_action(&second, Action::Delete).await,
+            Err(Error::Conflict(_))
+        ));
+
+        // A row that was edited since it was shown is not acted on.
+        orca.sql("UPDATE journal_queue_cards SET revision = 2 WHERE message_id = 'q-1'");
+        assert!(matches!(
+            chat.queued_action(&first, Action::SendNow).await,
+            Err(Error::NotFound(_))
+        ));
+        assert_eq!(orca.methods().len(), 3);
+    }
+
+    /// A host that counts what it is asked.
+    #[derive(Default)]
+    struct Asked(AtomicU64);
+
+    impl Host for Asked {
+        fn verify(&self, pid: u32) -> Option<ProcessIdentity> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Some(ProcessIdentity { pid, start: 7 })
+        }
+        fn exited(&self, _: ProcessIdentity) -> bool {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            false
+        }
+        fn private_file(&self, _: &Path) -> bool {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            true
+        }
+        fn socket_peer(&self, socket: &std::os::unix::net::UnixStream) -> Option<u32> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            crate::deepseek_app::peer_pid(socket)
+        }
+    }
+
+    #[tokio::test]
+    async fn with_the_owners_switch_off_nothing_of_the_runtime_is_read_or_asked() {
+        let orca = Orca::start(&[STRUCTURED], accepted());
+        orca.running_chat();
+        let allowed = Arc::new(AtomicBool::new(false));
+        let control = crate::orca_ide::Switch::by({
+            let allowed = allowed.clone();
+            move || allowed.load(Ordering::SeqCst)
+        });
+        let bridge = Bridge::new(orca.dir.path().to_owned(), control);
+        let host = Asked::default();
+
+        // Off from the start: the host is asked nothing, so no file was
+        // checked and no socket's peer was looked at; Orca hears nothing.
+        read(&bridge, &host);
+        assert!(bridge.serving().is_err());
+        assert_eq!(host.0.load(Ordering::SeqCst), 0);
+        assert!(orca.methods().is_empty());
+
+        // On: the link is read and a chat is driven.
+        allowed.store(true, Ordering::SeqCst);
+        read(&bridge, &host);
+        let at = bridge.serving().expect("the switch is on");
+        let chat = Chat::new(SESSION.into(), at, bridge.clone());
+        chat.interrupt().await.unwrap();
+        let (asked, heard) = (host.0.load(Ordering::SeqCst), orca.methods().len());
+        assert!(asked > 0 && heard > 0);
+
+        // Off again, before the link is read again: the controller that
+        // is still attached sends nothing and says why.
+        allowed.store(false, Ordering::SeqCst);
+        let refused = chat.model_options(None).await.unwrap_err();
+        assert!(
+            matches!(&refused, Error::Unavailable(why) if why.contains(OFF)),
+            "{refused:?}"
+        );
+        let refused = send(&bridge, &chat, "op-1").unwrap_err();
+        assert!(
+            matches!(&refused, Error::Unavailable(why) if why.contains(OFF)),
+            "{refused:?}"
+        );
+        assert_eq!(held(&bridge), None);
+        let refused = bridge
+            .create(chat.at.clone(), "op-2", "/Users/example/project", "hello")
+            .unwrap_err();
+        assert!(
+            matches!(&refused, Error::Unavailable(why) if why.contains(OFF)),
+            "{refused:?}"
+        );
+        assert_eq!(chat.state(), SessionState::Unknown);
+        assert_eq!(orca.methods().len(), heard);
+
+        // The next read gives the launch up without asking anyone.
+        read(&bridge, &host);
+        assert!(bridge.serving().is_err());
+        assert!(matches!(*bridge.status.lock().unwrap(), Status::Gone(_)));
+        assert_eq!(host.0.load(Ordering::SeqCst), asked);
+        assert_eq!(orca.methods().len(), heard);
+    }
+
+    #[tokio::test]
+    async fn a_switch_turned_off_during_a_send_does_not_change_that_send() {
+        // Orca takes the send, the owner turns the switch off while it
+        // does, and no reply comes.
+        let allowed = Arc::new(AtomicBool::new(true));
+        let shown = Arc::new(AtomicBool::new(false));
+        let orca = Orca::start(&SENDS, {
+            let (allowed, shown) = (allowed.clone(), shown.clone());
+            Box::new(move |request| match request["method"].as_str().unwrap() {
+                "agentSession.send" => {
+                    allowed.store(false, Ordering::SeqCst);
+                    None
+                }
+                _ => Some(json!({"recorded": shown.load(Ordering::SeqCst)})),
+            })
+        });
+        orca.running_chat();
+        let control = crate::orca_ide::Switch::by({
+            let allowed = allowed.clone();
+            move || allowed.load(Ordering::SeqCst)
+        });
+        let bridge = Bridge::new(orca.dir.path().to_owned(), control);
+        read(&bridge, &Machine);
+        let chat = Chat::new(SESSION.into(), bridge.serving().unwrap(), bridge.clone());
+
+        // The send goes by the answer it started with: Orca is still asked
+        // for its record, and the outcome is unknown, not "turned off".
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert_eq!(
+            orca.methods(),
+            ["agentSession.send", "agentSession.sendRecorded"]
+        );
+        assert_eq!(held(&bridge).as_deref(), Some("op-1"));
+
+        // Off: Orca is not asked, the send is "not shown" and stays held,
+        // and the hold cannot be given up unasked.
+        shown.store(true, Ordering::SeqCst);
+        assert!(!chat.lookup_send("op-1").await.unwrap());
+        let refused = chat.release_unconfirmed("op-1").unwrap_err();
+        assert!(
+            matches!(&refused, Error::Unavailable(why) if why.contains(OFF)),
+            "{refused:?}"
+        );
+        assert_eq!(held(&bridge).as_deref(), Some("op-1"));
+        assert_eq!(orca.methods().len(), 2);
+
+        // On again: Orca's record settles it.
+        allowed.store(true, Ordering::SeqCst);
+        assert!(chat.lookup_send("op-1").await.unwrap());
+        assert_eq!(held(&bridge), None);
+    }
+
+    fn model_choices() -> Script {
+        Box::new(|request| {
+            Some(match request["method"].as_str().unwrap() {
+                "agentSession.options" => json!({"current": {"model": "model-a"},
+                    "models": [
+                        {"id": "model-a", "label": "Model A", "efforts": ["low"]},
+                        {"id": "model-b", "label": "Model B",
+                         "efforts": [{"id": "high", "label": "High"}]}]}),
+                _ => json!({"ok": true, "value": {}}),
+            })
+        })
+    }
+
+    #[tokio::test]
+    async fn a_model_and_an_effort_are_set_by_the_values_orca_listed() {
+        let orca = Orca::start(&[STRUCTURED], model_choices());
+        orca.running_chat();
+        let (_bridge, chat) = orca.chat();
+        let shown = chat.model_options(None).await.unwrap();
+        assert_eq!(shown.session, SESSION);
+        assert_eq!(shown.models.len(), 2);
+        assert!(shown.models[0].selected);
+        assert_eq!(shown.efforts[0].name, "low");
+        assert_eq!(orca.methods(), ["agentSession.options"]);
+
+        // A name Orca did not list changes nothing.
+        assert!(matches!(
+            chat.model_options(Some(("Model C", ""))).await,
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            chat.model_options(Some(("", "High"))).await,
+            Err(Error::Invalid(_))
+        ));
+        assert!(!orca.methods().iter().any(|m| m == "agentSession.setOption"));
+
+        let before = orca.methods().len();
+        chat.model_options(Some(("Model B", ""))).await.unwrap();
+        assert_eq!(
+            orca.methods()[before..],
+            [
+                "agentSession.options",
+                "agentSession.setOption",
+                "agentSession.options"
+            ]
+        );
+        let set = orca.params(before + 1);
+        assert_eq!(
+            (&set["key"], &set["value"]),
+            (&json!("model"), &json!("model-b"))
+        );
+
+        let before = orca.methods().len();
+        chat.model_options(Some(("", "low"))).await.unwrap();
+        let set = orca.params(before + 1);
+        assert_eq!(
+            (&set["key"], &set["value"]),
+            (&json!("effort"), &json!("low"))
+        );
+    }
+
+    /// An Orca whose `agentSession.*` answers follow `answers` in order;
+    /// past its end, and where it holds `None`, the connection closes.
+    fn answering(answers: Vec<Option<Value>>) -> Script {
+        let next = AtomicU64::new(0);
+        Box::new(move |_| {
+            let index = next.fetch_add(1, Ordering::SeqCst) as usize;
+            answers.get(index).cloned().flatten()
+        })
+    }
+
+    fn message(error: Error) -> String {
+        match error {
+            Error::Unavailable(why) | Error::Conflict(why) | Error::UnknownOutcome(why) => why,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failure_after_a_change_says_what_was_changed() {
+        let listed = || {
+            Some(json!({"current": {"model": "model-a"},
+                "models": [{"id": "model-a", "efforts": ["low"]},
+                    {"id": "model-b", "efforts": ["low"]}]}))
+        };
+        let set = || Some(json!({"ok": true, "value": {}}));
+        let unread = || Some(json!({"options": []}));
+
+        // The model is set and the choices cannot be read again.
+        let orca = Orca::start(&[STRUCTURED], answering(vec![listed(), set(), unread()]));
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", ""))).await;
+        assert!(matches!(error, Err(Error::Unavailable(_))));
+        let why = message(error.unwrap_err());
+        assert!(why.starts_with("The model was changed, but"), "{why}");
+        assert!(!why.contains("nothing was changed"), "{why}");
+
+        // The same with an effort asked for: it is never set.
+        let orca = Orca::start(&[STRUCTURED], answering(vec![listed(), set(), None]));
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(matches!(error, Err(Error::Conflict(_))));
+        let why = message(error.unwrap_err());
+        assert!(
+            why.starts_with("The model was changed; the effort was not"),
+            "{why}"
+        );
+        assert!(!why.contains("nothing was changed"), "{why}");
+        assert_eq!(orca.methods().len(), 3);
+
+        // The effort's change is not answered: unknown stays unknown and
+        // still names the model.
+        let orca = Orca::start(
+            &[STRUCTURED],
+            answering(vec![listed(), set(), listed(), None]),
+        );
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(matches!(error, Err(Error::UnknownOutcome(_))));
+        assert!(message(error.unwrap_err()).starts_with("The model was changed; whether"));
+
+        // Orca refuses the effort.
+        let orca = Orca::start(
+            &[STRUCTURED],
+            answering(vec![
+                listed(),
+                set(),
+                listed(),
+                Some(refusal("invalid_argument")),
+            ]),
+        );
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(
+            message(error.unwrap_err()).starts_with("The model was changed; the effort was not")
+        );
+
+        // Both are set and the last read fails.
+        let orca = Orca::start(
+            &[STRUCTURED],
+            answering(vec![listed(), set(), listed(), set(), unread()]),
+        );
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", "low"))).await;
+        assert!(matches!(error, Err(Error::Unavailable(_))));
+        assert!(
+            message(error.unwrap_err()).starts_with("The model and the effort were changed, but")
+        );
+
+        // Before any change, a failed read says nothing was changed.
+        let orca = Orca::start(&[STRUCTURED], answering(vec![None]));
+        orca.running_chat();
+        let error = orca.chat().1.model_options(Some(("model-b", ""))).await;
+        assert!(message(error.unwrap_err()).contains("nothing was changed"));
+    }
+
+    #[tokio::test]
+    async fn model_choices_of_a_shape_not_read_are_not_offered() {
+        let orca = Orca::start(&[STRUCTURED], Box::new(|_| Some(json!({"options": []}))));
+        orca.running_chat();
+        let (_bridge, chat) = orca.chat();
+        assert!(matches!(
+            chat.model_options(Some(("Model A", ""))).await,
+            Err(Error::Unavailable(_))
+        ));
+        assert_eq!(orca.methods(), ["agentSession.options"]);
+    }
+
+    #[test]
+    fn a_send_whose_record_cannot_be_written_stays_held() {
+        let orca = Orca::start(&SENDS, accepted());
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        let writable = Arc::new(AtomicBool::new(false));
+        let disk = writable.clone();
+        let confirmation: crate::control_guard::Confirmation = Arc::new(move || {
+            if disk.load(Ordering::SeqCst) {
+                Ok(())
+            } else {
+                Err(Error::Unavailable("the ledger cannot be written".into()))
+            }
+        });
+        let attempt = || {
+            let (operation, confirmation) = (Some("op-1".to_owned()), Some(confirmation.clone()));
+            bridge.send(&chat.at, SESSION, operation, "hello", confirmation)
+        };
+        // Orca took the message; the record of that did not get written.
+        assert!(matches!(attempt(), Err(Error::UnknownOutcome(_))));
+        assert_eq!(held(&bridge).as_deref(), Some("op-1"));
+        assert!(matches!(attempt(), Err(Error::UnknownOutcome(_))));
+        assert_eq!(held(&bridge).as_deref(), Some("op-1"));
+        writable.store(true, Ordering::SeqCst);
+        attempt().unwrap();
+        assert_eq!(held(&bridge), None);
+        assert_eq!(orca.sends(), 1);
+    }
+
+    #[test]
+    fn a_send_released_while_orca_answers_is_not_reported_delivered() {
+        type Hook = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
+        let hook = Hook::default();
+        let during = hook.clone();
+        let orca = Orca::start(
+            &SENDS,
+            Box::new(move |request| {
+                if request["method"] == "agentSession.send"
+                    && let Some(release) = &*during.lock().unwrap()
+                {
+                    release();
+                }
+                Some(json!({"ok": true, "value": {}}))
+            }),
+        );
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        let releasing = bridge.clone();
+        *hook.lock().unwrap() = Some(Box::new(move || releasing.release(SESSION, "op-1")));
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert!(bridge.confirmed.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_sends_at_once_write_one_message() {
+        let orca = Orca::start(
+            &SENDS,
+            Box::new(|request| {
+                Some(match request["method"].as_str().unwrap() {
+                    "agentSession.send" => {
+                        std::thread::sleep(Duration::from_millis(200));
+                        json!({"ok": true, "value": {}})
+                    }
+                    _ => json!({"recorded": true}),
+                })
+            }),
+        );
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        let gate = Arc::new(std::sync::Barrier::new(2));
+        let threads: Vec<_> = (0..2)
+            .map(|_| {
+                let (bridge, at, gate) = (bridge.clone(), chat.at.clone(), gate.clone());
+                std::thread::spawn(move || {
+                    gate.wait();
+                    bridge.send(&at, SESSION, Some("op-1".into()), "hello", None)
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap().unwrap();
+        }
+        assert_eq!(orca.sends(), 1);
+        assert_eq!(held(&bridge), None);
+    }
+
+    fn receipt(orca: &Orca, id: &str) {
+        orca.sql(&format!(
+            "INSERT INTO agent_session_command_receipts
+                (operation_id, session_id, caller_key, method, fingerprint, status, accepted_at)
+             VALUES ('{id}', '{SESSION}', 'caller', 'agentSession.send', 'f', 'pending', 1)"
+        ));
+    }
+
+    #[test]
+    fn a_send_is_found_again_through_orcas_own_record() {
+        let orca = Orca::start(&[STRUCTURED, RECORDED], accepted());
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        // Nothing remembers the operation: no evidence, and no request.
+        assert!(
+            !bridge
+                .lookup(bridge.leave(), &chat.at, SESSION, "op-9")
+                .unwrap()
+        );
+        assert!(orca.methods().is_empty());
+
+        // A daemon that restarted finds the id in Orca's receipts.
+        let id = rpc::operation_id(1_764_201_600_000, send_mark(SESSION, "op-9")).unwrap();
+        receipt(&orca, &id);
+        assert!(
+            bridge
+                .lookup(bridge.leave(), &chat.at, SESSION, "op-9")
+                .unwrap()
+        );
+        assert_eq!(orca.methods(), ["agentSession.sendRecorded"]);
+        assert_eq!(orca.params(0)["clientMessageId"], id.as_str());
+    }
+
+    #[test]
+    fn a_send_orca_took_before_a_restart_is_not_written_again() {
+        let id = rpc::operation_id(1_764_201_600_000, send_mark(SESSION, "op-9")).unwrap();
+        let (taken, shown) = (id.clone(), Arc::new(AtomicBool::new(false)));
+        let recorded = shown.clone();
+        let orca = Orca::start(
+            &SENDS,
+            Box::new(move |request| {
+                Some(match request["method"].as_str().unwrap() {
+                    "agentSession.sendRecorded" => json!({"recorded":
+                        recorded.load(Ordering::SeqCst)
+                            && request["params"]["clientMessageId"] == taken.as_str()}),
+                    _ => json!({"ok": true, "value": {}}),
+                })
+            }),
+        );
+        orca.running_chat();
+        receipt(&orca, &id);
+        // This daemon holds nothing; Orca's ledger has the operation.
+        let (bridge, chat) = orca.chat();
+        assert!(matches!(
+            send(&bridge, &chat, "op-9"),
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert_eq!(held(&bridge).as_deref(), Some("op-9"));
+        shown.store(true, Ordering::SeqCst);
+        send(&bridge, &chat, "op-9").unwrap();
+        assert_eq!(held(&bridge), None);
+        assert_eq!(orca.sends(), 0);
+    }
+
+    #[test]
+    fn nothing_is_sent_while_orcas_record_of_sends_cannot_be_read() {
+        let orca = Orca::start(&SENDS, accepted());
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        orca.sql("DROP TABLE agent_session_command_receipts");
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::Unavailable(_))
+        ));
+        assert!(orca.methods().is_empty());
+        assert_eq!(held(&bridge), None);
+    }
+
+    #[tokio::test]
+    async fn a_write_without_authority_is_marked_and_not_made() {
+        use crate::control_guard;
+        let orca = Orca::start(&SENDS, accepted());
+        orca.running_chat();
+        let (bridge, chat) = orca.chat();
+        let delivery = control_guard::Delivery::default();
+        let refused = delivery
+            .scope(control_guard::scope(Arc::new(|| false), async {
+                send(&bridge, &chat, "op-1")
+            }))
+            .await;
+        assert!(matches!(refused, Err(Error::Unavailable(_))));
+        assert!(orca.methods().is_empty());
+        assert_eq!(held(&bridge), None);
+        // The attempt was marked before authority was checked.
+        assert!(!delivery.not_started());
+
+        let orca = Orca::start(&LAUNCH, creating(chat_started));
+        let (bridge, chat) = orca.chat();
+        let delivery = control_guard::Delivery::default();
+        let refused = delivery
+            .scope(control_guard::scope(Arc::new(|| false), async {
+                bridge.create(chat.at.clone(), "op-1", "/Users/example/project", "hello")
+            }))
+            .await;
+        assert!(matches!(refused, Err(Error::Unavailable(_))));
+        assert_eq!(
+            orca.methods(),
+            ["worktree.show", "preflight.installedAgents"]
+        );
+        assert!(!delivery.not_started());
+    }
+
+    const LAUNCH: [&str; 4] = [
+        "agent.launch.v2",
+        "agent.launch.replay.v1",
+        "agent.launch.surface.v1",
+        "agent.launch.local-presentation.v1",
+    ];
+
+    /// An Orca with one workspace and two agents, whose launch answers
+    /// what `launch` returns.
+    fn creating(launch: fn() -> Option<Value>) -> Script {
+        Box::new(move |request| match request["method"].as_str().unwrap() {
+            "worktree.show" => Some(json!({"worktree": {"id": "ws-1", "hostId": "local"}})),
+            "preflight.installedAgents" => Some(json!({"agents": ["codex", "claude"],
+                "settings": {"defaultTuiAgent": "codex", "disabledTuiAgents": []}})),
+            _ => launch(),
+        })
+    }
+
+    fn chat_started() -> Option<Value> {
+        Some(
+            json!({"outcome": {"kind": "structured", "handle": "structworker_1",
+                "sessionId": SESSION},
+            "worktreeId": "ws-1",
+            "prompt": {"delivery": "submit", "outcome": "journaled", "messageId": "m-1"}}),
+        )
+    }
+
+    fn create(bridge: &Bridge, chat: &Chat) -> Result<Launched, Error> {
+        bridge.create(chat.at.clone(), "op-1", "/Users/example/project", "hello")
+    }
+
+    #[test]
+    fn a_chat_is_created_under_a_named_agent_only_if_orca_offers_it() {
+        let orca = Orca::start(&LAUNCH, creating(chat_started));
+        let (bridge, chat) = orca.chat();
+        let offered: Vec<_> = bridge
+            .agents(&chat.at, "/Users/example/project")
+            .unwrap()
+            .into_iter()
+            .map(|agent| (agent.id, agent.default))
+            .collect();
+        assert_eq!(
+            offered,
+            [("codex".to_owned(), true), ("claude".to_owned(), false)]
+        );
+        let create = |agent| {
+            bridge.create_as(
+                chat.at.clone(),
+                "op-1",
+                "/Users/example/project",
+                "hello",
+                Some(agent),
+            )
+        };
+        assert!(matches!(create("goose"), Err(Error::Unavailable(_))));
+        assert!(!orca.methods().iter().any(|m| m == "agent.launch"));
+
+        create("claude").unwrap();
+        let methods = orca.methods();
+        assert_eq!(methods.last().unwrap(), "agent.launch");
+        let launch = serde_json::to_string(&orca.params(methods.len() - 1)).unwrap();
+        assert!(launch.contains("\"claude\""), "{launch}");
+        assert!(!launch.contains("\"codex\""), "{launch}");
+    }
+
+    #[test]
+    fn a_chat_is_created_in_the_workspace_under_orcas_default_agent() {
+        let orca = Orca::start(&LAUNCH, creating(chat_started));
+        let (bridge, chat) = orca.chat();
+        assert_eq!(bridge.serving().unwrap(), chat.at);
+        let launched = create(&bridge, &chat).unwrap();
+        assert_eq!(launched.session_id, SESSION);
+        assert_eq!(
+            launched.first_message,
+            create::FirstMessage::Journaled("m-1".into())
+        );
+        assert_eq!(
+            orca.methods(),
+            ["worktree.show", "preflight.installedAgents", "agent.launch"]
+        );
+        assert_eq!(orca.params(0)["worktree"], "path:/Users/example/project");
+        assert_eq!(orca.params(1)["worktreeId"], "ws-1");
+        let launch = orca.params(2);
+        assert_eq!(launch["agent"], "codex");
+        assert_eq!(launch["target"]["worktree"], "id:ws-1");
+        assert_eq!(launch["surface"], "chat");
+        assert_eq!(launch["presentation"], "background");
+        assert_eq!(launch["prompt"]["text"], "hello");
+    }
+
+    #[test]
+    fn a_launch_with_no_reply_is_asked_for_again_under_the_same_id_only() {
+        let orca = Orca::start(&LAUNCH, creating(|| None));
+        let (bridge, chat) = orca.chat();
+        assert!(matches!(
+            create(&bridge, &chat),
+            Err(Error::UnknownOutcome(_))
+        ));
+        let methods = orca.methods();
+        assert_eq!(methods[2..], ["agent.launch", "agent.launch"]);
+        assert_eq!(orca.params(2), orca.params(3));
+    }
+
+    #[test]
+    fn a_launch_answer_that_names_no_chat_is_an_unknown_outcome() {
+        let orca = Orca::start(&LAUNCH, creating(|| Some(json!({"ok": true}))));
+        let (bridge, chat) = orca.chat();
+        assert!(matches!(
+            create(&bridge, &chat),
+            Err(Error::UnknownOutcome(_))
+        ));
+        assert_eq!(orca.methods().len(), 3);
+    }
+
+    #[test]
+    fn a_creation_whose_reads_fail_created_nothing() {
+        // A read that got no answer changed nothing, and says so.
+        let orca = Orca::start(&LAUNCH, Box::new(|_| None));
+        let (bridge, chat) = orca.chat();
+        assert!(matches!(create(&bridge, &chat), Err(Error::Unavailable(_))));
+        assert_eq!(orca.methods(), ["worktree.show"]);
+
+        let orca = Orca::start(
+            &LAUNCH,
+            Box::new(|request| match request["method"].as_str().unwrap() {
+                "worktree.show" => Some(json!({"worktree": {"id": "ws-1"}})),
+                _ => None,
+            }),
+        );
+        let (bridge, chat) = orca.chat();
+        assert!(matches!(create(&bridge, &chat), Err(Error::Unavailable(_))));
+        assert_eq!(
+            orca.methods(),
+            ["worktree.show", "preflight.installedAgents"]
+        );
+    }
+
+    #[test]
+    fn a_creation_orca_cannot_place_writes_nothing() {
+        // No verified launch capability: the reads pass, the launch is
+        // never written.
+        let orca = Orca::start(&[STRUCTURED], creating(chat_started));
+        let (bridge, chat) = orca.chat();
+        assert!(matches!(create(&bridge, &chat), Err(Error::Unavailable(_))));
+        assert_eq!(
+            orca.methods(),
+            ["worktree.show", "preflight.installedAgents"]
+        );
+
+        // Orca is set to start no agent.
+        let blank = Orca::start(
+            &LAUNCH,
+            Box::new(|request| match request["method"].as_str().unwrap() {
+                "worktree.show" => Some(json!({"worktree": {"id": "ws-1"}})),
+                _ => Some(json!({"agents": ["codex"],
+                    "settings": {"defaultTuiAgent": "blank"}})),
+            }),
+        );
+        let (bridge, chat) = blank.chat();
+        assert!(matches!(create(&bridge, &chat), Err(Error::Unavailable(_))));
+        assert_eq!(blank.methods().len(), 2);
+
+        // A link that was never read serves nothing.
+        let unread = Bridge::new(blank.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        assert!(matches!(unread.serving(), Err(Error::Unavailable(_))));
+    }
+
+    #[test]
+    fn a_chat_whose_prompts_cannot_be_read_is_not_taken_for_idle() {
+        // No queue in this Orca: a send is only made into an idle chat.
+        let orca = Orca::start(&[STRUCTURED, RECORDED], accepted());
+        let idle = record(
+            SESSION,
+            lease("released", false, true, 1),
+            settled("success"),
+        );
+        add_record(&orca.db, SESSION, &idle);
+        let (bridge, chat) = orca.chat();
+        assert_eq!(chat.state(), SessionState::Idle);
+
+        // A turn starts, and what waits in it cannot be read.
+        let running = record(
+            SESSION,
+            lease("live", true, false, 3),
+            json!({"state": "open", "at": 1_764_201_660_000_i64}),
+        );
+        orca.sql(&format!(
+            "UPDATE agent_session_records SET record_json = '{running}'"
+        ));
+        orca.sql("DROP TABLE journal_items");
+        read(&bridge, &Machine);
+        assert_eq!(chat.state(), SessionState::Unknown);
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::Unavailable(_))
+        ));
+        assert!(orca.methods().is_empty());
+        // The store is read again at the next refresh, changed or not.
+        let status = bridge.status.lock().unwrap();
+        let Status::Live(_, snapshot) = &*status else {
+            panic!("the scripted Orca is read");
+        };
+        assert_eq!(snapshot.stamp, None);
+    }
+
+    #[test]
+    fn one_unreadable_chat_leaves_the_idle_ones_idle() {
+        const OTHER: &str = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        let orca = Orca::start(&[STRUCTURED, RECORDED], accepted());
+        orca.running_chat();
+        let idle = record(OTHER, lease("released", false, true, 1), settled("success"));
+        add_record(&orca.db, OTHER, &idle);
+        let (bridge, chat) = orca.chat();
+        orca.sql("DROP TABLE journal_items");
+        read(&bridge, &Machine);
+        assert_eq!(chat.state(), SessionState::Unknown);
+        let other = Chat::new(OTHER.into(), chat.at.clone(), bridge.clone());
+        assert_eq!(other.state(), SessionState::Idle);
+        bridge
+            .send(&chat.at, OTHER, Some("op-1".into()), "hello", None)
+            .unwrap();
+        assert_eq!(orca.methods(), ["agentSession.send"]);
+    }
+
+    #[test]
+    fn a_launch_that_is_gone_takes_nothing_more() {
+        let orca = Orca::start(&SENDS, accepted());
+        orca.running_chat();
+        let mac = Mac::new();
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        read(&bridge, &mac);
+        let chat = Chat::new(SESSION.into(), bridge.serving().unwrap(), bridge.clone());
+        assert_eq!(chat.process_state(), ProcessState::Running);
+
+        // The runtime stops answering while the launch is still there.
+        orca.down.store(true, Ordering::SeqCst);
+        for _ in 0..2 {
+            read(&bridge, &mac);
+            assert_eq!(chat.process_state(), ProcessState::Unknown);
+            assert_eq!(chat.state(), SessionState::Unknown);
+        }
+        // Its exit is noticed although the runtime was not read in between.
+        mac.exited.store(true, Ordering::SeqCst);
+        read(&bridge, &mac);
+        assert_eq!(chat.process_state(), ProcessState::Ended);
+        assert_eq!(chat.state(), SessionState::Unknown);
+        assert!(chat.pending().is_empty());
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::Unavailable(_))
+        ));
+        assert!(matches!(bridge.serving(), Err(Error::Unavailable(_))));
+        assert!(orca.methods().is_empty());
+        assert_eq!(held(&bridge), None);
+    }
+
+    #[test]
+    fn another_runtime_in_the_same_launch_voids_the_chats_bound_to_the_old_one() {
+        let orca = Orca::start(&SENDS, accepted());
+        orca.running_chat();
+        orca.item("approval-1", 2, 2, approval());
+        let (bridge, chat) = orca.chat();
+        assert_eq!(chat.pending().len(), 1);
+
+        orca.serve_as("runtime-2");
+        read(&bridge, &Machine);
+        let now = bridge.serving().unwrap();
+        assert_eq!(now.process, chat.at.process);
+        assert_ne!(now, chat.at);
+        // The old binding drives nothing, and the service replaces it.
+        assert_eq!(chat.process_state(), ProcessState::Ended);
+        assert_eq!(chat.state(), SessionState::Unknown);
+        assert!(chat.pending().is_empty());
+        assert!(matches!(
+            send(&bridge, &chat, "op-1"),
+            Err(Error::Unavailable(_))
+        ));
+        assert!(orca.methods().is_empty());
+        // A chat bound to the runtime that serves now is driven.
+        let chat = Chat::new(SESSION.into(), now, bridge.clone());
+        assert_eq!(chat.process_state(), ProcessState::Running);
+        assert_eq!(chat.pending().len(), 1);
+        send(&bridge, &chat, "op-1").unwrap();
+        assert_eq!(orca.sends(), 1);
+    }
+
+    /// A service that lists the scripted Orca's chats and nothing else.
+    async fn service(orca: &Orca) -> Arc<AgentService> {
+        let service = AgentService::start(crate::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            catdesk_home: None,
+            deepseek_home: None,
+            orca: crate::orca_ide::Settings {
+                home: Some(orca.dir.path().to_owned()),
+                control: Default::default(),
+            },
+            ..Default::default()
+        });
+        service.rescan().await;
+        service
+    }
+
+    /// The interaction events up to the first that `last` accepts:
+    /// `(shown, id)`.
+    async fn interactions(
+        events: &mut tokio::sync::broadcast::Receiver<crate::Event>,
+        last: impl Fn(&(bool, String)) -> bool,
+    ) -> Vec<(bool, String)> {
+        let mut seen = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let event = match events.recv().await.unwrap() {
+                    crate::Event::Interaction(interaction) => (true, interaction.id),
+                    crate::Event::InteractionResolved { interaction, .. } => (false, interaction),
+                    _ => continue,
+                };
+                seen.push(event);
+                if last(seen.last().unwrap()) {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the service reports the interaction");
+        seen
+    }
+
+    async fn attached(service: &AgentService, expected: &[ProcessIdentity]) {
+        for _ in 0..500 {
+            let now: Vec<_> = service
+                .controllers_of(ControllerKind::Plugin)
+                .into_iter()
+                .map(|(_, process)| process)
+                .collect();
+            if now == expected {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the controllers did not become {expected:?}");
+    }
+
+    const WAITING: &str = "orca-prompt:approval-1@2";
+
+    #[tokio::test]
+    async fn a_launch_that_exits_while_unreachable_takes_its_controllers_with_it() {
+        let orca = Orca::start(&[STRUCTURED], accepted());
+        orca.running_chat();
+        orca.item("approval-1", 2, 2, approval());
+        let service = service(&orca).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        let mac = Mac::new();
+        let mut events = service.subscribe();
+
+        refresh(&service, &bridge, &mac);
+        let shown = interactions(&mut events, |(shown, _)| *shown).await;
+        assert_eq!(shown, [(true, WAITING.to_owned())]);
+        let launch = bridge.serving().unwrap().process;
+        attached(&service, &[launch]).await;
+
+        // Unreachable, the launch still there: nothing waits as far as is
+        // known, and the controller stays.
+        orca.down.store(true, Ordering::SeqCst);
+        refresh(&service, &bridge, &mac);
+        let hidden = interactions(&mut events, |(shown, _)| !*shown).await;
+        assert_eq!(hidden, [(false, WAITING.to_owned())]);
+        refresh(&service, &bridge, &mac);
+        attached(&service, &[launch]).await;
+
+        mac.exited.store(true, Ordering::SeqCst);
+        refresh(&service, &bridge, &mac);
+        attached(&service, &[]).await;
+        assert!(orca.methods().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_new_launch_resolves_what_the_old_one_showed_and_shows_its_own() {
+        let orca = Orca::start(&[STRUCTURED], accepted());
+        orca.running_chat();
+        orca.item("approval-1", 2, 2, approval());
+        let service = service(&orca).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        let mac = Mac::new();
+        let mut events = service.subscribe();
+
+        refresh(&service, &bridge, &mac);
+        interactions(&mut events, |(shown, _)| *shown).await;
+        let old = bridge.serving().unwrap().process;
+        attached(&service, &[old]).await;
+
+        // Another launch of Orca serves the same store.
+        mac.start.store(8, Ordering::SeqCst);
+        refresh(&service, &bridge, &mac);
+        let new = bridge.serving().unwrap().process;
+        assert_ne!(old, new);
+        let seen = interactions(&mut events, |(shown, _)| *shown).await;
+        assert_eq!(
+            seen,
+            [(false, WAITING.to_owned()), (true, WAITING.to_owned())]
+        );
+        attached(&service, &[new]).await;
+        assert!(orca.methods().is_empty());
+    }
+}

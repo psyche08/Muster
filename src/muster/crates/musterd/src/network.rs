@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
-use muster_core::roster::{Author, DeviceUpdate, Role};
+use muster_core::roster::{Author, DeviceUpdate, NetworkAccessMode, Role};
 use muster_core::{DeviceId, Invite, LocalPolicy, PortRule, Proto, Scope};
 use muster_net::pair::Verdict;
 use muster_proto::v1;
@@ -51,6 +51,61 @@ impl Daemon {
         self.stop_stale_vnet();
         Ok(())
     }
+    pub async fn set_network_access_mode(&self, mode: NetworkAccessMode) -> Result<(), Error> {
+        let snapshot = self.roster().read().unwrap().state().clone();
+        if !snapshot.is_admin(&self.device_id()) {
+            return Err(Error::Unauthorized(
+                "only a network admin can choose its access mode".into(),
+            ));
+        }
+        if snapshot.network_access == Some(mode) {
+            return Ok(());
+        }
+        let checks = async {
+            for member in snapshot.active_members() {
+                let peer = member.record.device_id;
+                if peer != self.device_id() {
+                    muster_net::scope_compat::probe_network_access(&self.node(), peer).await?;
+                }
+            }
+            Ok::<_, muster_net::Error>(())
+        };
+        if !matches!(
+            tokio::time::timeout(std::time::Duration::from_secs(10), checks).await,
+            Ok(Ok(()))
+        ) {
+            return Err(Error::Unavailable(
+                "All paired devices must be online and support network access modes".into(),
+            ));
+        }
+        let entry = {
+            let roster = self.roster().read().unwrap();
+            if roster.state() != &snapshot {
+                return Err(Error::Conflict(
+                    "Membership changed during compatibility checks; retry".into(),
+                ));
+            }
+            Author {
+                roster: &roster,
+                signer: self.signer().as_ref(),
+            }
+            .set_network_access(mode)?
+        };
+        let published = self.node().publish_if_current(entry, &snapshot, |entry| {
+            self.store()
+                .append_entries(std::slice::from_ref(entry))
+                .map(|_| ())
+                .map_err(|error| muster_net::Error::Io(error.to_string()))
+        })?;
+        if !published {
+            return Err(Error::Conflict(
+                "Membership changed during compatibility checks; retry".into(),
+            ));
+        }
+        let _ = self.changed.send(());
+        Ok(())
+    }
+
     /// This device is an active member of a network.
     pub fn has_network(&self) -> bool {
         let roster = self.roster().read().unwrap();
@@ -71,6 +126,12 @@ impl Daemon {
             let _ = self.changed.send(());
         }
         Ok(())
+    }
+
+    pub(crate) fn local_network_status(&self) -> v1::NetworkStatus {
+        let mut status = self.network_status();
+        self.desktop_permissions.project(self, &mut status);
+        status
     }
 
     pub fn network_status(&self) -> v1::NetworkStatus {
@@ -129,6 +190,21 @@ impl Daemon {
                         .map(|b| b.version.clone())
                         .unwrap_or_default(),
                     commit: build.map(|b| b.commit).unwrap_or_default(),
+                    presence_enrolled: m.joined_at.and_then(|id| {
+                        if m.record.kind == muster_core::DeviceKind::Phone {
+                            return None;
+                        }
+                        let original = match &roster.get(&id)?.body {
+                            muster_core::Body::Genesis { creator, .. } => creator,
+                            muster_core::Body::Add(record) => record,
+                            _ => return None,
+                        };
+                        original
+                            .presence_key
+                            .is_none()
+                            .then_some(m.record.presence_key.is_some())
+                    }),
+                    desktop_access: 0,
                     link: String::new(),
                 };
                 view.link = link_label(&view);
@@ -137,6 +213,7 @@ impl Daemon {
             .collect();
         v1::NetworkStatus {
             has_network: !roster.is_empty() && state.active(&me).is_some(),
+            access_mode: state.network_access_mode().as_str().into(),
             network_id: roster.network_id().map(|n| n.to_hex()).unwrap_or_default(),
             name: state.name.clone(),
             vnet_cidr: state
@@ -163,7 +240,11 @@ impl Daemon {
             .unwrap_or_default();
         let (manual_locked_use_owner, manual_locked_use_nonce, manual_locked_use_active) =
             self.locked_use.manual_status();
+        let (desktop_host_available, desktop_viewer_available) =
+            crate::desktop_session::available();
         v1::DeviceState {
+            desktop_host_available,
+            desktop_viewer_available,
             manual_locked_use_owner,
             manual_locked_use_nonce,
             manual_locked_use_active,
@@ -174,7 +255,8 @@ impl Daemon {
             iterm2_automation: {
                 #[cfg(target_os = "macos")]
                 {
-                    muster_platform::macos::automation::iterm_permission(false).into()
+                    // Never waits on iTerm2 (ADR 0399).
+                    muster_platform::macos::automation::iterm_status().into()
                 }
                 #[cfg(not(target_os = "macos"))]
                 {
@@ -192,7 +274,7 @@ impl Daemon {
                 #[cfg(target_os = "macos")]
                 {
                     if self.terminals().any(|t| t.source() == "ghostty") {
-                        muster_platform::macos::ghostty::permission(false).into()
+                        muster_platform::macos::ghostty::status().into()
                     } else {
                         String::new()
                     }
@@ -240,6 +322,7 @@ impl Daemon {
             },
             vip,
             vnet_up: self.vnet().is_some(),
+            can_retry_vnet: self.can_retry_vnet(),
             relay: format!("{:?}", self.node().relay_state()).to_ascii_lowercase(),
             uptime_secs: self.uptime_secs(),
         }
@@ -253,18 +336,55 @@ impl Daemon {
         }
         if self.agent().is_some() {
             services.push("agent".to_string());
+            #[cfg(any(unix, windows))]
+            services.push(muster_proto::TERMINAL_RUN_HISTORY.to_string());
             if self.agent().is_some_and(|a| a.cli_source().is_ok()) {
                 services.push("agent.orca.v1".to_string());
+                services.push(muster_proto::CLI_CATBOSS.to_string());
+                services.push(muster_proto::CLI_MODEL_OPTIONS.to_string());
+                services.push(muster_proto::CLI_CREATE_MODEL.to_string());
+                services.extend(
+                    muster_core::apps::NATIVE_CLIS
+                        .iter()
+                        .map(|c| format!("agent.{}.v1", c.provider)),
+                );
             }
+            // An app's own control route, only while this machine's owner
+            // has it on (ADR 0340, section 14).
+            services.extend(
+                muster_agent::profile::APPS
+                    .iter()
+                    .filter(|app| self.control_allowed(app))
+                    .filter_map(|app| app.runtime?.switch.map(str::to_string)),
+            );
+            // Folder names for a new session's directory (ADR 0389).
+            services.push(muster_proto::AGENT_DIRECTORIES.to_string());
+            // Problem reports about this device's sessions (ADR 0391).
+            if self.config.report_url.is_some() {
+                services.push(muster_proto::REPORTS.to_string());
+            }
+            services.push("agent.side_chat.v1".to_string());
             services.push("agent.attachments".to_string());
             services.push("agent.send.status.v1".to_string());
             services.push("agent.send.confirm.v1".to_string());
             services.push("agent.questions.v1".to_string());
-            if cfg!(target_os = "macos") {
+            // A send or side chat on a session whose process exited is
+            // resumed, not refused as ended (ADR 0383).
+            services.push(muster_proto::AGENT_SEND_EXITED.to_string());
+            if crate::agent_bridge::drives_desktop(self.platform().as_ref()) {
                 // Desktop Chat mode (Claude / ChatGPT apps through Accessibility).
                 services.push("agent.chat".to_string());
                 services.push("agent.chat.catalog.v1".to_string());
                 services.push("agent.chat.options".to_string());
+                #[cfg(windows)]
+                services.push("agent.chat.interactive.v1".to_string());
+            }
+            if crate::handler::APP_CONTROL {
+                // Desktop agent sessions take more than a prompt here (ADR
+                // 0384); a Windows host's Codex adapter only sends.
+                services.push(muster_proto::APP_CONTROL.to_string());
+            }
+            if cfg!(target_os = "macos") {
                 services.push("agent.options.v1".to_string());
                 services.push("agent.completion.v1".to_string());
                 services.push("agent.chat.locked.v1".to_string());
@@ -279,6 +399,8 @@ impl Daemon {
             services.push("terminal".to_string());
             services.push("terminal.create.locked.v1".to_string());
         }
+        #[cfg(any(windows, target_os = "macos"))]
+        services.push(crate::desktop_session::FIXED_KEYBOARD_SERVICE.to_string());
         services.push("presence.enrollment.v1".to_string());
         services.push("roster.multica.v1".to_string());
         if cfg!(target_os = "macos") && self.agent().is_some() {
@@ -305,6 +427,11 @@ impl Daemon {
     }
 
     pub async fn create_network(self: &Arc<Self>, name: &str, cidr: &str) -> Result<(), Error> {
+        if self.kind().controlled_only() {
+            return Err(Error::Invalid(
+                "a controlled-only (Linux) device cannot create a network; join one".into(),
+            ));
+        }
         if self.has_network() {
             return Err(Error::Conflict(
                 "this device is already in a network".into(),
@@ -403,6 +530,14 @@ impl Daemon {
             crate::parse_kind(device_kind)
                 .ok_or_else(|| Error::Invalid("kind must be desktop, phone or server".into()))?
         };
+        if let Some(fixed) = self.config.fixed_kind
+            && kind != fixed
+        {
+            return Err(Error::Invalid(format!(
+                "this device can only join as {}: Linux devices are controlled only",
+                crate::kind_str(fixed)
+            )));
+        }
         self.set_identity_labels(device_name, kind);
         if self.relay_text().as_deref() != Some(invite.relay.as_str()) {
             progress(
@@ -475,12 +610,24 @@ impl Daemon {
             if !scopes.is_empty() {
                 record.scopes = parse_scopes(scopes)?;
             }
+            // A Linux device serves and never acts: it joins with no access
+            // to other devices, whatever the approval offered (ADR 0404).
+            if record.kind.controlled_only() {
+                record.scopes.clear();
+            }
             if record
                 .scopes
                 .iter()
                 .any(|s| matches!(s, Scope::MulticaView | Scope::MulticaControl))
             {
                 return Err(Error::Invalid("Join without Multica permissions, then grant them after all members pass compatibility checks".into()));
+            }
+            if record.scopes.iter().any(Scope::is_desktop)
+                && join.candidate.version < muster_net::pair::VERSION
+            {
+                return Err(Error::Unavailable(
+                    "Update the joining device before granting desktop access".into(),
+                ));
             }
             Some(record)
         } else {
@@ -506,6 +653,54 @@ impl Daemon {
         };
         let _ = reply.send(verdict);
         drop(pending);
+        let _ = self.changed.send(());
+        Ok(())
+    }
+
+    pub fn rename_member(&self, device_id: &str, name: &str) -> Result<(), Error> {
+        let id =
+            DeviceId::from_hex(device_id).map_err(|e| Error::Invalid(format!("device id: {e}")))?;
+        if name.chars().any(char::is_control) {
+            return Err(Error::Invalid(
+                "Device names cannot contain control characters".into(),
+            ));
+        }
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 128 {
+            return Err(Error::Invalid(
+                "Enter a device name of 1 to 128 characters".into(),
+            ));
+        }
+        let entry = {
+            let roster = self.roster().read().unwrap();
+            if !roster.state().is_admin(&self.device_id()) {
+                return Err(Error::Unauthorized(
+                    "Only a network administrator can rename devices".into(),
+                ));
+            }
+            let member = roster
+                .state()
+                .active(&id)
+                .ok_or_else(|| Error::NotFound("Device is not an active member".into()))?;
+            if member.record.name == name {
+                return Ok(());
+            }
+            Author {
+                roster: &roster,
+                signer: self.signer().as_ref(),
+            }
+            .update(
+                id,
+                DeviceUpdate {
+                    name: Some(name.into()),
+                    role: None,
+                    scopes: None,
+                    vip: None,
+                },
+            )?
+        };
+        self.store().append_entries(std::slice::from_ref(&entry))?;
+        self.node().publish(entry)?;
         let _ = self.changed.send(());
         Ok(())
     }
@@ -545,10 +740,11 @@ impl Daemon {
         role: &str,
     ) -> Result<(), Error> {
         let parsed = parse_scopes(scopes)?;
-        if !parsed
+        let multica = parsed
             .iter()
-            .any(|s| matches!(s, Scope::MulticaView | Scope::MulticaControl))
-        {
+            .any(|s| matches!(s, Scope::MulticaView | Scope::MulticaControl));
+        let desktop = parsed.iter().any(Scope::is_desktop);
+        if !multica && !desktop {
             return self.set_scopes(device_id, scopes, role);
         }
         let snapshot = self.roster().read().unwrap().state().clone();
@@ -556,6 +752,18 @@ impl Daemon {
             for member in snapshot.active_members() {
                 let peer = member.record.device_id;
                 if peer == self.device_id() {
+                    continue;
+                }
+                if desktop {
+                    muster_net::scope_compat::probe_desktop(&self.node(), peer)
+                        .await
+                        .map_err(|_| {
+                            Error::Unavailable(
+                                "All active members must support desktop permissions".into(),
+                            )
+                        })?;
+                }
+                if !multica {
                     continue;
                 }
                 muster_net::scope_compat::probe(&self.node(), peer).await
@@ -567,7 +775,8 @@ impl Daemon {
             .await
             .map_err(|_| {
                 Error::Unavailable(
-                    "All members must be online and upgraded before granting Multica".into(),
+                    "All members must be online and upgraded before granting these permissions"
+                        .into(),
                 )
             })??;
         self.set_scopes_inner(device_id, scopes, role, Some(&snapshot))
@@ -597,11 +806,11 @@ impl Daemon {
         }
         if parsed
             .iter()
-            .any(|s| matches!(s, Scope::MulticaView | Scope::MulticaControl))
+            .any(|s| s.is_desktop() || matches!(s, Scope::MulticaView | Scope::MulticaControl))
             && compatibility.is_none()
         {
             return Err(Error::Unavailable(
-                "Multica permission issuance requires a network compatibility check".into(),
+                "Permission issuance requires a network compatibility check".into(),
             ));
         }
         let id =
@@ -637,8 +846,22 @@ impl Daemon {
             }
             .update(id, update)?
         };
-        self.node().publish(entry.clone())?;
-        self.persist(&[entry]);
+        if let Some(expected) = compatibility {
+            if !self.node().publish_if_current(entry, expected, |e| {
+                self.store()
+                    .append_entries(std::slice::from_ref(e))
+                    .map(|_| ())
+                    .map_err(|error| muster_net::Error::Io(error.to_string()))
+            })? {
+                return Err(Error::Conflict(
+                    "Membership changed during compatibility checks".into(),
+                ));
+            }
+            let _ = self.changed.send(());
+        } else {
+            self.node().publish(entry.clone())?;
+            self.persist(&[entry]);
+        }
         Ok(())
     }
 
@@ -651,6 +874,8 @@ impl Daemon {
             offer_agent: policy.offer_agent,
             offer_terminal: policy.offer_terminal,
             offer_tasks: policy.offer_tasks,
+            offer_network: policy.offer_network,
+            service_grants: Some(crate::service_access::view(&policy.service_grants)),
             web_window: policy.web_window.as_ref().map(|window| v1::WebWindow {
                 origin: window.origin.clone(),
             }),
@@ -658,8 +883,49 @@ impl Daemon {
     }
 
     pub fn set_policy(&self, view: &v1::Policy) -> Result<(), Error> {
+        let roster = self.roster().read().unwrap();
         let mut current = self.policy().write().unwrap();
+        let mut service_grants = view
+            .service_grants
+            .as_ref()
+            .map(crate::service_access::parse)
+            .transpose()?
+            .unwrap_or_else(|| current.service_grants.clone());
+        if !view
+            .service_grants
+            .as_ref()
+            .is_some_and(|g| g.manages_desktop)
+        {
+            service_grants.desktop = current.service_grants.desktop.clone();
+        }
+        let desktop_changed = service_grants.desktop != current.service_grants.desktop;
+        let mut desktop_pairings = current.desktop_pairings.clone();
+        if desktop_changed {
+            let assigned: BTreeSet<_> = service_grants
+                .desktop
+                .iter()
+                .flat_map(|g| &g.rules)
+                .flat_map(|r| r.devices.iter().copied())
+                .collect();
+            desktop_pairings.retain(|id, _| assigned.contains(id));
+            for peer in assigned {
+                if let std::collections::btree_map::Entry::Vacant(entry) =
+                    desktop_pairings.entry(peer)
+                {
+                    let pairing = muster_core::policy::DesktopPairing::current(
+                        roster.state(),
+                        self.device_id(),
+                        peer,
+                    )
+                    .ok_or_else(|| {
+                        Error::Invalid("Assign a current paired viewing device".into())
+                    })?;
+                    entry.insert(pairing);
+                }
+            }
+        }
         let policy = LocalPolicy {
+            desktop_pairings,
             open_ports: view
                 .open_ports
                 .iter()
@@ -670,6 +936,8 @@ impl Daemon {
             offer_agent: view.offer_agent,
             offer_terminal: view.offer_terminal,
             offer_tasks: view.offer_tasks,
+            offer_network: view.offer_network.or(current.offer_network),
+            service_grants,
             web_window: view
                 .web_window
                 .as_ref()
@@ -689,6 +957,9 @@ impl Daemon {
             multica_workspaces: current.multica_workspaces.clone(),
         };
         self.store().set_policy(&policy)?;
+        if desktop_changed {
+            self.desktop_permissions.changed();
+        }
         *current = policy;
         let _ = self.changed.send(());
         Ok(())
@@ -762,6 +1033,7 @@ fn link_label(member: &v1::MemberView) -> String {
 fn key_label(backend: &str) -> &str {
     match backend {
         "sep" => "Secure Enclave",
+        "tpm" => "Windows TPM",
         "soft" => "software (development)",
         "platform" => "platform keystore",
         "" => "not reported",

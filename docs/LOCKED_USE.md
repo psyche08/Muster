@@ -13,6 +13,78 @@ unlock, plugin terminal-state ordering, physical input, and multiple-display beh
 
 ## 1. Confirmed Direction and Choices for This Phase
 
+### 2026-11-17: the cover blackens the displays with a gamma table
+
+[ADR 0223](adr/0223-locked-use-blackens-displays-with-a-gamma-table.md)
+replaces the dimming of 2026-11-16. Under a locked Claude first turn the
+dimmed display let Claude's form appear, but the DDC read-back made the
+display connection reset two seconds later and the cover was lost. Now,
+once the console is unlocked and the displays have stayed as they are for
+three seconds, the watchdog sets each display's gamma table to all zeros and
+reads it back. A display that reads back black loses its panel; only a
+display that does not keeps it.
+
+- **Nothing is sent to the display.** The table lives in the window server,
+  so the display connection is not touched, and a person at the display
+  cannot make it brighter.
+- **The cover is still checked continuously.** A table that no longer reads
+  back black, or a change of displays, is a lost cover and stops the
+  transaction.
+- **The tables come back by themselves.** The watchdog has ColorSync put them
+  back at release, and macOS does so when the watchdog ends any other way.
+  The brightness record and its restore helper are gone.
+- **Black, not dim.** A blackened display shows nothing, the lock screen
+  included, until the cover is released.
+
+### 2026-11-16: the cover dims the displays it can (superseded)
+
+Superseded on 2026-11-17 by ADR 0223, above.
+
+[ADR 0222](adr/0222-locked-use-dims-displays.md) changes what the watchdog
+puts over a display. The cover still goes up as the black panel. Once the
+console is unlocked and the displays have stayed as they are for three
+seconds, the watchdog sets each display's brightness to zero and reads it
+back: through macOS for built-in and Apple displays, and over DDC/CI for
+other external displays. A display it dimmed loses its panel; only a display
+it cannot dim keeps it. A dimmed display has no window over the apps, so the
+Claude app's window is no longer occluded while Locked Use drives it.
+
+- **No DDC request while the display connection changes.** On the Mac
+  tested, a DDC request as the console locked, unlocked or a display woke
+  made the connection reset, which lost the cover and once undid a level.
+  So dimming waits for a steady, unlocked console, and the DDC reads stop
+  before the watchdog locks the console again.
+- **The cover is still checked continuously.** A display whose level is not
+  zero, a DDC display that stops answering, or a change of displays is a
+  lost cover, and it stops the transaction as a lost panel does.
+- **The levels come back.** The watchdog records them before it changes any
+  and puts native levels back at release. The panel helper, started by
+  musterd, puts each DDC level back once the display has been steady again
+  for three seconds, and removes it from the record only after reading it
+  back twice.
+- **Not a black screen.** At brightness zero many external displays still
+  show a dim picture, and a person at the display can raise it with its own
+  buttons; the read-back then stops the transaction.
+
+### 2026-11-13: a standing local dispatch grant
+
+[ADR 0199](adr/0199-local-dispatch-grant-for-locked-use.md) gives this Mac's
+scheduled lease a second holder: a named local service the owner granted with
+the `agent_dispatch` RPC.
+
+- **Scope.** The providers it may use, 1-16 canonical roots, and a lifetime of
+  at most 30 days. It can be revoked at any time.
+- **Two operations.** A creation in a root or below one, and a text send to a
+  session that one of this grant's own creations bound. There is no adoption.
+- **One reserved operation per lease**, exactly as for ADR 0097: only a stored
+  reservation opens the lease, no key arms it, and every OS call rechecks the
+  ADR 0087 switches and that this grant is still live. A lease refuses a job
+  of another grant.
+- **Bounded.** At most 30 locked leases in any rolling hour, counted at
+  reservation.
+- **Cleanup is unchanged:** the cover, the watchdog, plugin consumption, the
+  15 s window, the local-input stop and the relock before release.
+
 ### 2026-11-04: `locked.control` is the authorization
 
 [ADR 0120](adr/0120-locked-control-without-a-per-operation-signature.md) ends
@@ -150,7 +222,9 @@ use the same signed Locked Use continuation as sending. The operation binds its
 request ID, provider/session and complete selection payload. The owner checks
 authorization before unlock and during execution, uses the guarded OS worker,
 and returns the typed response after cleanup and relock. Foreground phones sign
-with their enrolled key; desktop requesters use presence authentication. An
+with their enrolled key. On a requesting Mac or Windows PC, Settings → This device
+can require a local identity check for each new Locked Use lease. This defaults
+to off ([ADR 0200](adr/0200-optional-requester-locked-use-auth.md), [ADR 0332](adr/0332-windows-requester-locked-use-auth.md)). An
 already unlocked Mac uses ordinary authorized execution with the switch enabled.
 
 The `agent.chat.locked.v1` service marks support. Clients reject older hosts for
@@ -560,6 +634,9 @@ pipes; no public endpoint lets external processes remove covers. Heartbeat loss,
 `locked-use.pending` records unfinished transactions; a daemon restart within the same audit session cannot issue
 another authorization. If late authorization cannot be proven finished, the local user must log out and back in; only a new audit session
 can clear this record. Deleting files or restarting the daemon cannot substitute for safe recovery.
+A watchdog that fails after writing the record and before raising its cover removes the record itself, confirms with `F` and
+exits: the owner asks the lock screen for authorization only after a ready cover report, so none can have started (ADR 0308).
+Its stderr and exit status reach musterd's log.
 
 Canceling a challenge not consumed by the plugin withdraws its own cover without requesting locking, preventing unsigned challenges from affecting
 an unlocked local user. Consumed authorization must complete cleanup using the terminal states and OS observations above.

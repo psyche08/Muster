@@ -6,16 +6,11 @@ import MusterCore
 // lifecycle labels all arrive from Shared Rust, never from parsing UI text.
 struct ReasoningRow: View {
     let block: Muster_App_ChatBlock
-    var expanded = false
+    var expanded: Bool? = nil
     @Environment(\.conversationStyle) private var style
 
-    private var disclosure = TranscriptDisclosure()
-    private var expansion: Binding<Bool> { disclosure.binding("reasoning", id: block.id, defaultValue: expanded) }
-
-    init(block: Muster_App_ChatBlock, expanded: Bool = false) {
-        self.block = block
-        self.expanded = expanded
-    }
+    var disclosure = TranscriptDisclosure()
+    private var expansion: Binding<Bool> { disclosure.binding("reasoning", id: block.id, defaultValue: expanded ?? block.defaultExpanded) }
 
     var body: some View {
         if style == .deepseek { deepseekBody } else { standardBody }
@@ -46,7 +41,7 @@ struct ReasoningRow: View {
                 }
         } label: {
             Label(block.title, systemImage: "brain")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .chatFont(.secondary).foregroundStyle(.secondary)
         }
         .tint(.secondary)
         .padding(.vertical, 4)
@@ -55,21 +50,17 @@ struct ReasoningRow: View {
 
 struct SessionNotice: View {
     let block: Muster_App_ChatBlock
-    private var expanded = false
+    var expanded = false
 
-    private var disclosure = TranscriptDisclosure()
+    var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("notice", id: block.id, defaultValue: expanded) }
-
-    init(block: Muster_App_ChatBlock) {
-        self.block = block
-    }
 
     var body: some View {
         DisclosureGroup(isExpanded: expansion) {
-            Text(block.message.text).font(.caption.monospaced())
+            Text(block.message.text).chatFont(.codeSmall)
                 .textSelection(.enabled).padding(.top, 6)
         } label: {
-            Text(block.title).font(.caption).lineLimit(2)
+            Text(block.title).chatFont(.caption).lineLimit(2)
         }
         .foregroundStyle(.secondary).tint(.secondary)
     }
@@ -101,13 +92,8 @@ struct SessionDiffCard: View {
     @Environment(\.conversationStyle) private var style
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
 
-    private var disclosure = TranscriptDisclosure()
+    var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("diff", id: file.id, defaultValue: expanded) }
-
-    init(file: Muster_App_ChatDiffFile, expanded: Bool = false) {
-        self.file = file
-        self.expanded = expanded
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -115,7 +101,7 @@ struct SessionDiffCard: View {
                 Button { expansion.wrappedValue.toggle() } label: {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "doc.text")
-                        Text(file.path).font(.subheadline.monospaced()).lineLimit(2)
+                        Text(file.path).chatFont(.secondary).lineLimit(2)
                             .truncationMode(.middle)
                         Spacer(minLength: 0)
                         Text("+\(file.added)").foregroundStyle(.green)
@@ -136,7 +122,7 @@ struct SessionDiffCard: View {
                 .accessibilityLabel(copied ? "Diff copied" : "Copy diff")
                 .onChange(of: file.patch) { _, _ in copied = false }
             }
-            .font(.caption).padding(10)
+            .chatFont(.caption).padding(10)
             if expansion.wrappedValue {
                 Divider()
                 ScrollView(.vertical) {
@@ -151,7 +137,7 @@ struct SessionDiffCard: View {
                 .frame(maxHeight: 320)
                 if file.truncated {
                     Text("Preview shortened · Copy includes the full supplied diff")
-                        .font(.caption).foregroundStyle(.secondary).padding(8)
+                        .chatFont(.caption).foregroundStyle(.secondary).padding(8)
                 }
             }
         }
@@ -172,7 +158,7 @@ struct SessionDiffCard: View {
                 .foregroundStyle(line.kind == "meta" ? palette.secondary : palette.text)
             Spacer(minLength: 0)
         }
-        .font(.system(size: ChatStyle.secondarySize, design: .monospaced))
+        .chatFont(.code)
         .padding(.vertical, 2).padding(.trailing, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Rectangle().fill(line.kind == "add" ? Color.green.opacity(0.12)

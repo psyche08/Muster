@@ -22,12 +22,33 @@ use crate::node::Node;
 use crate::stream::{MAX_MESSAGE, read_message, write_message};
 
 pub const SERVICE: &str = "pair";
-pub const VERSION: u32 = 1;
+// The join wire payload is unchanged. V2 indicates support for the signed
+// NetworkAccess entry; V1 is accepted by a roster using its implicit mode.
+pub const VERSION: u32 = 3;
+pub(crate) const MODE_VERSION: u32 = 2;
+
+pub(crate) fn can_read(roster: &Roster, version: u32) -> bool {
+    use muster_core::roster::Body;
+    if version < MODE_VERSION && roster.state().network_access.is_some() {
+        return false;
+    }
+    version >= VERSION
+        || !roster.entries().any(|entry| {
+            let scopes = match &entry.body {
+                Body::Genesis { creator, .. } | Body::Add(creator) => Some(&creator.scopes),
+                Body::Update { update, .. } => update.scopes.as_ref(),
+                _ => None,
+            };
+            scopes.is_some_and(|s| s.iter().any(muster_core::Scope::is_desktop))
+        })
+}
+pub(crate) const LEGACY_VERSION: u32 = 1;
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// A joiner waiting for the admin's answer.
 #[derive(Clone, Debug)]
 pub struct Candidate {
+    pub version: u32,
     pub invite_id: [u8; 32],
     pub record: DeviceRecord,
 }
@@ -45,9 +66,50 @@ pub type Approver = Arc<dyn Fn(Candidate) -> oneshot::Receiver<Verdict> + Send +
 pub struct Pairing {
     invites: Mutex<HashMap<[u8; 32], Invite>>,
     approver: Mutex<Option<Approver>>,
+    /// Admins this device is joining through, by concurrent joins. Their links
+    /// carry enrollment, so membership enforcement leaves them open.
+    joining: Mutex<HashMap<DeviceId, usize>>,
+}
+
+/// Marks a join in progress until dropped.
+pub(crate) struct Joining<'a> {
+    pairing: &'a Pairing,
+    admin: DeviceId,
+}
+
+impl Drop for Joining<'_> {
+    fn drop(&mut self) {
+        let mut joining = self.pairing.joining.lock().unwrap();
+        if let Some(count) = joining.get_mut(&self.admin) {
+            *count -= 1;
+            if *count == 0 {
+                joining.remove(&self.admin);
+            }
+        }
+    }
 }
 
 impl Pairing {
+    /// Starts a join through `admin`; true when it is the only one.
+    pub(crate) fn begin_join(&self, admin: DeviceId) -> (Joining<'_>, bool) {
+        let mut joining = self.joining.lock().unwrap();
+        let count = joining.entry(admin).or_default();
+        *count += 1;
+        let first = *count == 1;
+        drop(joining);
+        (
+            Joining {
+                pairing: self,
+                admin,
+            },
+            first,
+        )
+    }
+
+    pub fn is_joining(&self, admin: &DeviceId) -> bool {
+        self.joining.lock().unwrap().contains_key(admin)
+    }
+
     pub fn set_approver(&self, approver: Approver) {
         *self.approver.lock().unwrap() = Some(approver);
     }
@@ -142,8 +204,14 @@ pub async fn serve(
     mut send: SendStream,
     mut recv: RecvStream,
     generation: u64,
+    version: u32,
 ) {
     let result: Result<(), Error> = async {
+        if !can_read(&node.roster().read().unwrap(), version) {
+            let reason = "Update Muster to read the access permissions in this network";
+            write_message(&mut send, &encode_response(STATUS_REJECTED, &[], reason)).await?;
+            return Err(Error::Unauthorized(reason.into()));
+        }
         let request = read_message(&mut recv, 8192)
             .await?
             .ok_or_else(|| Error::Protocol("no pair request".into()))?;
@@ -191,7 +259,7 @@ pub async fn serve(
                 peer.short(),
                 peer.fingerprint()
             );
-            node.adopt(peer, connection.clone(), generation);
+            node.register_link(peer, connection, generation);
             return Ok(());
         }
         let approver = node
@@ -205,20 +273,43 @@ pub async fn serve(
         let verdict = tokio::select! {
             biased;
             _ = connection.closed() => return Err(Error::Io("pairing connection closed".into())),
-            verdict = tokio::time::timeout(APPROVAL_TIMEOUT, approver(Candidate { invite_id, record })) => {
+            verdict = tokio::time::timeout(APPROVAL_TIMEOUT, approver(Candidate { invite_id, record, version })) => {
                 verdict.map_err(|_| Error::Timeout("pairing approval"))?
                     .map_err(|_| Error::Protocol("approver dropped".into()))?
             }
         };
         match verdict {
             Verdict::Approve(record) => {
-                let entries = node.author_add(record, generation)?;
+                let result = async {
+                    let mut checked = None;
+                    if record.scopes.iter().any(muster_core::Scope::is_desktop) {
+                        if version < VERSION { return Err(Error::Unauthorized("Update the joining device for desktop permissions".into())); }
+                        let snapshot = node.roster().read().unwrap().state().clone();
+                        tokio::time::timeout(Duration::from_secs(10), async {
+                            for member in snapshot.active_members() {
+                                if member.record.device_id != node.device_id() {
+                                    crate::scope_compat::probe_desktop(node, member.record.device_id).await?;
+                                }
+                            }
+                            Ok::<_,Error>(())
+                        }).await.map_err(|_| Error::Timeout("desktop compatibility"))??;
+                        checked = Some(snapshot);
+                    }
+                    node.author_add(record, generation, version, checked.as_ref())
+                }.await;
+                let entries = match result {
+                    Ok(entries) => entries,
+                    Err(error) => {
+                        write_message(&mut send, &encode_response(STATUS_REJECTED, &[], &error.to_string())).await?;
+                        return Err(error);
+                    }
+                };
                 node.pairing().invites.lock().unwrap().remove(&invite_id);
                 write_message(&mut send, &encode_response(STATUS_ACCEPTED, &entries, "")).await?;
                 log::info!("paired {} ({})", peer.short(), peer.fingerprint());
                 // From here on this is a member link: tracked, synced, and
                 // subject to membership enforcement like any other.
-                node.adopt(peer, connection.clone(), generation);
+                node.register_link(peer, connection, generation);
             }
             Verdict::Reject(reason) => {
                 write_message(&mut send, &encode_response(STATUS_REJECTED, &[], &reason)).await?;
@@ -251,7 +342,12 @@ pub async fn join(
     let (connection, mut send, mut recv) =
         tokio::time::timeout(crate::reconnect::CONNECT_TIMEOUT, async {
             let connection = node.connect_pinned(invite.admin_id).await?;
-            let (send, recv) = node.open_on(&connection, SERVICE, VERSION).await?;
+            let (send, recv) = match node.open_on(&connection, SERVICE, VERSION).await {
+                Err(Error::Unauthorized(_)) => {
+                    node.open_on(&connection, SERVICE, MODE_VERSION).await?
+                }
+                result => result?,
+            };
             Ok::<_, Error>((connection, send, recv))
         })
         .await

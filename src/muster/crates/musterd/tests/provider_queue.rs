@@ -89,6 +89,7 @@ async fn independent_clients(cancel_first: bool) {
         claude_desktop: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         ..Default::default()
     });
     config.terminal = None;
@@ -106,16 +107,10 @@ async fn independent_clients(cancel_first: bool) {
             release: Mutex::new(wait),
         }));
     }
-    let first = muster_rpc::Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
-    let second = muster_rpc::Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let first =
+        muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
+    let second =
+        muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let request = |index: usize| {
         Req::AgentSend(v1::AgentSendRequest {
             op_id: format!("client-{index}"),

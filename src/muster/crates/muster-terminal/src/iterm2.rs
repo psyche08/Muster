@@ -9,14 +9,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
+#[cfg(unix)]
 use futures_util::{SinkExt, StreamExt};
 use prost::Message as _;
+#[cfg(unix)]
 use tokio::net::UnixStream;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
+#[cfg(unix)]
 use tokio_tungstenite::tungstenite::Message;
+#[cfg(unix)]
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+#[cfg(unix)]
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 
+use crate::grid::is_wide;
 use crate::proto::client_originated_message::Submessage as Req;
 use crate::proto::server_originated_message::Submessage as Resp;
 use crate::proto::{
@@ -25,7 +31,10 @@ use crate::proto::{
     ServerOriginatedMessage, SessionSummary, SplitTreeNode,
     split_tree_node::split_tree_link::Child,
 };
-use crate::{Capture, CapturedLine, Error, TerminalFrame, TerminalLine, TerminalSession};
+use crate::{
+    Capture, CapturedLine, Error, StyledRow, TerminalFrame, TerminalLine, TerminalSession,
+};
+use muster_proto::v1::TerminalTheme;
 
 pub const SUBPROTOCOL: &str = "api.iterm2.com";
 pub const LIBRARY_VERSION: &str = "rust 0.1";
@@ -33,7 +42,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Screen updates within this window collapse into one fetch.
 const COALESCE: Duration = Duration::from_millis(16);
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "iterm2_tests.rs"]
 mod simulation_tests;
 
@@ -51,9 +60,9 @@ impl Cookie {
                 cookie: cookie.to_string(),
                 key: key.to_string(),
             }),
-            _ => Err(Error::Unavailable(format!(
-                "expected \"COOKIE KEY\", got {raw:?}"
-            ))),
+            _ => Err(Error::Unavailable(
+                "iTerm2 returned an incomplete cookie/key pair".into(),
+            )),
         }
     }
 
@@ -69,15 +78,21 @@ impl Cookie {
     /// The in-process NSAppleScript shim replaces this once muster-platform
     /// carries it; `osascript` attributes to the same responsible process.
     pub async fn request(app: &str, name: &str) -> Result<Self, Error> {
+        let target = if app == "iTerm2" {
+            r#"application id "com.googlecode.iterm2""#.to_owned()
+        } else {
+            format!(
+                "application \"{}\"",
+                app.replace('\\', "\\\\").replace('"', "\\\"")
+            )
+        };
         let script = format!(
-            "tell application \"{}\" to request cookie and key for app named \"{}\"",
-            app.replace('"', ""),
-            name.replace('"', "")
+            "on run argv\ntell {target} to request cookie and key for app named (item 1 of argv)\nend run"
         );
         let output = tokio::time::timeout(
             REQUEST_TIMEOUT,
             tokio::process::Command::new("/usr/bin/osascript")
-                .args(["-e", &script])
+                .args(["-e", &script, "--", name])
                 .kill_on_drop(true)
                 .output(),
         )
@@ -130,6 +145,12 @@ pub struct Iterm2 {
 }
 
 impl Iterm2 {
+    #[cfg(not(unix))]
+    pub async fn connect(_: &Path, _: &Cookie, _: &str) -> Result<Arc<Self>, Error> {
+        Err(Error::Unavailable("iTerm2 requires macOS".into()))
+    }
+
+    #[cfg(unix)]
     pub async fn connect(
         socket: &Path,
         cookie: &Cookie,
@@ -306,12 +327,13 @@ impl Iterm2 {
         }
     }
 
-    /// The visible screen (or the last `trailing` lines) with cursor.
+    /// The visible screen (or the last `trailing` lines) with its colours
+    /// and attributes, and the cursor.
     pub async fn buffer(
         &self,
         session: &str,
         trailing: Option<i32>,
-    ) -> Result<(Vec<String>, (u32, u32)), Error> {
+    ) -> Result<(Vec<StyledRow>, (u32, u32)), Error> {
         let line_range = match trailing {
             Some(n) => LineRange {
                 trailing_lines: Some(n),
@@ -326,7 +348,7 @@ impl Iterm2 {
             .request(Req::GetBufferRequest(GetBufferRequest {
                 session: Some(session.to_string()),
                 line_range: Some(line_range),
-                include_styles: Some(false),
+                include_styles: Some(true),
             }))
             .await?;
         let Resp::GetBufferResponse(reply) = reply else {
@@ -338,13 +360,77 @@ impl Iterm2 {
                 reply.status()
             )));
         }
-        let cursor = screen_cursor(&reply);
-        let lines = reply
-            .contents
-            .into_iter()
-            .map(|l| l.text.unwrap_or_default())
-            .collect();
-        Ok((lines, cursor))
+        let (x, y) = screen_cursor(&reply);
+        let lines: Vec<StyledRow> = reply.contents.into_iter().map(styled_row).collect();
+        // iTerm2 counts the cursor in cells; the wire counts characters.
+        let x = lines.get(y as usize).map_or(x, |row| {
+            crate::char_index(row.text.chars().count(), &row.cells, x)
+        });
+        Ok((lines, (x, y)))
+    }
+
+    /// The session profile's colours, font and cursor (ADR 0376). Display
+    /// only; a refusal or an older iTerm2 leaves the client's default.
+    pub async fn theme(&self, session: &str) -> Result<TerminalTheme, Error> {
+        let reply = self
+            .request(Req::GetProfilePropertyRequest(
+                crate::proto::GetProfilePropertyRequest {
+                    session: Some(session.to_string()),
+                    keys: crate::theme::ITERM2_KEYS
+                        .iter()
+                        .map(|k| k.to_string())
+                        .collect(),
+                },
+            ))
+            .await?;
+        let Resp::GetProfilePropertyResponse(reply) = reply else {
+            return Err(Error::Protocol(
+                "unexpected GetProfileProperty reply".into(),
+            ));
+        };
+        if reply.status() != crate::proto::get_profile_property_response::Status::Ok {
+            return Err(Error::NotFound(format!(
+                "profile of {session}: {:?}",
+                reply.status()
+            )));
+        }
+        Ok(crate::theme::from_iterm2(reply.properties.iter().map(
+            |p| {
+                (
+                    p.key.as_deref().unwrap_or_default(),
+                    p.json_value.as_deref().unwrap_or_default(),
+                )
+            },
+        )))
+    }
+
+    /// The session's grid in cells, which the text alone cannot tell
+    /// (trailing blank cells are not reported).
+    pub async fn grid_size(&self, session: &str) -> Result<(u32, u32), Error> {
+        let reply = self
+            .request(Req::GetPropertyRequest(crate::proto::GetPropertyRequest {
+                identifier: Some(crate::proto::get_property_request::Identifier::SessionId(
+                    session.to_string(),
+                )),
+                name: Some("grid_size".into()),
+            }))
+            .await?;
+        let Resp::GetPropertyResponse(reply) = reply else {
+            return Err(Error::Protocol("unexpected GetProperty reply".into()));
+        };
+        let value: serde_json::Value = serde_json::from_str(reply.json_value())
+            .map_err(|e| Error::Protocol(format!("grid_size: {e}")))?;
+        let dimension = |name: &str| {
+            value
+                .get(name)
+                .and_then(serde_json::Value::as_u64)
+                .filter(|n| *n > 0 && *n <= 4096)
+                .map(|n| n as u32)
+        };
+        match (dimension("width"), dimension("height")) {
+            (Some(width), Some(height)) => Ok((width, height)),
+            _ => Err(Error::Protocol("grid_size: missing dimensions".into())),
+        }
     }
 
     /// Session variables (e.g. "session.jobPid", "session.tty") as JSON values.
@@ -586,33 +672,49 @@ impl Iterm2 {
         self.subscribe(NotificationType::NotifyOnTerminateSession, None)
             .await?;
         let mut rev = since_rev;
+        // Appearance and grid width are display only: an older iTerm2 that
+        // refuses them still gets a working (default-styled) view.
+        let theme = self
+            .theme(session)
+            .await
+            .inspect_err(|e| log::debug!("iTerm2 profile theme unavailable: {e}"))
+            .ok();
+        let grid = self.grid_size(session).await.ok();
         let (lines, cursor) = self.buffer(session, None).await?;
         rev += 1;
+        let width = |lines: &[StyledRow]| {
+            lines
+                .iter()
+                // Cells for current clients; characters for clients that
+                // draw one character per column (ADR 0376).
+                .map(|l| crate::row_cells(&l.text, &l.cells).max(l.text.chars().count() as u32))
+                .max()
+                .unwrap_or(0)
+                .max(grid.map_or(0, |g| g.0))
+        };
         let full = TerminalFrame {
             session: session.to_string(),
             rev,
             full: true,
-            cols: lines
-                .iter()
-                .map(|l| l.chars().count() as u32)
-                .max()
-                .unwrap_or(0),
+            cols: width(&lines),
             rows: lines.len() as u32,
             lines: lines
                 .iter()
                 .enumerate()
-                .map(|(i, text)| TerminalLine {
+                .map(|(i, row)| TerminalLine {
                     index: i as u32,
-                    text: text.clone(),
-                    styles: Vec::new(),
+                    text: row.text.clone(),
+                    styles: row.styles.clone(),
+                    cell_widths: row.cells.clone(),
                 })
                 .collect(),
             cursor_x: cursor.0,
             cursor_y: cursor.1,
             ended: false,
+            theme,
             ..Default::default()
         };
-        let mut previous: Vec<String> = lines;
+        let mut previous: Vec<StyledRow> = lines;
         let mut previous_cursor = cursor;
         if frames.send(full).await.is_err() {
             return Ok(());
@@ -668,7 +770,7 @@ impl Iterm2 {
             }
             // Never silently leave an attached view displaying stale output.
             let (lines, cursor) = self.buffer(session, None).await?;
-            let delta = crate::line_delta(&previous, &lines);
+            let delta = crate::styled_line_delta(&previous, &lines);
             if delta.is_none() && previous_cursor == cursor {
                 continue;
             }
@@ -683,11 +785,7 @@ impl Iterm2 {
                 session: session.to_string(),
                 rev,
                 full: delta.full,
-                cols: previous
-                    .iter()
-                    .map(|l| l.chars().count() as u32)
-                    .max()
-                    .unwrap_or(0),
+                cols: width(&previous),
                 rows: previous.len() as u32,
                 lines: delta.lines,
                 cursor_x: cursor.0,
@@ -700,6 +798,122 @@ impl Iterm2 {
             }
         }
         Ok(())
+    }
+}
+
+fn cell_color(standard: Option<u32>, rgb: Option<&crate::proto::RgbColor>) -> crate::grid::Color {
+    if let Some(index) = standard.filter(|n| *n < 256) {
+        return 0x0200_0000 | index;
+    }
+    if let Some(c) = rgb {
+        let channel = |v: Option<u32>| v.unwrap_or(0).min(255);
+        return 0x0100_0000 | (channel(c.red) << 16) | (channel(c.green) << 8) | channel(c.blue);
+    }
+    0
+}
+
+fn cell_style(style: &crate::proto::CellStyle) -> crate::grid::Style {
+    use crate::grid::*;
+    use crate::proto::cell_style::{BgColor, FgColor};
+    let fg = match &style.fg_color {
+        Some(FgColor::FgStandard(n)) => cell_color(Some(*n), None),
+        Some(FgColor::FgRgb(c)) => cell_color(None, Some(c)),
+        _ => 0,
+    };
+    let bg = match &style.bg_color {
+        Some(BgColor::BgStandard(n)) => cell_color(Some(*n), None),
+        Some(BgColor::BgRgb(c)) => cell_color(None, Some(c)),
+        _ => 0,
+    };
+    let mut flags = 0;
+    for (on, flag) in [
+        (style.bold(), FLAG_BOLD),
+        (style.italic(), FLAG_ITALIC),
+        (style.underline(), FLAG_UNDERLINE),
+        (style.inverse(), FLAG_INVERSE),
+        (style.faint(), FLAG_DIM),
+        (style.strikethrough(), FLAG_STRIKE),
+    ] {
+        if on {
+            flags |= flag;
+        }
+    }
+    Style { fg, bg, flags }
+}
+
+/// One iTerm2 line as a row (ADR 0376): its characters, one style unit and
+/// one cell width each, then the styles of the blank cells past the text.
+/// A cell holding several code points gives the first its cell and the rest
+/// none; the empty cell after a wide character is that character's right half
+/// and any other empty cell is a blank. Wide means wide in the shared table or
+/// followed by an emoji presentation selector: a character iTerm2 draws wide
+/// that the table calls narrow keeps a blank after it, so the layout still
+/// matches iTerm2's cells, while an uninitialized cell after any narrow
+/// character (common between TUI borders) is never taken for a right half.
+fn styled_row(line: crate::proto::LineContents) -> crate::StyledRow {
+    use crate::grid::{Cell, Style, encode_styles};
+    let text = line.text.unwrap_or_default();
+    let cell_styles: Vec<Style> = line
+        .style
+        .iter()
+        .flat_map(|s| std::iter::repeat_n(cell_style(s), s.repeats.unwrap_or(1).max(1) as usize))
+        .collect();
+    let style_at = |cell: usize| cell_styles.get(cell).copied().unwrap_or_default();
+    let mut chars: Vec<Cell> = Vec::with_capacity(text.len());
+    let mut widths: Vec<u8> = Vec::with_capacity(text.len());
+    let mut points = text.chars();
+    let mut cell = 0usize;
+    if !line.code_points_per_cell.is_empty() {
+        // The character whose cell came last, if it is wide.
+        let mut wide_before: Option<usize> = None;
+        for run in &line.code_points_per_cell {
+            for _ in 0..run.repeats.unwrap_or(1).max(1) {
+                let n = run.num_code_points.unwrap_or(1).max(0) as usize;
+                if n == 0 {
+                    match wide_before.take() {
+                        Some(base) => widths[base] = 2,
+                        None => {
+                            chars.push(Cell::new(' ', style_at(cell)));
+                            widths.push(1);
+                        }
+                    }
+                    cell += 1;
+                    continue;
+                }
+                let base = chars.len();
+                let mut wide = false;
+                for k in 0..n {
+                    let Some(ch) = points.next() else { break };
+                    // An emoji presentation selector makes its base wide.
+                    wide |= is_wide(ch) || ch == '\u{FE0F}';
+                    chars.push(Cell::new(ch, style_at(cell)));
+                    widths.push(u8::from(k == 0));
+                }
+                wide_before = (wide && chars.len() > base).then_some(base);
+                cell += 1;
+            }
+        }
+    }
+    // Text iTerm2 gave no cells for is laid out as it draws it.
+    let rest: String = points.collect();
+    for (ch, w) in rest.chars().zip(crate::drawn_cells(&rest)) {
+        chars.push(Cell::new(ch, style_at(cell)));
+        widths.push(w);
+        cell += w as usize;
+    }
+    let row_text: String = chars.iter().map(|c| c.ch).collect();
+    if widths.iter().all(|w| *w == 1) {
+        widths.clear();
+    }
+    let blanks = cell_styles
+        .iter()
+        .skip(cell)
+        .map(|style| Cell::new(' ', *style));
+    let units: Vec<Cell> = chars.into_iter().chain(blanks).collect();
+    crate::StyledRow {
+        text: row_text,
+        styles: encode_styles(&units),
+        cells: widths,
     }
 }
 
@@ -791,7 +1005,7 @@ fn create_window_request(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod creation_tests {
     use super::*;
     #[test]
@@ -817,7 +1031,7 @@ mod creation_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod native_protocol_tests {
     use super::*;
     use crate::proto::*;
@@ -945,7 +1159,7 @@ mod native_protocol_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod disconnect_tests {
     use super::*;
     #[tokio::test]
@@ -964,6 +1178,10 @@ mod disconnect_tests {
                         }
                         Req::GetBufferRequest(_) => {
                             Resp::GetBufferResponse(crate::proto::GetBufferResponse::default())
+                        }
+                        // An iTerm2 that refuses appearance requests still attaches.
+                        Req::GetProfilePropertyRequest(_) | Req::GetPropertyRequest(_) => {
+                            Resp::Error("unsupported".into())
                         }
                         other => panic!("unexpected request {other:?}"),
                     };
@@ -1000,5 +1218,54 @@ mod disconnect_tests {
                 .unwrap()
                 .unwrap();
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod row_tests {
+    use super::*;
+    use crate::grid::decode_styles;
+    use crate::proto::{CellStyle, CodePointsPerCell, LineContents, cell_style::FgColor};
+
+    fn cells(num_code_points: i32, repeats: i32) -> CodePointsPerCell {
+        CodePointsPerCell {
+            num_code_points: Some(num_code_points),
+            repeats: Some(repeats),
+        }
+    }
+
+    fn style(fg: Option<u32>, repeats: u32) -> CellStyle {
+        CellStyle {
+            fg_color: fg.map(FgColor::FgStandard),
+            repeats: Some(repeats),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_line_becomes_one_unit_per_character_with_its_cell_widths() {
+        let row = styled_row(LineContents {
+            text: Some("中an\u{303}".into()),
+            code_points_per_cell: vec![
+                cells(1, 1),
+                cells(0, 1),
+                cells(1, 1),
+                cells(2, 1),
+                cells(0, 1),
+            ],
+            style: vec![style(Some(1), 2), style(None, 3), style(Some(4), 1)],
+            ..Default::default()
+        });
+        assert_eq!(
+            row.text, "中an\u{303} ",
+            "an empty cell after a narrow one is a blank"
+        );
+        assert_eq!(row.cells, vec![2, 1, 1, 0, 1]);
+        let runs: Vec<(u16, u32)> = decode_styles(&row.styles)
+            .iter()
+            .map(|r| (r.len, r.style.fg))
+            .collect();
+        assert_eq!(runs, [(1, 0x0200_0001), (4, 0), (1, 0x0200_0004)]);
+        assert_eq!(crate::row_cells(&row.text, &row.cells), 5);
     }
 }

@@ -112,13 +112,22 @@ Cache policy sources (checked 2026-10-01):
 [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime),
 [Claude prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
 
-Price snapshot: 2026-09-28, from
-[ccusage](https://github.com/ccusage/ccusage/tree/ce7d60cf9877f9fac8d397ba208311b153b300e2),
-`rust/crates/ccusage-core/src/models-dev-pricing.json` (OpenAI/Claude subset) and
-`fast-multiplier-overrides.json`. The data is bundled for offline rendering; its
-age is visible in the cost tooltip. Update the dated snapshot as prices change.
-[MIT attribution](third-party/ccusage-LICENSE.txt). Parsing and calculation are
-implemented in Shared Rust; no ccusage process runs on the phone.
+Shared Rust bundles an offline OpenAI and Claude price catalog. Each estimate
+shows the catalog date. The bundle includes published Fast, Flex and Ultrafast
+multipliers and keeps the last rates for delisted model IDs used in older
+transcripts. The revision and date are in `usage-price-tiers.json`.
+Desktop daemons check the same two tables on this repository's main branch
+once a day and price with them when they are valid and newer
+([ADR 0390](adr/0390-daily-price-catalog-refresh.md)), so landing a refresh
+reaches installed desktops without a release.
+
+To refresh both tables, run
+`python3 scripts/refresh-usage-prices.py /path/to/ccusage <tag-or-commit>`
+against a [ccusage checkout](https://github.com/ccusage/ccusage).
+Review the diff against [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
+and [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing),
+including the supplemental Claude entries in the script.
+[MIT attribution](third-party/ccusage-LICENSE.txt).
 
 ## Conversation styles (2026-09-28)
 
@@ -139,7 +148,11 @@ and no Claude font or logo asset is copied. DeepSeek follows the DeepSeek Harnes
 0.2.1 client's alias palette (white/#151517 canvas, bluish surfaces, four label
 levels, business blue for actions and links, 20pt user bubbles and a 28pt
 composer panel), uses system typography, and is otherwise identical in behavior.
-All three styles follow system light/dark appearance and retain Markdown,
+Every Apple Agent-session surface takes its type from one token table
+(`ChatFont` in `ChatStyle.swift`) whose macOS values are Codex desktop's
+defaults; the Claude style enlarges the body and composer by 1.125 and the
+DeepSeek style keeps a 1.5 body line height
+([ADR 0342](adr/0342-codex-typography-tokens.md)). All three styles follow system light/dark appearance and retain Markdown,
 collapsed activity/compact context, file changes, turn accounting, attachments
 and preview. The Mac session header and trace page use the DeepSeek Harness
 chrome and layout for every style; see
@@ -479,6 +492,35 @@ supervisor drives one task's desktop conversations through
   provider receipt, not that the model has finished. The supervisor reads
   turn completion and artifacts through the read-only interfaces.
 
+## Dispatch grant (2026-11-13)
+
+[ADR 0199](adr/0199-local-dispatch-grant-for-locked-use.md). A named local
+service creates sessions and sends to them on a locked Mac through
+`muster rpc --request -`. JSON names one action:
+`{"agent_dispatch":{"action":{"<action>":{...}}}}`.
+
+| Action | Fields | Effect |
+|---|---|---|
+| `grant` | `name`, `providers` (`claude`, `codex`), `roots` (1-16 existing directories, not `/`), `ttl_seconds` (at most 30 days) | The local owner grants it. Roots are stored canonical. Granting the name again replaces the scope and lifetime and keeps the bound sessions and records. At most 4 names. |
+| `revoke` / `status` | `name` | Stops new operations at once, or reports scope, lifetime, bound sessions, locked leases in the last hour, records and unknown operations. |
+| `create` | `grant`, `request` (an `agent_native_create` request) | Creates a session in a root or below one, with the request's model and effort. Its receipt binds the new session to the grant. |
+| `send` | `grant`, `request` (an `agent_send` request, text only) | Sends to a session this grant's own creation bound. `/compact` is an ordinary send. |
+
+- **Answers** are the `op_result` of the plain RPC: `applied` (a creation's
+  `result_id` is the new session), `duplicate` for a repeated op_id,
+  `rejected` when nothing was sent, `unknown` when it may have been. An
+  unknown operation is never replayed; do not send it again under a new
+  op_id.
+- **Refusals reserve nothing:** outside the grant (directory, provider, a
+  session the grant did not create), expired, revoked, 30 locked leases in the
+  last hour, an undrivable desktop, or a busy console.
+- **Locked Mac.** One scheduled Locked Use lease per operation (see
+  LOCKED_USE.md). **Unlocked Mac.** The scheduler grant's quiet path. Send
+  every create and send through the grant either way, so every session is
+  bound.
+- **No adoption.** A session created through the plain RPC, or the owner's
+  own, cannot be driven through the grant.
+
 ## Desktop Chat mode
 
 The Claude and ChatGPT apps' ordinary conversations, read and driven through
@@ -519,9 +561,11 @@ you intended. Review the message and confirm its UTF-8 SHA-256 equals
 digest, provider and directory, a short TTL, and named model and effort
 (e.g. `native-app` and `default`, since this creation retains Codex's current
 choices). The bridge consumes the grant for its pending operation. Do not
-also submit an `operate` request. Status then shows the durable operation
-and its provider session. The local grant owner can revoke the grant when
-finished. An expired proposal requires a new authorized dispatch.
+also submit an `operate` request. Once that operation returns, the bridge
+closes the grant however it ended, so it never holds the Mac's one live
+grant for another run (ADR 0225). Status then shows the durable operation
+and its provider session. An expired proposal or a failed run requires a
+new authorized dispatch.
 
 ### Automatic authorization of an owner's initial Multica issue
 

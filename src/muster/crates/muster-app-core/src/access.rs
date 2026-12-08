@@ -16,18 +16,23 @@ const JOIN_DEFAULTS: &[&str] = &[
     "agents:claude",
     "agents:catdesk",
     "agents:deepseek",
+    "agents:orca-ide",
     "terminals",
 ];
 
 /// Offered in "Other" whether held or not, in this order.
 const OTHER: &[(&str, &str)] = &[
+    ("desktop.view", "View an unlocked desktop"),
+    (
+        "desktop.mouse",
+        "View and control an unlocked desktop (mouse and keyboard)",
+    ),
     ("browser.view", "Read browser tabs and pages"),
     ("browser.control", "Control browser pages"),
-    ("net:tcp/22", "SSH (tcp/22)"),
     ("network.admin", "Administer the network"),
 ];
 
-/// Legacy grants, shown only while a member still holds them.
+/// Independent legacy permissions accepted by the CLI.
 const EARLIER: &[(&str, &str)] = &[
     ("agent.view", "View agent sessions, every provider"),
     (
@@ -38,15 +43,15 @@ const EARLIER: &[(&str, &str)] = &[
     ("terminal.control", "Type into terminals"),
 ];
 
-pub fn join_defaults() -> AccessView {
+pub fn join_defaults(advanced: bool) -> AccessView {
     let held: Vec<String> = JOIN_DEFAULTS.iter().map(|s| s.to_string()).collect();
-    let mut result = view(&held);
+    let mut result = view(&held, advanced);
     result.sections.retain(|section| section.id != "multica");
     result
 }
 
 /// The editor for a member holding `scopes` (as the roster reports them).
-pub fn view(scopes: &[String]) -> AccessView {
+pub fn view(scopes: &[String], advanced: bool) -> AccessView {
     // Canonical text, so a scope is found however it was spelled.
     let mut rest: Vec<String> = scopes
         .iter()
@@ -55,6 +60,22 @@ pub fn view(scopes: &[String]) -> AccessView {
                 .map_or_else(|_| s.clone(), |p| p.to_string())
         })
         .collect();
+    // Saving a legacy roster through the current editor writes the exact two
+    // effective toggles. Revoking the last one cannot revive the old aggregate.
+    if rest.iter().any(|s| s == "agents:orca") {
+        rest.retain(|s| s != "agents:orca");
+        if !rest.iter().any(|s| {
+            s.strip_prefix("agents:")
+                .is_some_and(|id| apps::native_cli(id).is_some())
+        }) {
+            rest.extend(
+                apps::NATIVE_CLIS
+                    .iter()
+                    .map(|c| format!("agents:{}", c.provider)),
+            );
+        }
+    }
+    let normalized = rest.clone();
     rest.sort();
     rest.dedup();
     let mut take = |scope: &str| match rest.iter().position(|s| s == scope) {
@@ -69,7 +90,7 @@ pub fn view(scopes: &[String]) -> AccessView {
         &mut take,
         "chats",
         "Chats",
-        "Conversations in the ChatGPT and Claude desktop apps. No device offers them yet.",
+        "Conversations shared by desktop chat providers.",
         providers(
             scopes,
             &apps::chat_providers(),
@@ -86,7 +107,7 @@ pub fn view(scopes: &[String]) -> AccessView {
          locked also asks for Face ID or Touch ID each time and needs the target to allow it; \
          it covers Chrome and the screen cover too.",
         providers(
-            scopes,
+            &normalized,
             &apps::agent_providers(),
             Scope::agent_provider,
             agent_label,
@@ -123,51 +144,79 @@ pub fn view(scopes: &[String]) -> AccessView {
     );
     multica.items.push(item(
         "multica.control",
-        "Control task sessions (not yet available)",
+        "Control shared task sessions",
         multica_control,
         true,
     ));
 
-    let mut earlier_items = Vec::new();
-    for (scope, label) in EARLIER {
-        if take(scope) {
-            earlier_items.push(item(scope, label, true, false));
-        }
+    let network_label = if advanced {
+        "All protocols and ports"
+    } else {
+        "Network access"
+    };
+    let mut network_items = vec![item("net:*", network_label, take("net:*"), false)];
+    if advanced {
+        network_items.push(item(
+            "net:tcp/22",
+            "SSH (tcp/22)",
+            take("net:tcp/22"),
+            false,
+        ));
     }
+    let earlier_items: Vec<_> = EARLIER
+        .iter()
+        .map(|(scope, label)| item(scope, label, take(scope), false))
+        .collect();
     let mut other_items: Vec<AccessItem> = OTHER
         .iter()
         .map(|(scope, label)| item(scope, label, take(scope), false))
         .collect();
-    // Anything else held (another port, a scope this build cannot read) is
-    // kept under its own name.
-    other_items.extend(rest.iter().map(|scope| item(scope, scope, true, false)));
+    for scope in rest {
+        if scope.starts_with("net:") {
+            if advanced {
+                network_items.push(item(&scope, &scope, true, false));
+            }
+        } else {
+            other_items.push(item(&scope, &scope, true, false));
+        }
+    }
     let mut sections = vec![
         chats,
         agents,
         terminals,
+        AccessSection {
+            id: "network".into(),
+            title: "Network".into(),
+            footer: "The receiving device chooses which network services it offers.".into(),
+            summary: granted_labels(&network_items, "Off"),
+            toggle: None,
+            items: network_items,
+        },
         multica,
         AccessSection {
             id: "other".into(),
             title: "Other".into(),
-            footer: "SSH also needs the target to open the port.".into(),
+            footer: String::new(),
             summary: granted_labels(&other_items, "None"),
             toggle: None,
             items: other_items,
         },
     ];
-    if !earlier_items.is_empty() {
-        sections.push(AccessSection {
-            id: "earlier".into(),
-            title: "Earlier grants".into(),
-            footer: "Granted before the switches above and still in force. Switch them off \
-                     once the sections above say what this device should reach."
-                .into(),
-            summary: granted_labels(&earlier_items, "None"),
-            toggle: None,
-            items: earlier_items,
-        });
+    sections.push(AccessSection {
+        id: "earlier".into(),
+        title: "Provider-independent access".into(),
+        footer: "These permissions apply to every provider, independently of module switches."
+            .into(),
+        summary: granted_labels(&earlier_items, "None"),
+        toggle: None,
+        items: earlier_items,
+    });
+    AccessView {
+        sections,
+        network_advanced: advanced,
+        has_saved_port_rules: !advanced
+            && scopes.iter().any(|s| s.starts_with("net:") && s != "net:*"),
     }
-    AccessView { sections }
 }
 
 /// Known providers in their order, then any other the member holds.
@@ -249,8 +298,8 @@ fn chat_label(provider: &str) -> &str {
 }
 
 fn agent_label(provider: &str) -> &str {
-    if provider == "orca" {
-        return "CLI agents";
+    if let Some(cli) = apps::native_cli(provider) {
+        return cli.label;
     }
     apps::app(provider).map_or(provider, |app| app.agent_label)
 }
@@ -261,6 +310,32 @@ mod tests {
 
     fn scopes(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn editing_legacy_cli_scopes_exposes_only_the_effective_native_toggles() {
+        let old = view(&scopes(&["agents", "agents:orca"]), false);
+        let mixed = view(
+            &scopes(&["agents", "agents:orca", "agents:codex-cli"]),
+            false,
+        );
+        for (view, claude) in [(&old, true), (&mixed, false)] {
+            let options = &section(view, "agents").items;
+            assert!(options.iter().all(|i| i.scope != "agents:orca"));
+            assert!(
+                options
+                    .iter()
+                    .any(|i| i.scope == "agents:codex-cli" && i.granted)
+            );
+            assert_eq!(
+                options
+                    .iter()
+                    .find(|i| i.scope == "agents:claude-cli")
+                    .unwrap()
+                    .granted,
+                claude
+            );
+        }
     }
 
     fn section<'a>(view: &'a AccessView, id: &str) -> &'a AccessSection {
@@ -288,7 +363,7 @@ mod tests {
             "agent.view",
             "browser.view",
         ]);
-        let view = view(&held);
+        let view = view(&held, true);
         let offered = all(&view);
         let mut on: Vec<&str> = offered
             .iter()
@@ -322,7 +397,7 @@ mod tests {
         assert_eq!(section(&view, "terminals").summary, "Off");
         assert_eq!(
             section(&view, "other").summary,
-            "Read browser tabs and pages, net:tcp/5900"
+            "Read browser tabs and pages"
         );
         assert_eq!(
             section(&view, "earlier").summary,
@@ -331,16 +406,32 @@ mod tests {
     }
 
     #[test]
+    fn basic_network_editor_displays_only_the_whole_service_grant() {
+        let held = scopes(&["net:*", "net:tcp/22", "net:udp/2049"]);
+        let basic = view(&held, false);
+        assert!(!basic.network_advanced);
+        assert!(basic.has_saved_port_rules);
+        let items = &section(&basic, "network").items;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].scope, "net:*");
+        assert!(items[0].granted);
+
+        let advanced = view(&held, true);
+        assert!(advanced.network_advanced);
+        assert_eq!(section(&advanced, "network").items.len(), held.len());
+    }
+
+    #[test]
     fn join_defaults_turn_the_three_modules_on_and_nothing_risky() {
-        let view = join_defaults();
+        let view = join_defaults(false);
         assert_eq!(section(&view, "chats").summary, "ChatGPT, Claude");
         assert_eq!(
             section(&view, "agents").summary,
-            "Codex, Claude Code, CatDesk, DeepSeek Harness"
+            "Codex, Claude Code, CatDesk, DeepSeek Harness, Orca"
         );
         assert_eq!(section(&view, "terminals").summary, "On");
         assert_eq!(section(&view, "other").summary, "None");
-        assert!(view.sections.iter().all(|s| s.id != "earlier"));
+        assert_eq!(section(&view, "earlier").summary, "None");
         assert!(all(&view).iter().all(
             |(scope, on)| !on || !matches!(scope.as_str(), "locked.control" | "network.admin")
         ));
@@ -348,7 +439,7 @@ mod tests {
 
     #[test]
     fn a_switch_with_no_provider_says_so() {
-        let view = view(&scopes(&["agents", "chats"]));
+        let view = view(&scopes(&["agents", "chats"]), false);
         assert_eq!(section(&view, "agents").summary, "No provider");
         assert_eq!(section(&view, "chats").summary, "No provider");
     }

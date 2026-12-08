@@ -12,9 +12,31 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-/// The apps, in the order `profile::APPS` lists them: the order the daemon
-/// scans them in.
-const APPS: [&str; 4] = ["claude", "codex", "catdesk", "deepseek"];
+/// The order `profile::APPS` lists the apps in, which is the order the
+/// daemon scans them in. Every `profiles/<provider>.toml` is an app; one
+/// this list does not name follows the ones it does, by name.
+const ORDER: [&str; 5] = ["claude", "codex", "catdesk", "deepseek", "orca-ide"];
+
+/// The file beside the profiles that is not one.
+const VOCABULARY: &str = "vocabulary.toml";
+
+/// The provider of every profile in `dir`, in [`ORDER`].
+fn apps(dir: &Path) -> Vec<String> {
+    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display()));
+    let mut found: Vec<String> = entries
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.as_str() != VOCABULARY)
+        .filter_map(|name| name.strip_suffix(".toml").map(str::to_owned))
+        .collect();
+    let rank = |provider: &String| {
+        ORDER
+            .iter()
+            .position(|known| *known == provider.as_str())
+            .unwrap_or(ORDER.len())
+    };
+    found.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
+    found
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +55,9 @@ struct AppFile {
     controls: Option<ControlsSection>,
     /// The app's sessions are driven through Muster's own plugin inside it.
     plugin: Option<PluginSection>,
+    /// The app's sessions are driven through the app's own local runtime
+    /// interface.
+    runtime: Option<RuntimeSection>,
     chat: Option<ChatSection>,
     cloud: Option<CloudSection>,
 }
@@ -45,6 +70,23 @@ struct PluginSection {
     socket: String,
     protocol: u32,
     questions: bool,
+}
+
+/// `[runtime]`: the app itself serves its sessions over a local interface
+/// of its own, which a descriptor file in its home names (Orca, ADR 0340).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeSection {
+    descriptor: String,
+    /// The service a Mac advertises while its owner lets Muster use the
+    /// interface; the profile's capabilities hold only there. It can be
+    /// written nowhere but in this table: an app that is not driven
+    /// through an interface of its own has no place for one.
+    #[serde(default)]
+    switch: Option<String>,
+    questions: bool,
+    #[serde(default)]
+    queue: bool,
 }
 
 /// `[cloud]`: the app's cloud sessions, read and written through the
@@ -218,9 +260,32 @@ struct ControlsSection {
     permission_card_prefix: Option<String>,
     #[serde(default)]
     composer_scope: Option<String>,
+    #[serde(default)]
+    auxiliary_regions: Vec<String>,
+    #[serde(default)]
+    transcript_regions: Vec<String>,
+    #[serde(default)]
+    skip_panels: bool,
     sessions: SessionsSpec,
+    #[serde(default)]
+    bound_window: bool,
+    pages: Option<PagesSpec>,
     queue: Option<QueueSpec>,
     questions: Option<QuestionsSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PagesSpec {
+    code: Option<String>,
+    chat: Option<ChatPageSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChatPageSpec {
+    host: String,
+    segment: String,
 }
 
 #[derive(Deserialize)]
@@ -246,7 +311,32 @@ struct SessionsSpec {
     landmarks: Option<bool>,
     standalone_title: Option<bool>,
     separate_conversation_views: Option<bool>,
+    outside_main: Option<bool>,
     more: Option<MoreSpec>,
+    in_window: Option<InWindowSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InWindowSpec {
+    /// What the sidebar's landmark is named.
+    sidebars: Vec<String>,
+    /// Identifiers of a node that is the sidebar whatever it is named.
+    #[serde(default)]
+    identifiers: Vec<String>,
+    /// The heading of the app's "unavailable" alert.
+    unavailable: Option<String>,
+    disclosure: Option<DisclosureSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisclosureSpec {
+    show: String,
+    hide: String,
+    sessions: Vec<String>,
+    pending: Vec<String>,
+    unread: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -254,6 +344,9 @@ struct SessionsSpec {
 struct MoreSpec {
     prefix: String,
     suffix: String,
+    /// Whole names the control also goes by.
+    #[serde(default)]
+    names: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -687,14 +780,59 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             "sidebar" => {
                 let more = match &spec.sessions.more {
                     Some(more) => format!(
-                        "Some(More {{ prefix: {}, suffix: {} }})",
+                        "Some(More {{ prefix: {}, suffix: {}, names: {} }})",
                         lit(&more.prefix),
-                        lit(&more.suffix)
+                        lit(&more.suffix),
+                        list(&more.names)
                     ),
                     None => "None".into(),
                 };
+                let in_window = match &spec.sessions.in_window {
+                    Some(rule) => {
+                        if rule.sidebars.is_empty() {
+                            at.fail("sessions.in_window.sidebars names no landmark");
+                        }
+                        if rule.identifiers.iter().any(String::is_empty) {
+                            at.fail("sessions.in_window.identifiers holds an empty identifier");
+                        }
+                        let disclosure = match &rule.disclosure {
+                            Some(d) => {
+                                if d.show.trim().is_empty()
+                                    || d.hide.trim().is_empty()
+                                    || d.sessions.is_empty()
+                                    || d.sessions
+                                        .iter()
+                                        .chain(&d.pending)
+                                        .chain(&d.unread)
+                                        .any(|s| s.trim().is_empty())
+                                {
+                                    at.fail("sessions.in_window.disclosure has an empty label");
+                                }
+                                format!(
+                                    "Some(Disclosure {{ show: {}, hide: {}, sessions: {}, pending: {}, unread: {} }})",
+                                    lit(&d.show),
+                                    lit(&d.hide),
+                                    list(&d.sessions),
+                                    list(&d.pending),
+                                    list(&d.unread)
+                                )
+                            }
+                            None => "None".into(),
+                        };
+                        format!(
+                            "Some(InWindow {{ sidebars: {}, identifiers: {}, unavailable: {}, disclosure: {disclosure} }})",
+                            list(&rule.sidebars),
+                            list(&rule.identifiers),
+                            match &rule.unavailable {
+                                Some(heading) => format!("Some({})", lit(heading)),
+                                None => "None".into(),
+                            }
+                        )
+                    }
+                    None => "None".into(),
+                };
                 format!(
-                    "SessionList::Sidebar {{ landmarks: {}, standalone_title: {}, separate_conversation_views: {}, more: {more} }}",
+                    "SessionList::Sidebar {{ landmarks: {}, standalone_title: {}, separate_conversation_views: {}, outside_main: {}, more: {more}, in_window: {in_window} }}",
                     spec.sessions
                         .landmarks
                         .unwrap_or_else(|| at.fail("sessions.landmarks is required for a sidebar")),
@@ -706,15 +844,18 @@ pub static {name}_CLOUD: Cloud = Cloud {{
                         .unwrap_or_else(|| at.fail(
                             "sessions.separate_conversation_views is required for a sidebar"
                         )),
+                    spec.sessions.outside_main.unwrap_or(false),
                 )
             }
             "page-rows" => {
                 if spec.sessions.landmarks.is_some()
                     || spec.sessions.standalone_title.is_some()
                     || spec.sessions.separate_conversation_views.is_some()
+                    || spec.sessions.outside_main.is_some()
                     || spec.sessions.more.is_some()
+                    || spec.sessions.in_window.is_some()
                 {
-                    at.fail("page-rows sessions take no landmarks, standalone_title, separate_conversation_views or more");
+                    at.fail("page-rows sessions take no landmarks, standalone_title, separate_conversation_views, outside_main, more or in_window");
                 }
                 "SessionList::PageRows".into()
             }
@@ -762,6 +903,20 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             Some("main-conversation") => "crate::native_scan::ComposerScope::MainConversation",
             Some(other) => at.fail(format!("invalid composer_scope {other:?}")),
         };
+        if spec
+            .auxiliary_regions
+            .iter()
+            .any(|name| name.trim().is_empty())
+        {
+            at.fail("auxiliary_regions must not contain an empty name");
+        }
+        if spec
+            .transcript_regions
+            .iter()
+            .any(|name| name.trim().is_empty())
+        {
+            at.fail("transcript_regions must not contain an empty name");
+        }
         let permission_card_prefix = match &spec.permission_card_prefix {
             Some(prefix) if !prefix.trim().is_empty() => format!("Some({prefix:?})"),
             Some(_) => at.fail("permission_card_prefix must not be empty"),
@@ -772,9 +927,41 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             Some("main-conversation") => "ApprovalScope::MainConversation",
             Some(other) => at.fail(format!("invalid approval_scope {other:?}")),
         };
+        let skip_panels = spec.skip_panels;
+        let bound_window = spec.bound_window;
+        let pages = match &spec.pages {
+            Some(pages) => {
+                let code = match pages.code.as_deref() {
+                    Some("desktop-id") => "Some(CodePage::DesktopId)",
+                    Some("thread") => "Some(CodePage::Thread)",
+                    Some("route") => "Some(CodePage::Route)",
+                    Some(other) => at.fail(format!(
+                        "pages.code {other:?}: expected desktop-id, thread or route"
+                    )),
+                    None => "None",
+                };
+                let chat = match &pages.chat {
+                    Some(chat) => {
+                        if chat.host.is_empty() || !chat.segment.starts_with('/') {
+                            at.fail("pages.chat needs a host and a segment that begins with /");
+                        }
+                        format!(
+                            "Some(ChatPage {{ host: {}, segment: {} }})",
+                            lit(&chat.host),
+                            lit(&chat.segment)
+                        )
+                    }
+                    None => "None".into(),
+                };
+                format!("Pages {{ code: {code}, chat: {chat} }}")
+            }
+            None => "Pages::NONE".into(),
+        };
         let _ = write!(
             self.out,
-            "/// {doc}\npub static {name}: Controls = Controls {{\n    composer: {composer},\n    composer_scope: {composer_scope},\n    placeholders: {},\n    draft: {draft},\n    send: {send},\n    stop: {stop},\n    approve: {approve},\n    approval_scope: {approval_scope},\n    permission_card_prefix: {permission_card_prefix},\n    sessions: {sessions},\n    queue: {queue},\n    questions: {questions},\n}};\n\n",
+            "/// {doc}\npub static {name}: Controls = Controls {{\n    composer: {composer},\n    composer_scope: {composer_scope},\n    auxiliary_regions: {},\n    transcript_regions: {},\n    skip_panels: {skip_panels},\n    placeholders: {},\n    draft: {draft},\n    send: {send},\n    stop: {stop},\n    approve: {approve},\n    approval_scope: {approval_scope},\n    permission_card_prefix: {permission_card_prefix},\n    sessions: {sessions},\n    bound_window: {bound_window},\n    pages: {pages},\n    queue: {queue},\n    questions: {questions},\n}};\n\n",
+            list(&spec.auxiliary_regions),
+            list(&spec.transcript_regions),
             list(&spec.placeholders),
         );
     }
@@ -933,6 +1120,20 @@ pub static {name}_CLOUD: Cloud = Cloud {{
         if let Some(controls) = &file.controls {
             self.controls(at, &name, &doc, controls);
         }
+        // One profile states where its Chat conversations live twice: for
+        // the page a navigation returns to and for the Chat mode itself.
+        // The two cannot differ.
+        let page = file
+            .controls
+            .as_ref()
+            .and_then(|controls| controls.pages.as_ref()?.chat.as_ref())
+            .map(|page| &page.segment);
+        let mode = file.chat.as_ref().map(|chat| &chat.url.segment);
+        if let Some((page, mode)) = page.zip(mode).filter(|(page, mode)| page != mode) {
+            at.in_table("controls").fail(format!(
+                "pages.chat.segment {page:?} differs from [chat.url] segment {mode:?}"
+            ));
+        }
         let chat = match &file.chat {
             Some(chat) => {
                 let chat_name = format!("{}_CHAT", ident(&at.in_table("chat"), &chat.provider));
@@ -955,11 +1156,19 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             None => "None".into(),
         };
         let caps = &file.capabilities;
-        // An app is driven through controls its profile records, or through
-        // Muster's plugin inside it; one with neither is viewed and declares
-        // nothing that drives it.
-        if file.controls.is_some() && file.plugin.is_some() {
-            root.fail("an app is driven through [controls] or through [plugin], not both");
+        // An app is driven through controls its profile records, through
+        // Muster's plugin inside it, or through a runtime interface of its
+        // own; one with none of them is viewed and declares nothing that
+        // drives it.
+        let ways = [
+            file.controls.is_some(),
+            file.plugin.is_some(),
+            file.runtime.is_some(),
+        ];
+        if ways.iter().filter(|way| **way).count() > 1 {
+            root.fail(
+                "an app is driven through one of [controls], [plugin] and [runtime], not several",
+            );
         }
         if file.controls.is_none() {
             if app.gui.is_some() || app.session_key.is_some() {
@@ -967,15 +1176,55 @@ pub static {name}_CLOUD: Cloud = Cloud {{
                     "gui and session_key find windows to drive: they need a [controls] table",
                 );
             }
-            if caps.model_options || file.chat.is_some() {
+            if file.chat.is_some() {
                 at.in_table("capabilities")
-                    .fail("model options and Chat mode need a [controls] table");
+                    .fail("Chat mode needs a [controls] table");
             }
-            if file.plugin.is_none() && (caps.send || caps.respond || caps.interrupt) {
+            if caps.model_options && file.runtime.is_none() {
                 at.in_table("capabilities")
-                    .fail("send, respond and interrupt need a [controls] or [plugin] table");
+                    .fail("model options need a [controls] or [runtime] table");
+            }
+            if file.plugin.is_none()
+                && file.runtime.is_none()
+                && (caps.send || caps.respond || caps.interrupt)
+            {
+                at.in_table("capabilities").fail(
+                    "send, respond and interrupt need a [controls], [plugin] or [runtime] table",
+                );
             }
         }
+        let runtime = match &file.runtime {
+            Some(runtime) => {
+                if runtime.descriptor.is_empty()
+                    || runtime.descriptor.starts_with('/')
+                    || runtime.descriptor.contains("..")
+                {
+                    root.in_table("runtime")
+                        .fail("descriptor is a relative file name under the app's home");
+                }
+                let switch = match &runtime.switch {
+                    Some(switch) => {
+                        if !switch.starts_with("agent.")
+                            || !switch.bytes().all(|byte| {
+                                byte.is_ascii_lowercase()
+                                    || byte.is_ascii_digit()
+                                    || matches!(byte, b'.' | b'-' | b'_')
+                            })
+                        {
+                            root.in_table("runtime")
+                                .fail("switch is a service name: agent.<app>.<what>.v<n>");
+                        }
+                        format!("Some({})", lit(switch))
+                    }
+                    None => "None".into(),
+                };
+                format!(
+                    "Some(&Runtime {{ descriptor: {}, switch: {switch} }})",
+                    lit(&runtime.descriptor),
+                )
+            }
+            None => "None".into(),
+        };
         let plugin = match &file.plugin {
             Some(plugin) => {
                 if file.source.is_none() {
@@ -1050,12 +1299,14 @@ pub static {name}_CLOUD: Cloud = Cloud {{
             .controls
             .as_ref()
             .is_some_and(|c| c.questions.is_some())
-            || file.plugin.as_ref().is_some_and(|p| p.questions);
-        let queue = file.controls.as_ref().is_some_and(|c| c.queue.is_some());
+            || file.plugin.as_ref().is_some_and(|p| p.questions)
+            || file.runtime.as_ref().is_some_and(|r| r.questions);
+        let queue = file.controls.as_ref().is_some_and(|c| c.queue.is_some())
+            || file.runtime.as_ref().is_some_and(|r| r.queue);
         let app_name = format!("{name}_APP");
         let _ = write!(
             self.out,
-            "/// {doc}\npub static {app_name}: App = App {{\n    app: &muster_core::apps::{name},\n    executable: {},\n    gui: {gui},\n    session_key: {session_key},\n    source: {source},\n    records: {records},\n    lock: {},\n    capabilities: Capabilities {{\n        send: {},\n        respond: {},\n        interrupt: {},\n        questions: {},\n        queue: {},\n        files: {},\n        chat: {},\n        model_options: {},\n        organization: {},\n    }},\n    controls: {controls},\n    plugin: {plugin},\n    chat: {chat},\n    cloud: {cloud},\n}};\n\n",
+            "/// {doc}\npub static {app_name}: App = App {{\n    app: &muster_core::apps::{name},\n    executable: {},\n    gui: {gui},\n    session_key: {session_key},\n    source: {source},\n    records: {records},\n    lock: {},\n    capabilities: Capabilities {{\n        send: {},\n        respond: {},\n        interrupt: {},\n        questions: {},\n        queue: {},\n        files: {},\n        chat: {},\n        model_options: {},\n        organization: {},\n    }},\n    controls: {controls},\n    plugin: {plugin},\n    runtime: {runtime},\n    chat: {chat},\n    cloud: {cloud},\n}};\n\n",
             lit(&app.executable),
             lit(&app.lock),
             caps.send,
@@ -1076,7 +1327,7 @@ fn main() {
     let dir = PathBuf::from("profiles");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={}", dir.display());
-    let vocabulary_path = dir.join("vocabulary.toml");
+    let vocabulary_path = dir.join(VOCABULARY);
     println!("cargo:rerun-if-changed={}", vocabulary_path.display());
     let vocabulary: Vocabulary = read(&vocabulary_path);
     let mut generator = Generator {
@@ -1085,9 +1336,9 @@ fn main() {
             "// Generated by build.rs from profiles/*.toml (docs/APP_PROFILES.md). Do not edit.\n\n",
         ),
     };
-    generator.vocabulary(&At("vocabulary.toml".into()));
+    generator.vocabulary(&At(VOCABULARY.into()));
     let mut names = Vec::new();
-    for provider in APPS {
+    for provider in apps(&dir) {
         let path = dir.join(format!("{provider}.toml"));
         println!("cargo:rerun-if-changed={}", path.display());
         let file: AppFile = read(&path);

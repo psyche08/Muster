@@ -2,6 +2,10 @@
 #if canImport(SwiftUI)
 import MusterCore
 import SwiftUI
+#if os(macOS)
+import AppKit
+import CoreGraphics
+#endif
 
 struct OnboardingView: View {
     let core: MusterCore
@@ -199,9 +203,16 @@ struct MemberRow: View {
 struct AccessEditorSheet: View {
     let title: String
     let access: Muster_App_AccessView
-    let done: ([String]) -> Void
+    var memberRole: String? = nil
+    let done: ([String], String, Bool) -> Void
+    @State private var clearSavedPorts = false
+    @State private var role = ""
+    @State private var originalAccess: Muster_App_AccessView?
+    @State private var originalRole: String?
     @Environment(\.dismiss) private var dismiss
     @State private var selected: Set<String> = []
+    @State private var addedScopes: [String] = []
+    @State private var drafts: [String: String] = [:]
 
     private var offered: [Muster_App_AccessItem] {
         access.sections.flatMap { ($0.hasToggle ? [$0.toggle] : []) + $0.items }
@@ -210,6 +221,12 @@ struct AccessEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if memberRole != nil {
+                    Picker("Network role", selection: $role) {
+                        Text("Member").tag("member")
+                        Text("Administrator").tag("admin")
+                    }
+                }
                 ForEach(access.sections, id: \.id) { section in
                     Section {
                         if section.hasToggle {
@@ -219,6 +236,16 @@ struct AccessEditorSheet: View {
                             toggle(item)
                                 .disabled(item.requiresToggle && !selected.contains(section.toggle.scope))
                                 .padding(.leading, item.requiresToggle ? 16 : 0)
+                        }
+                        if section.id == "chats" || section.id == "agents" {
+                            customScopeEditor(section.id, provider: true)
+                                .disabled(!selected.contains(section.toggle.scope))
+                        }
+                        if section.id == "network" && access.hasSavedPortRules_p {
+                            Toggle("Clear saved port rules", isOn: $clearSavedPorts)
+                        }
+                        if section.id == "network" && access.networkAdvanced {
+                            customScopeEditor("net", provider: false)
                         }
                     } header: {
                         if !section.hasToggle { Text(section.title) }
@@ -232,14 +259,52 @@ struct AccessEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { done(offered.map(\.scope).filter { selected.contains($0) }); dismiss() }
+                    Button("Save") {
+                        done((offered.map(\.scope) + addedScopes).filter { selected.contains($0) }, role == memberRole ? "" : role, clearSavedPorts)
+                        dismiss()
+                    }
+                    .disabled(access != originalAccess || memberRole != originalRole)
                 }
             }
-            .onAppear { selected = Set(offered.filter(\.granted).map(\.scope)) }
+            .safeAreaInset(edge: .bottom) {
+                if originalAccess != nil && (access != originalAccess || memberRole != originalRole) {
+                    Text("Permissions changed. Reopen the editor to review the current grants.")
+                        .font(.footnote).padding()
+                }
+            }
+            .onAppear {
+                guard originalAccess == nil else { return }
+                selected = Set(offered.filter(\.granted).map(\.scope))
+                role = memberRole ?? ""
+                originalRole = memberRole
+                originalAccess = access
+            }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 520)
         #endif
+    }
+
+    @ViewBuilder
+    private func customScopeEditor(_ prefix: String, provider: Bool) -> some View {
+        ForEach(addedScopes.filter { $0.hasPrefix(prefix + ":") }, id: \.self) { scope in
+            toggle(Muster_App_AccessItem.with { $0.scope = scope; $0.label = scope })
+        }
+        HStack {
+            let draft = Binding(get: { drafts[prefix] ?? "" }, set: { drafts[prefix] = $0 })
+            TextField(provider ? "Provider ID" : "tcp/443", text: draft)
+                .autocorrectionDisabled()
+            Button(provider ? "Add provider" : "Add port") {
+                let value = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                let scope = prefix + ":" + value
+                if !offered.contains(where: { $0.scope == scope }) && !addedScopes.contains(scope) {
+                    addedScopes.append(scope)
+                }
+                selected.insert(scope)
+                drafts[prefix] = ""
+            }
+            .disabled(draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
     }
 
     private func toggle(_ item: Muster_App_AccessItem) -> some View {
@@ -322,6 +387,8 @@ struct JoinView: View {
 struct DeviceView: View {
     let core: MusterCore
     let vm: ViewModel
+    @State private var renameTarget: String?
+    @State private var renameText = ""
     @State private var editingScopes = false
     @State private var confirmRemove = false
     @State private var ssh = false
@@ -335,6 +402,12 @@ struct DeviceView: View {
             List {
                 Section {
                     LabeledContent("Name", value: member.name)
+                    if vm.deviceActions.canRename {
+                        Button("Rename device…") {
+                            renameText = member.name
+                            renameTarget = member.deviceID
+                        }
+                    }
                     LabeledContent("Kind", value: member.kind)
                     LabeledContent("Role", value: member.role)
                     if !member.vip.isEmpty { LabeledContent("Virtual IP", value: member.vip) }
@@ -350,20 +423,12 @@ struct DeviceView: View {
                         Text(member.commit.isEmpty ? "not reported" : member.commit).font(.system(.body, design: .monospaced))
                     }
                 }
-                if vm.deviceActions.hasBlackout {
-                    let mode = vm.deviceActions.blackout
-                    Section {
-                        Toggle(isOn: Binding(get: { mode.enabled }, set: { core.setBlackout($0, device: member.deviceID) })) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Label("黑屏模式", systemImage: "display")
-                                Text(mode.status).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .accessibilityIdentifier("device-blackout")
+                let lockedUse = vm.deviceLockedUse.first(where: { $0.deviceID == member.deviceID })
+                let mask = vm.deviceBlackout.first(where: { $0.deviceID == member.deviceID })
+                if lockedUse != nil || mask != nil {
+                    Section(mask == nil ? "Locked Use" : "Locked Use · 强制遮罩") {
+                        DeviceControlTiles(core: core, lockedUse: lockedUse, mask: mask)
                     }
-                }
-                if let control = vm.deviceLockedUse.first(where: { $0.deviceID == member.deviceID }) {
-                    Section("Locked Use") { DeviceLockedUseToggle(core: core, control: control) }
                 }
                 if vm.selectedDeviceHasServices {
                     Section("Use") {
@@ -379,6 +444,17 @@ struct DeviceView: View {
                         }
                     }
                 }
+                if vm.deviceActions.canShareDesktop || vm.deviceActions.desktopSessionOpen {
+                    Section("Access to this Mac’s desktop") {
+                        if vm.deviceActions.desktopSessionOpen {
+                            Text(vm.deviceActions.desktopSessionText)
+                            Button("Stop sharing") { core.stopSharingDesktop(with: member.deviceID) }
+                        } else {
+                            LabeledContent("Effective access", value: member.desktopAccess == .mouse ? "View and control" : member.desktopAccess == .view ? "View only" : "Off")
+                            Text("Manage incoming desktop permissions in Settings → Access to this device.")
+                        }
+                    }
+                }
                 if vm.hasDeviceAccess && vm.deviceActions.showAccess {
                     Section("Access to other devices") {
                         ForEach(vm.deviceAccess.sections, id: \.id) { section in
@@ -389,6 +465,20 @@ struct DeviceView: View {
                         }
                     }
                 }
+                if vm.deviceActions.hasPresenceEnrolled {
+                    Section("Presence key") {
+                        LabeledContent("Enrollment", value: vm.deviceActions.presenceEnrolled ? "Enrolled" : "Available to enroll")
+                        Button("Enroll current key") { core.setMemberPresence(member.deviceID, revoke: false) }
+                        Button("Enroll and grant locked control") {
+                            core.setMemberPresence(member.deviceID, revoke: false, grantLockedControl: true)
+                        }
+                        if vm.deviceActions.presenceEnrolled {
+                            Button("Revoke enrollment", role: .destructive) {
+                                core.setMemberPresence(member.deviceID, revoke: true)
+                            }
+                        }
+                    }
+                }
                 if vm.deviceActions.canRemove {
                     Section {
                         Button("Remove from the network", role: .destructive) { confirmRemove = true }
@@ -396,9 +486,17 @@ struct DeviceView: View {
                 }
             }
             .navigationTitle(member.name)
+            .alert("Rename device", isPresented: Binding(
+                get: { renameTarget != nil },
+                set: { if !$0 { renameTarget = nil } }
+            ), presenting: renameTarget) { id in
+                TextField("Device name", text: $renameText)
+                Button("Save") { core.renameDevice(id, name: renameText) }
+                Button("Cancel", role: .cancel) {}
+            }
             .sheet(isPresented: $editingScopes) {
-                AccessEditorSheet(title: "Access for \(member.name)", access: vm.deviceAccess) { scopes in
-                    core.setScopes(device: member.deviceID, scopes: scopes, role: member.role)
+                AccessEditorSheet(title: "Access for \(member.name)", access: vm.deviceAccess, memberRole: member.role) { scopes, role, clearPorts in
+                    core.setScopes(device: member.deviceID, scopes: scopes, role: role, clearSavedPortRules: clearPorts)
                 }
             }
             .sheet(isPresented: $ssh) {
@@ -431,7 +529,7 @@ struct SshSheet: View {
                 TextField("User", text: $user).autocorrectionDisabled()
                 TextField("Port", text: $port)
                 #endif
-                Text("Signs in with this phone's own key: put its public key line (Settings) in the target's authorized_keys.")
+                Text("Signs in with this phone's device key. Configure the Muster SSH login command on the target and grant this phone access to TCP 22.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .groupedForm()
@@ -461,115 +559,291 @@ struct SettingsView: View {
     @ObservedObject private var keyboardPrefs = KeyboardPrefs.shared
     #endif
 
-    var body: some View {
-        Form {
+    #if os(macOS)
+    @State private var orcaInstalled = false
+    #endif
+    @State private var newBundle = ""
+    @State private var category: Category?
+
+    private enum Category: String, CaseIterable {
+        case general = "General"
+        case members = "Member permissions"
+        case sharing = "Access to this device"
+        case network = "Network"
+        case device = "This device"
+        case integrations = "Integrations"
+        case fileProtection = "文件保护"
+
+        var icon: String {
+            switch self {
+            case .general: "gearshape.fill"
+            case .members: "person.2.fill"
+            case .sharing: "lock.shield.fill"
+            case .network: "network"
+            case .device: "desktopcomputer"
+            case .integrations: "square.grid.2x2.fill"
+            case .fileProtection: "lock.doc.fill"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .general: .gray
+            case .members: .blue
+            case .sharing: .green
+            case .network: .indigo
+            case .device: .orange
+            case .integrations: .purple
+            case .fileProtection: .red
+            }
+        }
+    }
+
+    private var visibleCategories: [Category] {
+        Category.allCases.filter { group in
+            (group != .sharing || vm.localDeviceHasServices)
+                && (group != .integrations || ((vm.vision.supported || vm.multica.supported) && !vm.embedded))
+                && (group != .fileProtection || FileProtectionSettings.shows(vm))
+        }
+    }
+
+    private func categoryRow(_ group: Category) -> some View {
+        Label {
+            Text(group.rawValue)
+        } icon: {
+            SettingsIcon(systemImage: group.icon, tint: group.tint)
+        }
+        .accessibilityIdentifier("settings-category-\(group)")
+    }
+
+    private var categoryList: some View {
+        #if os(macOS)
+        List(selection: Binding(get: { category ?? .general }, set: { category = $0 })) {
+            ForEach(visibleCategories, id: \.self) { group in
+                categoryRow(group).tag(group)
+            }
+        }
+        .listStyle(.sidebar)
+        #else
+        List {
             Section {
-                ConversationStylePicker()
-            } header: {
-                Text("Appearance")
-            } footer: {
-                Text("Conversation rendering style. It is a local display preference: it does not select an agent or change authorization.")
-            }
-            #if os(iOS)
-            Section {
-                LayoutPicker()
-            } header: {
-                Text("页面布局")
-            } footer: {
-                Text("上下布局将内容与输入区分开；左右分栏需要足够宽度，窄屏自动使用单页。iPhone 的自动模式使用单页。")
+                Button { category = .general } label: {
+                    HStack {
+                        SettingsAppCard(device: vm.self_p)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }
             Section {
-                Toggle("Muster 内置键盘", isOn: Binding(get: { !keyboardPrefs.systemKeyboard }, set: { keyboardPrefs.systemKeyboard = !$0 }))
-                Toggle("终端使用内置键盘", isOn: Binding(get: { !keyboardPrefs.terminalSystemKeyboard }, set: { keyboardPrefs.terminalSystemKeyboard = !$0 }))
-            } header: {
-                Text("Keyboard")
-            } footer: {
-                Text("支持拼音、英文、数字和符号。会话输入框旁的键盘按钮也可以直接切换并打开键盘。普通输入默认使用系统键盘；终端默认使用内置键盘，提供 Esc、功能键、Ctrl 和 Alt。宽屏显示 MacBook 布局。")
-            }
-            #endif
-            #if os(iOS)
-            Section {
-                NavigationLink("性能监控") { PerformanceMonitorView(core: core, devices: vm.serviceDevices) }
-            }
-            #endif
-            if vm.desktopUpdate.supported {
-                Section {
-                    Toggle("自动更新", isOn: Binding(
-                        get: { vm.desktopUpdate.automatic },
-                        set: { on in
-                            UserDefaults.standard.set(on, forKey: AutoUpdatePreference.key)
-                            core.desktopUpdate(on ? .autoOn : .autoOff)
-                        }
-                    ))
-                    Text(updateStatus(vm.desktopUpdate.status))
-                    if !vm.desktopUpdate.version.isEmpty { Text("新版本：\(vm.desktopUpdate.version)") }
-                    if !vm.desktopUpdate.error.isEmpty { Text(vm.desktopUpdate.error).foregroundStyle(.red).textSelection(.enabled) }
-                    if vm.desktopUpdate.canCheck { Button("检查更新") { core.desktopUpdate(.check) } }
-                    if vm.desktopUpdate.canDownload { Button("下载更新") { core.desktopUpdate(.download) } }
-                    if vm.desktopUpdate.canInstall { Button("安装并重启 Muster") { core.desktopUpdate(.install) } }
-                } header: {
-                    Text("Muster 更新")
-                } footer: {
-                    if vm.desktopUpdate.automatic {
-                        Text("每 6 小时检查一次签名更新并自动下载；这台 Mac 15 分钟无人操作、没有发送、终端连接或 Locked Use 时自动安装并重启 Muster，锁屏时也会进行。")
-                    }
-                }
-            }
-            if vm.multica.supported && !vm.embedded {
-                MulticaSettings(core: core, status: vm.multica)
-            }
-            if vm.vision.supported && !vm.embedded {
-                VisionSettings(core: core, status: vm.vision)
-            }
-            Section("Network devices") {
-                ForEach(vm.pending, id: \.deviceID) { join in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("\(join.name) wants to join", systemImage: "person.badge.plus").font(.headline)
-                        Text("\(join.kind) · \(join.fingerprint)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                ForEach(visibleCategories, id: \.self) { group in
+                    Button { category = group } label: {
                         HStack {
-                            Button("Approve…") { deciding = join }.buttonStyle(.borderedProminent)
-                            Button("Reject", role: .destructive) { core.decideJoin(device: join.deviceID, approve: false, reason: "rejected") }
-                                .buttonStyle(.bordered)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                ForEach(vm.network.members, id: \.deviceID) { member in
-                    Button { core.selectDevice(member.deviceID) } label: {
-                        MemberRow(member: member)
+                            categoryRow(group)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                    if let control = vm.deviceLockedUse.first(where: { $0.deviceID == member.deviceID }) {
-                        DeviceLockedUseToggle(core: core, control: control)
-                    }
                 }
+            }
+        }
+        #endif
+    }
+
+    private func settingsDetail(_ group: Category) -> some View {
+        Form {
+            switch group {
+            case .general: generalSettings
+            case .members: membersSettings
+            case .sharing: sharingSettings
+            case .network: networkSettings
+            case .device: deviceSettings
+            case .integrations: integrationsSettings
+            case .fileProtection: FileProtectionSettings(core: core, view: vm.fileGuard)
+            }
+        }
+        .groupedForm()
+        .navigationTitle(group.rawValue)
+    }
+
+    @ViewBuilder
+    private var generalSettings: some View {
+        Section {
+            SettingsAppCard(device: vm.self_p)
+        }
+        if vm.desktopUpdate.supported {
+            SettingsUpdateSection(core: core, update: vm.desktopUpdate)
+        }
+        Section {
+            ConversationStylePicker()
+            ConversationRenderingPicker()
+        } header: {
+            Text("Appearance")
+        } footer: {
+            Text("Conversation style, and whether messages show rendered Markdown and Mermaid diagrams or their raw text. Both are local display preferences: they do not select an agent or change authorization.")
+        }
+        VoiceInputSettings(core: core, status: vm.voiceInput)
+        #if os(iOS)
+        Section {
+            LayoutPicker()
+        } header: {
+            Text("页面布局")
+        } footer: {
+            Text("上下布局将内容与输入区分开；左右分栏需要足够宽度，窄屏自动使用单页。iPhone 的自动模式使用单页。")
+        }
+        Section {
+            Toggle("Muster 内置键盘", isOn: Binding(get: { !keyboardPrefs.systemKeyboard }, set: { keyboardPrefs.systemKeyboard = !$0 }))
+            Toggle("终端和远程桌面使用内置键盘", isOn: Binding(get: { !keyboardPrefs.terminalSystemKeyboard }, set: { keyboardPrefs.terminalSystemKeyboard = !$0 }))
+        } header: {
+            Text("Keyboard")
+        } footer: {
+            Text("支持拼音、英文、数字和符号。会话输入框旁的键盘按钮也可以直接切换并打开键盘。普通输入默认使用系统键盘；终端和远程桌面默认使用内置键盘，提供 Esc、功能键、Ctrl、Alt、复制粘贴和方向键。宽屏显示 MacBook 布局。")
+        }
+        #endif
+        #if os(iOS)
+        Section {
+            NavigationLink("性能监控") { PerformanceMonitorView(core: core, devices: vm.serviceDevices) }
+        }
+        #endif
+        Section {
+            Button { core.reportOpen() } label: { Label("Report a problem…", systemImage: "exclamationmark.bubble") }
+                .accessibilityIdentifier("settings-report-problem")
+        } footer: {
+            Text("Publishes a Mac's logs and the sessions you choose, redacted on that Mac, as an issue in your private reports repository. You review every file first.")
+        }
+        Section {
+            LabeledContent("许可证", value: "Apache-2.0")
+            NavigationLink {
+                AcknowledgementsView()
+            } label: {
+                Label("开源致谢", systemImage: "heart.text.square")
+            }
+            .accessibilityIdentifier("settings-open-acknowledgements")
+        } header: {
+            Text("关于")
+        }
+    }
+
+    @ViewBuilder
+    private var membersSettings: some View {
+        Section("Network devices") {
+            if !vm.network.accessMode.isEmpty {
                 if vm.canInvite {
-                    Button { core.showInvite() } label: { Label("Invite device", systemImage: "qrcode") }
-                }
-            }
-            if vm.localDeviceHasServices {
-                Section("Chrome extension") {
-                    Button { core.openBrowser(device: vm.self_p.deviceID) } label: {
-                        Label("Set up Agent Halo Browser", systemImage: "puzzlepiece.extension")
+                    Picker("Network access mode", selection: Binding(
+                        get: { vm.network.accessMode },
+                        set: { core.setNetworkAccessMode($0) }
+                    )) {
+                        Text("Basic").tag("basic")
+                        Text("Advanced").tag("advanced")
                     }
-                    Text("Install the extension, check its connection, and manage browser access.").font(.footnote).foregroundStyle(.secondary)
-                }
-                Section("What this device offers") {
-                    Toggle("Agent sessions", isOn: $policy.offerAgent)
-                    Toggle("Terminals", isOn: $policy.offerTerminal)
-                    Toggle("Control while the screen is locked", isOn: $policy.allowLockedControl)
+                } else {
+                    LabeledContent("Network access mode", value: vm.network.accessMode.capitalized)
                 }
             }
+            ForEach(vm.pending, id: \.deviceID) { join in
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("\(join.name) wants to join", systemImage: "person.badge.plus").font(.headline)
+                    Text("\(join.kind) · \(join.fingerprint)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Approve…") { deciding = join }.buttonStyle(.borderedProminent)
+                        Button("Reject", role: .destructive) { core.decideJoin(device: join.deviceID, approve: false, reason: "rejected") }
+                            .buttonStyle(.bordered)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            ForEach(vm.network.members, id: \.deviceID) { member in
+                Button { core.selectDevice(member.deviceID) } label: {
+                    MemberRow(member: member)
+                }.buttonStyle(.plain)
+                let lockedUse = vm.deviceLockedUse.first(where: { $0.deviceID == member.deviceID })
+                let mask = vm.deviceBlackout.first(where: { $0.deviceID == member.deviceID })
+                if lockedUse != nil || mask != nil {
+                    DeviceControlTiles(core: core, lockedUse: lockedUse, mask: mask)
+                }
+            }
+            if vm.canInvite {
+                Button { core.showInvite() } label: { Label("Invite device", systemImage: "qrcode") }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var sharingSettings: some View {
+        if vm.localDeviceHasServices {
+            Section("Chrome extension") {
+                Button { core.openBrowser(device: vm.self_p.deviceID) } label: {
+                    Label("Set up Agent Halo Browser", systemImage: "puzzlepiece.extension")
+                }
+                Text("Install the extension, check its connection, and manage browser access.").font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("What this device offers") {
+                Toggle("Agent sessions", isOn: $policy.offerAgent)
+                Toggle("Terminals", isOn: $policy.offerTerminal)
+                Toggle("External task runtime", isOn: $policy.offerTasks)
+                Toggle("Control while the screen is locked", isOn: $policy.allowLockedControl)
+            }
+        }
+        if vm.localDeviceHasServices {
+            LocalServiceGrantsView(
+                policy: $policy,
+                members: vm.network.members.filter { !$0.isSelf },
+                advanced: vm.network.accessMode == "advanced"
+            )
+        }
+        Section("Application access") {
+            #if os(macOS)
+            if orcaInstalled && vm.hasApplicationAccess {
+                Toggle("Control Orca sessions", isOn: Binding(
+                    get: { vm.applicationAccess.orcaEnabled },
+                    set: { core.editApplicationAccess(bundleID: vm.applicationAccess.orcaBundleID, enabled: $0) }
+                ))
+                Text("Muster can send messages and answer prompts using the access key Orca keeps on this Mac. Reading Orca chats does not use Accessibility. When control is off, you can still list and read chats.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            #endif
+            ForEach(vm.applicationAccess.bundles.indices, id: \.self) { index in
+                let bundle = vm.applicationAccess.bundles[index]
+                HStack {
+                    Text(bundle)
+                    Spacer()
+                    Button("Remove") { core.editApplicationAccess(bundleID: bundle, enabled: false) }
+                }
+            }
+            HStack {
+                TextField("Application bundle identifier", text: $newBundle)
+                Button("Add") {
+                    core.editApplicationAccess(bundleID: newBundle, enabled: true)
+                    newBundle = ""
+                }
+            }
+        }
+        Section("Shared web origin") {
+            TextField("https://example.org", text: Binding(
+                get: { policy.hasWebWindow ? policy.webWindow.origin : "" },
+                set: { value in
+                    if value.isEmpty { policy.clearWebWindow() }
+                    else { policy.webWindow.origin = value }
+                }
+            ))
+            if policy.hasWebWindow { Button("Close web window") { policy.clearWebWindow() } }
+        }
+        if vm.network.accessMode == "basic" && !policy.openPorts.isEmpty {
+            Section("Saved port rules") {
+                Button("Clear saved port rules", role: .destructive) { policy.openPorts.removeAll() }
+            }
+        }
+        if vm.network.accessMode == "advanced" {
             Section("Open ports") {
                 ForEach(policy.openPorts, id: \.self) { port in
                     Text(port).font(.system(.body, design: .monospaced))
                 }
                 .onDelete { policy.openPorts.remove(atOffsets: $0) }
                 HStack {
-                    #if os(iOS)
+                #if os(iOS)
                     MusterTextField("tcp/22", text: $newPort, monospace: true)
-                    #else
+                #else
                     TextField("tcp/22", text: $newPort).autocorrectionDisabled()
-                    #endif
+                #endif
                     Button("Add") {
                         let trimmed = newPort.trimmingCharacters(in: .whitespaces)
                         if !trimmed.isEmpty && !policy.openPorts.contains(trimmed) { policy.openPorts.append(trimmed) }
@@ -577,124 +851,222 @@ struct SettingsView: View {
                     }
                 }
             }
-            Section {
-                Button("Save policy") { core.setPolicy(policy) }
-            }
-            RelaySection(core: core, vm: vm)
-            Section("This device") {
-                LabeledContent("Name", value: vm.self_p.name)
-                LabeledContent("Fingerprint") { Text(vm.self_p.fingerprint).font(.system(.body, design: .monospaced)) }
-                LabeledContent("Key", value: vm.self_p.keyLabel)
-                LabeledContent("Relay", value: vm.self_p.relay.isEmpty ? vm.self_p.state.relay : "\(vm.self_p.relay) · \(vm.self_p.state.relay)")
-                if !vm.self_p.state.accessibility.isEmpty {
-                    LabeledContent("Accessibility") {
-                        HStack {
-                            Text(vm.self_p.state.accessibility == "granted" ? "granted" : "not granted")
-                                .foregroundStyle(vm.self_p.state.accessibility == "granted" ? Color.secondary : Color.orange)
-                            if vm.self_p.state.accessibility != "granted" {
-                                Button("Grant…") { core.requestAccessibility() }
-                            }
+        }
+        Section {
+            Button("Save policy") { core.setPolicy(policy) }.disabled(!vm.hasPolicy || (policy == vm.policy && !vm.applicationAccess.changed))
+        }
+    }
+
+    @ViewBuilder
+    private var networkSettings: some View {
+        RelaySection(core: core, vm: vm)
+    }
+
+    @ViewBuilder
+    private var deviceSettings: some View {
+        #if os(macOS)
+        Section {
+            Toggle("操作锁屏 Mac 前验证身份", isOn: Binding(
+                get: { vm.requireLockedUseAuth },
+                set: { core.setRequireLockedUseAuth($0) }
+            ))
+        } header: {
+            Text("锁屏操作")
+        } footer: {
+            Text("开启后，从本机发起新的锁屏操作时，需要使用触控 ID 或密码确认。")
+        }
+        #endif
+        Section("This device") {
+            LabeledContent("Name", value: vm.self_p.name)
+            LabeledContent("Fingerprint") { Text(vm.self_p.fingerprint).font(.system(.body, design: .monospaced)) }
+            LabeledContent("Key", value: vm.self_p.keyLabel)
+            LabeledContent("Relay", value: vm.self_p.relay.isEmpty ? vm.self_p.state.relay : "\(vm.self_p.relay) · \(vm.self_p.state.relay)")
+            if !vm.self_p.state.accessibility.isEmpty {
+                LabeledContent("Accessibility") {
+                    HStack {
+                        Text(vm.self_p.state.accessibility == "granted" ? "granted" : "not granted")
+                            .foregroundStyle(vm.self_p.state.accessibility == "granted" ? Color.secondary : Color.orange)
+                        if vm.self_p.state.accessibility != "granted" {
+                            Button("Grant…") { core.requestAccessibility() }
                         }
                     }
-                    if vm.self_p.state.accessibility != "granted" {
-                        Text("Needed to operate Codex and Claude desktop sessions. Enable musterd under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
                 }
-                if !vm.self_p.state.screenRecording.isEmpty {
-                    LabeledContent("Screen Recording") {
-                        HStack {
-                            Text(vm.self_p.state.screenRecording == "granted" ? "granted" : "not granted")
-                                .foregroundStyle(vm.self_p.state.screenRecording == "granted" ? Color.secondary : Color.orange)
-                            if vm.self_p.state.screenRecording != "granted" {
-                                Button("Grant…") { core.requestScreenRecording() }
-                            }
-                        }
-                    }
-                    if vm.self_p.state.screenRecording != "granted" {
-                        Text("Needed to look at an app window when a native send fails. Enable musterd under System Settings › Privacy & Security › Screen Recording on this Mac.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                #if os(macOS)
-                if !vm.embedded {
-                    LabeledContent("Locked Use", value: vm.desktopSetup.pluginReady ? "已安装并验证" : "需要设置")
-                    if !vm.desktopSetup.ready {
-                        Button("完成 Mac 授权与安装…") { core.desktopSetup(.show) }
-                        Text(vm.desktopSetup.pluginMessage).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if vm.terminals.hasAuthorization {
-                        LabeledContent(vm.terminals.authorization.app,
-                                       value: vm.terminals.authorization.ready ? "自动化已授权" : "在终端页面授权")
-                    }
-                }
-                #endif
-                LabeledContent("Screen", value: vm.self_p.state.locked ? "locked" : (vm.self_p.state.covered ? "covered" : "unlocked"))
-                #if os(macOS)
-                if !vm.embedded {
-                    Button(vm.self_p.state.covered ? "Uncover the screen…" : "Cover the screen (⌃⌥⌘L)") {
-                        core.setCover(!vm.self_p.state.covered)
-                    }
-                    Text("The cover blacks out every display and keeps the Mac awake while its apps stay reachable from your other devices; dropping it asks for Touch ID or your password.")
+                if vm.self_p.state.accessibility != "granted" {
+                    Text("Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable Muster under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                #endif
-                if vm.embedded, let line = core.sshPublicKeyLine() {
-                    VStack(alignment: .leading) {
-                        Text("SSH public key").font(.subheadline)
-                        Text(line).font(.system(.caption2, design: .monospaced)).textSelection(.enabled).lineLimit(3)
-                        Button("Copy") { copyToPasteboard(line) }
+            }
+            if !vm.self_p.state.screenRecording.isEmpty {
+                LabeledContent("Screen Recording") {
+                    HStack {
+                        Text(vm.self_p.state.screenRecording == "granted" ? "granted" : "not granted")
+                            .foregroundStyle(vm.self_p.state.screenRecording == "granted" ? Color.secondary : Color.orange)
+                        if vm.self_p.state.screenRecording != "granted" {
+                            Button("Grant…") { core.requestScreenRecording() }
+                        }
                     }
                 }
-                LabeledContent("Version", value: vm.self_p.version.isEmpty ? "not reported" : vm.self_p.version)
-                LabeledContent("Commit") {
-                    Text(vm.self_p.commit.isEmpty ? "not reported" : vm.self_p.commit)
-                        .font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                if vm.self_p.state.screenRecording != "granted" {
+                    Text("Needed to share this desktop and to look at an app window when a native send fails. Enable Muster under System Settings › Privacy & Security › Screen Recording on this Mac.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            #if os(macOS)
+            if !vm.embedded {
+                LabeledContent("Locked Use", value: vm.desktopSetup.pluginReady ? "已安装并验证" : "需要设置")
+                if !vm.desktopSetup.ready {
+                    Button("完成 Mac 授权与安装…") { core.desktopSetup(.show) }
+                    Text(vm.desktopSetup.pluginMessage).font(.footnote).foregroundStyle(.secondary)
+                }
+                if vm.terminals.hasAuthorization {
+                    LabeledContent(vm.terminals.authorization.app,
+                                   value: vm.terminals.authorization.ready ? "自动化已授权" : "在终端页面授权")
+                }
+            }
+            #endif
+            LabeledContent("Screen", value: vm.self_p.state.locked ? "locked" : (vm.self_p.state.covered ? "covered" : "unlocked"))
+            #if os(macOS)
+            if !vm.embedded {
+                Button(vm.self_p.state.covered ? "Uncover the screen…" : "Cover the screen (⌃⌥⌘L)") {
+                    core.setCover(!vm.self_p.state.covered)
+                }
+                Text("The cover blacks out every display and keeps the Mac awake while its apps stay reachable from your other devices; dropping it asks for Touch ID or your password.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            #endif
+            if vm.embedded, let line = core.sshPublicKeyLine() {
+                VStack(alignment: .leading) {
+                    Text("SSH public key").font(.subheadline)
+                    Text(line).font(.system(.caption2, design: .monospaced)).textSelection(.enabled).lineLimit(3)
+                    Button("Copy") { copyToPasteboard(line) }
                 }
             }
         }
-        .groupedForm()
-        .navigationTitle("Settings")
+    }
+
+    @ViewBuilder
+    private var integrationsSettings: some View {
+        if vm.multica.supported && !vm.embedded {
+            MulticaSettings(core: core, status: vm.multica)
+        }
+        if vm.vision.supported && !vm.embedded {
+            VisionSettings(core: core, status: vm.vision)
+        }
+    }
+
+    var body: some View {
+        Group {
+            #if os(macOS)
+            HStack(spacing: 0) {
+                categoryList.frame(minWidth: 190, idealWidth: 210, maxWidth: 240)
+                Divider()
+                settingsDetail(category ?? .general)
+            }
+            #else
+            if let category {
+                settingsDetail(category)
+                    .navigationBarBackButtonHidden()
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { self.category = nil } label: { Label("Settings", systemImage: "chevron.left") }
+                        }
+                    }
+            } else {
+                categoryList
+            }
+            #endif
+        }
+        .navigationTitle(category?.rawValue ?? "Settings")
         .sheet(item: $deciding) { join in
-            AccessEditorSheet(title: "Approve \(join.name)", access: vm.joinAccess) { scopes in
+            AccessEditorSheet(title: "Approve \(join.name)", access: vm.joinAccess) { scopes, _, _ in
                 core.decideJoin(device: join.deviceID, approve: true, scopes: scopes)
             }
         }
         .onAppear {
             if !loaded { policy = vm.policy; loaded = true }
         }
+        #if os(macOS)
+        .task(id: vm.applicationAccess.orcaBundleID) {
+            let id = vm.applicationAccess.orcaBundleID
+            if !id.isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                orcaInstalled = FileManager.default.fileExists(atPath: url.path)
+            } else {
+                orcaInstalled = false
+            }
+        }
+        #endif
         .onChange(of: vm.policy) { _, new in policy = new }
     }
 }
 #endif
 
-private func updateStatus(_ status: String) -> String {
-    switch status {
-    case "checking": "正在检查更新…"
-    case "available": "有新版本可用"
-    case "downloading": "正在下载并验证更新…"
-    case "ready": "更新已就绪，安装将短暂中断远程连接"
-    case "waiting": "正在等待保护事务结束，后台服务保持运行…"
-    case "installing": "正在安装并重启…"
-    case "current": "已是最新版本"
-    case "error": "更新未完成，可重试"
-    default: "从 linsheng.dev 获取签名更新"
+#if canImport(SwiftUI)
+/// Locked Use and the forced mask side by side under a Mac (ADR 0212). Both
+/// rows are Rust projections; a phone sees the mask, a desktop only Locked Use.
+struct DeviceControlTiles: View {
+    let core: MusterCore
+    let lockedUse: Muster_App_DeviceLockedUseView?
+    let mask: Muster_App_DeviceBlackoutView?
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            if let control = lockedUse {
+                DeviceControlTile(
+                    title: "Locked Use", systemImage: "lock.shield", status: control.status,
+                    on: control.on, enabled: control.enabled, busy: control.busy,
+                    identifier: "device-locked-use-\(control.deviceID)",
+                    set: { core.setDeviceLockedUse($0, device: control.deviceID) }
+                )
+            }
+            if let control = mask {
+                DeviceControlTile(
+                    title: "强制遮罩", systemImage: "rectangle.inset.filled", status: control.status,
+                    on: control.on, enabled: control.enabled, busy: control.busy,
+                    identifier: "device-blackout-\(control.deviceID)",
+                    set: { core.setBlackout($0, device: control.deviceID) }
+                )
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 
-#if canImport(SwiftUI)
-struct DeviceLockedUseToggle: View {
-    let core: MusterCore
-    let control: Muster_App_DeviceLockedUseView
+private struct DeviceControlTile: View {
+    let title: String
+    let systemImage: String
+    let status: String
+    let on: Bool
+    let enabled: Bool
+    let busy: Bool
+    let identifier: String
+    let set: (Bool) -> Void
     var body: some View {
-        Toggle(isOn: Binding(get: { control.on }, set: { core.setDeviceLockedUse($0, device: control.deviceID) })) {
-            VStack(alignment: .leading, spacing: 3) {
-                Label("Locked Use", systemImage: "lock.shield")
-                Text(control.status).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(on ? Color.accentColor : .secondary)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
+                if busy {
+                    ProgressView().controlSize(.small)
+                }
+                Toggle(title, isOn: Binding(get: { on }, set: set))
+                    .labelsHidden()
+                    .disabled(!enabled)
+                    .accessibilityHint(status)
+                    .accessibilityIdentifier(identifier)
             }
+            Text(status)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .disabled(!control.enabled)
-        .accessibilityIdentifier("device-locked-use-\(control.deviceID)")
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 #endif

@@ -4,7 +4,9 @@
 //! Rules, restated where the code applies them:
 //! - an entry is accepted only if its parents are accepted and its signer is
 //!   an active admin in the fold of its causal past (Genesis signs itself);
-//! - Remove is permanent; a removed device id is never re-added;
+//! - a removed device id returns only through a new Add signed by an active
+//!   admin causally after the Remove (a re-add); entries the removed device
+//!   signed that the Remove does not include stay invalid (ADR 0218);
 //! - Update is last-writer-wins by (lamport, hash);
 //! - entries signed by an admin that a Remove does not causally include are
 //!   invalid, so a stolen admin key cannot backfill;
@@ -60,7 +62,20 @@ pub type NetworkId = EntryHash;
 pub enum DeviceKind {
     Desktop,
     Phone,
+    /// A Linux machine: a controlled-only device (ADR 0404).
     Server,
+}
+
+impl DeviceKind {
+    /// A controlled-only device offers its services to the network but never
+    /// acts on another member: every target refuses it as a subject
+    /// (`policy::authorize`), it holds no scopes and never counts as an
+    /// admin, so it cannot sign roster entries or create a network. Linux
+    /// devices (`Server`) are the only such kind. The kind is fixed by the
+    /// admin-signed `Add` and no `Update` changes it.
+    pub fn controlled_only(self) -> bool {
+        matches!(self, DeviceKind::Server)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,6 +231,38 @@ impl DeviceUpdate {
     }
 }
 
+/// The network administrator chooses which signed network grants are effective.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkAccessMode {
+    #[default]
+    Basic,
+    Advanced,
+}
+
+impl NetworkAccessMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Basic => "basic",
+            Self::Advanced => "advanced",
+        }
+    }
+}
+
+impl std::str::FromStr for NetworkAccessMode {
+    type Err = Error;
+
+    fn from_str(value: &str) -> Result<Self, Error> {
+        match value {
+            "basic" => Ok(Self::Basic),
+            "advanced" => Ok(Self::Advanced),
+            _ => Err(Error::Malformed(
+                "network access mode must be basic or advanced".into(),
+            )),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Body {
     Genesis {
@@ -236,6 +283,7 @@ pub enum Body {
         vnet_cidr: (Ipv4Addr, u8),
         addresses: BTreeMap<DeviceId, Ipv4Addr>,
     },
+    NetworkAccess(NetworkAccessMode),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,6 +363,12 @@ impl Entry {
                 for (id, address) in addresses {
                     w.fixed(&id.0).fixed(&address.octets());
                 }
+            }
+            Body::NetworkAccess(mode) => {
+                w.u8(5).u8(match mode {
+                    NetworkAccessMode::Basic => 0,
+                    NetworkAccessMode::Advanced => 1,
+                });
             }
         }
         w.fixed(&self.signer.0);
@@ -419,6 +473,11 @@ impl Entry {
                     addresses,
                 }
             }
+            5 => Body::NetworkAccess(match r.u8()? {
+                0 => NetworkAccessMode::Basic,
+                1 => NetworkAccessMode::Advanced,
+                other => return Err(Error::Malformed(format!("network access mode {other}"))),
+            }),
             other => return Err(Error::Malformed(format!("body kind {other}"))),
         };
         let signer = DeviceId(r.fixed()?);
@@ -444,7 +503,7 @@ impl Entry {
             Body::Genesis { creator, .. } => Some(creator.device_id),
             Body::Add(record) => Some(record.device_id),
             Body::Update { device_id, .. } | Body::Remove { device_id } => Some(*device_id),
-            Body::Readdress { .. } => None,
+            Body::Readdress { .. } | Body::NetworkAccess(_) => None,
         }
     }
 }
@@ -453,6 +512,9 @@ impl Entry {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Member {
+    /// Signed admission for this membership, stable across ordinary record edits.
+    #[serde(default)]
+    pub joined_at: Option<EntryHash>,
     pub record: DeviceRecord,
     pub removed: bool,
     /// Hash of the entry that last set this record's fields (for vip tie-breaks).
@@ -466,8 +528,10 @@ impl Member {
     pub fn active(&self) -> bool {
         !self.removed
     }
+    /// An active admin. A controlled-only device is never one, whatever its
+    /// record says, so entries it signs are never valid (ADR 0404).
     pub fn is_admin(&self) -> bool {
-        self.active() && self.record.role == Role::Admin
+        self.active() && self.record.role == Role::Admin && !self.record.kind.controlled_only()
     }
 }
 
@@ -477,9 +541,29 @@ pub struct State {
     pub name: String,
     pub vnet_cidr: Option<(Ipv4Addr, u8)>,
     pub members: BTreeMap<DeviceId, Member>,
+    #[serde(default)]
+    pub network_access: Option<NetworkAccessMode>,
 }
 
 impl State {
+    /// Older rosters remain compatible: existing port-only grants stay
+    /// effective until an administrator chooses a mode or grants whole access.
+    pub fn network_access_mode(&self) -> NetworkAccessMode {
+        self.network_access.unwrap_or_else(|| {
+            if self.active_members().any(|member| {
+                let scopes = &member.record.scopes;
+                !scopes.contains(&Scope::ALL_NET)
+                    && scopes
+                        .iter()
+                        .any(|scope| matches!(scope, Scope::Net { .. }))
+            }) {
+                NetworkAccessMode::Advanced
+            } else {
+                NetworkAccessMode::Basic
+            }
+        })
+    }
+
     pub fn member(&self, id: &DeviceId) -> Option<&Member> {
         self.members.get(id)
     }
@@ -533,6 +617,7 @@ impl State {
                     Member {
                         record,
                         removed: false,
+                        joined_at: Some(hash),
                         defined_by: hash,
                         last_update: (entry.lamport, hash),
                         presence_epoch: None,
@@ -540,13 +625,21 @@ impl State {
                 );
             }
             Body::Add(record) => {
-                self.members.entry(record.device_id).or_insert(Member {
-                    record: record.clone(),
-                    removed: false,
-                    defined_by: hash,
-                    last_update: (entry.lamport, hash),
-                    presence_epoch: None,
-                });
+                // First Add inserts a member. A later Add for a removed
+                // device re-adds it: the new record supersedes the tombstone,
+                // and the presence epoch resets so no binding signed before
+                // the Remove can revive (ADR 0218).
+                self.members.insert(
+                    record.device_id,
+                    Member {
+                        record: record.clone(),
+                        removed: false,
+                        joined_at: Some(hash),
+                        defined_by: hash,
+                        last_update: (entry.lamport, hash),
+                        presence_epoch: None,
+                    },
+                );
             }
             Body::Update { device_id, update } => {
                 if update.is_presence_epoch()
@@ -596,6 +689,7 @@ impl State {
                     }
                 }
             }
+            Body::NetworkAccess(mode) => self.network_access = Some(*mode),
         }
     }
 
@@ -851,10 +945,10 @@ impl Roster {
                 }
             }
             Body::Add(record) => {
-                if past.members.contains_key(&record.device_id) {
-                    return Err(Error::Rejected(
-                        "device already in roster (removed ids are never re-added)".into(),
-                    ));
+                // A re-add of a removed device is a fresh authorization by an
+                // active admin and replaces the tombstone (ADR 0218).
+                if past.active(&record.device_id).is_some() {
+                    return Err(Error::Rejected("device is already an active member".into()));
                 }
             }
             Body::Update { device_id, .. } => {
@@ -873,6 +967,7 @@ impl Roster {
             } => {
                 validate_address_plan(&past, *vnet_cidr, addresses)?;
             }
+            Body::NetworkAccess(_) => {}
         }
         Ok(())
     }
@@ -916,8 +1011,34 @@ impl Roster {
 
     fn fold_subset(&self, subset: &HashSet<EntryHash>) -> State {
         let mut state = State::default();
+        let mut removals: HashMap<DeviceId, Vec<EntryHash>> = HashMap::new();
+        let mut readmissions = HashMap::new();
         for hash in self.topo_order(subset) {
-            state.apply(&self.entries[&hash], hash);
+            let entry = &self.entries[&hash];
+            match &entry.body {
+                Body::Remove { device_id } => removals.entry(*device_id).or_default().push(hash),
+                Body::Add(record) => {
+                    if state.active(&record.device_id).is_some() {
+                        continue;
+                    }
+                    if let Some(removed) = removals.get(&record.device_id) {
+                        let past = self.causal_past(&entry.parents);
+                        if !removed.iter().all(|r| past.contains(r)) {
+                            continue;
+                        }
+                        readmissions.insert(record.device_id, hash);
+                    }
+                }
+                Body::Update { device_id, .. }
+                    if readmissions.get(device_id).is_some_and(|admission| {
+                        !self.causal_past(&entry.parents).contains(admission)
+                    }) =>
+                {
+                    continue;
+                }
+                _ => {}
+            }
+            state.apply(entry, hash);
         }
         state.resolve_vip_conflicts();
         state
@@ -976,17 +1097,43 @@ impl Roster {
                     accepted_set.insert(hash);
                 }
             }
-            // Removed-admin rule: an accepted Remove(X) invalidates every entry
-            // X signed that the Remove does not causally include.
+            // Removed-admin rule: an accepted Remove(X) invalidates every
+            // entry X signed that the Remove does not causally include —
+            // unless X was re-added: an entry E signed by X stays valid when
+            // an accepted re-add of X causally descends from the Remove and lies
+            // causally before E (ADR 0218).
             let mut newly_excluded = HashSet::new();
-            for hash in &accepted {
+            let readds: HashMap<DeviceId, Vec<usize>> =
+                accepted
+                    .iter()
+                    .enumerate()
+                    .fold(HashMap::new(), |mut map, (index, hash)| {
+                        if let Body::Add(record) = &self.entries[hash].body {
+                            map.entry(record.device_id).or_default().push(index);
+                        }
+                        map
+                    });
+            for (remove_index, hash) in accepted.iter().enumerate() {
                 if let Body::Remove { device_id } = &self.entries[hash].body {
-                    let past = self.causal_past(&[*hash]);
+                    let removed_past = self.causal_past(&[*hash]);
                     for other in &accepted {
-                        if other != hash
-                            && self.entries[other].signer == *device_id
-                            && !past.contains(other)
+                        if other == hash
+                            || self.entries[other].signer != *device_id
+                            || removed_past.contains(other)
                         {
+                            continue;
+                        }
+                        let before_other = self.causal_past(&[*other]);
+                        let readded = readds.get(device_id).is_some_and(|indexes| {
+                            indexes.iter().any(|&add_index| {
+                                add_index > remove_index
+                                    && before_other.contains(&accepted[add_index])
+                                    && self
+                                        .causal_past(&self.entries[&accepted[add_index]].parents)
+                                        .contains(hash)
+                            })
+                        });
+                        if !readded {
                             newly_excluded.insert(*other);
                         }
                     }
@@ -1063,6 +1210,11 @@ impl Author<'_> {
         if !self.roster.is_empty() {
             return Err(Error::Rejected("roster already has a genesis".into()));
         }
+        if creator.kind.controlled_only() {
+            return Err(Error::Rejected(
+                "a controlled-only device cannot create a network; join one".into(),
+            ));
+        }
         creator.role = Role::Admin;
         if creator.kind != DeviceKind::Phone && creator.vip.is_none() {
             creator.vip = State {
@@ -1083,20 +1235,50 @@ impl Author<'_> {
     }
 
     /// Adds a device; desktops and servers get the next free vip unless the
-    /// record already names one.
+    /// record already names one. A re-add of a removed device keeps the
+    /// address its removal reserved: no active member holds it, and the
+    /// device's stale routes still point there.
+    /// A controlled-only device joins as a member with no scopes: it never
+    /// acts on another device (ADR 0404).
     pub fn add(&self, mut record: DeviceRecord) -> Result<Entry, Error> {
+        if record.kind.controlled_only() {
+            record.role = Role::Member;
+            record.scopes.clear();
+        }
         if record.kind != DeviceKind::Phone && record.vip.is_none() {
-            record.vip = self.roster.state().free_vip();
+            record.vip = match self.roster.state().member(&record.device_id) {
+                Some(previous) => previous.record.vip,
+                None => self.roster.state().free_vip(),
+            };
         }
         self.on_head(Body::Add(record))
     }
 
     pub fn update(&self, device_id: DeviceId, update: DeviceUpdate) -> Result<Entry, Error> {
+        let controlled = self
+            .roster
+            .state()
+            .active(&device_id)
+            .is_some_and(|m| m.record.kind.controlled_only());
+        if controlled && update.role == Some(Role::Admin) {
+            return Err(Error::Rejected(
+                "a controlled-only device cannot be an admin".into(),
+            ));
+        }
+        if controlled && update.scopes.as_ref().is_some_and(|s| !s.is_empty()) {
+            return Err(Error::Rejected(
+                "a controlled-only device holds no access to other devices".into(),
+            ));
+        }
         self.on_head(Body::Update { device_id, update })
     }
 
     pub fn remove(&self, device_id: DeviceId) -> Result<Entry, Error> {
         self.on_head(Body::Remove { device_id })
+    }
+
+    pub fn set_network_access(&self, mode: NetworkAccessMode) -> Result<Entry, Error> {
+        self.on_head(Body::NetworkAccess(mode))
     }
 
     pub fn readdress(
@@ -1159,6 +1341,157 @@ mod tests {
 
     fn cidr() -> (Ipv4Addr, u8) {
         (Ipv4Addr::new(192, 168, 14, 0), 24)
+    }
+
+    /// ADR 0404: a Linux device joins with no scopes, never becomes an
+    /// admin, and nothing it signs enters the roster, even after an older
+    /// admin promoted it with an entry this rule did not yet refuse.
+    #[test]
+    fn controlled_only_device_never_holds_authority() {
+        let admin = SoftSigner::generate();
+        let linux = SoftSigner::generate();
+        let mut roster = Roster::new();
+        fn by<'a>(roster: &'a Roster, signer: &'a SoftSigner) -> Author<'a> {
+            Author { roster, signer }
+        }
+        assert!(
+            Author {
+                roster: &roster,
+                signer: &linux
+            }
+            .genesis("home", cidr(), record(&linux, "spark", DeviceKind::Server))
+            .is_err(),
+            "a controlled-only device cannot create a network"
+        );
+        let genesis = by(&roster, &admin)
+            .genesis("home", cidr(), record(&admin, "mac", DeviceKind::Desktop))
+            .unwrap();
+        roster.insert(genesis).unwrap();
+        let mut joining = record(&linux, "spark", DeviceKind::Server);
+        joining.role = Role::Admin;
+        joining.scopes.insert(Scope::ALL_NET);
+        joining.scopes.insert(Scope::Terminals);
+        roster
+            .insert(by(&roster, &admin).add(joining).unwrap())
+            .unwrap();
+        let id = linux.public_key().device_id();
+        let member = roster.state().active(&id).unwrap();
+        assert_eq!(member.record.role, Role::Member);
+        assert!(member.record.scopes.is_empty());
+        assert!(member.record.vip.is_some(), "it still serves on the vnet");
+
+        let promote = DeviceUpdate {
+            role: Some(Role::Admin),
+            ..DeviceUpdate::default()
+        };
+        assert!(by(&roster, &admin).update(id, promote.clone()).is_err());
+        let grant = DeviceUpdate {
+            scopes: Some([Scope::ALL_NET].into()),
+            ..DeviceUpdate::default()
+        };
+        assert!(by(&roster, &admin).update(id, grant).is_err());
+        let rename = DeviceUpdate {
+            name: Some("spark-a".into()),
+            scopes: Some(BTreeSet::new()),
+            ..DeviceUpdate::default()
+        };
+        roster
+            .insert(by(&roster, &admin).update(id, rename).unwrap())
+            .unwrap();
+
+        // An older admin's promotion still folds, but confers nothing.
+        let promoted = by(&roster, &admin)
+            .on_head(Body::Update {
+                device_id: id,
+                update: promote,
+            })
+            .unwrap();
+        roster.insert(promoted).unwrap();
+        assert_eq!(roster.state().active(&id).unwrap().record.role, Role::Admin);
+        assert!(!roster.state().is_admin(&id));
+        let outsider = SoftSigner::generate();
+        let forged = Author {
+            roster: &roster,
+            signer: &linux,
+        }
+        .add(record(&outsider, "laptop", DeviceKind::Desktop))
+        .unwrap();
+        assert!(roster.insert(forged).is_err());
+        assert!(
+            roster
+                .state()
+                .active(&outsider.public_key().device_id())
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn network_access_mode_preserves_signed_grants_and_replays() {
+        let admin = SoftSigner::generate();
+        let peer = SoftSigner::generate();
+        let mut roster = Roster::new();
+        let genesis = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .genesis(
+            "lab",
+            (Ipv4Addr::new(192, 168, 14, 0), 24),
+            record(&admin, "alpha", DeviceKind::Desktop),
+        )
+        .unwrap();
+        roster.insert(genesis.clone()).unwrap();
+        assert_eq!(
+            roster.state().network_access_mode(),
+            NetworkAccessMode::Basic
+        );
+
+        let mut member = record(&peer, "bravo", DeviceKind::Desktop);
+        member.scopes.insert("net:tcp/22".parse().unwrap());
+        let add = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .add(member.clone())
+        .unwrap();
+        roster.insert(add.clone()).unwrap();
+        assert_eq!(
+            roster.state().network_access_mode(),
+            NetworkAccessMode::Advanced
+        );
+        let basic = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .set_network_access(NetworkAccessMode::Basic)
+        .unwrap();
+        let basic = Entry::decode(&basic.encode()).unwrap();
+        roster.insert(basic.clone()).unwrap();
+        assert_eq!(
+            roster.state().network_access_mode(),
+            NetworkAccessMode::Basic
+        );
+        assert_eq!(
+            roster
+                .state()
+                .active(&member.device_id)
+                .unwrap()
+                .record
+                .scopes,
+            member.scopes
+        );
+        let advanced = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .set_network_access(NetworkAccessMode::Advanced)
+        .unwrap();
+        let decoded = Roster::from_entries([advanced, basic, add, genesis]).unwrap();
+        assert_eq!(
+            decoded.state().network_access_mode(),
+            NetworkAccessMode::Advanced
+        );
+        assert_eq!(decoded.state().network_id, roster.state().network_id);
     }
 
     #[test]
@@ -1349,14 +1682,205 @@ mod tests {
         .add(record(&SoftSigner::generate(), "x", DeviceKind::Server))
         .unwrap();
         assert!(matches!(roster.insert(late), Err(Error::Rejected(_))));
-        // Removed ids are never re-added.
+        // The active admin re-adds the removed one (ADR 0218): the new
+        // record wins and the returning admin can sign again.
+        let mut returning = record(&admin, "mac-a-again", DeviceKind::Desktop);
+        returning.role = Role::Admin;
         let readd = Author {
             roster: &roster,
             signer: &phone,
         }
-        .add(record(&admin, "mac-a-again", DeviceKind::Desktop))
+        .add(returning)
         .unwrap();
-        assert!(matches!(roster.insert(readd), Err(Error::Rejected(_))));
+        roster.insert(readd).unwrap();
+        let admin_id = admin.public_key().device_id();
+        let member = roster.state().active(&admin_id).unwrap();
+        assert_eq!(member.record.name, "mac-a-again");
+        assert!(member.is_admin());
+        assert!(roster.state().members[&admin_id].presence_epoch.is_none());
+        let after = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .add(record(&SoftSigner::generate(), "y", DeviceKind::Server))
+        .unwrap();
+        let returned_id = after.device_id().unwrap();
+        roster.insert(after).unwrap();
+        assert!(roster.state().members.contains_key(&returned_id));
+        // An active member cannot be added twice.
+        let duplicate = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .add(record(&admin, "mac-a-dupe", DeviceKind::Desktop))
+        .unwrap();
+        assert!(matches!(roster.insert(duplicate), Err(Error::Rejected(_))));
+    }
+
+    #[test]
+    fn readmission_must_observe_each_concurrent_removal() {
+        let admin = SoftSigner::generate();
+        let returning = SoftSigner::generate();
+        let id = returning.public_key().device_id();
+        let mut roster = Roster::new();
+        let genesis = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .genesis("test", cidr(), record(&admin, "admin", DeviceKind::Desktop))
+        .unwrap();
+        roster.insert(genesis).unwrap();
+        let mut member = record(&returning, "returning", DeviceKind::Desktop);
+        member.role = Role::Admin;
+        let add = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .add(member.clone())
+        .unwrap();
+        roster.insert(add).unwrap();
+        let mut fork = roster.clone();
+        let first = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .remove(id)
+        .unwrap();
+        roster.insert(first.clone()).unwrap();
+        let update = Author {
+            roster: &fork,
+            signer: &admin,
+        }
+        .update(
+            id,
+            DeviceUpdate {
+                name: Some("renamed".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        fork.insert(update.clone()).unwrap();
+        let second = Author {
+            roster: &fork,
+            signer: &admin,
+        }
+        .remove(id)
+        .unwrap();
+        fork.insert(second.clone()).unwrap();
+        let readmit = Author {
+            roster: &fork,
+            signer: &admin,
+        }
+        .add(member.clone())
+        .unwrap();
+        fork.insert(readmit.clone()).unwrap();
+        let backfill = Author {
+            roster: &fork,
+            signer: &returning,
+        }
+        .add(record(&SoftSigner::generate(), "stale", DeviceKind::Phone))
+        .unwrap();
+        for e in [update, second, readmit] {
+            roster.insert(e).unwrap();
+        }
+        fork.insert(first).unwrap();
+        for joined in [&mut roster, &mut fork] {
+            assert!(joined.state().active(&id).is_none());
+            assert!(joined.insert(backfill.clone()).is_err());
+            let fresh = Author {
+                roster: joined,
+                signer: &admin,
+            }
+            .add(member.clone())
+            .unwrap();
+            joined.insert(fresh).unwrap();
+            assert!(joined.state().is_admin(&id));
+            assert!(joined.insert(backfill.clone()).is_err());
+        }
+    }
+
+    /// A removed device's pre-Remove entries stay invalid across a re-add;
+    /// only what it signs causally after the re-add counts (ADR 0218).
+    #[test]
+    fn readd_does_not_revive_pre_remove_entries() {
+        let admin = SoftSigner::generate();
+        let member = SoftSigner::generate();
+        let mut roster = Roster::new();
+        let genesis = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .genesis("home", cidr(), record(&admin, "admin", DeviceKind::Desktop))
+        .unwrap();
+        roster.insert(genesis).unwrap();
+        let mut member_record = record(&member, "member", DeviceKind::Desktop);
+        member_record.role = Role::Admin;
+        let add = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .add(member_record)
+        .unwrap();
+        roster.insert(add).unwrap();
+        let member_id = member.public_key().device_id();
+        let vip_before = roster.state().active(&member_id).unwrap().record.vip;
+
+        // The member signs an entry on its own fork, then the admin removes
+        // it without that fork: the signed entry must not survive.
+        let mut fork = roster.clone();
+        let signed_before = Author {
+            roster: &fork,
+            signer: &member,
+        }
+        .add(record(
+            &SoftSigner::generate(),
+            "backfill",
+            DeviceKind::Server,
+        ))
+        .unwrap();
+        let remove = Author {
+            roster: &roster,
+            signer: &admin,
+        }
+        .remove(member_id)
+        .unwrap();
+        roster.insert(remove).unwrap();
+        fork.insert(signed_before.clone()).unwrap();
+        let mut merged = roster.clone();
+        assert!(matches!(
+            merged.insert(signed_before.clone()),
+            Err(Error::Rejected(_))
+        ));
+        assert!(merged.state().active(&member_id).is_none());
+
+        // The admin re-adds the member causally after the Remove. The old
+        // fork stays dead even when merged afterwards, but the member signs
+        // fresh entries once it is back.
+        let mut returning = record(&member, "member-again", DeviceKind::Desktop);
+        returning.role = Role::Admin;
+        let readd = Author {
+            roster: &merged,
+            signer: &admin,
+        }
+        .add(returning)
+        .unwrap();
+        merged.insert(readd).unwrap();
+        assert!(matches!(
+            merged.insert(signed_before.clone()),
+            Err(Error::Rejected(_))
+        ));
+        let active = merged.state().active(&member_id).unwrap();
+        assert_eq!(active.record.name, "member-again");
+        assert_eq!(active.record.vip, vip_before);
+        let signed_after = Author {
+            roster: &merged,
+            signer: &member,
+        }
+        .add(record(&SoftSigner::generate(), "fresh", DeviceKind::Server))
+        .unwrap();
+        let fresh_id = signed_after.device_id().unwrap();
+        merged.insert(signed_after).unwrap();
+        assert!(merged.state().members.contains_key(&fresh_id));
     }
 
     #[test]

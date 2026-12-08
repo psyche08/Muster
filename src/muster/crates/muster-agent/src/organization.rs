@@ -1,4 +1,5 @@
 //! Native organization policy. AX executes; provider files confirm persistence.
+use crate::model::Provider;
 use crate::{AgentConfig, Error, sections};
 use muster_proto::v1::{AgentOrganizeRequest, AgentSession, agent_organize_request::Action};
 use std::{collections::HashSet, path::PathBuf};
@@ -17,6 +18,124 @@ pub struct Plan {
     before: HashSet<String>,
     previous_section: String,
     group_sessions: Vec<String>,
+}
+
+/// What organizing an app's sessions needs to know about that app's files.
+pub(crate) trait Organizer: Send + Sync {
+    /// The app's own id for `session`, the file that records it and the
+    /// account it belongs to, for an app that keeps accounts apart.
+    fn source(
+        &self,
+        _config: &AgentConfig,
+        _session: &str,
+    ) -> Option<Result<(String, PathBuf, String), Error>> {
+        None
+    }
+
+    /// Whether the app's files say `session` is archived.
+    fn archived(
+        &self,
+        config: &AgentConfig,
+        session: &str,
+        native_id: &str,
+        source: Option<&PathBuf>,
+    ) -> Result<bool, Error>;
+
+    /// Whether the app still lists `session`, not archived.
+    fn lists(&self, config: &AgentConfig, session: &str) -> Result<bool, Error>;
+}
+
+fn organizer(provider: &str) -> Result<&'static dyn Organizer, Error> {
+    Provider::parse(provider)
+        .and_then(|provider| provider.driver().organizer())
+        .ok_or_else(|| {
+            Error::Unavailable("This provider has no native organization controls".into())
+        })
+}
+
+/// Codex keeps its threads in one database.
+pub(crate) struct CodexThreads;
+
+fn codex_threads(config: &AgentConfig) -> Result<rusqlite::Connection, Error> {
+    let home = config
+        .codex_home
+        .as_ref()
+        .ok_or_else(|| Error::Unavailable("Codex metadata unavailable".into()))?;
+    let db = rusqlite::Connection::open_with_flags(
+        home.join("state_5.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .map_err(|e| Error::Io(e.to_string()))?;
+    db.busy_timeout(std::time::Duration::from_millis(100))
+        .map_err(|e| Error::Io(e.to_string()))?;
+    Ok(db)
+}
+
+impl Organizer for CodexThreads {
+    fn archived(
+        &self,
+        config: &AgentConfig,
+        session: &str,
+        _native_id: &str,
+        _source: Option<&PathBuf>,
+    ) -> Result<bool, Error> {
+        codex_threads(config)?
+            .query_row("SELECT archived FROM threads WHERE id=?1", [session], |r| {
+                r.get::<_, bool>(0)
+            })
+            .map_err(|e| Error::Io(e.to_string()))
+    }
+
+    fn lists(&self, config: &AgentConfig, session: &str) -> Result<bool, Error> {
+        Ok(codex_threads(config)?
+            .query_row(
+                "SELECT archived=0 FROM threads WHERE id=?1",
+                [session],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap_or(false))
+    }
+}
+
+/// Claude.app keeps one registry file per session, under its account.
+pub(crate) struct ClaudeRegistry;
+
+impl Organizer for ClaudeRegistry {
+    fn source(
+        &self,
+        config: &AgentConfig,
+        session: &str,
+    ) -> Option<Result<(String, PathBuf, String), Error>> {
+        Some(claude_source(config, session))
+    }
+
+    fn archived(
+        &self,
+        _config: &AgentConfig,
+        session: &str,
+        native_id: &str,
+        source: Option<&PathBuf>,
+    ) -> Result<bool, Error> {
+        let path = source
+            .ok_or_else(|| Error::Unavailable("Claude native registry unavailable".into()))?;
+        if std::fs::metadata(path)
+            .map_err(|e| Error::Io(e.to_string()))?
+            .len()
+            > 4 << 20
+        {
+            return Err(Error::Unavailable(
+                "Claude registry exceeds read limit".into(),
+            ));
+        }
+        let v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).map_err(|e| Error::Io(e.to_string()))?)
+                .map_err(|e| Error::Io(e.to_string()))?;
+        Ok(v["sessionId"] == native_id && v["cliSessionId"] == session && v["isArchived"] == true)
+    }
+
+    fn lists(&self, config: &AgentConfig, session: &str) -> Result<bool, Error> {
+        Ok(claude_source(config, session).is_ok())
+    }
 }
 
 fn claude_source(config: &AgentConfig, session: &str) -> Result<(String, PathBuf, String), Error> {
@@ -72,11 +191,7 @@ pub fn prepare(
     }
     let action = Action::try_from(request.action)
         .map_err(|_| Error::Invalid("Unknown organization action".into()))?;
-    if !matches!(session.provider.as_str(), "codex" | "claude") {
-        return Err(Error::Unavailable(
-            "This provider has no native organization controls".into(),
-        ));
-    }
+    let organizer = organizer(&session.provider)?;
     if request.name.len() > 512
         || request.name.chars().any(char::is_control)
         || (action == Action::CreateSection && request.name.trim().is_empty())
@@ -93,11 +208,12 @@ pub fn prepare(
     if !matches!(action, Action::Move | Action::DeleteSection) && !request.section_id.is_empty() {
         return Err(Error::Invalid("Unexpected native section target".into()));
     }
-    let (native_id, source, scope) = if session.provider == "claude" {
-        let (id, path, scope) = claude_source(config, &session.id)?;
-        (id, Some(path), scope)
-    } else {
-        (session.id.clone(), None, String::new())
+    let (native_id, source, scope) = match organizer.source(config, &session.id) {
+        Some(found) => {
+            let (id, path, scope) = found?;
+            (id, Some(path), scope)
+        }
+        None => (session.id.clone(), None, String::new()),
     };
     let catalog = sections::read(config);
     if catalog
@@ -117,7 +233,7 @@ pub fn prepare(
                 && (scope.is_empty() || g.id.starts_with(&format!("{scope}:")))
         })
         .collect();
-    if session.provider == "claude" && candidates.is_empty() {
+    if source.is_some() && candidates.is_empty() {
         return Err(Error::Unavailable(
             "Open this local Claude account before managing its sections".into(),
         ));
@@ -200,46 +316,14 @@ pub fn prepare(
 
 /// A missing read is never treated as proof of deletion or unpinning.
 pub fn confirmed(config: &AgentConfig, plan: &Plan) -> Result<Option<String>, Error> {
+    let organizer = organizer(&plan.provider)?;
     if plan.action == Action::Archive {
-        let archived = if plan.provider == "codex" {
-            let home = config
-                .codex_home
-                .as_ref()
-                .ok_or_else(|| Error::Unavailable("Codex metadata unavailable".into()))?;
-            let db = rusqlite::Connection::open_with_flags(
-                home.join("state_5.sqlite"),
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-            )
-            .map_err(|e| Error::Io(e.to_string()))?;
-            db.busy_timeout(std::time::Duration::from_millis(100))
-                .map_err(|e| Error::Io(e.to_string()))?;
-            db.query_row(
-                "SELECT archived FROM threads WHERE id=?1",
-                [&plan.request.session],
-                |r| r.get::<_, bool>(0),
-            )
-            .map_err(|e| Error::Io(e.to_string()))?
-        } else {
-            let path = plan
-                .source
-                .as_ref()
-                .ok_or_else(|| Error::Unavailable("Claude native registry unavailable".into()))?;
-            if std::fs::metadata(path)
-                .map_err(|e| Error::Io(e.to_string()))?
-                .len()
-                > 4 << 20
-            {
-                return Err(Error::Unavailable(
-                    "Claude registry exceeds read limit".into(),
-                ));
-            }
-            let v: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(path).map_err(|e| Error::Io(e.to_string()))?)
-                    .map_err(|e| Error::Io(e.to_string()))?;
-            v["sessionId"] == plan.native_id
-                && v["cliSessionId"] == plan.request.session
-                && v["isArchived"] == true
-        };
+        let archived = organizer.archived(
+            config,
+            &plan.request.session,
+            &plan.native_id,
+            plan.source.as_ref(),
+        )?;
         return Ok(archived.then(|| plan.request.session.clone()));
     }
     let catalog = sections::read(config);
@@ -258,8 +342,8 @@ pub fn confirmed(config: &AgentConfig, plan: &Plan) -> Result<Option<String>, Er
             "Native account changed before organization readback".into(),
         ));
     }
-    if plan.provider == "claude" {
-        let (native, path, scope) = claude_source(config, &plan.request.session)?;
+    if let Some(found) = organizer.source(config, &plan.request.session) {
+        let (native, path, scope) = found?;
         if native != plan.native_id || Some(&path) != plan.source.as_ref() || scope != plan.scope {
             return Err(Error::Conflict(
                 "Claude UUID mapping changed before readback".into(),
@@ -292,26 +376,7 @@ pub fn confirmed(config: &AgentConfig, plan: &Plan) -> Result<Option<String>, Er
             } else {
                 // Group removal must not silently archive/delete its sessions.
                 for id in &plan.group_sessions {
-                    if plan.provider == "codex" {
-                        let home = config.codex_home.as_ref().ok_or_else(|| {
-                            Error::Unavailable("Codex metadata unavailable".into())
-                        })?;
-                        let db = rusqlite::Connection::open_with_flags(
-                            home.join("state_5.sqlite"),
-                            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-                        )
-                        .map_err(|e| Error::Io(e.to_string()))?;
-                        db.busy_timeout(std::time::Duration::from_millis(100))
-                            .map_err(|e| Error::Io(e.to_string()))?;
-                        if !db
-                            .query_row("SELECT archived=0 FROM threads WHERE id=?1", [id], |r| {
-                                r.get::<_, bool>(0)
-                            })
-                            .unwrap_or(false)
-                        {
-                            return Ok(None);
-                        }
-                    } else if claude_source(config, id).is_err() {
+                    if !organizer.lists(config, id)? {
                         return Ok(None);
                     }
                 }
@@ -371,6 +436,7 @@ mod tests {
             claude_desktop: None,
             catdesk_home: None,
             deepseek_home: None,
+            orca: Default::default(),
             ..Default::default()
         };
         let session = AgentSession {

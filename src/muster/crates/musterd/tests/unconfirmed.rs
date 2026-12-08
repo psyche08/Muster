@@ -81,6 +81,7 @@ async fn a_refusal_names_the_unconfirmed_write_and_only_that_one_is_released() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
@@ -93,11 +94,8 @@ async fn a_refusal_names_the_unconfirmed_write_and_only_that_one_is_released() {
         sent: Mutex::new(Vec::new()),
     });
     daemon.agent().unwrap().attach(latched.clone());
-    let client = muster_rpc::Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client =
+        muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let send = |op: &str, release: &str| {
         Req::AgentSend(v1::AgentSendRequest {
             op_id: op.into(),
@@ -175,7 +173,7 @@ impl Controller for DelayedReceipt {
         self.guard.admit()?;
         let receipt = muster_agent::receipt::Receipt::new(
             &self.transcript,
-            muster_agent::model::Provider::Codex,
+            muster_agent::codex::PROVIDER,
             text,
         )
         .unwrap();
@@ -227,6 +225,7 @@ async fn late_native_receipt_updates_original_rpc_ledger_without_resending() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
@@ -241,11 +240,8 @@ async fn late_native_receipt_updates_original_rpc_ledger_without_resending() {
         sends: Default::default(),
     });
     daemon.agent().unwrap().attach(controller.clone());
-    let client = muster_rpc::Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client =
+        muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let request = || {
         Req::AgentSend(v1::AgentSendRequest {
             op_id: "late-op".into(),
@@ -279,11 +275,8 @@ async fn late_native_receipt_updates_original_rpc_ledger_without_resending() {
     assert_eq!(pending.status, v1::op_result::Status::Unknown as i32);
     drop(client);
     // Reconnect over a new RPC stream; recovery never calls AgentSend again.
-    let client = muster_rpc::Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client =
+        muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     writeln!(
         transcript,
         "{}",
@@ -344,6 +337,7 @@ async fn manual_resolution_clears_native_latch_without_resubmission() {
         claude_home: None,
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
@@ -358,11 +352,8 @@ async fn manual_resolution_clears_native_latch_without_resubmission() {
         sends: Default::default(),
     });
     daemon.agent().unwrap().attach(controller.clone());
-    let client = muster_rpc::Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    );
+    let client =
+        muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let request = v1::AgentSendRequest {
         op_id: "manual-op".into(),
         session: controller.session_id(),

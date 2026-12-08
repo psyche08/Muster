@@ -1,8 +1,8 @@
 //! A native write whose delivery is unconfirmed blocks every later write to
-//! the same session. Provider evidence can clear it: a newly appended
-//! user record with the same text, or a newly persisted queue item. Elapsed
-//! time, a new request, a lost AX surface or a locked screen never do, and
-//! reading the evidence needs neither: it is a read of provider files.
+//! the same session. A newly appended matching user record or provider queue
+//! item can settle it even after the screen locks. A working composer can
+//! also acknowledge its own submission during the original UI operation.
+//! Loss of the surface or expiry of the receipt deadline leaves it pending.
 //!
 //! A turn ending without the prompt is not proof of loss: a provider may
 //! persist its receipt much later. Only evidence or an explicit user release
@@ -64,6 +64,8 @@ pub enum Evidence {
     Receipt,
     /// A new provider queue item with the submitted text.
     Admission,
+    /// A working composer accepted its verified draft and returned to Stop.
+    ComposerQueue,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -132,6 +134,19 @@ impl WriteGuard {
         Ok(())
     }
 
+    /// Record the observed UI receipt only for the press that produced it.
+    /// Reuse normal ledger settlement, retaining the evidence if persistence fails.
+    pub fn confirm_working_queue(&self, origin: &Origin) -> bool {
+        let mut state = self.state.lock().unwrap();
+        if let Some(pending) = &mut state.pending
+            && pending.origin == *origin
+        {
+            pending.evidence.get_or_insert(Evidence::ComposerQueue);
+            reconcile(&mut state);
+        }
+        state.confirmed.as_deref() == Some(origin.token().as_str())
+    }
+
     /// Record an operator attestation before clearing only the named latch.
     pub fn user_confirm(
         &self,
@@ -163,6 +178,14 @@ impl WriteGuard {
     /// Reads the provider evidence once. Never clears without evidence.
     pub fn reconcile(&self) -> Reconciled {
         reconcile(&mut self.state.lock().unwrap())
+    }
+
+    /// Only the named write can satisfy a status lookup. A released latch
+    /// contains no evidence of delivery.
+    pub fn confirmed_operation(&self, token: &str) -> bool {
+        let mut state = self.state.lock().unwrap();
+        reconcile(&mut state);
+        state.confirmed.as_deref() == Some(token)
     }
 
     /// Admission for a new write: re-read the evidence first, then refuse
@@ -270,7 +293,6 @@ fn refused(origin: &Origin) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Provider;
     use std::io::Write;
     use std::sync::Arc;
 
@@ -286,9 +308,44 @@ mod tests {
     }
     fn armed(file: &tempfile::NamedTempFile, text: &str) -> WriteGuard {
         let guard = WriteGuard::default();
-        let receipt = Receipt::new(file.path(), Provider::Codex, text).unwrap();
+        let receipt = Receipt::new(file.path(), crate::codex::PROVIDER, text).unwrap();
         guard.arm(origin(), Some(receipt), None).unwrap();
         guard
+    }
+
+    #[tokio::test]
+    async fn working_queue_receipt_only_settles_its_press_and_survives_a_store_error() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let attempts = calls.clone();
+        let delivery = crate::control_guard::Delivery::default();
+        delivery.set_confirmation(Arc::new(move || {
+            if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                Err(Error::Io("fixture store busy".into()))
+            } else {
+                Ok(())
+            }
+        }));
+        let guard = WriteGuard::default();
+        let submitted = origin();
+        delivery
+            .scope(async { guard.arm(submitted.clone(), None, None).unwrap() })
+            .await;
+        let other = Origin {
+            operation: Some("another-operation".into()),
+            ..submitted.clone()
+        };
+        assert!(!guard.confirm_working_queue(&other));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(!guard.confirm_working_queue(&submitted));
+        assert!(guard.is_unconfirmed());
+        assert_eq!(
+            guard.reconcile(),
+            Reconciled::Confirmed(submitted.clone(), Evidence::ComposerQueue)
+        );
+        assert!(guard.confirmed_operation(&submitted.token()));
+        assert!(!guard.confirm_working_queue(&other));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]
@@ -341,7 +398,7 @@ mod tests {
         // was queued and then absorbed into the turn; no `user` record followed.
         let mut file = tempfile::NamedTempFile::new().unwrap();
         let guard = WriteGuard::default();
-        let receipt = Receipt::new(file.path(), Provider::Claude, "hello").unwrap();
+        let receipt = Receipt::new(file.path(), crate::claude::PROVIDER, "hello").unwrap();
         guard.arm(origin(), Some(receipt), None).unwrap();
         writeln!(file, r#"{{"type":"attachment","attachment":{{"type":"queued_command","commandMode":"task-notification","prompt":"hello"}}}}"#).unwrap();
         assert!(guard.admit().is_err());
@@ -468,7 +525,7 @@ mod tests {
     fn a_second_write_cannot_replace_the_unconfirmed_one() {
         let file = tempfile::NamedTempFile::new().unwrap();
         let guard = armed(&file, "hello");
-        let other = Receipt::new(file.path(), Provider::Codex, "again").unwrap();
+        let other = Receipt::new(file.path(), crate::codex::PROVIDER, "again").unwrap();
         assert!(matches!(
             guard.arm(origin(), Some(other), None),
             Err(Error::Unconfirmed { .. })

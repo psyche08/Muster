@@ -28,6 +28,9 @@ import muster.app.effectResult
 import muster.app.intent
 import muster.app.joinNetwork
 import muster.app.navigate
+import muster.app.newSessionBrowse
+import muster.app.newSessionCreate
+import muster.app.newSessionSelect
 import muster.app.openAgent
 import muster.app.openAgents
 import muster.app.openBrowser
@@ -59,6 +62,7 @@ import muster.app.uploadDiagnostics
 import muster.v1.AgentAttachment
 import muster.v1.Policy
 import muster.v1.QuestionAnswer
+import muster.v1.VoiceInputRequest
 import org.json.JSONObject
 import java.util.UUID
 
@@ -218,12 +222,26 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
     fun decideJoin(device: String, approve: Boolean, scopes: List<String> = emptyList(), reason: String = "") =
         send(intent { decideJoin = decideJoin { deviceId = device; this.approve = approve; this.scopes.addAll(scopes); this.reason = reason } })
     fun removeDevice(device: String) = send(intent { removeDevice = removeDevice { deviceId = device } })
-    fun setScopes(device: String, scopes: List<String>, role: String) =
-        send(intent { setScopes = setScopes { deviceId = device; this.scopes.addAll(scopes); this.role = role } })
+    fun setScopes(device: String, scopes: List<String>, role: String, clearSavedPortRules: Boolean = false) =
+        send(intent {
+            setScopes = setScopes {
+                deviceId = device
+                this.scopes.addAll(scopes)
+                this.role = role
+                this.clearSavedPortRules = clearSavedPortRules
+            }
+        })
     fun setRelay(relay: String) = send(intent { setRelay = setRelay { this.relay = relay } })
     /** Covers (or uncovers) a desktop's screen; device "" for this one. The core checks who may. */
     fun setBlackout(on: Boolean, device: String) = send(intent { setBlackout = setCover { this.on = on; deviceId = device } })
     fun setCover(on: Boolean, device: String = "") = send(intent { setCover = setCover { this.on = on; deviceId = device } })
+    fun setNetworkAccessMode(mode: String) = send(Intent.newBuilder()
+        .setSetNetworkAccessMode(muster.v1.NetworkSetAccessModeRequest.newBuilder().setMode(mode))
+        .build())
+    fun setMemberPresence(device: String, revoke: Boolean, grantLockedControl: Boolean) = send(Intent.newBuilder()
+        .setSetMemberPresence(muster.v1.NetworkPresenceRequest.newBuilder()
+            .setDeviceId(device).setRevoke(revoke).setGrantLockedControl(grantLockedControl))
+        .build())
     fun setPolicy(policy: Policy) = send(intent { setPolicy = setPolicy { this.policy = policy } })
     fun selectDevice(device: String) = send(intent { selectDevice = selectDevice { deviceId = device } })
 
@@ -236,6 +254,25 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
 
     /** device "*" for every device, "" for the current target. */
     fun openAgents(device: String = "") = send(intent { openAgents = openAgents { deviceId = device } })
+    /**
+     * The new-session form (ADR 0389): a device or provider was chosen (empty
+     * keeps Rust's choice, and an empty select on opening starts on the
+     * device the Agents screen shows), a folder opened ("" is home), or the
+     * session asked for.
+     */
+    fun newSessionSelect(device: String = "", provider: String = "") =
+        send(intent { newSessionSelect = newSessionSelect { deviceId = device; this.provider = provider } })
+    fun newSessionBrowse(device: String, path: String) =
+        send(intent { newSessionBrowse = newSessionBrowse { deviceId = device; this.path = path } })
+    fun createSession(device: String, provider: String, directory: String, model: String, prompt: String, catboss: Boolean) =
+        send(intent {
+            newSessionCreate = newSessionCreate {
+                deviceId = device; this.provider = provider; this.directory = directory
+                this.model = model; this.prompt = prompt; this.catboss = catboss
+            }
+        })
+    /** Settings › Voice input (ADR 0377): get, save, test or clear the key. */
+    fun voiceInput(request: VoiceInputRequest) = send(intent { voiceInput = request })
     fun openAgent(session: String, device: String = "") =
         send(intent { openAgent = openAgent { this.session = session; deviceId = device } })
     /** The Chat tab: provider "claude" (the Claude app) or "codex" (the ChatGPT app), "" for the last one. */

@@ -87,7 +87,7 @@ impl Handler for RetryServer {
 async fn reconnect_gets_fresh_readiness_and_native_application_evidence() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rpc.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(RetryServer::default());
     let handler = server.clone();
     let task = tokio::spawn(async move {
@@ -187,6 +187,9 @@ async fn reconnect_gets_fresh_readiness_and_native_application_evidence() {
         })
         .await;
     let records = shell.diagnostics.lock().unwrap().clone();
+    assert!(records.iter().any(|r| r["event"] == "attempt_failed"
+        && r["phase"] == "live_watch"
+        && r["error_category"] == "remote"));
     assert!(!records.iter().any(|r| r["apply_us"] == 99));
     assert!(records.iter().any(|r| r["trace_id"] == pending.trace_id
         && r["event"] == "retry_of"
@@ -269,7 +272,7 @@ impl Handler for CatalogServer {
 async fn local_catalog_retries_before_device_info_arrives() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rpc.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(CatalogServer::default());
     let handler = server.clone();
     let task = tokio::spawn(async move {
@@ -456,7 +459,7 @@ async fn fixture(
 ) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rpc.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(Server {
         delayed_snapshot,
         watches: AtomicUsize::new(0),
@@ -733,7 +736,7 @@ async fn same_id_update_before_old_snapshot_preserves_new_content() {
 async fn history_event_race(stale_event: bool, same_id_update: bool) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rpc.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(HistoryServer {
         messages: Mutex::new(vec![message(if stale_event { 10 } else { 0 })]),
         stale_event,
@@ -814,7 +817,7 @@ async fn history_event_race(stale_event: bool, same_id_update: bool) {
 async fn cached_reopen_requires_current_access_then_fetches_only_delta_and_loads_all_pages() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rpc.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(HistoryServer {
         messages: Mutex::new((0..1300).map(message).collect()),
         ..Default::default()
@@ -1047,7 +1050,7 @@ impl Handler for PushCatalog {
 async fn catalog_push_replaces_renamed_and_removed_rows_without_polling() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("push.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(PushCatalog::default());
     let handler = server.clone();
     let task = tokio::spawn(async move {
@@ -1138,7 +1141,7 @@ fn outline_turn(turn: usize) -> Vec<v1::AgentMessage> {
 async fn outline_pages_load_a_turns_work_on_expand_and_cache_it() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rpc.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(HistoryServer {
         messages: Mutex::new((0..30).flat_map(outline_turn).collect()),
         outline: true,

@@ -27,6 +27,10 @@ pub trait Hooks: Send + Sync {
     fn title(&self, _record: &Value) -> Option<(String, bool)> {
         None
     }
+    /// Displayable reasoning summary in a standalone provider record.
+    fn reasoning_summary(&self, _record: &Value) -> Option<String> {
+        None
+    }
     /// The turn summary a record completes, if any.
     fn usage(
         &self,
@@ -44,6 +48,77 @@ pub trait Hooks: Send + Sync {
     fn queued_text(&self, _record: &Value) -> Option<String> {
         None
     }
+    /// Where the files a transcript refers to are kept, when its records
+    /// name them instead of carrying them.
+    fn attachment_home(&self, _transcript: &Path) -> Option<PathBuf> {
+        None
+    }
+    /// Whether a transcript discovered as a child session shows the
+    /// sidechain records a parent's transcript hides.
+    fn child_sidechain(&self) -> bool {
+        false
+    }
+    /// The bytes of an image block, for its preview.
+    fn image(&self, _block: &Value, _attachment_home: Option<&Path>) -> Option<Vec<u8>> {
+        None
+    }
+    /// Whether tool calls and their results may be the app's own cards
+    /// (`claude_cards`).
+    fn cards(&self) -> bool {
+        false
+    }
+    /// `Some(true)` for a record that compacts the conversation,
+    /// `Some(false)` for a conversation message, `None` for anything else
+    /// (metadata, a command's own records).
+    fn compaction(&self, _record: &Value) -> Option<bool> {
+        None
+    }
+    /// A child transcript's record as the grammar should read it, when the
+    /// app marks it in a way that would hide it.
+    fn child_record(&self, _record: &Value) -> Option<Value> {
+        None
+    }
+    /// The text a person typed, when the app records what it made of it
+    /// instead (a command it ran).
+    fn typed_text(&self, _text: &str) -> Option<String> {
+        None
+    }
+    /// How many leading text blocks of a user record the app put before
+    /// the person's prompt.
+    fn prompt_preamble(&self, _record: &Value, _texts: &[String]) -> usize {
+        0
+    }
+    /// Whether `observed` is `submitted` as the app rewrites a prompt
+    /// when it records it; the two already differ.
+    fn rewritten_prompt(&self, _submitted: &str, _observed: &str) -> bool {
+        false
+    }
+    /// The questions the app is asking, read from the complete records in
+    /// `bytes`, the end of a transcript.
+    fn questions(&self, _bytes: &[u8], _session: &str) -> crate::questions::Snapshot {
+        Default::default()
+    }
+    /// A content block the grammar names neither as text nor as media, as
+    /// the system line that stands for it.
+    fn other_block(&self, _kind: &str, _block: &Value) -> Option<String> {
+        None
+    }
+    /// A prompt the app delivered into a running turn outside a user
+    /// message, as the person's message reads. Unlike [`Hooks::queued_text`]
+    /// it is only the delivery, never the app's acceptance of the prompt.
+    fn delivered_prompt(&self, _record: &Value) -> Option<String> {
+        None
+    }
+    /// A user text block that is not a prompt but the output of a command
+    /// the person ran: the tool name it is shown under, and the output.
+    fn command_output(&self, _raw: &str) -> Option<(&'static str, String)> {
+        None
+    }
+    /// A record that is no message but that the reader should see as a
+    /// notice line (an API error and its retry, a failed hook).
+    fn notice(&self, _record: &Value) -> Option<String> {
+        None
+    }
 }
 
 /// The source's state directory: the environment override, else the
@@ -54,7 +129,7 @@ pub fn home(records: &Records) -> Option<PathBuf> {
     {
         return Some(PathBuf::from(dir));
     }
-    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(records.home.dir))
+    std::env::home_dir().map(|h| h.join(records.home.dir))
 }
 
 /// Whether a record is one the grammar says to ignore entirely.
@@ -94,13 +169,25 @@ pub fn has_content(content: &Value, types: &[&str]) -> bool {
 }
 
 /// A tool result's text: the texts of its parts, else the value itself.
+/// Parts that load tool definitions (`tool_reference`, a tool search's
+/// result) name the tools they loaded.
 fn output_text(value: &Value) -> String {
     match value {
-        Value::Array(parts) => parts
-            .iter()
-            .filter_map(|p| p["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
+        Value::Array(parts) => {
+            let mut texts: Vec<String> = parts
+                .iter()
+                .filter_map(|p| p["text"].as_str().map(str::to_owned))
+                .collect();
+            let loaded: Vec<&str> = parts
+                .iter()
+                .filter(|p| p["type"] == "tool_reference")
+                .filter_map(|p| p["tool_name"].as_str())
+                .collect();
+            if !loaded.is_empty() {
+                texts.push(format!("Loaded tools: {}", loaded.join(", ")));
+            }
+            texts.join("\n")
+        }
         other => compact(other),
     }
 }
@@ -150,6 +237,9 @@ pub struct Reader {
     /// Tool call ids seen, to name their results.
     calls: HashMap<String, String>,
     cards: crate::claude_cards::Presentation,
+    /// Prompts shown from their delivery into the running turn: a user
+    /// record with the same text later in that turn is the same prompt.
+    delivered: Vec<String>,
 }
 
 /// The reader of one JSONL transcript file.
@@ -191,26 +281,12 @@ impl JsonlViewer {
         hooks: &'static dyn Hooks,
     ) -> Self {
         let mut reader = Reader::new(discovered.provider, records, hooks, discovered.meta.clone());
-        if discovered.provider == Provider::Deepseek {
-            // sessions/<project>/<session>/session.v4.jsonl[.zstd]
-            reader.attachment_home = discovered
-                .path
-                .ancestors()
-                .nth(3)
-                .filter(|p| p.file_name().is_some_and(|n| n == "sessions"))
-                .and_then(Path::parent)
-                .map(Path::to_owned);
-        }
+        reader.attachment_home = hooks.attachment_home(&discovered.path);
         // Only a separately discovered child file may include sidechain records.
         // A mixed parent transcript must keep filtering its embedded sidechains.
-        reader.sidechain =
-            discovered.provider == Provider::Claude && discovered.parent_id.is_some();
+        reader.sidechain = hooks.child_sidechain() && discovered.parent_id.is_some();
         // A log of Zstandard frames is decoded as it is read.
-        let tail = if discovered.path.extension().is_some_and(|e| e == "zstd") {
-            Tail::zstd(&discovered.path)
-        } else {
-            Tail::new(&discovered.path)
-        };
+        let tail = Tail::open(&discovered.path);
         Self {
             reader,
             tail,
@@ -241,6 +317,7 @@ impl Reader {
             bootstrap: records.bootstrap_until.is_some(),
             calls: HashMap::new(),
             cards: Default::default(),
+            delivered: Vec::new(),
         }
     }
 
@@ -268,6 +345,7 @@ impl Reader {
         self.calls.clear();
         self.cards = Default::default();
         self.custom_title = false;
+        self.delivered.clear();
     }
 
     /// The messages of records appended since the last read, each at its
@@ -326,9 +404,21 @@ impl Reader {
             phase: at.phase.to_string(),
             tool_name: part.tool.0.to_string(),
             tool_call_id: part.tool.1.to_string(),
+            questions: Vec::new(),
             preview_jpegs: Vec::new(),
             tool_status: String::new(),
         }
+    }
+
+    /// The output of a command the person ran (a shell command, a local
+    /// slash command): a tool result with no call, in the tool's own words.
+    fn command_message(at: &RecordAt<'_>, id: String, tool: &str, output: String) -> Message {
+        let part = Part {
+            role: Role::Tool,
+            kind: MessageKind::ToolResult,
+            tool: (tool, ""),
+        };
+        Self::message_of(at, id, part, format!("{tool}: {}", clip(&output, 16_384)))
     }
 
     fn tool_call(&mut self, value: &Value, id: String, at: &RecordAt<'_>) -> Message {
@@ -342,7 +432,7 @@ impl Reader {
             self.calls.insert(call_id.clone(), name.clone());
         }
         let args = first(value, rule.arguments);
-        if self.provider == Provider::Claude {
+        if self.hooks.cards() {
             self.cards.call(&call_id, &name, args);
         }
         let text = format!("{name} {}", clip(&compact(args), 16_384));
@@ -364,7 +454,7 @@ impl Reader {
         let rule = &self.records.tool_result;
         let call_id = field(value, rule.id).as_str().unwrap_or("").to_string();
         let name = self.calls.remove(&call_id).unwrap_or_else(|| "tool".into());
-        if self.provider == Provider::Claude {
+        if self.hooks.cards() {
             if let Some(body) = self.cards.result(&call_id, value, metadata) {
                 return Some(Self::message_of(
                     at,
@@ -410,15 +500,7 @@ impl Reader {
     }
 
     fn image_message(&self, block: &Value, at: &RecordAt<'_>, id: String, role: Role) -> Message {
-        let preview = match self.provider {
-            Provider::Claude => crate::inline_image::claude(block),
-            Provider::Codex => crate::inline_image::codex(block, None),
-            Provider::Deepseek => self
-                .attachment_home
-                .as_deref()
-                .and_then(|root| crate::inline_image::deepseek(block, root)),
-            Provider::Catdesk => None,
-        };
+        let preview = self.hooks.image(block, self.attachment_home.as_deref());
         let caption = if preview.is_some() {
             "Image"
         } else {
@@ -522,11 +604,24 @@ impl Reader {
                     format!("{id}:{i}")
                 }
             };
+            // A command the person ran records its output as a user record.
+            let hooks = self.hooks;
+            let command_output =
+                move |raw: &str| (role == Role::User).then(|| hooks.command_output(raw))?;
             match content {
                 Value::String(raw) => {
-                    let text = self.hooks.text(role, raw);
-                    if !text.trim().is_empty() {
-                        messages.push(Self::message_of(&at, id.clone(), Part::text(role), text));
+                    if let Some((tool, output)) = command_output(raw) {
+                        messages.push(Self::command_message(&at, id.clone(), tool, output));
+                    } else {
+                        let text = self.hooks.text(role, raw);
+                        if !text.trim().is_empty() {
+                            messages.push(Self::message_of(
+                                &at,
+                                id.clone(),
+                                Part::text(role),
+                                text,
+                            ));
+                        }
                     }
                     user_sent = role == Role::User;
                 }
@@ -542,12 +637,12 @@ impl Reader {
                             } else {
                                 messages.push(m);
                             }
-                        } else if self.provider == Provider::Claude && kind == "fallback" {
+                        } else if let Some(text) = self.hooks.other_block(kind, block) {
                             messages.push(Self::message_of(
                                 &at,
                                 block_id(i),
                                 Part::text(Role::System),
-                                crate::claude_cards::fallback(block),
+                                text,
                             ));
                         } else if rule.text_blocks.contains(&kind) {
                             let index = match rule.block_ids {
@@ -559,6 +654,15 @@ impl Reader {
                                 continue;
                             }
                             texts += 1;
+                            if let Some((tool, output)) = command_output(raw) {
+                                messages.push(Self::command_message(
+                                    &at,
+                                    block_id(index),
+                                    tool,
+                                    output,
+                                ));
+                                continue;
+                            }
                             let text = self.hooks.text(role, raw);
                             if text.trim().is_empty() {
                                 continue;
@@ -571,7 +675,12 @@ impl Reader {
                             ));
                         } else if role == Role::Assistant && rule.reasoning_blocks.contains(&kind) {
                             // The grammar requires `block_ids = "all"` here.
-                            let text = block["text"].as_str().unwrap_or("").trim();
+                            let field = if kind == "thinking" {
+                                "thinking"
+                            } else {
+                                "text"
+                            };
+                            let text = block[field].as_str().unwrap_or("").trim();
                             if !text.is_empty() {
                                 let mut message = Self::message_of(
                                     &at,
@@ -633,6 +742,19 @@ impl Reader {
                 }
                 _ => {}
             }
+            if role == Role::User && !self.delivered.is_empty() {
+                // Shown already from its delivery into the running turn.
+                let delivered = &mut self.delivered;
+                messages.retain(|m| {
+                    let same = (m.role == Role::User && m.kind == MessageKind::Text)
+                        .then(|| delivered.iter().position(|t| *t == m.text))
+                        .flatten();
+                    if let Some(index) = same {
+                        delivered.remove(index);
+                    }
+                    same.is_none()
+                });
+            }
             if role == Role::User && messages.iter().any(|m| m.kind == MessageKind::Text) {
                 user_sent = true;
             }
@@ -647,6 +769,10 @@ impl Reader {
                     message.phase = "final_answer".into();
                 }
             }
+        } else if let Some(text) = self.hooks.reasoning_summary(record) {
+            let mut message = Self::message_of(&at, id.clone(), Part::text(Role::Assistant), text);
+            message.phase = "reasoning".into();
+            messages.push(message);
         } else if let Where::Record(m) = &records.tool_call.at
             && m.matches(record)
         {
@@ -661,12 +787,31 @@ impl Reader {
                 messages.push(message);
             }
             self.result_images(envelope, &at, &id, &mut messages);
+        } else if let Some(text) = self.hooks.delivered_prompt(record) {
+            messages.push(Self::message_of(
+                &at,
+                id.clone(),
+                Part::text(Role::User),
+                text.clone(),
+            ));
+            self.delivered.push(text);
+            user_sent = true;
+        } else if let Some(text) = self.hooks.notice(record) {
+            messages.push(Self::message_of(
+                &at,
+                id.clone(),
+                Part::text(Role::System),
+                text,
+            ));
         }
         if starts {
             self.state = SessionState::Running;
         }
         if ends {
             self.state = SessionState::Idle;
+            // A prompt delivered into a turn is written as a user record, if
+            // at all, before the turn ends.
+            self.delivered.clear();
         }
         if self.bootstrap {
             return;

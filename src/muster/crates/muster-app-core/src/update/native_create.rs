@@ -4,15 +4,26 @@
 //! through `op_request_from` and settles as OpDone("native_create").
 use super::*;
 
-/// The desktop apps a session can be created in, in the order offered.
-pub(crate) const APPS: [&str; 2] = ["claude", "codex"];
+/// The desktop apps a session can be created in, in the order offered:
+/// the registry's answer, so an app joins by its driver saying so.
+pub(crate) fn apps() -> Vec<&'static str> {
+    muster_agent::route::creatable()
+}
 
 /// The members a desktop session can be created on.
 pub(crate) fn hosts(state: &State) -> Vec<v1::MemberView> {
     state
         .reachable_service_devices()
         .into_iter()
-        .filter(|m| m.kind == "desktop")
+        .filter(|m| {
+            let info = if m.is_self {
+                state.self_info.as_ref()
+            } else {
+                state.manual_devices.get(&m.device_id)
+            };
+            m.kind == "desktop"
+                && info.is_none_or(|i| i.platform.is_empty() || i.platform == "macos")
+        })
         .collect()
 }
 
@@ -22,12 +33,26 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
     }
     let directory = input.directory.trim().to_owned();
     if !hosts(state).iter().any(|m| m.device_id == input.device_id)
-        || !APPS.contains(&input.provider.as_str())
+        || !apps().contains(&input.provider.as_str())
         || !directory.starts_with('/')
         || input.prompt.trim().is_empty()
     {
         state.toast(
             "Choose an available Mac, an app, an absolute directory and a first message",
+            true,
+        );
+        return;
+    }
+    // A Mac that cannot choose would ignore the model and use its own.
+    if !input.model.trim().is_empty()
+        && crate::render::host_services(state, &input.device_id).is_some_and(|(_, services)| {
+            !services
+                .iter()
+                .any(|s| s == "agent.native_create.options.v1")
+        })
+    {
+        state.toast(
+            "Update Muster on this Mac to choose a model when creating",
             true,
         );
         return;
@@ -43,7 +68,8 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
         provider: input.provider,
         directory,
         prompt: input.prompt,
-        // The apps' creation form keeps the Mac app's current choice.
+        // Empty keeps the Mac app's current choice (ADR 0181, 0389).
+        model: input.model,
         ..Default::default()
     };
     super::operations::op_request_from(

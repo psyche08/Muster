@@ -66,6 +66,8 @@ The hashed and signed `signed_bytes`:
 | 1 Add | `[DeviceRecord]` |
 | 2 Update | `[device_id 32][name opt_bytes][role: 0 ∣ 1,u8][scopes: 0 ∣ 1,u32 count,str*][vip: 0 unchanged ∣ 1 clear ∣ 2,ip 4]` |
 | 3 Remove | `[device_id 32]` |
+| 4 Readdress | `[cidr_ip 4][prefix u8][u32 count][device_id 32,ip 4]*` |
+| 5 NetworkAccess | `[mode u8: 0 Basic ∣ 1 Advanced]` |
 
 - Wire form `Entry::encode()`: `[u32 len][signed_bytes][u32 len][signature DER]`.
 - `EntryHash = SHA-256(signed_bytes)`; `NetworkId` = the Genesis `EntryHash` (computed with an all-zero network_id field).
@@ -80,14 +82,14 @@ The hashed and signed `signed_bytes`:
 1. Already holding the same hash → `Duplicate`.
 2. Any unknown parent → `MissingParents(list)`; the caller retries later.
 3. Genesis requires an empty roster and no parents. Other entries require an existing Genesis, equal `network_id`, and at least one parent.
-4. Validate against the folded `causal_past(parents)`: the signer is an active administrator (for Genesis, the creator); the signature is valid; Genesis prefix is in 8..=30; an Add device has never appeared in the past (removed IDs cannot be re-added); Update / Remove targets are currently active.
+4. Validate against the folded `causal_past(parents)`: the signer is an active administrator (for Genesis, the creator); the signature is valid; Genesis prefix is in 8..=30; an Add names no currently active member (a removed ID returns only through a new Add by an active admin, ADR 0218); Update / Remove targets are currently active.
 5. After insertion, `recompute()`; if the new entry is not in the accepted set, roll back with "entry was invalidated by the roster it joined".
 
 `recompute()` (same state for any insertion order; see `tests/properties.rs`):
 
 - Kahn topological order, with the ready set ascending by `(lamport, hash)`.
 - Accept an entry if and only if every parent is accepted, and in the fold of `accepted ∩ causal_past(parents)` the signer is an active administrator and the signature is valid. Accept Genesis only when no entry has yet been accepted.
-- Removed-administrator rule: for each accepted `Remove(X)`, exclude every entry signed by X outside `causal_past([remove])`, then repeat until stable.
+- Removed-administrator rule: for each accepted `Remove(X)`, exclude every entry signed by X outside `causal_past([remove])`, unless an accepted re-add of X causally descends from the Remove and lies causally before the entry (ADR 0218), then repeat until stable.
 - State = fold of the accepted set: Genesis sets network_id, name, and cidr, forcing the creator to Admin; Add inserts only if absent; Update applies only when `(lamport, hash)` exceeds the member's `last_update` (last writer wins), applies only `Some` fields, and updates `defined_by` when vip changes; Remove sets `removed = true` permanently.
 - Resolve VIP conflicts after folding: sort active members sharing a VIP by `(defined_by, device_id)` ascending; the first retains it and the rest have `vip = None` in the state.
 
@@ -284,3 +286,12 @@ Read limit: 4 MiB. Runs once when adopting a member link (`adopt`). `push_entrie
 - Proof of presence: `presence` signs `"MUSTER-PRESENCE-V1" || id u64 || prost(Request)` (no NUL separator; not `sign_domain`), verified directly using the member's roster `presence_key`. Required only when `authorize` returns NeedsPresence, namely for high-risk scopes `locked.control` and `network.admin`.
 - `target`: only local principals may set it (otherwise `UNAUTHORIZED "only the device's own app may address other devices"`). musterd opens a `muster` v1 stream to `DeviceId::from_hex(target)` and forwards the envelope with `target` cleared but `id` and `presence` retained. Events and Responses return with the same ID; Cancel with target is forwarded similarly; stream-opening failure returns UNAVAILABLE.
 - Call semantics: Request opens call `id`, Events stream back, and Response ends it. Cancel gives the handler a 2-second grace period, then returns `TIMEOUT "cancelled"`; an empty Request returns `INVALID "empty request"`.
+
+### Desktop service authorization
+
+A signed `desktop.view` scope permits viewing an unlocked paired desktop. A signed
+`desktop.mouse` scope permits both viewing and mouse input. A receiving desktop
+may replace these member grants with local desktop service rules. Pair protocol
+version 3 and roster-scopes probe version 3 identify readers of these appended
+scope tags. Administrators check active members before issuing either tag.
+See [ADR 0287](adr/0287-desktop-service-authorization.md).

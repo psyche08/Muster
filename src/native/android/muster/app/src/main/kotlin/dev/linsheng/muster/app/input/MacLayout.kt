@@ -2,7 +2,8 @@ package dev.linsheng.muster.app.input
 
 // The keyboard's wide layout follows a MacBook (US ANSI): the same keys in
 // the same rows with the same relative widths, so every row spans 14.5 key
-// units and the columns line up. Pure data, so the tests check it.
+// units and the columns line up. An edit row above the F-keys holds the
+// clipboard, the page keys and the arrows. Pure data, so the tests check it.
 
 enum class MacKeyKind {
     /** Types its letter; the cap shows it in upper case, as a MacBook's does. */
@@ -13,8 +14,10 @@ enum class MacKeyKind {
     NAMED,
     /** Modifiers, editing keys and the space bar: small corner legends. */
     ACTION,
-    /** The inverted-T arrow cluster, three units wide. */
-    ARROWS,
+    /** The row above the F-keys: the clipboard, Home/End/Page Up/Page Down and the arrows. */
+    EDIT,
+    /** Space between groups of keys in the edit row. */
+    GAP,
 }
 
 /**
@@ -34,6 +37,20 @@ private fun symbols(pairs: String): List<MacKey> =
 
 private fun action(id: String, weight: Double, top: String, bottom: String, end: Boolean) = MacKey(id, MacKeyKind.ACTION, weight, top, bottom, end)
 
+private fun edit(id: String, weight: Double, label: String) = MacKey(id, MacKeyKind.EDIT, weight, "", label, false)
+private fun gap() = MacKey("gap", MacKeyKind.GAP, 0.25, "", "", false)
+
+/**
+ * Above the F-keys, for editing and moving without a touchpad: copy and
+ * paste, then Home, End, Page Up and Page Down, then the four arrows, which
+ * are the widest keys of the row.
+ */
+val MAC_EDIT_ROW: List<MacKey> = listOf(
+    edit("copy", 1.5, "copy"), edit("paste", 1.5, "paste"), gap(),
+    edit("home", 1.25, "home"), edit("end", 1.25, "end"), edit("pageup", 1.25, "pg up"), edit("pagedown", 1.25, "pg dn"), gap(),
+    edit("left", 1.5, "←"), edit("up", 1.5, "↑"), edit("down", 1.5, "↓"), edit("right", 1.5, "→"),
+)
+
 /** Esc and F1–F12; a MacBook's Touch ID slot is shared out among the F-keys. */
 val MAC_FUNCTION_ROW: List<MacKey> = listOf(action("escape", 1.5, "", "esc", false)) +
     (1..12).map { MacKey("f$it", MacKeyKind.NAMED, 13.0 / 12.0, "", "F$it", false) }
@@ -45,15 +62,18 @@ val MAC_ROWS: List<List<MacKey>> = listOf(
         action("return", 1.75, "", "return", true),
     listOf(action("shift", 2.25, "⇧", "shift", false)) + letters("zxcvbnm") + symbols(",<.>/?") +
         action("shift", 2.25, "⇧", "shift", true),
+    // The arrows moved to the edit row: the modifiers either side of the
+    // space bar are wider and Control has a right-hand key, as on a desktop
+    // keyboard.
     listOf(
         action("fn", 1.0, "fn", "", false),
-        action("control", 1.0, "⌃", "control", true),
-        action("option", 1.0, "⌥", "option", true),
-        action("command", 1.25, "⌘", "command", true),
-        action("space", 5.0, "", "", false),
-        action("command", 1.25, "⌘", "command", false),
-        action("option", 1.0, "⌥", "option", false),
-        MacKey("arrows", MacKeyKind.ARROWS, 3.0, "", "", false),
+        action("control", 1.25, "⌃", "control", true),
+        action("option", 1.25, "⌥", "option", true),
+        action("command", 1.5, "⌘", "command", true),
+        action("space", 5.5, "", "", false),
+        action("command", 1.5, "⌘", "command", false),
+        action("option", 1.25, "⌥", "option", false),
+        action("control", 1.25, "⌃", "control", false),
     ),
 )
 

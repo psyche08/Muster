@@ -29,6 +29,10 @@ func rasterThumbnail(_ data: Data, size: Int) -> CGImage? {
 struct ChatComposer: View {
     let core: MusterCore
     let chat: Muster_App_ChatView
+    /// The device's voice settings, for the setup sheet the mic opens
+    /// before a service is configured (ADR 0389).
+    var voiceInput = Muster_V1_VoiceInputStatus()
+    @State private var voiceSetup = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
     @Environment(\.workspaceLayout) private var layout
@@ -36,6 +40,7 @@ struct ChatComposer: View {
     @Environment(\.keyboardDock) private var keyboardDock
     @ObservedObject private var keyboardPrefs = KeyboardPrefs.shared
     #endif
+    @State private var confirmingEnd = false
     @State private var text = ""
     @State private var draftRevision = ""
     @State private var composerRegistration: UUID?
@@ -46,6 +51,13 @@ struct ChatComposer: View {
     @State private var error: String?
     @State private var preview: ComposerAttachment?
     @State private var submittedDraft = ""
+    @StateObject private var voice = VoiceRecorder()
+    /// The recording whose transcript this composer waits for.
+    @State private var voiceID = ""
+    /// Send was pressed while recording: send once the words are in.
+    @State private var sendAfterVoice = false
+    /// This composer, among those waiting for a recording (`VoiceSlot`).
+    @State private var composerID = UUID()
     #if os(iOS)
     @State private var keyboardFocusRequest = 0
     @State private var photoPicker = false
@@ -84,20 +96,20 @@ struct ChatComposer: View {
                     if chat.completing { ProgressView().controlSize(.small) }
                 }
                 if !chat.completionError.isEmpty {
-                    Text(chat.completionError).font(.caption).foregroundStyle(.secondary)
+                    Text(chat.completionError).chatFont(.caption).foregroundStyle(.secondary)
                 }
             }
             if text.isEmpty && !chat.composerSuggestion.isEmpty {
                 HStack(alignment: .center, spacing: 8) {
                     Text(chat.composerSuggestion).textSelection(.enabled)
-                        .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                        .chatFont(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     Button {
                         draftText.wrappedValue = chat.composerSuggestion
                         #if os(iOS)
                         keyboardFocusRequest += 1
                         #endif
                     } label: {
-                        Label("Use", systemImage: "arrow.down.to.line").font(.callout)
+                        Label("Use", systemImage: "arrow.down.to.line").chatFont(.control)
                             .frame(minWidth: 44, minHeight: 44).padding(.horizontal, 8)
                             .contentShape(Rectangle())
                     }
@@ -133,22 +145,31 @@ struct ChatComposer: View {
                         .accessibilityLabel("选择键盘")
                         .disabled(busy)
                         #endif
-                        Text(chat.providerLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        sideChatButton
+                        if showsModel {
+                            modelMenu
+                        } else {
+                            Text(chat.providerLabel).chatFont(.control).foregroundStyle(.secondary).lineLimit(1)
+                        }
                         Spacer(minLength: 0)
                         if busy { ProgressView().controlSize(.small) }
+                        micButton
                         sendControl
                     }
                 } else {
                     editor
-                    if style != .claude { controls }
+                    controls
                 }
             }
             .padding(compact ? 8 : 16)
             .background(palette.composer, in: RoundedRectangle(cornerRadius: compact ? 22 : style.composerRadius))
             .overlay(RoundedRectangle(cornerRadius: compact ? 22 : style.composerRadius)
                 .stroke(palette.border.opacity(style == .claude ? 1 : 0.5)))
-            if style == .claude && !compact { controls.padding(.horizontal, 4) }
-            if let error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if let error { Text(error).chatFont(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if !chat.voice.error.isEmpty && !voice.recording && !chat.voice.transcribing {
+                Label(chat.voice.error, systemImage: "mic.slash").chatFont(.caption)
+                    .foregroundStyle(.red).textSelection(.enabled)
+            }
         }
         .fileImporter(isPresented: $importer, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             switch result {
@@ -176,10 +197,37 @@ struct ChatComposer: View {
             composerRegistration = core.composerDraft.register {
                 .with { $0.key = key; $0.text = buffer.wrappedValue; $0.revision = revision.wrappedValue }
             }
+            // A recording of this chat still being transcribed: this composer
+            // waits for it too, behind any that waited first. Its words go
+            // into the draft; it was not sent here, so nothing is sent for it.
+            voiceID = VoiceSlot.inFlight(chat.voice); sendAfterVoice = false
+            VoiceSlot.wait(for: voiceID, by: composerID)
         }
         .onDisappear {
             if let id = composerRegistration { core.composerDraft.unregister(id) }
             composerRegistration = nil
+            VoiceSlot.release(voiceID, by: composerID)
+            voice.cancel(); voiceID = ""; sendAfterVoice = false
+        }
+        .onChange(of: chat.voice) { _, answer in
+            // Only this composer's own recording, once, when its answer is in.
+            switch VoiceSlot.read(answer, waitingFor: voiceID) {
+            case .wait:
+                return
+            case .discarded:
+                // Nothing is sent on behalf of words that will not come.
+                VoiceSlot.release(voiceID, by: composerID)
+                voiceID = ""; sendAfterVoice = false
+                error = "The recording was discarded; try again."
+            case .arrived(let words):
+                let takes = VoiceSlot.take(voiceID, by: composerID)
+                voiceID = ""
+                let thenSend = sendAfterVoice
+                sendAfterVoice = false
+                guard takes, !words.isEmpty else { return }
+                let draft = appendTranscript(words)
+                if thenSend { send(releasing: "", text: draft) }
+            }
         }
         .onChange(of: chat.draft) { _, draft in
             // Older snapshots cannot overwrite newer keystrokes. Rust can
@@ -194,7 +242,7 @@ struct ChatComposer: View {
         .sheet(item: $preview) { item in
             VStack(spacing: 12) {
                 HStack {
-                    Text(item.value.name).font(.headline).lineLimit(2)
+                    Text(item.value.name).chatFont(.body.weight(.semibold)).lineLimit(2)
                     Spacer()
                     Button("Done") { preview = nil }
                 }
@@ -229,16 +277,187 @@ struct ChatComposer: View {
     /// Rust sets the limit to zero where attachments are not offered (desktop chats).
     private var acceptsAttachments: Bool { chat.attachmentCountLimit > 0 }
 
+    @ViewBuilder private var sideChatButton: some View {
+        if chat.canCreateSideChat {
+            Button { core.sideChat() } label: {
+                Image(systemName: "bubble.left.and.bubble.right").frame(minWidth: 32, minHeight: 32)
+            }.buttonStyle(.plain).accessibilityLabel("Side chat").help("Side chat (/btw)")
+        } else if chat.canEndSideChat {
+            Button("End side chat", role: .destructive) { confirmingEnd = true }
+                .confirmationDialog("End this side chat?", isPresented: $confirmingEnd) {
+                    Button("End side chat", role: .destructive) { core.sideChat(end: true) }
+                } message: { Text("Its history will remain available to read.") }
+        }
+    }
+
+    /// The card's toolbar below the editor (ADR 0377): attach, side chat,
+    /// the model and effort as Rust names them, then the microphone and send.
     private var controls: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             if acceptsAttachments { attachmentMenu }
-            if style == .claude { Spacer() }
-            Text(chat.providerLabel)
-                .font(.system(size: ChatStyle.secondarySize)).foregroundStyle(palette.secondary)
-            if style != .claude { Spacer() }
+            sideChatButton
+            if showsModel {
+                modelMenu
+                effortMenu
+            } else {
+                Text(chat.providerLabel)
+                    .chatFont(.control).foregroundStyle(palette.secondary)
+            }
+            Spacer(minLength: 0)
             if busy { ProgressView().controlSize(.small) }
+            micButton
             sendControl
         }
+    }
+
+    private var options: Muster_V1_AgentChatOptions { chat.chatOptions }
+    /// Rust names the model whenever it knows it, choosable or not.
+    private var showsModel: Bool { chat.canChooseModel || !chat.currentModel.isEmpty }
+    private var modelName: String { chat.currentModel.isEmpty ? "Model" : chat.currentModel }
+    /// The phone folds the effort into the model's menu and label.
+    private var modelLabel: String {
+        compact && !chat.currentEffort.isEmpty ? "\(modelName) · \(chat.currentEffort)" : modelName
+    }
+
+    private func menuLabel(_ title: String, editable: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(title).lineLimit(1).truncationMode(.middle)
+            if editable { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }
+        }
+        .chatFont(.control).foregroundStyle(palette.secondary)
+        .frame(minHeight: compact ? 44 : 30)
+        .contentShape(Rectangle())
+    }
+
+    private var modelMenu: some View {
+        Menu {
+            if chat.modelEditable {
+                if options.models.isEmpty {
+                    if chat.chatOptionsBusy {
+                        Text("Loading models…")
+                    } else {
+                        // Desktop apps show their picker to be read, so they
+                        // load when asked; CLI sessions load on open.
+                        Button { core.chatOptionsLoad() } label: { Label("Load models", systemImage: "arrow.clockwise") }
+                    }
+                } else {
+                    Section("Model") {
+                        ForEach(options.models, id: \.name) { model in
+                            Button { core.chatSetOptions(model: model.name) } label: {
+                                if model.selected { Label(model.name, systemImage: "checkmark") } else { Text(model.name) }
+                            }
+                            .disabled(chat.chatOptionsBusy || model.selected)
+                        }
+                    }
+                }
+                if compact && !options.efforts.isEmpty {
+                    Section("Effort") { effortChoices }
+                }
+            }
+            if !options.note.isEmpty { Text(options.note) }
+            if !chat.chatOptionsError.isEmpty { Text(chat.chatOptionsError) }
+        } label: {
+            menuLabel(modelLabel, editable: chat.modelEditable)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .fixedSize(horizontal: !compact, vertical: false)
+        .disabled(!chat.modelEditable || busy)
+        .accessibilityLabel("Model: \(modelLabel)")
+        .help(chat.modelEditable ? "Choose the model" : (options.note.isEmpty ? "Model" : options.note))
+    }
+
+    @ViewBuilder private var effortMenu: some View {
+        if !compact && !options.efforts.isEmpty {
+            Menu { effortChoices } label: {
+                menuLabel(chat.currentEffort.isEmpty ? "Effort" : chat.currentEffort, editable: chat.modelEditable)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .disabled(!chat.modelEditable || busy)
+            .accessibilityLabel("Effort: \(chat.currentEffort.isEmpty ? "default" : chat.currentEffort)")
+            .help("Choose the reasoning effort")
+        }
+    }
+
+    @ViewBuilder private var effortChoices: some View {
+        ForEach(options.efforts, id: \.name) { effort in
+            Button { core.chatSetOptions(effort: effort.name) } label: {
+                if effort.selected { Label(effort.name, systemImage: "checkmark") } else { Text(effort.name) }
+            }
+            .disabled(chat.chatOptionsBusy || effort.selected)
+        }
+    }
+
+    /// Shown once voice input is set up in Settings; Rust transcribes.
+    @ViewBuilder private var micButton: some View {
+        let side: CGFloat = compact ? 44 : 30
+        if voice.recording {
+            Button { voice.stop() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "stop.circle.fill").foregroundStyle(.red)
+                    if let start = voice.startedAt { Text(start, style: .timer).monospacedDigit() }
+                }
+                .chatFont(.control).frame(minWidth: side, minHeight: side).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Stop recording").help("Stop recording and transcribe")
+        } else if chat.voice.transcribing {
+            ProgressView().controlSize(.small).frame(width: side, height: side)
+                .accessibilityLabel("Transcribing")
+        } else if chat.voice.available {
+            Button(action: startRecording) {
+                Image(systemName: "mic").font(.system(size: 16))
+                    .frame(width: side, height: side).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(palette.text).disabled(busy)
+            .accessibilityLabel("Voice input").help("Voice input")
+        } else if chat.voice.setup {
+            // Not set up yet: the same mic opens the voice settings.
+            Button { voiceSetup = true } label: {
+                Image(systemName: "mic.badge.plus").font(.system(size: 16))
+                    .frame(width: side, height: side).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(palette.text.opacity(0.7))
+            .accessibilityLabel("Set up voice input").help("Set up voice input")
+            .sheet(isPresented: $voiceSetup) {
+                VoiceSetupSheet(core: core, status: voiceInput, ready: chat.voice.available) {
+                    voiceSetup = false
+                }
+            }
+        }
+    }
+
+    private func startRecording() {
+        error = nil
+        // Only Send pressed during this clip may send it.
+        VoiceSlot.release(voiceID, by: composerID)
+        voiceID = ""; sendAfterVoice = false
+        let recorder = voice
+        Task { @MainActor in
+            do {
+                try await recorder.start { data in transcribe(data) }
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func transcribe(_ data: Data?) {
+        guard let data else { sendAfterVoice = false; return }
+        guard data.count >= VoiceRecorder.shortest else {
+            sendAfterVoice = false
+            error = "The recording was too short."
+            return
+        }
+        let id = UUID().uuidString
+        voiceID = id
+        VoiceSlot.wait(for: id, by: composerID)
+        core.voiceTranscribe(id: id, audio: data, mediaType: VoiceRecorder.mediaType)
+    }
+
+    /// The words go after what is already typed; returns the new draft.
+    private func appendTranscript(_ spoken: String) -> String {
+        let joined = text.isEmpty || text.last?.isWhitespace == true ? text + spoken : text + " " + spoken
+        draftText.wrappedValue = joined
+        return joined
     }
 
     private var attachmentMenu: some View {
@@ -259,7 +478,7 @@ struct ChatComposer: View {
     }
 
     @ViewBuilder private var sendControl: some View {
-        if chat.canInterrupt && empty && !chat.sending {
+        if chat.canInterrupt && empty && !chat.sending && !voice.recording {
             Button { core.agentInterrupt() } label: {
                 Image(systemName: "stop.fill").font(.system(size: 13))
                     .frame(width: compact ? 44 : 32, height: compact ? 44 : 32)
@@ -272,8 +491,8 @@ struct ChatComposer: View {
                     .foregroundStyle(style == .claude || style == .deepseek ? Color.white : palette.canvas)
                     .background(palette.accent, in: RoundedRectangle(cornerRadius: style == .claude ? 8 : (style == .deepseek ? 16 : 18)))
             }
-            .buttonStyle(.plain).disabled(empty || busy)
-            .opacity(empty || busy ? 0.35 : 1)
+            .buttonStyle(.plain).disabled(sendBlocked)
+            .opacity(sendBlocked ? 0.35 : 1)
             .keyboardShortcut(.return, modifiers: .command)
             .accessibilityLabel("Send message")
         }
@@ -290,16 +509,16 @@ struct ChatComposer: View {
         TextField(placeholder, text: draftText, axis: .vertical)
             // Avoid SwiftUI recursively deriving the multiline field's AX label.
             .accessibilityLabel("Message")
-            .textFieldStyle(.plain).lineLimit((style == .claude ? 1 : 3)...8)
+            .chatFont(style.composer).textFieldStyle(.plain).lineLimit((style == .claude ? 1 : 3)...8)
             .frame(minHeight: style == .claude ? 28 : 60, alignment: .topLeading)
             .disabled(busy).onSubmit(send)
             .modifier(ComposerReturnKey(send: send))
             .onPasteCommand(of: [.image, .fileURL], perform: load)
         #else
         ZStack(alignment: .topLeading) {
-            if text.isEmpty { Text(placeholder).lineLimit(2).foregroundStyle(.secondary).padding(.top, 1) }
+            if text.isEmpty { Text(placeholder).chatFont(style.composer).lineLimit(2).foregroundStyle(.secondary).padding(.top, 1) }
             // Top and bottom: the keyboard is up from the start, below the crease.
-            PasteTextEditor(text: draftText, disabled: busy, fontSize: ChatStyle.bodySize * style.bodyScale, minimumHeight: compact ? 26 : (style == .claude ? 28 : 60),
+            PasteTextEditor(text: draftText, disabled: busy, fontSize: style.composer.pointSize(), minimumHeight: compact ? 26 : (style == .claude ? 28 : 60),
                             inAppKeyboard: !keyboardPrefs.systemKeyboard, compactKeyboard: layout.flex, autoFocus: layout.flex, focusRequest: keyboardFocusRequest, dock: keyboardDock) { images in
                 for (index, data) in images.enumerated() {
                     do { try add(data, name: "Pasted image \(index + 1).png", type: .png) }
@@ -321,9 +540,9 @@ struct ChatComposer: View {
                 }
             }.buttonStyle(.plain).accessibilityLabel("Preview \(item.value.name)")
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.value.name).font(.caption).lineLimit(1).frame(maxWidth: 150, alignment: .leading)
+                Text(item.value.name).chatFont(.caption).lineLimit(1).frame(maxWidth: 150, alignment: .leading)
                 Text(ByteCountFormatter.string(fromByteCount: Int64(item.value.data.count), countStyle: .file))
-                    .font(.caption2).foregroundStyle(palette.secondary)
+                    .chatFont(.badge).foregroundStyle(palette.secondary)
             }
             Button { attachments.removeAll { $0.id == item.id } } label: {
                 Image(systemName: "xmark.circle.fill").foregroundStyle(palette.secondary)
@@ -332,22 +551,34 @@ struct ChatComposer: View {
         .padding(8).background(palette.canvas.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func send() { send(releasing: "") }
+    /// While recording, Send ends the clip and sends once its words are in.
+    private var sendBlocked: Bool { (empty && !voice.recording) || busy }
 
-    private func send(releasing token: String) {
-        guard !empty && !busy else { return }
+    private func send() {
+        if voice.recording {
+            sendAfterVoice = true
+            voice.stop()
+            return
+        }
+        send(releasing: "")
+    }
+
+    private func send(releasing token: String, text override: String? = nil) {
+        let message = override ?? text
+        let nothing = message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
+        guard !nothing && !busy else { return }
         submittedDraft = UUID().uuidString
         submittedRevision = draftRevision
-        core.agentSend(text, attachments: attachments.map(\.value), draftID: submittedDraft,
+        core.agentSend(message, attachments: attachments.map(\.value), draftID: submittedDraft,
                        releaseUnconfirmed: token)
     }
 
     private func unconfirmed(_ refusal: Muster_App_UnconfirmedSend) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("上一条消息还没有在 Mac 上确认送达").font(.subheadline.weight(.semibold))
+            Text("上一条消息还没有在 Mac 上确认送达").chatFont(.secondary.weight(.semibold))
             Text("重试将按正常流程发送输入框中的内容；忽略将关闭此提示。")
-                .font(.caption).fixedSize(horizontal: false, vertical: true)
-            Text(refusal.message).font(.caption2).foregroundStyle(.secondary)
+                .chatFont(.caption).fixedSize(horizontal: false, vertical: true)
+            Text(refusal.message).chatFont(.badge).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             HStack {
                 Button("重试") { send(releasing: refusal.token) }

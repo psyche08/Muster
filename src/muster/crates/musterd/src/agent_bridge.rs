@@ -62,7 +62,7 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
             // list it); the controller verifies its signature.
             let pids = app_pids(profile);
             for pid in pids {
-                for session in discover(pid, resolver) {
+                for session in discover(profile, pid, resolver) {
                     if agent.retains_native_controller(&session) {
                         continue;
                     }
@@ -114,24 +114,44 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
     }
 }
 
-/// DeepSeek Harness's sessions, driven through Muster's plugin inside the
-/// app (ADR 0074): read it every second and keep the service's controllers
+/// The sessions of every app driven through an interface of its own
+/// (DeepSeek Harness through Muster's plugin inside it, ADR 0074): read
+/// each app's link on the link's period and keep the service's controllers
 /// bound to the app launch that serves it. No Accessibility is involved.
+/// An app the registry gives no signing requirement cannot be verified and
+/// is not driven.
 #[cfg(target_os = "macos")]
-pub(crate) async fn deepseek_plugin(agent: Arc<AgentService>) {
-    let Some(link) = agent.deepseek_link() else {
-        return;
-    };
-    let mut tick = tokio::time::interval(Duration::from_secs(1));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        tick.tick().await;
-        let (agent, link) = (agent.clone(), link.clone());
-        let _ = tokio::task::spawn_blocking(move || {
-            muster_agent::deepseek_app::refresh(&agent, &link, &SignedDeepseek);
-        })
-        .await;
+pub(crate) async fn app_links(agent: Arc<AgentService>) {
+    let mut loops = tokio::task::JoinSet::new();
+    for (provider, link) in agent.app_links() {
+        let Some(app) = muster_core::apps::app(provider.as_str()) else {
+            log::warn!("{}: no signing requirement; not driven", provider.as_str());
+            continue;
+        };
+        let host = Arc::new(SignedApp {
+            requirement: app.requirement(),
+        });
+        let agent = agent.clone();
+        let name = provider.as_str().to_owned();
+        loops.spawn(async move {
+            let mut tick = tokio::time::interval(link.period());
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tick.tick().await;
+                let (agent, link, host) = (agent.clone(), link.clone(), host.clone());
+                let read = tokio::task::spawn_blocking(move || {
+                    link.refresh(&agent, &*host);
+                })
+                .await;
+                // A read that panicked is tried again at the next tick; it
+                // is not lost without a trace.
+                if let Err(error) = read {
+                    log::error!("{name}: reading the app's local interface failed: {error}");
+                }
+            }
+        });
     }
+    while loops.join_next().await.is_some() {}
 }
 
 /// Whether DeepSeek Harness's plugin runs inside the signed desktop App
@@ -148,18 +168,21 @@ pub(crate) fn deepseek_desktop(
     )
 }
 
-/// The process serving the plugin socket is DeepSeek Harness when it
-/// satisfies the app's code signing requirement; its launch time, read on
-/// both sides of that check, binds a pid that is not reused meanwhile.
+/// The process serving an app's local interface is that app when it
+/// satisfies the app's code signing requirement, as the registry states
+/// it; its launch time, read on both sides of that check, binds a pid that
+/// is not reused meanwhile.
 #[cfg(target_os = "macos")]
-struct SignedDeepseek;
+struct SignedApp {
+    requirement: String,
+}
 
 #[cfg(target_os = "macos")]
-impl muster_agent::deepseek_app::Host for SignedDeepseek {
+impl muster_agent::app_link::Host for SignedApp {
     fn verify(&self, pid: u32) -> Option<muster_agent::controller::ProcessIdentity> {
         use muster_platform::macos::codesign;
         let start = codesign::process_start(pid)?;
-        if !codesign::process_satisfies(pid, &muster_core::apps::DEEPSEEK.requirement())
+        if !codesign::process_satisfies(pid, &self.requirement)
             || codesign::process_start(pid) != Some(start)
         {
             return None;
@@ -170,6 +193,12 @@ impl muster_agent::deepseek_app::Host for SignedDeepseek {
         let current =
             muster_platform::macos::codesign::observe_process_start(process.pid).map_err(|_| ());
         process.observe(current) == muster_agent::controller::ProcessState::Ended
+    }
+    fn private_file(&self, path: &std::path::Path) -> bool {
+        muster_platform::macos::local_socket::private_file(path)
+    }
+    fn socket_peer(&self, socket: &std::os::unix::net::UnixStream) -> Option<u32> {
+        muster_platform::macos::local_socket::peer_pid(socket)
     }
 }
 
@@ -188,9 +217,14 @@ fn resolver(profile: &App, agent: &Arc<AgentService>) -> Resolver {
             let agent = agent.clone();
             let provider = profile.provider();
             Arc::new(move |key| {
-                key.title
+                key.url
                     .as_deref()
-                    .and_then(|title| agent.native_session_by_title(provider, title))
+                    .and_then(muster_agent::native_sidebar::codex_thread_id)
+                    .or_else(|| {
+                        key.title
+                            .as_deref()
+                            .and_then(|title| agent.native_session_by_title(provider, title))
+                    })
             })
         }
     }
@@ -305,6 +339,30 @@ pub async fn hold(
     } else {
         None
     };
+    // A platform without desktop control never reads the host's foreground
+    // window: the operation is refused for lack of control (ADR 0343).
+    // Under a Locked Use lease the cover owns the focus and the lease's own
+    // input, revocation and relock guards protect the window (ADR 0351).
+    #[cfg(target_os = "macos")]
+    if !crate::locked_use::navigation_is_covered()?
+        && drives_desktop(daemon.platform().as_ref())
+        && let Some(profile) =
+            muster_agent::profile::app(app.provider()).filter(|p| !p.local_interface())
+    {
+        muster_agent::control_guard::spawn_blocking_async(async move {
+            if let muster_agent::local_input::Owner::Process(front) =
+                muster_platform::macos::events::foreground_owner()
+                && muster_platform::macos::native_app::app_pids(profile).contains(&front)
+            {
+                muster_platform::macos::input::quiet_foreground(front)
+                    .await?
+                    .check()?;
+            }
+            Ok::<_, muster_agent::Error>(())
+        })
+        .await
+        .map_err(|e| crate::Error::Unavailable(e.to_string()))??;
+    }
     Ok(Some(ProviderGuard::new(queue, file)))
 }
 
@@ -394,14 +452,11 @@ pub async fn chat_catalog(
     } else {
         None
     };
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        let live = muster_platform::macos::native_chat::catalog(
-            app,
-            &agent,
-            full_history && local.is_none(),
-        )
-        .await?;
+        let live =
+            muster_platform::native_chat::catalog(app, &agent, full_history && local.is_none())
+                .await?;
         if let Some(mut catalog) = local {
             catalog.app_running = live.app_running;
             catalog.chat_mode = live.chat_mode;
@@ -414,10 +469,12 @@ pub async fn chat_catalog(
             Ok(live)
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (agent, app, full_history, local);
-        Err(crate::Error::Unavailable("desktop chats need a Mac".into()))
+        Err(crate::Error::Unavailable(
+            "desktop chat control is unavailable on this platform".into(),
+        ))
     }
 }
 
@@ -446,14 +503,16 @@ pub async fn open_chat(
             ));
         }
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        Ok(muster_platform::macos::native_chat::open(app, &agent, chat).await?)
+        Ok(muster_platform::native_chat::open(app, &agent, chat).await?)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (agent, app, chat);
-        Err(crate::Error::Unavailable("desktop chats need a Mac".into()))
+        Err(crate::Error::Unavailable(
+            "desktop chat control is unavailable on this platform".into(),
+        ))
     }
 }
 
@@ -470,14 +529,16 @@ pub async fn chat_options(
     if !drives_desktop(platform) {
         return Err(no_desktop_control());
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        Ok(muster_platform::macos::native_chat::options(app, &agent, session, set).await?)
+        Ok(muster_platform::native_chat::options(app, &agent, session, set).await?)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (agent, app, session, set);
-        Err(crate::Error::Unavailable("desktop chats need a Mac".into()))
+        Err(crate::Error::Unavailable(
+            "desktop chat control is unavailable on this platform".into(),
+        ))
     }
 }
 
@@ -489,14 +550,16 @@ pub async fn inspect_chat_options(
     if !drives_desktop(platform) {
         return Err(no_desktop_control());
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        Ok(muster_platform::macos::native_chat::inspect_options(app).await?)
+        Ok(muster_platform::native_chat::inspect_options(app).await?)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = app;
-        Err(crate::Error::Unavailable("desktop chats need a Mac".into()))
+        Err(crate::Error::Unavailable(
+            "desktop chat control is unavailable on this platform".into(),
+        ))
     }
 }
 
@@ -509,15 +572,53 @@ pub async fn set_chat_mode(
     if !drives_desktop(platform) {
         return Err(no_desktop_control());
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        Ok(muster_platform::macos::native_chat::set_mode(app, chat).await?)
+        Ok(muster_platform::native_chat::set_mode(app, chat).await?)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (app, chat);
-        Err(crate::Error::Unavailable("desktop chats need a Mac".into()))
+        Err(crate::Error::Unavailable(
+            "desktop chat control is unavailable on this platform".into(),
+        ))
     }
+}
+
+pub(crate) async fn prepare_native_request(
+    daemon: &crate::Daemon,
+    agent: Arc<AgentService>,
+    session: &str,
+    request: &muster_proto::v1::request::Req,
+) -> Result<(), crate::Error> {
+    use muster_proto::v1::request::Req;
+    #[cfg(windows)]
+    if matches!(request, Req::AgentSend(_))
+        && drives_desktop(daemon.platform().as_ref())
+        && agent
+            .session(session)
+            .is_some_and(|s| s.provider == "codex" && s.mode == "code" && !s.read_only)
+        && muster_agent::native_sidebar::catalog_session_route("codex", session).is_some()
+    {
+        if !agent.retains_native_controller(session) {
+            let source = agent.send_receipt_source(session);
+            let id = session.to_owned();
+            let controller = muster_agent::control_guard::spawn_blocking(move || {
+                muster_platform::attach_code(id, source)
+            })
+            .await
+            .map_err(|_| crate::Error::Unavailable("Codex preparation worker stopped".into()))??;
+            agent.attach_native(controller);
+        }
+        return Ok(());
+    }
+    ensure_native(
+        daemon,
+        agent,
+        session,
+        matches!(request, Req::AgentInspect(_)),
+    )
+    .await
 }
 
 /// Select and verify the requested native session through Accessibility.
@@ -525,10 +626,12 @@ pub async fn set_chat_mode(
 /// A platform without desktop Accessibility selects nothing: only a
 /// controller attached in-process (by an embedder or a test) can act.
 pub async fn ensure_native(
-    platform: &dyn Platform,
+    daemon: &crate::Daemon,
     agent: Arc<AgentService>,
     session: &str,
+    inspect: bool,
 ) -> Result<(), crate::Error> {
+    let platform = daemon.platform().as_ref();
     if !drives_desktop(platform) {
         return if agent.has_controller(session) {
             Ok(())
@@ -567,6 +670,7 @@ pub async fn ensure_native(
     if let Some(app) = agent
         .session(session)
         .and_then(|s| muster_agent::desktop_chat::ChatApp::from_provider(&s.provider))
+        && app != muster_agent::desktop_chat::ChatApp::Claude
         && muster_platform::macos::ax::trusted()
         && muster_agent::native_sidebar::catalog_session_route(app.profile().provider(), session)
             .is_none()
@@ -609,6 +713,8 @@ pub async fn ensure_native(
                     &navigation_title,
                     title_is_unique,
                     &resolver,
+                    crate::locked_use::navigation_is_covered()?,
+                    inspect,
                 )
                 .await?;
                 if agent.retains_native_controller(session) {
@@ -638,7 +744,7 @@ pub async fn ensure_native(
             }
         }
     }
-    let _ = (agent, session);
+    let _ = (agent, session, inspect);
     Err(crate::Error::Unavailable(
         "this session is not visible in its native app".into(),
     ))

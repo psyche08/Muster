@@ -21,6 +21,7 @@ use crate::magicsock::{MagicOptions, MagicSock, PathInfo, RelayLink, RelayState}
 use crate::pair::Pairing;
 use crate::reconnect::{CONNECT_TIMEOUT, Retry};
 use crate::relay_proto::{Frame, MAX_FRAME};
+use crate::remote_desktop;
 use crate::stream::{Hello, read_hello, write_hello};
 use crate::tls::{SharedRoster, TlsIdentity, Trust, client_config, peer_device_id, server_config};
 use crate::{Error, forward, gossip, heartbeat, pair};
@@ -72,6 +73,11 @@ impl Default for NodeConfig {
 
 /// A service the application registers by name (muster-rpc lives here).
 pub trait ServiceHandler: Send + Sync {
+    /// Mint a session lease from current local owner policy for the authenticated peer.
+    fn remembered_desktop(&self, _peer: DeviceId) -> Option<remote_desktop::Sharing> {
+        None
+    }
+
     fn handle(
         &self,
         node: Arc<Node>,
@@ -192,6 +198,7 @@ pub struct Node {
     reconfigure: tokio::sync::Mutex<()>,
     requested: std::sync::atomic::AtomicU64,
     completed: tokio::sync::watch::Sender<u64>,
+    vnet_only: bool,
     signer: SharedSigner,
     identity: TlsIdentity,
     trust: Trust,
@@ -202,6 +209,8 @@ pub struct Node {
     adopted: Mutex<HashMap<DeviceId, Instant>>,
     builds: Mutex<HashMap<DeviceId, Build>>,
     handler: Mutex<Option<Arc<dyn ServiceHandler>>>,
+    remote_desktop_handler: Mutex<Option<std::sync::Weak<remote_desktop::Offer>>>,
+    media_routes: Arc<remote_desktop::Routes>,
     close_observer: Mutex<Option<CloseObserver>>,
     /// Entries newly accepted, for persistence and UI.
     entries_tx: broadcast::Sender<Entry>,
@@ -223,6 +232,28 @@ impl Node {
         signer: SharedSigner,
         roster: SharedRoster,
         policy: SharedPolicy,
+    ) -> Result<Arc<Self>, Error> {
+        Self::start_inner(config, signer, roster, policy, false).await
+    }
+
+    /// Run the network control protocols and vnet datagrams only. A node in
+    /// this mode may join via an invite but never hosts pairing or forwarding.
+    pub async fn start_vnet_only(
+        mut config: NodeConfig,
+        signer: SharedSigner,
+        roster: SharedRoster,
+        policy: SharedPolicy,
+    ) -> Result<Arc<Self>, Error> {
+        config.datagrams = true;
+        Self::start_inner(config, signer, roster, policy, true).await
+    }
+
+    async fn start_inner(
+        config: NodeConfig,
+        signer: SharedSigner,
+        roster: SharedRoster,
+        policy: SharedPolicy,
+        vnet_only: bool,
     ) -> Result<Arc<Self>, Error> {
         let identity = TlsIdentity::new(signer.clone())?;
         let trust = Trust::new(roster);
@@ -248,6 +279,7 @@ impl Node {
             reconfigure: tokio::sync::Mutex::new(()),
             requested: std::sync::atomic::AtomicU64::new(0),
             completed: tokio::sync::watch::channel(0).0,
+            vnet_only,
             signer,
             identity,
             trust,
@@ -257,6 +289,8 @@ impl Node {
             adopted: Mutex::default(),
             builds: Mutex::default(),
             handler: Mutex::new(None),
+            remote_desktop_handler: Mutex::new(None),
+            media_routes: Arc::default(),
             close_observer: Mutex::new(None),
             entries_tx,
             datagram_tx,
@@ -298,6 +332,53 @@ impl Node {
 
     pub fn set_handler(&self, handler: Arc<dyn ServiceHandler>) {
         *self.handler.lock().unwrap() = Some(handler);
+    }
+
+    /// Offer this host's screen to one selected active member. Replacing an
+    /// offer revokes the old grant even if both name the same peer.
+    pub fn share_remote_desktop(
+        &self,
+        viewer: DeviceId,
+        access: remote_desktop::Access,
+        handler: Arc<dyn remote_desktop::Handler>,
+    ) -> Result<remote_desktop::Sharing, Error> {
+        if self.vnet_only
+            || viewer == self.device_id()
+            || !self.is_service_host(&self.device_id())
+            || !self.trust.is_member(&viewer)
+            || !handler.console_ready()
+        {
+            return Err(Error::Unauthorized("desktop sharing is unavailable".into()));
+        }
+        let sharing = remote_desktop::Sharing::new(viewer, access, handler);
+        let mut installed = self.remote_desktop_handler.lock().unwrap();
+        if let Some(previous) = installed.as_ref().and_then(std::sync::Weak::upgrade) {
+            previous.revoke();
+        }
+        *installed = Some(Arc::downgrade(&sharing.offer));
+        Ok(sharing)
+    }
+
+    pub async fn open_remote_desktop(
+        self: &Arc<Self>,
+        peer: DeviceId,
+    ) -> Result<remote_desktop::Session, Error> {
+        let connection = self.connect(peer).await?;
+        let (send, recv) = self
+            .open_on(
+                &connection,
+                remote_desktop::SERVICE,
+                remote_desktop::VERSION,
+            )
+            .await?;
+        let node = Arc::downgrade(self);
+        let link = connection.clone();
+        let guard = Arc::new(move || {
+            node.upgrade()
+                .is_some_and(|node| node.is_current(&peer, &link) && node.trust.is_member(&peer))
+        });
+        self.media_routes
+            .register(&connection, send, recv, guard, None)
     }
 
     pub fn device_id(&self) -> DeviceId {
@@ -345,6 +426,20 @@ impl Node {
     pub fn relay_state(&self) -> RelayState {
         self.sock()
             .map_or(RelayState::Failed, |sock| sock.relay_state())
+    }
+
+    /// Returns once the relay registration under way has settled, registered
+    /// or failed, and at once without a relay. An attempt fails after
+    /// `CONNECT_TIMEOUT`, which bounds the wait; the cap only guards against
+    /// a transport that never starts one.
+    async fn relay_settled(&self) {
+        let cap = tokio::time::Instant::now() + 2 * CONNECT_TIMEOUT;
+        while self.relay_state() == RelayState::Connecting
+            && !self.closed.load(Ordering::Relaxed)
+            && tokio::time::Instant::now() < cap
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
     pub fn reflected(&self) -> Option<SocketAddr> {
         self.sock().and_then(|sock| sock.reflected())
@@ -619,7 +714,19 @@ impl Node {
     }
 
     /// Registers a member connection and starts serving and syncing it.
-    pub(crate) fn adopt(self: &Arc<Self>, peer: DeviceId, connection: Connection, generation: u64) {
+    fn adopt(self: &Arc<Self>, peer: DeviceId, connection: Connection, generation: u64) {
+        if self.register_link(peer, &connection, generation) {
+            tokio::spawn(self.clone().serve_connection(peer, connection, generation));
+        }
+    }
+
+    /// A pairing link already has a reader. Register it without starting another.
+    pub(crate) fn register_link(
+        self: &Arc<Self>,
+        peer: DeviceId,
+        connection: &Connection,
+        generation: u64,
+    ) -> bool {
         let transport = self.transport.read().unwrap();
         if self.closed.load(Ordering::Relaxed)
             || connection.close_reason().is_some()
@@ -628,7 +735,7 @@ impl Node {
                 .is_some_and(|t| t.generation == generation)
         {
             connection.close(0u32.into(), b"retired transport");
-            return;
+            return false;
         }
         let mut connections = self.connections.lock().unwrap();
         let mut adopted = self.adopted.lock().unwrap();
@@ -644,7 +751,7 @@ impl Node {
             .filter(|c| c.close_reason().is_none())
         {
             if existing.stable_id() == connection.stable_id() {
-                return;
+                return false;
             }
             // A peer dials only while it has no link. A new connection after
             // our current one is settled means it lost that one (a restart,
@@ -657,7 +764,7 @@ impl Node {
                 .is_some_and(|at| at.elapsed() >= CONNECT_TIMEOUT);
             if !settled && (existing.side() == preferred || connection.side() != preferred) {
                 connection.close(0u32.into(), b"duplicate");
-                return;
+                return false;
             }
         }
         let previous = connections.insert(peer, connection.clone());
@@ -675,10 +782,6 @@ impl Node {
         {
             previous.close(0u32.into(), b"replaced");
         }
-        tokio::spawn(
-            self.clone()
-                .serve_connection(peer, connection.clone(), generation),
-        );
         if self.trust.is_member(&peer) {
             self.presence.link_up(peer);
             tokio::spawn(heartbeat::run(
@@ -687,6 +790,7 @@ impl Node {
                 connection.clone(),
             ));
             let node = self.clone();
+            let connection = connection.clone();
             tokio::spawn(async move {
                 match node
                     .open_on(&connection, gossip::SERVICE, gossip::VERSION)
@@ -707,6 +811,7 @@ impl Node {
                 }
             });
         }
+        true
     }
 
     /// Opens a service stream on a member connection.
@@ -828,6 +933,33 @@ impl Node {
         invite: &muster_core::Invite,
         record: DeviceRecord,
     ) -> Result<(), Error> {
+        // Held until the admin's roster is installed: until then the admin is
+        // not a member here, and membership enforcement (for example the one
+        // a just-received removal scheduled) must not close the pairing link.
+        let (_joining, first) = self.pairing.begin_join(invite.admin_id);
+        if first && !self.trust.is_member(&self.device_id()) {
+            // A link or direct path left from a membership this device lost
+            // cannot carry the request: applying the removal, the admin closed
+            // that link and forgot this device's path, so it drops packets on
+            // either. Start from the relay, as a new device does.
+            let stale = self.connections.lock().unwrap().remove(&invite.admin_id);
+            if let Some(stale) = stale {
+                log::info!(
+                    "retiring the link to {} before joining",
+                    invite.admin_id.short()
+                );
+                stale.close(1u32.into(), b"not a member");
+            }
+            if let Some(sock) = self.sock() {
+                sock.forget_peer(&invite.admin_id);
+            }
+        }
+        // The pairing dial goes through the relay, which drops frames from a
+        // device it has not registered. A joiner that just adopted the
+        // invite's relay is still registering: dialing at once loses the
+        // first handshake packet and spends a retransmission of the connect
+        // deadline, which a loaded host cannot afford.
+        self.relay_settled().await;
         let roster = pair::join(self, invite, record).await?;
         let entries: Vec<Entry> = roster.entries().cloned().collect();
         *self.trust.roster.write().unwrap() = roster;
@@ -866,9 +998,18 @@ impl Node {
         self: &Arc<Self>,
         record: DeviceRecord,
         generation: u64,
+        pair_version: u32,
+        checked: Option<&muster_core::roster::State>,
     ) -> Result<Vec<Entry>, Error> {
         let entry = self.with_generation(generation, || {
             let mut roster = self.trust.roster.write().unwrap();
+            if !pair::can_read(&roster, pair_version)
+                || checked.is_some_and(|s| s != roster.state())
+            {
+                return Err(Error::Unauthorized(
+                    "network membership or required decoder support changed during approval".into(),
+                ));
+            }
             pair::author_add(&mut roster, self.signer.as_ref(), record)
         })?;
         self.announce(vec![entry]);
@@ -885,10 +1026,36 @@ impl Node {
     /// Inserts an entry this device authored and pushes it to peers.
     pub fn publish(self: &Arc<Self>, entry: Entry) -> Result<(), Error> {
         self.trust.roster.write().unwrap().insert(entry.clone())?;
+        self.publish_inserted(entry);
+        Ok(())
+    }
+
+    /// Publishes an entry after an authenticated compatibility check.
+    /// The checked roster state, durable append and in-memory change must agree.
+    pub fn publish_if_current(
+        self: &Arc<Self>,
+        entry: Entry,
+        expected: &muster_core::roster::State,
+        persist: impl FnOnce(&Entry) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
+        {
+            let mut roster = self.trust.roster.write().unwrap();
+            if roster.state() != expected {
+                return Ok(false);
+            }
+            let mut prepared = roster.clone();
+            prepared.insert(entry.clone())?;
+            persist(&entry)?;
+            *roster = prepared;
+        }
+        self.publish_inserted(entry);
+        Ok(true)
+    }
+
+    fn publish_inserted(self: &Arc<Self>, entry: Entry) {
         self.sync_vnet_prefix();
         self.deposit(vec![entry.clone()]);
         self.announce(vec![entry]);
-        Ok(())
     }
 
     /// The relay mailbox key of this network: its id.
@@ -1089,13 +1256,14 @@ impl Node {
         });
     }
 
-    /// Closes every connection whose peer is no longer an active member.
+    /// Closes every connection whose peer is no longer an active member,
+    /// except the link to an admin this device is joining through.
     pub fn enforce_membership(&self) {
         let sock = self.sock();
         let mut connections = self.connections.lock().unwrap();
         let roster = self.trust.roster.read().unwrap();
         connections.retain(|id, connection| {
-            if roster.state().active(id).is_some() {
+            if roster.state().active(id).is_some() || self.pairing.is_joining(id) {
                 true
             } else {
                 log::info!("closing link to {}: no longer a member", id.short());
@@ -1266,16 +1434,18 @@ impl Node {
         connection: Connection,
         generation: u64,
     ) {
-        if let Some(tx) = self.datagram_tx.clone() {
-            let datagram_conn = connection.clone();
-            tokio::spawn(async move {
-                while let Ok(datagram) = datagram_conn.read_datagram().await {
-                    if tx.send((peer, datagram)).await.is_err() {
-                        break;
-                    }
+        let vnet_tx = self.datagram_tx.clone();
+        let media_routes = self.media_routes.clone();
+        let datagram_conn = connection.clone();
+        tokio::spawn(async move {
+            while let Ok(datagram) = datagram_conn.read_datagram().await {
+                if !media_routes.deliver(datagram_conn.stable_id(), &datagram)
+                    && let Some(tx) = &vnet_tx
+                {
+                    let _ = tx.try_send((peer, datagram));
                 }
-            });
-        }
+            }
+        });
         loop {
             let (send, mut recv) = match connection.accept_bi().await {
                 Ok(stream) => stream,
@@ -1314,15 +1484,79 @@ impl Node {
                     return;
                 }
                 let member = node.trust.is_member(&peer);
+                if hello.service == remote_desktop::SERVICE {
+                    let offer = node
+                        .remote_desktop_handler
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .and_then(std::sync::Weak::upgrade);
+                    let remembered = if offer.is_none()
+                        && member
+                        && !node.vnet_only
+                        && node.is_service_host(&node.device_id())
+                        && hello.version == remote_desktop::VERSION
+                    {
+                        let handler = node.handler.lock().unwrap().clone();
+                        handler.and_then(|h| h.remembered_desktop(peer))
+                    } else {
+                        None
+                    };
+                    let offer = offer.or_else(|| remembered.as_ref().map(|s| s.offer.clone()));
+                    if let Some(offer) = offer
+                        && member
+                        && !node.vnet_only
+                        && node.is_service_host(&node.device_id())
+                        && hello.version == remote_desktop::VERSION
+                        && offer.allows(peer)
+                    {
+                        let policy_node = Arc::downgrade(&node);
+                        let policy_offer = Arc::downgrade(&offer);
+                        let link = connection.clone();
+                        let guard = Arc::new(move || {
+                            policy_node.upgrade().is_some_and(|node| {
+                                node.is_current(&peer, &link)
+                                    && node.trust.is_member(&peer)
+                                    && node.is_service_host(&node.device_id())
+                                    && policy_offer
+                                        .upgrade()
+                                        .is_some_and(|offer| offer.allows(peer))
+                            })
+                        });
+                        if let Ok(mut session) = node.media_routes.register(
+                            &connection,
+                            send,
+                            recv,
+                            guard,
+                            Some(Arc::downgrade(&offer)),
+                        ) && session.send_ack(ACK_OK).await.is_ok()
+                        {
+                            session.serve(peer, offer.handler.clone()).await;
+                        }
+                    } else {
+                        let mut send = send;
+                        let _ = send.write_all(&[ACK_REFUSED]).await;
+                        let _ = send.finish();
+                    }
+                    return;
+                }
                 let handler = node.handler.lock().unwrap().clone();
                 let allowed = match (hello.service.as_str(), member) {
-                    (pair::SERVICE, _) => true,
+                    (pair::SERVICE, _) => {
+                        !node.vnet_only
+                            && matches!(
+                                hello.version,
+                                pair::LEGACY_VERSION | pair::MODE_VERSION | pair::VERSION
+                            )
+                    }
                     (_, false) => false,
                     (gossip::SERVICE | heartbeat::SERVICE, true) => true,
                     (crate::scope_compat::SERVICE, true) => {
-                        hello.version == crate::scope_compat::VERSION
+                        crate::scope_compat::supports(hello.version)
                     }
-                    (_, true) if !node.is_service_host(&node.device_id()) => false,
+                    (_, true) if node.vnet_only || !node.is_service_host(&node.device_id()) => {
+                        false
+                    }
                     (forward::SERVICE, true) => true,
                     (_, true) => handler.is_some(),
                 };
@@ -1343,11 +1577,22 @@ impl Node {
                 }
                 match hello.service.as_str() {
                     pair::SERVICE => {
-                        pair::serve(&node, peer, &connection, send, recv, generation).await
+                        pair::serve(
+                            &node,
+                            peer,
+                            &connection,
+                            send,
+                            recv,
+                            generation,
+                            hello.version,
+                        )
+                        .await
                     }
                     gossip::SERVICE => gossip::serve(&node, send, recv).await,
                     heartbeat::SERVICE => heartbeat::serve(&node, peer, send, recv).await,
-                    crate::scope_compat::SERVICE => crate::scope_compat::serve(send, recv).await,
+                    crate::scope_compat::SERVICE => {
+                        crate::scope_compat::serve(hello.version, send, recv).await
+                    }
                     forward::SERVICE => forward::serve(&node, peer, send, recv).await,
                     _ => {
                         handler
@@ -1740,6 +1985,48 @@ mod recovery_tests {
         })
         .await;
         (a, b, server)
+    }
+
+    /// A join dials only after the relay registration under way settles: a
+    /// relay that answers registers, one that never answers fails its attempt.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn relay_settled_waits_for_the_registration_outcome() {
+        let server = muster_relay::RelayServer::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            muster_relay::RelayOptions::default(),
+        )
+        .await
+        .unwrap();
+        let relay = server.udp_addr().unwrap();
+        let server = tokio::spawn(server.serve());
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        for (target, settled) in [
+            (relay, RelayState::Registered),
+            (silent.local_addr().unwrap(), RelayState::Failed),
+        ] {
+            let node = Node::start(
+                NodeConfig {
+                    bind: "127.0.0.1:0".parse().unwrap(),
+                    relay: RelayConfig::Udp(target),
+                    options: MagicOptions {
+                        relay_only: true,
+                        mobile: false,
+                        ..Default::default()
+                    },
+                    datagrams: false,
+                    build: Default::default(),
+                },
+                Arc::new(SoftSigner::generate()),
+                Arc::new(RwLock::new(Roster::new())),
+                Arc::new(RwLock::new(LocalPolicy::default())),
+            )
+            .await
+            .unwrap();
+            node.relay_settled().await;
+            assert_eq!(node.relay_state(), settled, "relay {target}");
+            node.shutdown().await;
+        }
+        server.abort();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

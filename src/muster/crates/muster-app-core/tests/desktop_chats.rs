@@ -48,6 +48,7 @@ fn message(id: &str, role: &str, text: &str) -> v1::AgentMessage {
 #[derive(Default)]
 struct Server {
     chat_service: bool,
+    hidden_window: std::sync::atomic::AtomicBool,
     legacy_catalog: bool,
     legacy_locked: bool,
     locked_load: bool,
@@ -55,6 +56,7 @@ struct Server {
     coding_options: bool,
     catalogs: AtomicUsize,
     full_catalogs: AtomicUsize,
+    delayed_probe: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     opens: AtomicUsize,
     sends: Mutex<Vec<String>>,
     grow: Notify,
@@ -119,6 +121,10 @@ impl Handler for Server {
                 Req::AgentChats(r) => {
                     assert!(matches!(r.provider.as_str(), "claude" | "codex"));
                     self.catalogs.fetch_add(1, Ordering::SeqCst);
+                    let delayed = self.delayed_probe.lock().unwrap().take();
+                    if let Some(release) = delayed {
+                        let _ = release.await;
+                    }
                     if r.full_history {
                         self.full_catalogs.fetch_add(1, Ordering::SeqCst);
                         if self.locked_load {
@@ -128,10 +134,11 @@ impl Handler for Server {
                             });
                         }
                     }
+                    let visible = !self.hidden_window.load(Ordering::SeqCst);
                     Resp::AgentChats(v1::AgentChatCatalog {
                         provider: r.provider,
-                        app_running: true,
-                        chat_mode: true,
+                        app_running: visible,
+                        chat_mode: visible,
                         chats: vec![
                             v1::AgentChat {
                                 id: LISTED.into(),
@@ -311,13 +318,14 @@ fn options(session: &str, selected: &str) -> v1::AgentChatOptions {
             })
             .collect(),
         note: String::new(),
+        model_fixed: false,
     }
 }
 
 async fn start(server: Arc<Server>) -> (AppCore, Arc<TestShell>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rpc.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     tokio::spawn(async move {
         loop {
             let Ok((stream, _)) = listener.accept().await else {
@@ -697,6 +705,112 @@ async fn chatgpt_is_first_and_default_and_uses_the_probe_catalog() {
     assert_eq!(choices, [("codex", "ChatGPT"), ("claude", "Claude")]);
     assert_eq!(server.catalogs.load(Ordering::SeqCst), 1);
     assert_eq!(server.full_catalogs.load(Ordering::SeqCst), 0);
+
+    // A saved list can outlive its only visible provider window.
+    server.hidden_window.store(true, Ordering::SeqCst);
+    intent(&core, app::intent::It::Refresh(app::Refresh {}));
+    shell
+        .wait_for("hidden window recovery hint", |v| {
+            v.desktop_chats.as_ref().is_some_and(|d| {
+                !d.loading
+                    && d.device_id.is_empty()
+                    && d.error.contains("Show one main window for ChatGPT")
+            })
+        })
+        .await;
+    server.hidden_window.store(false, Ordering::SeqCst);
+    intent(&core, app::intent::It::Refresh(app::Refresh {}));
+    shell
+        .wait_for("visible ChatGPT window selected again", |v| {
+            v.desktop_chats.as_ref().is_some_and(|d| {
+                !d.loading
+                    && d.device_id == "local"
+                    && d.error.is_empty()
+                    && d.catalog.as_ref().is_some_and(|c| c.chats.len() == 2)
+            })
+        })
+        .await;
+    assert_eq!(server.opens.load(Ordering::SeqCst), 0);
+    assert!(server.sends.lock().unwrap().is_empty());
+    core.backend().local().close();
+    core.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restored_directory_waits_for_a_live_host_before_opening() {
+    let server = Arc::new(Server {
+        chat_service: true,
+        ..Default::default()
+    });
+    let (core, shell, _dir) = start(server.clone()).await;
+    let open_list = |provider: &str| {
+        intent(
+            &core,
+            app::intent::It::OpenDesktopChats(app::OpenDesktopChats {
+                provider: provider.into(),
+            }),
+        )
+    };
+    for provider in ["claude", "codex"] {
+        open_list(provider);
+        shell
+            .wait(|v| {
+                v.desktop_chats
+                    .as_ref()
+                    .is_some_and(|d| d.provider == provider && !d.loading && d.device_id == "local")
+            })
+            .await;
+    }
+
+    let (release, gate) = tokio::sync::oneshot::channel();
+    *server.delayed_probe.lock().unwrap() = Some(gate);
+    server.hidden_window.store(true, Ordering::SeqCst);
+    open_list("claude");
+    let view = shell
+        .wait(|v| {
+            v.desktop_chats
+                .as_ref()
+                .is_some_and(|d| d.provider == "claude" && d.loading && d.catalog.is_some())
+        })
+        .await
+        .desktop_chats
+        .unwrap();
+    assert_eq!(view.catalog.as_ref().unwrap().chats.len(), 2);
+    assert!(
+        view.device_id.is_empty(),
+        "unverified cached host was published"
+    );
+    assert!(view.device_name.is_empty());
+    intent(
+        &core,
+        app::intent::It::DesktopChatOpen(app::DesktopChatOpen {
+            chat: LISTED.into(),
+            desktop: false,
+        }),
+    );
+    release.send(()).unwrap();
+    shell
+        .wait(|v| {
+            v.desktop_chats.as_ref().is_some_and(|d| {
+                !d.loading && d.device_id.is_empty() && !d.error.is_empty() && d.catalog.is_some()
+            })
+        })
+        .await;
+    assert_eq!(server.opens.load(Ordering::SeqCst), 0);
+    server.hidden_window.store(false, Ordering::SeqCst);
+    intent(&core, app::intent::It::Refresh(app::Refresh {}));
+    shell
+        .wait(|v| {
+            v.desktop_chats
+                .as_ref()
+                .is_some_and(|d| !d.loading && d.device_id == "local")
+        })
+        .await;
+    assert_eq!(
+        server.opens.load(Ordering::SeqCst),
+        0,
+        "failed open was replayed on refresh"
+    );
     core.backend().local().close();
     core.shutdown();
 }

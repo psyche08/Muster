@@ -74,6 +74,7 @@ fn config(dir: &std::path::Path, relay: Option<String>, name: &str) -> DaemonCon
         claude_home: Some(dir.join("claude")),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         ..Default::default()
     });
@@ -94,15 +95,11 @@ fn config(dir: &std::path::Path, relay: Option<String>, name: &str) -> DaemonCon
 }
 
 async fn client(daemon: &Daemon) -> Client {
-    Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    )
+    Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn readdress_preserves_pairing_and_persists_on_both_peers() {
+async fn readdress_and_rename_preserve_pairing_and_persist_on_both_peers() {
     let relay = relay().await;
     let dir_a = tempfile::tempdir().unwrap();
     let dir_b = tempfile::tempdir().unwrap();
@@ -175,6 +172,52 @@ async fn readdress_preserves_pairing_and_persists_on_both_peers() {
         },
     )
     .await;
+    let target = b.device_id();
+    let rename = |name: &str| {
+        Req::NetworkRename(v1::NetworkRenameRequest {
+            device_id: target.to_hex(),
+            name: name.into(),
+        })
+    };
+    assert!(musterd::handler::needs_presence(&rename("studio")));
+    assert!(remote.call(rename("studio")).await.is_err());
+    assert!(client(&b).await.call(rename("studio")).await.is_err());
+    for invalid in [" ", "two\nlines", &"a".repeat(129)] {
+        assert!(ca.call(rename(invalid)).await.is_err());
+    }
+    let mut expected = a
+        .roster()
+        .read()
+        .unwrap()
+        .state()
+        .active(&target)
+        .unwrap()
+        .record
+        .clone();
+    expected.name = "studio".into();
+    assert!(matches!(
+        ca.call(rename("  studio  ")).await.unwrap(),
+        Resp::NetworkStatus(_)
+    ));
+    let count = a.roster().read().unwrap().len();
+    ca.call(rename("studio")).await.unwrap();
+    assert_eq!(a.roster().read().unwrap().len(), count);
+    wait_for(
+        "signed name persisted at peer",
+        Duration::from_secs(10),
+        || {
+            b.store()
+                .load_roster()
+                .unwrap()
+                .state()
+                .active(&target)
+                .unwrap()
+                .record
+                == expected
+        },
+    )
+    .await;
+    assert_eq!(b.device_info().name, "studio");
     for daemon in [&a, &b] {
         assert_eq!(daemon.network_status().network_id, network_id);
         let stored = daemon.store().load_roster().unwrap();
@@ -186,6 +229,7 @@ async fn readdress_preserves_pairing_and_persists_on_both_peers() {
             stored.state().active(&b.device_id()).unwrap().record.vip,
             Some("192.168.13.12".parse().unwrap())
         );
+        assert_eq!(stored.state().active(&target).unwrap().record, expected);
         assert_eq!(stored.state().active_members().count(), 2);
     }
     assert!(matches!(
@@ -630,8 +674,20 @@ async fn create_invite_join_approve_call_and_remove() {
         }))
         .await
         .unwrap();
-    // The authorized_keys view lists B (it holds net:tcp/22 via the widened scopes below? not yet).
-    assert!(!musterd::authorized_keys::render(&a).contains("bravo"));
+    let key = muster_terminal::ssh::authorized_key_line(&b.signer().public_key(), "").unwrap();
+    let lookup = Req::AuthorizeLoginKey(v1::AuthorizeLoginKeyRequest {
+        blob: key.split_ascii_whitespace().nth(1).unwrap().into(),
+    });
+    let denied_key = |result| {
+        assert!(matches!(
+            result,
+            Err(muster_rpc::Error::Remote {
+                code: v1::error::Code::Unauthorized,
+                ..
+            })
+        ))
+    };
+    denied_key(ca.call(lookup.clone()).await);
 
     // A widens B's scopes; B sees the update through gossip.
     let Resp::NetworkStatus(_) = ca
@@ -660,11 +716,11 @@ async fn create_invite_join_approve_call_and_remove() {
             .is_some_and(|m| m.record.scopes.contains(&muster_core::Scope::AgentControl))
     })
     .await;
-    assert!(
-        musterd::authorized_keys::render(&a).contains("ecdsa-sha2-nistp256"),
-        "{}",
-        musterd::authorized_keys::render(&a)
-    );
+    assert!(matches!(
+        ca.call(lookup.clone()).await.unwrap(),
+        Resp::Ack(_)
+    ));
+    denied_key(remote.call(lookup.clone()).await);
     // Native sends also require the local Locked Use switch.
     a.policy().write().unwrap().allow_locked_control = true;
     // Now the same call reaches the agent service (and fails there, not at the door).
@@ -765,6 +821,7 @@ async fn create_invite_join_approve_call_and_remove() {
         panic!()
     };
     assert_eq!(status.members.len(), 1);
+    denied_key(ca.call(lookup).await);
     wait_for("removal at B", Duration::from_secs(5), || {
         b_roster.read().unwrap().state().active(&b_id).is_none()
     })
@@ -782,6 +839,35 @@ async fn create_invite_join_approve_call_and_remove() {
         panic!()
     };
     assert!(!status_b.members.iter().any(|m| m.is_self));
+
+    // The same identity needs a new invitation and an explicit admin decision.
+    let invite = a.make_invite(60).unwrap().encode();
+    let returning = b.clone();
+    let join = tokio::spawn(async move {
+        returning
+            .join(&invite, "returning", "desktop", &|_, _| {})
+            .await
+    });
+    // A join that ends before reaching the admin fails here with its error.
+    wait_for(
+        "returning device awaiting approval",
+        Duration::from_secs(10),
+        || !a.pending_joins().joins.is_empty() || join.is_finished(),
+    )
+    .await;
+    if join.is_finished() {
+        panic!("the returning device's join ended early: {:?}", join.await);
+    }
+    assert!(a.roster().read().unwrap().state().active(&b_id).is_none());
+    a.decide(&b_id.to_hex(), true, &["agent.view".into()], "")
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), join)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(a.roster().read().unwrap().state().active(&b_id).is_some());
+    assert!(b.roster().read().unwrap().state().active(&b_id).is_some());
 
     a.shutdown().await;
     b.shutdown().await;

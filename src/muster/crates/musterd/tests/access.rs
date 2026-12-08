@@ -40,6 +40,7 @@ fn config(dir: &std::path::Path, relay: Option<String>, name: &str) -> DaemonCon
         claude_home: Some(dir.join("claude")),
         catdesk_home: None,
         deepseek_home: None,
+        orca: Default::default(),
         claude_desktop: None,
         poll: Duration::from_millis(50),
         rescan: Duration::from_millis(200),
@@ -93,11 +94,7 @@ fn append_codex(path: &std::path::Path, text: &str) {
 }
 
 async fn client(daemon: &Daemon) -> Client {
-    Client::new(
-        tokio::net::UnixStream::connect(daemon.socket_path())
-            .await
-            .unwrap(),
-    )
+    Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap())
 }
 
 fn unauthorized<T: std::fmt::Debug>(result: &Result<T, muster_rpc::Error>) -> bool {
@@ -137,38 +134,7 @@ async fn watch_page(watch: &mut muster_rpc::Call, timeout: Duration) -> v1::Agen
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
-    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
-        .is_test(true)
-        .try_init();
-    let relay = relay().await;
-    let dir_a = tempfile::tempdir().unwrap();
-    let dir_b = tempfile::tempdir().unwrap();
-    let codex_file = transcripts(dir_a.path());
-    let mut alpha = config(dir_a.path(), Some(relay.clone()), "alpha");
-    alpha.agent.as_mut().unwrap().cli_runtime = Some(
-        muster_agent::cli::runtime::NativeRuntime::with_programs(
-            &dir_a.path().join("orca"),
-            [("codex".into(), std::path::PathBuf::from("/bin/true"))]
-                .into_iter()
-                .collect(),
-        )
-        .unwrap(),
-    );
-    let a = Daemon::start_with(alpha, std::sync::Arc::new(musterd::DefaultPlatform), None)
-        .await
-        .unwrap();
-    let b = Daemon::start_with(
-        config(dir_b.path(), None, "bravo"),
-        std::sync::Arc::new(musterd::DefaultPlatform),
-        None,
-    )
-    .await
-    .unwrap();
-    let ca = client(&a).await;
-    let cb = client(&b).await;
-
+async fn pair_phone(ca: &Client, cb: Client, scopes: &[&str]) -> v1::PendingJoin {
     // A creates the network and invites; B joins as a phone.
     ca.call(Req::NetworkCreate(v1::NetworkCreateRequest {
         name: "home".into(),
@@ -211,15 +177,10 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
         assert!(started.elapsed() < Duration::from_secs(20), "no join");
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    // Agents on with Codex only; Chats' provider without its switch; no terminals.
     ca.call(Req::NetworkDecide(v1::NetworkDecideRequest {
         device_id: pending.device_id.clone(),
         approve: true,
-        scopes: vec![
-            "agents".into(),
-            "agents:codex".into(),
-            "chats:claude".into(),
-        ],
+        scopes: scopes.iter().map(|scope| scope.to_string()).collect(),
         reason: String::new(),
     }))
     .await
@@ -229,6 +190,249 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
         .unwrap()
         .unwrap()
         .unwrap();
+
+    pending
+}
+
+#[cfg(target_os = "macos")]
+async fn paired_desktop_fixture(
+    scopes: &[&str],
+) -> (
+    tempfile::TempDir,
+    tempfile::TempDir,
+    std::sync::Arc<Daemon>,
+    std::sync::Arc<Daemon>,
+) {
+    let host_dir = tempfile::tempdir().unwrap();
+    let phone_dir = tempfile::tempdir().unwrap();
+    let mut host_config = config(host_dir.path(), Some(relay().await), "Test display");
+    let mut phone_config = config(phone_dir.path(), None, "Test viewer");
+    phone_config.kind = DeviceKind::Phone;
+    for cfg in [&mut host_config, &mut phone_config] {
+        cfg.agent = None;
+        cfg.terminal = None;
+        cfg.cloud = false;
+    }
+    let platform = std::sync::Arc::new(musterd::DefaultPlatform);
+    let host = Daemon::start_with(host_config, platform.clone(), None)
+        .await
+        .unwrap();
+    let phone = Daemon::start_with(phone_config, platform, None)
+        .await
+        .unwrap();
+    let viewer = client(&phone).await;
+    pair_phone(&client(&host).await, viewer, scopes).await;
+    (host_dir, phone_dir, host, phone)
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn native_viewer_confirms_and_receives_synthetic_frame_and_pointer_receipt() {
+    exercise_native_stream(None).await;
+}
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn configured_native_viewer_confirms_and_receives_frame_and_pointer() {
+    exercise_native_stream(Some(v1::DesktopStreamSettings {
+        long_edge: 1920,
+        fps: 15,
+        bitrate_kbps: 5000,
+        jpeg_quality: 85,
+        show_cursor: false,
+    }))
+    .await;
+}
+#[cfg(target_os = "macos")]
+async fn exercise_native_stream(settings: Option<v1::DesktopStreamSettings>) {
+    use muster_net::remote_desktop::{Access, Handler, Session};
+    use v1::{desktop_session_request::Action, event::Ev};
+    struct Pattern {
+        received: tokio::sync::Notify,
+        expected_hello: Vec<u8>,
+    }
+    impl Handler for Pattern {
+        fn console_ready(&self) -> bool {
+            true
+        }
+        fn serve<'a>(
+            &'a self,
+            _: muster_core::DeviceId,
+            s: &'a mut Session,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+            Box::pin(async move {
+                assert_eq!(
+                    s.recv_control().await.unwrap().unwrap(),
+                    self.expected_hello
+                );
+                let mut occupied = b"MDB1".to_vec();
+                occupied.extend_from_slice(&[7; 32]);
+                s.send_control(&occupied).await.unwrap();
+                assert_eq!(s.recv_control().await.unwrap().unwrap(), b"confirm-replace");
+                s.send_control(b"JPG1").await.unwrap();
+                let bytes = vec![0x42; 16 * 1024 + 5];
+                while let Ok(Some(batch)) = s.recv_control().await {
+                    if batch == [b'N', 1, 0, 42, 0, 64, 0] {
+                        self.received.notify_one();
+                    }
+                    if s.send_control(&(bytes.len() as u32).to_be_bytes())
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                    for chunk in bytes.chunks(12 * 1024) {
+                        if s.send_control(chunk).await.is_err() {
+                            return;
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+        }
+    }
+    let (_a, _b, host, phone) = paired_desktop_fixture(&[]).await;
+    let pattern = std::sync::Arc::new(Pattern {
+        received: Default::default(),
+        expected_hello: settings
+            .unwrap_or(v1::DesktopStreamSettings::ORIGINAL)
+            .hello(),
+    });
+    let _offer = host
+        .node()
+        .share_remote_desktop(phone.device_id(), Access::ViewAndMouse, pattern.clone())
+        .unwrap();
+    let client = client(&phone).await;
+    let request = |action| {
+        Req::DesktopSession(v1::DesktopSessionRequest {
+            device: host.device_id().to_hex(),
+            action: Some(action),
+        })
+    };
+    let action = match settings {
+        Some(profile) => Action::ViewConfigured(v1::ConfiguredDesktopViewer {
+            session: 87,
+            settings: Some(profile),
+        }),
+        None => Action::ViewNative(87),
+    };
+    let mut call = client.start(request(action)).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(45), async {
+        let mut frame = false;
+        while let Some(event) = call.events.recv().await {
+            match event {
+                Ev::DesktopSession(p) if p.takeover.is_some() => {
+                    client
+                        .call(request(Action::ConfirmTakeover(
+                            p.takeover.unwrap().confirmation,
+                        )))
+                        .await
+                        .unwrap();
+                }
+                Ev::DesktopFrame(bytes) => {
+                    assert_eq!(bytes, vec![0x42; 16 * 1024 + 5]);
+                    frame = true;
+                }
+                Ev::DesktopSession(p) if p.mouse => {
+                    assert!(frame);
+                    client
+                        .call(request(Action::Pointer(v1::DesktopPointer {
+                            session: 87,
+                            kind: 1,
+                            x: 42,
+                            y: 64,
+                            scroll: 0,
+                        })))
+                        .await
+                        .unwrap();
+                    pattern.received.notified().await;
+                    return;
+                }
+                _ => {}
+            }
+        }
+        panic!(
+            "fixture ended before mouse receipt: {:?}",
+            call.finish().await
+        );
+    })
+    .await
+    .unwrap();
+}
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires an unlocked physical Mac with Screen Recording consent"]
+async fn native_paired_phone_receives_a_real_display_frame() {
+    let (_a, _b, host, phone) = paired_desktop_fixture(&["desktop.view"]).await;
+    // Request exactly one frame. The regular viewer automatically requests another.
+    tokio::time::timeout(Duration::from_secs(45), async {
+        let mut session = phone
+            .node()
+            .open_remote_desktop(host.device_id())
+            .await
+            .expect("paired Mac host admission");
+        session.send_control(b"MDJ1").await.unwrap();
+        let response = session
+            .recv_control()
+            .await
+            .unwrap()
+            .expect("host capture status");
+        if response == b"capture-unavailable" {
+            session.send_control(b"received").await.unwrap();
+            panic!(
+                "Mac capture unavailable under the current identity or Screen Recording permission"
+            );
+        }
+        assert_eq!(response, b"JPG0", "explicit view-only profile");
+        session.send_control(b"N").await.unwrap();
+        let header = session.recv_control().await.unwrap().expect("frame header");
+        let size = u32::from_be_bytes(header.try_into().unwrap()) as usize;
+        assert!((4..=768 * 1024).contains(&size));
+        let mut bytes = Vec::with_capacity(size);
+        while bytes.len() < size {
+            let part = session.recv_control().await.unwrap().expect("frame chunk");
+            assert_eq!(part.len(), (size - bytes.len()).min(12 * 1024));
+            bytes.extend(part);
+        }
+        assert!(bytes.starts_with(&[0xff, 0xd8]) && bytes.ends_with(&[0xff, 0xd9]));
+        eprintln!("Received one display JPEG ({size} bytes)");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+        .is_test(true)
+        .try_init();
+    let relay = relay().await;
+    let dir_a = tempfile::tempdir().unwrap();
+    let dir_b = tempfile::tempdir().unwrap();
+    let codex_file = transcripts(dir_a.path());
+    let mut alpha = config(dir_a.path(), Some(relay.clone()), "alpha");
+    alpha.agent.as_mut().unwrap().cli_runtime = Some(
+        muster_agent::cli::runtime::NativeRuntime::with_programs(
+            &dir_a.path().join("orca"),
+            [("codex".into(), std::path::PathBuf::from("/bin/true"))]
+                .into_iter()
+                .collect(),
+        )
+        .unwrap(),
+    );
+    let a = Daemon::start_with(alpha, std::sync::Arc::new(musterd::DefaultPlatform), None)
+        .await
+        .unwrap();
+    let b = Daemon::start_with(
+        config(dir_b.path(), None, "bravo"),
+        std::sync::Arc::new(musterd::DefaultPlatform),
+        None,
+    )
+    .await
+    .unwrap();
+    let ca = client(&a).await;
+    let cb = client(&b).await;
+
+    let pending = pair_phone(&ca, cb, &["agents", "agents:codex", "chats:claude"]).await;
 
     let (send, recv) = tokio::time::timeout(
         Duration::from_secs(15),
@@ -272,6 +476,32 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
             .await
     ));
 
+    for action in [
+        v1::desktop_session_request::Action::ShareView(v1::Ack {}),
+        v1::desktop_session_request::Action::ShareMouse(v1::Ack {}),
+        v1::desktop_session_request::Action::ViewInWindow(1),
+    ] {
+        assert!(unauthorized(
+            &remote
+                .call(Req::DesktopSession(v1::DesktopSessionRequest {
+                    device: String::new(),
+                    action: Some(action)
+                }))
+                .await
+        ));
+    }
+
+    // A desktop provider grant does not authorize starting a CLI side fork.
+    assert!(unauthorized(
+        &remote
+            .call(Req::AgentSideQuestion(v1::AgentSideQuestionRequest {
+                session: CODEX.into(),
+                question: "Why?".into(),
+                ..Default::default()
+            }))
+            .await
+    ));
+
     // A itself sees both providers once its scanner has found them.
     let started = Instant::now();
     while sessions(&ca, "").await.unwrap().len() < 2 {
@@ -300,6 +530,7 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
                 directory: dir_a.path().display().to_string(),
                 agent: "codex".into(),
                 env: Default::default(),
+                ..Default::default()
             }))
             .await
     ));
@@ -322,7 +553,7 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
         &remote
             .call(Req::AgentSend(v1::AgentSendRequest {
                 op_id: "denied-orca-send".into(),
-                session: orca_id,
+                session: orca_id.clone(),
                 text: "must not run".into(),
                 ..Default::default()
             }))
@@ -465,6 +696,55 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
         );
     }
 
+    // A scoped CLI grant opens only the recorded native provider. Explicit
+    // selection overrides a leftover aggregate. Both the legacy and unfiltered
+    // catalogs apply that same boundary.
+    ca.call(Req::NetworkSetScopes(v1::NetworkSetScopesRequest {
+        device_id: pending.device_id.clone(),
+        scopes: ["agents", "agents:orca", "agents:codex-cli"]
+            .map(str::to_owned)
+            .into(),
+        role: "member".into(),
+    }))
+    .await
+    .unwrap();
+    assert_eq!(
+        sessions(&remote, "codex-cli").await.unwrap(),
+        [orca_id.clone()]
+    );
+    assert_eq!(sessions(&remote, "orca").await.unwrap(), [orca_id.clone()]);
+    assert_eq!(sessions(&remote, "").await.unwrap(), [orca_id.clone()]);
+    assert!(matches!(read(&orca_id).await, Ok(Resp::AgentMessages(_))));
+    let create_cli = |agent: &str| {
+        remote.call(Req::OrcaCreate(v1::OrcaCreateRequest {
+            op_id: "same-cli-create".into(),
+            agent: agent.into(),
+            directory: dir_a.path().display().to_string(),
+            ..Default::default()
+        }))
+    };
+    let Resp::OpResult(created) = create_cli("codex-cli").await.unwrap() else {
+        panic!("CLI create")
+    };
+    assert_eq!(created.status(), v1::op_result::Status::Applied);
+    assert!(created.result_id.starts_with("codex-cli:"));
+    let Resp::OpResult(replayed) = create_cli("codex").await.unwrap() else {
+        panic!("CLI replay")
+    };
+    assert_eq!(replayed.status(), v1::op_result::Status::Duplicate);
+    assert_eq!(replayed.result_id, created.result_id);
+    assert!(unauthorized(&sessions(&remote, "claude-cli").await));
+    assert!(unauthorized(&sessions(&remote, "codex").await));
+    assert!(unauthorized(
+        &remote
+            .call(Req::OrcaCreate(v1::OrcaCreateRequest {
+                op_id: "wrong-provider".into(),
+                agent: "claude".into(),
+                directory: dir_a.path().display().to_string(),
+                ..Default::default()
+            }))
+            .await
+    ));
     ca.call(Req::NetworkSetScopes(v1::NetworkSetScopesRequest {
         device_id: pending.device_id.clone(),
         scopes: vec![
@@ -480,7 +760,7 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
     let all_desktop = sessions(&remote, "").await.unwrap();
     assert!(all_desktop.contains(&CODEX.to_string()) && all_desktop.contains(&CLAUDE.to_string()));
     assert!(
-        !all_desktop.iter().any(|id| id.starts_with("orca:")),
+        !all_desktop.iter().any(|id| muster_agent::cli::is_cli(id)),
         "all Desktop scopes must not leak CLI sessions"
     );
     let mut catalog = remote
@@ -648,6 +928,58 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
         a.policy().write().unwrap().allow_locked_control = true;
         assert!(matches!(remote.call(release).await.unwrap(), Resp::Ack(_)));
     }
+    // The host can grant a different provider and terminal access using a
+    // local device assignment, even though neither is in Bravo's roster.
+    a.set_scopes(&pending.device_id, &[], "admin").unwrap();
+    let Resp::Policy(mut owner_policy) = ca
+        .call(Req::PolicyGet(v1::PolicyGetRequest {}))
+        .await
+        .unwrap()
+    else {
+        panic!("local policy")
+    };
+    owner_policy.service_grants = Some(v1::ServiceGrants {
+        agents: Some(v1::GrantSet {
+            all_devices: false,
+            rules: vec![v1::DeviceGrant {
+                keyboard: false,
+                scope: "agents:claude".into(),
+                device_ids: vec![b.device_id().to_hex()],
+            }],
+        }),
+        terminals: Some(v1::GrantSet {
+            all_devices: true,
+            rules: vec![],
+        }),
+        network: None,
+        ..Default::default()
+    });
+    let owner_request = Req::PolicySet(v1::PolicySetRequest {
+        policy: Some(owner_policy),
+    });
+    assert!(unauthorized(&remote.call(owner_request.clone()).await));
+    assert!(matches!(
+        ca.call(owner_request).await.unwrap(),
+        Resp::Policy(_)
+    ));
+    assert_eq!(sessions(&remote, "claude").await.unwrap(), [CLAUDE]);
+    assert!(unauthorized(&sessions(&remote, "codex").await));
+    assert!(matches!(
+        remote
+            .call(Req::TerminalSessions(v1::TerminalSessionsRequest::default()))
+            .await
+            .unwrap(),
+        Resp::TerminalSessions(_)
+    ));
+
+    let mode = |mode: &str| {
+        Req::NetworkSetAccessMode(v1::NetworkSetAccessModeRequest { mode: mode.into() })
+    };
+    let Resp::NetworkStatus(advanced) = ca.call(mode("advanced")).await.unwrap() else {
+        panic!("network mode")
+    };
+    assert_eq!(advanced.access_mode, "advanced");
+    assert_eq!(advanced.members.len(), 2);
     b.shutdown().await;
     assert!(
         a.set_scopes_checked(&pending.device_id, &grants, "")
@@ -655,6 +987,11 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
             .is_err(),
         "an offline active member blocks new-scope issuance"
     );
+    assert!(
+        ca.call(mode("basic")).await.is_err(),
+        "an offline peer blocks the mode entry"
+    );
+    assert_eq!(a.network_status().access_mode, "advanced");
 }
 
 fn reserve_multica(daemon: &Daemon, session: &str) {
@@ -894,5 +1231,118 @@ async fn catalog_watch_coalesces_changes_and_invalidates_ownership_immediately()
             .all(|s| s.id != CODEX)
     );
     watch.cancel().await;
+    daemon.shutdown().await;
+}
+
+#[test]
+fn side_chat_rpc_keeps_children_under_their_parent_and_ended_ones_refuse_every_send() {
+    // Match the packaged daemon runtime; its debug dispatch future needs this stack.
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_stack_size(8 << 20)
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(Box::pin(side_chat_rpc()));
+}
+async fn side_chat_rpc() {
+    use v1::agent_side_question_request::Action;
+    let dir = tempfile::tempdir().unwrap();
+    transcripts(dir.path());
+    let daemon = Daemon::start_with(
+        config(dir.path(), None, "side-host"),
+        std::sync::Arc::new(musterd::DefaultPlatform),
+        None,
+    )
+    .await
+    .unwrap();
+    let agent = daemon.agent().unwrap();
+    agent.rescan().await;
+    // New clients resume an exited session only on a host that says so.
+    assert!(
+        daemon
+            .device_info()
+            .services
+            .iter()
+            .any(|s| s == muster_proto::AGENT_SEND_EXITED)
+    );
+    let local = client(&daemon).await;
+    let operation = |s: &str, act: Action, op: &str, question: &str| {
+        Req::AgentSideQuestion(v1::AgentSideQuestionRequest {
+            session: s.into(),
+            action: act as i32,
+            op_id: op.into(),
+            question: question.into(),
+        })
+    };
+    for parent in [CODEX, CLAUDE] {
+        let create = operation(parent, Action::Create, &format!("create-{parent}"), "");
+        let Resp::AgentSideAnswer(child) = local.call(create.clone()).await.unwrap() else {
+            panic!("no child")
+        };
+        let child = child.session.unwrap();
+        let Resp::AgentSideAnswer(replay) = local.call(create).await.unwrap() else {
+            panic!("no receipt")
+        };
+        assert_eq!(replay.session.unwrap().id, child.id);
+        assert_eq!(child.parent_session_id, parent);
+        assert!(
+            agent
+                .session(parent)
+                .unwrap()
+                .subsessions
+                .iter()
+                .any(|s| s.id == child.id)
+        );
+        // A side chat is reached through its parent, never the list (ADR 0383).
+        let listed = sessions(&local, &child.provider).await.unwrap();
+        assert!(listed.iter().any(|id| id == parent) && !listed.contains(&child.id));
+        let Resp::AgentSideAnswer(ended) = local
+            .call(operation(
+                &child.id,
+                Action::End,
+                &format!("end-{parent}"),
+                "",
+            ))
+            .await
+            .unwrap()
+        else {
+            panic!("not ended")
+        };
+        assert!(ended.session.unwrap().read_only);
+        let Resp::OpResult(rejected) = local
+            .call(operation(
+                &child.id,
+                Action::Ask,
+                &format!("late-{parent}"),
+                "late",
+            ))
+            .await
+            .unwrap()
+        else {
+            panic!("accepted ended side question")
+        };
+        assert_eq!(rejected.status(), v1::op_result::Status::Rejected);
+        let main_send = local
+            .call(Req::AgentSend(v1::AgentSendRequest {
+                session: child.id.clone(),
+                text: "late".into(),
+                op_id: format!("legacy-{parent}"),
+                ..Default::default()
+            }))
+            .await;
+        assert!(matches!(main_send, Err(muster_rpc::Error::Remote { .. })));
+        let Resp::AgentMessages(history) = local
+            .call(Req::AgentMessages(v1::AgentMessagesRequest {
+                session: child.id,
+                ..Default::default()
+            }))
+            .await
+            .unwrap()
+        else {
+            panic!("no history")
+        };
+        assert!(history.messages.is_empty());
+    }
     daemon.shutdown().await;
 }

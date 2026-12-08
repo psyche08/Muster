@@ -177,14 +177,15 @@ fn update_loaded_work(chat: &mut Chat, ctx: &Ctx, message: &v1::AgentMessage) ->
     true
 }
 
-/// Apply the same visibility rule to cached catalogs and live peer responses.
-/// Ended sessions remain history; only explicitly archived sessions are hidden.
 /// Sessions listed per device, newest first: the list refreshes every few
 /// seconds while visible, and a phone does not need a device's whole history.
 const AGENT_LIST_LIMIT: u32 = muster_agent::catalog::PAGE_SIZE as u32;
 
+/// Apply the same visibility rule to cached catalogs and live peer responses.
+/// Ended sessions remain history; archived sessions are hidden, and side chats
+/// stay under their parent even when an older host still lists them (ADR 0383).
 pub(super) fn visible_agents(mut sessions: Vec<v1::AgentSession>) -> Vec<v1::AgentSession> {
-    sessions.retain(|session| !session.archived);
+    sessions.retain(muster_agent::catalog::listed);
     sessions
 }
 
@@ -201,7 +202,6 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
     };
     state.agents.device_id = filter.clone();
     super::catalog::restart_search(state, ctx);
-    state.agents_errors.clear();
     state
         .agents
         .sessions
@@ -219,11 +219,15 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
         .filter(|m| filter == "*" || m.device_id == filter)
         .map(|m| (m.device_id, m.name, m.is_self))
         .collect();
+    state.agents_pending = devices.iter().map(|(id, _, _)| id.clone()).collect();
     state
         .agents
         .sessions
-        .retain(|s| devices.iter().any(|(id, _, _)| id == &s.device_id));
-    state.agents_pending = devices.len();
+        .retain(|s| state.agents_pending.contains(&s.device_id));
+    state
+        .agents_errors
+        .retain(|id, _| state.agents_pending.contains(id));
+    state.agents.errors = state.agents_errors.values().cloned().collect();
     // A refresh every few seconds must not flip the view: loading shows
     // only while there is nothing to list yet.
     state.agents.loading = !devices.is_empty() && state.agents.sessions.is_empty();
@@ -329,9 +333,18 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
                             }));
                         }
                     }
+                    // Surface a definitive refusal from the watch itself. Retrying
+                    // the equivalent snapshot cannot authorize this subscription.
+                    if let Err(muster_rpc::Error::Remote {
+                        code: v1::error::Code::Unauthorized,
+                        message,
+                    }) = active.take().expect("started catalog watch").finish().await
+                    {
+                        return Err(Error::Unauthorized(message));
+                    }
                     // Older daemons may not stream catalogs. A bounded snapshot
                     // remains a compatibility fallback before reconnecting.
-                    if let Ok(Ok(Resp::AgentSessions(mut page))) = tokio::time::timeout(
+                    let snapshot = tokio::time::timeout(
                         Duration::from_secs(3),
                         unary(
                             &client,
@@ -343,7 +356,8 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
                         ),
                     )
                     .await
-                    {
+                    .map_err(|_| Error::Unavailable("catalog snapshot timed out".into()))??;
+                    if let Resp::AgentSessions(mut page) = snapshot {
                         for session in &mut page.sessions {
                             session.device_id = device.clone();
                             session.device_name = name.clone();
@@ -362,9 +376,7 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
                         retry = 3;
                         return Ok(());
                     }
-                    Err::<(), Error>(Error::Unavailable(
-                        "catalog subscription ended; reconnecting".into(),
-                    ))
+                    Err(unexpected())
                 };
                 let result = tokio::select! {
                     _ = token.cancelled() => None,
@@ -378,7 +390,7 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
                     let _ = tx.send(loop_message(Msg::Agents {
                         epoch,
                         device: device.clone(),
-                        result: Err(Error::Unavailable(format!("{name}: {error}"))),
+                        result: Err(error),
                     }));
                 }
                 tokio::select! {
@@ -426,6 +438,9 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
     // A new namespace avoids synchronously decoding legacy whole-session entries.
     let key = history_key(state, &device, &session_id);
     super::terminals::detach_session_terminal(state);
+    // A recording being transcribed belongs to the conversation, not to
+    // this view of it: reopening the same chat keeps it (ADR 0377).
+    let voice = super::voice::carried(state, &device, &session_id, &session.mode);
     state.chat = Some(Chat {
         load_trace: None,
         content_revision: crate::state::next_content_revision(),
@@ -459,15 +474,22 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
         options: None,
         options_busy: false,
         options_error: String::new(),
+        options_auto: false,
+        voice,
         completing: false,
         completion: None,
         completion_error: String::new(),
+        side_request: None,
     });
     state
         .chat
         .as_mut()
         .expect("opened chat")
         .reconcile_history_start();
+    // Worktree detail pages refer to the chat being replaced.
+    while matches!(state.screen, Screen::Files | Screen::File | Screen::Git) {
+        state.back();
+    }
     state.files = None;
     state.file = None;
     state.git = None;
@@ -475,6 +497,7 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
     super::admitted::settle(state);
     watch_agent_traced(state, ctx, device, session_id, Some(entry_trace));
     super::send_recovery::restore(state, ctx);
+    super::desktop_chats::auto_options(state, ctx);
 }
 
 /// A fresh tail repairs holes in stream delivery without discarding older
@@ -602,6 +625,34 @@ impl ChatCatchUp {
 const WATCH_START: Duration =
     Duration::from_secs(muster_net::reconnect::CONNECT_TIMEOUT.as_secs() + 3);
 
+async fn ended_watch(call: &mut Option<muster_rpc::Call>, fallback: &str) -> Error {
+    let ended = call.take().expect("started watch");
+    match tokio::time::timeout(Duration::from_secs(1), ended.finish()).await {
+        Ok(Err(error)) => error.into(),
+        _ => Error::Unavailable(fallback.into()),
+    }
+}
+
+fn watch_retry_seconds(previous: u64, live: Duration) -> u64 {
+    if live >= Duration::from_secs(30) {
+        1
+    } else {
+        (previous * 2).clamp(1, 8)
+    }
+}
+
+/// How often one unchanged watch interruption is reported at warn.
+const INTERRUPTION_REPORT: Duration = Duration::from_secs(60);
+
+/// Warn for an interruption that differs from the one last reported, or
+/// that was last reported a while ago; a quick repeat is debug detail.
+fn interruption_level(reported: Option<(&str, Duration)>, error: &str) -> log::Level {
+    match reported {
+        Some((text, since)) if text == error && since < INTERRUPTION_REPORT => log::Level::Debug,
+        _ => log::Level::Warn,
+    }
+}
+
 /// A watch's first event. A stream that ends first reports its final
 /// response (a forwarding daemon's "offline" or "unreachable"), not a
 /// generic timeout. A silent link is forgotten so the retry reconnects.
@@ -615,15 +666,7 @@ pub(super) async fn first_watch_event(
     let events = &mut call.as_mut().expect("started watch").events;
     match tokio::time::timeout(WATCH_START, events.recv()).await {
         Ok(Some(event)) => Ok(event),
-        Ok(None) => {
-            let ended = call.take().expect("started watch");
-            match tokio::time::timeout(Duration::from_secs(1), ended.finish()).await {
-                Ok(Err(error)) => Err(error.into()),
-                _ => Err(Error::Unavailable(
-                    "session watch ended before initial state".into(),
-                )),
-            }
-        }
+        Ok(None) => Err(ended_watch(call, "session watch ended before initial state").await),
         Err(_) => {
             backend.discard(device, client);
             Err(Error::Unavailable(timed_out.into()))
@@ -664,7 +707,9 @@ fn watch_agent_traced(
     let shell = ctx.shell.clone();
     tokio::spawn(async move {
         let entry_trace_id = trace.id().to_string();
-        let mut retry = 1;
+        let mut retry = 0;
+        // The interruption last reported at warn, and when.
+        let mut reported: Option<(String, std::time::Instant)> = None;
         let mut attempt_index = 0u64;
         loop {
             attempt_index += 1;
@@ -674,6 +719,7 @@ fn watch_agent_traced(
                 serde_json::json!({"attempt":attempt_index}),
             );
             let mut phase = "watch_acquire";
+            let mut live_since = None;
             let mut active_call = None;
             let attempt = async {
                 let client = tokio::time::timeout(
@@ -782,7 +828,8 @@ fn watch_agent_traced(
                         prepared = &mut prepare => break prepared?,
                         event = call.events.recv() => match event {
                             Some(event) if queued.len() < 2048 => dispatch(event, &mut queued),
-                            _ => return Err(Error::Unavailable("session watch needs resynchronization".into())),
+                            Some(_) => return Err(Error::Unavailable("session watch needs resynchronization".into())),
+                            None => return Err(ended_watch(&mut active_call, "session watch ended during history load").await),
                         }
                     }
                 };
@@ -821,7 +868,8 @@ fn watch_agent_traced(
                             result=&mut snapshot => break result.map_err(|_|Error::Unavailable("session history timed out".into()))??,
                             event=call.events.recv() => match event {
                                 Some(event) if queued.len()<2048 => dispatch(event, &mut queued),
-                                _ => return Err(Error::Unavailable("session watch needs resynchronization".into())),
+                                Some(_) => return Err(Error::Unavailable("session watch needs resynchronization".into())),
+                                None => return Err(ended_watch(&mut active_call, "session watch ended during history load").await),
                             }
                         }
                     };
@@ -868,7 +916,7 @@ fn watch_agent_traced(
                     result: Ok((messages, has_more)),
                 }));
                 phase = "live_watch";
-                retry = 1;
+                live_since = Some(tokio::time::Instant::now());
                 let mut next = queued.pop_front();
                 loop {
                     if let Some(v1::event::Ev::AgentEvent(v1::AgentEvent { ev: Some(event) })) =
@@ -889,14 +937,21 @@ fn watch_agent_traced(
                         break;
                     }
                 }
-                Err::<(), Error>(Error::Unavailable("session watch ended".into()))
+                Err::<(), Error>(ended_watch(&mut active_call, "session watch ended").await)
             };
             tokio::select! {
                 _ = token.cancelled() => { trace.record("cancelled",serde_json::json!({"attempt":attempt_index})); },
                 result = attempt => {
                     if let Err(error) = result {
+                        retry = watch_retry_seconds(retry, live_since.map(|start| start.elapsed()).unwrap_or_default());
                         trace.record("attempt_failed",serde_json::json!({"attempt":attempt_index,"phase":phase,"retry_delay_ms":retry*1000,"error_category":match &error { Error::Invalid(_)=>"invalid",Error::Unauthorized(_)=>"unauthorized",Error::Rpc(_)=>"remote",Error::Busy(_)=>"busy",Error::Unavailable(_)=>"unavailable" }}));
-                        log::warn!("session live updates interrupted; retrying in {retry}s: {error}");
+                        let text = error.to_string();
+                        let now = std::time::Instant::now();
+                        let level = interruption_level(reported.as_ref().map(|(text, at)| (text.as_str(), now.saturating_duration_since(*at))), &text);
+                        log::log!(level, "session live updates interrupted; retrying in {retry}s: {text}");
+                        if level == log::Level::Warn {
+                            reported = Some((text, now));
+                        }
                         let _ = tx.send(loop_message(Msg::Chat {
                             token: token.clone(), device: device.clone(), session: session_id.clone(),
                             earlier: false, reset: false, outline: false, result: Err(error),
@@ -931,7 +986,6 @@ fn watch_agent_traced(
                 _ = token.cancelled() => return,
                 _ = tokio::time::sleep(Duration::from_secs(retry)) => {}
             }
-            retry = (retry * 2).min(8);
         }
     });
 }
@@ -1025,6 +1079,50 @@ pub(super) fn intent_open_agent(state: &mut State, ctx: &Ctx, o: app::OpenAgent)
 }
 
 pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentSend) {
+    // Only an ended side chat or an archive refuses; an ordinary session
+    // whose process exited is resumed by the host (ADR 0383), unless that
+    // host is older and still refuses it.
+    if let Some(reason) = state.chat.as_ref().and_then(|c| {
+        muster_agent::side_chat::read_only_reason(&c.session)
+            .map(str::to_owned)
+            .or_else(|| crate::render::exited_on_older_host(state, &c.session))
+    }) {
+        state.toast(reason, true);
+        return;
+    }
+    let child = state
+        .chat
+        .as_ref()
+        .is_some_and(|c| muster_agent::side_chat::is_child(&c.session.id));
+    if let Some(question) =
+        muster_agent::side_chat::command(&s.text).or_else(|| child.then_some(s.text.as_str()))
+    {
+        if !s.attachments.is_empty() || !s.release_unconfirmed.is_empty() {
+            state.toast(
+                "Side chat takes text only and cannot release a main-chat send",
+                true,
+            );
+            return;
+        }
+        let draft = state
+            .chat
+            .as_ref()
+            .filter(|c| c.draft.text == s.text)
+            .map(|c| c.draft.clone());
+        super::side_chat::action(
+            state,
+            ctx,
+            if child {
+                v1::agent_side_question_request::Action::Ask
+            } else {
+                v1::agent_side_question_request::Action::Create
+            },
+            question,
+            &s.draft_id,
+            draft,
+        );
+        return;
+    }
     let op_id = state.op_id();
     let mut diagnostic = crate::send_diagnostics::Trace::new(
         ctx.shell.clone(),
@@ -1437,13 +1535,16 @@ pub(super) fn msg_agents(
     if epoch != state.agents_epoch {
         return;
     }
-    state.agents_pending = state.agents_pending.saturating_sub(1);
-    state.agents.loading = state.agents.loading && state.agents_pending > 0;
+    state.agents_pending.remove(&device);
+    state.agents.loading &= !state.agents_pending.is_empty();
     // A late answer from a Mac that has gone offline since must not bring
     // its sessions back, nor overwrite its cache.
     match result {
-        _ if state.offline(&device) => {}
+        _ if state.offline(&device) => {
+            state.agents_errors.remove(&device);
+        }
         Ok(page) => {
+            state.agents_errors.remove(&device);
             ctx.cache
                 .put(cache_key(state, "agents", &device, ""), &page);
             state.agent_catalog_groups.retain(|g| g.device_id != device);
@@ -1453,7 +1554,10 @@ pub(super) fn msg_agents(
                     g.device_id = device.clone();
                     g
                 }));
-            let sessions = visible_agents(page.sessions);
+            // An older host still lists side chats: let them refresh the open
+            // chat and its sub-sessions before the list drops them.
+            let mut sessions = page.sessions;
+            sessions.retain(|s| !s.archived);
             for fresh in &sessions {
                 for result in &mut state.agents_search_sessions {
                     crate::catalog::reconcile_session(result, fresh, true);
@@ -1470,6 +1574,7 @@ pub(super) fn msg_agents(
                     }
                 }
             }
+            let sessions = visible_agents(sessions);
             state
                 .agents
                 .native_sections
@@ -1499,10 +1604,13 @@ pub(super) fn msg_agents(
                     .then_with(|| a.id.cmp(&b.id))
             });
         }
-        Err(error) => state.agents_errors.push(error.to_string()),
+        Err(error) => {
+            let notice = super::catalog::failure_notice(state, &device, &error);
+            state.agents_errors.insert(device, notice);
+        }
     }
-    if state.agents_pending == 0 {
-        state.agents.errors = std::mem::take(&mut state.agents_errors);
+    if state.agents_pending.is_empty() {
+        state.agents.errors = state.agents_errors.values().cloned().collect();
     }
 }
 
@@ -1874,6 +1982,8 @@ pub(super) fn msg_agent_event(
     super::approval_cards::schedule(state, ctx, token);
     // A new message or queue row can account for a send this client made.
     super::admitted::settle(state);
+    // The first snapshot names the provider the options depend on.
+    super::desktop_chats::auto_options(state, ctx);
     if let Some((title, body, session)) = notify {
         effect(
             state,
@@ -2044,6 +2154,42 @@ mod catalog_cache_regressions {
         assert!(
             !dir.path().join(&key).exists(),
             "the old pending write cannot resurrect content"
+        );
+    }
+}
+
+#[cfg(test)]
+mod watch_retry_tests {
+    use super::*;
+
+    #[test]
+    fn short_subscriptions_back_off_until_a_stable_watch_ends() {
+        let mut delay = 0;
+        for expected in [1, 2, 4, 8, 8] {
+            delay = watch_retry_seconds(delay, Duration::from_secs(2));
+            assert_eq!(delay, expected);
+        }
+        assert_eq!(watch_retry_seconds(delay, Duration::from_secs(30)), 1);
+    }
+
+    #[test]
+    fn an_unchanged_interruption_warns_once_per_report_interval() {
+        let ended = "session watch ended";
+        assert_eq!(interruption_level(None, ended), log::Level::Warn);
+        assert_eq!(
+            interruption_level(Some((ended, Duration::from_secs(8))), ended),
+            log::Level::Debug
+        );
+        assert_eq!(
+            interruption_level(Some((ended, INTERRUPTION_REPORT)), ended),
+            log::Level::Warn
+        );
+        assert_eq!(
+            interruption_level(
+                Some((ended, Duration::from_secs(1))),
+                "refused by local policy"
+            ),
+            log::Level::Warn
         );
     }
 }

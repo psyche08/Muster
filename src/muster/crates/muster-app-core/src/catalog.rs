@@ -1,5 +1,7 @@
 //! Display-only native sections and family trees. Identity is (device, provider, UUID).
 use crate::state::State;
+use muster_agent::route::Capability;
+use muster_agent::session_ref::Domain;
 use muster_proto::{
     app::{AgentCatalogRow, AgentCatalogSection},
     v1::AgentSession,
@@ -48,7 +50,7 @@ fn parent<'a>(
     // Families are the listed sessions a provider links: Claude's subsessions
     // and forks, DeepSeek Harness forks. Subagents are never catalog rows.
     let family = match s.provider.as_str() {
-        "claude" => matches!(s.relationship.as_str(), "subsession" | "fork"),
+        "claude" | "codex" => muster_agent::catalog::family_link(s),
         "deepseek" => s.relationship == "fork",
         _ => false,
     };
@@ -222,12 +224,29 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
             } else {
                 &s.device_name
             };
-            let mut origin = vec![provider_title(&s.provider)];
-            if !device.is_empty() {
-                origin.push(device.clone());
-            }
-            row.source_label = origin.join(" · ");
+            row.source_label = device.clone();
+            row.launch_label = client_label(s).into();
+            // The row's state is what shells print, where an exited ordinary
+            // session already reads idle; the hint needs the host's own word.
+            let restored;
+            let s = if s.state == "idle" && raw_state(state, s) == Some("ended") {
+                restored = AgentSession {
+                    state: "ended".into(),
+                    ..s.clone()
+                };
+                &restored
+            } else {
+                s
+            };
+            let (activity, hint) = list_activity(
+                s,
+                state.offline(&s.device_id),
+                crate::render::host_resumes_exited(state, &s.device_id),
+            );
+            row.activity = activity.into();
+            row.activity_hint = hint.into();
             row.can_organize = can_organize(state, s);
+            row.can_archive = can_archive(state, s);
             row.organizing = state.agent_organizing.contains(&row.key);
         }
     }
@@ -248,16 +267,91 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
     out.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.title.cmp(&b.title)));
     out
 }
-fn provider_title(provider: &str) -> String {
-    match provider {
-        "codex" => "Codex",
-        "claude" => "Claude",
-        "deepseek" => "DeepSeek",
-        "catdesk" => "Catdesk",
-        "orca" => "CLI",
-        other => other,
+/// How the session was started (ADR 0212), as the provider recorded it.
+/// The flat session list's labels, one per session in the same order.
+pub(crate) fn launch_labels(sessions: &[AgentSession]) -> Vec<String> {
+    sessions.iter().map(|s| client_label(s).into()).collect()
+}
+/// The client a session runs in, named the same on every platform: the
+/// ChatGPT and Claude desktop apps are "Desktop", not a macOS bundle name
+/// (ADR 0382).
+fn client_label(s: &AgentSession) -> &str {
+    match (s.provider.as_str(), s.launch.as_str()) {
+        ("chatgpt", _) | ("codex", "desktop") => "ChatGPT Desktop",
+        ("codex", _) if s.mode == "chat" => "ChatGPT Desktop",
+        ("claude", "desktop") => "Claude Desktop",
+        ("claude", _) if s.mode == "chat" => "Claude Desktop",
+        ("codex-cli", _) | ("codex", "cli" | "exec") => "Codex CLI",
+        ("claude-cli", _) | ("claude", "cli" | "exec") => "Claude CLI",
+        ("codex", "sdk") => "Codex SDK",
+        ("claude", "sdk") => "Claude SDK",
+        ("deepseek", _) => "DSH",
+        ("orca-ide", "orca-codex") => "Orca codex",
+        ("orca-ide", "orca-claude") => "Orca claude",
+        ("orca-ide", "orca-dsh") => "Orca dsh",
+        ("catdesk", _) => "CatDesk",
+        ("orca", _) => "", // Legacy CLI group without a concrete client.
+        (provider, _) => muster_core::apps::source_label(provider).unwrap_or(provider),
     }
-    .into()
+}
+
+/// The row's activity token and hint. `resumes` says whether the session's
+/// host resumes an exited session (`render::host_resumes_exited`); an older
+/// host refuses that send, so the hint does not promise it.
+/// The state the host reported for a listed session, before display.
+fn raw_state<'a>(state: &'a State, s: &AgentSession) -> Option<&'a str> {
+    state
+        .agents
+        .sessions
+        .iter()
+        .chain(&state.agents_search_sessions)
+        .find(|r| r.id == s.id && r.device_id == s.device_id && r.provider == s.provider)
+        .map(|r| r.state.as_str())
+}
+
+fn list_activity(s: &AgentSession, offline: bool, resumes: bool) -> (&'static str, &'static str) {
+    if offline {
+        return (
+            "unconfirmed",
+            "The host is offline. Current activity cannot be confirmed.",
+        );
+    }
+    match s.state.as_str() {
+        "waiting_approval" => {
+            return (
+                "waiting_approval",
+                "This session is waiting for your response.",
+            );
+        }
+        "running" => return ("active", "The current turn is working."),
+        _ => {}
+    }
+    match s.last_turn_outcome.as_str() {
+        "completed" => return ("completed", "The last turn completed."),
+        "interrupted" => return ("interrupted", "The last turn was interrupted."),
+        "failed" => return ("failed", "The last turn failed."),
+        _ => {}
+    }
+    match (s.state.as_str(), s.process_state.as_str()) {
+        // Only a side chat ends (ADR 0383). An ordinary session whose process
+        // exited is idle: the next message resumes it where its provider can.
+        ("ended", _) | (_, "ended") if muster_agent::side_chat::is_child(&s.id) => {
+            ("ended", "This side chat has ended.")
+        }
+        ("ended", _) | (_, "ended") if resumes => (
+            "idle",
+            "The session is not running; sending a message tries to resume it.",
+        ),
+        ("ended", _) | (_, "ended") => {
+            ("idle", "Update Muster on the host to resume this session.")
+        }
+        ("idle", _) => ("idle", "The session is idle."),
+        (_, "running") => (
+            "active",
+            "The session process is running. Turn activity is unconfirmed.",
+        ),
+        _ => ("unconfirmed", "Current session activity is unconfirmed."),
+    }
 }
 fn append(
     s: &AgentSession,
@@ -446,6 +540,119 @@ mod projection_tests {
         assert_eq!(state.agents.native_sections.len(), 2);
     }
     #[test]
+    fn cli_sessions_show_their_launch_and_archive_without_native_organization() {
+        let state = State::new(false, Some("host".into()));
+        let uuid = "11111111-2222-4333-8444-555555555555";
+        let desktop = AgentSession {
+            id: uuid.into(),
+            provider: "claude".into(),
+            mode: "code".into(),
+            launch: "desktop".into(),
+            ..Default::default()
+        };
+        let cli = AgentSession {
+            id: "aaaaaaaa-2222-4333-8444-555555555555".into(),
+            launch: "cli".into(),
+            muster_archivable: true,
+            ..desktop.clone()
+        };
+        let owned = AgentSession {
+            id: "orca:1".into(),
+            provider: "orca".into(),
+            mode: "orca".into(),
+            launch: "muster".into(),
+            muster_archivable: true,
+            ..Default::default()
+        };
+        let sessions = [desktop, cli, owned];
+        let groups = project(&state, &sessions);
+        let rows = &recent(&groups).rows;
+        let row = |id: &str| {
+            rows.iter()
+                .find(|r| r.session.as_ref().is_some_and(|s| s.id == id))
+                .unwrap()
+        };
+        let desktop = row(uuid);
+        assert_eq!(desktop.launch_label, "Claude Desktop");
+        assert!(desktop.can_organize && desktop.can_archive);
+        let cli = row("aaaaaaaa-2222-4333-8444-555555555555");
+        assert_eq!(cli.launch_label, "Claude CLI");
+        assert!(!cli.can_organize, "the desktop app has no row to pin");
+        assert!(cli.can_archive);
+        let owned = row("orca:1");
+        assert!(owned.launch_label.is_empty());
+        assert!(!owned.can_organize && owned.can_archive);
+
+        assert_eq!(
+            launch_labels(&sessions),
+            ["Claude Desktop", "Claude CLI", ""],
+            "the flat list carries the same labels, in its order"
+        );
+    }
+    #[test]
+    fn list_activity_distinguishes_turn_evidence_within_one_indicator() {
+        let mut s = AgentSession::default();
+        assert_eq!(list_activity(&s, false, true).0, "unconfirmed");
+        s.process_state = "running".into();
+        let process = list_activity(&s, false, true);
+        assert_eq!(list_activity(&s, true, true).0, "unconfirmed");
+        assert_eq!(process.0, "active");
+        s.last_turn_outcome = "completed".into();
+        assert_eq!(list_activity(&s, false, true).0, "completed");
+        s.state = "running".into();
+        assert_eq!(list_activity(&s, false, true).0, process.0);
+        assert_ne!(list_activity(&s, false, true).1, process.1);
+        s.state = "waiting_approval".into();
+        assert_eq!(list_activity(&s, false, true).0, "waiting_approval");
+        // An exited process: idle either way, but only a host that resumes
+        // the session is promised a resume (ADR 0383).
+        let exited = AgentSession {
+            state: "idle".into(),
+            process_state: "ended".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            list_activity(&exited, false, true),
+            (
+                "idle",
+                "The session is not running; sending a message tries to resume it."
+            )
+        );
+        assert_eq!(
+            list_activity(&exited, false, false),
+            ("idle", "Update Muster on the host to resume this session.")
+        );
+        // A cloud turn that failed or was stopped says so, not "idle".
+        let cloud = AgentSession {
+            mode: "cloud".into(),
+            state: "idle".into(),
+            process_state: "running".into(),
+            last_turn_outcome: "failed".into(),
+            ..Default::default()
+        };
+        assert_eq!(list_activity(&cloud, false, true).0, "failed");
+        for (provider, launch, want) in [
+            ("codex", "desktop", "ChatGPT Desktop"),
+            ("chatgpt", "", "ChatGPT Desktop"),
+            ("claude", "desktop", "Claude Desktop"),
+            ("codex-cli", "muster", "Codex CLI"),
+            ("deepseek", "", "DSH"),
+            ("orca-ide", "orca-codex", "Orca codex"),
+            ("orca-ide", "orca-claude", "Orca claude"),
+            ("orca-ide", "orca-dsh", "Orca dsh"),
+            ("orca-ide", "", "Orca"),
+        ] {
+            s.provider = provider.into();
+            s.launch = launch.into();
+            assert_eq!(client_label(&s), want);
+        }
+        // A ChatGPT-mode chat, whatever its launch.
+        s.provider = "codex".into();
+        s.launch = String::new();
+        s.mode = "chat".into();
+        assert_eq!(client_label(&s), "ChatGPT Desktop");
+    }
+    #[test]
     fn ten_roots_are_shown_with_all_children_and_load_more_advances_ten() {
         let mut state = State::new(false, Some("host".into()));
         state.agents.native_sections = vec![AgentSection {
@@ -596,12 +803,24 @@ mod projection_tests {
     }
 }
 
+/// Native organization through the provider's desktop app (ADR 0111). A
+/// session that app does not list has no native row to act on.
 pub(crate) fn can_organize(state: &State, s: &AgentSession) -> bool {
     !s.read_only
+        && !s.muster_archivable
         && s.mode == "code"
         && muster_agent::viewer::is_uuid(&s.id)
-        && matches!(s.provider.as_str(), "codex" | "claude")
+        && muster_agent::route::capabilities(&s.provider, Domain::App)
+            .is_some_and(|offered| offered.offers(Capability::Organize))
+        && crate::render::host_limit(state, s).offers(Capability::Organize)
         && !state.offline(&s.device_id)
+}
+
+/// Archive: native when the desktop app lists the session, otherwise in the
+/// daemon's own catalog for a CLI-started session (ADR 0212).
+pub(crate) fn can_archive(state: &State, s: &AgentSession) -> bool {
+    can_organize(state, s)
+        || (s.muster_archivable && !s.read_only && !s.archived && !state.offline(&s.device_id))
 }
 
 #[cfg(test)]

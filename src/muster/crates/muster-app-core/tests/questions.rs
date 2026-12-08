@@ -203,7 +203,7 @@ async fn unknown_outcome_keeps_question_and_prevents_resubmission() {
 async fn run(unknown: bool) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rpc.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(Server {
         unknown,
         ..Default::default()
@@ -339,7 +339,7 @@ async fn provider_acknowledgement_wins_in_both_reply_orders() {
         for ack_first in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let socket = dir.path().join("rpc.sock");
-            let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+            let listener = muster_local::Listener::bind(&socket).unwrap();
             let server = Arc::new(Server {
                 unknown,
                 multi: true,
@@ -458,7 +458,7 @@ async fn provider_acknowledgement_wins_in_both_reply_orders() {
 async fn independent_send_receipts_do_not_clear_another_sessions_pending_draft() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rpc.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(Server {
         send_test: true,
         ..Default::default()
@@ -534,7 +534,7 @@ async fn composer_navigation_persists_before_switch_and_does_not_resurrect_sent_
     use app::intent::It;
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rpc.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = muster_local::Listener::bind(&socket).unwrap();
     let server = Arc::new(Server {
         send_test: true,
         ..Default::default()
@@ -687,7 +687,7 @@ async fn one_or_many_answers_return_manual_confirmation_without_provider_receipt
     for count in [1, 3, 16] {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("rpc.sock");
-        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let listener = muster_local::Listener::bind(&socket).unwrap();
         let server = Arc::new(Server {
             manual_count: count,
             ..Default::default()

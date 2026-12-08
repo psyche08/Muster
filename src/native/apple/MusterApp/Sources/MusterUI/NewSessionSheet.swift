@@ -1,0 +1,242 @@
+#if canImport(SwiftUI)
+import MusterCore
+import SwiftUI
+
+/// The one way to start an agent session (ADR 0389): a device, any provider
+/// it offers (a native CLI or a desktop app), a folder typed, picked from
+/// recent folders, projects and environments, or browsed on that device,
+/// and an optional model. Rust owns every choice; this view keeps only the
+/// text being typed.
+struct NewSessionSheet: View {
+    let core: MusterCore
+    let form: Muster_App_NewSessionView
+    let draft: Muster_App_NativeCreate?
+    @Environment(\.dismiss) private var dismiss
+    @State private var directory = ""
+    @State private var model = ""
+    @State private var prompt = ""
+    @State private var catboss = false
+    @State private var browsing = false
+    @State private var restored = false
+
+    private var device: Muster_App_NewSessionDevice? { form.devices.first { $0.deviceID == form.deviceID } }
+    private var provider: Muster_App_NewSessionProvider? { device?.providers.first { $0.id == form.provider } }
+    private var isCLI: Bool { provider?.kind == "cli" }
+    private var ready: Bool {
+        guard let provider, !form.creating else { return false }
+        let folder = directory.trimmingCharacters(in: .whitespaces)
+        let typed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !folder.isEmpty && (!provider.needsPrompt || !typed.isEmpty) && (!catboss || !model.isEmpty)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Device", selection: Binding(get: { form.deviceID }, set: { core.newSessionSelect(device: $0) })) {
+                        ForEach(form.devices, id: \.deviceID) { d in
+                            Text(d.isSelf ? "\(d.name) (this device)" : d.name).tag(d.deviceID)
+                        }
+                    }
+                    Picker("Provider", selection: Binding(get: { form.provider }, set: { core.newSessionSelect(device: form.deviceID, provider: $0) })) {
+                        ForEach(device?.providers ?? [], id: \.id) { p in
+                            Label(p.label, systemImage: p.kind == "app" ? "macwindow" : "terminal").tag(p.id)
+                        }
+                    }
+                }
+                Section {
+                    TextField("Absolute folder on \(device?.name ?? "the device")", text: $directory)
+                        .font(.system(.body, design: .monospaced))
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .accessibilityIdentifier("new-session-directory")
+                    if form.canBrowse {
+                        Button { browsing = true } label: {
+                            Label("Browse folders on \(device?.name ?? "the device")", systemImage: "folder")
+                        }
+                    }
+                } header: {
+                    Text("Folder")
+                }
+                if !form.places.isEmpty {
+                    Section("Recent, projects and environments") {
+                        ForEach(Array(form.places.enumerated()), id: \.offset) { _, place in
+                            Button { directory = place.path } label: { PlaceRow(place: place, chosen: directory == place.path) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                }
+                Section {
+                    HStack {
+                        TextField(catboss ? "CatBoss model ID" : "Model (provider default)", text: $model)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                        if !form.models.isEmpty && !catboss {
+                            Menu {
+                                Button("Provider default") { model = "" }
+                                ForEach(form.models, id: \.self) { name in Button(name) { model = name } }
+                            } label: {
+                                Image(systemName: "chevron.up.chevron.down")
+                            }
+                            .accessibilityLabel("Choose a model")
+                        }
+                    }
+                    if isCLI {
+                        Toggle("Use the CatBoss gateway", isOn: $catboss)
+                    }
+                } header: {
+                    Text("Model")
+                } footer: {
+                    Text(catboss
+                         ? "The session runs through the CatBoss gateway on that device with this model."
+                         : "Leave empty for the provider's own default. The list shows models this provider offered before.")
+                }
+                if provider?.needsPrompt == true {
+                    Section {
+                        TextEditor(text: $prompt).frame(minHeight: 100)
+                    } header: {
+                        Text("First message")
+                    } footer: {
+                        Text("Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.")
+                    }
+                }
+            }
+            .groupedForm()
+            .navigationTitle("New session")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .navigationDestination(isPresented: $browsing) {
+                FolderBrowser(core: core, deviceID: form.deviceID, browser: form.browser) { chosen in
+                    directory = chosen
+                    browsing = false
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create") {
+                        core.createSession(device: form.deviceID, provider: form.provider,
+                                           directory: directory.trimmingCharacters(in: .whitespaces),
+                                           model: model.trimmingCharacters(in: .whitespaces),
+                                           prompt: prompt, catboss: isCLI && catboss)
+                        dismiss()
+                    }.disabled(!ready)
+                }
+            }
+            .onAppear {
+                if !restored, let draft {
+                    restored = true
+                    directory = draft.directory; prompt = draft.prompt; model = draft.model
+                    core.newSessionSelect(device: draft.deviceID, provider: draft.provider)
+                } else {
+                    core.newSessionSelect()
+                }
+            }
+            .onChange(of: form.provider) { _, _ in if !isCLI { catboss = false } }
+        }
+        #if os(macOS)
+        .frame(minWidth: 440, minHeight: 520)
+        #endif
+    }
+}
+
+private struct PlaceRow: View {
+    let place: Muster_App_NewSessionPlace
+    let chosen: Bool
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: place.kind == "recent" ? "clock" : place.kind == "project" ? "shippingbox" : "square.stack.3d.up")
+                .frame(width: 20).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(place.name).lineLimit(1)
+                    Text(place.detail).font(.caption2).foregroundStyle(.secondary)
+                }
+                Text(place.path).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer()
+            if chosen { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// One folder on the chosen device at a time; Rust lists it (folder names
+/// only) and keeps the listing.
+private struct FolderBrowser: View {
+    let core: MusterCore
+    let deviceID: String
+    let browser: Muster_App_NewSessionBrowser
+    let choose: (String) -> Void
+
+    var body: some View {
+        List {
+            if !browser.error.isEmpty {
+                Label(browser.error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            }
+            if !browser.parent.isEmpty {
+                Button { core.newSessionBrowse(device: deviceID, path: browser.parent) } label: {
+                    Label("Up to \(folderName(browser.parent))", systemImage: "arrow.turn.left.up")
+                }
+            }
+            ForEach(browser.entries, id: \.name) { entry in
+                Button { core.newSessionBrowse(device: deviceID, path: entry.path) } label: {
+                    HStack {
+                        Image(systemName: "folder").foregroundStyle(Color.accentColor)
+                        Text(entry.name).lineLimit(1)
+                        if entry.repository {
+                            Text("git").font(.caption2.monospaced()).padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(Color.secondary.opacity(0.15), in: Capsule())
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            if browser.truncated {
+                Text("Only the first 500 folders are shown; type the path to go further.").font(.caption).foregroundStyle(.secondary)
+            }
+            if browser.entries.isEmpty && !browser.loading && browser.error.isEmpty && !browser.path.isEmpty {
+                Text("No sub-folders").foregroundStyle(.secondary)
+            }
+        }
+        .overlay { if browser.loading && browser.entries.isEmpty { ProgressView() } }
+        .navigationTitle(browser.path.isEmpty ? "Folders" : folderName(browser.path))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                Text(browser.path).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                HStack {
+                    if !browser.home.isEmpty && browser.home != browser.path {
+                        Button { core.newSessionBrowse(device: deviceID, path: "") } label: { Label("Home", systemImage: "house") }
+                    }
+                    Spacer()
+                    Button("Use this folder") { choose(browser.path) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(browser.path.isEmpty || browser.loading)
+                }
+            }
+            .padding()
+            .background(.bar)
+        }
+        .onAppear {
+            if browser.path.isEmpty && !browser.loading { core.newSessionBrowse(device: deviceID, path: "") }
+        }
+    }
+
+    private func folderName(_ path: String) -> String {
+        let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/\\"))
+        return trimmed.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
+    }
+}
+#endif

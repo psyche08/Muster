@@ -17,3 +17,5 @@ export const sshPublicKey: (handle: number) => string | null;
 export const destroy: (handle: number) => void;
 export const logInit: (level: number) => void;
 export const version: () => string;
+export const videoSurface: (handle: number, session: string, surface: string) => void;
+export const videoExtent: (handle: number, session: string) => number[];

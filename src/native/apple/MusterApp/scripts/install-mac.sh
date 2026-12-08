@@ -3,6 +3,11 @@
 # installs it into /Applications together with the Locked Use system plugin.
 # TCC and launchd keep a stable identity for the bundled daemon. The plugin
 # installation is requested by musterd through its SMAppService root helper.
+# launchd runs musterd from the system LaunchAgent
+# /Library/LaunchAgents/dev.linsheng.musterd.plist (ADR 0227, ADR 0405).
+# This script never writes it: when it is usable and already matches the
+# new bundle the daemon is loaded again as the console user; otherwise
+# the app requests administrator approval to generate a new plist.
 #
 #   scripts/install-mac.sh                       # Developer ID Application: <team 89LGY6BD53>
 #   TEAM=XXXXXXXXXX scripts/install-mac.sh
@@ -69,9 +74,23 @@ while pgrep -x Muster >/dev/null 2>&1; do
   fi
   sleep 0.5
 done
-launchctl bootout "gui/$(id -u)/dev.linsheng.musterd" >/dev/null 2>&1 || true
+old_pid=$(/usr/bin/python3 scripts/update_launchagent.py current-pid)
+if ! launchctl bootout "gui/$(id -u)/dev.linsheng.musterd"; then
+  [ "$old_pid" = 0 ] || { echo "Could not stop the running musterd; aborting installation." >&2; exit 1; }
+fi
 rm -rf /Applications/Muster.app
 ditto "$app" /Applications/Muster.app
+agent=/Library/LaunchAgents/dev.linsheng.musterd.plist
+template=/Applications/Muster.app/Contents/Resources/SystemLaunchAgent/dev.linsheng.musterd.plist
+if [ -f "$agent" ] && [ "$(stat -f %u "$agent")" = 0 ] && cmp -s "$agent" "$template" \
+    && ! /usr/bin/xattr -p com.apple.quarantine "$agent" >/dev/null 2>&1; then
+  # Unchanged, usable definition: no password, the user's own launchd domain.
+  /usr/bin/python3 scripts/update_launchagent.py restore "$old_pid"
+  echo "musterd loaded from $agent"
+else
+  echo "musterd's system LaunchAgent is missing, outdated, or quarantined."
+  echo "Muster will request the administrator's approval to write a new plist when it opens."
+fi
 echo "Locked Use installation will be verified by musterd through the root helper after launch."
 echo "installed /Applications/Muster.app ($(codesign -dv /Applications/Muster.app 2>&1 | grep Authority= | head -1))"
 # LaunchServices needs a moment after the bundle is replaced (-609 otherwise).

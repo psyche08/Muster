@@ -137,7 +137,12 @@ impl GhosttyService {
             };
             let lines = screen_lines(&text, MAX_ROWS);
             let frame = match &previous {
-                None => Some(frame(id, rev + 1, true, &lines, all(&lines))),
+                None => Some(TerminalFrame {
+                    // Ghostty draws with its configuration's colours and font.
+                    theme: std::env::var_os("HOME")
+                        .map(|home| crate::theme::from_ghostty(std::path::Path::new(&home))),
+                    ..frame(id, rev + 1, true, &lines, all(&lines))
+                }),
                 Some(before) => line_delta(before, &lines)
                     .map(|delta| frame(id, rev + 1, delta.full, &lines, delta.lines)),
             };
@@ -234,11 +239,16 @@ fn all(lines: &[String]) -> Vec<TerminalLine> {
             index: i as u32,
             text: text.clone(),
             styles: Vec::new(),
+            cell_widths: crate::text_cells(text),
         })
         .collect()
 }
 
-/// Ghostty gives no cursor: it is put after the last row's text.
+/// Ghostty gives no cursor: it is put after the last row's text. Its plain
+/// text gives no cell widths either: they come from the shared table, and
+/// `cols` covers both the cells and the characters of the widest row, for
+/// clients that draw one character per column (ADR 0376), and the cell the
+/// cursor stands on.
 fn frame(
     id: &str,
     rev: u64,
@@ -250,7 +260,14 @@ fn frame(
         session: id.to_owned(),
         rev,
         full,
-        cols: rows.iter().map(|l| l.chars().count()).max().unwrap_or(0) as u32,
+        cols: rows
+            .iter()
+            .map(|l| crate::row_cells(l, &crate::text_cells(l)).max(l.chars().count() as u32))
+            .chain(rows.last().map(|l| {
+                (crate::row_cells(l, &crate::text_cells(l)).max(l.chars().count() as u32)) + 1
+            }))
+            .max()
+            .unwrap_or(0),
         rows: rows.len() as u32,
         lines,
         cursor_x: rows.last().map_or(0, |l| l.chars().count()) as u32,

@@ -9,8 +9,10 @@ public struct MusterRootView: View {
     @ObservedObject private var display = FoldDisplay.shared
     /// The half-fold split for the workspace on screen (iOS; a Mac keeps its own split).
     @State private var layout = WorkspaceLayout()
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ConversationStyle.preferenceKey) private var conversationStyle = ConversationStyle.codex
+    @AppStorage(ConversationRendering.preferenceKey) private var conversationRendering = ConversationRendering.rendered
 
     public init(model: MusterModel) {
         self.model = model
@@ -18,7 +20,10 @@ public struct MusterRootView: View {
 
     public var body: some View {
         Group {
-            if let error = model.startError {
+            if let gate = model.gate {
+                DesktopGateView(gate: gate, busy: model.gateBusy, error: model.startError,
+                                start: { model.startService() }, later: { model.continueWithoutMigration() })
+            } else if let error = model.startError {
                 ContentUnavailableView {
                     Label("Muster could not start", systemImage: "exclamationmark.triangle")
                 } description: {
@@ -40,9 +45,13 @@ public struct MusterRootView: View {
                 .sheet(isPresented: Binding(get: { model.scanRequest != nil }, set: { if !$0 { model.scanned(nil) } })) {
                     InviteInputSheet { model.scanned($0) }
                 }
+                .sheet(isPresented: Binding(get: { model.vm.hasReport }, set: { if !$0 { core.reportClose() } })) {
+                    ReportSheet(core: core, report: model.vm.report)
+                }
             }
         }
         .environment(\.conversationStyle, conversationStyle)
+        .environment(\.conversationRendering, conversationRendering)
         .onOpenURL { url in
             guard url.scheme == "muster", url.host == "browser" else { return }
             pendingBrowserURL = url
@@ -99,7 +108,9 @@ public struct MusterRootView: View {
         .environment(\.workspaceLayout, layout)
         .toolbar {
             if Self.roots.contains(vm.screen) || split(vm) {
-                ToolbarItem(placement: .navigation) { WorkspaceSwitcher(core: core, vm: vm) }
+                ToolbarItem(placement: .navigation) {
+                    WorkspaceSwitcher(core: core, vm: vm, compactLabel: dynamicTypeSize.isAccessibilitySize)
+                }
                 #if os(iOS)
                 if vm.screen != .agents && !(split(vm) && vm.workspace == .agents) {
                     ToolbarItem(placement: .primaryAction) {
@@ -131,7 +142,7 @@ public struct MusterRootView: View {
 
     /// The workspace tabs, where the switcher replaces Back (the core never
     /// shows HOME: it routes it to AGENTS).
-    private static let roots: [Muster_App_Screen] = [.desktopChats, .agents, .terminals, .multica]
+    private static let roots: [Muster_App_Screen] = [.desktopChats, .agents, .terminals, .remote, .multica]
     /// What a Mac shows to the right of the Chat or Agents list.
     private static let details: [Muster_App_Screen] = [.chat, .files, .file, .git]
 
@@ -143,7 +154,7 @@ public struct MusterRootView: View {
             && (vm.screen == vm.workspace || Self.details.contains(vm.screen))
         #else
         // The workspace's list on the left, the conversation or terminal on the right.
-        return vm.workspace != .multica && layout.side && (Self.roots.contains(vm.screen) || Self.phoneDetails.contains(vm.screen))
+        return vm.workspace != .remote && vm.workspace != .multica && layout.side && (Self.roots.contains(vm.screen) || Self.phoneDetails.contains(vm.screen))
         #endif
     }
 
@@ -221,6 +232,7 @@ public struct MusterRootView: View {
         case .files: FilesView(core: core, vm: vm)
         case .file: FileView(core: core, vm: vm)
         case .git: GitView(core: core, vm: vm)
+        case .remote: RemoteWorkspaceView(core: core, workspace: vm.remoteWorkspace)
         case .UNRECOGNIZED: ContentUnavailableView("Unknown screen", systemImage: "questionmark")
         }
     }

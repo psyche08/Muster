@@ -13,7 +13,9 @@
 //! Mac must be unlocked are decided by the daemon as for any controller.
 
 use std::collections::{HashMap, HashSet};
+#[cfg(unix)]
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -24,7 +26,7 @@ use muster_proto::v1::{InteractionQuestion, QuestionAnswer, QuestionOption};
 use serde_json::{Value, json};
 
 use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessState};
-use crate::model::{ControllerKind, PendingInteraction, Provider, SessionState};
+use crate::model::{ControllerKind, PendingInteraction, SessionState};
 use crate::plugin_control::{self, Contract};
 use crate::{AgentService, Error};
 
@@ -42,17 +44,15 @@ const QUESTION: &str = "dsh-question:";
 
 /// The plugin's socket under the app's home.
 pub fn socket(home: &Path) -> Option<PathBuf> {
-    Some(home.join(Provider::Deepseek.profile().plugin?.socket))
+    Some(home.join(crate::deepseek::PROVIDER.profile().plugin?.socket))
 }
 
-/// Who the process serving the socket is. musterd answers with the
-/// platform's code signature and launch-time checks.
-pub trait Host: Send + Sync {
-    /// The launch identity of `pid` when it is genuinely DeepSeek Harness.
-    fn verify(&self, pid: u32) -> Option<ProcessIdentity>;
-    /// Whether `process` has exited (its pid is gone or was reused).
-    fn exited(&self, process: ProcessIdentity) -> bool;
-}
+/// Who the process serving the socket is: the host of any app's local
+/// interface, under the name this module has always given it.
+pub use crate::app_link::Host;
+
+/// How often the daemon reads the plugin.
+const PERIOD: Duration = Duration::from_secs(1);
 
 /// Why an exchange with the plugin failed.
 #[derive(Debug, PartialEq, Eq)]
@@ -81,7 +81,7 @@ impl From<CallError> for Error {
 
 /// The pid of the process at the other end of a Unix socket.
 #[cfg(target_os = "macos")]
-fn peer_pid(stream: &UnixStream) -> Option<u32> {
+pub(crate) fn peer_pid(stream: &UnixStream) -> Option<u32> {
     use std::os::fd::AsRawFd;
     let mut pid: libc::pid_t = 0;
     let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
@@ -99,7 +99,7 @@ fn peer_pid(stream: &UnixStream) -> Option<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn peer_pid(stream: &UnixStream) -> Option<u32> {
+pub(crate) fn peer_pid(stream: &UnixStream) -> Option<u32> {
     use std::os::fd::AsRawFd;
     let mut cred = libc::ucred {
         pid: 0,
@@ -120,13 +120,21 @@ fn peer_pid(stream: &UnixStream) -> Option<u32> {
     (rc == 0 && cred.pid > 0).then_some(cred.pid as u32)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn peer_pid(_stream: &UnixStream) -> Option<u32> {
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+pub(crate) fn peer_pid(_stream: &UnixStream) -> Option<u32> {
     None
 }
 
 /// One request and its reply. `expected` refuses, before writing, a socket
 /// another process serves.
+#[cfg(not(unix))]
+fn call(_: &Path, _: Option<u32>, _: Value, _: Duration) -> Result<(u32, Value), CallError> {
+    Err(CallError::NotSent(
+        "DeepSeek desktop plugin requires a verified Unix peer".into(),
+    ))
+}
+
+#[cfg(unix)]
 fn call(
     socket: &Path,
     expected: Option<u32>,
@@ -442,7 +450,7 @@ impl Link {
     /// Reads the plugin's state, bound to the process that serves it.
     fn read(&self, host: &dyn Host) -> Status {
         let previous = self.status.lock().unwrap().clone();
-        let protocol = Provider::Deepseek
+        let protocol = crate::deepseek::PROVIDER
             .profile()
             .plugin
             .map_or(0, |plugin| plugin.protocol);
@@ -889,6 +897,18 @@ impl Controller for PluginController {
     async fn stop(&self) {}
 }
 
+impl crate::app_link::AppLink for Link {
+    fn period(&self) -> Duration {
+        PERIOD
+    }
+    fn refresh(self: Arc<Self>, agent: &AgentService, host: &dyn Host) {
+        refresh(agent, &self, host);
+    }
+    fn as_any(self: Arc<Self>) -> Arc<dyn std::any::Any + Send + Sync> {
+        self
+    }
+}
+
 /// Reads the plugin once and brings the service up to date: controllers
 /// for the app's listed sessions bound to the launch that serves it, their
 /// state and waiting interactions, and their detachment when that launch
@@ -902,7 +922,7 @@ pub fn refresh(agent: &AgentService, link: &Arc<Link>, host: &dyn Host) {
         let _ = events.try_send((session.to_string(), event));
     };
     if let Status::Live(process, _) = &status {
-        for session in agent.list(Some(Provider::Deepseek), 0) {
+        for session in agent.list(Some(crate::deepseek::PROVIDER), 0) {
             let controller = PluginController::new(session.id, *process, link.clone());
             agent.attach_native(controller as Arc<dyn Controller>);
         }
@@ -1023,6 +1043,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn revoked_authority_reaches_the_socket_worker_before_any_write() {
         let dir = tempfile::tempdir().unwrap();
@@ -1040,6 +1061,7 @@ mod tests {
         assert!(server.join().unwrap().is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn unmatched_or_ambiguous_bound_replies_never_confirm_or_release_a_send() {
         for reply in [
@@ -1062,8 +1084,23 @@ mod tests {
         }
     }
 
+    #[cfg(not(unix))]
+    #[test]
+    fn unix_plugin_transport_is_unavailable_without_a_verified_peer() {
+        assert!(matches!(
+            call(
+                Path::new("fixture.sock"),
+                None,
+                json!({"op":"status"}),
+                TIMEOUT
+            ),
+            Err(CallError::NotSent(_))
+        ));
+    }
+
     /// A one-shot plugin stand-in on a real socket: the reply it gives, and
     /// the request it read.
+    #[cfg(unix)]
     fn serve_once(socket: &Path, reply: Option<&'static str>) -> std::thread::JoinHandle<String> {
         let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
         std::thread::spawn(move || {
@@ -1077,6 +1114,7 @@ mod tests {
         })
     }
 
+    #[cfg(unix)]
     #[test]
     fn task_session_requires_live_capabilities_and_an_exact_receipt() {
         let dir = tempfile::tempdir().unwrap();
@@ -1133,6 +1171,7 @@ mod tests {
         thread.join().unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_call_is_bound_to_the_serving_process() {
         let dir = tempfile::tempdir().unwrap();
@@ -1159,6 +1198,7 @@ mod tests {
 
     /// A plugin stand-in that answers each of `replies` connections from
     /// the request it read, echoing its id and binding; the requests read.
+    #[cfg(unix)]
     fn serve(
         socket: &Path,
         replies: Vec<fn(&Value) -> Value>,
@@ -1183,6 +1223,7 @@ mod tests {
         })
     }
 
+    #[cfg(unix)]
     fn creating(socket: &Path, capabilities: Value) -> Arc<Link> {
         let link = Link::new(socket.to_path_buf());
         let state = json!({"control":{"version":1,"domain":"app","provider":"deepseek",
@@ -1209,6 +1250,7 @@ mod tests {
 
     /// One creation of `session-a` against a stand-in answering `replies`:
     /// its result and the operations the stand-in read.
+    #[cfg(unix)]
     fn create_against(
         link: &Link,
         socket: &Path,
@@ -1224,10 +1266,12 @@ mod tests {
     }
 
     /// The App's confirmation of the session a `task.create.v1` asked for.
+    #[cfg(unix)]
     fn made(r: &Value) -> Value {
         json!({"ok":true,"result":{"sessionId":r["sessionId"],"cwd":r["cwd"],"store":r["store"]}})
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_session_is_created_through_the_task_contract_then_prompted() {
         let dir = tempfile::tempdir().unwrap();
@@ -1281,6 +1325,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_refused_creation_is_not_sent_and_a_lost_one_is_never_replayed() {
         let dir = tempfile::tempdir().unwrap();
@@ -1333,6 +1378,7 @@ mod tests {
         assert_eq!(ops, ["task.create.v1", "prompt", "prompt.lookup"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_lost_reply_leaves_the_outcome_unknown_and_a_refusal_is_named() {
         let dir = tempfile::tempdir().unwrap();

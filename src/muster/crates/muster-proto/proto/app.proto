@@ -30,8 +30,12 @@ message Intent {
     JoinNetwork join_network = 12;
     DecideJoin decide_join = 13;
     RemoveDevice remove_device = 14;
+    muster.v1.NetworkPresenceRequest set_member_presence = 181;
     SetScopes set_scopes = 15;
+    muster.v1.NetworkRenameRequest rename_device = 142;
+    muster.v1.NetworkSetAccessModeRequest set_network_access_mode = 155;
     SetPolicy set_policy = 16;
+    EditApplicationAccess edit_application_access = 157;
     SelectDevice select_device = 17;
     SetRelay set_relay = 19;
     RequestAccessibility request_accessibility = 20;
@@ -39,11 +43,17 @@ message Intent {
     OpenBrowser open_browser = 80;
     BrowserSetup browser_setup = 81;
     BrowserRun browser_run = 82;
+    bool set_require_locked_use_auth = 141; // requesting Mac or Windows desktop
     SetCover set_cover = 21;
     SetCover set_blackout = 140; // explicit target and desired on/off
     CancelLockedUse cancel_locked_use = 22;
     SetDeviceLockedUse set_device_locked_use = 86;
     DesktopSetupAction desktop_setup_action = 23;
+    muster.v1.DesktopSessionRequest desktop_session = 153;
+    muster.v1.DesktopStreamSettings set_desktop_stream_settings = 180;
+    SelectDevice open_remote = 156; // optional paired desktop to preselect
+    string end_desktop_session = 154; // device of the local session being closed
+    RemoteType remote_type = 342;     // a key typed on a phone's Remote keyboard
     DesktopUpdateAction desktop_update_action = 24;
     muster.v1.MulticaRequest multica = 89;
     muster.v1.MulticaBrowseRequest multica_browse = 90;
@@ -52,6 +62,14 @@ message Intent {
     muster.v1.MulticaMutation multica_mutation = 139;
     bool multica_mutation_acknowledge = 138;
     muster.v1.VisionRequest vision = 93;
+    muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0377)
+    VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
+    // The one new-session form (ADR 0389); 342 is the Remote keyboard's.
+    NewSessionSelect new_session_select = 343;
+    NewSessionBrowse new_session_browse = 344;
+    NewSessionCreate new_session_create = 345;
+    // Report a problem: logs and chosen sessions, redacted (ADR 0391).
+    ReportAction report = 346;
 
     OpenAgents open_agents = 30;
     AgentCatalogAction agent_catalog_action = 92;
@@ -72,6 +90,7 @@ message Intent {
     ChatSetOptions chat_set_options = 29;
     ComposerAction composer_action = 84;
     UploadDiagnostics upload_diagnostics = 85;
+    SideChatAction side_chat_action = 151;
     ComposerComplete composer_complete = 88;
 
     OpenTerminals open_terminals = 40;
@@ -97,7 +116,17 @@ message Intent {
     SessionViewApplied session_view_applied = 135;
     NativeCreate native_create = 136;
     AgentLoadWork agent_load_work = 137;
+
+    FileGuardAction file_guard = 320; // macOS file protection (ADR 0378)
   }
+}
+
+// One recording for the open chat's composer (ADR 0377). `id` is the
+// shell's nonce, echoed in ChatView.voice.transcript_id with the text.
+message VoiceTranscribe {
+  string id = 1;
+  bytes audio = 2;
+  string media_type = 3;
 }
 
 // Native timing acknowledgement only; never a business-state transition.
@@ -132,12 +161,21 @@ message DesktopSetupAction {
   enum Action {
     reserved 3;
     reserved "ITERM";
-    SHOW = 0; DISMISS = 1; INSTALL = 2; CHECK = 4; RESTART = 5;
+    SHOW = 0; DISMISS = 1; INSTALL = 2; CHECK = 4; RESTART = 5; RETRY_VNET = 6;
   }
   Action action = 1;
 }
 message SetDeviceLockedUse { string device_id = 1; bool on = 2; }
 message DeviceLockedUseView {
+  string device_id = 1;
+  bool on = 2;
+  bool enabled = 3;
+  bool busy = 4;
+  string status = 5;
+}
+// One Mac's forced mask (ADR 0171/0212) in the Settings device list, beside
+// its Locked Use switch. Turning it on needs the Mac unlocked.
+message DeviceBlackoutView {
   string device_id = 1;
   bool on = 2;
   bool enabled = 3;
@@ -181,6 +219,7 @@ message RemoveDevice {
   string device_id = 1;
 }
 message SetScopes {
+  bool clear_saved_port_rules = 4; // explicitly discard hidden Advanced rules in Basic
   string device_id = 1;
   repeated string scopes = 2;
   string role = 3;
@@ -207,6 +246,17 @@ message SetCover {
   bool on = 1;
   string device_id = 2;
 }
+// Changes the unsaved application list in local Settings.
+message EditApplicationAccess {
+  string bundle_id = 1;
+  bool enabled = 2;
+}
+message ApplicationAccessView {
+  repeated string bundles = 1;
+  string orca_bundle_id = 2;
+  bool orca_enabled = 3;
+  bool changed = 4;
+}
 message SetPolicy {
   muster.v1.Policy policy = 1;
 }
@@ -215,7 +265,33 @@ message SelectDevice {
   string device_id = 1;
 }
 
-message OrcaCreate { string device_id = 1; string directory = 2; string agent = 3; }
+// Typing into the open Remote session from a phone's keyboard, as it is
+// typed. The core turns it into the session's key transitions or text, so
+// the host's input method composes typed keys as it does for a desktop
+// viewer.
+message RemoteType {
+  string device = 1;
+  uint64 session = 2; // RemoteWorkspaceView.native_session
+  oneof input {
+    // What the keyboard inserted: one typed character, or text composed on
+    // the phone (pinyin candidates, dictation).
+    string text = 3;
+    // A named key with optional ctrl-, alt-, shift-, meta- prefixes
+    // ("enter", "meta-shift-z", "f5"), or a host command: copy, cut,
+    // paste-host, select-all, undo, redo.
+    string key = 4;
+    // The phone's clipboard text, typed out.
+    string paste = 5;
+  }
+}
+
+message OrcaCreate {
+  string device_id = 1;
+  string directory = 2;
+  string agent = 3;
+  string catboss_model = 4;
+  string model = 5; // the CLI's own model; empty keeps its default (ADR 0389)
+}
 // A new desktop (Code mode) session in the provider's own app on a Mac,
 // started by its first message (ADR 0150). It starts no CLI.
 message NativeCreate {
@@ -223,6 +299,91 @@ message NativeCreate {
   string provider = 2;  // codex | claude
   string directory = 3; // absolute, on that Mac
   string prompt = 4;    // the session's first message
+  string model = 5;     // as the app's picker names it; empty keeps its choice (ADR 0389)
+}
+
+// One form for every new agent session (ADR 0389): the device, then any
+// provider it can start a session in, then where and with which model.
+message NewSessionProvider {
+  string id = 1;          // codex-cli | claude-cli | claude | codex …
+  string label = 2;
+  string kind = 3;        // cli | app
+  bool needs_prompt = 4;  // an app session starts from its first message
+}
+message NewSessionDevice {
+  string device_id = 1;
+  string name = 2;
+  bool is_self = 3;
+  repeated NewSessionProvider providers = 4;
+}
+message NewSessionPlace {
+  string kind = 1;   // recent | project | environment
+  string name = 2;
+  string path = 3;
+  string detail = 4; // e.g. "Codex project", "Claude environment", "Recent"
+}
+message NewSessionBrowser {
+  string device_id = 1;
+  string path = 2;
+  string parent = 3;  // "" at the top
+  string home = 4;
+  repeated muster.v1.DirectoryEntry entries = 5;
+  bool truncated = 6;
+  bool loading = 7;
+  string error = 8;
+}
+message NewSessionView {
+  repeated NewSessionDevice devices = 1;
+  string device_id = 2;  // the device chosen, else Rust's default
+  string provider = 3;   // the provider chosen, else the device's first
+  repeated NewSessionPlace places = 4; // on device_id
+  repeated string models = 5;          // suggestions for the provider; any name may be typed
+  bool can_browse = 6;   // device_id lists its folders
+  NewSessionBrowser browser = 7;
+  bool creating = 8;
+}
+message NewSessionSelect { string device_id = 1; string provider = 2; }
+message NewSessionBrowse { string device_id = 1; string path = 2; } // "" = home
+message NewSessionCreate {
+  string device_id = 1;
+  string provider = 2;
+  string directory = 3; // absolute, on that device
+  string model = 4;     // empty keeps the provider's default
+  string prompt = 5;    // the first message; required for an app session
+  bool catboss = 6;     // CLI only: `model` is a CatBoss gateway model ID (ADR 0336)
+}
+// A problem report (ADR 0391): a device's log tails and chosen sessions,
+// redacted on that device, reviewed here, then filed as an issue in the
+// owner's private repository.
+message ReportAction {
+  enum Kind { OPEN = 0; PREPARE = 1; SUBMIT = 2; CLOSE = 3; }
+  Kind kind = 1;
+  string device_id = 2;         // OPEN (else Rust's default), PREPARE
+  repeated string sessions = 3; // OPEN: preselected; PREPARE: chosen
+  string description = 4;       // PREPARE
+  bool logs = 5;                // PREPARE: include the device's log tails
+  string title = 6;             // SUBMIT
+}
+message ReportDevice {
+  string device_id = 1;
+  string name = 2;
+}
+message ReportSession {
+  string id = 1;
+  string title = 2;
+  string provider = 3;
+  uint64 updated_unix = 4;
+}
+message ReportView {
+  repeated ReportDevice devices = 1;   // devices that take reports
+  string device_id = 2;
+  repeated ReportSession sessions = 3; // that device's sessions known here, newest first
+  repeated string selected = 4;        // preselected when opened
+  bool preparing = 5;
+  repeated muster.v1.ReportFile files = 6; // the prepared report, for review; empty before
+  bool submitting = 7;
+  string issue_url = 8;                // filed
+  string error = 9;
 }
 message AgentCatalogAction {
   enum Kind { SEARCH = 0; TOGGLE_SECTION = 1; TOGGLE_FAMILY = 2; SEARCH_MORE = 3; LOAD_MORE = 4; }
@@ -253,6 +414,10 @@ message AgentCatalogRow {
   repeated AgentOrganizationTarget destinations = 10;
   string removable_section = 11;
   string source_label = 7; // Rust-projected device/native-section origin in aggregate lists
+  string launch_label = 12; // Rust-projected start origin, e.g. Desktop or CLI; empty hides it
+  string activity = 14; // Projected list indicator, independent of action eligibility
+  string activity_hint = 15;
+  bool can_archive = 13; // Archive is offered (native organization or the daemon's own catalog)
 }
 message AgentCatalogSection {
   string key = 1;
@@ -324,6 +489,7 @@ message OpenDesktopChats {
 // The open native agent/chat session's model and effort choices: read from the app's
 // menus on the Mac through Locked Use, or chosen by name as offered.
 message ChatOptionsLoad {}
+message SideChatAction { bool end = 1; }
 message ComposerComplete {}
 message ChatSetOptions {
   string model = 1;
@@ -407,6 +573,89 @@ message SetPushToken {
   bytes token = 2;
 }
 
+// ------------------------------------------------------- file protection
+// macOS file protection (ADR 0378): an Endpoint Security system extension
+// enforces a rule set Shared Rust validated (muster-fileguard). The shell
+// renders FileGuardView, reports OS facts and carries opaque bytes; it
+// decides neither rule validity nor what a state means.
+
+message FileGuardAction {
+  enum Action {
+    REFRESH = 0;
+    INSTALL = 1;       // activate (or update) the system extension
+    UNINSTALL = 2;
+    EDIT = 3;          // open the editor on rule_id; empty: a new rule
+    SAVE_RULE = 4;     // the editor's fields in `rule`, as typed
+    CANCEL_EDIT = 5;
+    REMOVE = 6;        // rule_id
+    APPLY = 7;         // send the draft to the extension
+    DISCARD = 8;       // drop draft changes
+    OPEN_SETTINGS = 9; // the System Settings pane FileGuardView names
+  }
+  Action action = 1;
+  string rule_id = 2;
+  FileGuardRuleView rule = 3;
+}
+message FileGuardRuleView {
+  string id = 1;
+  string path = 2;
+  bool subtree = 3;                // the path and everything below it
+  repeated string operations = 4;  // FileGuardOperationView.key
+  bool audit = 5;                  // record only, never deny
+  // team:<ID>, signing:<ID|platform>:<signing id>, path:<executable>,
+  // cdhash:<40 hex>; Shared Rust parses them.
+  repeated string allowed = 6;
+  bool allow_platform_binaries = 7;
+  string summary = 8;              // projected; ignored in SAVE_RULE
+  string note = 9;
+}
+message FileGuardOperationView {
+  string key = 1;
+  string label = 2;
+  bool default_on = 3;
+}
+message FileGuardEventView {
+  string time = 1;
+  string path = 2;
+  string operation = 3;
+  string process = 4;
+  bool denied = 5;   // false: an audit-only record
+  string rule = 6;
+}
+message FileGuardView {
+  enum State {
+    CHECKING = 0;
+    UNAVAILABLE = 1;             // this build carries no extension
+    NOT_INSTALLED = 2;
+    AWAITING_APPROVAL = 3;       // allow it in System Settings
+    NEEDS_FULL_DISK_ACCESS = 4;
+    ACTIVE = 5;
+    REBOOT_REQUIRED = 6;
+    UNINSTALLING = 7;
+    ERROR = 8;
+  }
+  bool visible = 1;
+  State state = 2;
+  string status = 3;            // one line
+  string detail = 4;            // what to do next
+  bool busy = 5;
+  bool can_install = 6;
+  string install_label = 7;
+  bool can_uninstall = 8;
+  string settings_label = 9;    // non-empty: offer OPEN_SETTINGS
+  repeated FileGuardRuleView rules = 10;
+  bool dirty = 11;
+  bool can_apply = 12;
+  bool can_edit = 13;
+  string message = 14;
+  repeated FileGuardEventView events = 15; // newest first
+  repeated FileGuardOperationView operations = 16;
+  FileGuardRuleView editor = 17;  // present while a rule is being edited
+  string editor_error = 18;
+  string editor_field = 19;       // path | operations | allowed | note
+  string allowed_hint = 20;
+}
+
 // --------------------------------------------------------------- effects
 
 // The shell performs one and answers with EffectResult under the same id.
@@ -427,7 +676,49 @@ message Effect {
     FinishDesktopUpdate finish_desktop_update = 13;
     ActivateNetwork activate_network = 14;
     SendDiagnostic send_diagnostic = 15;
+
+    FileGuardEffect file_guard = 320; // macOS only; answered with FileGuardFacts
   }
+}
+
+// What the file protection adapter does with the OS. Every answer carries
+// FileGuardFacts in EffectResult.data.
+message FileGuardEffect {
+  enum Action {
+    STATUS = 0;     // properties request + the extension's own status
+    ACTIVATE = 1;   // OSSystemExtensionRequest activation
+    DEACTIVATE = 2;
+    APPLY = 3;      // hand `rules` to the extension's XPC service
+  }
+  Action action = 1;
+  bytes rules = 2; // APPLY: the canonical rule set Shared Rust validated
+}
+// Facts the adapter observed; Shared Rust decides what they mean.
+message FileGuardFacts {
+  message Installed {
+    string version = 1;
+    bool enabled = 2;
+    bool awaiting_approval = 3;
+    bool uninstalling = 4;
+  }
+  enum Outcome {
+    NONE = 0;
+    COMPLETED = 1;
+    AFTER_REBOOT = 2;
+    NEEDS_APPROVAL = 3;
+    FAILED = 4;
+  }
+  bool embedded = 1;              // this Muster.app carries the extension
+  string bundle_version = 2;      // the embedded extension's CFBundleVersion
+  bool properties_known = 3;      // the properties request answered
+  repeated Installed installed = 4;
+  Outcome outcome = 5;            // ACTIVATE / DEACTIVATE
+  int64 error_code = 6;           // OSSystemExtensionError code
+  string error = 7;
+  bool reachable = 8;             // the extension's XPC service answered
+  bytes status = 9;               // the extension's status, from Shared Rust inside it
+  bool applied = 10;              // APPLY: stored and active in the extension
+  int32 os_major = 11;
 }
 
 // Fire-and-forget, id=0: append this bounded content-free JSON record locally.
@@ -500,6 +791,40 @@ enum Screen {
   BROWSER = 13;
   DESKTOP_CHATS = 14;
   MULTICA = 15;
+  REMOTE = 16;
+}
+
+// One service device in the switcher (ADR 0389).
+message DeviceChoice {
+  string device_id = 1;
+  string name = 2;
+  string kind = 3;   // desktop | server
+  bool online = 4;   // this device, or not known to be offline
+  bool is_self = 5;
+  string detail = 6; // "This device", "Online · 1.5.0", "Offline"…; display only
+}
+// Ordered by Rust: this device, then the others online, then the offline
+// ones, each by name. With more devices than fit as chips (`overflow`), the
+// shell shows the current choice and a searchable list instead.
+message DevicePickerView {
+  repeated DeviceChoice devices = 1;
+  uint32 online = 2;
+  bool overflow = 3;
+}
+
+message RemoteDevice { string device_id = 1; string name = 2; bool connected = 3; }
+message RemoteWorkspaceView {
+  repeated RemoteDevice devices = 1;
+  string selected_device = 2;
+  bool can_connect = 3;
+  bool session_open = 4;
+  string status = 5;
+  muster.v1.DesktopTakeoverPrompt takeover = 6;
+  uint64 native_session = 7; // opaque presentation identifier
+  bool mouse = 8;
+  bool keyboard = 11;
+  muster.v1.DesktopStreamSettings settings = 10;
+  bytes jpeg = 9;
 }
 
 message MulticaSelect { string device_id = 1; }
@@ -539,12 +864,15 @@ message ViewModel {
   TerminalsView terminals = 12;
   TerminalView terminal = 13;
   muster.v1.Policy policy = 15;
+  ApplicationAccessView application_access = 43;
   bool embedded = 16;  // the core runs its own link (phone) rather than a daemon's
   FilesView files = 17;
   FileView file = 18;
   GitView git = 19;
   // Rust-selected desktop/server targets; the network roster remains complete.
   repeated muster.v1.MemberView service_devices = 20;
+  // The device switcher above Agents and Terminals (ADR 0389).
+  DevicePickerView device_picker = 341;
   bool selected_device_has_services = 21;
   bool local_device_has_services = 22;
   BrowserView browser = 23;
@@ -559,13 +887,19 @@ message ViewModel {
   AccessView device_access = 30;
   AccessView join_access = 31;
   repeated DeviceLockedUseView device_locked_use = 33;
+  RemoteWorkspaceView remote_workspace = 42;
   DeviceActions device_actions = 32; // for selected_device on the DEVICE screen
   muster.v1.MulticaStatus multica = 35;
   muster.v1.MulticaPage multica_page = 36;
   muster.v1.VisionStatus vision = 37;
+  muster.v1.VoiceInputStatus voice_input = 340; // Settings › Voice input (ADR 0377)
   repeated Screen navigation_path = 34; // visible root through current screen
   MulticaWorkspaceView multica_workspace = 39;
+  bool require_locked_use_auth = 40;
+  repeated DeviceBlackoutView device_blackout = 41; // same rows as device_locked_use
   SessionLoadMarker session_load = 38; // opaque, Rust-owned diagnostic marker
+  FileGuardView file_guard = 320; // macOS desktop only (ADR 0378)
+  ReportView report = 346; // the open problem report (ADR 0391); absent when closed
 }
 
 // What the selected device's page offers, decided by Shared Rust from the
@@ -575,8 +909,15 @@ message DeviceActions {
   bool can_cover = 1;        // another member that is a desktop
   bool can_ssh = 2;          // in-app SSH from a phone core to another member
   bool show_access = 3;      // the access summary has something to show
-  bool can_edit_access = 4;  // this device is an admin and the member is another
+  bool can_edit_access = 4;  // local network administrator
+  optional bool presence_enrolled = 13; // present when the admin can manage this member’s Presence
   bool can_remove = 5;
+  bool can_rename = 7;
+  bool can_share_desktop = 8;
+  bool can_view_desktop = 9;
+  bool desktop_session_open = 10;
+  string desktop_session_text = 11;
+  muster.v1.DesktopTakeoverPrompt desktop_takeover = 12;
   muster.v1.DisplayBlackout blackout = 6; // present for a connected, supported Mac on mobile
 }
 
@@ -602,10 +943,11 @@ message ChatProvider {
 // behind a device-level switch, then everything else. The shell starts from
 // the items marked granted, greys an item whose `requires_toggle` section
 // switch is off, and sends every scope still on back with SetScopes or
-// DecideJoin. Every scope the member holds appears exactly once, so saving
-// never drops one silently.
+// DecideJoin. In Basic, older detailed network rules stay hidden.
 message AccessView {
   repeated AccessSection sections = 1;
+  bool network_advanced = 2;
+  bool has_saved_port_rules = 3; // Basic editor can offer to clear retained detailed grants
 }
 
 message AccessSection {
@@ -669,7 +1011,8 @@ message AgentsView {
   bool search_has_more = 13;
   repeated string search_notices = 12;
   repeated muster.v1.MemberView create_hosts = 5;
-  repeated string create_agents = 6;
+  repeated string create_agents = 6; // Native CLI provider keys.
+  map<string, string> create_agent_labels = 19; // Titles keyed by create_agents.
   bool creating = 7;
   // Desktop session creation (ADR 0150): the desktops it can target, the
   // apps it creates in, whether one is under way, and the input of the last
@@ -678,9 +1021,13 @@ message AgentsView {
   repeated string native_create_apps = 15;
   bool native_creating = 16;
   NativeCreate native_create_draft = 17;
+  NewSessionView new_session = 20; // the one creation form (ADR 0389)
   repeated string errors = 4;
   string device_id = 1;
   repeated muster.v1.AgentSession sessions = 2;
+  // How each session in `sessions` was started (ADR 0212): one label per
+  // entry, in the same order; empty when the launch is unknown.
+  repeated string launch_labels = 18;
   bool loading = 3;
 }
 
@@ -722,6 +1069,9 @@ message ChatView {
   string composer_placeholder = 30;
   // Explicit suggestion the user may choose to copy into their editable draft.
   string composer_suggestion = 31;
+  bool can_create_side_chat = 42;
+  bool can_end_side_chat = 43;
+  string composer_disabled_reason = 44;
   bool can_complete = 32;
   bool completing = 33;
   string completion_error = 34;
@@ -732,6 +1082,26 @@ message ChatView {
   string code_error = 39;
   bool has_newer = 40;
   repeated string compact_wrap_up_ids = 41; // optional Claude wrap-ups with direct reply buttons
+  // The composer's model and effort (ADR 0377): the selected option, else
+  // the model the transcript last recorded; empty when unknown.
+  string current_model = 45;
+  string current_effort = 46;
+  // A choice can be made now (can_choose_model and the model is not fixed).
+  bool model_editable = 47;
+  ComposerVoiceView voice = 48;
+}
+
+// Voice input in the composer (ADR 0377). The shell records; Rust sends the
+// recording to the owner's speech-to-text service and answers here.
+message ComposerVoiceView {
+  bool available = 1;      // configured and on; the mic button is shown
+  bool transcribing = 2;
+  string transcript_id = 3; // the VoiceTranscribe.id this text answers
+  string text = 4;
+  string error = 5;         // for transcript_id, when it failed
+  // Voice input is possible here but not yet set up: the mic is shown and
+  // opens the voice settings instead of recording (ADR 0389).
+  bool setup = 6;
 }
 
 // The shell offers to release the earlier send once the user has checked the
@@ -843,6 +1213,9 @@ message TerminalView {
   string desktop_attach_command = 13;
   string iterm2_attach_command = 14;
   repeated muster.v1.TerminalSource native_sources = 15;
+  // The source application's appearance (ADR 0376); absent = client default.
+  muster.v1.TerminalTheme theme = 16;
+  bool cursor_hidden = 17;
 }
 
 message FilesView {
@@ -915,7 +1288,7 @@ message SessionTerminalView {
 }
 
 message MessagePart {
-  string kind = 1; // markdown | code
+  string kind = 1; // markdown | code | mermaid (ADR 0392); shells show an unknown kind as code
   string text = 2;
   string language = 3;
   string command_id = 4; // nonempty only for complete, executable shell fences

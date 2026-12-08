@@ -12,7 +12,7 @@ use tokio::sync::broadcast;
 
 /// The deployed session namespace is also used by saved bindings and older peers.
 pub fn is_cli(id: &str) -> bool {
-    id.starts_with("orca:")
+    crate::session_ref::Domain::of(id) == crate::session_ref::Domain::Cli
 }
 fn invalid() -> Error {
     Error::Unavailable("Invalid native CLI session record".into())
@@ -61,11 +61,36 @@ impl Source {
         op: &str,
         env: &std::collections::HashMap<String, String>,
     ) -> Result<String, Error> {
-        let remote = self.runtime.create(directory, agent, op, env)?;
-        let key = self.runtime.session_key(&remote);
+        self.create_with(directory, agent, op, env, &Default::default())
+            .await
+    }
+    /// [`Self::create`] with the request's worktree, trust and permission
+    /// mode; see [`runtime::CreateOptions`].
+    pub async fn create_with(
+        &self,
+        directory: &str,
+        agent: &str,
+        op: &str,
+        env: &std::collections::HashMap<String, String>,
+        options: &runtime::CreateOptions,
+    ) -> Result<String, Error> {
+        // Git and Claude's config lock may block for a moment; keep that off
+        // the async workers.
+        let runtime = self.runtime.clone();
+        let (directory, agent, op) = (directory.to_owned(), agent.to_owned(), op.to_owned());
+        let (env, options) = (env.clone(), options.clone());
+        let remote = tokio::task::spawn_blocking(move || {
+            runtime.create(&directory, &agent, &op, &env, &options)
+        })
+        .await
+        .map_err(|_| Error::UnknownOutcome("CLI creation stopped before it answered".into()))??;
+        let key = self.runtime.session_key(&remote)?;
         // Creation is already durable even if a later catalog refresh fails.
         let _ = self.discover().await;
         Ok(key)
+    }
+    pub(crate) fn claude_bindings(&self) -> HashMap<String, String> {
+        self.runtime.claude_bindings()
     }
     pub fn list(&self) -> Vec<AgentSession> {
         self.entries
@@ -103,8 +128,18 @@ impl Source {
     }
 
     pub async fn discover(&self) -> Result<(), Error> {
+        self.discover_with_titles(None).await
+    }
+
+    pub(crate) async fn discover_with_titles(
+        &self,
+        claude_titles: Option<&HashMap<String, String>>,
+    ) -> Result<(), Error> {
         let _guard = self.serial.lock().await;
-        let found = self.runtime.catalog().inspect_err(|_| self.offline())?;
+        let found = self
+            .runtime
+            .catalog(claude_titles)
+            .inspect_err(|_| self.offline())?;
         let mut entries = self.entries.lock().unwrap();
         for (remote, info) in found {
             let entry = entries.entry(info.id.clone()).or_insert_with(|| Entry {
@@ -113,7 +148,15 @@ impl Source {
                 messages: Vec::new(),
                 pending: Vec::new(),
             });
+            // A create also discovers rows before it has a provider catalog.
+            if claude_titles.is_some() {
+                entry.info.title = info.title;
+            }
             entry.info.updated_unix = entry.info.updated_unix.max(info.updated_unix);
+            entry.info.state = info.state;
+            entry.info.process_state = info.process_state;
+            entry.info.last_turn_outcome = info.last_turn_outcome;
+            entry.info.last_turn_unix = info.last_turn_unix;
             entry.info.read_only = false;
             entry.info.transcript_notice.clear();
         }
@@ -125,6 +168,7 @@ impl Source {
         for entry in self.entries.lock().unwrap().values_mut() {
             entry.info.read_only = true;
             entry.info.state = "unknown".into();
+            entry.info.process_state = "unknown".into();
             entry.info.transcript_notice =
                 "The CLI runtime is unavailable. Cached history is read-only.".into();
             let _ = self.events.send(Event::State(entry.info.clone()));
@@ -147,6 +191,18 @@ impl Source {
             messages,
             pending,
         };
+        let boundary = items.iter().rev().find(|i| {
+            i["itemId"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("turn:") || id.starts_with("user:"))
+        });
+        let settled = boundary.filter(|i| i["body"]["kind"] == "turn");
+        next.info.last_turn_outcome = settled
+            .and_then(|i| i["body"]["state"].as_str())
+            .unwrap_or_default()
+            .into();
+        next.info.last_turn_unix =
+            settled.and_then(|i| i["observedAt"].as_u64()).unwrap_or(0) / 1000;
         next.info.message_count = next.messages.len() as u32;
         if let Some(updated) = items.iter().filter_map(|i| i["observedAt"].as_u64()).max() {
             next.info.updated_unix = next.info.updated_unix.max(updated / 1000);
@@ -218,6 +274,26 @@ impl Source {
         };
         self.runtime.apply(&remote, op, action).await?;
         Ok(id.into())
+    }
+
+    /// The session's model and effort choices, after choosing `set` by name
+    /// (ADR 0377). Reading starts the CLI child if it is not running.
+    pub async fn model_options(
+        &self,
+        id: &str,
+        set: Option<(&str, &str)>,
+    ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
+        let remote = {
+            let entries = self.entries.lock().unwrap();
+            let entry = entries
+                .get(id)
+                .ok_or_else(|| Error::NotFound("CLI session".into()))?;
+            if entry.info.read_only {
+                return Err(Error::Unavailable("CLI session is unavailable".into()));
+            }
+            entry.remote.clone()
+        };
+        self.runtime.options(&remote, id, set).await
     }
 }
 

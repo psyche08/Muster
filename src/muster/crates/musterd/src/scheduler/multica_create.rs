@@ -10,7 +10,7 @@ fn valid(o: &v1::AgentSchedulerOperate) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     }) && o.task_id == o.op_id
-        && o.provider == "codex"
+        && matches!(o.provider.as_str(), "codex" | "claude")
         && o.role == "producer"
         && o.kind == "create"
         && o.session.is_empty()
@@ -18,6 +18,47 @@ fn valid(o: &v1::AgentSchedulerOperate) -> bool {
         && o.effort.is_empty()
         && !o.text.trim().is_empty()
         && o.text.len() <= MAX_TEXT
+}
+
+/// The native session's directory and first turn for a Multica run: the
+/// run's workspace folder, and a brief naming the run's own directory before
+/// its first turn (ADR 0221). The grant still binds the run's own directory
+/// and unchanged text.
+pub(super) fn native_destination(
+    task_id: &str,
+    workdir: &str,
+    text: &str,
+) -> Result<(String, String), Error> {
+    let run = task_id.strip_prefix("multica:").unwrap_or_default();
+    let workspace = muster_agent::native_runtime::multica_workspace_directory(
+        std::path::Path::new(workdir),
+        run,
+    )
+    .and_then(std::path::Path::to_str)
+    .ok_or_else(|| {
+        Error::Invalid("Multica working directory is not <workspace>/<run>/workdir".into())
+    })?;
+    let prompt = muster_agent::native_runtime::multica_workspace_prompt(workdir, text);
+    if prompt.len() > MAX_TEXT {
+        return Err(Error::Invalid(
+            "Multica first turn exceeds the text budget".into(),
+        ));
+    }
+    Ok((workspace.to_owned(), prompt))
+}
+
+/// Muster never adds a project: a destination the app's own state does not
+/// list fails before anything is reserved (ADR 0220, 0221).
+fn require_listed(provider: &str, directory: &std::path::Path) -> Result<(), Error> {
+    #[cfg(target_os = "macos")]
+    return Ok(
+        muster_platform::macos::native_create::require_listed_directory(provider, directory)?,
+    );
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (provider, directory);
+        Ok(())
+    }
 }
 
 pub(super) fn check_contract(
@@ -44,6 +85,46 @@ impl Drop for Pending<'_> {
     }
 }
 
+/// Whether the Mac is locked, read while no Locked Use transaction holds the
+/// console. A transaction unlocks the Mac under cover for its own operation
+/// and locks it again when it ends, so a run that arrives meanwhile waits for
+/// it instead of taking the unlocked path (ADR 0221).
+async fn console_locked(daemon: &Arc<Daemon>, cancel: &CancellationToken) -> Result<bool, Error> {
+    loop {
+        if let Ok(_console) = daemon.locked_use.writes.try_read() {
+            return Ok(daemon.platform().locked());
+        }
+        tokio::select! {
+            _ = cancel.cancelled() => return Err(Error::Conflict("Multica creation cancelled while queued".into())),
+            _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+        }
+    }
+}
+
+/// Runs the one operation a Multica run's grant exists for, then closes the
+/// grant, whether the host issued it for a trusted dispatch or the local owner
+/// granted the proposal (ADR 0225). Nothing else uses it: later turns are
+/// ordinary sends, and status and reconciliation read a closed grant. Left
+/// live, it would hold the Mac's one live scheduler grant until it expired.
+async fn run_once(
+    daemon: &Arc<Daemon>,
+    o: v1::AgentSchedulerOperate,
+    cancel: &CancellationToken,
+    cancelled: &str,
+) -> Result<Resp, Error> {
+    let task_id = o.task_id.clone();
+    let result = if cancel.is_cancelled() {
+        Err(Error::Conflict(cancelled.into()))
+    } else {
+        operate(daemon, o).await
+    };
+    daemon.scheduler.update(daemon.store(), |registry| {
+        registry.revoke(&task_id, now_ms()).map_err(refused)
+    })?;
+    log::info!("scheduler: Multica grant closed for {task_id}");
+    result
+}
+
 pub(super) async fn start(
     daemon: &Arc<Daemon>,
     mut o: v1::AgentSchedulerOperate,
@@ -51,34 +132,81 @@ pub(super) async fn start(
 ) -> Result<Resp, Error> {
     o.kind = "create".into();
     if !valid(&o) {
-        return Err(Error::Invalid("Invalid Multica Codex first turn".into()));
+        return Err(Error::Invalid("Invalid Multica first turn".into()));
     }
+    let (workspace, workspace_prompt) = native_destination(&o.task_id, &o.directory, &o.text)?;
+    // The trusted enrollment names one Codex agent and runtime (ADR 0192).
+    let enrolled = o.provider == "codex";
     let scheduler = &daemon.scheduler;
     let granted = || scheduler.read(|r| Ok(r.get(&o.task_id).is_some()));
-    if !granted()? && !daemon.platform().locked() {
+    // Wait outside the provider/console locks and the once-only delivery
+    // ledger. Each live Multica run owns its own cancellable wait.
+    let turn = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err(Error::Conflict("Multica creation cancelled while queued".into())),
+        turn = daemon.desktop_tasks.enter() => turn,
+    };
+    let project = if enrolled && !granted()? && !console_locked(daemon, cancel).await? {
+        super::trusted_multica::verified_destination(daemon, &o, true).await?
+    } else {
+        None
+    };
+    require_listed(
+        &o.provider,
+        project
+            .as_ref()
+            .map_or(std::path::Path::new(&workspace), |route| {
+                route.directory.as_path()
+            }),
+    )?;
+    if !granted()? && !console_locked(daemon, cancel).await? {
+        let (directory, prompt) = if let Some(route) = &project {
+            log::info!(
+                "scheduler: verified unlocked Multica project for {}",
+                o.task_id
+            );
+            (
+                route
+                    .directory
+                    .to_str()
+                    .ok_or_else(|| Error::Invalid("Project path must be UTF-8".into()))?
+                    .to_owned(),
+                route.prompt.clone(),
+            )
+        } else {
+            (workspace, workspace_prompt)
+        };
         let cancel = cancel.clone();
         let request = v1::AgentNativeCreateRequest {
             op_id: o.op_id,
             provider: o.provider,
-            directory: o.directory,
-            prompt: o.text,
+            directory,
+            prompt,
             ..Default::default()
         };
         return muster_agent::control_guard::scope(
-            Arc::new(move || !cancel.is_cancelled()),
-            crate::native_create::create(daemon, request),
+            Arc::new(move || {
+                !cancel.is_cancelled()
+                    && project.as_ref().is_none_or(|route| route.still_enrolled())
+            }),
+            turn.run(crate::native_create::create(daemon, request)),
         )
         .await;
     }
     if !granted()? {
-        preflight(daemon, "codex")?;
-        if let Some(prompt) = super::trusted_multica::first_turn(daemon, &o).await? {
-            if cancel.is_cancelled() || !daemon.platform().locked() {
+        preflight(daemon, &o.provider)?;
+        // A locked first turn is always created in the workspace folder.
+        require_listed(&o.provider, std::path::Path::new(&workspace))?;
+        if enrolled
+            && let Some(route) =
+                super::trusted_multica::verified_destination(daemon, &o, false).await?
+        {
+            if cancel.is_cancelled() || !console_locked(daemon, cancel).await? {
                 return Err(Error::Conflict(
                     "Multica dispatch or locked console changed".into(),
                 ));
             }
-            o.text = prompt;
+            o.text = route.prompt;
             let task_id = o.task_id.clone();
             let scope = grant::Scope {
                 task_id: task_id.clone(),
@@ -100,19 +228,16 @@ pub(super) async fn start(
                     .map_err(refused)
             })?;
             log::info!("scheduler: host verified Multica dispatch and issued grant for {task_id}");
-            let result = if cancel.is_cancelled() {
-                Err(Error::Conflict(
-                    "Multica dispatch cancelled before execution".into(),
+            return turn
+                .run(run_once(
+                    daemon,
+                    o,
+                    cancel,
+                    "Multica dispatch cancelled before execution",
                 ))
-            } else {
-                operate(daemon, o).await
-            };
-            scheduler.update(daemon.store(), |registry| {
-                registry.revoke(&task_id, now_ms()).map_err(refused)
-            })?;
-            log::info!("scheduler: trusted Multica grant closed for {task_id}");
-            return result;
+                .await;
         }
+        drop(turn);
         let _pending = {
             let mut slot = scheduler.pending_multica.lock().unwrap();
             if slot.is_some() {
@@ -145,18 +270,148 @@ pub(super) async fn start(
                 _ = tokio::time::sleep(Duration::from_millis(200)) => {}
             }
         }
+    } else {
+        return turn
+            .run(run_once(
+                daemon,
+                o,
+                cancel,
+                "Multica request cancelled before submission",
+            ))
+            .await;
     }
-    if cancel.is_cancelled() {
-        return Err(Error::Conflict(
-            "Multica request cancelled before submission".into(),
-        ));
-    }
-    operate(daemon, o).await
+    run_once(
+        daemon,
+        o,
+        cancel,
+        "Multica request cancelled before submission",
+    )
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_run_reads_the_lock_only_once_locked_use_gives_the_console_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = crate::DaemonConfig::new(dir.path().join("state"));
+        config.listen = false;
+        config.agent = None;
+        config.cloud = false;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        let daemon = Daemon::start_with(config, Arc::new(crate::DefaultPlatform), None)
+            .await
+            .unwrap();
+        let cancel = CancellationToken::new();
+        let held = daemon.locked_use.writes.clone().write_owned().await;
+        let early =
+            tokio::time::timeout(Duration::from_millis(500), console_locked(&daemon, &cancel))
+                .await;
+        assert!(early.is_err(), "read while a transaction held the console");
+        drop(held);
+        assert_eq!(
+            console_locked(&daemon, &cancel).await.unwrap(),
+            daemon.platform().locked()
+        );
+        let _held = daemon.locked_use.writes.clone().write_owned().await;
+        cancel.cancel();
+        assert!(matches!(
+            console_locked(&daemon, &cancel).await,
+            Err(Error::Conflict(_))
+        ));
+    }
+    #[tokio::test]
+    async fn a_runs_grant_closes_after_its_one_operation_whoever_issued_it() {
+        use v1::agent_scheduler_request::Action;
+        let dir = tempfile::tempdir().unwrap();
+        let workdir = dir.path().join("ws-1/6df77065/workdir");
+        std::fs::create_dir_all(&workdir).unwrap();
+        let workdir = std::fs::canonicalize(workdir)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let mut config = crate::DaemonConfig::new(dir.path().join("state"));
+        config.listen = false;
+        config.agent = None;
+        config.cloud = false;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        let daemon = Daemon::start_with(config, Arc::new(crate::DefaultPlatform), None)
+            .await
+            .unwrap();
+        // The local owner grants a reviewed proposal with a long lifetime.
+        let grant = |task_id: &str| v1::AgentSchedulerRequest {
+            action: Some(Action::Grant(v1::AgentSchedulerGrant {
+                task_id: task_id.into(),
+                contract_sha256: hex::encode(Sha256::digest(b"first")),
+                provider: "claude".into(),
+                directory: workdir.clone(),
+                model: "native-app".into(),
+                effort: "default".into(),
+                ttl_seconds: 900,
+            })),
+        };
+        let turn = |task_id: &str, text: &str| v1::AgentSchedulerOperate {
+            task_id: task_id.into(),
+            op_id: task_id.into(),
+            role: "producer".into(),
+            kind: "create".into(),
+            provider: "claude".into(),
+            directory: workdir.clone(),
+            text: text.into(),
+            ..Default::default()
+        };
+        let first = "multica:6df77065-0000-4000-8000-000000000001";
+        call(&daemon, grant(first)).await.unwrap();
+        assert!(daemon.scheduler.live(first));
+
+        // Cancelled before submission: nothing runs, and the grant closes.
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert!(matches!(
+            run_once(&daemon, turn(first, "first"), &cancelled, "cancelled").await,
+            Err(Error::Conflict(_))
+        ));
+        assert!(!daemon.scheduler.live(first));
+        // A closed grant still answers status, as the bridge reads it.
+        let Resp::AgentScheduler(s) = status(&daemon, first, None).unwrap() else {
+            panic!("status of a closed grant");
+        };
+        assert!(!s.live);
+
+        // The next run is not refused for a finished run's grant, and an
+        // operation that ends in a refusal closes its grant too.
+        let next = "multica:6df77065-0000-4000-8000-000000000002";
+        call(&daemon, grant(next)).await.unwrap();
+        assert!(matches!(
+            run_once(
+                &daemon,
+                turn(next, "changed"),
+                &CancellationToken::new(),
+                "cancelled"
+            )
+            .await,
+            Err(Error::Unauthorized(_))
+        ));
+        assert!(!daemon.scheduler.live(next));
+        // A repeat on a closed grant is refused, never run.
+        assert!(
+            run_once(
+                &daemon,
+                turn(first, "first"),
+                &CancellationToken::new(),
+                "cancelled"
+            )
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("revoked")
+        );
+        daemon.shutdown().await;
+    }
+
     #[test]
     fn grant_is_for_one_unchanged_first_turn() {
         let mut o = v1::AgentSchedulerOperate {
@@ -205,5 +460,62 @@ mod tests {
         o.task_id = "multica:other".into();
         o.op_id = o.task_id.clone();
         assert!(check_contract(&o, &scope).is_err());
+    }
+
+    #[test]
+    fn both_providers_create_in_the_workspace_folder_under_the_runs_grant() {
+        let run = "6df77065-0000-4000-8000-000000000001";
+        let workdir = "/srv/multica/ws-1/6df77065/workdir";
+        for provider in ["codex", "claude"] {
+            let o = v1::AgentSchedulerOperate {
+                task_id: format!("multica:{run}"),
+                op_id: format!("multica:{run}"),
+                role: "producer".into(),
+                kind: "create".into(),
+                provider: provider.into(),
+                directory: workdir.into(),
+                text: "first".into(),
+                ..Default::default()
+            };
+            assert!(valid(&o));
+            let scope = grant::Scope {
+                task_id: o.task_id.clone(),
+                contract_sha256: hex::encode(Sha256::digest(b"first")),
+                provider: provider.into(),
+                directory: workdir.into(),
+                model: "native-app".into(),
+                effort: "default".into(),
+            };
+            let parsed = parse(&o, &scope).unwrap();
+            let Inner::Create(r) = parsed.inner else {
+                panic!("a first turn creates a session");
+            };
+            assert_eq!(r.directory, "/srv/multica/ws-1");
+            assert_eq!(
+                r.prompt,
+                muster_agent::native_runtime::multica_workspace_prompt(workdir, "first")
+            );
+            // The grant still binds the run's own directory.
+            let moved = v1::AgentSchedulerOperate {
+                directory: "/srv/multica/ws-1".into(),
+                ..o.clone()
+            };
+            assert!(check_contract(&moved, &scope).is_err());
+        }
+        let other = v1::AgentSchedulerOperate {
+            task_id: format!("multica:{run}"),
+            op_id: format!("multica:{run}"),
+            role: "producer".into(),
+            kind: "create".into(),
+            provider: "gemini".into(),
+            directory: workdir.into(),
+            text: "first".into(),
+            ..Default::default()
+        };
+        assert!(!valid(&other));
+        assert!(matches!(
+            native_destination(&other.task_id, "/srv/multica/ws-1/other/workdir", "first"),
+            Err(Error::Invalid(_))
+        ));
     }
 }

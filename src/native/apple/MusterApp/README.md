@@ -81,9 +81,13 @@ differ.
 
 ## Where the files are (macOS)
 
-The daemon ships inside the bundle and runs as a LaunchAgent the app
-registers on first launch (SMAppService; approve it under System Settings
-› General › Login Items if asked):
+The daemon ships inside the bundle and launchd runs it from the system
+LaunchAgent `/Library/LaunchAgents/dev.linsheng.musterd.plist`
+([ADR 0227](../../../../docs/adr/0227-system-launchagent-startup-gate-and-full-restart.md)).
+When musterd is not running the app asks before its main page; the first
+start (and any start after the LaunchAgent's definition changed) asks for
+the administrator's password to write that file. Upgrading the app with an
+unchanged definition needs no password:
 
 | | |
 |---|---|
@@ -91,7 +95,8 @@ registers on first launch (SMAppService; approve it under System Settings
 | `Muster.app/Contents/Helpers/muster` | the command line, same origin; `alias muster=/Applications/Muster.app/Contents/Helpers/muster` (not next to the app executable: `muster` and `Muster` collide on a case-insensitive volume). Every Muster process on the Mac runs from the installed bundle, none from a build tree |
 | `Muster.app/Contents/Helpers/muster-panel` | the AppKit panel helper: the idle-compaction banner ([ADR 0087](../../../../docs/adr/0087-idle-compaction-on-a-locked-or-busy-mac.md)) and the Locked Use console cover, each one borderless and non-activating, on a main thread the daemon has none of. Not in `Contents/MacOS`: an AppKit process there takes `Muster.app` as its main bundle and registers with Launch Services under the app's own bundle id, which hid the app's windows from the Accessibility API ([ADR 0128](../../../../docs/adr/0128-the-panel-helper-keeps-its-own-identity.md)). Build it with `cargo build --release -p muster-platform --bin muster-panel` |
 | `Muster.app/Contents/Helpers/l4forwarder` | the TCP/UDP forwarder addon ([ADR 0107](../../../../docs/adr/0107-l4forwarder-in-muster-app.md)), copied from `release/l4forwarder` under `$CARGO_TARGET_DIR` or `addons/l4forwarder/target`; build it with `(cd addons/l4forwarder && cargo build --release --locked)`. musterd runs it while `l4forwarder.json` is in the state directory |
-| `Muster.app/Contents/Library/LaunchAgents/dev.linsheng.musterd.plist` | its LaunchAgent (`Apps/macOS/dev.linsheng.musterd.plist`) |
+| `Muster.app/Contents/Resources/SystemLaunchAgent/dev.linsheng.musterd.plist` | the LaunchAgent template (`Apps/macOS/dev.linsheng.musterd.system.plist`); the app writes its bytes to a fresh `/Library/LaunchAgents/dev.linsheng.musterd.plist`, root:wheel 0644 |
+| `Muster.app/Contents/Library/LaunchAgents/dev.linsheng.musterd.plist` | the SMAppService plist of older installations (`Apps/macOS/dev.linsheng.musterd.plist`), kept only so the app can unregister that job when it moves it |
 | `~/Library/Application Support/Muster/` | store (`musterd.db`), socket (`musterd.sock`), the app's own state, and `l4forwarder.json` when forwarding is configured |
 | `~/Library/Logs/Muster/musterd.log` | the daemon's log (`musterd --log`); the addon's is `l4forwarder.log` beside it |
 | `~/Library/Logs/Muster/app.log` | the app's own log, from its shared-Rust core at info, kept to two files of 8 MiB (`app.log`, `app.log.1`; [ADR 0137](../../../../docs/adr/0137-keep-the-desktop-apps-log-in-a-file.md)) |
@@ -110,11 +115,29 @@ a Mac administering its own daemon over the socket never prompts.
 Development builds: sign the Mac target with your team
 (`DEVELOPMENT_TEAM=… CODE_SIGN_STYLE=Automatic`); an unsigned build has
 no application identifier, so the keychain refuses it and the app runs
-with software keys. After every rebuild launchd still holds the previous
-build's code requirement for the agent (`spawn failed`, EX_CONFIG); the
-app re-registers it when the socket does not appear, and
-`launchctl bootout gui/$(id -u)/dev.linsheng.musterd` before launching
-does the same by hand.
+with software keys. Only the copy in `/Applications` touches launchd: a
+build run from DerivedData waits for a musterd you start yourself and says
+so before its main page.
+
+File protection (Settings › 文件保护, [ADR 0378](../../../../docs/adr/0378-endpoint-security-file-protection.md))
+is off unless you build it in. It needs Apple's Endpoint Security
+entitlement and provisioning profiles that carry it, so plain builds leave it
+out and keep their signature:
+
+```sh
+scripts/build-ffi.sh       # also builds libmuster_fileguard_ffi.a
+xcodebuild -project Muster.xcodeproj -scheme MusterMacFileGuard -configuration Release \
+  MUSTER_FILEGUARD=YES MUSTER_FILEGUARD_PROFILE="<extension profile>" \
+  MUSTER_MAC_PROFILE="<app profile with system-extension.install>" ... build
+```
+
+The scheme builds the `MusterFileGuard` system extension first; Muster.app
+embeds it in `Contents/Library/SystemExtensions` and signs with
+`Apps/macOS/MusterFileGuardHost.entitlements`. To check that it compiles
+without any signing: `xcodebuild -project Muster.xcodeproj -target
+MusterFileGuard CODE_SIGNING_ALLOWED=NO build`. Installing it is done from
+the settings page; macOS then asks for approval in System Settings and the
+extension needs Full Disk Access.
 
 ## Installing on this Mac
 
@@ -129,9 +152,18 @@ command or package installer is used.
 
 /Applications and a Developer ID signature give TCC and launchd a stable
 identity: the Accessibility grant (System Settings › Privacy & Security ›
-Accessibility › musterd) and the LaunchAgent survive rebuilds. A build
-from DerivedData signed with a development certificate works too, but
-every rebuild re-registers the agent and may lose TCC grants.
+Accessibility › musterd) and the LaunchAgent survive rebuilds.
+
+The script never writes `/Library/LaunchAgents`. It may reload a usable
+LaunchAgent that already matches the new bundle. Otherwise, on the next
+launch Muster asks macOS for administrator approval and writes a fresh plist
+from the template's bytes without copying extended attributes (ADR 0405).
+Muster starts `musterd` automatically and registers `muster-helper` separately;
+macOS may still ask the owner to approve background services.
+
+Removing Muster: `launchctl bootout gui/$(id -u)/dev.linsheng.musterd`, then
+`sudo rm /Library/LaunchAgents/dev.linsheng.musterd.plist` (the password
+again) and the app.
 
 ## Running it by hand
 
@@ -142,13 +174,61 @@ MUSTER_DIR=$HOME/.muster-dev target/release/musterd --relay 127.0.0.1:9443 --loo
 MUSTER_DIR=$HOME/.muster-dev open build/DerivedData/Build/Products/Debug/Muster.app   # or Run in Xcode
 ```
 
-With `MUSTER_DIR` set the app does not register the LaunchAgent and talks
+With `MUSTER_DIR` set the app does not touch launchd and talks
 to that directory's socket (keep the path short: macOS limits socket paths
 to 104 bytes). In the iPhone simulator,
 `xcodebuild ... CODE_SIGN_IDENTITY=-` (ad-hoc, not `CODE_SIGNING_ALLOWED=NO`):
 the keychain refuses an unsigned app (`-34018`) and the Secure Enclave
 device key then falls back to software. The simulator has no camera, so
 the join sheet shows the paste field; `muster invite` prints the text.
+
+## Remote screenshots and input (iOS)
+
+The `MusterRemoteDebug` scheme builds a UI-test runner that lets a Mac (or an
+agent on it) see and drive the Muster app on a phone or simulator without
+Xcode's Device Hub window (ADR 0396). It drives the app by its release bundle
+id, `dev.linsheng.muster`, so it works with whatever build is installed —
+TestFlight, App Store or a development build — and never installs or replaces
+the app. The runner itself is `dev.linsheng.muster.remotedebug.xctrunner`,
+signed with the team's wildcard development profile; no new App ID is needed.
+
+```sh
+# Once per change to Tests/MusterRemoteDebug (seconds; no Rust core needed)
+xcodebuild build-for-testing -project Muster.xcodeproj -scheme MusterRemoteDebug \
+  -destination generic/platform=iOS -derivedDataPath /tmp/remote-debug -allowProvisioningUpdates
+
+# The phone must be connected (cable, or Wi-Fi sync) and unlocked to start
+scripts/ios-remote-debug.py start --device <UDID> --products /tmp/remote-debug/Build/Products
+scripts/ios-remote-debug.py app activate           # bring Muster to the front
+scripts/ios-remote-debug.py screenshot shot.png    # the whole screen, keyboard and alerts included
+scripts/ios-remote-debug.py screenshot --jpeg 0.7 shot.jpg  # JPEG, quality 0.05 to 1
+scripts/ios-remote-debug.py tree                   # labelled elements with frames in points
+scripts/ios-remote-debug.py tap --label Agents     # or: tap X Y (points), --hold 1, --double
+scripts/ios-remote-debug.py type '你好 hello'       # into the focused field, one character at a time
+scripts/ios-remote-debug.py swipe 200 700 200 250  # scroll; --hold 1 to drag after a long press
+scripts/ios-remote-debug.py tree --app springboard # system alerts; tap --app springboard --label Allow
+scripts/ios-remote-debug.py stop
+```
+
+The runner answers HTTP only on the phone's `127.0.0.1`, reached through
+usbmuxd; a simulator's runner is on the Mac's own loopback. `start` makes a
+new bearer token each time and keeps it in a 0600 file under
+`~/Library/Caches/muster-remote-debug/`, with the xcodebuild log. Points are
+screenshot pixels divided by the `scale` that `status` reports. For a
+simulator build use `-destination 'generic/platform=iOS Simulator'` and pass
+the simulator's UDID to `start`; `--app <bundle id>` drives another app.
+Nothing unlocks a phone that is locked with a passcode, and iOS may lock it
+while the runner waits, so set Auto-Lock to Never on a test phone. On a phone,
+turn on Settings > Developer > Enable UI Automation and keep the screen awake
+while `start` runs: iOS can ask there to authenticate before it enables
+automation mode, and the runner fails with "Timed out while enabling
+automation mode" if nobody answers.
+
+`type` sends one character per XCTest call, about half a second each on a
+phone, because Muster's search field drops characters from one long call.
+`--fast` sends the text in one call for fields that keep up. Labels are
+localized, so system controls such as a search field's clear button are named
+in the phone's language.
 
 ## What is verified where
 

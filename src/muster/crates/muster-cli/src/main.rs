@@ -8,6 +8,10 @@ use muster_rpc::Client;
 
 #[derive(Parser, Debug)]
 #[command(name = "muster", about = "Muster command line")]
+#[cfg_attr(
+    windows,
+    command(version = option_env!("MUSTER_WINDOWS_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")))
+)]
 struct Args {
     /// musterd socket (default: musterd.sock in $MUSTER_DIR or the platform's
     /// state directory, e.g. ~/Library/Application Support/Muster on macOS)
@@ -36,10 +40,18 @@ enum Command {
     /// Print the authoritative shared RPC schema without connecting to a daemon.
     Schema,
 
+    /// OpenSSH AuthorizedKeysCommand. Pass %k for the offered public key.
+    SshAuthorizedKey {
+        blob: String,
+    },
     /// This device
     Info,
     /// Network, members, link state
     Status,
+    /// Select Basic or Advanced network access as the network admin.
+    NetworkAccess {
+        mode: String,
+    },
     /// Atomically change the signed virtual address plan; restart desktop daemons afterwards.
     Readdress {
         cidr: String,
@@ -82,6 +94,11 @@ enum Command {
     Remove {
         device: String,
     },
+    /// Rename an active member, addressed by name, fingerprint or device ID
+    Rename {
+        device: String,
+        name: String,
+    },
     /// Replace a member's scopes (and role). Modules: chats, agents and
     /// terminals are device-level switches; chats:<provider> (chatgpt,
     /// claude) and agents:<provider> (codex, claude, catdesk) count only under their
@@ -94,7 +111,14 @@ enum Command {
         role: String,
     },
     /// Inspect the desktop's registered public Presence candidate.
-    Presence,
+    Presence {
+        /// Register a local shell's public candidate (base64 SEC1).
+        #[arg(long)]
+        register: Option<String>,
+        /// Display the local candidate and its network enrollment on separate lines.
+        #[arg(long)]
+        summary: bool,
+    },
     /// Approve/revoke a member's desktop Presence key as the network admin.
     EnrollPresence {
         device: String,
@@ -113,12 +137,21 @@ enum Command {
         offer_agent: Option<bool>,
         #[arg(long)]
         offer_terminal: Option<bool>,
+        /// Offer TCP and UDP access to this device over Muster.
+        #[arg(long)]
+        offer_network: Option<bool>,
+        /// Receiver-owned Agents, Terminals and Network grant sets as a JSON file.
+        #[arg(long)]
+        service_grants: Option<PathBuf>,
         /// Offer this machine as an external task scheduler's runtime
         /// (`muster acp`). Off until set: it admits work this machine's owner
         /// did not start.
         #[arg(long)]
         offer_tasks: Option<bool>,
-        /// Let the Accessibility controller drive this app (bundle id, e.g. com.catpaw.cowork)
+        /// Let the Accessibility controller drive this app (bundle id, e.g. com.catpaw.cowork).
+        /// For Orca (com.stablyai.orca), which is not driven through
+        /// Accessibility, the entry lets Muster use the credential Orca
+        /// keeps on this Mac to control its sessions.
         #[arg(long = "ax-allow")]
         ax_allow: Vec<String>,
         /// Stop the Accessibility controller from driving this app (bundle id)
@@ -188,8 +221,9 @@ enum Command {
         session: String,
     },
     /// Desktop Chat mode: the conversations the Claude or ChatGPT app lists
-    /// (provider claude | codex); --all requests cached history, rebuilding when due
+    /// (provider ChatGPT, codex or Claude); --all requests cached history, rebuilding when due
     Chats {
+        #[arg(value_parser = chat_provider)]
         provider: String,
         #[arg(long)]
         all: bool,
@@ -197,6 +231,7 @@ enum Command {
     /// Show a desktop chat (a session id from `chats`) in its app, or a new
     /// one when omitted; then `send` / `messages` work on the printed id
     ChatOpen {
+        #[arg(value_parser = chat_provider)]
         provider: String,
         #[arg(default_value = "")]
         chat: String,
@@ -235,7 +270,7 @@ enum Command {
     },
     /// Ask macOS for Accessibility (drives the Claude desktop app); prints the state
     Accessibility,
-    /// A platform diagnostic: ax-dump [pid|App], ax-windows "<pid|App> [x,y]", ax-sessions [pid|App], ax-chat [Claude|ChatGPT], ax-chat-mode "<Claude|ChatGPT> <chat|code>", procs <suffix>, locked-use, lock, lock-field, unlock-probe, unlock-key-probe, idle-compact [on|off|status]
+    /// A platform diagnostic: ax-dump [pid|App], ax-windows "<pid|App> [x,y]", ax-sessions [pid|App], ax-chat [Claude|ChatGPT], ax-code (Windows), ax-chat-mode "<Claude|ChatGPT> <chat|code>", procs <suffix>, locked-use, lock, lock-field, unlock-probe, unlock-key-probe, idle-compact [on|off|status]
     Debug {
         what: String,
         #[arg(default_value = "")]
@@ -361,6 +396,20 @@ async fn resolve_device(client: &Client, text: &str) -> anyhow::Result<String> {
     }
 }
 
+fn presence_summary(info: &v1::PresenceInfo) -> String {
+    let candidate = if info.public_key.is_empty() {
+        "Not registered"
+    } else {
+        "Registered"
+    };
+    let enrollment = if info.enrolled {
+        "Enrolled"
+    } else {
+        "Not enrolled"
+    };
+    format!("Public candidate: {candidate}\nNetwork enrollment: {enrollment}")
+}
+
 fn print_status(s: &v1::NetworkStatus) {
     if !s.has_network {
         println!("no network (self {})", &s.self_id[..16]);
@@ -373,6 +422,9 @@ fn print_status(s: &v1::NetworkStatus) {
         &s.network_id[..16],
         s.vnet_cidr
     );
+    if !s.access_mode.is_empty() {
+        println!("network access: {}", s.access_mode);
+    }
     println!(
         "relay: {}  reflected: {}  pending joins: {}",
         s.relay, s.reflected_addr, s.pending_joins
@@ -430,6 +482,17 @@ fn print_op(resp: Resp) -> anyhow::Result<()> {
         other => println!("{other:?}"),
     }
     Ok(())
+}
+
+fn chat_provider(label: &str) -> Result<String, String> {
+    muster_core::apps::chat_app(label)
+        .map(|app| app.provider.to_owned())
+        .ok_or_else(|| {
+            format!(
+                "Choose a desktop chat provider ({})",
+                muster_core::apps::chat_providers().join(", ")
+            )
+        })
 }
 
 async fn json_rpc(client: &Client, path: &std::path::Path, timeout: u64) -> anyhow::Result<()> {
@@ -598,7 +661,7 @@ async fn serve_acp(argv: &[String]) -> anyhow::Result<()> {
         .clone()
         .or_else(|| muster_paths::state_dir().map(|d| muster_paths::socket_path(&d)))
         .unwrap_or_else(|| PathBuf::from("musterd.sock"));
-    let stream = tokio::net::UnixStream::connect(&path)
+    let stream = muster_local::connect(&path)
         .await
         .map_err(|e| anyhow::anyhow!("musterd at {}: {e}", path.display()))?;
     let client = muster_rpc::Client::new(stream);
@@ -620,7 +683,7 @@ async fn serve_acp(argv: &[String]) -> anyhow::Result<()> {
     }
     let host = std::sync::Arc::new(muster_acp::RpcHost::new(
         client,
-        &parsed.agent,
+        muster_core::apps::native_cli(&parsed.agent).map_or(parsed.agent.as_str(), |cli| cli.agent),
         forwarded_env(&parsed),
     ));
     muster_acp::serve(tokio::io::stdin(), tokio::io::stdout(), host, identity).await
@@ -652,8 +715,11 @@ async fn main() -> anyhow::Result<()> {
             return Ok(());
         }
     }
+    if matches!(&args.command, Command::SshAuthorizedKey { .. }) && args.target.is_some() {
+        anyhow::bail!("SSH key authorization requires the local daemon");
+    }
     let path = socket_path(&args);
-    let stream = tokio::net::UnixStream::connect(&path)
+    let stream = muster_local::connect(&path)
         .await
         .map_err(|e| anyhow::anyhow!("musterd at {}: {e}", path.display()))?;
     let local = Client::new(stream);
@@ -663,6 +729,13 @@ async fn main() -> anyhow::Result<()> {
     };
     match args.command {
         Command::Schema => unreachable!(),
+        Command::SshAuthorizedKey { blob } => {
+            let req = Req::AuthorizeLoginKey(v1::AuthorizeLoginKeyRequest { blob: blob.clone() });
+            if !matches!(client.call(req).await?, Resp::Ack(_)) {
+                anyhow::bail!("unexpected SSH authorization response");
+            }
+            println!("ecdsa-sha2-nistp256 {blob}");
+        }
         Command::Rpc { request, timeout } => json_rpc(&client, &request, timeout).await?,
         Command::Inspect { session } => {
             let target = args
@@ -821,6 +894,19 @@ async fn main() -> anyhow::Result<()> {
                 print_status(&s);
             }
         }
+        Command::Rename { device, name } => {
+            let device_id = resolve_device(&client, &device).await?;
+            let Resp::NetworkStatus(status) = client
+                .call(Req::NetworkRename(v1::NetworkRenameRequest {
+                    device_id,
+                    name,
+                }))
+                .await?
+            else {
+                anyhow::bail!("unexpected rename reply")
+            };
+            print_status(&status);
+        }
         Command::Scopes {
             device,
             scopes,
@@ -838,17 +924,29 @@ async fn main() -> anyhow::Result<()> {
                 print_status(&s);
             }
         }
-        Command::Presence => {
-            let Resp::PresenceInfo(info) =
-                client.call(Req::DevicePresence(Default::default())).await?
+        Command::Presence { register, summary } => {
+            use base64::Engine;
+            let public_key = register
+                .map(|s| base64::engine::general_purpose::STANDARD.decode(s))
+                .transpose()?
+                .unwrap_or_default();
+            let Resp::PresenceInfo(info) = client
+                .call(Req::DevicePresence(v1::DevicePresenceRequest {
+                    public_key,
+                }))
+                .await?
             else {
                 anyhow::bail!("unexpected Presence reply");
             };
-            println!(
-                "candidate_registered={} enrolled={}",
-                !info.public_key.is_empty(),
-                info.enrolled
-            );
+            if summary {
+                println!("{}", presence_summary(&info));
+            } else {
+                println!(
+                    "candidate_registered={} enrolled={}",
+                    !info.public_key.is_empty(),
+                    info.enrolled
+                );
+            }
         }
         Command::EnrollPresence {
             device,
@@ -882,6 +980,8 @@ async fn main() -> anyhow::Result<()> {
             allow_locked_control,
             offer_agent,
             offer_terminal,
+            offer_network,
+            service_grants,
             offer_tasks,
             ax_allow,
             ax_remove,
@@ -897,6 +997,8 @@ async fn main() -> anyhow::Result<()> {
                 || allow_locked_control.is_some()
                 || offer_agent.is_some()
                 || offer_terminal.is_some()
+                || offer_network.is_some()
+                || service_grants.is_some()
                 || offer_tasks.is_some()
                 || !ax_allow.is_empty()
                 || !ax_remove.is_empty()
@@ -921,6 +1023,12 @@ async fn main() -> anyhow::Result<()> {
                 if let Some(v) = offer_terminal {
                     policy.offer_terminal = v;
                 }
+                if let Some(offer) = offer_network {
+                    policy.offer_network = Some(offer);
+                }
+                if let Some(path) = service_grants {
+                    policy.service_grants = Some(serde_json::from_slice(&std::fs::read(path)?)?);
+                }
                 if let Some(v) = offer_tasks {
                     policy.offer_tasks = v;
                 }
@@ -939,6 +1047,15 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
             println!("open ports: {}", policy.open_ports.join(", "));
+            println!(
+                "offer network: {}",
+                policy
+                    .offer_network
+                    .map_or("existing port policy", |on| if on { "on" } else { "off" })
+            );
+            if let Some(grants) = policy.service_grants {
+                println!("service grants: {}", serde_json::to_string(&grants)?);
+            }
             println!("allow locked control: {}", policy.allow_locked_control);
             println!(
                 "offer agent: {}  offer terminal: {}  offer tasks: {}",
@@ -1126,7 +1243,10 @@ async fn main() -> anyhow::Result<()> {
                 .await?
             {
                 if !catalog.app_running {
-                    println!("the app is not running");
+                    println!(
+                        "{}",
+                        muster_core::apps::chat_window_unavailable(&catalog.provider)
+                    );
                 } else if !catalog.chat_mode {
                     println!("the app is not in its Chat mode; `chat-open` switches it");
                 }
@@ -1306,6 +1426,17 @@ async fn main() -> anyhow::Result<()> {
                 }))
                 .await?,
         )?,
+        Command::NetworkAccess { mode } => {
+            let Resp::NetworkStatus(status) = client
+                .call(Req::NetworkSetAccessMode(v1::NetworkSetAccessModeRequest {
+                    mode,
+                }))
+                .await?
+            else {
+                anyhow::bail!("unexpected network access reply");
+            };
+            print_status(&status);
+        }
         Command::Readdress { cidr, addresses } => {
             let mut resolved = std::collections::HashMap::new();
             for assignment in addresses {
@@ -1399,6 +1530,54 @@ async fn main() -> anyhow::Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn presence_summary_reports_candidate_and_enrollment_separately() {
+        for (public_key, enrolled, expected) in [
+            (
+                vec![],
+                false,
+                "Public candidate: Not registered\nNetwork enrollment: Not enrolled",
+            ),
+            (
+                vec![4; 65],
+                false,
+                "Public candidate: Registered\nNetwork enrollment: Not enrolled",
+            ),
+            (
+                vec![4; 65],
+                true,
+                "Public candidate: Registered\nNetwork enrollment: Enrolled",
+            ),
+        ] {
+            let info = v1::PresenceInfo {
+                public_key,
+                enrolled,
+                ..Default::default()
+            };
+            assert_eq!(presence_summary(&info), expected);
+        }
+    }
+
+    #[test]
+    fn desktop_chat_cli_resolves_the_app_label_and_preserves_the_wire_provider() {
+        for (label, expected) in [
+            ("ChatGPT", "codex"),
+            ("codex", "codex"),
+            ("Claude", "claude"),
+        ] {
+            for verb in ["chats", "chat-open"] {
+                let args = Args::try_parse_from(["muster", verb, label]).unwrap();
+                match args.command {
+                    Command::Chats { provider, .. } | Command::ChatOpen { provider, .. } => {
+                        assert_eq!(provider, expected)
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+        assert!(Args::try_parse_from(["muster", "chat-open", "orca"]).is_err());
+    }
+
+    #[test]
     fn rpc_json_rejects_unknown_fields_instead_of_dropping_mutation_parameters() {
         let request: Req = serde_json::from_str(r#"{"agent_respond":{"session":"s","interaction":"q","op_id":"one","answers":[{"question_id":"q1","option_ids":["a"]}]}}"#).unwrap();
         assert!(matches!(request, Req::AgentRespond(_)));
@@ -1442,5 +1621,49 @@ mod tests {
                 action: Some(muster_proto::v1::agent_scheduler_request::Action::Adopt(_))
             })
         ));
+    }
+
+    /// A local service wraps the ordinary request in its dispatch grant (ADR 0199).
+    #[test]
+    fn rpc_json_wraps_a_request_in_a_dispatch_grant() {
+        use muster_proto::v1::{AgentDispatchRequest, agent_dispatch_request::Action};
+        let request: Req = serde_json::from_str(
+            r#"{"agent_dispatch":{"action":{"create":{"grant":"svc","request":{"op_id":"o","provider":"claude","directory":"/d","prompt":"x","model":"m","effort":"high"}}}}}"#,
+        )
+        .unwrap();
+        let Req::AgentDispatch(AgentDispatchRequest {
+            action: Some(Action::Create(c)),
+        }) = request
+        else {
+            panic!("{request:?}")
+        };
+        assert_eq!(c.grant, "svc");
+        assert_eq!(c.request.unwrap().model, "m");
+        let request: Req = serde_json::from_str(
+            r#"{"agent_dispatch":{"action":{"send":{"grant":"svc","request":{"op_id":"o","session":"s","text":"/compact"}}}}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            request,
+            Req::AgentDispatch(AgentDispatchRequest {
+                action: Some(Action::Send(_))
+            })
+        ));
+        let request: Req = serde_json::from_str(
+            r#"{"agent_dispatch":{"action":{"grant":{"name":"svc","providers":["claude","codex"],"roots":["/d"],"ttl_seconds":86400}}}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            request,
+            Req::AgentDispatch(AgentDispatchRequest {
+                action: Some(Action::Grant(_))
+            })
+        ));
+        assert!(
+            serde_json::from_str::<Req>(
+                r#"{"agent_dispatch":{"action":{"send":{"grant":"svc","sesion":"s"}}}}"#
+            )
+            .is_err()
+        );
     }
 }
