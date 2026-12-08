@@ -781,6 +781,10 @@ struct WorkingGroup: View {
     let block: Muster_App_ChatBlock
     @Environment(\.conversationStyle) private var style
     private var disclosure = TranscriptDisclosure()
+
+    init(block: Muster_App_ChatBlock) {
+        self.block = block
+    }
     private var expansion: Binding<Bool> { disclosure.binding("working", id: block.id, defaultValue: block.defaultExpanded) }
     private var expanded: Bool { expansion.wrappedValue }
 
@@ -889,6 +893,11 @@ struct ActivityGroup: View, Equatable {
     private var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("activity", id: block.id, defaultValue: expanded) }
 
+    init(block: Muster_App_ChatBlock, expanded: Bool = false) {
+        self.block = block
+        self.expanded = expanded
+    }
+
     var body: some View {
         if style == .deepseek { deepseekBody } else { standardBody }
     }
@@ -938,6 +947,11 @@ struct ToolActivityRow: View {
     var expanded = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
+
+    init(row: Muster_App_ChatActivityRow, expanded: Bool = false) {
+        self.row = row
+        self.expanded = expanded
+    }
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
     private var symbol: String {
         switch row.category {
@@ -1028,6 +1042,11 @@ struct TurnChanges: View {
     private var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("changes", id: message.id, defaultValue: expanded) }
 
+    init(message: Muster_V1_AgentMessage, open: @escaping (String) -> Void = { _ in }) {
+        self.message = message
+        self.open = open
+    }
+
     var body: some View {
         if !message.usage.changes.isEmpty || message.usage.changesIncomplete {
             DisclosureGroup(isExpanded: expansion) {
@@ -1081,6 +1100,10 @@ struct CompactContext: View, Equatable {
 
     private var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("context", id: message.id, defaultValue: expanded) }
+
+    init(message: Muster_V1_AgentMessage) {
+        self.message = message
+    }
 
     var body: some View {
         DisclosureGroup(isExpanded: expansion) {

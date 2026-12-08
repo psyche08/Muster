@@ -217,7 +217,7 @@ public final class MusterModel: ObservableObject {
             #if os(macOS)
             if finish.exit {
                 core.answer(effect: id, ok: true)
-                NSApplication.shared.terminate(nil)
+                DesktopRestart.quit()
             } else {
                 DesktopUpdateLifecycle.restoreService()
                 core.answer(effect: id, ok: true)
@@ -227,10 +227,15 @@ public final class MusterModel: ObservableObject {
             #endif
         case .restartDesktop:
             #if os(macOS)
+            NSLog("muster: restart: effect received")
             do {
                 try DesktopRestart.schedule()
                 core.answer(effect: id, ok: true)
-                NSApplication.shared.terminate(nil)
+                core.desktopSetup(.dismiss)
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    DesktopRestart.quit()
+                }
             } catch {
                 core.answer(effect: id, ok: false, error: error.localizedDescription)
             }

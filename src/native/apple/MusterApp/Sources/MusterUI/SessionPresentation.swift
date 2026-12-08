@@ -12,6 +12,11 @@ struct ReasoningRow: View {
     private var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("reasoning", id: block.id, defaultValue: expanded) }
 
+    init(block: Muster_App_ChatBlock, expanded: Bool = false) {
+        self.block = block
+        self.expanded = expanded
+    }
+
     var body: some View {
         if style == .deepseek { deepseekBody } else { standardBody }
     }
@@ -55,6 +60,10 @@ struct SessionNotice: View {
     private var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("notice", id: block.id, defaultValue: expanded) }
 
+    init(block: Muster_App_ChatBlock) {
+        self.block = block
+    }
+
     var body: some View {
         DisclosureGroup(isExpanded: expansion) {
             Text(block.message.text).font(.caption.monospaced())
@@ -94,6 +103,11 @@ struct SessionDiffCard: View {
 
     private var disclosure = TranscriptDisclosure()
     private var expansion: Binding<Bool> { disclosure.binding("diff", id: file.id, defaultValue: expanded) }
+
+    init(file: Muster_App_ChatDiffFile, expanded: Bool = false) {
+        self.file = file
+        self.expanded = expanded
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
