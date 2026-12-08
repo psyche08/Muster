@@ -722,7 +722,7 @@ mod tests {
         )
         .unwrap();
         roster.insert(genesis).unwrap();
-        let mut record = DeviceRecord::new(peer.public_key(), "b", DeviceKind::Server);
+        let mut record = DeviceRecord::new(peer.public_key(), "b", DeviceKind::Desktop);
         record.scopes.insert("net:tcp/22".parse::<Scope>().unwrap());
         let add = Author {
             roster: &roster,

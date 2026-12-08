@@ -62,7 +62,20 @@ pub type NetworkId = EntryHash;
 pub enum DeviceKind {
     Desktop,
     Phone,
+    /// A Linux machine: a controlled-only device (ADR 0404).
     Server,
+}
+
+impl DeviceKind {
+    /// A controlled-only device offers its services to the network but never
+    /// acts on another member: every target refuses it as a subject
+    /// (`policy::authorize`), it holds no scopes and never counts as an
+    /// admin, so it cannot sign roster entries or create a network. Linux
+    /// devices (`Server`) are the only such kind. The kind is fixed by the
+    /// admin-signed `Add` and no `Update` changes it.
+    pub fn controlled_only(self) -> bool {
+        matches!(self, DeviceKind::Server)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -515,8 +528,10 @@ impl Member {
     pub fn active(&self) -> bool {
         !self.removed
     }
+    /// An active admin. A controlled-only device is never one, whatever its
+    /// record says, so entries it signs are never valid (ADR 0404).
     pub fn is_admin(&self) -> bool {
-        self.active() && self.record.role == Role::Admin
+        self.active() && self.record.role == Role::Admin && !self.record.kind.controlled_only()
     }
 }
 
@@ -1195,6 +1210,11 @@ impl Author<'_> {
         if !self.roster.is_empty() {
             return Err(Error::Rejected("roster already has a genesis".into()));
         }
+        if creator.kind.controlled_only() {
+            return Err(Error::Rejected(
+                "a controlled-only device cannot create a network; join one".into(),
+            ));
+        }
         creator.role = Role::Admin;
         if creator.kind != DeviceKind::Phone && creator.vip.is_none() {
             creator.vip = State {
@@ -1218,7 +1238,13 @@ impl Author<'_> {
     /// record already names one. A re-add of a removed device keeps the
     /// address its removal reserved: no active member holds it, and the
     /// device's stale routes still point there.
+    /// A controlled-only device joins as a member with no scopes: it never
+    /// acts on another device (ADR 0404).
     pub fn add(&self, mut record: DeviceRecord) -> Result<Entry, Error> {
+        if record.kind.controlled_only() {
+            record.role = Role::Member;
+            record.scopes.clear();
+        }
         if record.kind != DeviceKind::Phone && record.vip.is_none() {
             record.vip = match self.roster.state().member(&record.device_id) {
                 Some(previous) => previous.record.vip,
@@ -1229,6 +1255,21 @@ impl Author<'_> {
     }
 
     pub fn update(&self, device_id: DeviceId, update: DeviceUpdate) -> Result<Entry, Error> {
+        let controlled = self
+            .roster
+            .state()
+            .active(&device_id)
+            .is_some_and(|m| m.record.kind.controlled_only());
+        if controlled && update.role == Some(Role::Admin) {
+            return Err(Error::Rejected(
+                "a controlled-only device cannot be an admin".into(),
+            ));
+        }
+        if controlled && update.scopes.as_ref().is_some_and(|s| !s.is_empty()) {
+            return Err(Error::Rejected(
+                "a controlled-only device holds no access to other devices".into(),
+            ));
+        }
         self.on_head(Body::Update { device_id, update })
     }
 
@@ -1300,6 +1341,88 @@ mod tests {
 
     fn cidr() -> (Ipv4Addr, u8) {
         (Ipv4Addr::new(192, 168, 14, 0), 24)
+    }
+
+    /// ADR 0404: a Linux device joins with no scopes, never becomes an
+    /// admin, and nothing it signs enters the roster, even after an older
+    /// admin promoted it with an entry this rule did not yet refuse.
+    #[test]
+    fn controlled_only_device_never_holds_authority() {
+        let admin = SoftSigner::generate();
+        let linux = SoftSigner::generate();
+        let mut roster = Roster::new();
+        fn by<'a>(roster: &'a Roster, signer: &'a SoftSigner) -> Author<'a> {
+            Author { roster, signer }
+        }
+        assert!(
+            Author {
+                roster: &roster,
+                signer: &linux
+            }
+            .genesis("home", cidr(), record(&linux, "spark", DeviceKind::Server))
+            .is_err(),
+            "a controlled-only device cannot create a network"
+        );
+        let genesis = by(&roster, &admin)
+            .genesis("home", cidr(), record(&admin, "mac", DeviceKind::Desktop))
+            .unwrap();
+        roster.insert(genesis).unwrap();
+        let mut joining = record(&linux, "spark", DeviceKind::Server);
+        joining.role = Role::Admin;
+        joining.scopes.insert(Scope::ALL_NET);
+        joining.scopes.insert(Scope::Terminals);
+        roster
+            .insert(by(&roster, &admin).add(joining).unwrap())
+            .unwrap();
+        let id = linux.public_key().device_id();
+        let member = roster.state().active(&id).unwrap();
+        assert_eq!(member.record.role, Role::Member);
+        assert!(member.record.scopes.is_empty());
+        assert!(member.record.vip.is_some(), "it still serves on the vnet");
+
+        let promote = DeviceUpdate {
+            role: Some(Role::Admin),
+            ..DeviceUpdate::default()
+        };
+        assert!(by(&roster, &admin).update(id, promote.clone()).is_err());
+        let grant = DeviceUpdate {
+            scopes: Some([Scope::ALL_NET].into()),
+            ..DeviceUpdate::default()
+        };
+        assert!(by(&roster, &admin).update(id, grant).is_err());
+        let rename = DeviceUpdate {
+            name: Some("spark-a".into()),
+            scopes: Some(BTreeSet::new()),
+            ..DeviceUpdate::default()
+        };
+        roster
+            .insert(by(&roster, &admin).update(id, rename).unwrap())
+            .unwrap();
+
+        // An older admin's promotion still folds, but confers nothing.
+        let promoted = by(&roster, &admin)
+            .on_head(Body::Update {
+                device_id: id,
+                update: promote,
+            })
+            .unwrap();
+        roster.insert(promoted).unwrap();
+        assert_eq!(roster.state().active(&id).unwrap().record.role, Role::Admin);
+        assert!(!roster.state().is_admin(&id));
+        let outsider = SoftSigner::generate();
+        let forged = Author {
+            roster: &roster,
+            signer: &linux,
+        }
+        .add(record(&outsider, "laptop", DeviceKind::Desktop))
+        .unwrap();
+        assert!(roster.insert(forged).is_err());
+        assert!(
+            roster
+                .state()
+                .active(&outsider.public_key().device_id())
+                .is_none()
+        );
     }
 
     #[test]

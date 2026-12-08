@@ -518,3 +518,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0401](0401-promote-pairing-with-one-reader.md) | Accepted | Keep the existing reader when promoting a pairing connection |
 | [0402](0402-product-version-1-5-0.md) | Accepted | Set the native product version to 1.5.0 |
 | [0403](0403-product-version-1-6-0-on-main.md) | Accepted; version check verified, release pending | Release 1.6.0 from main with the 1.5.0 line merged in |
+| [0404](0404-linux-controlled-only-with-tpm.md) | Accepted; source and Linux CI verified, device acceptance pending | Linux devices are controlled only, with a TPM device key |

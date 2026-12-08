@@ -601,6 +601,13 @@ fn authorize_request(
         let Some(member) = state.active(&peer) else {
             return Err(Error::Unauthorized("not an active member".into()));
         };
+        // Linux devices are controlled only (ADR 0404): no request of theirs
+        // is served here, not even the member-level ones.
+        if member.record.kind.controlled_only() {
+            return Err(Error::Unauthorized(
+                "a controlled-only (Linux) device cannot use other devices".into(),
+            ));
+        }
         if matches!(request, Req::DeviceSetBlackout(_))
             && member.record.kind != muster_core::DeviceKind::Phone
         {
