@@ -2,6 +2,7 @@
 // Settings asks for it). The owner keeps the text: edits come back through
 // onChange, Enter through onSubmit.
 import { EnterAction, FieldEditor, KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from './Keyboard';
+import { KeyCode } from '@kit.InputKit';
 
 let nextField = 0;
 
@@ -79,7 +80,7 @@ export struct MusterTextArea {
 
   @Builder
   keyboard() {
-    MusterKeyboard({ target: this.target(), enter: this.submitOnEnter ? EnterAction.Done : EnterAction.NewLine,
+    MusterKeyboard({ target: this.target(), enterAction: this.submitOnEnter ? EnterAction.Done : EnterAction.NewLine,
       compact: this.compactKeyboard })
   }
 }
@@ -132,6 +133,6 @@ export struct MusterTextInput {
 
   @Builder
   keyboard() {
-    MusterKeyboard({ target: this.target(), enter: EnterAction.Done })
+    MusterKeyboard({ target: this.target(), enterAction: EnterAction.Done })
   }
 }

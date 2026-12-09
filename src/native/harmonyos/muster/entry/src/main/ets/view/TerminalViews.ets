@@ -163,7 +163,7 @@ export struct TerminalView {
 
   @Builder
   keyboard() {
-    MusterKeyboard({ target: this.terminalTarget(), enter: EnterAction.Return, compact: this.layout.flex })
+    MusterKeyboard({ target: this.terminalTarget(), enterAction: EnterAction.Return, compact: this.layout.flex })
   }
 
   // Top and bottom: the keyboard is up from the start, below the crease.

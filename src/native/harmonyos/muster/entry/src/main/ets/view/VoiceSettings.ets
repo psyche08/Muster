@@ -18,7 +18,7 @@ export struct VoiceInputSettings {
   @Local model: string = '';
   @Local language: string = '';
   @Local apiKey: string = '';
-  @Local enabled: boolean = true;
+  @Local voiceOn: boolean = true;
   private loaded: boolean = false;
 
   aboutToAppear(): void { this.load(); }
@@ -56,7 +56,7 @@ export struct VoiceInputSettings {
     this.baseUrl = this.status.baseUrl ?? '';
     this.model = this.status.model ?? '';
     this.language = this.status.language ?? '';
-    this.enabled = this.status.enabled === true;
+    this.voiceOn = this.status.enabled === true;
     this.preset = this.presets().find((p: pb.v1.IVoiceInputPreset): boolean =>
       p.id !== 'custom' && p.apiFormat === this.format && p.baseUrl === this.baseUrl)?.id ?? 'custom';
   }
@@ -66,7 +66,7 @@ export struct VoiceInputSettings {
     this.apiKey = '';
     this.loaded = true;
     this.core.send({ voiceInput: {
-      action: pb.v1.VoiceInputRequest.Action.SAVE, enabled: this.enabled, apiFormat: this.format,
+      action: pb.v1.VoiceInputRequest.Action.SAVE, enabled: this.voiceOn, apiFormat: this.format,
       baseUrl: this.baseUrl.trim(), model: this.model.trim(), language: this.language.trim(), apiKey: key } });
   }
 
@@ -118,8 +118,8 @@ export struct VoiceInputSettings {
         }.width('100%').alignItems(HorizontalAlign.Start)
         Row() {
           Text($r('app.string.voice_show_mic')).fontSize(14).layoutWeight(1)
-          Toggle({ type: ToggleType.Switch, isOn: this.enabled })
-            .onChange((on: boolean): void => { this.enabled = on; })
+          Toggle({ type: ToggleType.Switch, isOn: this.voiceOn })
+            .onChange((on: boolean): void => { this.voiceOn = on; })
         }.width('100%')
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Button($r('app.string.common_save')).height(40).borderRadius(10).margin({ right: 8, bottom: 8 })
@@ -137,7 +137,7 @@ export struct VoiceInputSettings {
               .enabled(!this.busy())
               .onClick((): void => {
                 this.apiKey = '';
-                this.enabled = false;
+                this.voiceOn = false;
                 this.core.send({ voiceInput: { action: pb.v1.VoiceInputRequest.Action.CLEAR_KEY } });
               })
           }

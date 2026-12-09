@@ -2,7 +2,7 @@
 // within Agents and Terminals, which device. The core owns both choices;
 // these only render them and send the intent.
 import { MusterCore, ViewModel } from '../core/MusterCore';
-import { str } from '../core/Strings';
+import { plain, str } from '../core/Strings';
 import { muster as pb } from '../proto/muster';
 
 /** The tab the core says the screen belongs to (Home counts as Agents). */
@@ -159,7 +159,7 @@ export struct DeviceTabs {
     }
     .padding({ left: 12, right: 12, top: 7, bottom: 7 }).borderRadius(16)
     .backgroundColor(this.selected === id ? $r('app.color.accent') : $r('sys.color.comp_background_tertiary'))
-    .accessibilityText(name)
+    .accessibilityText(plain(name))
     .accessibilitySelected(this.selected === id)
     .onClick((): void => { this.select(id); })
     .gesture(LongPressGesture().onAction((): void => { if (id !== '*') this.details(id); }))
