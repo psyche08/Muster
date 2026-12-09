@@ -853,6 +853,43 @@ extension EnvironmentValues {
     }
 }
 
+/// A running turn's clock and tokens beside its Working title (ADR 0411).
+/// Rust decides the start time and the token label; only the clock ticks here.
+enum WorkingProgress {
+    /// "45s", "1m 12s", "2h 5m": whole seconds since the turn started.
+    static func elapsed(_ seconds: Int64) -> String {
+        let s = max(0, seconds)
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return "\(s / 60)m \(s % 60)s" }
+        return "\(s / 3600)h \(s % 3600 / 60)m"
+    }
+
+    /// "Working · 1m 12s · 3.4k tokens", leaving out what Rust does not know.
+    static func title(_ block: Muster_App_ChatBlock, now: Date) -> String {
+        guard block.hasProgress else { return block.title }
+        let started = block.progress.startedUnix
+        let clock = started > 0 ? elapsed(Int64(now.timeIntervalSince1970) - Int64(started)) : ""
+        return [block.title, clock, block.progress.tokensLabel].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// The Working title, ticking once a second while the turn has a clock. One
+/// line, so a measured row keeps its height as the clock grows.
+struct WorkingTitle<Content: View>: View {
+    let block: Muster_App_ChatBlock
+    @ViewBuilder let content: (String) -> Content
+
+    var body: some View {
+        if block.hasProgress && block.progress.startedUnix > 0 {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                content(WorkingProgress.title(block, now: context.date))
+            }
+        } else {
+            content(WorkingProgress.title(block, now: Date()))
+        }
+    }
+}
+
 struct WorkingGroup: View {
     let block: Muster_App_ChatBlock
     @Environment(\.conversationStyle) private var style
@@ -866,9 +903,9 @@ struct WorkingGroup: View {
         Group {
             if block.children.isEmpty && block.details.isEmpty {
                 if style == .deepseek {
-                    DeepSeekRowTitle(title: block.title, expanded: false, running: !block.completed)
+                    WorkingTitle(block: block) { DeepSeekRowTitle(title: $0, expanded: false, running: !block.completed) }
                 } else {
-                    Label(block.title, systemImage: "circle.dotted")
+                    WorkingTitle(block: block) { Label($0, systemImage: "circle.dotted").lineLimit(1) }
                         .foregroundStyle(.secondary)
                 }
             } else if style == .deepseek {
@@ -885,10 +922,10 @@ struct WorkingGroup: View {
     private var deepseekGroup: some View {
         VStack(alignment: .leading, spacing: DeepSeekChat.titleGap) {
             Button { expansion.wrappedValue.toggle() } label: {
-                DeepSeekRowTitle(title: block.title, expanded: expanded, running: !block.completed)
+                WorkingTitle(block: block) { DeepSeekRowTitle(title: $0, expanded: expanded, running: !block.completed) }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(block.title)
+            .accessibilityLabel(WorkingProgress.title(block, now: Date()))
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
                 VStack(alignment: .leading, spacing: DeepSeekChat.rowGap) { rows }
@@ -903,13 +940,13 @@ struct WorkingGroup: View {
             Button { expansion.wrappedValue.toggle() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: block.completed ? "checkmark.circle" : "circle.dotted")
-                    Text(block.title)
+                    WorkingTitle(block: block) { Text($0).lineLimit(1) }
                     Spacer(minLength: 0)
                     Image(systemName: expanded ? "chevron.down" : "chevron.right").chatFont(.caption)
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
-            .accessibilityLabel(block.title)
+            .accessibilityLabel(WorkingProgress.title(block, now: Date()))
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
                 VStack(alignment: .leading, spacing: 12) { rows }

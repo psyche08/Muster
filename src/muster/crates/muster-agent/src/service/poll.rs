@@ -157,6 +157,11 @@ impl AgentService {
                 open.meta = viewer.meta().clone();
                 open.custom_title = viewer.custom_title();
                 open.notice = viewer.transcript_notice().to_owned();
+                // Token counts can arrive without a message (Codex
+                // `token_count`); a changed count is news of its own.
+                let progress = viewer.progress();
+                let progressed = open.progress != progress;
+                open.progress = progress;
                 open.viewer = Some(viewer);
                 match result {
                     Ok((stat, Some(polled))) => {
@@ -180,7 +185,7 @@ impl AgentService {
                             .iter()
                             .any(|m| m.kind == MessageKind::TurnSummary || m.role == Role::User);
                         open.messages.extend(polled.messages);
-                        let touched = !emitted.is_empty() || polled.meta_changed;
+                        let touched = !emitted.is_empty() || polled.meta_changed || progressed;
                         let (title, custom) = (open.meta.title.clone(), open.custom_title);
                         if let Some(d) = inner.catalog.get_mut(&id).filter(|_| unchanged) {
                             Self::refine_catalog_title(d, title, custom);

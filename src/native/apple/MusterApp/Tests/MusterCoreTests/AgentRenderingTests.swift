@@ -6,6 +6,22 @@ import MusterCore
 @testable import MusterUI
 
 final class AgentRenderingTests: XCTestCase {
+    /// The clock and the Rust token label beside a running turn's title,
+    /// with nothing shown for what Rust left out (ADR 0411).
+    func testWorkingTitleShowsElapsedTimeAndTokens() {
+        XCTAssertEqual([-3, 0, 45, 72, 3599, 3600, 7_510].map { WorkingProgress.elapsed($0) },
+                       ["0s", "0s", "45s", "1m 12s", "59m 59s", "1h 0m", "2h 5m"])
+        var block = Muster_App_ChatBlock(); block.kind = "working"; block.title = "Working"
+        let now = Date(timeIntervalSince1970: 1_700_000_072)
+        XCTAssertEqual(WorkingProgress.title(block, now: now), "Working")
+        block.progress.startedUnix = 1_700_000_000
+        XCTAssertEqual(WorkingProgress.title(block, now: now), "Working · 1m 12s")
+        block.progress.tokensLabel = "3.4k tokens"
+        XCTAssertEqual(WorkingProgress.title(block, now: now), "Working · 1m 12s · 3.4k tokens")
+        block.progress.startedUnix = 0
+        XCTAssertEqual(WorkingProgress.title(block, now: now), "Working · 3.4k tokens")
+    }
+
     @MainActor
     func testInlineCodexQuestionStartsWithItsOptionsExposed() throws {
         let q = Muster_V1_InteractionQuestion.with {

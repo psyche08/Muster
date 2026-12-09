@@ -4,6 +4,7 @@ mod options;
 mod process;
 pub(crate) mod program;
 mod translate;
+pub(super) use translate::CLAUDE_PENDING;
 mod workspace;
 use super::{Action, Error, diagnostic, render, string};
 use muster_proto::v1::{AgentSession, QuestionAnswer};

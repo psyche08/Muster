@@ -7542,6 +7542,9 @@ export namespace muster {
 
             /** AgentSession lastTurnUnix */
             lastTurnUnix?: (number|Long|null);
+
+            /** AgentSession turnProgress */
+            turnProgress?: (muster.v1.ITurnProgress|null);
         }
 
         /** Represents an AgentSession. */
@@ -7643,6 +7646,9 @@ export namespace muster {
             /** AgentSession lastTurnUnix. */
             public lastTurnUnix: (number|Long);
 
+            /** AgentSession turnProgress. */
+            public turnProgress?: (muster.v1.ITurnProgress|null);
+
             /**
              * Creates a new AgentSession instance using the specified properties.
              * @param [properties] Properties to set
@@ -7670,6 +7676,70 @@ export namespace muster {
 
             /**
              * Gets the default type url for AgentSession
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a TurnProgress. */
+        interface ITurnProgress {
+
+            /** TurnProgress startedUnix */
+            startedUnix?: (number|Long|null);
+
+            /** TurnProgress outputTokens */
+            outputTokens?: (number|Long|null);
+
+            /** TurnProgress tokensKnown */
+            tokensKnown?: (boolean|null);
+        }
+
+        /** Represents a TurnProgress. */
+        class TurnProgress implements ITurnProgress {
+
+            /**
+             * Constructs a new TurnProgress.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.ITurnProgress);
+
+            /** TurnProgress startedUnix. */
+            public startedUnix: (number|Long);
+
+            /** TurnProgress outputTokens. */
+            public outputTokens: (number|Long);
+
+            /** TurnProgress tokensKnown. */
+            public tokensKnown: boolean;
+
+            /**
+             * Creates a new TurnProgress instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns TurnProgress instance
+             */
+            public static create(properties?: muster.v1.ITurnProgress): muster.v1.TurnProgress;
+
+            /**
+             * Encodes the specified TurnProgress message. Does not implicitly {@link muster.v1.TurnProgress.verify|verify} messages.
+             * @param message TurnProgress message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.ITurnProgress, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a TurnProgress message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns TurnProgress
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.TurnProgress;
+
+            /**
+             * Gets the default type url for TurnProgress
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -24900,6 +24970,9 @@ export namespace muster {
 
             /** ChatBlock detailsError */
             detailsError?: (string|null);
+
+            /** ChatBlock progress */
+            progress?: (muster.app.IChatTurnProgress|null);
         }
 
         /** Represents a ChatBlock. */
@@ -24950,6 +25023,9 @@ export namespace muster {
             /** ChatBlock detailsError. */
             public detailsError: string;
 
+            /** ChatBlock progress. */
+            public progress?: (muster.app.IChatTurnProgress|null);
+
             /**
              * Creates a new ChatBlock instance using the specified properties.
              * @param [properties] Properties to set
@@ -24977,6 +25053,64 @@ export namespace muster {
 
             /**
              * Gets the default type url for ChatBlock
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a ChatTurnProgress. */
+        interface IChatTurnProgress {
+
+            /** ChatTurnProgress startedUnix */
+            startedUnix?: (number|Long|null);
+
+            /** ChatTurnProgress tokensLabel */
+            tokensLabel?: (string|null);
+        }
+
+        /** Represents a ChatTurnProgress. */
+        class ChatTurnProgress implements IChatTurnProgress {
+
+            /**
+             * Constructs a new ChatTurnProgress.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IChatTurnProgress);
+
+            /** ChatTurnProgress startedUnix. */
+            public startedUnix: (number|Long);
+
+            /** ChatTurnProgress tokensLabel. */
+            public tokensLabel: string;
+
+            /**
+             * Creates a new ChatTurnProgress instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns ChatTurnProgress instance
+             */
+            public static create(properties?: muster.app.IChatTurnProgress): muster.app.ChatTurnProgress;
+
+            /**
+             * Encodes the specified ChatTurnProgress message. Does not implicitly {@link muster.app.ChatTurnProgress.verify|verify} messages.
+             * @param message ChatTurnProgress message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IChatTurnProgress, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a ChatTurnProgress message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns ChatTurnProgress
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.ChatTurnProgress;
+
+            /**
+             * Gets the default type url for ChatTurnProgress
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */

@@ -249,6 +249,7 @@ async fn slow_poll_releases_catalog_and_cannot_overwrite_replaced_viewer() {
                 meta,
                 custom_title: false,
                 notice: String::new(),
+                progress: None,
                 messages: vec![],
                 last_used: Instant::now(),
                 stat: (std::time::SystemTime::UNIX_EPOCH, 0),

@@ -194,7 +194,7 @@ fn codex_usage(rt: &NativeRuntime, s: &Session, p: &Value) -> Result<(), Error> 
     rt.item(&s.id, &key, body)
 }
 /// Claude's message usage awaiting its turn's `result`, keyed by message id.
-const CLAUDE_PENDING: &str = "usage:claude-pending";
+pub(in crate::cli) const CLAUDE_PENDING: &str = "usage:claude-pending";
 /// `[input including cache, output, cache read, cache write, 1-hour writes]`
 /// of one Claude API response. Claude's `input_tokens` excludes cache reads
 /// and writes; the shared accounting counts them as input.

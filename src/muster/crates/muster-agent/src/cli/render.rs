@@ -238,6 +238,42 @@ pub(super) fn project(
     }
     Ok((messages, pending))
 }
+/// The turn a send opened and no `turn:` boundary has closed (ADR 0411):
+/// when the send was journaled and the output tokens its responses reported
+/// so far. Codex sums the turn's `usage:<turn>` item; Claude's responses wait
+/// in the pending item until the turn's `result`, which clears it.
+pub(super) fn progress(items: &[Value]) -> Option<muster_proto::v1::TurnProgress> {
+    use super::runtime::CLAUDE_PENDING;
+    let id = |item: &Value| item["itemId"].as_str().unwrap_or_default().to_owned();
+    let start = items
+        .iter()
+        .rposition(|i| id(i).starts_with("turn:") || id(i).starts_with("user:"))?;
+    if !id(&items[start]).starts_with("user:") {
+        return None;
+    }
+    let mut output = None;
+    for item in &items[start..] {
+        let body = &item["body"];
+        if body["kind"] == "usage" && id(item) != CLAUDE_PENDING && id(item).starts_with("usage:") {
+            *output.get_or_insert(0) += body["output"].as_u64().unwrap_or(0);
+        }
+    }
+    if let Some(pending) = items
+        .iter()
+        .find(|i| id(i) == CLAUDE_PENDING)
+        .and_then(|i| i["body"]["pending"].as_object())
+        .filter(|p| !p.is_empty())
+    {
+        for request in pending.values() {
+            *output.get_or_insert(0) += request["counts"][1].as_u64().unwrap_or(0);
+        }
+    }
+    Some(muster_proto::v1::TurnProgress {
+        started_unix: items[start]["observedAt"].as_u64().unwrap_or(0) / 1000,
+        output_tokens: output.unwrap_or(0),
+        tokens_known: output.is_some(),
+    })
+}
 /// The usage footer of a finished CLI turn. Its cost is the sum of the
 /// requests' own estimates, as transcript turns are priced (ADR 0375).
 fn turn_summary(key: &str, usage: &Value, ts_unix: u64) -> Option<AgentMessage> {
@@ -291,6 +327,33 @@ mod tests {
         let (messages, _) = project("s", &[item]).unwrap();
         assert_eq!(messages[0].kind, "turn_status");
         assert_eq!(messages[0].text, "Turn: failed\nPlease upgrade Codex.");
+    }
+    #[test]
+    fn a_running_turn_reports_its_send_time_and_output_so_far() {
+        let finished = vec![
+            json!({"itemId":"user:a","observedAt":1_000,"body":{"kind":"message","role":"user","blocks":[]}}),
+            json!({"itemId":"usage:t1","observedAt":2_000,"body":{"kind":"usage","output":50}}),
+            json!({"itemId":"turn:t1","observedAt":3_000,"body":{"kind":"turn","state":"completed"}}),
+        ];
+        assert!(progress(&finished).is_none(), "a closed turn is not running");
+        // Codex: the new turn's usage item, not the previous turn's.
+        let mut codex = finished.clone();
+        codex.push(json!({"itemId":"user:b","observedAt":60_000,"body":{"kind":"message","role":"user","blocks":[]}}));
+        let waiting = progress(&codex).unwrap();
+        assert_eq!(waiting.started_unix, 60);
+        assert!(!waiting.tokens_known, "no response has reported usage yet");
+        codex.push(json!({"itemId":"usage:t2","observedAt":61_000,"body":{"kind":"usage","output":1234}}));
+        let running = progress(&codex).unwrap();
+        assert!(running.tokens_known);
+        assert_eq!(running.output_tokens, 1234);
+        // Claude: the pending item, wherever the journal first placed it.
+        let claude = vec![
+            json!({"itemId":"usage:claude-pending","observedAt":62_000,"body":{"kind":"usage","pending":{
+                "m1":{"counts":[100,40,0,0,0]},"m2":{"counts":[100,2,0,0,0]}}}}),
+            json!({"itemId":"user:c","observedAt":61_000,"body":{"kind":"message","role":"user","blocks":[]}}),
+        ];
+        let running = progress(&claude).unwrap();
+        assert_eq!((running.started_unix, running.output_tokens), (61, 42));
     }
     #[test]
     fn a_finished_turn_carries_its_usage_footer() {

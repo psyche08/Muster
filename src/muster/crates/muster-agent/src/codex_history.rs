@@ -835,6 +835,9 @@ impl Viewer for History {
     fn state(&self) -> SessionState {
         SessionState::Unknown
     }
+    fn progress(&self) -> Option<muster_proto::v1::TurnProgress> {
+        self.usage.tracker.progress()
+    }
     fn transcript_notice(&self) -> &str {
         &self.notice
     }

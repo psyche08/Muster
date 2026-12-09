@@ -338,6 +338,11 @@ impl Reader {
         self.state
     }
 
+    /// The turn the records leave open, as far as they go (ADR 0411).
+    pub fn progress(&self) -> Option<muster_proto::v1::TurnProgress> {
+        self.usage.progress()
+    }
+
     /// The source was rewritten: earlier messages are void.
     pub fn reset(&mut self) {
         self.usage = Default::default();
@@ -842,6 +847,9 @@ impl Viewer for JsonlViewer {
     }
     fn state(&self) -> SessionState {
         self.reader.state
+    }
+    fn progress(&self) -> Option<muster_proto::v1::TurnProgress> {
+        self.reader.progress()
     }
     fn transcript_notice(&self) -> &str {
         if self.subagent && self.encrypted_history && !self.readable {

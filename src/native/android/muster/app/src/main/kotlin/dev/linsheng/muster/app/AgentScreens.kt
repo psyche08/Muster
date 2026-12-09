@@ -72,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -98,6 +99,7 @@ import com.google.protobuf.ByteString
 import dev.linsheng.muster.app.input.MusterTextField
 import dev.linsheng.muster.core.MusterCore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import muster.app.ChatBlock
@@ -903,10 +905,12 @@ private fun Chevron(expanded: Boolean) {
 /** A turn's working phase: commentary and tool groups, folded once the turn completes. */
 @Composable
 fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
+    val title = rememberWorkingTitle(block)
     if (block.childrenCount == 0 && block.details.isEmpty()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(block.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         return
     }
@@ -921,7 +925,7 @@ fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
         ) {
             if (block.completed) Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = secondary)
             else CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(block.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Chevron(expanded)
         }
         if (expanded) {
@@ -937,6 +941,42 @@ fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
             WorkDetails(block, core)
         }
     }
+}
+
+/** "45s", "1m 12s", "2h 5m": whole seconds since a running turn started (ADR 0411). */
+fun elapsedLabel(seconds: Long): String {
+    val s = maxOf(0L, seconds)
+    return when {
+        s < 60 -> "${s}s"
+        s < 3600 -> "${s / 60}m ${s % 60}s"
+        else -> "${s / 3600}h ${s % 3600 / 60}m"
+    }
+}
+
+/**
+ * "Working · 1m 12s · 3.4k tokens" (ADR 0411): Rust decides the start time and
+ * the token label, and leaves out what it does not know; only the clock is
+ * computed here.
+ */
+fun workingTitle(block: ChatBlock, nowSeconds: Long): String {
+    if (!block.hasProgress()) return block.title
+    val started = block.progress.startedUnix
+    val clock = if (started > 0) elapsedLabel(nowSeconds - started) else ""
+    return listOf(block.title, clock, block.progress.tokensLabel).filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
+/** The Working title, ticking once a second while the running turn has a clock. */
+@Composable
+private fun rememberWorkingTitle(block: ChatBlock): String {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    val ticking = block.hasProgress() && block.progress.startedUnix > 0
+    LaunchedEffect(block.id, ticking) {
+        while (ticking) {
+            now = System.currentTimeMillis() / 1000
+            delay(1000 - System.currentTimeMillis() % 1000)
+        }
+    }
+    return workingTitle(block, now)
 }
 
 /**

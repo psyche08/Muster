@@ -297,6 +297,9 @@ internal sealed class Desktop : Form
                 return;
             if (Interlocked.Exchange(ref pending, null) is {} v)
                 Render(v);
+            // A running turn's clock ticks between view models (ADR 0411).
+            else if (current is { Screen: Page.Chat } && transcript.ClockTicked())
+                Render(current);
             jump.UpdateAvailability();
             while (effects.TryDequeue(out var item))
                 EffectReceived(item.Item1, item.Item2);
