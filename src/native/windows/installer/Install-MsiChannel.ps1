@@ -10,11 +10,18 @@ services at the fixed Program Files\Muster\versions\managed path. This script
 adds the one registration Windows Installer has no table for, the console
 worker task, and adopts a machine set up from the portable ZIP: it removes the
 ZIP's service registrations (which point into a versioned directory) so the
-MSI can own them. The device identity and user data stay where they are.
+MSI can own them.
+
+Run it again with a newer baseline MSI when patches cannot reach the installed
+one. Every baseline has the same product code, so the script first uninstalls
+the installed baseline and its patches, then installs the new one. The device
+identity and user data stay where they are. The node is offline while the
+script runs.
 
 Run it from an elevated x64 Windows PowerShell while Muster is closed in the
 enrolled account, then open Muster from the Start menu there. -Account
-defaults to the account the ZIP's MusterNetwork service runs for.
+defaults to the account of the installed MSI, or else to the account the ZIP's
+MusterNetwork service runs for.
 #>
 [CmdletBinding()]
 param(
@@ -32,11 +39,17 @@ $sidType = [Security.Principal.SecurityIdentifier]
 $userSid = '\AS-1-(?:5-21|12-1)-(?:[0-9]+-){3}[0-9]+\z'
 $networkKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\MusterNetwork'
 $streamKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\MusterStream'
+$stateKey = 'HKLM:\SOFTWARE\Muster\Installer'
 $managed = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Muster\versions\managed'
+# The servicing line's product code (build-msi.py PRODUCT, msi.rs PRODUCT_CODE).
+$product = '{85A4C336-C706-4CBC-A475-2E29F27B938B}'
+$installedSid = if (Test-Path -LiteralPath $stateKey) { (Get-ItemProperty -LiteralPath $stateKey).NodeSid }
 
 if ($Account) {
     $nodeSid = if ($Account -match $userSid) { $Account }
                else { ([Security.Principal.NTAccount]::new($Account)).Translate($sidType).Value }
+} elseif ($installedSid) {
+    $nodeSid = $installedSid
 } elseif ((Test-Path -LiteralPath $networkKey) -and
           (Get-ItemProperty -LiteralPath $networkKey).ImagePath -match ' --service (S-1-(?:5-21|12-1)-(?:[0-9]+-){3}[0-9]+)$') {
     $nodeSid = $Matches[1]
@@ -44,6 +57,9 @@ if ($Account) {
     throw 'Name the enrolled Windows account with -Account.'
 }
 if ($nodeSid -notmatch $userSid) { throw "Not a Windows user account: $nodeSid" }
+if ($installedSid -and $installedSid -ne $nodeSid) {
+    throw "The installed Muster MSI belongs to $installedSid. Uninstall it before enrolling another account."
+}
 
 # Windows Installer authorizes later patches against the certificate this
 # package registers; never install an unsigned or altered baseline.
@@ -67,10 +83,20 @@ foreach ($key in $streamKey, $networkKey) {
 }
 
 $msiexec = Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'
+# Every baseline MSI has the same product code, so Windows Installer refuses
+# another one over an installed baseline (1638), and a minor upgrade could not
+# remove a file. Uninstall the installed baseline and its patches first; 1605
+# means none is installed. The console worker task stays and is updated below.
+$removeLog = [IO.Path]::ChangeExtension($Log, '.uninstall.log')
+$arguments = '/x ' + $product + ' /qn /norestart /l*v "' + $removeLog + '"'
+$code = (Start-Process -FilePath $msiexec -ArgumentList $arguments -Wait -PassThru).ExitCode
+if ($code -notin 0, 1605, 3010) {
+    throw "Windows Installer could not uninstall the installed Muster MSI ($code). See $removeLog. That installation is still in place."
+}
 $arguments = '/i "' + [IO.Path]::GetFullPath($Msi) + '" /qn /norestart MUSTERNODESID=' + $nodeSid + ' /l*v "' + $Log + '"'
 $code = (Start-Process -FilePath $msiexec -ArgumentList $arguments -Wait -PassThru).ExitCode
 if ($code -notin 0, 3010) {
-    throw "Windows Installer failed ($code). See $Log. Reinstall the portable release with Apply-Update.cmd -MachineArchive to restore its services."
+    throw "Windows Installer failed ($code). See $Log. To restore the services, run this script with a working baseline MSI, or reinstall the portable release with Apply-Update.cmd -MachineArchive."
 }
 # The stream service needs its own SID in its token: the worker task below
 # grants its run right to that SID. The MSI does not set the SID type (WiX

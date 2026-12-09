@@ -16,6 +16,7 @@ use serde::Deserialize;
 use std::{
     fmt,
     path::{Path, PathBuf},
+    time::{Duration, SystemTime},
 };
 
 /// The signed feed, beside `releases.<channel>.json` under the desktop base.
@@ -31,10 +32,14 @@ pub const APP_COMPONENT: &str = "{E23BF7A7-ECFF-5FEE-BF7C-DC4F753F73F2}";
 pub const STATE_KEY: &str = r"SOFTWARE\Muster\Installer";
 const MAX_PATCH: u64 = 1024 * 1024 * 1024;
 const MAX_FEED: usize = 64 * 1024;
-/// Windows Installer exit codes that leave nothing to report: success,
-/// success pending a reboot, and another installation in progress (the next
-/// check tries again).
-const NOT_A_FAILURE: [i32; 4] = [0, 1618, 1641, 3010];
+/// Windows Installer exit codes for an applied patch: success, and success
+/// pending a reboot.
+const APPLIED: [i32; 3] = [0, 1641, 3010];
+/// Another installation was in progress (ERROR_INSTALL_ALREADY_RUNNING).
+const INSTALLER_BUSY: i32 = 1618;
+/// How long unattended checks leave a patch alone after Windows Installer was
+/// busy, so a stuck installation does not close Muster every hour.
+const BUSY_BACKOFF: Duration = Duration::from_secs(4 * 60 * 60);
 
 /// A Windows Installer product version: major.minor.build within its limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -168,19 +173,33 @@ pub fn select(bytes: &[u8], installed: &Installed) -> Result<Option<Patch>, Stri
     }
 }
 
-/// A patch Windows Installer refused earlier stays refused for this
-/// version: the app does not close every hour to fail the same way.
-/// A newer release, or removing the marker, tries again.
+/// The waiter records here the Windows Installer code of an attempt that did
+/// not apply the patch, and removes it when one does.
 fn failure_marker(updates: &Path, patch: &Patch) -> PathBuf {
     updates.join(format!("{}.failed", patch.file))
 }
 
-fn earlier_failure(updates: &Path, patch: &Patch) -> Option<String> {
-    let code = std::fs::read_to_string(failure_marker(updates, patch)).ok()?;
+/// What an earlier attempt at this patch means for an unattended check. A
+/// refusal stays for this version: the app does not close every hour to fail
+/// the same way. A busy Windows Installer holds the patch back for
+/// [`BUSY_BACKOFF`]. A newer release, or a check the person asked for, tries
+/// again.
+fn earlier_failure(updates: &Path, patch: &Patch, now: SystemTime) -> Option<String> {
+    let marker = failure_marker(updates, patch);
+    let code = std::fs::read_to_string(&marker).ok()?;
+    let code = code.trim();
+    if code == INSTALLER_BUSY.to_string() {
+        let written = std::fs::metadata(&marker).and_then(|m| m.modified()).ok()?;
+        // A marker from the future (the clock went back) does not hold.
+        let recent = now
+            .duration_since(written)
+            .is_ok_and(|age| age < BUSY_BACKOFF);
+        return recent.then(|| t!(desktop_update::MSI_INSTALLER_BUSY));
+    }
     let log = updates.join(format!("{}.log", patch.file));
     Some(t!(
         desktop_update::MSI_APPLY_FAILED,
-        code = code.trim(),
+        code = code,
         log = log.display()
     ))
 }
@@ -249,8 +268,9 @@ impl Prepared {
 }
 
 /// The servicing check on an MSI installation: fetch and verify the signed
-/// feed, then select the patch for this baseline.
-pub fn check(installed: Installed) -> Result<Option<Candidate>, String> {
+/// feed, then select the patch for this baseline. `attended`: the person
+/// asked, so an earlier failure of the same patch does not hold it back.
+pub fn check(installed: Installed, attended: bool) -> Result<Option<Candidate>, String> {
     let rt = super::runtime().map_err(|e| e.to_string())?;
     let (bytes, signature) = rt
         .block_on(async {
@@ -263,8 +283,10 @@ pub fn check(installed: Installed) -> Result<Option<Candidate>, String> {
     let Some(patch) = select(&bytes, &installed)? else {
         return Ok(None);
     };
-    if let Some(error) = earlier_failure(&installed.updates, &patch) {
-        return Err(error);
+    if !attended {
+        if let Some(error) = earlier_failure(&installed.updates, &patch, SystemTime::now()) {
+            return Err(error);
+        }
     }
     Ok(Some(Candidate { installed, patch }))
 }
@@ -290,10 +312,12 @@ fn quoted(path: &Path) -> String {
 
 /// The detached waiter. It never patches under a running app: it waits for
 /// this process (matched by id and executable, so a reused id is not
-/// mistaken for it), runs Windows Installer quietly without a reboot, records
-/// a refusal for the next check, and opens the app again either way.
+/// mistaken for it) for as long as it runs, since the daemon is already
+/// stopped. Then it runs Windows Installer quietly without a reboot, records
+/// an attempt that did not apply the patch for the next check, and opens the
+/// app again whatever happened, even if a step threw.
 fn waiter_script(w: &Waiter<'_>) -> String {
-    let ok = NOT_A_FAILURE.map(|c| c.to_string()).join(",");
+    let applied = APPLIED.map(|c| c.to_string()).join(",");
     format!(
         "$ErrorActionPreference = 'Stop'\n\
          $app = {app}\n\
@@ -301,13 +325,16 @@ fn waiter_script(w: &Waiter<'_>) -> String {
          $log = {log}\n\
          $failed = {failed}\n\
          $gui = Get-Process -Id {pid} -ErrorAction SilentlyContinue\n\
-         if ($gui -and $gui.Path -eq $app -and !$gui.WaitForExit(120000)) {{ exit 2 }}\n\
+         if ($gui -and $gui.Path -eq $app) {{ $gui.WaitForExit() }}\n\
+         try {{\n\
          $msiexec = Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'\n\
          $arguments = '/p \"' + $patch + '\" /qn /norestart /l*v \"' + $log + '\"'\n\
          $code = (Start-Process -FilePath $msiexec -ArgumentList $arguments -Wait -PassThru).ExitCode\n\
-         if (@({ok}) -notcontains $code) {{ Set-Content -LiteralPath $failed -Value $code -Encoding ascii }}\n\
-         elseif ($code -ne 1618) {{ Remove-Item -LiteralPath $patch -ErrorAction SilentlyContinue }}\n\
+         if (@({applied}) -contains $code) {{ Remove-Item -LiteralPath $patch, $failed -ErrorAction SilentlyContinue }}\n\
+         else {{ Set-Content -LiteralPath $failed -Value $code -Encoding ascii }}\n\
+         }} finally {{\n\
          Start-Process -FilePath $app\n\
+         }}\n\
          exit $code\n",
         app = quoted(w.app),
         patch = quoted(w.patch),
@@ -613,17 +640,43 @@ mod tests {
     #[test]
     fn a_refused_patch_is_reported_until_a_newer_release() {
         let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
         let patch = select(&feed("1.6.5", &["1.6.0"]), &installed("1.6.0", "1.6.0"))
             .unwrap()
             .unwrap();
-        assert_eq!(earlier_failure(dir.path(), &patch), None);
+        assert_eq!(earlier_failure(dir.path(), &patch, now), None);
         std::fs::write(failure_marker(dir.path(), &patch), "1730\r\n").unwrap();
-        let error = earlier_failure(dir.path(), &patch).unwrap();
+        let error = earlier_failure(dir.path(), &patch, now).unwrap();
         assert!(error.contains("1730"), "{error}");
+        // However long ago.
+        let later = now + Duration::from_secs(30 * 24 * 60 * 60);
+        assert!(earlier_failure(dir.path(), &patch, later).is_some());
         let newer = select(&feed("1.6.6", &["1.6.0"]), &installed("1.6.0", "1.6.0"))
             .unwrap()
             .unwrap();
-        assert_eq!(earlier_failure(dir.path(), &newer), None);
+        assert_eq!(earlier_failure(dir.path(), &newer, now), None);
+    }
+
+    #[test]
+    fn a_busy_windows_installer_holds_the_patch_back_for_a_while() {
+        let dir = tempfile::tempdir().unwrap();
+        let patch = select(&feed("1.6.5", &["1.6.0"]), &installed("1.6.0", "1.6.0"))
+            .unwrap()
+            .unwrap();
+        let marker = failure_marker(dir.path(), &patch);
+        std::fs::write(&marker, "1618\r\n").unwrap();
+        let written = std::fs::metadata(&marker).unwrap().modified().unwrap();
+        let busy = earlier_failure(dir.path(), &patch, written + Duration::from_secs(60));
+        assert_eq!(busy, Some(t!(desktop_update::MSI_INSTALLER_BUSY)));
+        assert_eq!(
+            earlier_failure(dir.path(), &patch, written + BUSY_BACKOFF),
+            None
+        );
+        // A clock set back does not hold the patch longer.
+        assert_eq!(
+            earlier_failure(dir.path(), &patch, written - Duration::from_secs(60)),
+            None
+        );
     }
 
     #[test]
@@ -637,17 +690,29 @@ mod tests {
             log: Path::new(r"C:\Users\o'neil\AppData\Local\Muster\updates\p.log"),
             failed: Path::new(r"C:\Users\o'neil\AppData\Local\Muster\updates\p.failed"),
         });
-        let wait = script.find("WaitForExit(120000)").unwrap();
+        // However long the app takes to exit, the patch never runs under it.
+        let wait = script.find("$gui.WaitForExit()").unwrap();
+        let attempt = script.find("try {").unwrap();
         let patch = script.find("msiexec.exe").unwrap();
+        let record = script.find("Set-Content -LiteralPath $failed").unwrap();
+        let always = script.find("} finally {").unwrap();
         let reopen = script.find("Start-Process -FilePath $app").unwrap();
-        assert!(wait < patch && patch < reopen);
+        assert!(wait < attempt && attempt < patch && patch < record);
+        assert!(record < always && always < reopen);
+        // The only exit is the last line: nothing skips reopening the app.
+        assert_eq!(script.matches("exit").count(), 1);
+        assert!(script.ends_with("}\nexit $code\n"), "{script}");
         assert!(script.contains("Get-Process -Id 4242"));
         assert!(script.contains("$gui.Path -eq $app"));
         assert!(script.contains("/qn /norestart"));
         assert!(!script.contains("/i ") && !script.contains("RunAs"));
         // Single quotes in a profile path are doubled, never terminate the literal.
         assert!(script.contains(r"'C:\Users\o''neil\AppData\Local\Muster\updates\p.log'"));
-        assert!(script.contains("@(0,1618,1641,3010) -notcontains $code"));
+        // An applied patch clears the marker; anything else, 1618 included,
+        // records its code.
+        assert!(script.contains(
+            "if (@(0,1641,3010) -contains $code) { Remove-Item -LiteralPath $patch, $failed"
+        ));
     }
 
     #[test]

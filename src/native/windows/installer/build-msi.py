@@ -176,7 +176,11 @@ def package(stage, certificate, release, baseline=None):
 def patch(version, product):
     root = ET.Element("Wix", xmlns=WIX)
     add = ET.SubElement
-    update = add(root, "Patch", AllowRemoval="no", Classification="Update",
+    # Every patch targets the baseline MSI and changes ProductVersion. Without
+    # MinorUpdateTargetRTM, Windows Installer would validate the next
+    # cumulative patch against the version the previous one installed, and
+    # refuse it.
+    update = add(root, "Patch", AllowRemoval="no", Classification="Update", MinorUpdateTargetRTM="yes",
                  Description="Muster desktop update", DisplayName=f"Muster {version}", Manufacturer="Muster")
     media = add(update, "Media", Id="5000", Cabinet="patch.cab")
     add(media, "PatchBaseline", Id="Base")
