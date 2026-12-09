@@ -20661,6 +20661,9 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [watch] MonitorsRequest watch
              * @property {boolean|null} [list] MonitorsRequest list
              * @property {muster.v1.IMonitorSetLevel|null} [setLevel] MonitorsRequest setLevel
+             * @property {string|null} [disconnect] MonitorsRequest disconnect
+             * @property {string|null} [connect] MonitorsRequest connect
+             * @property {string|null} [forget] MonitorsRequest forget
              * @property {string|null} [refresh] MonitorsRequest refresh
              * @property {muster.v1.IMonitorDdc|null} [setDdc] MonitorsRequest setDdc
              * @property {boolean|null} [setAskBeforeDim] MonitorsRequest setAskBeforeDim
@@ -20706,6 +20709,30 @@ export const muster = $root.muster = (() => {
             MonitorsRequest.prototype.setLevel = null;
 
             /**
+             * MonitorsRequest disconnect.
+             * @member {string|null|undefined} disconnect
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.disconnect = null;
+
+            /**
+             * MonitorsRequest connect.
+             * @member {string|null|undefined} connect
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.connect = null;
+
+            /**
+             * MonitorsRequest forget.
+             * @member {string|null|undefined} forget
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.forget = null;
+
+            /**
              * MonitorsRequest refresh.
              * @member {string|null|undefined} refresh
              * @memberof muster.v1.MonitorsRequest
@@ -20734,12 +20761,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * MonitorsRequest op.
-             * @member {"watch"|"list"|"setLevel"|"refresh"|"setDdc"|"setAskBeforeDim"|undefined} op
+             * @member {"watch"|"list"|"setLevel"|"disconnect"|"connect"|"forget"|"refresh"|"setDdc"|"setAskBeforeDim"|undefined} op
              * @memberof muster.v1.MonitorsRequest
              * @instance
              */
             Object.defineProperty(MonitorsRequest.prototype, "op", {
-                get: $util.oneOfGetter($oneOfFields = ["watch", "list", "setLevel", "refresh", "setDdc", "setAskBeforeDim"]),
+                get: $util.oneOfGetter($oneOfFields = ["watch", "list", "setLevel", "disconnect", "connect", "forget", "refresh", "setDdc", "setAskBeforeDim"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -20777,6 +20804,12 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 2, wireType 0 =*/16).bool(message.list);
                 if (message.setLevel != null && Object.hasOwnProperty.call(message, "setLevel"))
                     $root.muster.v1.MonitorSetLevel.encode(message.setLevel, writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.disconnect != null && Object.hasOwnProperty.call(message, "disconnect"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.disconnect);
+                if (message.connect != null && Object.hasOwnProperty.call(message, "connect"))
+                    writer.uint32(/* id 9, wireType 2 =*/74).string(message.connect);
+                if (message.forget != null && Object.hasOwnProperty.call(message, "forget"))
+                    writer.uint32(/* id 10, wireType 2 =*/82).string(message.forget);
                 if (message.refresh != null && Object.hasOwnProperty.call(message, "refresh"))
                     writer.uint32(/* id 11, wireType 2 =*/90).string(message.refresh);
                 if (message.setDdc != null && Object.hasOwnProperty.call(message, "setDdc"))
@@ -20830,6 +20863,18 @@ export const muster = $root.muster = (() => {
                         }
                     case 3: {
                             message.setLevel = $root.muster.v1.MonitorSetLevel.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 8: {
+                            message.disconnect = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.connect = reader.string();
+                            break;
+                        }
+                    case 10: {
+                            message.forget = reader.string();
                             break;
                         }
                     case 11: {
@@ -21227,6 +21272,22 @@ export const muster = $root.muster = (() => {
         })();
 
         /**
+         * MonitorDisconnect enum.
+         * @name muster.v1.MonitorDisconnect
+         * @enum {number}
+         * @property {number} MONITOR_DISCONNECT_UNAVAILABLE=0 MONITOR_DISCONNECT_UNAVAILABLE value
+         * @property {number} MONITOR_DISCONNECT_ALLOWED=1 MONITOR_DISCONNECT_ALLOWED value
+         * @property {number} MONITOR_DISCONNECT_LAST_DISPLAY=2 MONITOR_DISCONNECT_LAST_DISPLAY value
+         */
+        v1.MonitorDisconnect = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MONITOR_DISCONNECT_UNAVAILABLE"] = 0;
+            values[valuesById[1] = "MONITOR_DISCONNECT_ALLOWED"] = 1;
+            values[valuesById[2] = "MONITOR_DISCONNECT_LAST_DISPLAY"] = 2;
+            return values;
+        })();
+
+        /**
          * MonitorBlock enum.
          * @name muster.v1.MonitorBlock
          * @enum {number}
@@ -21274,6 +21335,7 @@ export const muster = $root.muster = (() => {
              * @property {number|null} [widthMm] MonitorPanel widthMm
              * @property {number|null} [heightMm] MonitorPanel heightMm
              * @property {number|Long|null} [readUnixMs] MonitorPanel readUnixMs
+             * @property {muster.v1.MonitorDisconnect|null} [disconnect] MonitorPanel disconnect
              */
 
             /**
@@ -21468,6 +21530,14 @@ export const muster = $root.muster = (() => {
             MonitorPanel.prototype.readUnixMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
 
             /**
+             * MonitorPanel disconnect.
+             * @member {muster.v1.MonitorDisconnect} disconnect
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.disconnect = 0;
+
+            /**
              * Creates a new MonitorPanel instance using the specified properties.
              * @function create
              * @memberof muster.v1.MonitorPanel
@@ -21539,6 +21609,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 21, wireType 0 =*/168).uint32(message.heightMm);
                 if (message.readUnixMs != null && Object.hasOwnProperty.call(message, "readUnixMs"))
                     writer.uint32(/* id 22, wireType 0 =*/176).uint64(message.readUnixMs);
+                if (message.disconnect != null && Object.hasOwnProperty.call(message, "disconnect"))
+                    writer.uint32(/* id 23, wireType 0 =*/184).int32(message.disconnect);
                 return writer;
             };
 
@@ -21664,6 +21736,10 @@ export const muster = $root.muster = (() => {
                             message.readUnixMs = reader.uint64();
                             break;
                         }
+                    case 23: {
+                            message.disconnect = reader.int32();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -21702,6 +21778,7 @@ export const muster = $root.muster = (() => {
              * @memberof muster.v1
              * @interface IMonitorsStatus
              * @property {Array.<muster.v1.IMonitorPanel>|null} [panels] MonitorsStatus panels
+             * @property {Array.<muster.v1.IMonitorPanel>|null} [disconnected] MonitorsStatus disconnected
              * @property {boolean|null} [askBeforeDim] MonitorsStatus askBeforeDim
              * @property {number|Long|null} [rev] MonitorsStatus rev
              * @property {boolean|null} [flowbarBrightnessSync] MonitorsStatus flowbarBrightnessSync
@@ -21717,6 +21794,7 @@ export const muster = $root.muster = (() => {
              */
             function MonitorsStatus(properties) {
                 this.panels = [];
+                this.disconnected = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -21730,6 +21808,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             MonitorsStatus.prototype.panels = $util.emptyArray;
+
+            /**
+             * MonitorsStatus disconnected.
+             * @member {Array.<muster.v1.IMonitorPanel>} disconnected
+             * @memberof muster.v1.MonitorsStatus
+             * @instance
+             */
+            MonitorsStatus.prototype.disconnected = $util.emptyArray;
 
             /**
              * MonitorsStatus askBeforeDim.
@@ -21786,6 +21872,9 @@ export const muster = $root.muster = (() => {
                 if (message.panels != null && message.panels.length)
                     for (let i = 0; i < message.panels.length; ++i)
                         $root.muster.v1.MonitorPanel.encode(message.panels[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.disconnected != null && message.disconnected.length)
+                    for (let i = 0; i < message.disconnected.length; ++i)
+                        $root.muster.v1.MonitorPanel.encode(message.disconnected[i], writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
                 if (message.askBeforeDim != null && Object.hasOwnProperty.call(message, "askBeforeDim"))
                     writer.uint32(/* id 3, wireType 0 =*/24).bool(message.askBeforeDim);
                 if (message.rev != null && Object.hasOwnProperty.call(message, "rev"))
@@ -21833,6 +21922,12 @@ export const muster = $root.muster = (() => {
                             if (!(message.panels && message.panels.length))
                                 message.panels = [];
                             message.panels.push($root.muster.v1.MonitorPanel.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 2: {
+                            if (!(message.disconnected && message.disconnected.length))
+                                message.disconnected = [];
+                            message.disconnected.push($root.muster.v1.MonitorPanel.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
                     case 3: {

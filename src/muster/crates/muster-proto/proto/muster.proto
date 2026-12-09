@@ -1118,16 +1118,26 @@ message DeskStatus {
 // --------------------------------------------------------------- monitors
 
 // This Mac's display brightness (ADR 0432): DisplayServices, DDC/CI and a
-// software (gamma) scale, set by musterd's monitors helper. Every operation
-// is the local owner's for now. Each answers MonitorsStatus, except
-// `watch: true`, which streams MonitorsStatus on Event.monitors until
-// cancelled and then answers Ack. Fields 4-10 belong to later monitors
-// slices (ADR 0433, ADR 0434). Codes and values only, never display text.
+// software (gamma) scale, set by musterd's monitors helper; and disconnecting
+// and reconnecting this Mac's displays (ADR 0434). Every operation is the
+// local owner's for now; disconnect, connect and forget stay local only, since
+// a remote disconnect could leave a Mac with no display. Each answers
+// MonitorsStatus, except `watch: true`, which streams MonitorsStatus on
+// Event.monitors until cancelled and then answers Ack. Fields 4-7 belong to
+// a later monitors slice (ADR 0433). Codes and values only, never display
+// text.
 message MonitorsRequest {
   oneof op {
     bool watch = 1;                 // false answers the status once
     bool list = 2;                  // re-reads the display list and DisplayServices levels; never DDC
     MonitorSetLevel set_level = 3;
+    // A display UUID. Disconnects it for this login session, unless no other
+    // display would stay active: musterd checks, then the helper checks again
+    // against the active list it reads just before the call. Answers after
+    // the next list read.
+    string disconnect = 8;
+    string connect = 9;             // a UUID from MonitorsStatus.disconnected: reconnects it
+    string forget = 10;             // a UUID from MonitorsStatus.disconnected: drops it from the list only
     string refresh = 11;            // a display UUID, or "" for all: list, then DDC reads the quiet rules allow
     MonitorDdc set_ddc = 12;        // the per-display "Use DDC/CI" switch
     bool set_ask_before_dim = 13;   // kv monitors.ask_before_dim
@@ -1160,6 +1170,13 @@ enum MonitorWrite {
   MONITOR_WRITE_DEFERRED = 2;  // waiting for the DDC quiet window or a cover's release
   MONITOR_WRITE_FAILED = 3;
   MONITOR_WRITE_STALE = 4;     // the DDC level shown was read over a minute ago
+}
+
+// Whether a display can be disconnected now (ADR 0434).
+enum MonitorDisconnect {
+  MONITOR_DISCONNECT_UNAVAILABLE = 0;   // this macOS has no display configuration call, or not known yet
+  MONITOR_DISCONNECT_ALLOWED = 1;
+  MONITOR_DISCONNECT_LAST_DISPLAY = 2;  // no other display would stay active
 }
 
 // Why nothing can be written to a display now, on this Mac.
@@ -1197,11 +1214,16 @@ message MonitorPanel {
   uint32 width_mm = 20;
   uint32 height_mm = 21;
   uint64 read_unix_ms = 22;  // when `level` was last read from the display; 0 if never
+  MonitorDisconnect disconnect = 23;
 }
 
-// This Mac's displays. Fields 2 and 4 belong to later monitors slices.
+// This Mac's displays. Field 4 belongs to a later monitors slice.
 message MonitorsStatus {
   repeated MonitorPanel panels = 1;  // in the order the system lists them
+  // Displays this Mac disconnected (kv monitors.disconnected, by UUID), each
+  // with its UUID, name and built_in only. A disconnected display is listed
+  // here and not in `panels`, even while the system still lists it.
+  repeated MonitorPanel disconnected = 2;
   bool ask_before_dim = 3;
   uint64 rev = 5;                    // grows with every change
   // Flowbar runs with its brightness sync on, so it changes brightness too:

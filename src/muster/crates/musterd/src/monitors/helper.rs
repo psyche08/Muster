@@ -17,8 +17,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use muster_monitors::control::Method;
 use muster_platform::monitors_wire::{
-    Body, CONFIGURATION_PING_DEADLINE, CallError, DdcRecord, Display, PING_DEADLINE, PING_INTERVAL,
-    Read, Value,
+    Body, CONFIGURATION_PING_DEADLINE, CallError, Configuration, DdcRecord, Display, PING_DEADLINE,
+    PING_INTERVAL, Read, Value,
 };
 use tokio::sync::mpsc;
 
@@ -48,6 +48,11 @@ pub(crate) trait Helper: Send + Sync {
     async fn read(&self, uuid: &str, method: Method) -> Result<Read, CallError>;
     /// Sets `value`, read back when `verify`.
     async fn set(&self, uuid: &str, value: Value, verify: bool) -> Result<Body, CallError>;
+    /// Whether the helper found the display configuration call.
+    fn configuration(&self) -> bool;
+    /// Disconnects or reconnects a display (ADR 0434). Holds the helper's
+    /// main thread for up to [`CONFIGURATION_PING_DEADLINE`].
+    async fn configure(&self, configuration: Configuration) -> Result<Body, CallError>;
     /// Closes its stdin and kills it if it has not exited after
     /// `STOP_GRACE` (300 ms). Returns once it has exited.
     async fn stop(&self);
@@ -86,7 +91,9 @@ pub(crate) enum Watched {
 /// Pings `helper`'s main thread every [`PING_INTERVAL`] until it is gone.
 /// An echo that misses [`ping_deadline`] kills the helper, counted from the
 /// last echo while `configuring` holds, so a client that gives up on a
-/// single ping sooner does not cut a configuration short.
+/// single ping sooner does not cut a configuration short. `configuring` is
+/// read again when an echo is missed, so a ping sent just before a
+/// configuration began gets the longer deadline too.
 pub(crate) async fn watch(helper: Arc<dyn Helper>, configuring: Arc<AtomicBool>) -> Watched {
     let mut last_echo = tokio::time::Instant::now();
     loop {
@@ -95,7 +102,7 @@ pub(crate) async fn watch(helper: Arc<dyn Helper>, configuring: Arc<AtomicBool>)
         match tokio::time::timeout(deadline, helper.ping()).await {
             Ok(Ok(_)) => last_echo = tokio::time::Instant::now(),
             Ok(Err(CallError::Gone)) => return Watched::Gone,
-            _ if last_echo.elapsed() < deadline => {}
+            _ if last_echo.elapsed() < ping_deadline(configuring.load(Ordering::Acquire)) => {}
             Ok(Err(_)) | Err(_) => {
                 helper.kill().await;
                 return Watched::Hung;
@@ -119,11 +126,12 @@ impl Launcher for PanelLauncher {
             .map_err(|error| error.to_string())?;
         let ready = client.ready();
         log::info!(
-            "monitors helper ready: pid {}, watching {}, DisplayServices {}, DDC {}",
+            "monitors helper ready: pid {}, watching {}, DisplayServices {}, DDC {}, display configuration {}",
             ready.pid,
             ready.watching,
             ready.display_services,
-            ready.ddc
+            ready.ddc,
+            ready.configuration
         );
         let (sender, receiver) = mpsc::unbounded_channel();
         tokio::spawn(async move {
@@ -160,6 +168,12 @@ impl Helper for Client {
     }
     async fn set(&self, uuid: &str, value: Value, verify: bool) -> Result<Body, CallError> {
         self.0.set(uuid, value, verify).await
+    }
+    fn configuration(&self) -> bool {
+        self.0.ready().configuration
+    }
+    async fn configure(&self, configuration: Configuration) -> Result<Body, CallError> {
+        self.0.configure(&configuration).await
     }
     async fn stop(&self) {
         self.0.stop().await;

@@ -8020,6 +8020,15 @@ export namespace muster {
             /** MonitorsRequest setLevel */
             setLevel?: (muster.v1.IMonitorSetLevel|null);
 
+            /** MonitorsRequest disconnect */
+            disconnect?: (string|null);
+
+            /** MonitorsRequest connect */
+            connect?: (string|null);
+
+            /** MonitorsRequest forget */
+            forget?: (string|null);
+
             /** MonitorsRequest refresh */
             refresh?: (string|null);
 
@@ -8048,6 +8057,15 @@ export namespace muster {
             /** MonitorsRequest setLevel. */
             public setLevel?: (muster.v1.IMonitorSetLevel|null);
 
+            /** MonitorsRequest disconnect. */
+            public disconnect?: (string|null);
+
+            /** MonitorsRequest connect. */
+            public connect?: (string|null);
+
+            /** MonitorsRequest forget. */
+            public forget?: (string|null);
+
             /** MonitorsRequest refresh. */
             public refresh?: (string|null);
 
@@ -8058,7 +8076,7 @@ export namespace muster {
             public setAskBeforeDim?: (boolean|null);
 
             /** MonitorsRequest op. */
-            public op?: ("watch"|"list"|"setLevel"|"refresh"|"setDdc"|"setAskBeforeDim");
+            public op?: ("watch"|"list"|"setLevel"|"disconnect"|"connect"|"forget"|"refresh"|"setDdc"|"setAskBeforeDim");
 
             /**
              * Creates a new MonitorsRequest instance using the specified properties.
@@ -8232,6 +8250,13 @@ export namespace muster {
             MONITOR_WRITE_STALE = 4
         }
 
+        /** MonitorDisconnect enum. */
+        enum MonitorDisconnect {
+            MONITOR_DISCONNECT_UNAVAILABLE = 0,
+            MONITOR_DISCONNECT_ALLOWED = 1,
+            MONITOR_DISCONNECT_LAST_DISPLAY = 2
+        }
+
         /** MonitorBlock enum. */
         enum MonitorBlock {
             MONITOR_BLOCK_NONE = 0,
@@ -8309,6 +8334,9 @@ export namespace muster {
 
             /** MonitorPanel readUnixMs */
             readUnixMs?: (number|Long|null);
+
+            /** MonitorPanel disconnect */
+            disconnect?: (muster.v1.MonitorDisconnect|null);
         }
 
         /** Represents a MonitorPanel. */
@@ -8386,6 +8414,9 @@ export namespace muster {
             /** MonitorPanel readUnixMs. */
             public readUnixMs: (number|Long);
 
+            /** MonitorPanel disconnect. */
+            public disconnect: muster.v1.MonitorDisconnect;
+
             /**
              * Creates a new MonitorPanel instance using the specified properties.
              * @param [properties] Properties to set
@@ -8425,6 +8456,9 @@ export namespace muster {
             /** MonitorsStatus panels */
             panels?: (muster.v1.IMonitorPanel[]|null);
 
+            /** MonitorsStatus disconnected */
+            disconnected?: (muster.v1.IMonitorPanel[]|null);
+
             /** MonitorsStatus askBeforeDim */
             askBeforeDim?: (boolean|null);
 
@@ -8446,6 +8480,9 @@ export namespace muster {
 
             /** MonitorsStatus panels. */
             public panels: muster.v1.IMonitorPanel[];
+
+            /** MonitorsStatus disconnected. */
+            public disconnected: muster.v1.IMonitorPanel[];
 
             /** MonitorsStatus askBeforeDim. */
             public askBeforeDim: boolean;

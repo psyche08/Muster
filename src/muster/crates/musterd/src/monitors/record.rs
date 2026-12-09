@@ -10,6 +10,9 @@
 //!   ([`muster_monitors::restore::Record`]): the levels a desk-wide dim
 //!   replaced, who asked for the newest dim, and restores still waiting.
 //! - `monitors.ask_before_dim`: whether the first desk-wide dim asks first.
+//! - `monitors.disconnected` (ADR 0434): the displays this Mac disconnected,
+//!   by UUID with the last ID as a hint
+//!   ([`muster_monitors::disconnect::Disconnected`]).
 //!
 //! Each record is read back one entry at a time by `muster-monitors`, so an
 //! entry this build cannot read is dropped without losing the others.
@@ -18,12 +21,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use muster_monitors::control::{Saved, decode_saved, encode_saved};
+use muster_monitors::disconnect::{self, Disconnected};
 use muster_monitors::restore::Record;
 use muster_store::Store;
 
 pub(crate) const DESIRED: &str = "monitors.desired";
 pub(crate) const RESTORE: &str = "monitors.restore";
 pub(crate) const ASK_BEFORE_DIM: &str = "monitors.ask_before_dim";
+pub(crate) const DISCONNECTED: &str = "monitors.disconnected";
 
 /// What musterd keeps for this Mac's displays.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,6 +36,7 @@ pub(crate) struct Loaded {
     pub desired: BTreeMap<String, Saved>,
     pub record: Record,
     pub ask_before_dim: bool,
+    pub disconnected: Vec<Disconnected>,
 }
 
 /// The monitors records in the store.
@@ -59,6 +65,7 @@ impl Records {
             desired: decode_saved(&read(DESIRED)),
             record: Record::decode(&read(RESTORE)),
             ask_before_dim: serde_json::from_slice::<bool>(&ask).unwrap_or(true),
+            disconnected: disconnect::decode(&read(DISCONNECTED)),
         }
     }
 
@@ -83,6 +90,10 @@ impl Records {
         let value = serde_json::to_vec(&ask).unwrap_or_default();
         Ok(self.store.kv_set(ASK_BEFORE_DIM, &value)?)
     }
+
+    pub fn save_disconnected(&self, list: &[Disconnected]) -> Result<(), crate::Error> {
+        Ok(self.store.kv_set(DISCONNECTED, &disconnect::encode(list))?)
+    }
 }
 
 #[cfg(test)]
@@ -99,6 +110,7 @@ mod tests {
         let records = Records::new(store.clone());
         let empty = records.load();
         assert!(empty.desired.is_empty() && empty.record.is_empty());
+        assert!(empty.disconnected.is_empty());
         assert!(empty.ask_before_dim, "asks before the first dim by default");
 
         let mut desired = BTreeMap::new();

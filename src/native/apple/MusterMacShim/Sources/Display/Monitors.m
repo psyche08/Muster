@@ -1,8 +1,10 @@
 // Portions of this file are ported from Flowbar's
 // Sources/Flowbar/Displays/DisplayModel.swift and DisplayController.swift
 // (enumeration with NSScreen names, the reconfiguration callback),
-// PrivateSymbols.swift (DisplayServices and IOAVService through dlsym) and
-// DDC.swift (finding a display's IOAVService by its EDID identity), under the
+// PrivateSymbols.swift (DisplayServices and IOAVService through dlsym),
+// DDC.swift (finding a display's IOAVService by its EDID identity) and
+// DisplayConfigurator.swift (the display configuration transaction that
+// disconnects and reconnects a display, for the session only), under the
 // MIT License; the copyright notice and license text are in
 // docs/third-party/flowbar-MIT.txt. The registry-location route to a
 // display's IOAVService and the MCDP29xx provider class come from Muster's
@@ -10,11 +12,12 @@
 // (`git show 1826043a:src/native/apple/MusterMacShim/Sources/LockedUse/Dimming.m`).
 //
 // OS adapters only: the display calls of the monitors helper,
-// `muster-panel --monitors` (ADR 0432). Rust decides everything: which
-// display to read or write and when (muster-monitors, in musterd), the DDC/CI
-// frames and whether a reply counts (muster-monitors::ddc), and whether a
-// level verified (muster-platform's monitors_helper). Nothing here keeps a
-// level, retries or sleeps.
+// `muster-panel --monitors` (ADR 0432, ADR 0434). Rust decides everything:
+// which display to read or write and when (muster-monitors, in musterd), the
+// DDC/CI frames and whether a reply counts (muster-monitors::ddc), whether a
+// level verified (muster-platform's monitors_helper), and whether a display
+// may be disconnected (muster-monitors::disconnect, in the helper). Nothing
+// here keeps a level, retries or sleeps.
 //
 // Threads: the helper's main thread makes every call here, except
 // muster_monitors_ddc_open, _ddc_provider, _ddc_close and the
@@ -48,6 +51,7 @@ static struct {
     bool (*ds_can)(CGDirectDisplayID);
     int (*ds_get)(CGDirectDisplayID, float *);
     int (*ds_set)(CGDirectDisplayID, float);
+    CGError (*configure_enabled)(CGDisplayConfigRef, CGDirectDisplayID, bool);
 } api;
 
 static void load(void) {
@@ -68,6 +72,10 @@ static void load(void) {
             api.ds_get = dlsym(services, "DisplayServicesGetBrightness");
             api.ds_set = dlsym(services, "DisplayServicesSetBrightness");
         }
+        // The private CoreGraphics call display utilities use to take a
+        // display out of the window server's layout as if its cable were
+        // pulled, and to put it back. CoreGraphics is loaded already.
+        api.configure_enabled = dlsym(RTLD_DEFAULT, "CGSConfigureDisplayEnabled");
     });
 }
 
@@ -290,9 +298,9 @@ uint32_t muster_monitors_list(MusterMonitor *out, uint32_t capacity) {
     }
 }
 
-// The online display with this UUID, or 0. A display ID is only a live
-// handle, so every operation resolves it again.
-uint32_t muster_monitors_display(const char *uuid_text) {
+// The display CoreGraphics knows by this UUID, online or not, or 0. A
+// display this process disconnected may no longer resolve (device step M6).
+uint32_t muster_monitors_display_any(const char *uuid_text) {
     if (!uuid_text) return 0;
     connect_window_server();
     CFStringRef text = CFStringCreateWithCString(kCFAllocatorDefault, uuid_text, kCFStringEncodingASCII);
@@ -302,11 +310,83 @@ uint32_t muster_monitors_display(const char *uuid_text) {
     if (!uuid) return 0;
     CGDirectDisplayID display = CGDisplayGetDisplayIDFromUUID(uuid);
     CFRelease(uuid);
+    return display;
+}
+
+// The online display with this UUID, or 0. A display ID is only a live
+// handle, so every operation resolves it again.
+uint32_t muster_monitors_display(const char *uuid_text) {
+    CGDirectDisplayID display = muster_monitors_display_any(uuid_text);
     if (display == kCGNullDirectDisplay) return 0;
     CGDirectDisplayID online[MUSTER_MONITORS_MAX];
     CGDisplayCount count = 0;
     if (CGGetOnlineDisplayList(MUSTER_MONITORS_MAX, online, &count) != kCGErrorSuccess) return 0;
     return listed(display, online, count) ? display : 0;
+}
+
+// The UUID CoreGraphics gives this display ID, written into `out`. False
+// when it knows no display by that ID. Main thread only.
+bool muster_monitors_uuid(uint32_t display, char *out, size_t size) {
+    if (size == 0) return false;
+    out[0] = 0;
+    connect_window_server();
+    return uuid_of(display, out, size);
+}
+
+// Writes up to `capacity` active display IDs into `out`, read now; returns
+// how many. Main thread only.
+uint32_t muster_monitors_active(uint32_t *out, uint32_t capacity) {
+    connect_window_server();
+    CGDirectDisplayID active[MUSTER_MONITORS_MAX];
+    CGDisplayCount count = 0;
+    if (CGGetActiveDisplayList(MUSTER_MONITORS_MAX, active, &count) != kCGErrorSuccess) return 0;
+    uint32_t written = 0;
+    for (uint32_t i = 0; i < count && written < capacity; i++) out[written++] = active[i];
+    return written;
+}
+
+// MARK: - Display configuration
+
+// Whether the display configuration call could be found.
+bool muster_monitors_configuration_loaded(void) {
+    load();
+    return api.configure_enabled != NULL;
+}
+
+// Where muster_monitors_configure stopped.
+enum {
+    MUSTER_CONFIGURE_MISSING = 0,
+    MUSTER_CONFIGURE_BEGIN = 1,
+    MUSTER_CONFIGURE_ENABLE = 2,
+    MUSTER_CONFIGURE_COMPLETE = 3,
+};
+
+// Takes `display` out of the window server's layout (`enabled` false) or
+// puts it back (`enabled` true) in one display configuration transaction,
+// completed for this login session only: a logout or a restart brings every
+// display back, which is the safe way to be wrong. Returns kCGErrorSuccess
+// or the failing call's CGError, with `*step` naming that call; a call that
+// fails before completion cancels the transaction. Rust decides whether the
+// call may be made (the last-display guard); nothing here checks. Main
+// thread only.
+int32_t muster_monitors_configure(uint32_t display, bool enabled, uint32_t *step) {
+    load();
+    *step = MUSTER_CONFIGURE_MISSING;
+    if (!api.configure_enabled) return kCGErrorNotImplemented;
+    connect_window_server();
+    *step = MUSTER_CONFIGURE_BEGIN;
+    CGDisplayConfigRef config = NULL;
+    CGError error = CGBeginDisplayConfiguration(&config);
+    if (error != kCGErrorSuccess) return error;
+    if (!config) return kCGErrorFailure;
+    *step = MUSTER_CONFIGURE_ENABLE;
+    error = api.configure_enabled(config, display, enabled);
+    if (error != kCGErrorSuccess) {
+        CGCancelDisplayConfiguration(config);
+        return error;
+    }
+    *step = MUSTER_CONFIGURE_COMPLETE;
+    return CGCompleteDisplayConfiguration(config, kCGConfigureForSession);
 }
 
 // MARK: - DisplayServices

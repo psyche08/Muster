@@ -13,11 +13,15 @@
 //!   changed (same IDs and UUIDs, all awake);
 //! - any display, or the system, is asleep;
 //! - a privacy cover, Locked Use or a blackout is up;
-//! - a desk lock-together lock is pending.
+//! - a desk lock-together lock is pending;
+//! - a display configuration Muster asked for (a disconnect or reconnect,
+//!   ADR 0434) is waiting or running.
 //!
 //! The pause starts at the first lock edge from any source: the session
 //! poll, the lock hint, a Muster-issued lock, or a lock-together request sent
-//! or received ([`Signal::Locking`], [`Signal::LockTogether`]).
+//! or received ([`Signal::Locking`], [`Signal::LockTogether`]). A
+//! reconfiguration Muster issues itself pauses from before it is sent, not
+//! from its callback ([`Signal::Configuring`]), and settles from its end.
 //!
 //! While paused, writes wait latest-wins in [`crate::control`] and reads
 //! return the cached value marked stale ([`Quiet::ddc_read`]). Nothing here
@@ -56,6 +60,8 @@ pub enum Pause {
     Locked,
     /// A desk lock-together lock is pending.
     LockTogether,
+    /// A display configuration Muster asked for is waiting or running.
+    Reconfiguring,
     /// The system or a display is asleep.
     Asleep,
     /// Within [`SETTLE`] of a change.
@@ -96,6 +102,10 @@ pub enum Signal {
     LockTogether {
         pending: bool,
     },
+    /// Muster is about to change the display configuration (`true`: a
+    /// disconnect or reconnect is waiting or running), or has nothing left
+    /// to change (`false`). The end settles like a reconfiguration.
+    Configuring(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +142,7 @@ pub struct Quiet {
     sleeping: bool,
     covers: Vec<Cover>,
     lock_together: bool,
+    configuring: bool,
     screens: Vec<Screen>,
     /// The last unlock, wake, reconfiguration or cover release.
     changed_at: Mono,
@@ -148,6 +159,7 @@ impl Quiet {
             sleeping: false,
             covers: Vec::new(),
             lock_together: false,
+            configuring: false,
             screens: Vec::new(),
             changed_at: now,
             steady_since: now,
@@ -187,6 +199,12 @@ impl Quiet {
                 }
             }
             Signal::LockTogether { pending } => self.lock_together = pending,
+            Signal::Configuring(running) => {
+                if self.configuring != running {
+                    self.configuring = running;
+                    self.changed_at = now;
+                }
+            }
         }
     }
 
@@ -211,6 +229,9 @@ impl Quiet {
         if self.lock_together {
             return Err(Pause::LockTogether);
         }
+        if self.configuring {
+            return Err(Pause::Reconfiguring);
+        }
         if self.asleep() {
             return Err(Pause::Asleep);
         }
@@ -231,11 +252,12 @@ impl Quiet {
         self.console != Console::Unlocked
     }
 
-    /// Whether levels may be reapplied: no cover, everything awake and the
-    /// displays steady for [`SETTLE`]. A lock does not matter here; DDC
-    /// still waits for [`Quiet::ddc`].
+    /// Whether levels may be reapplied: no cover, everything awake, no
+    /// display configuration waiting or running, and the displays steady
+    /// for [`SETTLE`]. A lock does not matter here; DDC still waits for
+    /// [`Quiet::ddc`].
     pub fn settled(&self, now: Mono) -> bool {
-        self.frozen().is_none() && !self.asleep() && now >= self.settle_end()
+        self.held().is_none() && now >= self.settle_end()
     }
 
     /// When the pause ends if settling is all that holds it and nothing else
@@ -248,9 +270,23 @@ impl Quiet {
     }
 
     /// When [`Quiet::settled`] turns true if nothing else happens: `now` if
-    /// it already is, `None` while a cover or sleep holds it back.
+    /// it already is, `None` while a cover, sleep or a display configuration
+    /// holds it back.
     pub fn settles_at(&self, now: Mono) -> Option<Mono> {
-        (self.frozen().is_none() && !self.asleep()).then(|| self.settle_end().max(now))
+        self.held().is_none().then(|| self.settle_end().max(now))
+    }
+
+    /// What holds levels back until a signal ends it, if anything.
+    fn held(&self) -> Option<Pause> {
+        if let Some(cover) = self.frozen() {
+            Some(Pause::Cover(cover))
+        } else if self.configuring {
+            Some(Pause::Reconfiguring)
+        } else if self.asleep() {
+            Some(Pause::Asleep)
+        } else {
+            None
+        }
     }
 
     /// The answer to a DDC read request: a read only when DDC may be used and
@@ -387,6 +423,33 @@ mod tests {
         assert_eq!(quiet.frozen(), None);
         assert!(quiet.settled(at(100.0)));
         assert_eq!(quiet.ddc(at(100.0)), Err(Pause::Locked));
+    }
+
+    /// ADR 0434: a display configuration Muster asks for pauses DDC from
+    /// before it is sent, however long it runs, and holds reapplies back;
+    /// its end settles as a reconfiguration does. Only a signal ends the
+    /// pause, so no wake-up is asked for meanwhile.
+    #[test]
+    fn a_configuration_muster_asks_for_pauses_ddc_until_it_settles() {
+        let mut quiet = Quiet::new(at(0.0));
+        quiet.signal(Signal::Screens(two_awake()), at(0.0));
+        assert_eq!(quiet.ddc(at(10.0)), Ok(()));
+        quiet.signal(Signal::Configuring(true), at(10.0));
+        assert_eq!(quiet.ddc(at(10.0)), Err(Pause::Reconfiguring));
+        assert_eq!(quiet.ddc(at(30.0)), Err(Pause::Reconfiguring));
+        assert!(!quiet.settled(at(30.0)));
+        assert_eq!(quiet.opens_at(at(30.0)), None);
+        assert_eq!(quiet.settles_at(at(30.0)), None);
+        // Said again, it changes nothing.
+        quiet.signal(Signal::Configuring(true), at(31.0));
+        quiet.signal(Signal::Configuring(false), at(32.0));
+        assert_eq!(quiet.ddc(at(34.9)), Err(Pause::Settling));
+        assert_eq!(quiet.opens_at(at(34.9)), Some(at(35.0)));
+        assert_eq!(quiet.settles_at(at(34.9)), Some(at(35.0)));
+        assert_eq!(quiet.ddc(at(35.0)), Ok(()));
+        assert!(quiet.settled(at(35.0)));
+        quiet.signal(Signal::Configuring(false), at(40.0));
+        assert_eq!(quiet.ddc(at(40.0)), Ok(()), "no change, no settle");
     }
 
     #[test]

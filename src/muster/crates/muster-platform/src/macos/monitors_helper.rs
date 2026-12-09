@@ -1,9 +1,13 @@
 // Portions of this file are ported from Flowbar's
 // Sources/Flowbar/Displays/DeskBrightness.swift (a software level as a scale
 // of the live transfer table, measured as the ratio of its peak to the
-// table it scaled) and DDC.swift (a DDC read tried twice, 60 ms apart),
-// under the MIT License; the copyright notice and license text are in
-// docs/third-party/flowbar-MIT.txt.
+// table it scaled), DDC.swift (a DDC read tried twice, 60 ms apart) and
+// DisplayController.swift (the active list read again just before a
+// disconnect, and the configuration call made only when another display
+// stays), and its tests from Tests/FlowbarTests/DisplayDisconnectTests.swift
+// (theLastActiveDisplayCannotBeDisconnected,
+// aLoneDisplayCannotBeDisconnected), under the MIT License; the copyright
+// notice and license text are in docs/third-party/flowbar-MIT.txt.
 
 //! `muster-panel --monitors` (ADR 0432): the long-lived helper that makes
 //! musterd's display calls. musterd's own main thread serves the window
@@ -19,6 +23,11 @@
 //!   the reconfiguration callback, and makes every DisplayServices and gamma
 //!   call. It never creates or uses an IOAVService. A DisplayServices read-back waits on a timer, not in a sleep, so
 //!   the main thread keeps answering pings.
+//! - **The display configuration** (ADR 0434) runs on the main thread too:
+//!   it reads the active list, runs the last-display guard
+//!   (`muster_monitors::disconnect::guard`) and makes the call in one turn,
+//!   so nothing the helper does comes between the check and the call. The
+//!   transaction completes for the login session only.
 //! - **One serial DDC worker thread** moves DDC/CI frames over IOAVService
 //!   I2C. Framing and the reply check are `muster-monitors::ddc`'s. Each
 //!   operation has a deadline ([`crate::monitors_wire::Op::deadline`]); a
@@ -44,12 +53,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use muster_monitors::control::{self, Failure, Method};
 use muster_monitors::ddc::{self, Chip, Reading};
+use muster_monitors::disconnect;
 
 pub use crate::monitors_wire::FLAG;
 use crate::monitors_wire::{
-    Body, DDC_READ_ATTEMPTS, DDC_RETRY_GAP, DdcRecord, DdcRequest, DdcResult, Display, Event,
-    EventLine, MAX_DISPLAYS, Op, PROTOCOL, Read, Refusal, Reply, Request, Transfer, Value, Wrote,
-    encode, request_id,
+    Body, Configuration, ConfigurationStep, DDC_READ_ATTEMPTS, DDC_RETRY_GAP, DdcRecord,
+    DdcRequest, DdcResult, Display, Event, EventLine, MAX_DISPLAYS, Op, PROTOCOL, Read, Refusal,
+    Reply, Request, Transfer, Value, Wrote, encode, request_id,
 };
 
 /// One online display as `Monitors.m` describes it (`MusterMonitor`).
@@ -113,6 +123,11 @@ unsafe extern "C" {
     fn muster_monitors_unwatch();
     fn muster_monitors_list(out: *mut RawMonitor, capacity: u32) -> u32;
     fn muster_monitors_display(uuid: *const c_char) -> u32;
+    fn muster_monitors_display_any(uuid: *const c_char) -> u32;
+    fn muster_monitors_uuid(display: u32, out: *mut c_char, size: usize) -> bool;
+    fn muster_monitors_active(out: *mut u32, capacity: u32) -> u32;
+    fn muster_monitors_configuration_loaded() -> bool;
+    fn muster_monitors_configure(display: u32, enabled: bool, step: *mut u32) -> i32;
     fn muster_monitors_ds_loaded() -> bool;
     fn muster_monitors_ds_can(display: u32) -> bool;
     fn muster_monitors_ds_get(display: u32, level: *mut f32) -> bool;
@@ -200,6 +215,7 @@ pub fn run() -> anyhow::Result<()> {
         // SAFETY: plain symbol lookups.
         display_services: unsafe { muster_monitors_ds_loaded() },
         ddc: unsafe { muster_monitors_ddc_loaded() },
+        configuration: Cg.available(),
     });
     std::thread::Builder::new()
         .name("monitors-requests".into())
@@ -372,6 +388,7 @@ impl Main {
         let (uuid, display) = match &op {
             Op::Ping => return reply(Body::Pong),
             Op::List => return reply(Body::Displays(self.list())),
+            Op::Configure(configuration) => return reply(configure(&Cg, configuration)),
             Op::Read { uuid, .. } | Op::Write { uuid, .. } => match resolve(uuid) {
                 Some(display) => (uuid.clone(), display),
                 None => return reply(Body::Refused(Refusal::UnknownDisplay)),
@@ -410,7 +427,7 @@ impl Main {
                     self.submit_ddc(id, uuid, display, work, deadline);
                 }
             },
-            Op::Ping | Op::List => {}
+            Op::Ping | Op::List | Op::Configure(_) => {}
         }
     }
 
@@ -532,6 +549,141 @@ impl Main {
             deadline,
         });
     }
+}
+
+// MARK: - The display configuration
+
+/// The display calls a configuration makes. Tests stand in for them, so no
+/// test ever disconnects a display.
+trait Configurator {
+    /// Whether the display configuration call was found.
+    fn available(&self) -> bool;
+    /// The active display IDs, read now.
+    fn active(&self) -> Vec<u32>;
+    /// The UUID the system gives `display`, if it knows one.
+    fn uuid_of(&self, display: u32) -> Option<String>;
+    /// The online display with `uuid`.
+    fn online(&self, uuid: &str) -> Option<u32>;
+    /// The display the system knows by `uuid`, online or not.
+    fn known(&self, uuid: &str) -> Option<u32>;
+    /// One transaction, completed for the login session.
+    fn configure(&self, display: u32, enabled: bool) -> Result<(), (ConfigurationStep, i32)>;
+}
+
+/// CoreGraphics, through `Monitors.m`. Main thread only.
+struct Cg;
+
+impl Configurator for Cg {
+    fn available(&self) -> bool {
+        // SAFETY: a symbol lookup.
+        unsafe { muster_monitors_configuration_loaded() }
+    }
+
+    fn active(&self) -> Vec<u32> {
+        let mut ids = vec![0u32; MAX_DISPLAYS];
+        let capacity = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+        // SAFETY: `ids` holds `capacity` entries; main thread.
+        let count = unsafe { muster_monitors_active(ids.as_mut_ptr(), capacity) };
+        ids.truncate(usize::try_from(count).unwrap_or(0).min(MAX_DISPLAYS));
+        ids
+    }
+
+    fn uuid_of(&self, display: u32) -> Option<String> {
+        let mut uuid = [0u8; 48];
+        // SAFETY: `uuid` holds its length; main thread.
+        let known = unsafe { muster_monitors_uuid(display, uuid.as_mut_ptr().cast(), uuid.len()) };
+        known.then(|| text(&uuid)).flatten()
+    }
+
+    fn online(&self, uuid: &str) -> Option<u32> {
+        resolve(uuid)
+    }
+
+    fn known(&self, uuid: &str) -> Option<u32> {
+        let uuid = CString::new(uuid).ok()?;
+        // SAFETY: a NUL-terminated string; main thread.
+        let display = unsafe { muster_monitors_display_any(uuid.as_ptr()) };
+        (display != 0).then_some(display)
+    }
+
+    fn configure(&self, display: u32, enabled: bool) -> Result<(), (ConfigurationStep, i32)> {
+        let mut step = 0u32;
+        // SAFETY: `step` is a valid u32 to fill; main thread.
+        let error = unsafe { muster_monitors_configure(display, enabled, &mut step) };
+        if error == 0 {
+            return Ok(());
+        }
+        let step = match step {
+            0 | 1 => ConfigurationStep::Begin,
+            2 => ConfigurationStep::Enable,
+            _ => ConfigurationStep::Complete,
+        };
+        Err((step, error))
+    }
+}
+
+/// One display configuration, in one main-thread turn (desk-and-displays
+/// §7.6). A disconnect resolves the online display, reads the active list
+/// and runs the last-display guard immediately before the call, counting the
+/// displays musterd already disconnected as gone. A reconnect resolves the
+/// display by UUID, or by its last ID when the UUID no longer does, and
+/// makes no call for a display that is active already.
+fn configure(system: &dyn Configurator, request: &Configuration) -> Body {
+    if !system.available() {
+        return Body::Refused(Refusal::NoControl);
+    }
+    let display = if request.enabled {
+        let last = (request.last_id != 0)
+            .then(|| system.uuid_of(request.last_id))
+            .flatten();
+        disconnect::reconnect_id(
+            &request.uuid,
+            system.known(&request.uuid),
+            request.last_id,
+            last.as_deref(),
+        )
+    } else {
+        system.online(&request.uuid)
+    };
+    let Some(display) = display else {
+        return Body::Refused(Refusal::UnknownDisplay);
+    };
+    if request.enabled && system.active().contains(&display) {
+        return Body::Configured { display };
+    }
+    if !request.enabled {
+        // By ID, the handle the call takes: the display resolved above never
+        // counts as staying, whatever case its UUID was sent in and whether
+        // or not its UUID can be read; an active display with no UUID still
+        // stays.
+        let active = system.active();
+        let gone = gone_ids(system, &active, &request.gone);
+        if disconnect::guard(display, &active, &gone, true).is_err() {
+            return Body::Refused(Refusal::LastDisplay);
+        }
+    }
+    match system.configure(display, request.enabled) {
+        Ok(()) => Body::Configured { display },
+        Err((step, error)) => Body::NotConfigured { step, error },
+    }
+}
+
+/// The IDs of the displays musterd already disconnected (`gone`): what
+/// each UUID resolves to, and every active display whose UUID matches one,
+/// ignoring case as the system's UUID parsing does. Either way of finding
+/// one counts, so a display that no longer resolves by UUID while it is
+/// still listed active is still counted as gone. Counting a display too
+/// many as gone can only refuse a disconnect, never allow one.
+fn gone_ids(system: &dyn Configurator, active: &[u32], gone: &[String]) -> BTreeSet<u32> {
+    let listed = active.iter().copied().filter(|id| {
+        system
+            .uuid_of(*id)
+            .is_some_and(|uuid| gone.iter().any(|gone| gone.eq_ignore_ascii_case(&uuid)))
+    });
+    gone.iter()
+        .filter_map(|uuid| system.known(uuid))
+        .chain(listed)
+        .collect()
 }
 
 /// The online display with `uuid`, resolved again for every operation.
@@ -1586,6 +1738,244 @@ mod tests {
                 break;
             }
         }
+    }
+
+    const LEFT: &str = "0C000000-0000-4000-8000-0000000000C1";
+    const RIGHT: &str = "0C000000-0000-4000-8000-0000000000C2";
+    const THIRD: &str = "0C000000-0000-4000-8000-0000000000C3";
+
+    /// Displays by ID and UUID, which are active, and every configuration
+    /// call made. Nothing here reaches a real display. A UUID resolves
+    /// whatever its case, as `CFUUIDCreateFromString` parses it.
+    struct FakeDisplays {
+        available: bool,
+        /// (id, uuid, online)
+        known: Vec<(u32, &'static str, bool)>,
+        active: Vec<u32>,
+        /// IDs whose UUID cannot be read.
+        unnamed: Vec<u32>,
+        /// UUIDs that no longer resolve to an ID.
+        unresolved: Vec<&'static str>,
+        fail: Option<(ConfigurationStep, i32)>,
+        calls: std::cell::RefCell<Vec<(u32, bool)>>,
+    }
+
+    impl FakeDisplays {
+        fn new(known: Vec<(u32, &'static str, bool)>, active: Vec<u32>) -> FakeDisplays {
+            FakeDisplays {
+                available: true,
+                known,
+                active,
+                unnamed: Vec::new(),
+                unresolved: Vec::new(),
+                fail: None,
+                calls: std::cell::RefCell::new(Vec::new()),
+            }
+        }
+
+        fn find(&self, uuid: &str, online_only: bool) -> Option<u32> {
+            if self
+                .unresolved
+                .iter()
+                .any(|gone| gone.eq_ignore_ascii_case(uuid))
+            {
+                return None;
+            }
+            self.known
+                .iter()
+                .find(|(_, known, online)| {
+                    known.eq_ignore_ascii_case(uuid) && (*online || !online_only)
+                })
+                .map(|(id, ..)| *id)
+        }
+
+        fn calls(&self) -> Vec<(u32, bool)> {
+            self.calls.borrow().clone()
+        }
+    }
+
+    impl Configurator for FakeDisplays {
+        fn available(&self) -> bool {
+            self.available
+        }
+        fn active(&self) -> Vec<u32> {
+            self.active.clone()
+        }
+        fn uuid_of(&self, display: u32) -> Option<String> {
+            if self.unnamed.contains(&display) {
+                return None;
+            }
+            self.known
+                .iter()
+                .find(|(id, ..)| *id == display)
+                .map(|(_, uuid, _)| (*uuid).to_owned())
+        }
+        fn online(&self, uuid: &str) -> Option<u32> {
+            self.find(uuid, true)
+        }
+        fn known(&self, uuid: &str) -> Option<u32> {
+            self.find(uuid, false)
+        }
+        fn configure(&self, display: u32, enabled: bool) -> Result<(), (ConfigurationStep, i32)> {
+            self.calls.borrow_mut().push((display, enabled));
+            self.fail.map_or(Ok(()), Err)
+        }
+    }
+
+    fn disconnecting(uuid: &str, gone: &[&str]) -> Configuration {
+        Configuration {
+            uuid: uuid.into(),
+            enabled: false,
+            last_id: 0,
+            gone: gone.iter().map(|uuid| (*uuid).to_owned()).collect(),
+        }
+    }
+
+    /// Flowbar's DisplayDisconnect tests 2 and 3, against the list the
+    /// helper reads just before the call: the last active display is
+    /// refused and no call is made; a display musterd already disconnected
+    /// counts as gone even while it is still listed active.
+    #[test]
+    fn the_guard_rereads_the_active_list_before_the_call() {
+        let two = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, true)], vec![1, 2]);
+        assert_eq!(
+            configure(&two, &disconnecting(RIGHT, &[LEFT])),
+            Body::Refused(Refusal::LastDisplay)
+        );
+        assert_eq!(two.calls(), [], "no call when nothing would stay");
+        assert_eq!(
+            configure(&two, &disconnecting(RIGHT, &[])),
+            Body::Configured { display: 2 }
+        );
+        assert_eq!(two.calls(), [(2, false)]);
+
+        let lone = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, true)], vec![1]);
+        assert_eq!(
+            configure(&lone, &disconnecting(LEFT, &[])),
+            Body::Refused(Refusal::LastDisplay),
+            "an online display that is not active does not stay"
+        );
+        // Not active itself: removing it leaves whatever is.
+        assert_eq!(
+            configure(&lone, &disconnecting(RIGHT, &[])),
+            Body::Configured { display: 2 }
+        );
+        // An active display with no UUID still stays.
+        let unnamed = FakeDisplays::new(vec![(1, LEFT, true)], vec![1, 9]);
+        assert_eq!(
+            configure(&unnamed, &disconnecting(LEFT, &[])),
+            Body::Configured { display: 1 }
+        );
+        assert_eq!(
+            configure(&unnamed, &disconnecting(THIRD, &[])),
+            Body::Refused(Refusal::UnknownDisplay)
+        );
+        assert_eq!(unnamed.calls(), [(1, false)]);
+    }
+
+    /// The guard compares display IDs: a UUID sent in lower case, or a
+    /// display whose UUID cannot be read, never makes the display being
+    /// removed count as one that stays. A display musterd already
+    /// disconnected counts as gone in any case, and also when its UUID no
+    /// longer resolves while it is still listed active.
+    #[test]
+    fn the_guard_compares_display_ids_not_uuid_text() {
+        let lower_left = LEFT.to_ascii_lowercase();
+        let lone = FakeDisplays::new(vec![(1, LEFT, true)], vec![1]);
+        assert_eq!(
+            configure(&lone, &disconnecting(&lower_left, &[])),
+            Body::Refused(Refusal::LastDisplay)
+        );
+        let mut unreadable = FakeDisplays::new(vec![(1, LEFT, true)], vec![1]);
+        unreadable.unnamed = vec![1];
+        assert_eq!(
+            configure(&unreadable, &disconnecting(LEFT, &[])),
+            Body::Refused(Refusal::LastDisplay)
+        );
+        assert_eq!(lone.calls(), []);
+        assert_eq!(unreadable.calls(), []);
+
+        let two = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, true)], vec![1, 2]);
+        assert_eq!(
+            configure(&two, &disconnecting(RIGHT, &[lower_left.as_str()])),
+            Body::Refused(Refusal::LastDisplay)
+        );
+        let mut stale = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, true)], vec![1, 2]);
+        stale.unresolved = vec![LEFT];
+        assert_eq!(
+            configure(&stale, &disconnecting(RIGHT, &[LEFT])),
+            Body::Refused(Refusal::LastDisplay)
+        );
+        assert_eq!(two.calls(), []);
+        assert_eq!(stale.calls(), []);
+        // A lower-case request for a display that may go resolves to it.
+        assert_eq!(
+            configure(&two, &disconnecting(&RIGHT.to_ascii_lowercase(), &[])),
+            Body::Configured { display: 2 }
+        );
+        assert_eq!(two.calls(), [(2, false)]);
+    }
+
+    #[test]
+    fn a_reconnect_finds_the_display_by_uuid_then_by_its_last_id() {
+        let connecting = |uuid: &str, last_id| Configuration {
+            uuid: uuid.into(),
+            enabled: true,
+            last_id,
+            gone: Vec::new(),
+        };
+        // Known by UUID though offline; no guard for a reconnect.
+        let known = FakeDisplays::new(vec![(1, LEFT, true), (5, RIGHT, false)], vec![1]);
+        assert_eq!(
+            configure(&known, &connecting(RIGHT, 2)),
+            Body::Configured { display: 5 }
+        );
+        // The UUID no longer resolves: its last ID, unless another display
+        // has it now.
+        let forgotten = FakeDisplays::new(vec![(1, LEFT, true)], vec![1]);
+        assert_eq!(
+            configure(&forgotten, &connecting(RIGHT, 7)),
+            Body::Configured { display: 7 }
+        );
+        assert_eq!(
+            configure(&forgotten, &connecting(RIGHT, 1)),
+            Body::Refused(Refusal::UnknownDisplay)
+        );
+        assert_eq!(
+            configure(&forgotten, &connecting(RIGHT, 0)),
+            Body::Refused(Refusal::UnknownDisplay)
+        );
+        assert_eq!(known.calls(), [(5, true)]);
+        assert_eq!(forgotten.calls(), [(7, true)]);
+
+        // Back already (a disconnect that never happened): no call.
+        let back = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, true)], vec![1, 2]);
+        assert_eq!(
+            configure(&back, &connecting(RIGHT, 2)),
+            Body::Configured { display: 2 }
+        );
+        assert_eq!(back.calls(), []);
+    }
+
+    #[test]
+    fn a_missing_or_failing_configuration_call_is_reported() {
+        let mut missing = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, true)], vec![1, 2]);
+        missing.available = false;
+        assert_eq!(
+            configure(&missing, &disconnecting(RIGHT, &[])),
+            Body::Refused(Refusal::NoControl)
+        );
+        assert_eq!(missing.calls(), []);
+
+        let mut failing = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, true)], vec![1, 2]);
+        failing.fail = Some((ConfigurationStep::Enable, 1001));
+        assert_eq!(
+            configure(&failing, &disconnecting(RIGHT, &[])),
+            Body::NotConfigured {
+                step: ConfigurationStep::Enable,
+                error: 1001
+            }
+        );
     }
 
     #[test]

@@ -17,7 +17,10 @@
 //!   [`PING_INTERVAL`] and kills the helper when an echo misses
 //!   [`PING_DEADLINE`].
 //! - [`Op::List`], DisplayServices and gamma reads and writes run on the
-//!   main thread too.
+//!   main thread too, and so does [`Op::Configure`], the display
+//!   configuration that disconnects or reconnects a display (ADR 0434). It
+//!   may hold the main thread for seconds, so musterd allows
+//!   [`CONFIGURATION_PING_DEADLINE`] for the echo while one runs.
 //! - DDC/CI reads and writes run on the helper's one serial DDC worker
 //!   thread. Each has a deadline ([`Op::deadline`]): its own scheduled sleeps
 //!   plus [`DEADLINE_SLACK`]. A DDC operation past it is answered with
@@ -42,14 +45,15 @@ use serde::{Deserialize, Serialize};
 pub const FLAG: &str = "--monitors";
 /// The protocol both sides speak; the helper announces it in
 /// [`Event::Ready`]. They ship in one bundle, so a mismatch is an
-/// installation mid-upgrade.
-pub const PROTOCOL: u32 = 1;
+/// installation mid-upgrade. 2 added [`Op::Configure`] (ADR 0434).
+pub const PROTOCOL: u32 = 2;
 /// How often musterd pings the helper's main thread.
 pub const PING_INTERVAL: Duration = Duration::from_secs(1);
 /// How long an echo may take before musterd kills the helper.
 pub const PING_DEADLINE: Duration = Duration::from_secs(2);
-/// The ping deadline while a display configuration request (slice S14) runs
-/// on the helper's main thread.
+/// The ping deadline while a display configuration request
+/// ([`Op::Configure`]) runs on the helper's main thread. It is also that
+/// request's own deadline.
 pub const CONFIGURATION_PING_DEADLINE: Duration = Duration::from_secs(10);
 /// How long [`Event::Ready`] may take after the helper starts.
 pub const READY_DEADLINE: Duration = Duration::from_secs(5);
@@ -93,6 +97,41 @@ pub enum Op {
         value: Value,
         verify: bool,
     },
+    /// Disconnects or reconnects a display for this login session, after
+    /// the last-display guard against the active list read in the same
+    /// main-thread turn. [`Body::Configured`].
+    Configure(Configuration),
+}
+
+/// A display configuration request (desk-and-displays §7.6).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Configuration {
+    pub uuid: String,
+    /// `false` disconnects the display, `true` reconnects it.
+    pub enabled: bool,
+    /// The `CGDirectDisplayID` the display last had, 0 when unknown. A
+    /// reconnect tries it when the UUID no longer resolves, unless it now
+    /// names another display.
+    #[serde(default)]
+    pub last_id: u32,
+    /// Displays musterd disconnected that its latest display list still
+    /// showed, so at most [`MAX_DISPLAYS`]. The guard counts them gone even
+    /// while the system still lists them active.
+    #[serde(default)]
+    pub gone: Vec<String>,
+}
+
+impl Configuration {
+    /// Whether the helper accepts it: valid UUIDs, and no more of them than
+    /// it lists displays.
+    pub fn valid(&self) -> bool {
+        muster_monitors::valid_uuid(&self.uuid)
+            && self.gone.len() <= MAX_DISPLAYS
+            && self
+                .gone
+                .iter()
+                .all(|uuid| muster_monitors::valid_uuid(uuid))
+    }
 }
 
 /// What a write sets.
@@ -162,7 +201,7 @@ impl Op {
         match self {
             Op::Read { method, .. } => *method == Method::Ddc,
             Op::Write { value, .. } => value.method() == Method::Ddc,
-            Op::Ping | Op::List => false,
+            Op::Ping | Op::List | Op::Configure(_) => false,
         }
     }
 
@@ -171,7 +210,7 @@ impl Op {
     /// write.
     pub fn scheduled(&self) -> Duration {
         match self {
-            Op::Ping | Op::List => Duration::ZERO,
+            Op::Ping | Op::List | Op::Configure(_) => Duration::ZERO,
             Op::Read { method, .. } => match method {
                 Method::Ddc => ddc_read(),
                 Method::DisplayServices | Method::Gamma => Duration::ZERO,
@@ -199,15 +238,21 @@ impl Op {
 
     /// How long the helper lets the operation run: [`Op::scheduled`] plus
     /// [`DEADLINE_SLACK`]. A DDC operation past it fails with
-    /// [`Failure::Deadline`] (desk-and-displays §7.2).
+    /// [`Failure::Deadline`] (desk-and-displays §7.2). A display
+    /// configuration gets [`CONFIGURATION_PING_DEADLINE`], as long as
+    /// musterd lets the main thread go without an echo while it runs.
     pub fn deadline(&self) -> Duration {
-        self.scheduled() + DEADLINE_SLACK
+        match self {
+            Op::Configure(_) => CONFIGURATION_PING_DEADLINE,
+            _ => self.scheduled() + DEADLINE_SLACK,
+        }
     }
 
     /// The display the operation is for.
     pub fn uuid(&self) -> Option<&str> {
         match self {
             Op::Read { uuid, .. } | Op::Write { uuid, .. } => Some(uuid),
+            Op::Configure(configuration) => Some(&configuration.uuid),
             Op::Ping | Op::List => None,
         }
     }
@@ -218,6 +263,7 @@ impl Op {
             Op::Ping | Op::List => true,
             Op::Read { uuid, .. } => muster_monitors::valid_uuid(uuid),
             Op::Write { uuid, value, .. } => muster_monitors::valid_uuid(uuid) && value.valid(),
+            Op::Configure(configuration) => configuration.valid(),
         }
     }
 }
@@ -244,6 +290,30 @@ pub enum Body {
     Failed(Failure),
     /// The operation was not run.
     Refused(Refusal),
+    /// The display configuration completed for the session; `display` is
+    /// the `CGDirectDisplayID` it configured.
+    Configured {
+        display: u32,
+    },
+    /// A display configuration call failed with this `CGError`.
+    NotConfigured {
+        step: ConfigurationStep,
+        error: i32,
+    },
+}
+
+/// The call of a display configuration that failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfigurationStep {
+    /// `CGBeginDisplayConfiguration`: nothing changed.
+    Begin,
+    /// The call that enables or disables the display; the transaction was
+    /// cancelled, so nothing changed.
+    Enable,
+    /// `CGCompleteDisplayConfiguration`: whether the display changed is not
+    /// known.
+    Complete,
 }
 
 /// A level read from a display.
@@ -302,11 +372,16 @@ pub enum Wrote {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
-    /// No online display has the UUID.
+    /// No online display has the UUID (for a reconnect: neither the UUID
+    /// nor the last ID leads to it).
     UnknownDisplay,
     /// The display has no such control: no DisplayServices, no DDC/CI
-    /// channel or no gamma table.
+    /// channel or no gamma table; for a display configuration, this macOS
+    /// has no display configuration call.
     NoControl,
+    /// Disconnecting the display would leave no active display. The helper
+    /// read the active list just before the call it did not make.
+    LastDisplay,
     /// An earlier DDC operation on the display passed its deadline and never
     /// returned; DDC stays off for it until the helper restarts.
     Wedged,
@@ -411,6 +486,10 @@ pub enum Event {
         display_services: bool,
         /// The IOAVService I2C calls could be loaded.
         ddc: bool,
+        /// The display configuration call could be found, so displays can be
+        /// disconnected and reconnected (Flowbar's `theSymbolIsThere`).
+        #[serde(default)]
+        configuration: bool,
     },
     /// The reconfiguration callback fired; musterd decides with
     /// [`muster_monitors::inventory::interesting`] whether to read the list
@@ -616,6 +695,61 @@ pub fn write_result(answer: Result<Body, CallError>) -> WriteResult {
     }
 }
 
+/// Why a display configuration did not complete.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConfigureError {
+    /// The helper refused before any display call: nothing changed.
+    Refused(Refusal),
+    /// A configuration call failed with this `CGError`.
+    Failed { step: ConfigurationStep, error: i32 },
+    /// No usable answer: the helper died, hung or answered something else.
+    Unanswered(CallError),
+}
+
+impl ConfigureError {
+    /// Whether the display may have changed anyway. A disconnect whose
+    /// outcome is unknown keeps its record, so the display is never
+    /// stranded with nothing to reconnect it from.
+    pub fn may_have_changed(&self) -> bool {
+        match self {
+            ConfigureError::Refused(_) => false,
+            ConfigureError::Failed { step, .. } => *step == ConfigurationStep::Complete,
+            ConfigureError::Unanswered(_) => true,
+        }
+    }
+}
+
+impl std::fmt::Display for ConfigureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConfigureError::Refused(refusal) => {
+                write!(f, "the monitors helper refused: {refusal:?}")
+            }
+            ConfigureError::Failed { step, error } => {
+                write!(
+                    f,
+                    "the display configuration failed at {step:?} with CGError {error}"
+                )
+            }
+            ConfigureError::Unanswered(error) => error.fmt(f),
+        }
+    }
+}
+
+/// The reply to a configuration request: the display configured, or why
+/// not.
+pub fn configured(answer: Result<Body, CallError>) -> Result<u32, ConfigureError> {
+    match answer {
+        Ok(Body::Configured { display }) => Ok(display),
+        Ok(Body::Refused(refusal)) => Err(ConfigureError::Refused(refusal)),
+        Ok(Body::NotConfigured { step, error }) => Err(ConfigureError::Failed { step, error }),
+        Ok(other) => Err(ConfigureError::Unanswered(CallError::Protocol(format!(
+            "{other:?} answers a display configuration"
+        )))),
+        Err(error) => Err(ConfigureError::Unanswered(error)),
+    }
+}
+
 /// The body of a write's reply as a run's [`Written`]
 /// ([`muster_monitors::restore::Answer::Written`]).
 pub fn written(answer: Result<Body, CallError>) -> Written {
@@ -637,6 +771,7 @@ mod tests {
     use super::*;
 
     const UUID: &str = "0E000000-0000-4000-8000-0000000000E1";
+    const OTHER: &str = "0E000000-0000-4000-8000-0000000000E2";
 
     fn round_trip<T>(value: &T) -> T
     where
@@ -667,10 +802,89 @@ mod tests {
                 value: Value::Gamma(0.25),
                 verify: false,
             },
+            Op::Configure(Configuration {
+                uuid: UUID.into(),
+                enabled: false,
+                last_id: 4,
+                gone: vec![OTHER.into()],
+            }),
         ] {
             let request = Request { id: 7, op };
             assert_eq!(round_trip(&request), request);
         }
+        // An older musterd's request without the hint and the list still
+        // reads.
+        let line = format!(r#"{{"id":3,"op":{{"configure":{{"uuid":"{UUID}","enabled":true}}}}}}"#);
+        assert_eq!(
+            serde_json::from_str::<Request>(&line).unwrap().op,
+            Op::Configure(Configuration {
+                uuid: UUID.into(),
+                enabled: true,
+                last_id: 0,
+                gone: Vec::new(),
+            })
+        );
+    }
+
+    /// ADR 0434: a display configuration holds the helper's main thread, so
+    /// it gets the configuration deadline, and its answers say whether the
+    /// display may have changed.
+    #[test]
+    fn configurations_get_their_own_deadline_and_typed_answers() {
+        let mut configuration = Configuration {
+            uuid: UUID.into(),
+            enabled: false,
+            last_id: 4,
+            gone: vec![OTHER.into()],
+        };
+        let op = Op::Configure(configuration.clone());
+        assert_eq!(op.deadline(), CONFIGURATION_PING_DEADLINE);
+        assert!(!op.uses_ddc());
+        assert_eq!(op.uuid(), Some(UUID));
+        assert!(op.valid());
+        configuration.gone.push("../display".into());
+        assert!(!Op::Configure(configuration.clone()).valid());
+        configuration.gone = vec![OTHER.into(); MAX_DISPLAYS + 1];
+        assert!(!Op::Configure(configuration).valid());
+
+        assert_eq!(configured(Ok(Body::Configured { display: 4 })), Ok(4));
+        let refused = configured(Ok(Body::Refused(Refusal::LastDisplay))).unwrap_err();
+        assert_eq!(refused, ConfigureError::Refused(Refusal::LastDisplay));
+        assert!(!refused.may_have_changed());
+        for (step, changed) in [
+            (ConfigurationStep::Begin, false),
+            (ConfigurationStep::Enable, false),
+            (ConfigurationStep::Complete, true),
+        ] {
+            let failed = configured(Ok(Body::NotConfigured { step, error: 1001 })).unwrap_err();
+            assert_eq!(failed.may_have_changed(), changed, "{step:?}");
+        }
+        assert!(
+            configured(Err(CallError::Gone))
+                .unwrap_err()
+                .may_have_changed()
+        );
+        assert!(configured(Ok(Body::Pong)).unwrap_err().may_have_changed());
+
+        let reply = Reply {
+            id: 2,
+            body: Body::NotConfigured {
+                step: ConfigurationStep::Enable,
+                error: 1001,
+            },
+        };
+        assert_eq!(round_trip(&reply), reply);
+        // A helper of protocol 1 announced no configuration call.
+        let ready = r#"{"event":{"ready":{"protocol":1,"pid":1,"watching":true,"display_services":true,"ddc":false}}}"#;
+        assert!(matches!(
+            decode_line(ready).unwrap(),
+            Line::Event(EventLine {
+                event: Event::Ready {
+                    configuration: false,
+                    ..
+                }
+            })
+        ));
     }
 
     #[test]
