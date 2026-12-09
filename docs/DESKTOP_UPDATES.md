@@ -37,6 +37,16 @@ but stopped iTerm2 remains a distinct observation.
   fails after stopping the service waits for the next check.
 - Fixed source: `https://linsheng.dev:8443/muster/desktop/`.
 - Separate `osx-arm64`, `osx-x64`, `win-arm64`, `win-x64` channels.
+- Windows MSI installations (ADR 0418) use `msi.win-x64.json` and its `.sig`
+  instead: same key and signature format, one cumulative patch
+  `Muster-<version>-from-<baseline>-x64.msp` per supported baseline, with its
+  size and SHA-256. Rust selects the entry for the baseline recorded under
+  `HKLM\SOFTWARE\Muster\Installer`, verifies the download, and starts a
+  waiter that runs `msiexec /p ... /qn /norestart` after the app exits, then
+  reopens it. Windows Installer elevates the patch for the standard user only
+  if its signer is the certificate the baseline registered in
+  MsiPatchCertificate. A refusal is recorded beside the patch with its log and
+  shown instead of retrying every hour.
 - `releases.CHANNEL.json` and `.json.sig`: P-256/SHA-256 signature over
   `UTF8(filename) + LF + exact JSON bytes`. Public key is compiled in
   `muster-app-core/src/desktop_update/release-public.pem`. The private release
@@ -223,12 +233,27 @@ After publishing, append the new version and its stamped commit to
 1.0.20 was built from a line that never received 1.0.16–1.0.18.
 
 `package-windows.ps1` requires the **new** `Muster.exe` plus `muster_ffi.dll`,
-a Windows signing template and feed key. The new Windows shell must call
-`muster_desktop_update_startup()` before creating windows/runtime, render
-`DesktopUpdateView`, send `DesktopUpdateAction`, stop its own daemon on
-`PrepareDesktopUpdate`, and answer the effect. On `FinishDesktopUpdate`, exit
-cleanly when `exit=true`, otherwise restore the daemon. These are OS lifecycle
-callbacks; verification and update decisions stay in Rust.
+a Windows signing template and feed key. The Windows shell calls
+`muster_desktop_update_startup()` before creating windows/runtime, renders
+`DesktopUpdateView` in Settings › Updates, sends `DesktopUpdateAction` (and
+`AUTO_ON`/`AUTO_OFF` from `HKCU\Software\Muster\Desktop\AutomaticUpdates`),
+stops its own daemon on `PrepareDesktopUpdate`, and answers the effect. On
+`FinishDesktopUpdate` it exits when `exit=true`, otherwise restarts the daemon.
+These are OS lifecycle callbacks; verification and update decisions stay in
+Rust.
+
+The Windows release channel that updates without UAC is the MSI (ADR 0418).
+`package-windows-msi.ps1` takes the extracted, verified portable release, the
+signer's public `.cer`, WiX 3.14 and the retained output of each supported
+baseline build. It builds the baseline MSI and one patch per baseline, signs
+each through `MUSTER_SIGN_TEMPLATE` (a SignTool command with `{{file}}` that
+uses the token-held certificate and an RFC 3161 timestamp), verifies the
+signatures, writes `msi.win-x64.json` with `msi-feed.py` and signs it with
+`sign-feed.py`. Keep every supported baseline's output directory and extracted
+payload. Publish the patches and the MSI before the feed and its signature.
+An administrator installs the MSI once with
+`src/native/windows/installer/Install-MsiChannel.ps1 -Msi <msi>` on each
+machine, which also adopts a machine set up from the ZIP.
 
 Publish package files first, then signed feed and signature. A transient
 feed/signature mismatch fails closed and is retryable. Keep the private key
@@ -355,9 +380,10 @@ user explicitly requests otherwise. Report the two platforms separately.
 
 ## Acceptance boundaries
 
-The macOS UI and shared updater are implemented. Windows production shell
-migration (architecture P4), Windows signing and a real Windows upgrade need
-separate verification; the old preview is not a usable self-updating client.
+The macOS UI and shared updater are implemented. The Windows MSI channel and
+shell wiring are implemented in source (ADR 0418). Windows builds, signing and
+a real standard-user patch update on Windows need separate verification; the
+old preview is not a usable self-updating client.
 Cross-platform SDK support is not a Windows end-to-end acceptance result.
 
 Dated release records from 2026-09-29 (desktop 1.0.15) to 2026-10-26

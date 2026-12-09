@@ -49,6 +49,10 @@ internal sealed class Core : IDisposable
     static extern void muster_core_lifecycle(nint core, uint state);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     static extern void muster_core_free(nint core);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    static extern void muster_desktop_update_startup();
+    /// Installer lifecycle hooks; Program runs them before any window or runtime.
+    internal static void DesktopUpdateStartup() => muster_desktop_update_startup();
     Platform platform;
     nint handle;
     readonly bool attachOnly;
@@ -82,7 +86,10 @@ internal sealed class Core : IDisposable
     }
     static string InstalledDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Muster");
     static string StateDirectory => Environment.GetEnvironmentVariable("MUSTER_DIR") ?? InstalledDirectory;
-    static string DaemonPath => Path.Combine(AppContext.BaseDirectory, "musterd.exe");
+    internal static string DaemonPath => Path.Combine(AppContext.BaseDirectory, "musterd.exe");
+    /// This window started (or may start) the daemon from its own installation,
+    /// so it may stop and restart it around an update.
+    internal bool OwnsDaemon => !attachOnly;
     static int Inspect(uint action) => action == 3 && File.Exists(DaemonPath) ? 1 : -1;
     public bool NeedsStart()
     {

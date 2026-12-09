@@ -2281,6 +2281,7 @@ dependencies = [
  "p256 0.13.2",
  "percent-encoding",
  "reqwest",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -2289,6 +2290,7 @@ dependencies = [
  "tokio-util",
  "url",
  "velopack",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

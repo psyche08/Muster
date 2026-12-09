@@ -166,13 +166,17 @@ binary and source archives named in
 the packager fetches the same files from the MSYS2 repository. Each input
 is verified before extraction.
 
-### Build an MSI baseline and MSP for validation
+### Build the MSI channel (ADR 0360, ADR 0418)
 
-Use WiX 3.14, Python 3 and a verified, extracted x64 portable ZIP. Supply the signing certificate as a public DER-encoded .cer. Keep the extracted baseline payload and the entire build output at their original paths for future patch builds. Use new output directories on the build volume.
+Use WiX 3.14, Python 3 and a verified, extracted x64 portable ZIP. Supply the signing certificate as a public DER-encoded .cer. Keep each baseline's extracted payload and its entire build output at their original paths for future patch builds. Use new output directories on the build volume.
 
     python src/native/windows/installer/build-msi.py --stage D:\build\v1\extracted --certificate D:\release\publisher.cer --wix D:\tools\wix314 --output D:\build\v1\msi
-    python src/native/windows/installer/build-msi.py --stage D:\build\v2\extracted --certificate D:\release\publisher.cer --wix D:\tools\wix314 --output D:\build\v2\msi --baseline D:\build\v1\msi
+    python src/native/windows/installer/build-msi.py --stage D:\build\v2\extracted --certificate D:\release\publisher.cer --wix D:\tools\wix314 --output D:\build\v2\from-1 --baseline D:\build\v1\msi
 
-The builder produces unsigned candidates. It embeds the public certificate in the MSI and versions the patch family. Use the release signing provider to sign and timestamp the MSI and MSP, then verify both signatures with Windows SDK SignTool. Supply the corresponding source archives from the portable release alongside the binary distribution.
+The builder produces unsigned candidates: the MSI, and with `--baseline` a cumulative patch named `Muster-<version>-from-<baseline>-x64.msp`. It embeds the public certificate in the MSI and versions the patch family. For a release, `src/muster/deploy/desktop/package-windows-msi.ps1` runs these builds, signs and verifies the outputs with the release signing provider, and writes and signs the `msi.win-x64.json` feed the in-app updater reads (see [DESKTOP_UPDATES](../../../docs/DESKTOP_UPDATES.md)). Supply the corresponding source archives from the portable release alongside the binary distribution.
 
-The MSI authors files under the protected x64 Program Files directory at Muster\versions\managed. Migration of existing ZIP services and shortcuts and in-app update discovery require further integration. Use offline images for package validation until installed acceptance in ADR 0360 is complete.
+The MSI installs files under the protected x64 Program Files directory at Muster\versions\managed and owns the MusterNetwork and MusterStream services there. An administrator installs it once per machine from an elevated x64 Windows PowerShell:
+
+    src\native\windows\installer\Install-MsiChannel.ps1 -Msi D:\release\Muster-1.6.5-x64.msi
+
+The script removes service registrations a portable installation made, installs the MSI for the enrolled account (`-Account`, by default the account the portable MusterNetwork service runs for) and registers the console worker task. Afterwards Muster checks for signed patches every hour and installs them from the standard account without UAC.

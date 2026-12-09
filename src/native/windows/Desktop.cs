@@ -14,11 +14,14 @@ internal sealed class Desktop : Form
         public override string ToString() => Label;
     }
     readonly FlowLayoutPanel nav = Bar(), actions = Bar();
-    enum SettingsGroup { Members, Sharing, Network, Device }
+    enum SettingsGroup { Members, Sharing, Network, Device, Updates }
     readonly ListBox settingsGroups = new() { Name = "SettingsGroups", AccessibleName = "Settings categories",
         Dock = DockStyle.Left, Width = 160, IntegralHeight = false, Visible = false };
     readonly CheckBox requireLockedUseAuth = new() { Name = "RequireLockedUseAuth",
         Text = "Confirm on this PC before controlling a locked Mac", AutoCheck = false,
+        Dock = DockStyle.Top, AutoSize = true, Visible = false };
+    // Bound to DesktopUpdateView.automatic; the choice is stored here and sent to Rust (ADR 0418).
+    readonly CheckBox automaticUpdates = new() { Name = "AutomaticUpdates", Text = "Automatic updates", AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
     readonly FlowLayoutPanel utilities = Bar();
     readonly Button back, settings, agentsTab, chatsTab, terminalsTab, remoteTab;
@@ -140,7 +143,7 @@ internal sealed class Desktop : Form
         chatWelcome.NewChat += () => Send(new() { DesktopChatOpen = new() { Chat = "" } });
         workspace.Controls.Add(detail);
         workspace.Controls.Add(settingsGroups);
-        settingsGroups.Items.AddRange(["Member permissions", "Local sharing", "Network", "This device"]);
+        settingsGroups.Items.AddRange(["Member permissions", "Local sharing", "Network", "This device", "Updates"]);
         settingsGroups.SelectedIndex = (int)SettingsGroup.Members;
         settingsGroups.SelectedIndexChanged += (_, _) => { if (current?.Screen == Page.Settings) Render(current); };
         workspace.Controls.Add(chatSidebar);
@@ -178,6 +181,7 @@ internal sealed class Desktop : Form
         detail.Controls.Add(status);
         detail.Controls.Add(sessionTabs);
         detail.Controls.Add(requireLockedUseAuth);
+        detail.Controls.Add(automaticUpdates);
         detail.Controls.Add(title);
         Controls.Add(workspace);
         utilities.WrapContents = false;
@@ -197,6 +201,7 @@ internal sealed class Desktop : Form
         queue.Intent += Send;
         lockedUse.Intent += Send;
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
+        automaticUpdates.Click += (_, _) => core.Send(DesktopUpdates.Choose(!automaticUpdates.Checked));
         terminal.Intent += core.Send;
         conversationTerminal.Intent += core.Send;
         sessionTabs.Chosen += SelectTab;
@@ -395,6 +400,8 @@ internal sealed class Desktop : Form
             timer.Start();
             core.Lifecycle(appActive ? 0u : 1u);
             Send(new() { Refresh = new() });
+            // The stored choice starts or stops Rust's hourly schedule (ADR 0088, 0417).
+            core.Send(DesktopUpdates.Stored());
         }
         catch (Exception e)
         {
@@ -575,6 +582,37 @@ internal sealed class Desktop : Form
                 }
             }
         }
+        else if (e.PrepareDesktopUpdate != null)
+        {
+            // Rust holds the daemon's update lease: console work has drained and
+            // nothing is in progress. Stop the daemon so its files can be replaced.
+            if (!core.OwnsDaemon)
+                result.Error = "This window does not own the Muster background service.";
+            else
+            {
+                try
+                {
+                    await Task.Run(() => DesktopUpdates.StopDaemon(Core.DaemonPath));
+                    result.Ok = true;
+                }
+                catch (Exception ex) { result.Error = ex.Message; }
+            }
+        }
+        else if (e.FinishDesktopUpdate != null)
+        {
+            result.Ok = true;
+            if (!IsDisposed && !Disposing) core.Answer(id, result);
+            // exit: the updater waits for this process before replacing files and
+            // reopens Muster. Otherwise the install failed: bring the daemon back.
+            if (e.FinishDesktopUpdate.Exit)
+                BeginInvoke(new Action(Close));
+            else if (core.OwnsDaemon)
+            {
+                try { DesktopUpdates.StartDaemon(Core.DaemonPath); }
+                catch (Exception ex) { status.Text = "Could not restart the Muster background service: " + ex.Message; }
+            }
+            return;
+        }
         else
             result.Error = $"{e.EfCase} is unavailable on this Windows client.";
         if (!IsDisposed && !Disposing) core.Answer(id, result);
@@ -594,6 +632,9 @@ internal sealed class Desktop : Form
         var group = (SettingsGroup)settingsGroups.SelectedIndex;
         requireLockedUseAuth.Visible = page == Page.Settings && group == SettingsGroup.Device;
         requireLockedUseAuth.Checked = v.RequireLockedUseAuth;
+        var update = v.DesktopUpdate;
+        automaticUpdates.Visible = page == Page.Settings && group == SettingsGroup.Updates && update is { Supported: true };
+        automaticUpdates.Checked = update?.Automatic == true;
         bool ShowGroup(SettingsGroup category) => page != Page.Settings || group == category;
         remote.Visible = page == Page.Remote;
         if (page == Page.Remote) remote.Display(v.RemoteWorkspace);
@@ -784,6 +825,24 @@ internal sealed class Desktop : Form
                 lines.Add($"Desktop version    {Reported(desktopVersion)}");
                 lines.Add($"Local node version    {Reported(v.Self?.Version)}");
                 lines.Add($"Local node commit    {Reported(v.Self?.Commit)}");
+            }
+            if (page == Page.Settings && group == SettingsGroup.Updates)
+            {
+                if (update is not { Supported: true })
+                    lines.Add("Updates are not available for this window.");
+                else
+                {
+                    lines.Add($"Status    {DesktopUpdates.Describe(update.Status)}");
+                    if (update.Version.Length > 0) lines.Add($"New version    {update.Version}");
+                    if (update.Error.Length > 0) lines.Add(update.Error);
+                    if (update.Automatic) lines.Add(DesktopUpdates.AutomaticFootnote);
+                    if (update.CanCheck)
+                        Act("Check for updates", () => DesktopUpdates.Action(DesktopUpdateAction.Types.Action.Check));
+                    if (update.CanDownload)
+                        Act("Download update", () => DesktopUpdates.Action(DesktopUpdateAction.Types.Action.Download));
+                    if (update.CanInstall)
+                        Act("Install and restart Muster", () => DesktopUpdates.Action(DesktopUpdateAction.Types.Action.Install));
+                }
             }
             if (page == Page.Onboarding || page == Page.Settings && group == SettingsGroup.Network)
             {

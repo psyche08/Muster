@@ -6,6 +6,11 @@ internal static class Program
     static int Main(string[] args)
     {
         if (args is ["--presence-operation"]) return PresencePrompt.RunWorker();
+        // Before any window or runtime (DESKTOP_UPDATES.md): installer hooks
+        // may finish an update and exit.
+        Core.DesktopUpdateStartup();
+        // Velopack reopens an updated app with this marker; it is an ordinary launch.
+        if (args is ["--muster-updated"]) args = [];
         ApplicationConfiguration.Initialize();
         Application.SetDefaultFont(WorkspaceStyle.BodyFont);
         bool attach = args is ["--connect-installed"];
@@ -28,6 +33,8 @@ internal static class Program
             MessageBox.Show("Usage: Muster.exe [--connect-installed]", "Muster");
             return 1;
         }
+        if (!attach && fixture == null)
+            DesktopUpdates.AdoptMachineRegistration();
         var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Muster", "Muster.exe");
         try
         {

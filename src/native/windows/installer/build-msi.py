@@ -1,4 +1,11 @@
-"""Author an x64 MSI and an optional MSP from extracted, operator-verified portable releases."""
+"""Author an x64 MSI and an optional MSP from extracted, operator-verified portable releases.
+
+The MSI is the servicing baseline (ADR 0360, ADR 0418): its MsiPatchCertificate
+table lets a standard user apply patches signed with the registered publisher
+certificate. Every release built with --baseline yields a cumulative MSP from
+that baseline. Both outputs are unsigned; the release signing provider signs
+them, and msi-feed.py publishes the signed patches in the updater's feed.
+"""
 import argparse
 import hashlib
 import json
@@ -12,6 +19,12 @@ import xml.etree.ElementTree as ET
 WIX = "http://schemas.microsoft.com/wix/2006/wi"
 PRODUCT = "{85A4C336-C706-4CBC-A475-2E29F27B938B}"
 UPGRADE = uuid.UUID("4a7eeb7d-76c7-4f19-9e56-0304154596a2")
+# Read by the Shared Rust updater (desktop_update/msi.rs): the baseline its
+# patches target, and the enrolled account the services run for.
+STATE_KEY = r"SOFTWARE\Muster\Installer"
+NETWORK_SERVICE = "MusterNetwork"
+STREAM_SERVICE = "MusterStream"
+BROWSER_HOST = r"SOFTWARE\Google\Chrome\NativeMessagingHosts\dev.linsheng.muster.browser"
 
 
 def release_version(value):
@@ -27,6 +40,16 @@ def identifier(name):
     return hashlib.sha256(name.casefold().encode()).hexdigest()[:32]
 
 
+def component_guid(name):
+    """Stable for a path (or an msi: name) across every release of the line."""
+    return "{" + str(uuid.uuid5(UPGRADE, name.casefold())).upper() + "}"
+
+
+def patch_name(version, baseline):
+    """The name the updater expects in the feed (msi.rs patch_file_name)."""
+    return f"Muster-{version}-from-{baseline}-x64.msp"
+
+
 def digest(file):
     value = hashlib.sha256()
     with file.open("rb") as reader:
@@ -35,7 +58,33 @@ def digest(file):
     return value.hexdigest()
 
 
-def package(stage, certificate, release):
+def services(component, name):
+    """Windows Installer owns the protected services at the stable path, so a
+    patch stops and restarts them with its own elevation; nothing is
+    re-registered per release. Mirrors Apply-Update.ps1's registration."""
+    add = ET.SubElement
+    if name == "muster-tun.exe":
+        service = add(component, "ServiceInstall", Id="SNetwork", Name=NETWORK_SERVICE, DisplayName="Muster Network",
+                      Type="ownProcess", Start="demand", ErrorControl="normal", Vital="yes",
+                      Arguments="--service [MUSTERNODESID]")
+        # The enrolled account may query and start the helper; only
+        # administrators configure it.
+        add(service, "PermissionEx", Sddl="D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRP;;;[MUSTERNODESID])")
+        add(component, "ServiceControl", Id="CNetwork", Name=NETWORK_SERVICE, Stop="both", Remove="uninstall",
+            Wait="yes")
+    elif name == "muster-stream-host.exe":
+        service = add(component, "ServiceInstall", Id="SStream", Name=STREAM_SERVICE, DisplayName="Muster Stream Host",
+                      Type="ownProcess", Start="auto", ErrorControl="normal", Vital="yes",
+                      Arguments="--service [MUSTERNODESID]")
+        # The worker task grants its run right to this service's SID.
+        add(service, "ServiceConfig", ServiceSid="unrestricted", OnInstall="yes", OnReinstall="yes")
+        add(component, "ServiceControl", Id="CStream", Name=STREAM_SERVICE, Start="install", Stop="both",
+            Remove="uninstall", Wait="yes")
+
+
+def package(stage, certificate, release, baseline=None):
+    """baseline: the version of the MSI this release's patch targets; a
+    baseline build passes None and records its own version."""
     root = ET.Element("Wix", xmlns=WIX)
     add = ET.SubElement
     product = add(root, "Product", Id=PRODUCT, UpgradeCode=str(UPGRADE), Language="1033",
@@ -44,17 +93,33 @@ def package(stage, certificate, release):
     add(product, "MediaTemplate", EmbedCab="yes", CompressionLevel="medium")
     certificates = add(product, "PatchCertificates")
     add(certificates, "DigitalCertificate", Id="MusterPublisher", SourceFile=str(certificate))
+    # Constant across the servicing line: a patch never changes it.
+    add(product, "Property", Id="MUSTERBASELINE", Value=baseline or release["version"])
+    # The enrolled account: required once, then read back for every patch.
+    node = add(product, "Property", Id="MUSTERNODESID", Secure="yes")
+    add(node, "RegistrySearch", Id="NodeSid", Root="HKLM", Key=STATE_KEY, Name="NodeSid", Type="raw", Win64="yes")
+    condition = add(product, "Condition",
+                    Message="Set MUSTERNODESID to the security identifier of the enrolled Windows account.")
+    condition.text = "Installed OR MUSTERNODESID"
+    # Restart Manager closes what still holds a file the patch replaces (the
+    # browser host, the console worker, a CLI) instead of leaving the
+    # replacement for a reboot.
+    add(product, "Property", Id="MSIRMSHUTDOWN", Value="1")
     target = add(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     programs = add(target, "Directory", Id="ProgramFiles64Folder")
     app = add(programs, "Directory", Id="MusterRoot", Name="Muster")
     versions = add(app, "Directory", Id="Versions", Name="versions")
     directories = {PurePosixPath("."): add(versions, "Directory", Id="Managed", Name="managed")}
+    menu = add(target, "Directory", Id="ProgramMenuFolder")
     feature = add(product, "Feature", Id="Muster", Title="Muster desktop", Level="1", Absent="disallow")
     seen = set()
     files = release["files"]
     sizes = release.get("sizes")
     if "Muster.exe" not in files or (sizes is not None and set(sizes) != set(files)):
         raise ValueError("Incomplete release manifest")
+    for required in ("muster-tun.exe", "muster-stream-host.exe", "dev.linsheng.muster.browser.json"):
+        if required not in files:
+            raise ValueError(f"Missing serviced component {required}")
     for name, expected in sorted(files.items()):
         if not re.fullmatch(r"[a-zA-Z0-9_-]+(?:[./][a-zA-Z0-9_-]+)*", name) or name.casefold() in seen:
             raise ValueError(f"Invalid or duplicate release path: {name}")
@@ -69,10 +134,30 @@ def package(stage, certificate, release):
                 directories[folder] = add(directories[folder.parent], "Directory",
                                           Id="D" + identifier(folder.as_posix()), Name=folder.name)
         key = identifier(name)
-        component = add(directories[path.parent], "Component", Id="C" + key, Win64="yes",
-                        Guid=str(uuid.uuid5(UPGRADE, name.casefold())))
+        component = add(directories[path.parent], "Component", Id="C" + key, Win64="yes", Guid=component_guid(name))
         add(component, "File", Id="F" + key, Name=path.name, Source=str(source), KeyPath="yes")
+        services(component, name)
         add(feature, "ComponentRef", Id="C" + key)
+
+    def keyed(name, *values):
+        component = add(directories[PurePosixPath(".")], "Component", Id="C" + identifier(name), Win64="yes",
+                        Guid=component_guid(name))
+        for value in values:
+            add(component, "RegistryValue", **value)
+        add(feature, "ComponentRef", Id="C" + identifier(name))
+        return component
+
+    keyed("msi:installer-state",
+          dict(Root="HKLM", Key=STATE_KEY, Name="Baseline", Type="string", Value="[MUSTERBASELINE]", KeyPath="yes"),
+          dict(Root="HKLM", Key=STATE_KEY, Name="NodeSid", Type="string", Value="[MUSTERNODESID]"))
+    # Chrome reads machine registrations; the manifest names its host beside it.
+    manifest = "F" + identifier("dev.linsheng.muster.browser.json")
+    keyed("msi:browser-host",
+          dict(Root="HKLM", Key=BROWSER_HOST, Type="string", Value=f"[#{manifest}]", KeyPath="yes"))
+    shortcut = keyed("msi:shortcut",
+                     dict(Root="HKLM", Key=STATE_KEY, Name="Shortcut", Type="integer", Value="1", KeyPath="yes"))
+    add(shortcut, "Shortcut", Id="MusterShortcut", Directory="ProgramMenuFolder", Name="Muster",
+        Target="[#F" + identifier("Muster.exe") + "]", WorkingDirectory="Managed")
     return root
 
 
@@ -98,7 +183,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("stage", "certificate", "output", "wix"):
         parser.add_argument("--" + option, required=True, type=Path)
-    parser.add_argument("--baseline", type=Path, help="retained output directory for the original MSI")
+    parser.add_argument("--baseline", type=Path, help="retained output directory of the baseline MSI build")
     args = parser.parse_args()
     stage = args.stage.resolve(strict=True)
     certificate = args.certificate.resolve(strict=True)
@@ -107,17 +192,23 @@ def main():
     release = json.loads((stage / "release.json").read_bytes())
     version = release["version"]
     current = release_version(version)
-    product = package(stage, certificate, release)
+    baseline_version = None
     if args.baseline:
         baseline = args.baseline.resolve(strict=True)
         previous = json.loads((baseline / "baseline.json").read_bytes())
-        if current <= release_version(previous["version"]):
+        # Patches all target the MSI an administrator installed; a patch build
+        # is never the baseline of another patch.
+        if previous.get("kind", "baseline") != "baseline":
+            parser.error("--baseline must name the output of a baseline MSI build")
+        baseline_version = previous["version"]
+        if current <= release_version(baseline_version):
             parser.error("the patch target must be newer than its baseline")
         if previous["certificate_sha256"] != digest(certificate):
             parser.error("signer rotation requires a separately authorized transition")
         if set(previous["files"]) - set(release["files"]):
             parser.error("removing components requires explicit migration authoring")
         symbols = (baseline / "Muster.wixpdb").resolve(strict=True)
+    product = package(stage, certificate, release, baseline_version)
 
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -137,8 +228,10 @@ def main():
         run("torch", "-p", "-xi", symbols, "Muster.wixpdb", "-out", "release.wixmst")
         compile_xml(patch(version, product), "Patch")
         run("light", "-out", "release.wixmsp", "Patch.wixobj")
-        run("pyro", "release.wixmsp", "-out", f"Muster-{version}-x64.msp", "-t", "Base", "release.wixmst")
-    record = dict(version=version, certificate_sha256=digest(certificate), files=sorted(release["files"]))
+        run("pyro", "release.wixmsp", "-out", patch_name(version, baseline_version), "-t", "Base", "release.wixmst")
+    record = dict(version=version, kind="patch" if args.baseline else "baseline",
+                  baseline=baseline_version or version, certificate_sha256=digest(certificate),
+                  files=sorted(release["files"]))
     (out / "baseline.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
 
