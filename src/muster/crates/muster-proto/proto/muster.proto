@@ -869,10 +869,13 @@ message DeskRequest {
 }
 
 // The options this Mac's owner sets; an absent field keeps its value.
-// send_clipboard (3) belongs to the clipboard slice (ADR 0431).
 message DeskOptions {
   optional bool follow_desk_locks = 1;
   optional bool allow_relay = 2;
+  // "Send this Mac's clipboard to shared Macs": the sender's master switch
+  // (ADR 0431). It never widens a grant; each receiver's own clipboard
+  // right still decides.
+  optional bool send_clipboard = 3;
 }
 
 // Apply from the arrangement editor: the whole layout, every display this

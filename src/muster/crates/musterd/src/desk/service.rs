@@ -25,6 +25,7 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use super::clip::{ClipEvent, ClipView, Launcher};
 use super::engine::Engine;
 use super::fake::{FakeAdapter, FakeDisplay, Injected};
 use super::policy::{self, Advert};
@@ -42,6 +43,13 @@ pub const UNKNOWN_ROLE_CODE: u32 = 0x6465_0001;
 pub const PROTOCOL_CODE: u32 = 0x6465_0002;
 /// An input or clip stream that bound to no control slot (§4.2).
 pub const UNBOUND_CODE: u32 = 0x6465_0003;
+
+/// quinn send priorities of the three stream roles (§4.2): control
+/// overtakes input, and input overtakes a clip transfer, so a large clip
+/// never holds up a key or a `ReleaseAll` on the same connection.
+pub(crate) const CONTROL_PRIORITY: i32 = 2;
+pub(crate) const INPUT_PRIORITY: i32 = 1;
+pub(crate) const CLIP_PRIORITY: i32 = 0;
 
 /// How long a stream may take to send its `Hello`.
 const FIRST_FRAME: Duration = Duration::from_secs(5);
@@ -138,6 +146,8 @@ pub(crate) enum Event {
         link: u64,
         role: StreamRole,
     },
+    /// The clipboard's helper, clip streams and transfers (ADR 0431).
+    Clip(ClipEvent),
     Command(Command),
 }
 
@@ -152,13 +162,19 @@ pub(crate) struct DeskService {
 }
 
 impl DeskService {
-    pub(crate) fn start(daemon: &Arc<Daemon>, adapter: FakeAdapter) -> Arc<DeskService> {
+    /// Starts the service; with `launcher`, this Mac shares its clipboard
+    /// and declares CLIP (ADR 0431).
+    pub(crate) fn start(
+        daemon: &Arc<Daemon>,
+        adapter: FakeAdapter,
+        launcher: Option<Arc<dyn Launcher>>,
+    ) -> Arc<DeskService> {
         let (tx, rx) = mpsc::channel(INBOX);
         let adverts = Arc::new(Adverts::default());
         let advertises = adapter.advertises();
         let injected = adapter.log();
         let cancel = CancellationToken::new();
-        let engine = Engine::new(daemon, adapter, tx.clone(), adverts.clone());
+        let engine = Engine::new(daemon, adapter, tx.clone(), adverts.clone(), launcher);
         let task = tokio::spawn(engine.run(rx, cancel.clone()));
         log::info!(
             "desk service started ({})",
@@ -881,6 +897,7 @@ pub(crate) async fn open_input(
         tokio::time::timeout(OPEN_TIMEOUT, node.open(peer, muster_proto::DESK, VERSION)).await;
     let event = match opened {
         Ok(Ok((mut send, recv))) => {
+            let _ = send.set_priority(INPUT_PRIORITY);
             let frame = proto::Frame {
                 f: Some(F::Hello(wire::hello_to_wire(&hello))),
             };
@@ -935,6 +952,11 @@ pub struct PeerView {
     /// How many times this Mac applied the peer's `Inventory` and `DeskDoc`
     /// frames (§4.7: at most once every 100 ms).
     pub turns: u32,
+    /// The peer declared CLIP on this Mac's link to it (ADR 0431).
+    pub clip: bool,
+    /// The `link_nonce` of the peer's link to this Mac, which its input
+    /// and clip streams name.
+    pub inbound_nonce: Option<u64>,
 }
 
 /// The desk engine's state, for tests.
@@ -953,8 +975,10 @@ pub struct DeskSnapshot {
     /// The last `Revoke` this Mac received as a source.
     pub last_revoke: Option<muster_desk::admission::Reason>,
     pub peers: Vec<PeerView>,
-    /// Inbound input streams waiting for their control slot.
+    /// Inbound input and clip streams waiting for their control slot.
     pub parked: usize,
+    /// Clipboard sharing (ADR 0431).
+    pub clip: ClipView,
 }
 
 impl Default for DeskSnapshot {
@@ -971,6 +995,7 @@ impl Default for DeskSnapshot {
             last_revoke: None,
             peers: Vec::new(),
             parked: 0,
+            clip: ClipView::default(),
         }
     }
 }
@@ -1033,6 +1058,8 @@ pub(crate) enum Command {
     /// The fake adapter's displays changed.
     SetDisplays(Vec<FakeDisplay>, oneshot::Sender<()>),
     AdmitDelay(Duration, oneshot::Sender<()>),
+    /// Holds back each chunk this Mac sends on a clip stream.
+    ClipChunkDelay(Duration, oneshot::Sender<()>),
 }
 
 /// Drives a running desk service from tests: the source side stands in for
@@ -1116,6 +1143,14 @@ impl DeskHandle {
     pub async fn delay_admits(&self, delay: Duration) {
         self.service
             .ask(|reply| Command::AdmitDelay(delay, reply))
+            .await;
+    }
+
+    /// Holds back each chunk of the clips this Mac sends, so a test can act
+    /// while a transfer is in flight.
+    pub async fn delay_clip_chunks(&self, delay: Duration) {
+        self.service
+            .ask(|reply| Command::ClipChunkDelay(delay, reply))
             .await;
     }
 

@@ -43,11 +43,13 @@
 //!
 //! `arrange`, `doc` and `run` are open modules (ADR 0425). So are
 //! `admission`, per-target admission of desk visitors, and `wire`, the
-//! `desk.v1` framing and conversions (ADR 0428).
+//! `desk.v1` framing and conversions (ADR 0428), and `clipboard`, the clips
+//! a desk shares, their transfer and its gate (ADR 0431).
 
 pub mod admission;
 pub mod arrange;
 pub mod click;
+pub mod clipboard;
 pub mod doc;
 pub mod event;
 pub mod geometry;
