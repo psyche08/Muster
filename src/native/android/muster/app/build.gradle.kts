@@ -31,7 +31,7 @@ dependencies {
     implementation(project(":core"))
 
     // Its androidx.graphics:graphics-path 1.0.1 is already 16 KB aligned
-    // (ADR 0419). BOMs with graphics-path 1.1.0 (2026.11.01 and later) need
+    // (ADR 0420). BOMs with graphics-path 1.1.0 (2026.11.01 and later) need
     // AGP 9.1 and compileSdk 37.
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

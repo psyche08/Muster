@@ -28,7 +28,7 @@ scripts/build-ffi.sh          # libmuster_ffi.a for arm64-v8a and x86_64
 The Gradle protobuf plugin runs protoc; CMake links the JNI library
 against the archive by ABI (`core/src/main/cpp/CMakeLists.txt`).
 
-Every native library must load on 16 KB-page devices (ADR 0419): NDK r30
+Every native library must load on 16 KB-page devices (ADR 0420): NDK r30
 and `-Wl,-z,max-page-size=16384` give `libmuster_jni.so` 16 KB LOAD
 segments. Check a build with
 `zipalign -c -P 16 -v 4 app/build/outputs/apk/debug/app-debug.apk`

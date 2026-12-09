@@ -1,7 +1,9 @@
-# ADR 0419: Android 16 KB page-size compatibility
+# ADR 0420: Android 16 KB page-size compatibility
 
 - Date: 2026-12-09
 - Status: Accepted; build, alignment and Pixel launch verified, 16 KB-kernel boot and release build pending
+- Renumbered from 0419: that number went to "Android and HarmonyOS packages
+  on GitHub releases" in the same integration round.
 - Related: [ADR 0140](0140-resolve-cargo-output-through-cargo-target-dir.md),
   ARCHITECTURE §3.7, `src/native/android/muster/README.md`
 
