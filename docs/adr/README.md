@@ -536,3 +536,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0422](0422-portable-desk-input-model-and-geometry.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Portable desk input model, macOS key tables, validation, rate limits and geometry for Universal Control |
 | [0426](0426-receiver-owned-desk-grants.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Receiver-owned desk grants for keyboard-and-mouse sharing between Macs |
 | [0427](0427-macos-session-signals.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Observe macOS sleep, lock and session signals on their own run-loop thread |
+| [0435](0435-menu-bar-summary-and-ambient-session-feed.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Project the menu bar summary and an ambient session feed from app-core |

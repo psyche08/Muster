@@ -464,6 +464,19 @@ pub struct State {
     pub agent_catalog_pages: Vec<(String, v1::AgentCatalogGroup, v1::AgentSessionPage)>,
     pub agent_organizing: std::collections::HashSet<String>,
     pub catalog_watches: HashMap<String, Watch>,
+    /// The menu bar (ADR 0435): its platform gate, what the shell reported
+    /// about the status item, and the viewer's failed-turn watermark.
+    pub menu: crate::update::menu_bar::Menu,
+    /// The menu bar's ambient session feed: one catalog watch per reachable
+    /// service device while the status item is shown on a macOS desktop. It
+    /// ignores the main list's device filter and outlives Background; only
+    /// hiding the item and `cancel_all` end it.
+    pub menu_watches: HashMap<String, crate::update::menu_bar::FeedWatch>,
+    /// What the feed last heard from each device, never pruned by the main
+    /// list. An offline host keeps its last report until it leaves.
+    pub menu_sessions: BTreeMap<String, Vec<v1::AgentSession>>,
+    /// Numbers each feed watch; a message from a replaced watch is dropped.
+    pub menu_epoch: u64,
     pub agents_pending: HashSet<String>,
     pub multica: v1::MulticaStatus,
     pub multica_page: v1::MulticaPage,
@@ -617,6 +630,10 @@ impl State {
             agent_catalog_pages: Vec::new(),
             agent_organizing: Default::default(),
             catalog_watches: HashMap::new(),
+            menu: crate::update::menu_bar::Menu::new(embedded),
+            menu_watches: HashMap::new(),
+            menu_sessions: BTreeMap::new(),
+            menu_epoch: 0,
             agents_pending: HashSet::new(),
             multica: v1::MulticaStatus::default(),
             multica_page: v1::MulticaPage::default(),
@@ -982,6 +999,7 @@ impl State {
         self.detach_session_terminal();
         self.manual_watches.clear();
         self.catalog_watches.clear();
+        self.menu_watches.clear();
         self.terminal_creation = None;
         self.device_watch = None;
         self.chat = None;

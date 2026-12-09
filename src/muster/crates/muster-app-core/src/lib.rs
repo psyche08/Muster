@@ -228,6 +228,9 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
         state.locked_use_auth = Some(locked_use_auth::Preference::load(&dir));
     }
     state.desktop_preferences = desktop_preferences::Preferences::load(&dir);
+    if state.menu.supported {
+        state.menu.seen = update::menu_bar::Seen::load(&dir);
+    }
     state.app_update = app_update::Reminder::load(&dir, state.embedded);
     update::init(&mut state, &ctx);
     let tick_tx = ctx.tx.clone();

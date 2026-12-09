@@ -40,6 +40,7 @@ pub(crate) mod device_blackout;
 pub(crate) mod file_guard;
 mod files;
 pub(crate) mod manual_locked_use;
+pub(crate) mod menu_bar;
 pub(crate) mod multica;
 pub(crate) mod native_create;
 mod network;
@@ -231,6 +232,13 @@ pub enum Msg {
         epoch: u64,
         device: String,
         result: Result<v1::AgentSessionPage, Error>,
+    },
+    /// The menu bar's ambient feed (ADR 0435): its own path, so a reload of
+    /// the main list never drops it. `menu_epoch` names the feed watch.
+    MenuCatalog {
+        device: String,
+        menu_epoch: u64,
+        update: CatalogUpdate,
     },
     ChatCache {
         token: CancellationToken,
@@ -543,6 +551,8 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::NewSessionCreate(c) => new_session::create(state, ctx, c),
         It::Report(a) => report::action(state, ctx, a),
         It::AppUpdateAction(a) => app_update::action(state, ctx, a),
+        It::MenuPanel(p) => menu_bar::panel(state, ctx, p),
+        It::MenuAction(a) => menu_bar::action(state, ctx, a),
         It::AgentCatalogAction(a) => catalog::intent(state, ctx, a),
         It::AgentOrganize(a) => catalog::organize(state, ctx, a),
         It::OpenAgents(o) => agents::intent_open_agents(state, ctx, o),
@@ -747,9 +757,21 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::AppUpdateChecked(result) => app_update::checked(state, result),
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         Msg::UpdateApplied(result) => network::msg_update_applied(state, ctx, result),
-        Msg::Info(result) => network::msg_info(state, ctx, result),
-        Msg::Network(status) => network::msg_network(state, ctx, status),
-        Msg::DeviceState(s) => network::msg_device_state(state, ctx, s),
+        Msg::Info(result) => {
+            menu_bar::observe_info(state, &result);
+            network::msg_info(state, ctx, result)
+        }
+        Msg::Network(status) => {
+            // Only this device's daemon reports the network status.
+            menu_bar::daemon_answered(state);
+            network::msg_network(state, ctx, status);
+            // Reachability decides which hosts the menu bar feed watches.
+            menu_bar::sync(state, ctx);
+        }
+        Msg::DeviceState(s) => {
+            menu_bar::daemon_answered(state);
+            network::msg_device_state(state, ctx, s)
+        }
         Msg::Pending(p) => network::msg_pending(state, ctx, p),
         Msg::BrowserStatus { device, result } => network::msg_browser_status(state, device, result),
         Msg::BrowserResult { device, result } => network::msg_browser_result(state, device, result),
@@ -945,6 +967,11 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             device,
             result,
         } => agents::msg_agents(state, ctx, epoch, device, result),
+        Msg::MenuCatalog {
+            device,
+            menu_epoch,
+            update,
+        } => menu_bar::msg_catalog(state, ctx, device, menu_epoch, update),
         Msg::Chat {
             token,
             device,
