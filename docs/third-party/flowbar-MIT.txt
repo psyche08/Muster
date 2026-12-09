@@ -1,0 +1,105 @@
+MIT License
+
+Copyright (c) 2026 Sheng
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------
+
+Files ported into Muster
+
+The notice above covers the Flowbar Swift sources in Sources/Flowbar and the
+tests in Tests/FlowbarTests. Muster ports logic from the files listed below,
+and each Muster file that carries ported logic has a header citing this
+notice. Flowbar's Sources/FlowbarInput target is not used: none of its code,
+and no third-party notice or licence text that came with it, is part of
+Muster.
+
+Slices S1-S21 are ADR 0421-0441 (docs/architecture/desk-plan.md). Entries for
+slices that have not merged yet are the plan; the slice that does the port
+corrects its entry, and S20 (ADR 0440) records the final list.
+
+Sources (paths below Flowbar's Sources/Flowbar/)
+
+  Displays/DeskBrightness.swift
+    S1   muster-monitors control.rs: verification tolerances, the per-display
+         retry at the latest level
+    S1   muster-monitors restore.rs: the saved hardware level and software
+         baseline, the guard that never re-reads a dimmed display, a restore
+         that clears only what verifies
+    S13  musterd monitors/: desk-wide dim and restore fan-out
+  Displays/DDC.swift
+    S1   muster-monitors ddc.rs: VCP 0x10 request and reply framing
+    S12  MusterMacShim Sources/Display/Monitors.m: DDC/CI over IOAVService
+  Displays/DisplayController.swift
+    S1   muster-monitors disconnect.rs: the last-display guard and the
+         keep / mark gone / forget bookkeeping
+    S1   muster-monitors inventory.rs: the debounced refresh and the
+         reconfiguration flags it acts on
+    S12  Monitors.m: display enumeration and the reconfiguration callback
+    S14  Monitors.m and musterd monitors/: disconnect and reconnect
+  Displays/DisplayModel.swift
+    S1   muster-monitors inventory.rs: the kind, size and resolution
+         description
+  Displays/DisplayConfigurator.swift, Displays/PrivateSymbols.swift
+    S12  Monitors.m: DisplayServices symbol lookup with fallback
+    S14  Monitors.m: the display configuration calls for disconnect and
+         reconnect
+  Universal/DeskTopology.swift
+    S2   muster-desk geometry.rs: desk rectangles, mapping, validation, edge
+         traversal
+  Universal/DeskStreams.swift
+    S3   muster-desk source.rs, target.rs, held.rs: the exclusive destination,
+         takeover, idle yield and held-key rules
+  Universal/DeskLock.swift
+    S3   muster-desk policy.rs: the lock-together policy
+    S10  musterd desk/: lock-together wiring
+  Universal/DeskInputBridge.swift, Universal/DeskPointerMotion.swift,
+  Universal/DeskWire.swift, Universal/DeskAcceptanceReceiver.swift,
+  System/ScreenLock.swift, System/Permissions.swift
+    S2-S4  behaviour described in docs/DESK_INPUT_SPEC.md (R2) and
+           implemented from that specification: adapter expectations,
+           pointer-only motion from a locked source, link bounds, the
+           acceptance window, lock detection, permission prompts
+  Universal/UniversalController.swift (parts)
+    S2-S4  escape reasons, interruptions, readiness and suspensions, as
+           described in docs/DESK_INPUT_SPEC.md (R2)
+    S5   muster-desk doc.rs: the applied layout layer kept across
+         re-arrangement
+    S13  per-Mac dim and restore results
+  Universal/DeskArranger.swift
+    S5   muster-desk arrange.rs: the deterministic arranger
+  Universal/DeskClipboard.swift, Universal/DeskClipboardWorker.swift
+    S11  muster-desk clipboard.rs and muster-panel --desk-pasteboard: clipboard
+         transfer rules and an isolated pasteboard worker
+  Views/DisplaySectionView.swift, Views/UniversalDeskView.swift,
+  Views/MenuContentView.swift
+    S16-S18  design ideas only (the display detail line, the desk map, the
+             panel sections); the Muster views are new SwiftUI code
+
+Tests (paths below Flowbar's Tests/FlowbarTests/)
+
+  UniversalControlTests.swift   S2, S3, S6, S8, S10, S11, S13
+  DeskArrangerTests.swift       S5
+  DisplayControllerTests.swift  S1, S12
+  DisplayDisconnectTests.swift  S1, S14
+  MenuRenderTests.swift         S15, S16, S17
+
+docs/architecture/desk-and-displays.md section 11 maps each Flowbar test to
+its Muster test.
