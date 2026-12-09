@@ -25,6 +25,9 @@ STATE_KEY = r"SOFTWARE\Muster\Installer"
 NETWORK_SERVICE = "MusterNetwork"
 STREAM_SERVICE = "MusterStream"
 BROWSER_HOST = r"SOFTWARE\Google\Chrome\NativeMessagingHosts\dev.linsheng.muster.browser"
+BROWSER_MANIFEST = "dev.linsheng.muster.browser.json"
+# Marks the Start menu shortcut's component installed for a user (ICE43).
+SHORTCUT_KEY = r"Software\Muster\Installer"
 
 
 def release_version(value):
@@ -73,11 +76,14 @@ def services(component, name):
         add(component, "ServiceControl", Id="CNetwork", Name=NETWORK_SERVICE, Stop="both", Remove="uninstall",
             Wait="yes")
     elif name == "muster-stream-host.exe":
-        service = add(component, "ServiceInstall", Id="SStream", Name=STREAM_SERVICE, DisplayName="Muster Stream Host",
-                      Type="ownProcess", Start="auto", ErrorControl="normal", Vital="yes",
-                      Arguments="--service [MUSTERNODESID]")
-        # The worker task grants its run right to this service's SID.
-        add(service, "ServiceConfig", ServiceSid="unrestricted", OnInstall="yes", OnReinstall="yes")
+        # Install-MsiChannel.ps1 gives it an unrestricted service SID (the
+        # worker task grants its run right to that SID), as Apply-Update.ps1
+        # does: WiX warns that MsiServiceConfig may not work, and the util
+        # extension's ServiceConfig sets only failure actions. A patch
+        # reconfigures an existing service without touching its SID type.
+        add(component, "ServiceInstall", Id="SStream", Name=STREAM_SERVICE, DisplayName="Muster Stream Host",
+            Type="ownProcess", Start="auto", ErrorControl="normal", Vital="yes",
+            Arguments="--service [MUSTERNODESID]")
         add(component, "ServiceControl", Id="CStream", Name=STREAM_SERVICE, Start="install", Stop="both",
             Remove="uninstall", Wait="yes")
 
@@ -117,7 +123,7 @@ def package(stage, certificate, release, baseline=None):
     sizes = release.get("sizes")
     if "Muster.exe" not in files or (sizes is not None and set(sizes) != set(files)):
         raise ValueError("Incomplete release manifest")
-    for required in ("muster-tun.exe", "muster-stream-host.exe", "dev.linsheng.muster.browser.json"):
+    for required in ("muster-tun.exe", "muster-stream-host.exe", BROWSER_MANIFEST):
         if required not in files:
             raise ValueError(f"Missing serviced component {required}")
     for name, expected in sorted(files.items()):
@@ -137,27 +143,33 @@ def package(stage, certificate, release, baseline=None):
         component = add(directories[path.parent], "Component", Id="C" + key, Win64="yes", Guid=component_guid(name))
         add(component, "File", Id="F" + key, Name=path.name, Source=str(source), KeyPath="yes")
         services(component, name)
+        if name == BROWSER_MANIFEST:
+            # Chrome reads machine registrations; the manifest names its host
+            # beside it. In the manifest's component, so the path refers to
+            # a file installed with it (ICE69).
+            add(component, "RegistryValue", Root="HKLM", Key=BROWSER_HOST, Type="string", Value=f"[#F{key}]")
         add(feature, "ComponentRef", Id="C" + key)
 
-    def keyed(name, *values):
-        component = add(directories[PurePosixPath(".")], "Component", Id="C" + identifier(name), Win64="yes",
-                        Guid=component_guid(name))
+    def keyed(name, directory, *values):
+        component = add(directory, "Component", Id="C" + identifier(name), Win64="yes", Guid=component_guid(name))
         for value in values:
             add(component, "RegistryValue", **value)
         add(feature, "ComponentRef", Id="C" + identifier(name))
         return component
 
-    keyed("msi:installer-state",
+    keyed("msi:installer-state", directories[PurePosixPath(".")],
           dict(Root="HKLM", Key=STATE_KEY, Name="Baseline", Type="string", Value="[MUSTERBASELINE]", KeyPath="yes"),
           dict(Root="HKLM", Key=STATE_KEY, Name="NodeSid", Type="string", Value="[MUSTERNODESID]"))
-    # Chrome reads machine registrations; the manifest names its host beside it.
-    manifest = "F" + identifier("dev.linsheng.muster.browser.json")
-    keyed("msi:browser-host",
-          dict(Root="HKLM", Key=BROWSER_HOST, Type="string", Value=f"[#{manifest}]", KeyPath="yes"))
-    shortcut = keyed("msi:shortcut",
-                     dict(Root="HKLM", Key=STATE_KEY, Name="Shortcut", Type="integer", Value="1", KeyPath="yes"))
+    # With ALLUSERS=1 the shortcut lands in the all-users Start menu, but ICE43
+    # and ICE57 count a non-advertised shortcut as per-user data: its component
+    # holds nothing else and is keyed by an HKCU value (the usual WiX
+    # pattern). The target names the directory, not Muster.exe's file key, so
+    # it does not reach into another component (ICE69).
+    shortcut = keyed("msi:start-menu-shortcut", menu,
+                     dict(Root="HKCU", Key=SHORTCUT_KEY, Name="StartMenuShortcut", Type="integer", Value="1",
+                          KeyPath="yes"))
     add(shortcut, "Shortcut", Id="MusterShortcut", Directory="ProgramMenuFolder", Name="Muster",
-        Target="[#F" + identifier("Muster.exe") + "]", WorkingDirectory="Managed")
+        Target="[Managed]Muster.exe", WorkingDirectory="Managed")
     return root
 
 

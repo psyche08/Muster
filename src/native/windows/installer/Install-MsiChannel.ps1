@@ -72,6 +72,11 @@ $code = (Start-Process -FilePath $msiexec -ArgumentList $arguments -Wait -PassTh
 if ($code -notin 0, 3010) {
     throw "Windows Installer failed ($code). See $Log. Reinstall the portable release with Apply-Update.cmd -MachineArchive to restore its services."
 }
+# The stream service needs its own SID in its token: the worker task below
+# grants its run right to that SID. The MSI does not set the SID type (WiX
+# warns its service configuration may not work; ADR 0418). A patch keeps it.
+& (Join-Path ([Environment]::SystemDirectory) 'sc.exe') sidtype MusterStream unrestricted | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not give MusterStream its service SID ($LASTEXITCODE)" }
 
 # The console worker: the same definition Apply-Update.ps1 registers, at the
 # fixed path. Only the stream service's SID may start it outside this script.
@@ -103,6 +108,8 @@ $action.WorkingDirectory = $managed
 $serviceSid = ([Security.Principal.NTAccount]::new('NT SERVICE\MusterStream')).Translate($sidType).Value
 $acl = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGX;;;$serviceSid)"
 [void]$folder.RegisterTaskDefinition('Muster Stream Worker', $definition, 22, $nodeSid, $null, 3, $acl)
+# Windows Installer started the service before it had its SID and the task.
+Restart-Service -Name MusterStream -ErrorAction Stop
 
 $version = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Muster\Installer').Baseline
 Write-Output "Installed the Muster $version MSI baseline for $nodeSid. Later releases update from the account without UAC."

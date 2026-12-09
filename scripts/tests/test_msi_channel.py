@@ -102,7 +102,11 @@ class MsiAuthoringTests(unittest.TestCase):
         self.assertIn('(A;;LCRP;;;[MUSTERNODESID])', self.find(network, 'PermissionEx')[0].get('Sddl'))
         stream = self.find(root, 'ServiceInstall', Name='MusterStream')[0]
         self.assertEqual(stream.get('Start'), 'auto')
-        self.assertEqual(self.find(stream, 'ServiceConfig')[0].get('ServiceSid'), 'unrestricted')
+        # No MsiServiceConfig (CNDL1150): the administrator script sets the SID type.
+        self.assertEqual(self.find(root, 'ServiceConfig'), [])
+        script = (ROOT / 'src/native/windows/installer/Install-MsiChannel.ps1').read_text(encoding='utf-8')
+        self.assertRegex(script, r"'sc\.exe'\) sidtype MusterStream unrestricted")
+        self.assertLess(script.index('sidtype MusterStream'), script.index('Restart-Service -Name MusterStream'))
         controls = {c.get('Name'): c for c in self.find(root, 'ServiceControl')}
         self.assertEqual(controls['MusterNetwork'].get('Stop'), 'both')
         self.assertIsNone(controls['MusterNetwork'].get('Start'))  # the daemon starts it on demand
@@ -114,6 +118,38 @@ class MsiAuthoringTests(unittest.TestCase):
             component = [c for c in root.iter('Component')
                          if any(s.get('Name') == service for s in c.iter('ServiceInstall'))][0]
             self.assertEqual(component.find('File').get('Name'), exe)
+
+    def test_components_keep_per_user_and_per_machine_data_apart(self):
+        # ICE43/ICE57: a non-advertised shortcut sits alone with an HKCU key path,
+        # and nothing else is keyed in HKCU.
+        root, _ = self.product()
+        for component in root.iter('Component'):
+            keys = [e for e in component if e.get('KeyPath') == 'yes']
+            self.assertEqual(len(keys), 1, component.get('Id'))
+            per_user = keys[0].get('Root') == 'HKCU'
+            self.assertEqual(bool(self.find(component, 'Shortcut')), per_user, component.get('Id'))
+            if per_user:
+                self.assertEqual([e.tag for e in component], ['RegistryValue', 'Shortcut'])
+        shortcut = self.find(root, 'Shortcut', Id='MusterShortcut')[0]
+        self.assertEqual((shortcut.get('Directory'), shortcut.get('Target'), shortcut.get('WorkingDirectory')),
+                         ('ProgramMenuFolder', '[Managed]Muster.exe', 'Managed'))
+        self.assertIsNone(shortcut.get('Advertise'))
+        menu = self.find(root, 'Directory', Id='ProgramMenuFolder')[0]
+        self.assertIn(shortcut, list(menu.iter('Shortcut')))
+
+    def test_file_references_stay_inside_their_component(self):
+        # ICE69: [#file] in a formatted value names a file of the same component.
+        root, _ = self.product()
+        for component in root.iter('Component'):
+            own = {f.get('Id') for f in component.iter('File')}
+            for element in component.iter():
+                for value in element.attrib.values():
+                    for reference in re.findall(r'\[#([^\]]+)\]', value):
+                        self.assertIn(reference, own, f"{component.get('Id')}: {value}")
+        host = self.find(root, 'RegistryValue', Key=build.BROWSER_HOST)[0]
+        manifest = self.find(root, 'File', Name=build.BROWSER_MANIFEST)[0]
+        self.assertEqual(host.get('Value'), f"[#{manifest.get('Id')}]")
+        self.assertEqual(host.get('Root'), 'HKLM')
 
     def test_the_enrolled_account_is_required_once_and_remembered(self):
         root, _ = self.product()
