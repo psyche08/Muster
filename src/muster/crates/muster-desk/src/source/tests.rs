@@ -1574,6 +1574,12 @@ fn unavailable_mac_is_not_a_destination() {
     desk.hw(A, key_rec(0x00, true), 10 * MS);
     desk.hw(A, rec(1, 98.0, 50.0, 0.0, 0.0), 11 * MS);
     desk.hw(A, rec(2, 98.0, 50.0, 0.0, 0.0), 12 * MS);
+    // R139 item 15: no scroll reaches a locked target either.
+    desk.hw(
+        A,
+        scroll_rec(ScrollPhase::Began, MomentumPhase::None),
+        12 * MS + MS / 2,
+    );
     desk.hw(A, rec(5, 98.0, 50.0, 5.0, 0.0), 13 * MS);
     let calls = desk.take(B);
     assert!(injected(&calls).is_empty(), "{calls:?}");
@@ -1584,7 +1590,7 @@ fn unavailable_mac_is_not_a_destination() {
             Call::Warp(lp(6.0, 50.0), false)
         ]
     );
-    assert_eq!(desk.mac(A).source.counters().pointing_drops, 3);
+    assert_eq!(desk.mac(A).source.counters().pointing_drops, 4);
     // No Caps Lock state goes to a pointing target.
     assert!(
         desk.take_log()

@@ -1,3 +1,10 @@
+// Portions of this file are ported from Flowbar
+// `Sources/Flowbar/Universal/UniversalController.swift` (the desk glue
+// around `setSessionSuspended`, `screenDidLock`, `lockDesk`, `lockForDesk`
+// and `resumeIfReady`), MIT License, Copyright (c) 2026 Sheng. The full MIT
+// notice is in docs/third-party/flowbar-MIT.txt (docs/DESK_INPUT_SPEC.md
+// R4).
+
 //! An in-memory desk of several Macs for engine tests (ADR 0423), compiled
 //! for this crate's tests and, with the `sim` feature, for other crates'.
 //!
@@ -6,10 +13,12 @@
 //! - [`SimShim`]: a fake shim implementing [`Shim`] with the behavior the
 //!   engine relies on: records with sequence numbers and sticky notices
 //!   (R50–R54), mode generations and the restore latch (R46, R84, R85),
-//!   the chord on the tap thread (R88), the heartbeat watchdog (R83), the
-//!   post and cursor gates (R63, R64, R66–R68), the injected-held
-//!   bookkeeping (R58, R61, R62, R65) and a system state table that
-//!   outlives a crash (R144). It is a model for tests, not the macOS shim.
+//!   T1's physical-held bitmaps, filled only from the events the tap sees
+//!   (R49 F4, F5), the chord on the tap thread (R88), the heartbeat
+//!   watchdog (R83), the post and cursor gates in the order of R63 (R35,
+//!   R64–R68, R76), the injected-held bookkeeping (R58, R61, R62, R65) and
+//!   a system state table that outlives a crash (R144). It is a model for
+//!   tests, not the macOS shim.
 //! - [`SimDesk`]: several Macs, each with its own [`SimShim`], source and
 //!   target engine and the policy pieces of [`crate::policy`], over a fake
 //!   link that the test can cut. It plays the desk layer: arbitration
@@ -120,6 +129,11 @@ pub enum Hardware {
         vk: u16,
         down: bool,
     },
+    /// One notch of a mouse wheel: a discrete scroll by `lines` (type 22,
+    /// no gesture phase).
+    Scroll {
+        lines: f64,
+    },
 }
 
 /// One call of the engine that changed something, in order.
@@ -216,9 +230,17 @@ pub struct SimShim {
     injected: InjectedHeld,
     hid_keys: u128,
     hid_buttons: u32,
+    /// What the person's hardware holds; the system state table includes
+    /// it whether or not a tap runs.
     physical_keys: u128,
     physical_buttons: u32,
     physical_mods: Modifiers,
+    /// T1's physical-held bitmaps (R49 F4): only what the running tap saw,
+    /// empty for a new handle. `key_state` and `button_state` answer
+    /// `physically_down` from these (R122), and entering Suppress snapshots
+    /// them into the pre-held bitmaps (F5).
+    t1_keys: u128,
+    t1_buttons: u32,
     preheld_keys: u128,
     preheld_buttons: u32,
     chord_key: Option<u16>,
@@ -292,6 +314,8 @@ impl SimShim {
             physical_keys: 0,
             physical_buttons: 0,
             physical_mods: Modifiers::EMPTY,
+            t1_keys: 0,
+            t1_buttons: 0,
             preheld_keys: 0,
             preheld_buttons: 0,
             chord_key: None,
@@ -501,6 +525,11 @@ impl SimShim {
         self.dissociated = false;
         self.hidden = false;
         self.chord_key = None;
+        // T1's bitmaps live in the handle: a new one knows nothing held.
+        self.t1_keys = 0;
+        self.t1_buttons = 0;
+        self.preheld_keys = 0;
+        self.preheld_buttons = 0;
     }
 
     /// `muster_input_create` after a destroy or crash.
@@ -520,19 +549,43 @@ impl SimShim {
         }
     }
 
-    /// R63 for every post other than a release.
+    /// R63 for every post other than a release, in its order: inhibit
+    /// (`MI_E_INHIBITED`), then the console sample (`MI_E_LOCKED`), then the
+    /// restore latch (`MI_E_LATCHED`).
     fn gate(&self) -> ShimResult<()> {
         self.handle()?;
-        if !self.console.usable() {
-            return Err(ShimError::Locked);
-        }
         if self.inhibit {
             return Err(ShimError::Inhibited);
+        }
+        if !self.console.usable() {
+            return Err(ShimError::Locked);
         }
         if self.latched {
             return Err(ShimError::Latched);
         }
         Ok(())
+    }
+
+    /// R63 and R65 for ups of held keys and buttons and for
+    /// `post_repair_up`: allowed on a locked console and while latched, but
+    /// refused while inhibit is set (R64).
+    fn release_gate(&self) -> ShimResult<()> {
+        self.handle()?;
+        if self.inhibit {
+            return Err(ShimError::Inhibited);
+        }
+        Ok(())
+    }
+
+    /// Whether the running tap sees events of `cg_type`: the handle exists,
+    /// the tap is started and enabled, and the type is in its measured mask
+    /// (R43, R44).
+    fn sees(&self, cg_type: u32) -> bool {
+        self.alive
+            && self.tap.is_some()
+            && self.tap_enabled
+            && cg_type < 64
+            && self.mask & (1u64 << cg_type) != 0
     }
 
     fn move_cursor(&mut self, dx: f64, dy: f64) {
@@ -560,13 +613,14 @@ impl SimShim {
         macos::modifiers_to_flags(self.physical_mods) | lock
     }
 
-    /// The decision of R49 for one event: `None` when nothing is recorded.
-    fn decide(&mut self, plain_motion: bool, up: Option<HeldBit>) -> Option<Disposition> {
-        if !self.alive || !self.tap_enabled {
+    /// The decision of R49 for one event of `cg_type`: `None` when nothing
+    /// is recorded. A listen-only tap sees plain motion only (R43).
+    fn decide(&mut self, cg_type: u32, up: Option<HeldBit>) -> Option<Disposition> {
+        if !self.sees(cg_type) {
             return None;
         }
         match self.tap? {
-            TapOption::ListenOnly => plain_motion.then_some(Disposition::Passed),
+            TapOption::ListenOnly => Some(Disposition::Passed),
             TapOption::Filter => {
                 if self.mode == TapMode::Suppress {
                     let preheld = match up {
@@ -622,7 +676,9 @@ impl SimShim {
     }
 
     /// One hardware event: macOS updates the cursor and the state table,
-    /// then the tap decides and records it (R49, R88).
+    /// then the tap, if it sees the event, updates T1's physical-held
+    /// bitmaps (R49 F4), decides and records it (R49, R88). Keys and buttons
+    /// pressed while no tap sees them are unknown to T1, as on a Mac.
     pub fn hardware(&mut self, event: Hardware) {
         match event {
             Hardware::Motion { dx, dy } => {
@@ -635,7 +691,7 @@ impl SimShim {
                     b if b & 2 != 0 => 7,
                     _ => 27,
                 };
-                if let Some(disposition) = self.decide(cg_type == 5, None) {
+                if let Some(disposition) = self.decide(cg_type, None) {
                     let r = ShimRecord {
                         cg_type,
                         dx,
@@ -661,8 +717,15 @@ impl SimShim {
                     (_, true) => 25,
                     (_, false) => 26,
                 };
+                if self.sees(cg_type) {
+                    if down {
+                        self.t1_buttons |= bit;
+                    } else {
+                        self.t1_buttons &= !bit;
+                    }
+                }
                 let up = (!down).then_some(HeldBit::Button(n));
-                if let Some(disposition) = self.decide(false, up) {
+                if let Some(disposition) = self.decide(cg_type, up) {
                     let r = ShimRecord {
                         cg_type,
                         button: n,
@@ -679,6 +742,14 @@ impl SimShim {
                     self.physical_keys |= bit;
                 } else {
                     self.physical_keys &= !bit;
+                }
+                let cg_type = if down { 10 } else { 11 };
+                if self.sees(cg_type) {
+                    if down {
+                        self.t1_keys |= bit;
+                    } else {
+                        self.t1_keys &= !bit;
+                    }
                 }
                 // R88: the chord matches only while suppressing; its key's
                 // down, repeats and up are never recorded.
@@ -701,9 +772,9 @@ impl SimShim {
                     return;
                 }
                 let up = (!down).then_some(HeldBit::Key(vk));
-                if let Some(disposition) = self.decide(false, up) {
+                if let Some(disposition) = self.decide(cg_type, up) {
                     let r = ShimRecord {
-                        cg_type: if down { 10 } else { 11 },
+                        cg_type,
                         keycode: vk,
                         autorepeat: u8::from(repeat),
                         flags: self.event_flags(),
@@ -722,11 +793,31 @@ impl SimShim {
                 if let Some(modifier) = modifier_of(vk) {
                     self.physical_mods = self.physical_mods.after(modifier, down);
                 }
+                // Modifier sides from the flags-changed device bits (F4).
+                if self.sees(12) {
+                    if down {
+                        self.t1_keys |= bit;
+                    } else {
+                        self.t1_keys &= !bit;
+                    }
+                }
                 let up = (!down).then_some(HeldBit::Key(vk));
-                if let Some(disposition) = self.decide(false, up) {
+                if let Some(disposition) = self.decide(12, up) {
                     let r = ShimRecord {
                         cg_type: 12,
                         keycode: vk,
+                        flags: self.event_flags(),
+                        ..ShimRecord::default()
+                    };
+                    self.record(r, disposition);
+                }
+            }
+            Hardware::Scroll { lines } => {
+                if let Some(disposition) = self.decide(22, None) {
+                    let r = ShimRecord {
+                        cg_type: 22,
+                        line_dy: lines,
+                        wheel_dy: lines.round() as i32,
                         flags: self.event_flags(),
                         ..ShimRecord::default()
                     };
@@ -737,7 +828,7 @@ impl SimShim {
     }
 
     fn matches_chord(&self, vk: u16) -> bool {
-        self.alive
+        self.sees(10)
             && self.tap == Some(TapOption::Filter)
             && self.mode == TapMode::Suppress
             && self.chords.iter().any(|c| {
@@ -763,9 +854,10 @@ impl Shim for SimShim {
         }
         match (self.mode, mode) {
             (TapMode::Pass, TapMode::Suppress) => {
-                // R121: what is down now was passed; its up passes too.
-                self.preheld_keys = self.physical_keys;
-                self.preheld_buttons = self.physical_buttons;
+                // R121, F5: what T1 knows is down now was passed; its up
+                // passes too.
+                self.preheld_keys = self.t1_keys;
+                self.preheld_buttons = self.t1_buttons;
             }
             (_, TapMode::Pass) => {
                 self.preheld_keys = 0;
@@ -779,11 +871,19 @@ impl Shim for SimShim {
         Ok(())
     }
 
+    /// R85, R140 item 5: only the current restore id clears the latch. An
+    /// older id is `MI_E_STALE` (R35); an id this handle never issued is an
+    /// argument error. A refused acknowledgement keeps the latch and is not
+    /// recorded as a call.
     fn ack_restore(&mut self, restore_id: u64) -> ShimResult<()> {
         self.handle()?;
-        if restore_id == self.restore_id {
-            self.latched = false;
+        if restore_id < self.restore_id {
+            return Err(ShimError::Stale);
         }
+        if restore_id > self.restore_id {
+            return Err(ShimError::Arg);
+        }
+        self.latched = false;
         self.calls.push(SimCall::AckRestore(restore_id));
         Ok(())
     }
@@ -906,7 +1006,7 @@ impl Shim for SimShim {
         if down {
             self.gate()?;
         } else {
-            self.handle()?;
+            self.release_gate()?;
         }
         if !self.injected.button(button, down) {
             return Ok(Posted::Noop);
@@ -952,7 +1052,7 @@ impl Shim for SimShim {
         if down {
             self.gate()?;
         } else {
-            self.handle()?;
+            self.release_gate()?;
         }
         if !self.injected.key(vk, down, autorepeat) {
             return Ok(Posted::Noop);
@@ -1003,22 +1103,28 @@ impl Shim for SimShim {
         _at: Option<LocalPoint>,
         _flags: u64,
     ) -> ShimResult<Posted> {
-        self.handle()?;
+        // R65: the gate of a release (allowed on a locked console, refused
+        // while inhibit is set); the injected-held bitmaps never change.
+        self.release_gate()?;
         match kind {
-            RepairKind::Key => self.hid_keys &= !(1u128 << (code & 127)),
-            RepairKind::Button => self.hid_buttons &= !(1u32 << (code & 31)),
+            RepairKind::Key if code < 128 => self.hid_keys &= !(1u128 << code),
+            RepairKind::Button if code <= 31 => self.hid_buttons &= !(1u32 << code),
+            _ => return Err(ShimError::Arg),
         }
         self.calls.push(SimCall::RepairUp(kind, code));
         Ok(Posted::Done)
     }
 
+    /// R66, R64: refused while inhibit is set first, then when the console
+    /// sample says not on console or login not done; allowed on a locked
+    /// console that is on console (R92).
     fn warp(&mut self, at: LocalPoint, reassociate: bool) -> ShimResult<()> {
         self.handle()?;
-        if !self.console.on_console || !self.console.login_done {
-            return Err(ShimError::Locked);
-        }
         if self.inhibit {
             return Err(ShimError::Inhibited);
+        }
+        if !self.console.on_console || !self.console.login_done {
+            return Err(ShimError::Locked);
         }
         self.cursor = at;
         if reassociate {
@@ -1083,7 +1189,9 @@ impl Shim for SimShim {
         Ok(self.caps)
     }
 
+    /// R76: subject to the gate of R63.
     fn set_caps_lock(&mut self, on: bool) -> ShimResult<()> {
+        self.gate()?;
         self.caps = on;
         self.calls.push(SimCall::SetCapsLock(on));
         Ok(())
@@ -1097,19 +1205,24 @@ impl Shim for SimShim {
         Ok(macos::LAYOUT_ANSI)
     }
 
+    /// R122: `down` from the system state table, which includes the
+    /// hardware; `physically_down` from T1's physical-held bitmaps only, so
+    /// a key held before the tap started reads not physically down (R144
+    /// accepts the extra up that follows).
     fn key_state(&mut self, vk: u16) -> ShimResult<HeldState> {
         let bit = 1u128 << (vk & 127);
         Ok(HeldState {
             down: (self.hid_keys | self.physical_keys) & bit != 0,
-            physically_down: self.physical_keys & bit != 0,
+            physically_down: self.t1_keys & bit != 0,
         })
     }
 
+    /// R122, as `key_state` for buttons.
     fn button_state(&mut self, button: Button) -> ShimResult<HeldState> {
         let bit = 1u32 << button.number();
         Ok(HeldState {
             down: (self.hid_buttons | self.physical_buttons) & bit != 0,
-            physically_down: self.physical_buttons & bit != 0,
+            physically_down: self.t1_buttons & bit != 0,
         })
     }
 
@@ -1230,14 +1343,16 @@ impl SimMac {
         self.running
     }
 
+    /// This Mac as the desk sees it; Locked Use withdraws placement (R92,
+    /// R94).
     pub fn member(&self) -> Member {
-        Member {
-            device: self.id,
-            state: self.availability.state(),
-            ready: self.running && self.readiness.is_ready(),
-            connected: self.connected,
-            placement: self.placement,
-        }
+        Member::new(
+            self.id,
+            &self.availability,
+            self.running && self.readiness.is_ready(),
+            self.connected,
+            self.placement,
+        )
     }
 
     /// The console a person sees is locked.
@@ -1973,8 +2088,11 @@ impl SimDesk {
     }
 
     /// Creates the handle and fresh engines (a new handle numbers its
-    /// records from 1 again), then [`SimDesk::finish_start`].
+    /// records from 1 again), hands the new source engine the current
+    /// Secure Input state before anything arms it (R133; see
+    /// [`SecureInputWatch::poll`]), then [`SimDesk::finish_start`].
     fn boot(&mut self, i: usize) {
+        let now = self.now();
         let mac = &mut self.macs[i];
         if !mac.shim.alive() {
             mac.shim.create();
@@ -1984,6 +2102,23 @@ impl SimDesk {
         mac.cadence.reset();
         mac.liveness.reset();
         mac.running = true;
+        let was = mac.secure.is_on();
+        let mut out = Vec::new();
+        let on = mac.secure.poll(
+            &mut mac.shim,
+            &mut mac.source,
+            &mut self.streams,
+            now,
+            &mut out,
+        );
+        // A fresh engine sends nothing, so this is empty in practice.
+        if !out.is_empty() {
+            let id = mac.id;
+            self.settle(id, out);
+        }
+        if on && !was {
+            self.report(i, Report::SecureInputOn);
+        }
         self.finish_start(i);
     }
 
@@ -2010,13 +2145,29 @@ impl SimDesk {
         mac.readiness.ready(capabilities);
     }
 
-    /// The owner restarts `id`'s adapter (R143), also after a failure.
+    /// The owner restarts `id`'s adapter (R143), also after a failure. The
+    /// Mac is preparing input again, so an active desk pauses preserving
+    /// intent while its old engines still run and their releases are
+    /// delivered (R96 "the adapter stops"); a running adapter then stops in
+    /// order (`destroy`, R144) and a new one starts with fresh engines,
+    /// which join the desk when it resumes under a new epoch (R143).
     pub fn restart_by_owner(&mut self, id: DeviceId) {
         let i = self.index(id);
         let now = self.now();
         let mac = &mut self.macs[i];
         mac.readiness.restart_by_owner(now);
         mac.availability.set_failed(false);
+        self.reconcile();
+        let mac = &mut self.macs[i];
+        if mac.running {
+            mac.shim.destroy();
+            mac.running = false;
+            mac.armed = None;
+            mac.inhibit.adapter_stopped();
+            // What the destroyed handle injected was released with it.
+            mac.target = TargetEngine::new(mac.id, TargetConfig::default());
+            self.journal(i);
+        }
         self.boot(i);
         self.reconcile();
     }
@@ -2031,6 +2182,9 @@ impl SimDesk {
         mac.armed = None;
         mac.connected = false;
         mac.readiness.stop();
+        // The shim's inhibit died with the handle; a Locked Use request
+        // stays recorded and is applied again at the next start (R94).
+        mac.inhibit.adapter_stopped();
         mac.journal = CrashJournal::default();
         self.reconcile();
     }

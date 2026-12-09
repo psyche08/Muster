@@ -1097,11 +1097,38 @@ pub struct Member {
     pub ready: bool,
     /// Its PeerLink connection is up.
     pub connected: bool,
-    /// It announced that it accepts cursor placement while locked (R92).
+    /// It announces that it accepts cursor placement while locked (R92). A
+    /// Mac withdraws the announcement while Locked Use runs (R94): it stays
+    /// a pointer-only source but is never a cursor target, so no stream
+    /// points on it. Build members with [`Member::new`], which applies
+    /// that rule.
     pub placement: bool,
 }
 
 impl Member {
+    /// A Mac as the desk layer sees it: its state from its
+    /// [`Availability`], and placement only while it has announced it
+    /// (`announces_placement`, the Mac's own setting) and no Locked Use runs
+    /// (R92, R94). A change of either changes the member, so an active desk
+    /// pauses preserving intent ([`Sharing::availability_changed`]), which
+    /// releases a stream already pointing on the Mac when Locked Use starts
+    /// (R96) and resumes without it as a cursor target.
+    pub fn new(
+        device: DeviceId,
+        availability: &Availability,
+        ready: bool,
+        connected: bool,
+        announces_placement: bool,
+    ) -> Member {
+        Member {
+            device,
+            state: availability.state(),
+            ready,
+            connected,
+            placement: announces_placement && !availability.locked_use(),
+        }
+    }
+
     fn usable(&self) -> bool {
         self.ready && self.connected
     }
@@ -1830,8 +1857,14 @@ impl SecureInputWatch {
         self.read_errors
     }
 
-    /// Reads `secure_input` and hands a change to the source engine.
-    /// Returns the current state; a failed read keeps the previous one.
+    /// Reads `secure_input` and hands the state to the source engine
+    /// whenever it differs from what that engine was last told
+    /// ([`SourceEngine::secure_input`]), not only when the reading changes:
+    /// a re-created engine (an adapter restart or relaunch) starts with
+    /// Secure Input off and must learn that it is still on (R133). Every
+    /// owner that creates a [`SourceEngine`] therefore polls once before it
+    /// arms that engine, as `SimDesk` does when its adapter starts. Returns
+    /// the current state; a failed read keeps the previous one.
     pub fn poll<S: Shim + ?Sized>(
         &mut self,
         shim: &mut S,
@@ -1841,13 +1874,11 @@ impl SecureInputWatch {
         out: &mut Vec<Outgoing>,
     ) -> bool {
         match shim.secure_input() {
-            Ok(on) => {
-                if on != self.on {
-                    self.on = on;
-                    source.set_secure_input(shim, streams, on, now_ns, out);
-                }
-            }
+            Ok(on) => self.on = on,
             Err(_) => bump(&mut self.read_errors),
+        }
+        if self.on != source.secure_input() {
+            source.set_secure_input(shim, streams, self.on, now_ns, out);
         }
         self.on
     }

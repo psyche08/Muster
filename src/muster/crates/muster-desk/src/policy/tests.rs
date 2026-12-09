@@ -481,6 +481,24 @@ fn destinations_follow_the_members() {
     apply_members(&mut streams, &[available, locked, asleep]);
     assert_eq!(streams.pointer_sources, BTreeSet::from([B]));
     assert_eq!(streams.offline, BTreeSet::from([B, C]));
+
+    // R92, R94: a Mac in Locked Use withdraws placement; it is a
+    // pointer-only source but never a cursor target.
+    let mut locked_only = Availability::default();
+    locked_only.set(Suspension::Lock, true);
+    assert!(Member::new(C, &locked_only, true, true, true).placement);
+    assert!(!Member::new(C, &locked_only, true, true, false).placement);
+    let mut in_locked_use = locked_only;
+    in_locked_use.set_locked_use(true);
+    let locked_use = Member::new(C, &in_locked_use, true, true, true);
+    assert_eq!(locked_use.state, MacState::PointerOnly);
+    assert!(!locked_use.placement);
+    let mut console_unlocked = Availability::default();
+    console_unlocked.set_locked_use(true);
+    assert!(!Member::new(C, &console_unlocked, true, true, true).placement);
+    apply_members(&mut streams, &[available, locked, locked_use]);
+    assert_eq!(streams.pointer_sources, BTreeSet::from([B, C]));
+    assert_eq!(streams.cursor_targets, BTreeSet::from([B]));
 }
 
 /// R72, R73: a change of the usable display set is reported once.
@@ -598,19 +616,29 @@ fn crash_record_encoding_and_journal() {
     assert_eq!(journal.observe(CrashRecord::EMPTY), Some(Vec::new()));
 
     // Recovery repairs what is still down and not physically down, from an
-    // unreadable file too.
-    let clock = SimClock::new();
-    let mut shim = SimShim::new(clock, vec![display("a", 0.0, 100.0)]);
-    shim.post_key(macos::vk::SHIFT, true, false, 0, 40).unwrap();
-    shim.post_button(Button::Left, true, LocalPoint::default(), 1, 0)
-        .unwrap();
-    shim.crash();
-    shim.create();
-    shim.hardware(Hardware::Button {
-        button: Button::Left,
-        down: true,
-    });
-    shim.take_calls();
+    // unreadable file too. "Physically down" is what T1 saw (R122, R49
+    // F4): a button the person pressed while the new handle's tap ran is
+    // left alone.
+    let crashed = |tap_first: bool| {
+        let clock = SimClock::new();
+        let mut shim = SimShim::new(clock, vec![display("a", 0.0, 100.0)]);
+        shim.post_key(macos::vk::SHIFT, true, false, 0, 40).unwrap();
+        shim.post_button(Button::Left, true, LocalPoint::default(), 1, 0)
+            .unwrap();
+        shim.crash();
+        shim.create();
+        if tap_first {
+            shim.tap_start(TapLocation::Session, TapOption::Filter, capture_mask(26))
+                .unwrap();
+        }
+        shim.hardware(Hardware::Button {
+            button: Button::Left,
+            down: true,
+        });
+        shim.take_calls();
+        shim
+    };
+    let mut shim = crashed(true);
     let recovery = recover(&mut shim, None);
     assert_eq!(
         recovery,
@@ -628,6 +656,34 @@ fn crash_record_encoding_and_journal() {
         )]
     );
     assert!(!shim.key_down(macos::vk::SHIFT));
+    // Pressed before any tap ran, T1 does not know it: the button gets one
+    // extra up, which R144 accepts as harmless.
+    let mut shim = crashed(false);
+    let recovery = recover(&mut shim, None);
+    assert_eq!(
+        recovery,
+        Recovery {
+            keys: 1,
+            buttons: 1,
+            errors: 0
+        }
+    );
+    // Recovery never posts while inhibit is set (R65): each refused repair
+    // is counted.
+    let mut shim = crashed(true);
+    shim.set_inhibit(true).unwrap();
+    shim.take_calls();
+    let recovery = recover(&mut shim, None);
+    assert_eq!(
+        recovery,
+        Recovery {
+            keys: 0,
+            buttons: 0,
+            errors: 1
+        }
+    );
+    assert!(shim.take_calls().is_empty());
+    assert!(shim.key_down(macos::vk::SHIFT));
 }
 
 // ---------------------------------------------------------------------------

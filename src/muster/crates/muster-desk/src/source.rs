@@ -1424,6 +1424,12 @@ impl SourceEngine {
         self.refresh_mode(streams);
     }
 
+    /// Whether this engine was last told that Secure Event Input is on
+    /// (R133). A new engine starts with it off.
+    pub fn secure_input(&self) -> bool {
+        self.secure_input
+    }
+
     /// Secure Event Input at the source (R133): while it is on, this Mac's
     /// edges are solid for crossing out, and turning it on while sending
     /// returns the cursor home and releases the stream on its target.

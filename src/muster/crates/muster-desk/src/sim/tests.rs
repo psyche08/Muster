@@ -706,9 +706,151 @@ fn secure_input_at_source_and_target() {
     assert_eq!(mac(&desk, A).source.target(), Some(B));
 }
 
-/// R139 item 15 (R91–R95): nothing but cursor placement reaches a locked
-/// Mac; Locked Use proceeds only once inhibit is acknowledged, after which
-/// the Mac is not even placed; a stalled engine fails closed after 2 s; the
+/// R133, R143, R144: an adapter restart or a relaunch creates a new source
+/// engine, which starts with Secure Input off; it learns that Secure Input
+/// is still on before it arms, so the edge stays a wall and the pointer
+/// stays home until Secure Input turns off.
+#[test]
+fn secure_input_survives_an_adapter_restart() {
+    let mut desk = started(&[A, B]);
+    desk.mac(A).shim.secure_input = true;
+    desk.step(250 * MS);
+    assert!(mac(&desk, A).source.secure_input());
+    let blocked = |desk: &mut SimDesk| {
+        desk.take_calls(B);
+        cross_right(desk, A, 50.0);
+        assert_eq!(desk.streams.target(&A), Some(A));
+        assert_eq!(mode(desk, A), Mode::Native);
+        assert!(mac(desk, A).shim.cursor().x < 100.0);
+        let b = desk.take_calls(B);
+        assert!(
+            !b.iter()
+                .any(|c| matches!(c, SimCall::Warp(..)) || c.is_injection()),
+            "{b:?}"
+        );
+    };
+
+    desk.restart_by_owner(A);
+    desk.step(20 * MS);
+    assert!(full(&desk, A) && full(&desk, B));
+    assert!(mac(&desk, A).source.secure_input());
+    blocked(&mut desk);
+
+    desk.crash(A);
+    desk.relaunch(A);
+    desk.step(20 * MS);
+    assert!(full(&desk, A) && full(&desk, B));
+    blocked(&mut desk);
+    // One report while it stays on.
+    assert_eq!(desk.reports(A), vec![Report::SecureInputOn]);
+
+    desk.mac(A).shim.secure_input = false;
+    desk.step(250 * MS);
+    cross_right(&mut desk, A, 2.0);
+    assert_eq!(mac(&desk, A).source.target(), Some(B));
+}
+
+/// The simulator's shim keeps the gate contract the engine is tested
+/// against (R35, R63–R66, R76, R85; R140 items 5, 10, 11 and 15): posts are
+/// refused for inhibit, then the console, then the latch; a warp is
+/// refused while inhibited before the console is checked, and is allowed on
+/// a locked console that is on console; ups of held input and repair ups
+/// pass a locked console and the latch but never inhibit; only the current
+/// restore id clears the latch.
+#[test]
+fn sim_shim_follows_the_gate_contract() {
+    let clock = SimClock::new();
+    let mut shim = SimShim::new(clock.clone(), vec![square("d0", 0.0).shim(1)]);
+    let key_down = |shim: &mut SimShim| shim.post_key(KEY, true, false, 0, 40);
+    assert_eq!(
+        shim.post_key(vk::SHIFT, true, false, 0, 40),
+        Ok(Posted::Done)
+    );
+    assert_eq!(
+        shim.post_button(Button::Left, true, point(1.0, 1.0), 1, 0),
+        Ok(Posted::Done)
+    );
+
+    // Locked console: no down, no Caps Lock change; a release, a repair up
+    // and a warp pass.
+    shim.console.screen_locked = true;
+    assert_eq!(key_down(&mut shim), Err(ShimError::Locked));
+    assert_eq!(shim.set_caps_lock(true), Err(ShimError::Locked));
+    assert_eq!(
+        shim.post_key(vk::SHIFT, false, false, 0, 40),
+        Ok(Posted::Done)
+    );
+    assert_eq!(
+        shim.post_repair_up(RepairKind::Key, vk::SHIFT, None, 0),
+        Ok(Posted::Done)
+    );
+    assert_eq!(shim.warp(point(2.0, 2.0), false), Ok(()));
+
+    // Inhibit comes first, for posts, ups, repair ups and warps; a refused
+    // repair up changes nothing.
+    shim.set_inhibit(true).unwrap();
+    assert!(!shim.holds_injected());
+    shim.take_calls();
+    assert_eq!(key_down(&mut shim), Err(ShimError::Inhibited));
+    assert_eq!(
+        shim.post_button(Button::Left, false, point(1.0, 1.0), 1, 0),
+        Err(ShimError::Inhibited)
+    );
+    let before = (shim.key_down(vk::SHIFT), shim.button_down(0));
+    assert_eq!(
+        shim.post_repair_up(RepairKind::Button, 0, None, 0),
+        Err(ShimError::Inhibited)
+    );
+    assert_eq!((shim.key_down(vk::SHIFT), shim.button_down(0)), before);
+    assert_eq!(shim.injected_state(), Ok(InjectedState::default()));
+    shim.console.on_console = false;
+    assert_eq!(shim.warp(point(3.0, 3.0), false), Err(ShimError::Inhibited));
+    shim.set_inhibit(false).unwrap();
+    assert_eq!(shim.warp(point(3.0, 3.0), false), Err(ShimError::Locked));
+    assert!(
+        shim.take_calls()
+            .iter()
+            .all(|c| matches!(c, SimCall::SetInhibit(false)))
+    );
+
+    // The latch: the watchdog restores a suppressing tap (restore id 1).
+    shim.console = ConsoleSample::UNLOCKED;
+    shim.set_mode(TapMode::Suppress, 1).unwrap();
+    clock.advance(1000 * MS);
+    shim.advance();
+    assert!(shim.latched());
+    assert_eq!(key_down(&mut shim), Err(ShimError::Latched));
+    shim.console.screen_locked = true;
+    assert_eq!(key_down(&mut shim), Err(ShimError::Locked));
+    shim.set_inhibit(true).unwrap();
+    assert_eq!(key_down(&mut shim), Err(ShimError::Inhibited));
+    shim.set_inhibit(false).unwrap();
+    shim.console = ConsoleSample::UNLOCKED;
+    assert_eq!(
+        shim.post_repair_up(RepairKind::Key, KEY, None, 0),
+        Ok(Posted::Done)
+    );
+    assert_eq!(
+        shim.post_repair_up(RepairKind::Key, 128, None, 0),
+        Err(ShimError::Arg)
+    );
+
+    // Only the current restore id clears the latch.
+    shim.take_calls();
+    assert_eq!(shim.ack_restore(0), Err(ShimError::Stale));
+    assert_eq!(shim.ack_restore(2), Err(ShimError::Arg));
+    assert!(shim.latched() && shim.take_calls().is_empty());
+    assert_eq!(shim.ack_restore(1), Ok(()));
+    assert!(!shim.latched());
+    assert_eq!(shim.take_calls(), vec![SimCall::AckRestore(1)]);
+    assert_eq!(key_down(&mut shim), Ok(Posted::Done));
+}
+
+/// R139 item 15 (R91–R95): no key, button, scroll or posted motion reaches
+/// a locked Mac, only cursor placement; Locked Use proceeds only once
+/// inhibit is acknowledged, brings home a stream that was pointing on the
+/// Mac (R96 "Locked Use starts"), and the Mac stops being a cursor target
+/// while it lasts (R92, R94); a stalled engine fails closed after 2 s; the
 /// inhibit lasts until the console is relocked and the cover released.
 #[test]
 fn lock_and_locked_use_policy() {
@@ -717,6 +859,7 @@ fn lock_and_locked_use_policy() {
     desk.take_calls(B);
     cross_right(&mut desk, A, 3.0);
     assert_eq!(mode(&desk, A), Mode::Pointing);
+    let drops = mac(&desk, A).source.counters().pointing_drops;
     desk.hardware(
         A,
         Hardware::Key {
@@ -731,6 +874,9 @@ fn lock_and_locked_use_policy() {
             down: false,
         },
     );
+    desk.hardware(A, Hardware::Scroll { lines: -1.0 });
+    // Key down, key up and the scroll are dropped at the source.
+    assert_eq!(mac(&desk, A).source.counters().pointing_drops, drops + 3);
     desk.motion(A, 10.0, 0.0);
     let calls = desk.take_calls(B);
     assert!(injections(&calls).is_empty(), "{calls:?}");
@@ -753,9 +899,21 @@ fn lock_and_locked_use_policy() {
     assert!(matches!(calls[inhibit - 1], SimCall::ReleaseAll { .. }));
     assert_eq!(desk.locked_use_poll(B), Some(LockedUseWait::Proceed));
     assert!(!mac(&desk, B).availability.accepts_placement());
-    // Not placed while inhibited, and the shim refuses a warp too.
+    // Mac-A's stream, pointing on Mac-B, came home, and Mac-B is a
+    // pointer-only source but no cursor target while inhibited.
+    assert_ne!(desk.streams.target(&A), Some(B));
+    assert_ne!(mac(&desk, A).source.target(), Some(B));
+    assert_ne!(mode(&desk, A), Mode::Pointing);
+    assert!(!mac(&desk, A).shim.dissociated());
+    assert!(!desk.streams.cursor_targets.contains(&B));
+    assert!(desk.streams.pointer_sources.contains(&B));
+    // Mac-A's edge toward Mac-B is a wall: not placed while inhibited, and
+    // the shim refuses a warp too.
     cross_right(&mut desk, A, 3.0);
     desk.motion(A, 10.0, 0.0);
+    desk.hardware(A, Hardware::Scroll { lines: -1.0 });
+    assert_eq!(desk.streams.target(&A), Some(A));
+    assert_ne!(mode(&desk, A), Mode::Pointing);
     assert!(
         !desk
             .take_calls(B)
@@ -769,7 +927,20 @@ fn lock_and_locked_use_policy() {
     assert!(!desk.end_locked_use(B, false, true));
     assert!(!desk.end_locked_use(B, true, false));
     assert!(desk.end_locked_use(B, true, true));
-    assert_eq!(desk.take_calls(B), vec![SimCall::SetInhibit(false)]);
+    let calls = desk.take_calls(B);
+    let inhibits: Vec<&SimCall> = calls
+        .iter()
+        .filter(|c| matches!(c, SimCall::SetInhibit(_)))
+        .collect();
+    assert_eq!(inhibits, vec![&SimCall::SetInhibit(false)]);
+    assert!(
+        !calls
+            .iter()
+            .any(|c| matches!(c, SimCall::Warp(..)) || c.is_injection()),
+        "{calls:?}"
+    );
+    // Still locked: a cursor target again.
+    assert!(desk.streams.cursor_targets.contains(&B));
 
     // A stalled engine cannot acknowledge: Locked Use fails closed.
     desk.mac(B).stalled = true;
@@ -784,7 +955,8 @@ fn lock_and_locked_use_policy() {
 
 /// R139 item 32 (R144): the modifiers and buttons injected on Mac-B are
 /// recorded on change; after `musterd` is killed, the next start repairs
-/// what is still down and not physically pressed, then empties the file.
+/// what is still down and not known to T1 as physically pressed, then
+/// empties the file.
 #[test]
 fn crash_recovery_file() {
     let mut desk = started(&[A, B]);
@@ -825,7 +997,10 @@ fn crash_recovery_file() {
 
     desk.crash(B);
     assert!(mac(&desk, B).shim.key_down(vk::SHIFT) && mac(&desk, B).shim.button_down(0));
-    // Mac-B's own person holds the left button meanwhile.
+    // Mac-B's own person holds the left button meanwhile. No tap runs, so
+    // T1 never sees it (R49 F4) and recovery, which runs before arming,
+    // cannot tell it from the injected one: the button gets one extra up,
+    // which R144 accepts as harmless.
     desk.mac(B).shim.hardware(Hardware::Button {
         button: Button::Left,
         down: true,
@@ -837,7 +1012,13 @@ fn crash_recovery_file() {
         .into_iter()
         .filter(|c| matches!(c, SimCall::RepairUp(..)))
         .collect();
-    assert_eq!(repairs, vec![SimCall::RepairUp(RepairKind::Key, vk::SHIFT)]);
+    assert_eq!(
+        repairs,
+        vec![
+            SimCall::RepairUp(RepairKind::Key, vk::SHIFT),
+            SimCall::RepairUp(RepairKind::Button, 0),
+        ]
+    );
     assert!(!mac(&desk, B).shim.key_down(vk::SHIFT));
     assert!(mac(&desk, B).crash_file.is_empty());
     assert!(mac(&desk, B).readiness.is_ready());

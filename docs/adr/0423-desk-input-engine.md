@@ -99,9 +99,16 @@ Part 2, the safety policy and the simulator:
   - Locked Use (R94): `Inhibit` releases every stream, then sets the shim's
     inhibit; `LockedUseRequest` proceeds only on an acknowledgement within
     2 s and otherwise fails closed; the inhibit lasts until the console is
-    relocked and the cover released.
+    relocked and the cover released. `Member::new` withdraws a Mac's
+    placement while Locked Use runs (R92), so the Mac stays a pointer-only
+    source but is never a cursor target; the member change pauses an active
+    desk preserving intent, which brings home a stream already pointing on
+    it (R96).
   - Secure Input at the source (R133, owner decision 9): `SecureInputWatch`
-    hands changes to the source engine, which brings the stream home and
+    hands the state to the source engine whenever it differs from what that
+    engine was last told, so a source engine re-created by an adapter
+    restart or relaunch learns that Secure Input is still on; owners poll
+    once before arming a new engine. The engine brings the stream home and
     keeps the edge a solid wall while it is on.
   - user activity (R147): injected input declares activity at most once a
     second, and a person counts as present from the later of the Mac's own
@@ -116,7 +123,9 @@ Part 2, the safety policy and the simulator:
     modifiers and buttons injected on this Mac whenever they change (an empty
     file when nothing is held); `recover` posts one repair up for each entry
     still down and not physically pressed before the engine arms, and treats
-    an unreadable file as "check everything".
+    an unreadable file as "check everything". "Physically pressed" is what
+    T1 has seen (R122), so a key or button the person held before the tap
+    started gets one extra up, which R144 accepts as harmless.
   - Muster Remote (R146, owner decision 10): `replace_desk_visitor` releases
     and revokes the desk visitor's stream before Remote binds;
     `viewer_may_capture` keeps the viewer from capturing while this Mac sends
@@ -124,10 +133,15 @@ Part 2, the safety policy and the simulator:
 - `sim` (this crate's tests, and other crates' with the `sim` feature) — an
   in-memory desk: `SimClock`, a controllable clock; `SimShim`, a model of the
   shim with sequence numbers and sticky notices, generations and the latch,
-  the chord, the watchdog, the post and cursor gates, and a system state
+  T1's physical-held bitmaps filled only from events the tap sees (F4), the
+  chord, the watchdog, the post and cursor gates in R63's order (inhibit,
+  console, latch; releases and repair ups refused only while inhibited;
+  `ack_restore` accepts only the current restore id), and a system state
   table that outlives a crash; `SimDesk`, several Macs with their own engines
   and policy over a link the test can cut, the arbitration and sharing of the
-  desk layer, and a stand-in for the arrangement of the saved layout.
+  desk layer, and a stand-in for the arrangement of the saved layout. An
+  owner restart there stops a running adapter in order and rejoins the desk
+  under a new epoch once the new adapter is ready (R143).
 
 The typed reports (`Report`, `PauseReason`, `AdapterFailure`) carry no
 display text; the menu bar slice gives them muster-i18n strings (ADR 0412).
@@ -176,7 +190,8 @@ display text; the menu bar slice gives them muster-i18n strings (ADR 0412).
   library without the simulator): clean after fixing one `useless_vec` of
   the first run.
 - `cargo test -p muster-desk` and `cargo test -p muster-desk --features sim`:
-  125 passed each (94 from part 1, 31 from part 2).
+  125 passed each (38 from ADR 0422, 56 from part 1, 31 from part 2; 127
+  after the review fixes below).
   - Part 1 covers R139 items 8 (`release_all_order`,
     `release_triggers_in_state_machine`), 9 (`escape_chord_policy`), 12–14,
     16–21, 23 (`interruptions_stop_after_three_in_sixty_seconds`), 26–31, 34
@@ -206,6 +221,52 @@ display text; the menu bar slice gives them muster-i18n strings (ADR 0412).
   `python3 scripts/check-i18n.py` (entries follow ADR 0412; this slice adds
   no display text) and `(cd src/muster && python3 scripts/check-layers.py)`
   (28 crates follow the layer map).
+
+### Review fixes — 2026-12-09 (build Mac, serial under the build lock)
+
+Two reviews of this slice found these defects, now fixed:
+
+- A source engine re-created by an adapter restart or relaunch started with
+  Secure Input off and was never told it was still on, because
+  `SecureInputWatch` forwarded only changes of its own reading (R133). It
+  now compares with the engine's own state, and `SimDesk` polls it before a
+  new engine arms. `SimDesk::restart_by_owner` used to replace the engines
+  of a running adapter without re-arming them; it now pauses the desk,
+  stops the adapter in order and rejoins under a new epoch (R143). A crash
+  also forgot to re-apply a recorded Locked Use inhibit at the next start
+  (R94).
+- A Mac in Locked Use stayed a cursor target, so another Mac's pointer could
+  enter it and stay invisible while every placement was refused (R92, R94);
+  `Member::new` now withdraws placement during Locked Use.
+- `SimShim` differed from the shim's contract: the console was checked
+  before inhibit (R63, R66), ups and `post_repair_up` passed while inhibited
+  (R63, R65), `set_caps_lock` had no gate (R76), `ack_restore` with a wrong
+  id succeeded (R35, R140 item 5), and `physically_down` knew the hardware
+  even with no tap running (R122, F4). Crash recovery therefore now gives a
+  button the person held before the tap started one extra up, which R144
+  accepts.
+- R139 item 15 had no scroll case: `SimShim` gained a wheel event, and the
+  part 1 and simulator tests send a scroll toward a locked target.
+- `sim.rs` now carries the Flowbar MIT header for its desk glue, and the
+  test counts above are attributed correctly.
+
+New tests: `secure_input_survives_an_adapter_restart` and
+`sim_shim_follows_the_gate_contract`; extended: `lock_and_locked_use_policy`,
+`unavailable_mac_is_not_a_destination`, `crash_recovery_file`,
+`crash_record_encoding_and_journal` and `destinations_follow_the_members`.
+Each new or extended assertion fails when its fix is reverted (checked for
+the Secure Input, gate order and placement fixes).
+
+- `cargo clean -p muster-desk`, then `cargo check -p muster-desk --tests
+  --features sim`: clean.
+- `cargo clippy -p muster-desk --tests --features sim -- -D warnings` and
+  `cargo clippy -p muster-desk --tests -- -D warnings`: clean.
+- `cargo test -p muster-desk --features sim` and `cargo test -p muster-desk`:
+  127 passed each (38 from ADR 0422, 56 from part 1, 33 from part 2).
+- `cargo fmt -p muster-desk`, then `cargo fmt -p muster-desk --check`: clean.
+- With the files staged: `scripts/check-adr.sh origin/main`,
+  `python3 scripts/check-public-content.py`, `python3 scripts/check-i18n.py`
+  and `(cd src/muster && python3 scripts/check-layers.py)`: pass.
 
 ### Coordinator checks still to run
 
