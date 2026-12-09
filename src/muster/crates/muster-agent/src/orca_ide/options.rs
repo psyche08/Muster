@@ -198,12 +198,17 @@ impl Choices {
                 })
                 .collect(),
             effort: effort.map(|e| e.name.clone()).unwrap_or_default(),
-            note: if efforts.is_empty() {
-                "Orca offers no effort choice for this model".into()
-            } else {
-                String::new()
-            },
             model_fixed: false,
+            ..if efforts.is_empty() {
+                let (note, note_text) = crate::display!(chat_options::ORCA_NO_EFFORT).split();
+                AgentChatOptions {
+                    note,
+                    note_text,
+                    ..Default::default()
+                }
+            } else {
+                AgentChatOptions::default()
+            }
         }
     }
 }

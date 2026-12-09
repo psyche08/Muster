@@ -20,7 +20,9 @@
 //! status words read from a desktop app, wire literals) and log text are not
 //! display strings and stay out of the catalog.
 
+use std::collections::HashMap;
 use std::fmt::Display;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
@@ -30,9 +32,26 @@ include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
 pub struct Key(u16);
 
 impl Key {
-    /// The entry's dotted name, `<domain>.<key>`, for diagnostics.
+    /// The entry's dotted name, `<domain>.<key>`: what diagnostics print and
+    /// what another process sends to name the entry (ADR 0412 slice 3).
     pub fn name(self) -> &'static str {
         NAMES[self.0 as usize]
+    }
+
+    /// The entry a dotted name names, or `None` when this build's catalog
+    /// does not have it (a newer daemon's key, say).
+    pub fn from_name(name: &str) -> Option<Key> {
+        static INDEX: OnceLock<HashMap<&'static str, Key>> = OnceLock::new();
+        INDEX
+            .get_or_init(|| {
+                NAMES
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| (*name, Key(i as u16)))
+                    .collect()
+            })
+            .get(name)
+            .copied()
     }
 }
 
@@ -160,6 +179,52 @@ pub fn format_in(locale: Locale, key: Key, args: &[(&str, &dyn Display)]) -> Str
     out
 }
 
+/// The `{name}` placeholders of an entry's text, in order.
+fn placeholders(template: &str) -> impl Iterator<Item = &str> {
+    let mut rest = template;
+    std::iter::from_fn(move || {
+        loop {
+            let i = rest.find(['{', '}'])?;
+            let tail = &rest[i..];
+            if tail.starts_with("{{") || tail.starts_with("}}") {
+                rest = &tail[2..];
+                continue;
+            }
+            if let (true, Some(end)) = (tail.starts_with('{'), tail.find('}')) {
+                rest = &tail[end + 1..];
+                return Some(&tail[1..end]);
+            }
+            rest = &tail[1..];
+        }
+    })
+}
+
+/// Text another process sent as a catalog name and arguments (ADR 0412
+/// slice 3), in the current locale. `None` when this build's catalog lacks
+/// the name or the arguments do not fill the entry's placeholders exactly,
+/// so the caller shows the sender's own text instead; never panics on what
+/// a peer sends.
+pub fn render(name: &str, args: &[(&str, &str)]) -> Option<String> {
+    render_in(locale(), name, args)
+}
+
+/// [`render`] in `locale`.
+pub fn render_in(locale: Locale, name: &str, args: &[(&str, &str)]) -> Option<String> {
+    let key = Key::from_name(name)?;
+    let template = text_in(locale, key);
+    let wanted: Vec<&str> = placeholders(template).collect();
+    let fits = wanted.iter().all(|w| args.iter().any(|(name, _)| name == w))
+        && args.iter().all(|(name, _)| wanted.contains(name));
+    if !fits {
+        return None;
+    }
+    let args: Vec<(&str, &dyn Display)> = args
+        .iter()
+        .map(|(name, value)| (*name, value as &dyn Display))
+        .collect();
+    Some(format_in(locale, key, &args))
+}
+
 /// A catalog entry as a `String` in the current locale:
 /// `t!(domain::KEY)` or `t!(domain::KEY, name = value, …)` where every
 /// `value` is `Display`.
@@ -223,6 +288,22 @@ mod tests {
             "失败：timeout"
         );
         assert_eq!(text_in(Locale::En, k::common::RETRY), "Retry");
+    }
+
+    #[test]
+    fn renders_entries_named_by_another_process() {
+        let key = k::common::FAILED_WITH;
+        assert_eq!(Key::from_name(key.name()), Some(key));
+        assert_eq!(Key::from_name("common.no_such_entry"), None);
+        assert_eq!(
+            render_in(Locale::ZhHans, "common.failed_with", &[("error", "timeout")]).as_deref(),
+            Some("失败：timeout")
+        );
+        assert_eq!(render_in(Locale::En, "common.retry", &[]).as_deref(), Some("Retry"));
+        // A peer's arguments must fill the entry exactly; otherwise its own text shows.
+        assert_eq!(render_in(Locale::En, "common.failed_with", &[]), None);
+        assert_eq!(render_in(Locale::En, "common.retry", &[("extra", "x")]), None);
+        assert_eq!(render_in(Locale::En, "nope", &[]), None);
     }
 
     #[test]

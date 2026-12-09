@@ -89,6 +89,7 @@ fn status(daemon: &Daemon, message: String) -> v1::VisionStatus {
         screen_recording: capture::allowed(),
         message,
         busy: false,
+        message_text: None,
     }
 }
 
@@ -384,6 +385,7 @@ mod tests {
             message: message.into(),
             result_id: String::new(),
             unconfirmed: unconfirmed.into(),
+            text: None,
         })
     }
 

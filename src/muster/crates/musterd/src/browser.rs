@@ -131,6 +131,7 @@ pub async fn setup(daemon: &Daemon, install: bool) -> Result<v1::BrowserStatus, 
             "Set up the native host, then load the extension in Chrome."
         }
         .into(),
+        message_text: None,
     })
 }
 

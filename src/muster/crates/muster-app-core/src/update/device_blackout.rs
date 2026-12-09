@@ -3,13 +3,23 @@
 //! locked and alone reports whether every screen is covered; this core only
 //! bridges the tap and the next status poll with a short pending state.
 use super::*;
+use muster_agent::display_text::{self, k};
 use muster_i18n::t;
 use std::time::Instant;
 
 /// How long a requested change shows as pending without the Mac reporting it.
 const PENDING: Duration = Duration::from_secs(12);
-/// The status the Mac reports while the mask is off.
+/// The plain status a Mac from before ADR 0412 slice 3 reports while the
+/// mask is off; newer Macs name `device_blackout.mac_off` in `status_text`.
 const MAC_OFF: &str = "已关闭"; // i18n: protocol (musterd status)
+
+/// Whether the Mac reports the mask off, in either the keyed or the plain form.
+fn mac_off(blackout: &v1::DisplayBlackout) -> bool {
+    match blackout.status_text.as_ref().filter(|t| !t.key.is_empty()) {
+        Some(_) => display_text::names(blackout.status_text.as_ref(), k::device_blackout::MAC_OFF),
+        None => blackout.status == MAC_OFF,
+    }
+}
 
 pub(crate) fn views(state: &State) -> Vec<app::DeviceBlackoutView> {
     if !state.embedded {
@@ -47,7 +57,9 @@ pub(crate) fn views(state: &State) -> Vec<app::DeviceBlackoutView> {
                 t!(device_blackout::LOCKED)
             } else {
                 match mode {
-                    Some(b) if b.enabled || b.status != MAC_OFF => b.status.clone(),
+                    Some(b) if b.enabled || !mac_off(b) => {
+                        display_text::shown(b.status_text.as_ref(), &b.status)
+                    }
                     _ => t!(device_blackout::IDLE_HINT),
                 }
             };
@@ -134,6 +146,7 @@ mod tests {
                     blackout: Some(v1::DisplayBlackout {
                         enabled: false,
                         status: "已关闭".into(),
+                        status_text: None,
                     }),
                     ..Default::default()
                 }),
@@ -176,6 +189,7 @@ mod tests {
         *mode(&mut s) = v1::DisplayBlackout {
             enabled: true,
             status: "所有屏幕已遮盖 · Mac 保持唤醒".into(),
+            status_text: None,
         };
         let row = &views(&s)[0];
         assert!(

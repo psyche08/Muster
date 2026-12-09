@@ -106,5 +106,6 @@ pub(crate) async fn configure(
         } else {
             "此设备未开放 Multica，或当前设备没有查看权限".into()
         },
+        message_text: None,
     })
 }

@@ -296,12 +296,17 @@ pub(super) fn shown(
         } else {
             effort_name(effort)
         },
-        note: if model.is_some() && efforts.is_empty() {
-            "The CLI offers no effort choice for this model".into()
-        } else {
-            String::new()
-        },
         model_fixed: false,
+        ..if model.is_some() && efforts.is_empty() {
+            let (note, note_text) = crate::display!(chat_options::CLI_NO_EFFORT).split();
+            AgentChatOptions {
+                note,
+                note_text,
+                ..Default::default()
+            }
+        } else {
+            AgentChatOptions::default()
+        }
     }
 }
 
@@ -314,7 +319,8 @@ pub(super) fn fixed(session: &str, model: &str) -> AgentChatOptions {
             detail: "CatBoss gateway".into(),
             selected: true,
         }],
-        note: "A CatBoss session keeps the model chosen when it was created".into(),
+        note: crate::display!(chat_options::CATBOSS_MODEL_FIXED).english,
+        note_text: Some(crate::display!(chat_options::CATBOSS_MODEL_FIXED).text),
         model_fixed: true,
         ..Default::default()
     }

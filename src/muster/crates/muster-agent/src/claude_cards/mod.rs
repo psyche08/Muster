@@ -177,10 +177,15 @@ pub fn wrap_up(args: &Value, call: &str, session: &str) -> Option<PendingInterac
         .enumerate()
     {
         let option = if let Some(action) = a["action"].as_str() {
-            action_labels(action).first().map(|label| QuestionOption {
-                id: format!("action:{action}"),
-                label: (*label).into(),
-                description: "在 Claude 中执行此操作".into(),
+            action_labels(action).first().map(|label| {
+                let (description, description_text) =
+                    crate::display!(claude_cards::RUN_IN_CLAUDE).split();
+                QuestionOption {
+                    id: format!("action:{action}"),
+                    label: (*label).into(),
+                    description,
+                    description_text,
+                }
             })
         } else {
             reply(&a["label"], 24).and_then(|label| {
@@ -192,6 +197,7 @@ pub fn wrap_up(args: &Value, call: &str, session: &str) -> Option<PendingInterac
                     id: i.to_string(),
                     label,
                     description: message,
+                    description_text: None,
                 })
             })
         };
@@ -224,13 +230,17 @@ pub fn wrap_up(args: &Value, call: &str, session: &str) -> Option<PendingInterac
         prompt: recap,
         optional: !blocked,
         options: Vec::new(),
-        questions: vec![InteractionQuestion {
-            id: WRAP_QUESTION.into(),
-            prompt: ask,
-            header: "下一步".into(),
-            options,
-            multi_select: false,
-            allow_text: true,
+        questions: vec![{
+            let (header, header_text) = crate::display!(claude_cards::NEXT_STEP).split();
+            InteractionQuestion {
+                id: WRAP_QUESTION.into(),
+                prompt: ask,
+                header,
+                header_text,
+                options,
+                multi_select: false,
+                allow_text: true,
+            }
         }],
     })
 }
@@ -269,7 +279,8 @@ pub fn proposal(
             }
             .into(),
             prompt: title,
-            header: "任务提议".into(),
+            header: crate::display!(claude_cards::TASK_PROPOSAL).english,
+            header_text: Some(crate::display!(claude_cards::TASK_PROPOSAL).text),
             multi_select: false,
             allow_text: offer,
             options: actions
@@ -278,6 +289,7 @@ pub fn proposal(
                     id: format!("action:{a}"),
                     label: action_labels(a)[0].into(),
                     description: String::new(),
+                    description_text: None,
                 })
                 .collect(),
         }],

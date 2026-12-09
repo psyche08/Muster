@@ -93,6 +93,7 @@ async fn status(daemon: &Daemon, message: String) -> v1::VoiceInputStatus {
         message,
         busy: false,
         presets: presets(),
+        message_text: None,
     }
 }
 

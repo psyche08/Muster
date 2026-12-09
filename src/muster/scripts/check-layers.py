@@ -43,7 +43,7 @@ ALLOWED = {
     # device key, so it reads identities from the foundation.
     "muster-logs": {"muster-core"},
     # Services (the integration layer): Agent Halo, terminals, the browser host.
-    "muster-agent": {"muster-proto", "muster-core"},
+    "muster-agent": {"muster-proto", "muster-core", "muster-i18n"},  # Keyed daemon text (ADR 0412).
     "muster-terminal": {"muster-proto", "muster-core"},
     "muster-browser": {"muster-local", "muster-paths"},
     # The web window serves one foreign origin on a loopback port; it knows

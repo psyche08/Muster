@@ -131,6 +131,8 @@ fn choice(kind: RouteKind, title: impl Into<String>, usable: Usable) -> v1::Mult
         title: title.into(),
         available: usable.0,
         detail: usable.1,
+        detail_text: None,
+        title_text: None,
     }
 }
 
@@ -278,6 +280,8 @@ fn status(provider: &str, c: &Config, inventory: &Inventory) -> v1::MulticaRoute
         choices,
         effective,
         message,
+        effective_text: None,
+        message_text: None,
     }
 }
 

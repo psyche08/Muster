@@ -539,6 +539,7 @@ impl Manager {
             installation: (progress.busy || progress.finished).then_some(progress),
             migration_required,
             version,
+            message_text: None,
         })
     }
     /// Remove task-scoped launchers left by a previous bridge process. The bridge

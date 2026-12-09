@@ -1476,6 +1476,7 @@ mod tests {
         let mode = v1::DisplayBlackout {
             enabled: true,
             status: "active".into(),
+            status_text: None,
         };
         phone.manual_devices.insert(
             "mac".into(),

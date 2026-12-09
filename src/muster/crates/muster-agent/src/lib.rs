@@ -28,6 +28,7 @@ pub mod deepseek;
 pub mod deepseek_app;
 pub mod desktop_chat;
 pub mod desktop_lock;
+pub mod display_text;
 mod discovery;
 pub mod files;
 mod history_store;
