@@ -10,6 +10,7 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { util } from '@kit.ArkTS';
 import { WorkspaceLayout } from '../display/WorkspaceLayout';
 import { MusterCore, ViewModel, uint64 } from '../core/MusterCore';
+import { str } from '../core/Strings';
 import { muster as pb } from '../proto/muster';
 import { ErrorLine, bytesText, capitalized } from './Workspace';
 import { TerminalView } from './TerminalViews';
@@ -21,19 +22,27 @@ import { BlockPresentation, blockPresentation, workingChildPresentation } from '
 /** Voice settings before the core has read them. */
 const NO_VOICE_STATUS: pb.v1.IVoiceInputStatus = pb.v1.VoiceInputStatus.create();
 
-/** "Mon DD HH:MM:SS" in local time. */
+/**
+ * "<day> HH:MM:SS" in local time: the month and day as the display language
+ * writes them ("Mar 5", "3月5日"), then the clock after the last space.
+ */
 function stamp(unix: number): string {
   const d = new Date(unix * 1000);
-  const months: string[] = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const two = (n: number): string => n.toString().padStart(2, '0');
-  return `${months[d.getMonth()]} ${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+  let day = `${d.getMonth() + 1}/${d.getDate()}`;
+  try {
+    const locale = str($r('app.string.core_locale'));
+    day = new Intl.DateTimeFormat(locale === '' ? undefined : locale, { month: 'short', day: 'numeric' }).format(d)
+      .replace(new RegExp('\\s', 'g'), '\u00a0');
+  } catch (_) {}
+  return `${day} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
 
 function grouped(n: number): string {
   return Math.round(n).toString().replace(new RegExp('\\B(?=(\\d{3})+(?!\\d))', 'g'), ',');
 }
 
-/** The subtitle under a conversation's title: provider and device. */
+/** The subtitle under a conversation's title: provider and device (both the core's). */
 export function chatSubtitle(chat: pb.app.IChatView): string {
   return [chat.providerLabel ?? '', chat.session?.deviceName ?? ''].filter((s: string): boolean => s !== '').join(' · ');
 }
@@ -44,6 +53,7 @@ export struct ChatView {
   @Param @Require vm: ViewModel;
   @Param layout: WorkspaceLayout = new WorkspaceLayout();
   @Local atLatest: boolean = true;
+  /** Tab ids, not display text: contentTabLabel and activityTabLabel name them. */
   @Local contentTab: string = 'Conversation';
   @Local activityTab: string = 'Tracing';
   @Local reviewingCode: boolean = false;
@@ -52,6 +62,18 @@ export struct ChatView {
   private shownSession: string = '';
 
   private chat(): pb.app.IChatView { return this.vm.chat ?? pb.app.ChatView.create(); }
+
+  private contentTabLabel(tab: string): Resource {
+    if (tab === 'Activity') return $r('app.string.chat_tab_activity');
+    if (tab === 'Terminal') return $r('app.string.terminal_title');
+    return $r('app.string.chat_title');
+  }
+
+  private activityTabLabel(tab: string): Resource {
+    if (tab === 'Subagents') return $r('app.string.chat_subagents');
+    if (tab === 'Sessions') return $r('app.string.agents_sessions');
+    return $r('app.string.chat_tab_tracing');
+  }
 
   /** The cards under the transcript: the provider's questions and approvals, then queued messages. */
   private cards(): pb.v1.IPendingInteraction[] {
@@ -90,13 +112,13 @@ export struct ChatView {
   build() {
     Column() {
       if ((this.chat().session?.parentSessionId ?? '') !== '') {
-        Button('Parent session').buttonStyle(ButtonStyleMode.TEXTUAL)
+        Button($r('app.string.chat_parent_session')).buttonStyle(ButtonStyleMode.TEXTUAL)
           .onClick((): void => { this.core.openAgent(this.chat().session?.parentSessionId ?? '', this.chat().deviceId ?? ''); })
       }
       Text(chatSubtitle(this.chat())).fontSize(12).opacity(0.65).padding({ top: 8, bottom: 8 }).width('100%').textAlign(TextAlign.Start)
       Row() {
           ForEach(['Conversation', 'Activity', 'Terminal'], (tab: string): void => {
-            Button(tab === 'Conversation' ? 'Chat' : tab).buttonStyle(ButtonStyleMode.TEXTUAL).layoutWeight(1)
+            Button(this.contentTabLabel(tab)).buttonStyle(ButtonStyleMode.TEXTUAL).layoutWeight(1)
               .backgroundColor(this.contentTab === tab ? $r('sys.color.comp_background_secondary') : Color.Transparent).borderRadius(12)
               .fontWeight(this.contentTab === tab ? FontWeight.Bold : FontWeight.Normal)
               .enabled(tab !== 'Terminal' || this.chat().terminal?.available === true)
@@ -116,7 +138,7 @@ export struct ChatView {
             ListItem() {
               Row({ space: 8 }) {
                 LoadingProgress().width(22).height(22)
-                Text('Loading conversation…').fontSize(14).opacity(0.7)
+                Text($r('app.string.chat_loading')).fontSize(14).opacity(0.7)
               }
             }
           }
@@ -124,14 +146,19 @@ export struct ChatView {
             ListItem() { ErrorLine(this.chat().loadError ?? '') }
           }
           if (!this.chat().loading && (this.chat().messageCount ?? 0) === 0 && (this.chat().loadError ?? '') === '') {
-            ListItem() { Text(this.chat().session?.transcriptNotice || 'No messages yet').fontSize(14).opacity(0.7) }
+            ListItem() {
+              Text(this.chat().session?.transcriptNotice || $r('app.string.chat_no_messages')).fontSize(14).opacity(0.7)
+            }
           }
           if (this.chat().hasNewer) {
-            ListItem() { Button('Load newer').enabled(!this.chat().loading).onClick((): void => { this.core.agentLoadEarlier(false, false, true); }) }
+            ListItem() {
+              Button($r('app.string.chat_load_newer')).enabled(!this.chat().loading)
+                .onClick((): void => { this.core.agentLoadEarlier(false, false, true); })
+            }
           }
           if (this.chat().hasEarlier) {
             ListItem() {
-              Button('Load earlier').buttonStyle(ButtonStyleMode.TEXTUAL)
+              Button($r('app.string.chat_load_earlier')).buttonStyle(ButtonStyleMode.TEXTUAL)
                 .onClick((): void => { this.atLatest = false; this.core.agentLoadEarlier(); })
             }.width('100%')
           }
@@ -154,7 +181,7 @@ export struct ChatView {
               .fontColor([$r('sys.color.font_primary')])
           }
           .width(38).height(38).margin({ bottom: 8 }).backgroundColor($r('sys.color.comp_background_tertiary'))
-          .accessibilityText('Jump to latest')
+          .accessibilityText($r('app.string.chat_jump_latest'))
           .onClick((): void => { this.core.agentLoadEarlier(false, true); this.atLatest = true; this.scroller.scrollEdge(Edge.Bottom); })
         }
       }
@@ -168,7 +195,7 @@ export struct ChatView {
               LoadingProgress().width(18).height(18)
               Text(this.chat().lockedUseStatus ?? '').fontSize(12).layoutWeight(1)
               if (this.chat().canCancelLockedUse) {
-                Button('Cancel').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(13)
+                Button($r('app.string.common_cancel')).buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(13)
                   .onClick((): void => { this.core.cancelLockedUse(); })
               }
             }
@@ -201,42 +228,47 @@ export struct ChatView {
         this.runHistory()
         Text(this.chat().terminal?.cwd ?? '').fontSize(12).padding(8)
         Row({ space: 12 }) {
-          Button('Start').enabled(!this.chat().terminal?.busy && !this.chat().terminal?.attached && this.chat().terminal?.available === true)
+          Button($r('app.string.terminal_start')).enabled(!this.chat().terminal?.busy && !this.chat().terminal?.attached && this.chat().terminal?.available === true)
             .onClick((): void => { this.core.sessionTerminal(pb.app.SessionTerminalAction.Action.START); })
-          Button('End').enabled(this.chat().terminal?.canEnd === true)
+          Button($r('app.string.terminal_end')).enabled(this.chat().terminal?.canEnd === true)
             .onClick((): void => { this.core.sessionTerminal(pb.app.SessionTerminalAction.Action.END); })
-          Button('Restart').enabled(this.chat().terminal?.canRestart === true)
+          Button($r('app.string.terminal_restart')).enabled(this.chat().terminal?.canRestart === true)
             .onClick((): void => { this.core.sessionTerminal(pb.app.SessionTerminalAction.Action.RESTART); })
         }
-        if (this.chat().terminal?.busy) { Text('Starting terminal…') }
+        if (this.chat().terminal?.busy) { Text($r('app.string.terminal_starting')) }
         if (this.chat().terminal?.error) { Text(this.chat().terminal?.error ?? '').fontColor(Color.Red) }
         if (this.chat().terminal?.attached || this.vm.terminal?.ended) {
           TerminalView({ core: this.core, vm: this.vm, layout: this.layout, embedded: true })
-        } else if (!this.chat().terminal?.busy) { Text('Terminal stopped') }
+        } else if (!this.chat().terminal?.busy) { Text($r('app.string.terminal_stopped')) }
       } else {
         Row() {
           ForEach(['Tracing', 'Subagents', 'Sessions'], (tab: string): void => {
-            Button(tab).buttonStyle(ButtonStyleMode.TEXTUAL).layoutWeight(1)
+            Button(this.activityTabLabel(tab)).buttonStyle(ButtonStyleMode.TEXTUAL).layoutWeight(1)
               .fontWeight(this.activityTab === tab ? FontWeight.Bold : FontWeight.Normal)
               .onClick((): void => { this.activityTab = tab; })
           })
         }.width('100%')
         List({ space: 12 }) {
           if (this.activityTab === 'Tracing') {
-            ListItem() { Text('Execution trace · durations are approximate').fontSize(14) }
+            ListItem() { Text($r('app.string.chat_trace_header')).fontSize(14) }
             if (this.chat().hasEarlier) {
-              ListItem() { Button('Load earlier events').onClick((): void => { this.core.agentLoadEarlier(); }) }
+              ListItem() {
+                Button($r('app.string.chat_load_earlier_events')).onClick((): void => { this.core.agentLoadEarlier(); })
+              }
             }
-            if ((this.chat().trace ?? []).length === 0) { ListItem() { Text('No execution events yet') } }
+            if ((this.chat().trace ?? []).length === 0) { ListItem() { Text($r('app.string.chat_no_trace')) } }
             ForEach(this.chat().trace ?? [], (span: pb.app.ITraceSpan): void => {
               ListItem() { TraceEvent({ span: span }) }
             }, (span: pb.app.ITraceSpan): string => span.id ?? '')
           } else {
             if ((this.activityTab === 'Subagents' ? this.chat().session?.subagents ?? [] : this.chat().session?.subsessions ?? []).length === 0) {
-              ListItem() { Text(`No ${this.activityTab.toLowerCase()}`) }
+              ListItem() {
+                Text(this.activityTab === 'Subagents' ? $r('app.string.chat_no_subagents') : $r('app.string.agents_no_sessions'))
+              }
             }
             ForEach(this.activityTab === 'Subagents' ? this.chat().session?.subagents ?? [] : this.chat().session?.subsessions ?? [], (child: pb.v1.IAgentSession): void => {
               ListItem() {
+                // Title, state and relationship are the core's.
                 Button(`${child.title || child.id} · ${child.state} · ${child.relationship}`)
                   .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .onClick((): void => { this.core.openAgent(child.id ?? '', this.chat().deviceId ?? ''); })
@@ -247,7 +279,7 @@ export struct ChatView {
       }
     }
     .width('100%').height('100%')
-    .bindSheet($$this.reviewingCode, this.codeReview(), { height: '85%', title: { title: 'Review command' }, onDisappear: (): void => { this.core.codeAction(pb.app.CodeAction.Action.DISMISS); } })
+    .bindSheet($$this.reviewingCode, this.codeReview(), { height: '85%', title: { title: $r('app.string.chat_review_command') }, onDisappear: (): void => { this.core.codeAction(pb.app.CodeAction.Action.DISMISS); } })
   }
 
   @Builder
@@ -257,12 +289,13 @@ export struct ChatView {
         Text(this.chat().codePreview?.deviceName ?? '').fontSize(18).fontWeight(FontWeight.Medium)
         Text(this.chat().codePreview?.cwd ?? '').fontSize(12).fontFamily('monospace').copyOption(CopyOptions.LocalDevice)
         Text(this.chat().codePreview?.code ?? '').fontSize(14).fontFamily('monospace').copyOption(CopyOptions.LocalDevice)
-        Text('The exit code and output will be sent back to this conversation when the command finishes.').fontSize(14).opacity(0.7)
-        Button('Run & return result').width('100%').onClick((): void => {
+        Text($r('app.string.chat_review_hint')).fontSize(14).opacity(0.7)
+        Button($r('app.string.chat_run_and_return')).width('100%').onClick((): void => {
           this.core.codeAction(pb.app.CodeAction.Action.RUN, this.chat().codePreview?.id ?? '');
           this.contentTab = 'Terminal';
         })
-        Button('Cancel').buttonStyle(ButtonStyleMode.TEXTUAL).onClick((): void => { this.core.codeAction(pb.app.CodeAction.Action.DISMISS); })
+        Button($r('app.string.common_cancel')).buttonStyle(ButtonStyleMode.TEXTUAL)
+          .onClick((): void => { this.core.codeAction(pb.app.CodeAction.Action.DISMISS); })
       }.width('100%').alignItems(HorizontalAlign.Start).padding(20)
     }.width('100%')
   }
@@ -466,7 +499,7 @@ export struct ChatComposer {
     try {
       const size = fileIo.statSync(file.fd).size;
       if (this.attachments.length >= countLimit || used + size > bytesLimit) {
-        throw new Error(`Up to ${countLimit} files, ${bytesText(bytesLimit)} total.`);
+        throw new Error(str($r('app.string.chat_attachment_limit'), countLimit, bytesText(bytesLimit)));
       }
       const buffer = new ArrayBuffer(size);
       const read = fileIo.readSync(file.fd, buffer);
@@ -511,10 +544,10 @@ export struct ChatComposer {
 
   private attachMenu(): MenuElement[] {
     return [
-      { value: 'Photo library', action: (): void => {
+      { value: $r('app.string.chat_photo_library'), action: (): void => {
         this.pickPhotos().catch((e: Error): void => { this.error = e.message; });
       } },
-      { value: 'Add files', action: (): void => {
+      { value: $r('app.string.chat_add_files'), action: (): void => {
         this.pickFiles().catch((e: Error): void => { this.error = e.message; });
       } },
     ];
@@ -539,16 +572,17 @@ export struct ChatComposer {
         // The provider's suggested next prompt is the empty field's ghost
         // text (the core's placeholder); Tab or Use takes it (ADR 0413).
         Row({ space: 4 }) {
-          MusterTextArea({ text: this.text, placeholder: this.chat.composerPlaceholder || 'Follow up', transparent: true, editable: !this.busy(),
+          MusterTextArea({ text: this.text, placeholder: this.chat.composerPlaceholder || $r('app.string.chat_follow_up'),
+            transparent: true, editable: !this.busy(),
             autoFocus: this.stacked, compactKeyboard: this.stacked,
             onChange: (v: string): void => { this.typed(v); },
             onTab: (): boolean => this.acceptSuggestion() })
             .layoutWeight(1).padding({ left: 4, right: 4, top: 6, bottom: 6 })
           if (this.suggesting()) {
-            Button('Use', { type: ButtonType.Capsule })
+            Button($r('app.string.chat_use_suggestion_button'), { type: ButtonType.Capsule })
               .height(32).fontSize(13).enabled(!this.busy())
               .backgroundColor(Color.Transparent).fontColor($r('sys.color.font_secondary'))
-              .accessibilityText('Use suggestion')
+              .accessibilityText($r('app.string.chat_use_suggestion'))
               .onClick((): void => { this.acceptSuggestion(); })
           }
         }
@@ -559,7 +593,7 @@ export struct ChatComposer {
               SymbolGlyph($r('sys.symbol.plus')).fontSize(20).fontColor([$r('sys.color.font_primary')])
             }
             .width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy())
-            .accessibilityText('Add attachment')
+            .accessibilityText($r('app.string.chat_add_attachment'))
             .bindMenu(this.attachMenu())
           }
           Blank().layoutWeight(1)
@@ -568,23 +602,23 @@ export struct ChatComposer {
           if (this.chat.voice?.setup === true) {
             // A label rather than a microphone glyph this shell has not built with yet.
             Button({ type: ButtonType.Capsule }) {
-              Text('语音').fontSize(13).fontColor($r('sys.color.font_secondary'))
+              Text($r('app.string.voice_button')).fontSize(13).fontColor($r('sys.color.font_secondary'))
             }
             .height(32).padding({ left: 10, right: 10 }).backgroundColor($r('sys.color.comp_background_tertiary'))
-            .accessibilityText('Set up voice input')
+            .accessibilityText($r('app.string.voice_set_up'))
             .onClick((): void => { this.voiceSetup = true; })
           }
           if (this.chat.canInterrupt === true && this.empty() && this.chat.sending !== true) {
             Button({ type: ButtonType.Circle }) {
               SymbolGlyph($r('sys.symbol.stop_circle_fill')).fontSize(30).fontColor([$r('app.color.action')])
             }
-            .width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('Stop')
+            .width(44).height(44).backgroundColor(Color.Transparent).accessibilityText($r('app.string.common_stop'))
             .onClick((): void => { this.core.agentInterrupt(); })
           } else {
             Button({ type: ButtonType.Circle }) {
               SymbolGlyph($r('sys.symbol.arrow_up_circle_fill')).fontSize(32).fontColor([$r('sys.color.font_primary')])
             }
-            .width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('Send message')
+            .width(44).height(44).backgroundColor(Color.Transparent).accessibilityText($r('app.string.chat_send_message'))
             .enabled(!this.empty() && !this.busy()).opacity(!this.empty() && !this.busy() ? 1 : 0.35)
             .onClick((): void => { this.send(); })
           }
@@ -593,7 +627,7 @@ export struct ChatComposer {
       }
       .width('100%').padding(8).borderRadius(24)
       .backgroundColor($r('app.color.composer')).border({ width: 1, color: $r('app.color.border') })
-      .bindSheet($$this.voiceSetup, this.voiceSheet(), { height: '80%', title: { title: '语音输入' } })
+      .bindSheet($$this.voiceSetup, this.voiceSheet(), { height: '80%', title: { title: $r('app.string.voice_input_title') } })
       if (this.error !== '') {
         Text(this.error).fontSize(12).fontColor('#C62828').copyOption(CopyOptions.LocalDevice).padding({ left: 8 })
       }
@@ -621,7 +655,7 @@ export struct ChatComposer {
         SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([$r('sys.color.font_secondary')])
       }
       .width(28).height(28).backgroundColor(Color.Transparent).enabled(!this.busy())
-      .accessibilityText(`Remove ${item.value.name}`)
+      .accessibilityText($r('app.string.chat_remove_attachment', item.value.name ?? ''))
       .onClick((): void => { this.attachments = this.attachments.filter((a: PickedAttachment): boolean => a.id !== item.id); })
     }
     .padding(6).borderRadius(12).backgroundColor($r('sys.color.comp_background_primary'))
@@ -645,10 +679,10 @@ export struct ChatComposer {
   @Builder
   unconfirmedCard(refusal: pb.app.IUnconfirmedSend) {
     Column({ space: 6 }) {
-      Text('上一条消息还没有在 Mac 上确认送达').fontSize(14).fontWeight(FontWeight.Medium)
-      Text('请先在 Mac 上查看这个对话。那条消息确实没有出现，再继续发送。').fontSize(12)
+      Text($r('app.string.chat_unconfirmed_title')).fontSize(14).fontWeight(FontWeight.Medium)
+      Text($r('app.string.chat_unconfirmed_body')).fontSize(12)
       Text(refusal.message ?? '').fontSize(11).opacity(0.7).copyOption(CopyOptions.LocalDevice)
-      Button('确认未送达，继续发送').fontSize(13).height(32).backgroundColor('#FB8C00').fontColor(Color.White)
+      Button($r('app.string.chat_unconfirmed_send')).fontSize(13).height(32).backgroundColor('#FB8C00').fontColor(Color.White)
         .enabled(!this.empty() && !this.busy())
         .onClick((): void => { this.send(refusal.token ?? ''); })
     }
@@ -734,7 +768,7 @@ export struct InteractionCard {
     if (this.interaction.optional) {
       Column({ space: 10 }) {
         Row({ space: 6 }) {
-          Text('可选回答').fontSize(14).opacity(0.7)
+          Text($r('app.string.chat_optional_answer')).fontSize(14).opacity(0.7)
           SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(12).rotate({ angle: this.expanded ? -90 : 180 })
             .fontColor([$r('sys.color.font_secondary')])
         }
@@ -750,8 +784,8 @@ export struct InteractionCard {
   @Builder
   card() {
     Column({ space: 14 }) {
-      Text(this.interaction.optional ? '可选回答' :
-        (this.interaction.kind === 'question' ? 'Your input is needed' : 'Approval needed'))
+      Text(this.interaction.optional ? $r('app.string.chat_optional_answer') :
+        (this.interaction.kind === 'question' ? $r('app.string.chat_input_needed') : $r('app.string.chat_approval_needed')))
         .fontSize(16).fontWeight(FontWeight.Medium)
       if ((this.interaction.questions ?? []).length === 0) {
         Text(this.interaction.prompt ?? '').copyOption(CopyOptions.LocalDevice)
@@ -768,7 +802,7 @@ export struct InteractionCard {
         Button() {
           Row({ space: 8 }) {
             if (this.submitting) { LoadingProgress().width(18).height(18).color(Color.White) }
-            Text(this.submitting ? 'Submitting…' : 'Submit answers').fontColor(Color.White)
+            Text(this.submitting ? $r('app.string.chat_submitting') : $r('app.string.chat_submit_answers')).fontColor(Color.White)
           }
         }
         .width('100%').height(44).onClick((): void => { this.submit(); })
@@ -777,7 +811,7 @@ export struct InteractionCard {
         Text(this.error).fontSize(13).fontColor('#C62828')
       }
       if (this.outcomeUnknown) {
-        Text('Check the answer in the desktop app before trying again.').fontSize(12).opacity(0.7)
+        Text($r('app.string.chat_check_answer')).fontSize(12).opacity(0.7)
       }
     }
     .alignItems(HorizontalAlign.Start).width('100%').padding(16).borderRadius(18)
@@ -790,10 +824,11 @@ export struct InteractionCard {
     Column({ space: 8 }) {
       if (index > 0) { Divider() }
       Row({ space: 6 }) {
-        Text(`${index + 1} / ${(this.interaction.questions ?? []).length}`).fontSize(12).opacity(0.7)
+        Text(`${index + 1} / ${(this.interaction.questions ?? []).length}`).fontSize(12).opacity(0.7) // i18n: numbers
         if ((question.header ?? '') !== '') { Text(question.header ?? '').fontSize(12).opacity(0.7) }
         Blank()
-        Text(question.multiSelect ? 'Select all that apply' : 'Select one').fontSize(12).opacity(0.7)
+        Text(question.multiSelect ? $r('app.string.chat_select_all_that_apply') : $r('app.string.chat_select_one'))
+          .fontSize(12).opacity(0.7)
       }
       .width('100%')
       Text(question.prompt ?? '').fontSize(15).fontWeight(FontWeight.Medium).copyOption(CopyOptions.LocalDevice)
@@ -804,10 +839,11 @@ export struct InteractionCard {
       if (question.allowText) {
         if ((question.options ?? []).length > 0) {
           this.choice(question.multiSelect === true, this.custom.indexOf(question.id ?? '') >= 0,
-            'Other', '输入自己的回答', (): void => { this.toggleOther(question); })
+            str($r('app.string.chat_other')), str($r('app.string.chat_other_detail')), (): void => { this.toggleOther(question); })
         }
         if (this.writes(question)) {
-          MusterTextArea({ text: this.answers.get(question.id ?? '') ?? '', placeholder: 'Your answer', minHeight: 60,
+          MusterTextArea({ text: this.answers.get(question.id ?? '') ?? '', placeholder: $r('app.string.chat_your_answer'),
+            minHeight: 60,
             onChange: (v: string): void => {
               const next = new Map<string, string>(this.answers);
               next.set(question.id ?? '', v);
@@ -893,8 +929,8 @@ export struct WorkingGroup {
         }
       }
       .width('100%').padding({ top: 4, bottom: 4 })
-      .accessibilityText(this.foldable()
-        ? `${this.title()}, ${this.expanded() ? 'expanded' : 'collapsed'}` : this.title())
+      .accessibilityText(this.foldable() ? (this.expanded() ? $r('app.string.common_expanded_a11y', this.title()) :
+        $r('app.string.common_collapsed_a11y', this.title())) : this.title())
       .onClick((): void => {
         if (this.foldable()) { this.toggled = !this.expanded(); }
       })
@@ -913,13 +949,13 @@ export struct WorkingGroup {
         if (this.block.details === 'unloaded' || this.block.details === 'loading') {
           Row({ space: 8 }) {
             LoadingProgress().width(14).height(14)
-            Text('Loading steps…').fontSize(12).opacity(0.6)
+            Text($r('app.string.chat_loading_steps')).fontSize(12).opacity(0.6)
           }
           .onAppear((): void => { if (this.block.details === 'unloaded') { this.load(); } })
         } else if (this.block.details === 'failed') {
           Row({ space: 8 }) {
             Text(this.block.detailsError ?? '').fontSize(12).opacity(0.6).maxLines(3).layoutWeight(1)
-            Button('Retry').fontSize(12).onClick((): void => { this.load(); })
+            Button($r('app.string.common_retry')).fontSize(12).onClick((): void => { this.load(); })
           }
           .width('100%')
         }
@@ -938,13 +974,15 @@ export struct ActivityGroup {
   build() {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
-        Text('⌘').fontSize(14).opacity(0.6).width(20)
-        Text(this.block.title || 'Tool activity').fontSize(14).opacity(0.7).maxLines(1).layoutWeight(1)
+        Text('⌘').fontSize(14).opacity(0.6).width(20) // i18n: symbol
+        Text(this.block.title || $r('app.string.chat_tool_activity')).fontSize(14).opacity(0.7).maxLines(1).layoutWeight(1)
         SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(12).rotate({ angle: this.expanded() ? -90 : 180 })
           .fontColor([$r('sys.color.font_secondary')])
       }
       .width('100%').padding({ top: 4, bottom: 4 })
-      .accessibilityText(`${this.block.title || 'Tool activity'}, ${this.expanded() ? 'expanded' : 'collapsed'}`)
+      .accessibilityText(this.expanded() ?
+        $r('app.string.common_expanded_a11y', this.block.title || str($r('app.string.chat_tool_activity'))) :
+        $r('app.string.common_collapsed_a11y', this.block.title || str($r('app.string.chat_tool_activity'))))
       .onClick((): void => { this.toggled = !this.expanded(); })
       // Shared Rust gives every activity group its rows (calls paired with output).
       if (this.expanded()) {
@@ -963,9 +1001,9 @@ export struct ToolActivityRow {
   @Local expanded: boolean = false;
 
   private symbol(): string {
-    if (this.row.category === 'read') return '📖';
-    if (this.row.category === 'search') return '🔍';
-    return '›_';
+    if (this.row.category === 'read') return '📖'; // i18n: symbol
+    if (this.row.category === 'search') return '🔍'; // i18n: symbol
+    return '›_'; // i18n: symbol
   }
 
   build() {
@@ -981,19 +1019,19 @@ export struct ToolActivityRow {
       .onClick((): void => { this.expanded = !this.expanded; })
       if (this.expanded) {
         Column({ space: 10 }) {
-          Text(this.row.category === 'shell' ? 'Shell' : (this.row.toolName ?? '')).fontSize(13).opacity(0.7)
+          Text(this.row.category === 'shell' ? 'Shell' : (this.row.toolName ?? '')).fontSize(13).opacity(0.7) // i18n: tool name
           Scroll() {
             Text(this.row.detail ?? '').fontSize(12).fontFamily('monospace').copyOption(CopyOptions.LocalDevice).width('100%')
           }
           .constraintSize({ maxHeight: 280 }).align(Alignment.TopStart)
           if ((this.row.output ?? '') !== '') {
-            Text('Output').fontSize(13).opacity(0.7)
+            Text($r('app.string.chat_output')).fontSize(13).opacity(0.7)
             Scroll() {
               Text(this.row.output ?? '').fontSize(12).fontFamily('monospace').copyOption(CopyOptions.LocalDevice).width('100%')
             }
             .constraintSize({ maxHeight: 280 }).align(Alignment.TopStart)
           }
-          Text(this.row.isResult ? 'Output received' : 'Arguments').fontSize(11).opacity(0.6).width('100%').textAlign(TextAlign.End)
+          Text(this.row.isResult ? $r('app.string.chat_output_received') : $r('app.string.chat_arguments')).fontSize(11).opacity(0.6).width('100%').textAlign(TextAlign.End)
         }
         .alignItems(HorizontalAlign.Start).width('100%').padding(14).borderRadius(14)
         .backgroundColor($r('sys.color.comp_background_tertiary'))
@@ -1015,7 +1053,7 @@ export struct TurnChanges {
     if (this.changes().length > 0 || this.message.usage?.changesIncomplete) {
       Column({ space: 4 }) {
         Row({ space: 8 }) {
-          Text(`${this.changes().length} changed files`).fontSize(14).fontWeight(FontWeight.Medium).layoutWeight(1)
+          Text($r('app.string.chat_changed_files', this.changes().length)).fontSize(14).fontWeight(FontWeight.Medium).layoutWeight(1)
           SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(12).rotate({ angle: this.expanded ? -90 : 180 })
             .fontColor([$r('sys.color.font_secondary')])
         }
@@ -1023,7 +1061,7 @@ export struct TurnChanges {
         .onClick((): void => { this.expanded = !this.expanded; })
         if (this.expanded) {
           if (this.message.usage?.changesIncomplete) {
-            Text('Some recorded changes could not be displayed').fontSize(12).opacity(0.7)
+            Text($r('app.string.chat_changes_incomplete')).fontSize(12).opacity(0.7)
           }
           ForEach(this.changes(), (change: pb.v1.ITurnFileChange): void => {
             Row({ space: 8 }) {
@@ -1031,14 +1069,15 @@ export struct TurnChanges {
                 Text(change.openPath || (change.path ?? '')).fontSize(12).fontFamily('monospace').maxLines(2)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                 if ((change.previousPath ?? '') !== '') {
-                  Text(`From ${change.previousPath}`).fontSize(10).opacity(0.6)
+                  Text($r('app.string.chat_renamed_from', change.previousPath ?? '')).fontSize(10).opacity(0.6)
                 }
               }
               .alignItems(HorizontalAlign.Start).layoutWeight(1)
               if (change.countsKnown) {
-                Text(`+${change.additions}`).fontSize(12).fontFamily('monospace').fontColor('#43A047')
-                Text(`−${change.deletions}`).fontSize(12).fontFamily('monospace').fontColor('#C62828')
+                Text(`+${change.additions}`).fontSize(12).fontFamily('monospace').fontColor('#43A047') // i18n: diff count
+                Text(`−${change.deletions}`).fontSize(12).fontFamily('monospace').fontColor('#C62828') // i18n: diff count
               } else {
+                // The core's change kind id, shown as it comes (as the Apple shell does).
                 Text(capitalized(change.kind ?? '')).fontSize(12).opacity(0.7)
               }
             }
@@ -1064,21 +1103,22 @@ export struct TurnFooter {
   /** Input, output and cache hit for the whole turn. */
   private tokens(): string {
     const usage = this.usage();
-    const counts = `input ${grouped(uint64(usage.inputTokens))} · Output ${grouped(uint64(usage.outputTokens))}`;
+    const counts = str($r('app.string.chat_usage_counts'), grouped(uint64(usage.inputTokens)), grouped(uint64(usage.outputTokens)));
     if (usage.tokensKnown) {
-      return `Turn ${counts} · Cache hit ` +
-        (usage.cacheHitKnown ? `${(usage.cacheHitPercent ?? 0).toFixed(1)}%` : 'unavailable');
+      return usage.cacheHitKnown ?
+        str($r('app.string.chat_usage_turn'), counts, `${(usage.cacheHitPercent ?? 0).toFixed(1)}%`) :
+        str($r('app.string.chat_usage_turn_no_hit'), counts);
     }
-    if (uint64(usage.requestCount) > 0) return `Partial turn ${counts} · Cache hit unavailable`;
-    return 'Token usage unavailable';
+    if (uint64(usage.requestCount) > 0) return str($r('app.string.chat_usage_partial'), counts);
+    return str($r('app.string.chat_usage_unavailable'));
   }
 
   /** The core's TTL estimate and, to the minute, when it lapses. */
   private cache(): string {
     const expiry = this.expiry();
-    if (expiry === null) return 'Cache TTL unavailable';
+    if (expiry === null) return str($r('app.string.chat_cache_ttl_unavailable'));
     if (uint64(expiry.fromUnix) <= 0) return expiry.label ?? '';
-    return `${expiry.label ?? ''} · until ${this.ends(false)}`;
+    return str($r('app.string.chat_cache_until'), expiry.label ?? '', this.ends(false));
   }
 
   /** The estimated expiry (or range): the time alone on the turn's day, with the date otherwise. */
@@ -1093,38 +1133,45 @@ export struct TurnFooter {
     };
     const from = uint64(expiry.fromUnix);
     const until = uint64(expiry.untilUnix);
-    return until > from ? `${clock(from)}–${clock(until)}` : clock(from);
+    return until > from ? `${clock(from)}–${clock(until)}` : clock(from); // i18n: a range of times
   }
 
   private detailLines(): string[] {
     const usage = this.usage();
-    const lines: string[] = [`${uint64(usage.requestCount)} requests · ` + (usage.tokensKnown
-      ? `Read ${grouped(uint64(usage.cacheReadTokens))} · Write ${grouped(uint64(usage.cacheWriteTokens))} tokens`
-      : 'Token breakdown unavailable')];
-    if (uint64(this.expiry()?.fromUnix) > 0) lines.push(`Estimated expiry ${this.ends(true)}`);
-    if (usage.firstRequestCacheHitKnown) lines.push(`First request hit ${(usage.firstRequestCacheHitPercent ?? 0).toFixed(1)}%`);
+    const requests = uint64(usage.requestCount);
+    const lines: string[] = [usage.tokensKnown ?
+      str($r('app.string.chat_usage_requests_tokens'), requests, grouped(uint64(usage.cacheReadTokens)),
+        grouped(uint64(usage.cacheWriteTokens))) :
+      str($r('app.string.chat_usage_requests_no_breakdown'), requests)];
+    if (uint64(this.expiry()?.fromUnix) > 0) lines.push(str($r('app.string.chat_estimated_expiry'), this.ends(true)));
+    if (usage.firstRequestCacheHitKnown) {
+      lines.push(str($r('app.string.chat_first_request_hit'), `${(usage.firstRequestCacheHitPercent ?? 0).toFixed(1)}%`));
+    }
     const gap = uint64(this.expiry()?.observedGapSeconds);
-    if (gap > 0) lines.push(`Observed gap before first request: ${grouped(gap)} seconds. Hits and misses do not prove a TTL.`);
+    if (gap > 0) lines.push(str($r('app.string.chat_observed_gap'), grouped(gap)));
     if (this.expiry() === null) {
-      lines.push('No expiry data received');
+      lines.push(str($r('app.string.chat_no_expiry')));
     } else if ((this.expiry()?.detail ?? '') !== '') {
       lines.push(this.expiry()?.detail ?? '');
     }
-    lines.push("Turn hit rate = cached reads ÷ all input across this turn's requests. Input includes cache reads and writes.");
+    lines.push(str($r('app.string.chat_hit_rate_note')));
     return lines;
   }
 
   private cost(): string {
     const usage = this.usage();
-    if (!usage.costKnown) return 'Cost unavailable';
-    return `${usage.costSource === 'recorded' ? 'Recorded' : 'Estimated'} $${(usage.costUsd ?? 0).toFixed(5)} USD`;
+    if (!usage.costKnown) return str($r('app.string.chat_cost_unavailable'));
+    const amount = (usage.costUsd ?? 0).toFixed(5);
+    return usage.costSource === 'recorded' ? str($r('app.string.chat_cost_recorded'), amount) :
+      str($r('app.string.chat_cost_estimated'), amount);
   }
 
   build() {
     Column({ space: 4 }) {
       Divider()
       Row() {
-        Text(uint64(this.message.tsUnix) > 0 ? stamp(uint64(this.message.tsUnix)) : 'End time unavailable').fontSize(11)
+        Text(uint64(this.message.tsUnix) > 0 ? stamp(uint64(this.message.tsUnix)) : $r('app.string.chat_end_time_unavailable'))
+          .fontSize(11)
         Blank()
         Text(this.usage().model ?? '').fontSize(11).maxLines(1)
       }
@@ -1132,9 +1179,9 @@ export struct TurnFooter {
       Text(this.tokens()).fontSize(11).maxLines(1).minFontSize(9).maxFontSize(11)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       // One line for the cache; tapping it shows the details.
-      Text(`${this.details ? '▾' : '▸'} ${this.cache()}`).fontSize(11).maxLines(1).minFontSize(9).maxFontSize(11)
+      Text(`${this.details ? '▾' : '▸'} ${this.cache()}`).fontSize(11).maxLines(1).minFontSize(9).maxFontSize(11) // i18n: disclosure symbol
         .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-        .accessibilityDescription(this.details ? 'Hides cache details' : 'Shows cache details')
+        .accessibilityDescription(this.details ? $r('app.string.chat_hide_cache_details') : $r('app.string.chat_show_cache_details'))
         .onClick((): void => { this.details = !this.details; })
       if (this.details) {
         ForEach(this.detailLines(), (line: string): void => { Text(line).fontSize(11).padding({ left: 12 }) },
@@ -1155,7 +1202,7 @@ export struct CompactContext {
   build() {
     Column({ space: 8 }) {
       Row({ space: 6 }) {
-        Text('Compact context').fontSize(14).opacity(0.7)
+        Text($r('app.string.chat_compact_context')).fontSize(14).opacity(0.7)
         SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(12).rotate({ angle: this.expanded ? -90 : 180 })
           .fontColor([$r('sys.color.font_secondary')])
       }
@@ -1183,7 +1230,8 @@ export struct ReasoningRow {
           .fontColor([$r('sys.color.font_secondary')])
       }
       .width('100%').padding({ top: 4, bottom: 4 })
-      .accessibilityText(`${this.block.title ?? ''}, ${this.expanded() ? 'expanded' : 'collapsed'}`)
+      .accessibilityText(this.expanded() ? $r('app.string.common_expanded_a11y', this.block.title ?? '') :
+        $r('app.string.common_collapsed_a11y', this.block.title ?? ''))
       .onClick((): void => { this.toggled = !this.expanded(); })
       if (this.expanded()) {
         Column() { ChatMarkdown({ text: this.block.message?.text ?? '', core: this.core }) }
@@ -1217,13 +1265,14 @@ export struct DiffFileCard {
       Row({ space: 8 }) {
         Text(this.file.path ?? '').fontSize(12).fontFamily('monospace').maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-        Text(`+${this.file.added ?? 0}`).fontSize(12).fontFamily('monospace').fontColor('#43A047')
-        Text(`−${this.file.removed ?? 0}`).fontSize(12).fontFamily('monospace').fontColor('#C62828')
+        Text(`+${this.file.added ?? 0}`).fontSize(12).fontFamily('monospace').fontColor('#43A047') // i18n: diff count
+        Text(`−${this.file.removed ?? 0}`).fontSize(12).fontFamily('monospace').fontColor('#C62828') // i18n: diff count
         SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(12).rotate({ angle: this.expanded ? -90 : 180 })
           .fontColor([$r('sys.color.font_secondary')])
       }
       .width('100%').padding(10)
-      .accessibilityText(`${this.file.path ?? ''}, ${this.expanded ? 'expanded' : 'collapsed'}`)
+      .accessibilityText(this.expanded ? $r('app.string.common_expanded_a11y', this.file.path ?? '') :
+        $r('app.string.common_collapsed_a11y', this.file.path ?? ''))
       .onClick((): void => { this.expanded = !this.expanded; })
       if (this.expanded) {
         Scroll() {
@@ -1246,7 +1295,7 @@ export struct DiffFileCard {
         }
         .constraintSize({ maxHeight: 320 }).align(Alignment.TopStart).width('100%')
         if (this.file.truncated) {
-          Text('Preview shortened').fontSize(12).opacity(0.6).padding(10)
+          Text($r('app.string.chat_preview_shortened')).fontSize(12).opacity(0.6).padding(10)
         }
       }
     }
@@ -1270,7 +1319,7 @@ export struct MessageBubble {
         ForEach(this.message.previewJpegs ?? [], (jpeg: Uint8Array): void => {
           Image('data:image/jpeg;base64,' + new util.Base64Helper().encodeToStringSync(jpeg))
             .width('100%').constraintSize({ maxWidth: 320, maxHeight: 260 }).objectFit(ImageFit.Contain)
-            .accessibilityText('Image preview')
+            .accessibilityText($r('app.string.chat_image_preview'))
         })
         if (this.parts.some((p: pb.app.IMessagePart): boolean => p.kind !== 'markdown')) {
           ForEach(this.parts, (part: pb.app.IMessagePart): void => {
@@ -1278,9 +1327,9 @@ export struct MessageBubble {
             if (part.kind !== 'markdown') {
               Column({ space: 10 }) {
                 Row() {
-                  Text((part.language ?? 'CODE').toUpperCase()).fontSize(12).layoutWeight(1)
+                  Text(part.language ? part.language.toUpperCase() : $r('app.string.chat_code_label')).fontSize(12).layoutWeight(1)
                   if (part.commandId) {
-                    Button('Run').buttonStyle(ButtonStyleMode.TEXTUAL)
+                    Button($r('app.string.chat_run')).buttonStyle(ButtonStyleMode.TEXTUAL)
                       .onClick((): void => { this.core?.codeAction(pb.app.CodeAction.Action.PREVIEW, part.commandId ?? ''); })
                   }
                 }.width('100%')
@@ -1314,7 +1363,9 @@ struct TraceEvent {
   @Local expanded: boolean = false;
   build() {
     Column({ space: 6 }) {
-      Button(`${this.span.title} · ${this.span.status}${this.span.durationKnown ? ` · ≈ ${uint64(this.span.durationSeconds)} s` : ''}`)
+      // Title and status are the core's; the duration is the shell's words.
+      Button(`${this.span.title} · ${this.span.status}` +
+        (this.span.durationKnown ? ` · ${str($r('app.string.chat_trace_duration'), uint64(this.span.durationSeconds))}` : ''))
         .buttonStyle(ButtonStyleMode.TEXTUAL)
         .onClick((): void => { this.expanded = !this.expanded; })
       if (uint64(this.span.startedUnix) > 0) { Text(stamp(uint64(this.span.startedUnix))).fontSize(12).opacity(0.6) }
@@ -1330,15 +1381,15 @@ struct CodeRunCard {
   @Local expanded: boolean = false;
   build() {
     Column({ space: 8 }) {
-      Button(`${this.item.run?.state ?? ''} · ${this.item.delivery ?? ''}`)
+      Button(`${this.item.run?.state ?? ''} · ${this.item.delivery ?? ''}`) // i18n: the core's state and delivery
         .buttonStyle(ButtonStyleMode.TEXTUAL).onClick((): void => { this.expanded = !this.expanded; })
       Text(this.item.run?.code ?? '').fontFamily('monospace').fontSize(12).maxLines(this.expanded ? 20 : 2)
       if (this.expanded) {
-        if (this.item.run?.exitKnown) { Text(`Exit code ${this.item.run?.exitCode}`).fontSize(12) }
-        if (this.item.run?.truncated) { Text('Output truncated').fontSize(12) }
+        if (this.item.run?.exitKnown) { Text($r('app.string.chat_exit_code', this.item.run?.exitCode ?? 0)).fontSize(12) }
+        if (this.item.run?.truncated) { Text($r('app.string.chat_output_truncated')).fontSize(12) }
         Scroll() { Text(this.item.run?.output ?? '').fontSize(12).fontFamily('monospace').copyOption(CopyOptions.LocalDevice) }.constraintSize({ maxHeight: 180 })
         if (this.item.error) { Text(this.item.error ?? '').fontSize(12).fontColor(Color.Red) }
-        if (this.item.canReturn) { Button('Return result to conversation').onClick((): void => { this.core.codeAction(pb.app.CodeAction.Action.RETURN, this.item.run?.id ?? ''); }) }
+        if (this.item.canReturn) { Button($r('app.string.chat_return_result')).onClick((): void => { this.core.codeAction(pb.app.CodeAction.Action.RETURN, this.item.run?.id ?? ''); }) }
       }
     }.width(260).padding(12).borderRadius(14).backgroundColor($r('sys.color.comp_background_tertiary')).alignItems(HorizontalAlign.Start)
   }

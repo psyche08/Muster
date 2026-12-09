@@ -2,17 +2,16 @@
 // Settings asks for it). The owner keeps the text: edits come back through
 // onChange, Enter through onSubmit.
 import { KeyCode } from '@kit.InputKit';
-import { FieldEditor, KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from './Keyboard';
+import { EnterAction, FieldEditor, KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from './Keyboard';
 
 let nextField = 0;
 
 @ComponentV2
 export struct MusterTextArea {
   @Param text: string = '';
-  @Param placeholder: string = '';
+  @Param placeholder: ResourceStr = '';
   /** Enter inserts a newline unless the field submits on Enter. */
   @Param submitOnEnter: boolean = false;
-  @Param enterLabel: string = '换行';
   @Param fontSize: number = 16;
   @Param monospace: boolean = false;
   @Param minHeight: number = 36;
@@ -81,7 +80,7 @@ export struct MusterTextArea {
 
   @Builder
   keyboard() {
-    MusterKeyboard({ target: this.target(), enterLabel: this.submitOnEnter ? this.enterLabel : '换行',
+    MusterKeyboard({ target: this.target(), enter: this.submitOnEnter ? EnterAction.Done : EnterAction.NewLine,
       compact: this.compactKeyboard })
   }
 }
@@ -89,8 +88,7 @@ export struct MusterTextArea {
 @ComponentV2
 export struct MusterTextInput {
   @Param text: string = '';
-  @Param placeholder: string = '';
-  @Param enterLabel: string = '完成';
+  @Param placeholder: ResourceStr = '';
   @Param monospace: boolean = false;
   @Param fontSize: number = 16;
   @Param editable: boolean = true;
@@ -135,6 +133,6 @@ export struct MusterTextInput {
 
   @Builder
   keyboard() {
-    MusterKeyboard({ target: this.target(), enterLabel: this.enterLabel })
+    MusterKeyboard({ target: this.target(), enter: EnterAction.Done })
   }
 }

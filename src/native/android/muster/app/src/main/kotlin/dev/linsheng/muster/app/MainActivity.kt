@@ -35,6 +35,10 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         model.presenceAuthorizer = ::authorize
         model.localAuthenticator = ::authenticate
+        // The core outlives the activity, which is recreated when the app's
+        // language changes (ADR 0412): Rust text follows the language this
+        // activity's resources resolved.
+        model.core.setLocale(getString(R.string.core_locale))
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = model.foreground()
             override fun onStop(owner: LifecycleOwner) = model.background()
@@ -78,7 +82,7 @@ class MainActivity : FragmentActivity() {
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 val authorized = result.cryptoObject?.signature
-                if (authorized != null) cont.resume(authorized) else cont.resumeWithException(IllegalStateException("no crypto object"))
+                if (authorized != null) cont.resume(authorized) else cont.resumeWithException(IllegalStateException("no crypto object")) // i18n: error text for the core's log
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -101,7 +105,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun promptInfo(reason: String): BiometricPrompt.PromptInfo = BiometricPrompt.PromptInfo.Builder()
-        .setTitle("Muster")
+        .setTitle("Muster") // i18n: brand
         .setSubtitle(reason)
         .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
         .build()

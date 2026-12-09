@@ -83,7 +83,7 @@ export class HuksKeys implements MusterKeys {
   presencePublicKey(): Uint8Array | null { return this.presencePoint; }
 
   async presenceSign(message: Uint8Array, reason: string): Promise<Uint8Array> {
-    if (this.presencePoint === null) throw new Error('no presence key: set a lock-screen password first');
+    if (this.presencePoint === null) throw new Error('no presence key: set a lock-screen password first'); // i18n: effect error for the core
     const options: huks.HuksOptions = { properties: signProperties() };
     const session = await huks.initSession(PRESENCE_ALIAS, options);
     const challenge = session.challenge ?? new Uint8Array(0);
@@ -92,7 +92,7 @@ export class HuksKeys implements MusterKeys {
       const finishOptions: huks.HuksOptions = { properties: signProperties(), inData: message };
       finishOptions.properties!.push({ tag: huks.HuksTag.HUKS_TAG_AUTH_TOKEN, value: token });
       const finished = await huks.finishSession(session.handle, finishOptions);
-      if (!finished.outData) throw new Error('no signature');
+      if (!finished.outData) throw new Error('no signature'); // i18n: effect error for the core
       return finished.outData;
     } catch (e) {
       await huks.abortSession(session.handle, options).catch((): void => {});
@@ -118,7 +118,7 @@ export function localAuthenticate(reason: string, challenge: Uint8Array = random
     instance.on('result', {
       onResult(result: userAuth.UserAuthResult): void {
         if (result.result === userAuth.UserAuthResultCode.SUCCESS && result.token) resolve(result.token);
-        else reject(new Error(`authentication failed (${result.result})`));
+        else reject(new Error(`authentication failed (${result.result})`)); // i18n: effect error for the core
       },
     });
     instance.start();

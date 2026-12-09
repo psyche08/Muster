@@ -12,7 +12,7 @@ internal static class TranscriptKinds
     public static bool Folds(string kind) => kind is "reasoning" or "compact_context";
 
     /// The block's first line: Rust's title, or a label for compacted context, which has none.
-    public static string Heading(ChatBlock block) => block.Kind == "compact_context" ? "Context compacted" : block.Title;
+    public static string Heading(ChatBlock block) => block.Kind == "compact_context" ? L.T("transcript_context_compacted") : block.Title;
 
     /// Whether the author's name precedes the body. A notice, a turn summary, a diff and compacted context have none.
     public static bool Speaker(string kind) => kind is not ("summary" or "diff" or "notice" or "compact_context");

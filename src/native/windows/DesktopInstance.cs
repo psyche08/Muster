@@ -64,7 +64,7 @@ internal static class DesktopInstance
                 try
                 {
                     if (process.Id != self.Id && process.SessionId == self.SessionId &&
-                        process.MainWindowHandle != 0 && process.MainWindowTitle == "Muster" &&
+                        process.MainWindowHandle != 0 && process.MainWindowTitle == "Muster" && // i18n: another process's window title
                         string.Equals(process.MainModule?.FileName, path, StringComparison.OrdinalIgnoreCase) && SameUser(process, user))
                         return process.MainWindowHandle;
                 }
@@ -97,7 +97,7 @@ internal static class DesktopInstance
                 return false;
             }
             if (wait.Elapsed >= TimeSpan.FromSeconds(10))
-                throw new TimeoutException("Muster is already starting in this session.");
+                throw new TimeoutException("Muster is already starting in this session."); // i18n: Program shows app_already_starting; tests/windows-window compiles this file without the catalog
         }
         try
         {

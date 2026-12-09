@@ -48,6 +48,8 @@ class MusterModel(application: Application) : AndroidViewModel(application) {
             dir = application.filesDir.resolve("muster").apply { mkdirs() }.absolutePath,
             name = Build.MODEL,
             version = appVersion(application),
+            // The language this app's catalog resolved, so Rust text matches it (ADR 0412).
+            locale = application.getString(R.string.core_locale),
         ),
         keys,
     )
@@ -129,7 +131,7 @@ class MusterModel(application: Application) : AndroidViewModel(application) {
                     val signature = keys.presenceSign(effect.authenticate.message.toByteArray(), effect.authenticate.reason)
                     core.answer(id, ok = true, data = signature)
                 } catch (error: Exception) {
-                    core.answer(id, ok = false, error = error.message ?: "authentication failed")
+                    core.answer(id, ok = false, error = error.message ?: "authentication failed") // i18n: error text for the core
                 } finally {
                     _authenticating.value = null
                 }
@@ -152,19 +154,19 @@ class MusterModel(application: Application) : AndroidViewModel(application) {
             Effect.EfCase.LOCAL_AUTH -> {
                 val authenticate = localAuthenticator
                 if (authenticate == null) {
-                    core.answer(id, ok = false, error = "no authentication UI installed")
+                    core.answer(id, ok = false, error = "no authentication UI installed") // i18n: error text for the core
                     return
                 }
                 try {
                     authenticate(effect.localAuth.reason)
                     core.answer(id, ok = true)
                 } catch (error: Exception) {
-                    core.answer(id, ok = false, error = error.message ?: "authentication failed")
+                    core.answer(id, ok = false, error = error.message ?: "authentication failed") // i18n: error text for the core
                 }
             }
             // A phone has no screen cover; the core only asks a desktop's own shell.
-            Effect.EfCase.COVER -> core.answer(id, ok = false, error = "no cover on this platform")
-            else -> core.answer(id, ok = false, error = "unknown effect")
+            Effect.EfCase.COVER -> core.answer(id, ok = false, error = "no cover on this platform") // i18n: error text for the core
+            else -> core.answer(id, ok = false, error = "unknown effect") // i18n: error text for the core
         }
     }
 
@@ -172,7 +174,7 @@ class MusterModel(application: Application) : AndroidViewModel(application) {
         val context = getApplication<Application>()
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Muster", NotificationManager.IMPORTANCE_DEFAULT)
+            NotificationChannel(CHANNEL, "Muster", NotificationManager.IMPORTANCE_DEFAULT) // i18n: brand
         )
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)

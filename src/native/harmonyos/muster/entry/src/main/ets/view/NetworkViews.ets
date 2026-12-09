@@ -6,6 +6,9 @@ import { generateBarcode, scanCore } from '@kit.ScanKit';
 import { image } from '@kit.ImageKit';
 import { MusterCore, ViewModel, uint64 } from '../core/MusterCore';
 import { MusterModel } from '../core/MusterModel';
+import { LANGUAGE_TAGS, languagePrefs } from '../core/Language';
+import { str } from '../core/Strings';
+import { PreferenceError } from '../display/FoldDisplay';
 import { AgentsView } from './AgentViews';
 import { SshSheet } from './TerminalViews';
 import { SectionHeader } from './Workspace';
@@ -28,33 +31,33 @@ export struct OnboardingView {
   @Local creating: boolean = false;
   @Local pasting: boolean = false;
   @Local editingRelay: boolean = false;
-  @Local name: string = 'home';
+  @Local name: string = 'home'; // i18n: a default network name the user edits, kept ASCII
   @Local invite: string = '';
 
-  private relayLabel(): string {
+  private relayLabel(): Resource {
     const relay = this.vm.self?.relay ?? '';
-    return relay === '' ? 'Relay: not set' : `Relay: ${relay}`;
+    return relay === '' ? $r('app.string.network_relay_not_set') : $r('app.string.network_relay_label', relay);
   }
 
   build() {
     Column({ space: 12 }) {
       Blank()
-      Text('Muster').fontSize(34).fontWeight(FontWeight.Bold)
+      Text('Muster').fontSize(34).fontWeight(FontWeight.Bold) // i18n: brand
       Text(this.vm.self?.name ?? '').fontSize(17)
       Text(this.vm.self?.fingerprint ?? '').fontSize(12).fontFamily('monospace').opacity(0.7)
-      Button('Scan an invite').width(260).margin({ top: 16 })
+      Button($r('app.string.onboarding_scan_invite')).width(260).margin({ top: 16 })
         .onClick((): void => { this.core.join('', this.vm.self?.name ?? '', this.vm.self?.kind ?? 'phone'); })
-      Button('Create a network', { type: ButtonType.Capsule, stateEffect: true }).width(260).backgroundColor('#33777777')
-        .fontColor($r('sys.color.font_primary'))
+      Button($r('app.string.onboarding_create_network'), { type: ButtonType.Capsule, stateEffect: true }).width(260)
+        .backgroundColor('#33777777').fontColor($r('sys.color.font_primary'))
         .onClick((): void => { this.creating = true; })
-        .bindSheet($$this.creating, this.createSheet(), { height: 240, title: { title: 'New network' } })
-      Button('Paste an invite').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14)
+        .bindSheet($$this.creating, this.createSheet(), { height: 240, title: { title: $r('app.string.network_new') } })
+      Button($r('app.string.onboarding_paste_invite')).buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14)
         .onClick((): void => { this.pasting = true; })
-        .bindSheet($$this.pasting, this.pasteSheet(), { height: 320, title: { title: 'Join a network' } })
+        .bindSheet($$this.pasting, this.pasteSheet(), { height: 320, title: { title: $r('app.string.network_join') } })
       // Creating a network and inviting need a relay; joining takes the invite's.
       Button(this.relayLabel()).buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(13)
         .onClick((): void => { this.editingRelay = true; })
-        .bindSheet($$this.editingRelay, this.relaySheet(), { height: 340, title: { title: 'Relay' } })
+        .bindSheet($$this.editingRelay, this.relaySheet(), { height: 340, title: { title: 'Relay' } }) // i18n: product term, same in both
       Blank()
       if ((this.vm.join?.phase ?? 'idle') !== 'idle') {
         Text(this.vm.join?.message ?? '').fontSize(13).opacity(0.7)
@@ -66,8 +69,9 @@ export struct OnboardingView {
   @Builder
   createSheet() {
     Column({ space: 12 }) {
-      MusterTextInput({ text: this.name, placeholder: 'Network name', onChange: (v: string): void => { this.name = v; } })
-      Button('Create').width('100%').enabled(this.name.trim() !== '')
+      MusterTextInput({ text: this.name, placeholder: $r('app.string.network_name_placeholder'),
+        onChange: (v: string): void => { this.name = v; } })
+      Button($r('app.string.common_create')).width('100%').enabled(this.name.trim() !== '')
         .onClick((): void => { this.core.createNetwork(this.name.trim()); this.creating = false; })
     }
     .padding(16)
@@ -76,10 +80,10 @@ export struct OnboardingView {
   @Builder
   pasteSheet() {
     Column({ space: 12 }) {
-      MusterTextArea({ text: this.invite, placeholder: 'muster1:…', monospace: true, minHeight: 120, maxHeight: 120,
+      MusterTextArea({ text: this.invite, placeholder: 'muster1:…', monospace: true, minHeight: 120, maxHeight: 120, // i18n: invite prefix
         onChange: (v: string): void => { this.invite = v; } })
-      Text("Paste the invite text shown on the admin's device.").fontSize(12).opacity(0.7)
-      Button('Join').width('100%').enabled(this.invite.trim().startsWith('muster1:'))
+      Text($r('app.string.onboarding_paste_hint')).fontSize(12).opacity(0.7)
+      Button($r('app.string.common_join')).width('100%').enabled(this.invite.trim().startsWith('muster1:'))
         .onClick((): void => {
           this.core.join(this.invite.trim(), this.vm.self?.name ?? '', this.vm.self?.kind ?? 'phone');
           this.invite = '';
@@ -114,17 +118,16 @@ export struct RelayEditor {
 
   build() {
     Column({ space: 8 }) {
-      MusterTextInput({ text: this.relay, placeholder: 'relay.example.com:9443', monospace: true,
+      MusterTextInput({ text: this.relay, placeholder: 'relay.example.com:9443', monospace: true, // i18n: host:port example
         onChange: (v: string): void => { this.relay = v; } })
       Row() {
         Text(this.vm.self?.state?.relay ?? '').fontSize(13).opacity(0.7).layoutWeight(1)
-        Button('Use this relay').buttonStyle(ButtonStyleMode.TEXTUAL)
+        Button($r('app.string.network_use_relay')).buttonStyle(ButtonStyleMode.TEXTUAL)
           .enabled(this.relay.trim() !== '' && this.relay.trim() !== (this.vm.self?.relay ?? ''))
           .onClick((): void => { this.core.setRelay(this.relay.trim()); })
       }
       .width('100%')
-      Text('Where this device registers so members can reach it from anywhere. TCP/TLS and UDP/QUIC share host:port and are selected automatically. Both verify the server certificate. Joining a network switches to the relay in its invite.')
-        .fontSize(12).opacity(0.7)
+      Text($r('app.string.network_relay_help')).fontSize(12).opacity(0.7)
     }
     .alignItems(HorizontalAlign.Start).width('100%').padding(16)
   }
@@ -141,12 +144,13 @@ export struct HomeView {
     Column() {
       ForEach(this.vm.pending ?? [], (join: pb.v1.IPendingJoin): void => {
         PendingJoinRow({ join: join, approve: (): void => { this.deciding = join; this.picking = true; },
-          reject: (): void => { this.core.decideJoin(join.deviceId ?? '', false, [], 'rejected'); } })
+          reject: (): void => { this.core.decideJoin(join.deviceId ?? '', false, [], 'rejected'); } }) // i18n: reason id for the core
       }, (join: pb.v1.IPendingJoin): string => join.deviceId ?? '')
       AgentsView({ core: this.core, vm: this.vm }).layoutWeight(1)
     }
     .width('100%').height('100%')
-    .bindSheet($$this.picking, this.scopeSheet(), { height: 560, title: { title: `Approve ${this.deciding?.name ?? ''}` } })
+    .bindSheet($$this.picking, this.scopeSheet(),
+      { height: 560, title: { title: $r('app.string.network_approve_device', this.deciding?.name ?? '') } })
   }
 
   @Builder
@@ -169,12 +173,12 @@ export struct PendingJoinRow {
     Row({ space: 8 }) {
       SymbolGlyph($r('sys.symbol.person_badge_plus')).fontSize(20).fontColor([$r('app.color.accent')])
       Column({ space: 2 }) {
-        Text(`${this.join.name} wants to join`).fontSize(15).fontWeight(FontWeight.Medium).maxLines(1)
-        Text(`${this.join.kind} · ${this.join.fingerprint}`).fontSize(11).fontFamily('monospace').opacity(0.7).maxLines(1)
+        Text($r('app.string.network_wants_to_join', this.join.name ?? '')).fontSize(15).fontWeight(FontWeight.Medium).maxLines(1)
+        Text(`${this.join.kind} · ${this.join.fingerprint}`).fontSize(11).fontFamily('monospace').opacity(0.7).maxLines(1) // i18n: the core's kind id and fingerprint
       }
       .alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Button('Approve…').fontSize(13).height(32).onClick((): void => { this.approve(); })
-      Button('Reject').fontSize(13).height(32).buttonStyle(ButtonStyleMode.TEXTUAL).fontColor('#C62828')
+      Button($r('app.string.network_approve_ellipsis')).fontSize(13).height(32).onClick((): void => { this.approve(); })
+      Button($r('app.string.network_reject')).fontSize(13).height(32).buttonStyle(ButtonStyleMode.TEXTUAL).fontColor('#C62828')
         .onClick((): void => { this.reject(); })
     }
     .width('100%').padding({ left: 16, right: 8, top: 8, bottom: 8 })
@@ -201,8 +205,8 @@ export struct MemberRow {
       Column({ space: 2 }) {
         Row({ space: 6 }) {
           Text(this.member.name ?? '').fontSize(17).fontWeight(FontWeight.Medium)
-          if (this.member.isSelf) { Text('this device').fontSize(11).opacity(0.7) }
-          if (this.member.role === 'admin') { Text('admin').fontSize(11).fontColor($r('app.color.accent')) }
+          if (this.member.isSelf) { Text($r('app.string.network_this_device')).fontSize(11).opacity(0.7) }
+          if (this.member.role === 'admin') { Text($r('app.string.network_admin_badge')).fontSize(11).fontColor($r('app.color.accent')) }
         }
         Text(this.subtitle()).fontSize(13).opacity(0.7)
         if (buildText(this.member) !== '') {
@@ -281,9 +285,9 @@ export struct AccessEditor {
       Column() {
         if (this.memberRole !== '') {
           Row() {
-            Text('Network role').layoutWeight(1)
-            Select([{ value: 'Member' }, { value: 'Administrator' }])
-              .value(this.role === 'admin' ? 'Administrator' : 'Member')
+            Text($r('app.string.access_network_role')).layoutWeight(1)
+            Select([{ value: $r('app.string.access_role_member') }, { value: $r('app.string.access_role_admin') }])
+              .value(this.role === 'admin' ? $r('app.string.access_role_admin') : $r('app.string.access_role_member'))
               .selected(this.role === 'admin' ? 1 : 0)
               .onSelect((index: number): void => { this.role = index === 1 ? 'admin' : 'member'; })
           }.width('100%').padding({ bottom: 12 })
@@ -302,7 +306,7 @@ export struct AccessEditor {
             if (section.id === 'network' && this.memberRole !== '' &&
               this.access.networkAdvanced !== true && this.access.hasSavedPortRules) {
               Row() {
-                Text('Clear saved port rules').layoutWeight(1)
+                Text($r('app.string.access_clear_port_rules')).layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.clearSavedPorts })
                   .onChange((on: boolean): void => { this.clearSavedPorts = on; })
               }.width('100%').padding({ top: 8, bottom: 8 })
@@ -310,12 +314,12 @@ export struct AccessEditor {
             if (section.id === 'network' && this.access.networkAdvanced === true) {
               this.customItems('net:', true)
               Row({ space: 8 }) {
-                Select([{ value: 'TCP' }, { value: 'UDP' }, { value: 'TCP & UDP' }])
+                Select([{ value: 'TCP' }, { value: 'UDP' }, { value: $r('app.string.access_protocol_both') }]) // i18n: protocol names
                   .selected(this.protocol === 'tcp' ? 0 : this.protocol === 'udp' ? 1 : 2)
                   .onSelect((index: number): void => { this.protocol = ['tcp', 'udp', '*'][index]; })
-                MusterTextInput({ text: this.newPort, placeholder: 'Port or *', monospace: true,
+                MusterTextInput({ text: this.newPort, placeholder: $r('app.string.access_port_placeholder'), monospace: true,
                   onChange: (value: string): void => { this.newPort = value; } }).layoutWeight(1)
-                Button('Add').enabled(this.newPort.trim() !== '').onClick((): void => {
+                Button($r('app.string.common_add')).enabled(this.newPort.trim() !== '').onClick((): void => {
                   this.addScope('net:' + this.protocol + '/' + this.newPort.trim());
                   this.newPort = '';
                 })
@@ -325,11 +329,11 @@ export struct AccessEditor {
               this.customItems(section.id + ':', this.isOn(this.toggleOf(section).scope ?? ''))
               Row({ space: 8 }) {
                 MusterTextInput({ text: section.id === 'chats' ? this.chatProvider : this.agentProvider,
-                  placeholder: 'Provider ID', onChange: (value: string): void => {
+                  placeholder: $r('app.string.access_provider_id'), onChange: (value: string): void => {
                     if (section.id === 'chats') this.chatProvider = value;
                     else this.agentProvider = value;
                   } }).layoutWeight(1)
-                Button('Add').enabled((section.id === 'chats' ? this.chatProvider : this.agentProvider).trim() !== '')
+                Button($r('app.string.common_add')).enabled((section.id === 'chats' ? this.chatProvider : this.agentProvider).trim() !== '')
                   .onClick((): void => {
                     const provider = (section.id === 'chats' ? this.chatProvider : this.agentProvider).trim();
                     this.addScope(section.id + ':' + provider);
@@ -345,9 +349,9 @@ export struct AccessEditor {
           .alignItems(HorizontalAlign.Start).width('100%').padding({ bottom: 12 })
         }, (section: pb.app.IAccessSection): string => section.id ?? '')
         if (this.accessChanged()) {
-          Text('Permissions changed. Reopen this editor to review the current settings.').fontSize(13)
+          Text($r('app.string.access_changed')).fontSize(13)
         }
-        Button('Save').width('100%').margin({ top: 12 }).enabled(!this.accessChanged())
+        Button($r('app.string.common_save')).width('100%').margin({ top: 12 }).enabled(!this.accessChanged())
           .onClick((): void => {
             this.onSave(offeredItems(this.access).map((item): string => item.scope ?? '')
               .concat(this.customScopes).filter((scope): boolean => this.isOn(scope)),
@@ -409,7 +413,7 @@ export struct InviteView {
     const options: generateBarcode.CreateOptions = { scanType: scanCore.ScanType.QR_CODE, height: 640, width: 640, margin: 2 };
     generateBarcode.createBarcode(text, options)
       .then((pixelMap: image.PixelMap): void => { this.qr = pixelMap; this.qrError = ''; })
-      .catch((e: Error): void => { this.qr = null; this.qrError = e.message || 'no QR code on this device'; });
+      .catch((e: Error): void => { this.qr = null; this.qrError = e.message || str($r('app.string.invite_no_qr')); });
   }
 
   build() {
@@ -420,18 +424,20 @@ export struct InviteView {
         if (this.qr !== null) {
           Image(this.qr).width(280).height(280)
         } else if (this.qrError !== '') {
-          Text(`QR code unavailable: ${this.qrError}. Copy the text instead.`).fontSize(13).opacity(0.7).textAlign(TextAlign.Center)
+          Text($r('app.string.invite_qr_unavailable', this.qrError)).fontSize(13).opacity(0.7).textAlign(TextAlign.Center)
         }
         Text(this.vm.invite?.text ?? '').fontSize(11).fontFamily('monospace').maxLines(4).copyOption(CopyOptions.LocalDevice)
-        Text(this.secondsLeft > 0 ? `Expires in ${Math.floor(this.secondsLeft / 60)}:${(this.secondsLeft % 60).toString().padStart(2, '0')}` : 'Expired')
+        Text(this.secondsLeft > 0 ? $r('app.string.invite_expires_in',
+          `${Math.floor(this.secondsLeft / 60)}:${(this.secondsLeft % 60).toString().padStart(2, '0')}`) :
+          $r('app.string.invite_expired'))
           .fontSize(13).opacity(0.7)
         Row({ space: 12 }) {
-          Button('Copy').buttonStyle(ButtonStyleMode.TEXTUAL).onClick((): void => { copyText(this.vm.invite?.text ?? ''); })
-          Button('New invite').buttonStyle(ButtonStyleMode.TEXTUAL).onClick((): void => { this.core.showInvite(); })
+          Button($r('app.string.common_copy')).buttonStyle(ButtonStyleMode.TEXTUAL)
+            .onClick((): void => { copyText(this.vm.invite?.text ?? ''); })
+          Button($r('app.string.invite_new')).buttonStyle(ButtonStyleMode.TEXTUAL).onClick((): void => { this.core.showInvite(); })
         }
       }
-      Text('Scan on the phone, or paste the text on a desktop. One invite admits one device; approve it here afterwards.')
-        .fontSize(13).opacity(0.7).textAlign(TextAlign.Center)
+      Text($r('app.string.invite_hint')).fontSize(13).opacity(0.7).textAlign(TextAlign.Center)
     }
     .width('100%').height('100%').padding(24)
   }
@@ -447,7 +453,7 @@ export struct JoinView {
       Blank()
       if (this.vm.join?.phase !== 'failed' && this.vm.join?.phase !== 'joined') { LoadingProgress().width(40).height(40) }
       Text(this.vm.join?.message ?? '').textAlign(TextAlign.Center)
-      if (this.vm.join?.phase === 'failed') { Button('Back').onClick((): void => { this.core.back(); }) }
+      if (this.vm.join?.phase === 'failed') { Button($r('app.string.common_back')).onClick((): void => { this.core.back(); }) }
       Blank()
     }
     .width('100%').height('100%').padding(24)
@@ -473,106 +479,127 @@ export struct DeviceView {
   build() {
     Column() {
       if (this.member() === undefined) {
-        Text('No such device').padding(24)
+        Text($r('app.string.device_not_found')).padding(24)
       } else {
         List() {
-          ListItem() { this.row('Kind', this.member()?.kind ?? '') }
-          ListItem() { this.row('Role', this.member()?.role ?? '') }
-          if (this.member()?.vip) { ListItem() { this.row('Virtual IP', this.member()?.vip ?? '') } }
-          ListItem() { this.row('Fingerprint', this.member()?.fingerprint ?? '') }
-          if ((this.member()?.link ?? '') !== '') { ListItem() { this.row('Link', this.member()?.link ?? '') } }
+          // The kind is the core's id, shown as it comes; the role is worded here.
+          ListItem() { this.row($r('app.string.device_kind'), this.member()?.kind ?? '', false) }
+          ListItem() { this.row($r('app.string.device_role'), roleLabel(this.member()?.role ?? ''), false) }
+          if (this.member()?.vip) { ListItem() { this.row($r('app.string.device_virtual_ip'), this.member()?.vip ?? '', false) } }
+          ListItem() { this.row($r('app.string.device_fingerprint'), this.member()?.fingerprint ?? '', true) }
+          if ((this.member()?.link ?? '') !== '') {
+            ListItem() { this.row($r('app.string.device_link'), this.member()?.link ?? '', false) }
+          }
           // From the link heartbeat; empty until the device reports it.
-          ListItem() { this.row('Version', this.member()?.version || 'not reported') }
-          ListItem() { this.row('Commit', this.member()?.commit || 'not reported') }
+          ListItem() {
+            this.row($r('app.string.device_version'), this.member()?.version || $r('app.string.device_not_reported'), false)
+          }
+          ListItem() {
+            this.row($r('app.string.device_commit'), this.member()?.commit || $r('app.string.device_not_reported'), false)
+          }
           if (hasDeviceControls(this.vm, this.member()?.deviceId ?? '')) {
             ListItem() { DeviceControlTiles({ core: this.core, vm: this.vm, deviceId: this.member()?.deviceId ?? '' }) }
           }
           if (this.vm.selectedDeviceHasServices) {
-            ListItem() { SectionHeader('Use') }
-            ListItem() { this.action('Chrome browser', (): void => { this.core.openBrowser(this.member()?.deviceId ?? ''); }) }
-            ListItem() { this.action('Agent sessions', (): void => { this.core.openAgents(); }) }
-            ListItem() { this.action('Terminals', (): void => { this.core.openTerminals(); }) }
+            ListItem() { SectionHeader($r('app.string.device_use')) }
+            ListItem() {
+              this.action($r('app.string.device_chrome'), (): void => { this.core.openBrowser(this.member()?.deviceId ?? ''); })
+            }
+            ListItem() { this.action($r('app.string.device_agent_sessions'), (): void => { this.core.openAgents(); }) }
+            ListItem() { this.action($r('app.string.workspace_terminals'), (): void => { this.core.openTerminals(); }) }
             if (this.actions().canCover) {
-              ListItem() { this.action('Cover its screen', (): void => { this.core.setCover(true, this.member()?.deviceId ?? ''); }) }
-              ListItem() { this.action('Uncover its screen', (): void => { this.core.setCover(false, this.member()?.deviceId ?? ''); }) }
+              ListItem() {
+                this.action($r('app.string.device_cover'), (): void => { this.core.setCover(true, this.member()?.deviceId ?? ''); })
+              }
+              ListItem() {
+                this.action($r('app.string.device_uncover'), (): void => { this.core.setCover(false, this.member()?.deviceId ?? ''); })
+              }
             }
             if (this.actions().canSsh) {
-              ListItem() { this.action('SSH', (): void => { this.ssh = true; }) }
+              ListItem() { this.action('SSH', (): void => { this.ssh = true; }) } // i18n: protocol name
             }
           }
           if (this.actions().showAccess) {
-            ListItem() { Text('Access to other devices').fontSize(13).opacity(0.7).padding({ left: 16, top: 12, bottom: 4 }) }
+            ListItem() {
+              Text($r('app.string.device_access_section')).fontSize(13).opacity(0.7).padding({ left: 16, top: 12, bottom: 4 })
+            }
             ForEach(this.vm.deviceAccess?.sections ?? [], (section: pb.app.IAccessSection): void => {
-              ListItem() { this.row(section.title ?? '', section.summary ?? '') }
+              ListItem() { this.row(section.title ?? '', section.summary ?? '', false) }
             }, (section: pb.app.IAccessSection): string => section.id ?? '')
           }
           if (this.actions().canEditAccess) {
-            ListItem() { this.action('Change access…', (): void => {
+            ListItem() { this.action($r('app.string.device_change_access'), (): void => {
               this.editingDevice = this.vm.selectedDevice ?? '';
               this.editing = true;
             }) }
           }
           if (this.actions().presenceEnrolled != null) {
-            ListItem() { SectionHeader('Presence key') }
-            ListItem() { this.row('Enrollment', this.actions().presenceEnrolled ? 'Enrolled' : 'Not enrolled') }
+            ListItem() { SectionHeader($r('app.string.device_presence_key')) }
+            ListItem() {
+              this.row($r('app.string.device_enrollment'), this.actions().presenceEnrolled ?
+                $r('app.string.device_enrolled') : $r('app.string.device_not_enrolled'), false)
+            }
             ListItem() {
               Row() {
-                Text('Also grant control while locked').layoutWeight(1)
+                Text($r('app.string.device_grant_locked')).layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.grantLockedControl })
                   .onChange((value: boolean): void => { this.grantLockedControl = value; })
               }.width('100%').padding(16)
             }
             ListItem() {
-              this.action(this.actions().presenceEnrolled ? 'Update enrollment' : 'Enroll key', (): void => {
+              this.action(this.actions().presenceEnrolled ? $r('app.string.device_update_enrollment') :
+                $r('app.string.device_enroll'), (): void => {
                 this.core.setMemberPresence(this.vm.selectedDevice ?? '', false, this.grantLockedControl);
                 this.grantLockedControl = false;
               })
             }
             if (this.actions().presenceEnrolled) {
-              ListItem() { this.action('Revoke enrollment', (): void => {
+              ListItem() { this.action($r('app.string.device_revoke_enrollment'), (): void => {
                 this.core.setMemberPresence(this.vm.selectedDevice ?? '', true, false);
               }) }
             }
           }
           if (this.actions().canRemove) {
             ListItem() {
-              Text('Remove from the network').fontColor('#C62828').padding(16)
+              Text($r('app.string.device_remove')).fontColor('#C62828').padding(16)
                 .onClick((): void => { this.confirmRemove(); })
             }
           }
         }
         .width('100%').layoutWeight(1)
         // A component shows one sheet: the SSH sheet hangs on the list.
-        .bindSheet($$this.ssh, this.sshSheet(), { height: 300, title: { title: 'SSH' } })
+        .bindSheet($$this.ssh, this.sshSheet(), { height: 300, title: { title: 'SSH' } }) // i18n: protocol name
       }
     }
     .width('100%').height('100%')
-    .bindSheet($$this.editing, this.scopeSheet(), { height: 560, title: { title: `Access for ${this.member()?.name ?? ''}` } })
+    .bindSheet($$this.editing, this.scopeSheet(),
+      { height: 560, title: { title: $r('app.string.device_access_for', this.member()?.name ?? '') } })
   }
 
   private confirmRemove(): void {
     const member = this.member();
     if (member === undefined) return;
     this.getUIContext().showAlertDialog({
-      title: `Remove ${member.name}?`,
-      message: 'Its links close within two seconds and it cannot rejoin without a new invite.',
-      primaryButton: { value: 'Cancel', action: (): void => {} },
-      secondaryButton: { value: 'Remove', fontColor: '#C62828', action: (): void => { this.core.removeDevice(member.deviceId ?? ''); } },
+      title: $r('app.string.device_remove_title', member.name ?? ''),
+      message: $r('app.string.device_remove_message'),
+      primaryButton: { value: $r('app.string.common_cancel'), action: (): void => {} },
+      secondaryButton: { value: $r('app.string.common_remove'), fontColor: '#C62828',
+        action: (): void => { this.core.removeDevice(member.deviceId ?? ''); } },
     });
   }
 
   @Builder
-  row(label: string, value: string) {
+  row(label: ResourceStr, value: ResourceStr, monospace: boolean) {
     Row() {
       Text(label).opacity(0.7)
       Blank()
-      Text(value).fontFamily(label === 'Fingerprint' ? 'monospace' : 'sans-serif')
+      Text(value).fontFamily(monospace ? 'monospace' : 'sans-serif')
     }
     .width('100%').padding(16)
   }
 
   @Builder
-  action(label: string, run: () => void) {
+  action(label: ResourceStr, run: () => void) {
     Text(label).fontColor($r('app.color.accent')).padding(16).width('100%').onClick((): void => { run(); })
   }
 
@@ -594,22 +621,61 @@ export struct DeviceView {
 }
 
 class LayoutOption {
-  label: string;
+  label: Resource;
   value: FlexPreference;
-  constructor(label: string, value: FlexPreference) { this.label = label; this.value = value; }
+  constructor(label: Resource, value: FlexPreference) { this.label = label; this.value = value; }
 }
 
 const layoutOptions: LayoutOption[] = [
-  new LayoutOption('Automatic', FlexPreference.Automatic), new LayoutOption('Top and bottom', FlexPreference.Always),
-  new LayoutOption('Side by side', FlexPreference.Side), new LayoutOption('Single pane', FlexPreference.Disabled),
+  new LayoutOption($r('app.string.layout_automatic'), FlexPreference.Automatic),
+  new LayoutOption($r('app.string.layout_top_bottom'), FlexPreference.Always),
+  new LayoutOption($r('app.string.layout_side_by_side'), FlexPreference.Side),
+  new LayoutOption($r('app.string.layout_single_pane'), FlexPreference.Disabled),
 ];
 
+/** Settings' pages; settingsGroupTitle names them. */
 export enum SettingsGroup {
-  Index = 'Settings',
-  Permissions = 'Permissions',
-  General = 'Layout and keyboard',
-  Network = 'Network',
-  Device = 'This device'
+  Index = 'index',
+  Permissions = 'permissions',
+  /** Language, the half-fold layout and the keyboard. */
+  General = 'general',
+  Network = 'network',
+  Device = 'device'
+}
+
+export function settingsGroupTitle(group: SettingsGroup): Resource {
+  switch (group) {
+    case SettingsGroup.Permissions: return $r('app.string.settings_permissions');
+    case SettingsGroup.General: return $r('app.string.settings_general');
+    case SettingsGroup.Network: return $r('app.string.settings_network');
+    case SettingsGroup.Device: return $r('app.string.settings_this_device');
+    default: return $r('app.string.app_settings');
+  }
+}
+
+/** The language choices' labels in LANGUAGE_TAGS order: System is translated, the languages name themselves. */
+function languageLabels(): ResourceStr[] {
+  return [$r('app.string.settings_language_system'), 'English', '简体中文']; // i18n: language names in their own language
+}
+
+/** Words for the core's member role ids. */
+function roleLabel(role: string): ResourceStr {
+  if (role === 'admin') return $r('app.string.access_role_admin');
+  if (role === 'member') return $r('app.string.access_role_member');
+  return role;
+}
+
+/** Words for the core's network access mode ids. */
+function accessModeLabel(mode: string): ResourceStr {
+  if (mode === 'basic') return $r('app.string.settings_access_basic');
+  if (mode === 'advanced') return $r('app.string.settings_access_advanced');
+  return mode;
+}
+
+function preferenceErrorText(error: PreferenceError): ResourceStr {
+  if (error === PreferenceError.Load) return $r('app.string.settings_display_load_failed');
+  if (error === PreferenceError.Save) return $r('app.string.settings_display_save_failed');
+  return '';
 }
 
 @ComponentV2
@@ -634,20 +700,21 @@ export struct SettingsView {
       } else if (this.group === SettingsGroup.General) {
         this.preferences()
       } else if (this.group === SettingsGroup.Network) {
-        ListItem() { SectionHeader('Relay') }
+        ListItem() { SectionHeader('Relay') } // i18n: product term, same in both
         ListItem() { RelayEditor({ core: this.core, vm: this.vm }) }
       } else if (this.group === SettingsGroup.Device) {
         this.identity()
       }
     }
     .width('100%').height('100%')
-    .bindSheet($$this.picking, this.scopeSheet(), { height: 560, title: { title: `Approve ${this.deciding?.name ?? ''}` } })
+    .bindSheet($$this.picking, this.scopeSheet(),
+      { height: 560, title: { title: $r('app.string.network_approve_device', this.deciding?.name ?? '') } })
   }
 
   @Builder
   groupRow(group: SettingsGroup) {
     Row({ space: 8 }) {
-      Text(group).fontSize(17).layoutWeight(1)
+      Text(settingsGroupTitle(group)).fontSize(17).layoutWeight(1)
       SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('sys.color.font_secondary')])
     }
     .width('100%').padding(16).borderRadius(12)
@@ -659,22 +726,22 @@ export struct SettingsView {
     if (this.vm.network?.accessMode) {
       ListItem() {
         Row() {
-          Text('Network access mode')
+          Text($r('app.string.settings_access_mode'))
           Blank()
           if (this.vm.canInvite) {
-            Select([{ value: 'Basic' }, { value: 'Advanced' }])
+            Select([{ value: $r('app.string.settings_access_basic') }, { value: $r('app.string.settings_access_advanced') }])
               .selected(this.vm.network?.accessMode === 'basic' ? 0 : 1)
               .onSelect((index: number): void => { this.core.setNetworkAccessMode(index === 0 ? 'basic' : 'advanced'); })
           } else {
-            Text(this.vm.network?.accessMode ?? '')
+            Text(accessModeLabel(this.vm.network?.accessMode ?? ''))
           }
         }.width('100%').padding(16)
       }
     }
-    ListItem() { SectionHeader('Member permissions') }
+    ListItem() { SectionHeader($r('app.string.settings_member_permissions')) }
     ForEach(this.vm.pending ?? [], (join: pb.v1.IPendingJoin): void => {
       ListItem() { PendingJoinRow({ join: join, approve: (): void => { this.deciding = join; this.picking = true; },
-        reject: (): void => { this.core.decideJoin(join.deviceId ?? '', false, [], 'rejected'); } }) }
+        reject: (): void => { this.core.decideJoin(join.deviceId ?? '', false, [], 'rejected'); } }) } // i18n: reason id for the core
     }, (join: pb.v1.IPendingJoin): string => join.deviceId ?? '')
     ForEach(this.vm.network?.members ?? [], (member: pb.v1.IMemberView): void => {
       ListItem() { MemberRow({ member: member }) }
@@ -685,29 +752,45 @@ export struct SettingsView {
     }, (member: pb.v1.IMemberView): string => member.deviceId ?? '')
     if (this.vm.canInvite) {
       ListItem() {
-        Button('Invite device').buttonStyle(ButtonStyleMode.TEXTUAL).margin({ left: 8 })
+        Button($r('app.string.settings_invite_device')).buttonStyle(ButtonStyleMode.TEXTUAL).margin({ left: 8 })
           .onClick((): void => { this.core.showInvite(); })
       }
     }
+  }
+
+  /** System, English or 简体中文 (ADR 0412); the core hears the language the catalog then resolves. */
+  private chooseLanguage(index: number): void {
+    if (languagePrefs.choose(LANGUAGE_TAGS[index] ?? '')) this.model.syncLocale();
   }
 
   @Builder
   preferences() {
     ListItem() {
       Column({ space: 8 }) {
-        Text('Half-fold workspace').fontWeight(FontWeight.Medium)
-        Text('Top and bottom: read above a horizontal crease, type and respond below it. Side by side: the list beside the conversation or terminal across a vertical crease. Automatic follows how the phone is folded; while half-folded, a forced layout turns the screen to suit it.')
-          .fontSize(13).opacity(0.7)
+        Text($r('app.string.settings_language')).fontWeight(FontWeight.Medium)
+        Select(languageLabels().map((label: ResourceStr): SelectOption => ({ value: label })))
+          .selected(Math.max(0, LANGUAGE_TAGS.indexOf(languagePrefs.choice)))
+          .value(languageLabels()[Math.max(0, LANGUAGE_TAGS.indexOf(languagePrefs.choice))])
+          .onSelect((index: number): void => { this.chooseLanguage(index); })
+        Text($r('app.string.settings_language_footer')).fontSize(13).opacity(0.7)
+      }
+      .alignItems(HorizontalAlign.Start).padding(16).width('100%')
+    }
+
+    ListItem() {
+      Column({ space: 8 }) {
+        Text($r('app.string.settings_half_fold')).fontWeight(FontWeight.Medium)
+        Text($r('app.string.settings_half_fold_help')).fontSize(13).opacity(0.7)
         Select(layoutOptions.map((option: LayoutOption): SelectOption => ({ value: option.label })))
           .selected(Math.max(0, layoutOptions.findIndex((o: LayoutOption): boolean => o.value === this.model.display.preference)))
-          .value(layoutOptions.find((o: LayoutOption): boolean => o.value === this.model.display.preference)?.label ?? 'Automatic')
+          .value(layoutOptions.find((o: LayoutOption): boolean => o.value === this.model.display.preference)?.label ??
+            $r('app.string.layout_automatic'))
           .onSelect((index: number): void => { this.model.display.select(layoutOptions[index].value); })
         if (this.model.display.preference === FlexPreference.Always) {
           Row() {
             Column({ space: 2 }) {
-              Text('Flip 180°')
-              Text('Turns top and bottom upside down while half-folded, for a phone standing on its other edge.')
-                .fontSize(13).opacity(0.7)
+              Text($r('app.string.layout_flip'))
+              Text($r('app.string.settings_flip_help')).fontSize(13).opacity(0.7)
             }
             .alignItems(HorizontalAlign.Start).layoutWeight(1)
             Toggle({ type: ToggleType.Switch, isOn: this.model.display.flipped })
@@ -715,8 +798,8 @@ export struct SettingsView {
           }
           .width('100%')
         }
-        if (this.model.display.preferenceError !== '') {
-          Text(this.model.display.preferenceError).fontSize(13)
+        if (this.model.display.preferenceError !== PreferenceError.None) {
+          Text(preferenceErrorText(this.model.display.preferenceError)).fontSize(13)
         }
       }
       .alignItems(HorizontalAlign.Start).padding(16).width('100%')
@@ -725,9 +808,8 @@ export struct SettingsView {
     ListItem() {
       Row() {
         Column({ space: 2 }) {
-          Text('Muster keyboard').fontWeight(FontWeight.Medium)
-          Text('Pinyin Chinese and English, numbers and symbols in every text field. Off uses the system keyboard.')
-            .fontSize(13).opacity(0.7)
+          Text($r('app.string.settings_keyboard')).fontWeight(FontWeight.Medium)
+          Text($r('app.string.settings_keyboard_help')).fontSize(13).opacity(0.7)
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: !keyboardPrefs.systemKeyboard })
@@ -738,9 +820,8 @@ export struct SettingsView {
     ListItem() {
       Row() {
         Column({ space: 2 }) {
-          Text('Muster keyboard in terminals and Remote').fontWeight(FontWeight.Medium)
-          Text('On, the default, types straight into the session or desktop and adds Esc, F-keys, Ctrl, Alt, copy and paste and the arrows, which the system keyboard lacks.')
-            .fontSize(13).opacity(0.7)
+          Text($r('app.string.settings_terminal_keyboard')).fontWeight(FontWeight.Medium)
+          Text($r('app.string.settings_terminal_keyboard_help')).fontSize(13).opacity(0.7)
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: !keyboardPrefs.terminalSystemKeyboard })
@@ -756,11 +837,14 @@ export struct SettingsView {
       Column({ space: 4 }) {
         Text(this.vm.self?.name ?? '')
         Text(this.vm.self?.fingerprint ?? '').fontFamily('monospace').fontSize(12).opacity(0.7)
-        Text(`Key: ${this.vm.self?.keyLabel ?? ''}`).fontSize(13).opacity(0.7)
-        Text(`Presence key: ${this.model.keys.presencePublicKey() !== null ? 'HUKS, local authentication' : 'none (set a lock-screen password)'}`)
+        Text($r('app.string.settings_key', this.vm.self?.keyLabel ?? '')).fontSize(13).opacity(0.7)
+        Text(this.model.keys.presencePublicKey() !== null ? $r('app.string.settings_presence_huks') :
+          $r('app.string.settings_presence_none'))
           .fontSize(13).opacity(0.7)
-        Text(`Version: ${this.vm.self?.version || 'not reported'}`).fontSize(13).opacity(0.7)
-        Text(`Commit: ${this.vm.self?.commit || 'not reported'}`).fontSize(13).fontFamily('monospace').opacity(0.7)
+        Text($r('app.string.settings_version', this.vm.self?.version || str($r('app.string.device_not_reported'))))
+          .fontSize(13).opacity(0.7)
+        Text($r('app.string.settings_commit', this.vm.self?.commit || str($r('app.string.device_not_reported'))))
+          .fontSize(13).fontFamily('monospace').opacity(0.7)
           .copyOption(CopyOptions.LocalDevice)
       }
       .alignItems(HorizontalAlign.Start).width('100%').padding(16)
@@ -768,9 +852,10 @@ export struct SettingsView {
     if (this.core.sshPublicKeyLine() !== null) {
       ListItem() {
         Column({ space: 4 }) {
-          Text('SSH public key').fontSize(13)
+          Text($r('app.string.settings_ssh_public_key')).fontSize(13)
           Text(this.core.sshPublicKeyLine() ?? '').fontFamily('monospace').fontSize(10).maxLines(3).copyOption(CopyOptions.LocalDevice)
-          Button('Copy').buttonStyle(ButtonStyleMode.TEXTUAL).onClick((): void => { copyText(this.core.sshPublicKeyLine() ?? ''); })
+          Button($r('app.string.common_copy')).buttonStyle(ButtonStyleMode.TEXTUAL)
+            .onClick((): void => { copyText(this.core.sshPublicKeyLine() ?? ''); })
         }
         .alignItems(HorizontalAlign.Start).width('100%').padding(16)
       }
@@ -808,7 +893,7 @@ struct DeviceControlTiles {
     Row({ space: 8 }) {
       if (lockedUseOf(this.vm, this.deviceId) !== undefined) {
         DeviceControlTile({
-          title: 'Locked Use',
+          title: $r('app.string.device_locked_use'),
           status: lockedUseOf(this.vm, this.deviceId)?.status ?? '',
           on: lockedUseOf(this.vm, this.deviceId)?.on ?? false,
           canToggle: lockedUseOf(this.vm, this.deviceId)?.enabled ?? false,
@@ -818,7 +903,7 @@ struct DeviceControlTiles {
       }
       if (maskOf(this.vm, this.deviceId) !== undefined) {
         DeviceControlTile({
-          title: '强制遮罩',
+          title: $r('app.string.device_blackout'),
           status: maskOf(this.vm, this.deviceId)?.status ?? '',
           on: maskOf(this.vm, this.deviceId)?.on ?? false,
           canToggle: maskOf(this.vm, this.deviceId)?.enabled ?? false,
@@ -832,7 +917,8 @@ struct DeviceControlTiles {
 
 @ComponentV2
 struct DeviceControlTile {
-  @Param title: string = '';
+  @Param title: ResourceStr = '';
+  /** Rust's words for the switch's state. */
   @Param status: string = '';
   @Param on: boolean = false;
   @Param canToggle: boolean = false;

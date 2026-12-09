@@ -41,7 +41,7 @@ internal sealed class HistoryTranscript : NamedRichTextBox
     bool loading, updating, scheduled;
     int layoutWidth;
 
-    public HistoryTranscript() : base("Conversation history")
+    public HistoryTranscript() : base(L.T("chat_conversation_history"))
     {
         ReadOnly = true;
         DetectUrls = false;
@@ -234,8 +234,8 @@ internal sealed class HistoryTranscript : NamedRichTextBox
                 var size = sizes.GetValueOrDefault(bytes, new Size(240, 120));
                 if (size.IsEmpty)
                 {
-                    const string unavailable = "Image preview unavailable";
-                    rtf.Append(unavailable);
+                    string unavailable = L.T("chat_image_preview_unavailable");
+                    RichText.AppendLiteral(rtf, unavailable);
                     offset += unavailable.Length;
                     continue;
                 }

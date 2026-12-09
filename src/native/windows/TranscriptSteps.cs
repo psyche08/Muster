@@ -62,9 +62,9 @@ internal sealed partial class TranscriptSteps
         if (chat == null) return;
         if (chat.MessageCount == 0)
         {
-            if (chat.Loading) lines.Add("Loading conversation…");
+            if (chat.Loading) lines.Add(L.T("transcript_loading"));
             else if (chat.LoadError.Length == 0)
-                lines.Add(chat.Session?.TranscriptNotice is { Length: > 0 } notice ? notice : "No messages yet");
+                lines.Add(chat.Session?.TranscriptNotice is { Length: > 0 } notice ? notice : L.T("transcript_no_messages"));
         }
         long now = Now();
         clocks = Clocks(now);
@@ -77,7 +77,7 @@ internal sealed partial class TranscriptSteps
             if (TranscriptKinds.Speaker(block.Kind) && block.Message is { Role.Length: > 0 } author)
             {
                 speakers?.Add(lines.Count);
-                lines.Add(author.Role switch { "user" => "You", "assistant" => "Assistant", _ => author.Role });
+                lines.Add(author.Role switch { "user" => L.T("transcript_you"), "assistant" => L.T("transcript_assistant"), _ => author.Role }); // i18n: role ids from the protocol
             }
             if (block.Message is {} message)
                 foreach (var bytes in message.PreviewJpegs)
@@ -140,7 +140,7 @@ internal sealed partial class TranscriptSteps
             else yield return m.Role == "user" ? m.Text : Prose(m.Text, "");
         }
         if (!expanded) yield break;
-        if (b.Details == "loading") yield return "Loading steps…";
+        if (b.Details == "loading") yield return L.T("transcript_loading_steps");
         if (b.Details == "failed") yield return b.DetailsError;
         foreach (var row in b.ActivityRows)
         {
@@ -148,7 +148,7 @@ internal sealed partial class TranscriptSteps
             if (!tools.Contains((work, b.Id, row.Id))) continue;
             if (row.ToolName.Length > 0) yield return row.ToolName;
             if (row.Detail.Length > 0) yield return row.Detail;
-            if (row.Output.Length > 0) yield return $"Output\r\n{row.Output}";
+            if (row.Output.Length > 0) yield return L.T("transcript_output") + "\r\n" + row.Output;
         }
     }
 
@@ -156,30 +156,30 @@ internal sealed partial class TranscriptSteps
     {
         var usage = message.Usage;
         string time = WorktreeNavigation.Time(message.TsUnix);
-        string ended = time.Length == 0 ? "End time unavailable" : $"Ended {time}";
+        string ended = time.Length == 0 ? L.T("transcript_end_time_unavailable") : L.F("transcript_ended_at", time);
         yield return usage?.Model is { Length: > 0 } model ? $"{ended} · {model}" : ended;
 
         if (usage?.TokensKnown == true)
         {
-            string hit = usage.CacheHitKnown ? $"{usage.CacheHitPercent:F1}%" : "unavailable";
-            yield return $"Turn input {usage.InputTokens:N0} · Output {usage.OutputTokens:N0} · Cache hit {hit}";
+            string hit = usage.CacheHitKnown ? $"{usage.CacheHitPercent:F1}%" : L.T("transcript_unavailable");
+            yield return L.F("transcript_turn_tokens", usage.InputTokens, usage.OutputTokens, hit);
         }
         else if (usage?.RequestCount > 0)
-            yield return $"Partial turn input {usage.InputTokens:N0} · Output {usage.OutputTokens:N0} · Cache hit unavailable";
+            yield return L.F("transcript_partial_turn_tokens", usage.InputTokens, usage.OutputTokens);
         else
-            yield return "Token usage unavailable";
+            yield return L.T("transcript_tokens_unavailable");
 
         if (usage?.CostKnown == true)
         {
-            string source = usage.CostSource == "recorded" ? "Recorded" : "Estimated";
-            string snapshot = usage.PricingDate.Length > 0 ? $" · Pricing snapshot {usage.PricingDate}" : "";
-            yield return $"{source} API-equivalent cost USD {usage.CostUsd:F5}{snapshot}";
+            string snapshot = usage.PricingDate.Length > 0 ? " · " + L.F("transcript_pricing_snapshot", usage.PricingDate) : "";
+            yield return (usage.CostSource == "recorded" ? L.F("transcript_cost_recorded", usage.CostUsd)
+                : L.F("transcript_cost_estimated", usage.CostUsd)) + snapshot;
         }
         else
-            yield return "Cost unavailable";
+            yield return L.T("transcript_cost_unavailable");
     }
 
-    static string CodeLabel(MessagePart part) => part.Language.Length > 0 ? $"Code · {part.Language}" : "Code";
+    static string CodeLabel(MessagePart part) => part.Language.Length > 0 ? L.T("transcript_code") + " · " + part.Language : L.T("transcript_code");
 
     sealed record CodeBlock(string Message, int Index, string Language, string Text);
 
@@ -206,11 +206,11 @@ internal sealed partial class TranscriptSteps
         }
         if (blocks.Length == 0) return null;
         var openedIn = scope;
-        var menu = new ContextMenuStrip { AccessibleName = "Copy code block" };
+        var menu = new ContextMenuStrip { AccessibleName = L.T("transcript_copy_code_block") };
         for (int index = 0; index < blocks.Length; index++)
         {
             var block = blocks[index];
-            string language = block.Language.Length > 0 ? Label(block.Language) : "Code";
+            string language = block.Language.Length > 0 ? Label(block.Language) : L.T("transcript_code");
             menu.Items.Add($"{index + 1}. {language} — {Label(block.Text)}", null, (_, _) =>
             {
                 if (scope == openedIn && VisibleCode().Contains(block)) copy(block.Text);
@@ -236,7 +236,7 @@ internal sealed partial class TranscriptSteps
 
     public ContextMenuStrip Menu(Action<Intent> send, Action redraw)
     {
-        var menu = new ContextMenuStrip { Name = "TranscriptStepsMenu", AccessibleName = "Work steps" };
+        var menu = new ContextMenuStrip { Name = "TranscriptStepsMenu", AccessibleName = L.T("chat_work_steps") };
         var openedIn = scope;
         ChatBlock? Current(string id) => scope == openedIn ? chat?.Timeline.FirstOrDefault(b => b.Id == id && HasSteps(b)) : null;
         string prompt = "";
@@ -246,8 +246,9 @@ internal sealed partial class TranscriptSteps
         {
             if (TranscriptKinds.Folds(b.Kind))
             {
-                string action = visibleBody ? "Hide reasoning" : "Show reasoning";
-                if (b.Kind == "compact_context") action = visibleBody ? "Hide compacted context" : "Show compacted context";
+                string action = b.Kind == "compact_context"
+                    ? visibleBody ? L.T("transcript_hide_compacted") : L.T("transcript_show_compacted")
+                    : visibleBody ? L.T("transcript_hide_reasoning") : L.T("transcript_show_reasoning");
                 menu.Items.Add($"{++ordinal}. {action}" + (prompt.Length > 0 ? $" — {prompt}" : ""), null, (_, _) =>
                 {
                     if (scope != openedIn || !VisibleBlocks().Any(e => e.Block.Kind == b.Kind &&
@@ -264,7 +265,7 @@ internal sealed partial class TranscriptSteps
             var group = new ToolStripMenuItem(prompt.Length > 0 ? $"{label} — {prompt}" : label);
             menu.Items.Add(group);
             bool expanded = IsOpen(b);
-            group.DropDownItems.Add(expanded ? "Hide steps" : "Show steps", null, (_, _) =>
+            group.DropDownItems.Add(expanded ? L.T("transcript_hide_steps") : L.T("transcript_show_steps"), null, (_, _) =>
             {
                 if (Current(b.Id) is not {} live || IsOpen(live) != expanded) return;
                 groups[live.Id] = !expanded;
@@ -273,7 +274,7 @@ internal sealed partial class TranscriptSteps
                 redraw();
             });
             if (expanded && b.Details is "failed" or "unloaded")
-                group.DropDownItems.Add(b.Details == "failed" ? "Retry loading steps" : "Load steps", null, (_, _) =>
+                group.DropDownItems.Add(b.Details == "failed" ? L.T("transcript_retry_steps") : L.T("transcript_load_steps"), null, (_, _) => // i18n: step-load state id
                 {
                     if (Current(b.Id) is {} live && IsOpen(live) && live.Details is "failed" or "unloaded")
                         send(new() { AgentLoadWork = new() { Block = live.Id } });

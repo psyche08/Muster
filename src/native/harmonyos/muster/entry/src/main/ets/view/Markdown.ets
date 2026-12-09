@@ -5,6 +5,7 @@
 // tap; other links go to the core, which resolves files in the session.
 import { common } from '@kit.AbilityKit';
 import { MusterCore } from '../core/MusterCore';
+import { str } from '../core/Strings';
 import { MdBlock, MdSpan, parseInline, parseMarkdown } from './MarkdownParse';
 
 @ComponentV2
@@ -54,7 +55,8 @@ export struct ChatMarkdown {
   @Builder
   inline(text: string, size: number, weight: FontWeight) {
     Text() {
-      ForEach(parseInline(text), (span: MdSpan): void => {
+      // An image without alt text shows as a link named by the catalog.
+      ForEach(parseInline(text, str($r('app.string.chat_markdown_image'))), (span: MdSpan): void => {
         if (span.kind === 'code') {
           Span(span.text).fontFamily('monospace').fontSize(size - 2)
             .textBackgroundStyle({ color: $r('sys.color.comp_background_tertiary'), radius: 4 })

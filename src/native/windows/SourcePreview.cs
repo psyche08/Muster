@@ -8,7 +8,7 @@ internal sealed class SourcePreview : UserControl
     static readonly UTF8Encoding Utf8 = new(false, true);
     readonly Label heading = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
     readonly Panel gutter = new() { Dock = DockStyle.Left, BackColor = SystemColors.Control };
-    readonly NamedRichTextBox source = new("Preview contents") { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false,
+    readonly NamedRichTextBox source = new(L.T("preview_contents")) { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false,
         BorderStyle = BorderStyle.None, DetectUrls = false, BackColor = SystemColors.Window,
         ScrollBars = RichTextBoxScrollBars.Both };
     readonly Font mono = new("Consolas", WorkspaceStyle.CodePoints);
@@ -50,13 +50,13 @@ internal sealed class SourcePreview : UserControl
         if (file.Equals(lastFile)) return;
         lastFile = file;
         lastGit = null;
-        string caption = file.IsDiff ? "Recorded turn changes" : "Current file contents";
-        if (file.Truncated) caption += " · Preview truncated";
+        string caption = file.IsDiff ? L.T("preview_recorded_changes") : L.T("preview_current_file");
+        if (file.Truncated) caption += " · " + L.T("preview_truncated");
         string text;
         bool content = false;
-        if (file.Loading) text = "Loading file…";
+        if (file.Loading) text = L.T("preview_loading_file");
         else if (file.Error.Length != 0) text = file.Error;
-        else if (file.Content.IsEmpty) text = file.IsDiff ? "No recorded changes." : "Empty file.";
+        else if (file.Content.IsEmpty) text = file.IsDiff ? L.T("preview_no_changes") : L.T("preview_empty_file");
         else
         {
             try
@@ -65,7 +65,7 @@ internal sealed class SourcePreview : UserControl
                 content = !text.Contains('\0');
             }
             catch (DecoderFallbackException) { text = ""; }
-            if (!content) text = $"Binary file · {file.Content.Length:N0} bytes in preview";
+            if (!content) text = L.F("preview_binary", file.Content.Length);
         }
         Display(caption, text, content && file.IsDiff, content && !file.IsDiff);
     }
@@ -75,8 +75,8 @@ internal sealed class SourcePreview : UserControl
         if (git.Equals(lastGit)) return;
         lastGit = git;
         lastFile = null;
-        string text = git.Loading ? "Loading commit…" : git.Diff.Length == 0 ? "No diff to display." : git.Diff;
-        Display("Commit " + git.DiffCommit, text, !git.Loading && git.Diff.Length != 0, false);
+        string text = git.Loading ? L.T("preview_loading_commit") : git.Diff.Length == 0 ? L.T("preview_no_diff") : git.Diff;
+        Display(L.F("preview_commit", git.DiffCommit), text, !git.Loading && git.Diff.Length != 0, false);
     }
 
     void Display(string caption, string text, bool diff, bool numbered)

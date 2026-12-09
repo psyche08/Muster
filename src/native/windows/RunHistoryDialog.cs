@@ -9,11 +9,11 @@ internal sealed class RunHistoryDialog : Form
         public override string ToString() => Label;
     }
 
-    readonly ComboBox runs = new() { Name = "Runs", AccessibleName = "Recent runs",
+    readonly ComboBox runs = new() { Name = "Runs", AccessibleName = L.T("run_recent_runs"),
         Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
-    readonly TextBox details = new() { Name = "RunDetails", AccessibleName = "Execution result",
+    readonly TextBox details = new() { Name = "RunDetails", AccessibleName = L.T("run_execution_result"),
         Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false };
-    readonly Button returnResult = new() { Name = "ReturnResult", AutoSize = true, Text = "Return result to conversation" };
+    readonly Button returnResult = new() { Name = "ReturnResult", AutoSize = true, Text = L.T("run_return_result") };
     readonly string device, session;
     ChatView? current;
 
@@ -21,14 +21,14 @@ internal sealed class RunHistoryDialog : Form
     {
         device = chat.DeviceId;
         session = chat.Session.Id;
-        Text = "Recent runs";
+        Text = L.T("run_recent_runs");
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         MinimumSize = new(330, 220);
         Padding = new(12);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
-        var close = new Button { AutoSize = true, Text = "Close", DialogResult = DialogResult.Cancel };
+        var close = new Button { AutoSize = true, Text = L.T("common_close"), DialogResult = DialogResult.Cancel };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true,
             FlowDirection = FlowDirection.RightToLeft };
         buttons.Controls.Add(close);
@@ -94,20 +94,20 @@ internal sealed class RunHistoryDialog : Form
         if (current?.CodeError is { Length: > 0 } error) lines.Add(error);
         if (item?.Run is {} run)
         {
-            lines.Add($"Execution: {run.State}");
-            if (item.Delivery.Length > 0) lines.Add($"Result delivery: {item.Delivery}");
+            lines.Add(L.F("run_execution", run.State));
+            if (item.Delivery.Length > 0) lines.Add(L.F("run_delivery", item.Delivery));
             if (item.Error.Length > 0) lines.Add(item.Error);
-            if (run.ExitKnown) lines.Add($"Exit code: {run.ExitCode}");
-            if (run.Cwd.Length > 0) lines.Add($"Directory: {run.Cwd}");
-            if (run.Language.Length > 0) lines.Add($"Language: {run.Language}");
+            if (run.ExitKnown) lines.Add(L.F("run_exit_code", run.ExitCode));
+            if (run.Cwd.Length > 0) lines.Add(L.F("run_directory", run.Cwd));
+            if (run.Language.Length > 0) lines.Add(L.F("run_language", run.Language));
             lines.Add("");
-            lines.Add("Command");
+            lines.Add(L.T("run_command"));
             lines.Add(run.Code);
             lines.Add("");
-            lines.Add(run.Truncated ? "Output (truncated)" : "Output");
-            lines.Add(run.Output.Length > 0 ? run.Output : "No output recorded");
+            lines.Add(run.Truncated ? L.T("run_output_truncated") : L.T("transcript_output"));
+            lines.Add(run.Output.Length > 0 ? run.Output : L.T("run_no_output"));
         }
-        else lines.Add("Select a run to view its result.");
+        else lines.Add(L.T("run_select"));
         string value = string.Join(Environment.NewLine, lines).ReplaceLineEndings(Environment.NewLine);
         if (value != details.Text) details.Text = value;
         returnResult.Visible = item?.CanReturn == true;

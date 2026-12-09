@@ -113,6 +113,29 @@ are plain Kotlin, so `./gradlew :app:testDebugUnitTest` runs their JUnit
 tests (`PinyinEngineTest`, `KeyboardLayoutTest`, `WorkspaceLayoutTest`,
 ports of the HarmonyOS host tests) without a device.
 
+## Languages
+
+The shell speaks English and Simplified Chinese (ADR 0412). Every display
+string lives in `app/src/main/res/values/strings.xml` (English, the default)
+and `values-zh-rCN/strings.xml` (Simplified Chinese), under the same key:
+snake_case, prefixed by area (`chat_`, `network_`, `terminal_`, `keyboard_`,
+`common_`…). To add one, put it in both files with the same positional
+arguments (`%1$s`, `%1$d`) and read it with `stringResource(R.string.x)` in a
+composable or `getString` elsewhere; helpers the JUnit tests call take the
+text as a parameter. Counts are phrased without plural resources. A literal
+that is the same in both languages (a brand, a protocol word, a key cap)
+stays in code with a trailing `// i18n: <why>` comment, which
+`scripts/check-i18n.py` accepts. Text the Rust core renders arrives in the
+view model already in the right language, and the shell never compares it.
+
+The core is told the language once in `MusterConfig.locale` (the catalog's
+`core_locale`: `en` or `zh-Hans`), and again with `SetLocale` whenever
+`MainActivity` is created. On Android 13 and later Settings → Display and
+keyboard → Language picks System, English or 简体中文 through
+`LocaleManager.setApplicationLocales`, the same per-app choice Android
+Settings offers (`res/xml/locales_config.xml`); the activity is recreated,
+not the core. Below Android 13 the app follows the system language.
+
 ## Not verified yet
 
 Nothing here has been compiled with the Android SDK, and nothing has run on
@@ -147,3 +170,10 @@ alignment above that passed the modifier positionally (Material 3 takes the
 headline first); they were fixed. Gradle, the Android SDK, an emulator and a
 device were still not available, so the keyboard, the fold tracking and the
 split screens have not been run.
+
+2026-12-09, languages: the English and Simplified Chinese catalogs, the
+`core_locale` hand-off and the Language setting compile with Gradle and the
+Android SDK (`:app:compileDebugKotlin`, and `:app:testDebugUnitTest` passes),
+and `scripts/check-i18n.py` reports nothing for this shell. Neither language
+switch, in the app or in Android Settings, has been tried on a device or an
+emulator.

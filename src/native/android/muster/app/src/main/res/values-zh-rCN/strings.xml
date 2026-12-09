@@ -1,0 +1,392 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simplified Chinese (ADR 0412): the same keys and format arguments as values/strings.xml. -->
+<resources>
+
+    <!-- The language the app's own catalog resolved, passed to the Rust core (ADR 0412). Not display text. -->
+    <string name="core_locale">zh-Hans</string>
+
+    <!-- Shared words -->
+    <string name="common_back">返回</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_close">关闭</string>
+    <string name="common_copy">复制</string>
+    <string name="common_create">创建</string>
+    <string name="common_done">完成</string>
+    <string name="common_paste">粘贴</string>
+    <string name="common_refresh">刷新</string>
+    <string name="common_remove">移除</string>
+    <string name="common_remove_named">移除 %1$s</string>
+    <string name="common_retry">重试</string>
+    <string name="common_run">运行</string>
+    <string name="common_save">保存</string>
+    <string name="common_selected">已选择</string>
+    <string name="common_stop">停止</string>
+    <string name="common_unknown_screen">未知页面</string>
+
+    <!-- Relative times -->
+    <string name="time_now">刚刚</string>
+    <string name="time_minutes_ago">%1$d 分钟前</string>
+    <string name="time_hours_ago">%1$d 小时前</string>
+    <string name="time_one_day_ago">1 天前</string>
+    <string name="time_days_ago">%1$d 天前</string>
+
+    <!-- Screen titles and workspaces -->
+    <string name="title_welcome">欢迎</string>
+    <string name="title_invite_device">邀请设备</string>
+    <string name="title_joining">正在加入</string>
+    <string name="title_device">设备</string>
+    <string name="title_chat">对话</string>
+    <string name="title_terminal">终端</string>
+    <string name="title_files">文件</string>
+    <string name="title_git_log">Git 日志</string>
+    <string name="workspace_agents">智能体</string>
+    <string name="workspace_terminals">终端</string>
+    <string name="workspace_welcome_terminals">在左侧选择一个终端，即可查看并输入。</string>
+    <string name="workspace_welcome_desktop_chats">在左侧选择一个对话，或开始新对话。对话会显示在一台 Mac 上的桌面应用中，回复也从那里读取。</string>
+    <string name="workspace_welcome_agents">在左侧选择一个 Claude 或 Codex 会话，即可跟进并向它发送消息。</string>
+
+    <!-- Display -->
+    <string name="display_layout">布局</string>
+    <string name="display_layout_automatic">自动</string>
+    <string name="display_layout_stacked">上下分屏</string>
+    <string name="display_layout_side">左右分屏</string>
+    <string name="display_layout_single">单栏</string>
+
+    <!-- Agents -->
+    <string name="agent_new_session">新建会话</string>
+    <string name="agent_creating_session">正在创建会话…</string>
+    <string name="agent_list_empty">所选设备上的 Codex 和 Claude 会话会显示在这里。</string>
+    <string name="agent_process_alive">进程仍在运行</string>
+    <string name="agent_state_working">工作中</string>
+    <string name="agent_state_needs_you">需要你处理</string>
+    <string name="agent_state_idle">空闲</string>
+    <string name="agent_state_ended">已结束</string>
+    <string name="agent_state_unknown">未知</string>
+
+    <!-- A conversation -->
+    <string name="chat_actions">对话操作</string>
+    <string name="chat_model_and_effort">模型与推理强度</string>
+    <string name="chat_parent_session">父会话</string>
+    <string name="chat_tab_chat">对话</string>
+    <string name="chat_tab_activity">活动</string>
+    <string name="chat_tab_terminal">终端</string>
+    <string name="chat_terminal_start">启动</string>
+    <string name="chat_terminal_end">结束</string>
+    <string name="chat_terminal_restart">重启</string>
+    <string name="chat_terminal_starting">正在启动终端…</string>
+    <string name="chat_terminal_stopped">终端已停止</string>
+    <string name="chat_activity_tracing">追踪</string>
+    <string name="chat_activity_subagents">子智能体</string>
+    <string name="chat_activity_sessions">会话</string>
+    <string name="chat_trace_caption">执行追踪 · 时长为近似值</string>
+    <string name="chat_trace_duration">≈ %1$d 秒</string>
+    <string name="chat_load_earlier_events">加载较早事件</string>
+    <string name="chat_no_trace_events">还没有执行事件</string>
+    <string name="chat_no_subagents">没有子智能体</string>
+    <string name="chat_no_sessions">没有会话</string>
+    <string name="chat_loading_conversation">正在加载对话…</string>
+    <string name="chat_no_messages">还没有消息</string>
+    <string name="chat_load_newer">加载较新内容</string>
+    <string name="chat_load_earlier">加载较早内容</string>
+    <string name="chat_jump_to_latest">跳到最新</string>
+    <string name="chat_queue_title">待发消息 · %1$d</string>
+    <string name="chat_queue_delete">删除待发消息</string>
+    <string name="chat_follow_up">继续追问</string>
+    <string name="chat_use_suggestion">使用建议</string>
+    <string name="chat_use">使用</string>
+    <string name="chat_add_attachment">添加附件</string>
+    <string name="chat_photo_library">照片图库</string>
+    <string name="chat_add_files">添加文件</string>
+    <string name="chat_send_message">发送消息</string>
+    <string name="chat_attachment_limit">最多 %1$d 个文件，共 %2$s。</string>
+    <string name="chat_attachment_unreadable">无法读取文件</string>
+    <string name="chat_unconfirmed_title">上一条消息还没有在 Mac 上确认送达</string>
+    <string name="chat_unconfirmed_body">请先在 Mac 上查看这个对话。那条消息确实没有出现，再继续发送。</string>
+    <string name="chat_unconfirmed_send">确认未送达，继续发送</string>
+    <string name="chat_question_select_all">可多选</string>
+    <string name="chat_question_select_one">单选</string>
+    <string name="chat_question_other">其他</string>
+    <string name="chat_question_other_detail">输入自己的回答</string>
+    <string name="chat_question_your_answer">你的回答</string>
+    <string name="chat_optional_answer">可选回答</string>
+    <string name="chat_input_needed">需要你的输入</string>
+    <string name="chat_approval_needed">需要批准</string>
+    <string name="chat_submitting">正在提交…</string>
+    <string name="chat_submit_answers">提交回答</string>
+    <string name="chat_check_answer_on_desktop">重试前请先在桌面应用中核对回答。</string>
+    <string name="chat_loading_steps">正在加载步骤…</string>
+    <string name="chat_tool_activity">工具活动</string>
+    <string name="chat_tool_output">输出</string>
+    <string name="chat_tool_output_received">收到的输出</string>
+    <string name="chat_tool_arguments">参数</string>
+    <string name="chat_changed_files">%1$d 个文件已更改</string>
+    <string name="chat_changes_incomplete">部分已记录的更改无法显示</string>
+    <string name="chat_change_from">原为 %1$s</string>
+    <string name="chat_change_add">新增</string>
+    <string name="chat_change_update">修改</string>
+    <string name="chat_change_delete">删除</string>
+    <string name="chat_change_rename">重命名</string>
+
+    <!-- A SimpleDateFormat pattern for a turn's end time; its last space separates the time from the day. -->
+    <string name="chat_stamp_pattern">M月d日 HH:mm:ss</string>
+    <string name="chat_usage_counts">输入 %1$s · 输出 %2$s</string>
+    <string name="chat_usage_turn">轮次 %1$s · 缓存命中 %2$s</string>
+    <string name="chat_usage_turn_no_hit">轮次 %1$s · 缓存命中不可用</string>
+    <string name="chat_usage_partial_turn">部分轮次 %1$s · 缓存命中不可用</string>
+    <string name="chat_usage_unavailable">Token 用量不可用</string>
+    <string name="chat_usage_requests">%1$d 次请求 · 读取 %2$s · 写入 %3$s token</string>
+    <string name="chat_usage_requests_no_breakdown">%1$d 次请求 · Token 明细不可用</string>
+    <string name="chat_cache_ttl_unavailable">缓存 TTL 不可用</string>
+    <string name="chat_cache_until">%1$s · 有效至 %2$s</string>
+    <string name="chat_cache_estimated_expiry">预计过期 %1$s</string>
+    <string name="chat_cache_first_request_hit">首个请求命中 %1$s</string>
+    <string name="chat_cache_observed_gap">首个请求前观察到的间隔：%1$s 秒。命中与未命中都不能证明 TTL。</string>
+    <string name="chat_cache_no_expiry">未收到过期数据</string>
+    <string name="chat_cache_hit_rate_note">轮次命中率 = 缓存读取 ÷ 本轮所有请求的全部输入。输入包含缓存读取和写入。</string>
+    <string name="chat_cost_unavailable">费用不可用</string>
+    <string name="chat_cost_recorded">记录 $%1$.5f 美元</string>
+    <string name="chat_cost_estimated">预估 $%1$.5f 美元</string>
+    <string name="chat_end_time_unavailable">结束时间不可用</string>
+    <string name="chat_compact_context">压缩后的上下文</string>
+    <string name="chat_image_preview">图片预览</string>
+    <string name="chat_image">图片</string>
+    <string name="chat_preview_shortened">预览已缩短</string>
+    <string name="chat_code_block">代码</string>
+    <string name="chat_options_model">模型</string>
+    <string name="chat_options_reasoning">推理</string>
+    <string name="chat_options_effort">推理强度</string>
+
+    <!-- Commands run from a conversation -->
+    <string name="code_review_command">审阅命令</string>
+    <string name="code_review_hint">命令结束后，退出码和输出会发回此对话。</string>
+    <string name="code_run_and_return">运行并返回结果</string>
+    <string name="code_recent_runs">最近运行</string>
+    <string name="code_execution_result">执行结果</string>
+    <string name="code_exit_code">退出码 %1$d</string>
+    <string name="code_output_truncated">输出已截断</string>
+    <string name="code_no_output">没有输出</string>
+    <string name="code_waiting_for_output">正在等待输出…</string>
+    <string name="code_return_result">将结果返回对话</string>
+
+    <!-- Desktop chats -->
+    <string name="desktop_chats_through">通过 %1$s。每台 Mac 显示的 %2$s 聊天都相同；这台忙时会改用另一台。</string>
+    <string name="desktop_chats_finding_mac">正在寻找可以显示 %1$s 对话的 Mac…</string>
+    <string name="desktop_chats_new">新建聊天</string>
+    <string name="desktop_chats_loading_all">正在加载全部对话…</string>
+    <string name="desktop_chats_conversations">对话</string>
+    <string name="desktop_chats_not_chat_mode">%1$s 在 %2$s 上未处于 Chat 模式。</string>
+    <string name="desktop_chats_switching">正在切换…</string>
+    <string name="desktop_chats_switch_mode">切换到聊天模式</string>
+    <string name="desktop_chats_none">没有对话</string>
+
+    <!-- New session -->
+    <string name="new_session_the_device">该设备</string>
+    <string name="new_session_device">设备</string>
+    <string name="new_session_this_device_named">%1$s（本机）</string>
+    <string name="new_session_provider">提供方</string>
+    <string name="new_session_folder">文件夹</string>
+    <string name="new_session_absolute_folder">%1$s 上的文件夹绝对路径</string>
+    <string name="new_session_browse_folders">浏览 %1$s 上的文件夹</string>
+    <string name="new_session_places">最近、项目和环境</string>
+    <string name="new_session_catboss_model">CatBoss 模型 ID</string>
+    <string name="new_session_model_default">模型（提供方默认）</string>
+    <string name="new_session_choose_model">选择模型</string>
+    <string name="new_session_provider_default">提供方默认</string>
+    <string name="new_session_use_catboss">使用 CatBoss 网关</string>
+    <string name="new_session_catboss_hint">会话将通过该设备上的 CatBoss 网关使用此模型运行。</string>
+    <string name="new_session_model_hint">留空则使用提供方的默认模型。列表显示该提供方以前提供过的模型。</string>
+    <string name="new_session_first_message">第一条消息</string>
+    <string name="new_session_first_message_hint">在那台 Mac 的应用中新建会话并发送此消息。那台 Mac 锁屏时，Muster 会检查你的锁屏操作权限。</string>
+    <string name="new_session_folders">文件夹</string>
+    <string name="new_session_up_to">返回上级 %1$s</string>
+    <string name="new_session_folders_truncated">仅显示前 500 个文件夹；输入路径可继续深入。</string>
+    <string name="new_session_no_subfolders">没有子文件夹</string>
+    <string name="new_session_home_folder">主目录</string>
+    <string name="new_session_use_folder">使用此文件夹</string>
+
+    <!-- Files and Git -->
+    <string name="file_recorded_changes">本轮记录的更改</string>
+    <string name="file_current_contents">当前文件内容</string>
+    <string name="file_preview_truncated">预览已截断</string>
+    <string name="file_current_file">当前文件</string>
+    <string name="file_preview_unavailable">无法预览：%1$s</string>
+    <string name="file_binary">二进制文件：%1$s 的二进制数据</string>
+
+    <!-- Terminals -->
+    <string name="terminal_new_window">新建窗口</string>
+    <string name="terminal_list_empty">所选设备上的终端会话会显示在这里。</string>
+    <string name="terminal_tap_to_type">轻点终端即可输入</string>
+    <string name="terminal_ended">已结束 · %1$s</string>
+    <string name="terminal_type_here">在此输入</string>
+
+    <!-- Device picker -->
+    <string name="device_picker_all">所有设备</string>
+    <string name="device_picker_all_detail">所有设备上的会话</string>
+    <string name="device_picker_choose">选择设备，%1$d 台在线，共 %2$d 台</string>
+    <string name="device_picker_title">设备</string>
+    <string name="device_picker_search">搜索设备</string>
+    <string name="device_picker_online">在线 · %1$d</string>
+    <string name="device_picker_offline">离线 · %1$d</string>
+    <string name="device_picker_no_match">没有与“%1$s”匹配的设备</string>
+
+    <!-- Chrome extension (Agent Halo Browser) -->
+    <string name="browser_extension">Chrome 扩展</string>
+    <string name="browser_connected">已连接</string>
+    <string name="browser_setup_needed">需要设置</string>
+    <string name="browser_checking">正在检查目标设备…</string>
+    <string name="browser_set_up_native_host">1. 设置原生宿主</string>
+    <string name="browser_load_unpacked_hint">在 Chrome 中打开“开发者模式”，选择“加载已解压的扩展程序”，然后选择 AgentHaloBrowser 文件夹。Chrome 会请求浏览器调试权限。</string>
+    <string name="browser_remote_setup_hint">在目标 Mac 上打开 Muster → 设置 → Chrome 扩展并完成安装，然后回到这里检查连接。</string>
+    <string name="browser_check_connection">检查连接</string>
+    <string name="browser_remote_access">远程访问与锁屏操作</string>
+    <string name="browser_permissions_hint">在“网络 → 设备 → 权限”中为这台设备授予 browser.view（读取页面）和 browser.control（修改页面）。这些权限与智能体访问权限相互独立。</string>
+    <string name="browser_locked_hint">如果 Mac 已锁屏，还需授予 locked.control，并在目标设备上开启“锁屏时允许控制”。每个远程请求都需验证身份。浏览器操作期间 Mac 保持锁屏，无需遮罩或临时解锁。</string>
+    <string name="browser_request">浏览器请求</string>
+    <string name="browser_list_tabs">列出标签页</string>
+    <string name="browser_connection_test">连接测试</string>
+    <string name="browser_snapshot_hint">请先用 tabId 执行 snapshot。click/type/press 还需要该 snapshot 中的 document 和 ref。</string>
+    <string name="browser_run_authenticate">运行并认证</string>
+    <string name="browser_result">结果</string>
+    <string name="browser_waiting">正在等待浏览器…</string>
+
+    <!-- Network: onboarding, invites and joins -->
+    <string name="network_relay_not_set">Relay：未设置</string>
+    <string name="network_relay_value">Relay 地址：%1$s</string>
+    <string name="network_scan_invite">扫描邀请</string>
+    <string name="network_create">创建网络</string>
+    <string name="network_paste_invite">粘贴邀请</string>
+    <string name="network_new">新建网络</string>
+    <string name="network_name">网络名称</string>
+    <string name="network_join_title">加入网络</string>
+    <string name="network_paste_invite_hint">粘贴管理员设备上显示的邀请文本。</string>
+    <string name="network_join">加入</string>
+    <string name="network_use_relay">使用此 Relay</string>
+    <string name="network_relay_footer">此设备在这里注册，以便成员从任何地方访问它。TCP/TLS 和 UDP/QUIC 共用 host:port，并自动选择。两者都会验证服务器证书。加入网络后会切换到其邀请中的 Relay。</string>
+    <string name="network_approve_named">批准 %1$s</string>
+    <string name="network_wants_to_join">%1$s 请求加入</string>
+    <string name="network_approve_ellipsis">批准…</string>
+    <string name="network_reject">拒绝</string>
+    <string name="network_this_device_badge">本设备</string>
+    <string name="network_admin_badge">管理员</string>
+    <string name="network_role">网络角色</string>
+    <string name="network_role_member">成员</string>
+    <string name="network_role_admin">管理员</string>
+    <string name="network_clear_port_rules">清除已保存的端口规则</string>
+    <string name="network_provider_id">提供方 ID</string>
+    <string name="network_add_provider">添加提供方</string>
+    <string name="network_add_port">添加端口</string>
+    <string name="network_invite_qr">邀请二维码</string>
+    <string name="network_invite_expires">%1$d:%2$s 后过期</string>
+    <string name="network_invite_expired">已过期</string>
+    <string name="network_new_invite">新建邀请</string>
+    <string name="network_invite_hint">在手机上扫码，或在桌面设备上粘贴文本。一个邀请只能加入一台设备；之后请在这里批准。</string>
+    <string name="network_invite_device">邀请设备</string>
+
+    <!-- A device -->
+    <string name="device_not_found">设备不存在</string>
+    <string name="device_kind">类型</string>
+    <string name="device_role">角色</string>
+    <string name="device_virtual_ip">虚拟 IP</string>
+    <string name="device_fingerprint">指纹</string>
+    <string name="device_link">链路</string>
+    <string name="device_version">版本</string>
+    <string name="device_commit">提交</string>
+    <string name="device_not_reported">未上报</string>
+    <string name="device_section_use">使用</string>
+    <string name="device_chrome_browser">Chrome 浏览器</string>
+    <string name="device_agent_sessions">智能体会话</string>
+    <string name="device_cover_screen">遮罩其屏幕</string>
+    <string name="device_uncover_screen">解除其屏幕遮罩</string>
+    <string name="device_access_other">访问其他设备</string>
+    <string name="device_change_access">更改访问权限…</string>
+    <string name="device_access_for">%1$s 的访问权限</string>
+    <string name="device_presence_key">Presence 密钥</string>
+    <string name="device_presence_enrolled">已登记</string>
+    <string name="device_presence_not_enrolled">未登记</string>
+    <string name="device_enroll_current_key">登记当前密钥…</string>
+    <string name="device_enroll_ellipsis">登记…</string>
+    <string name="device_revoke_ellipsis">撤销…</string>
+    <string name="device_revoke_presence_title">撤销 Presence 密钥？</string>
+    <string name="device_enroll_presence_title">登记 Presence 密钥？</string>
+    <string name="device_grant_locked_control">同时授予锁屏控制</string>
+    <string name="device_revoke">撤销</string>
+    <string name="device_enroll">登记</string>
+    <string name="device_remove_from_network">从网络中移除</string>
+    <string name="device_remove_title">移除 %1$s？</string>
+    <string name="device_remove_body">它的链路会在两秒内关闭，没有新邀请将无法重新加入。</string>
+    <string name="device_locked_use">锁屏操作</string>
+    <string name="device_force_cover">强制遮罩</string>
+
+    <!-- SSH -->
+    <string name="ssh_user">用户</string>
+    <string name="ssh_port">端口</string>
+    <string name="ssh_hint">使用这台手机的设备密钥登录。请在目标设备上配置 Muster SSH 登录命令，并授权这台手机访问 TCP 22。</string>
+    <string name="ssh_connect">连接</string>
+
+    <!-- Settings -->
+    <string name="settings_title">设置</string>
+    <string name="settings_join_waiting">设置，有设备在等待加入</string>
+    <string name="settings_group_permissions">成员权限</string>
+    <string name="settings_group_display">显示与键盘</string>
+    <string name="settings_group_network">网络</string>
+    <string name="settings_group_device">这台设备</string>
+    <string name="settings_language">语言</string>
+    <string name="settings_language_system">跟随系统</string>
+    <string name="settings_language_footer">与 Android 设置 › 应用 › Muster › 语言中的选择相同。</string>
+    <string name="settings_access_mode">网络访问模式</string>
+    <string name="settings_access_basic">基本</string>
+    <string name="settings_access_advanced">高级</string>
+    <string name="settings_use_basic">改用基本模式</string>
+    <string name="settings_use_advanced">改用高级模式</string>
+    <string name="settings_half_fold">半折叠工作区</string>
+    <string name="settings_half_fold_hint">上下分屏：在水平折痕上方阅读，在下方输入和回应。左右分屏：沿竖直折痕把列表放在对话或终端旁边。自动：跟随手机的折叠方式。</string>
+    <string name="settings_muster_keyboard">Muster 内置键盘</string>
+    <string name="settings_muster_keyboard_hint">在每个输入框中提供拼音中文与英文、数字和符号；宽度达到 560 dp 时使用 MacBook 布局。默认关闭，使用系统键盘。</string>
+    <string name="settings_terminal_keyboard">终端中使用 Muster 内置键盘</string>
+    <string name="settings_terminal_keyboard_hint">默认开启：直接向会话输入，并提供系统键盘没有的 Esc、F 功能键、Ctrl 和 Alt。</string>
+    <string name="settings_device_key">密钥：%1$s</string>
+    <string name="settings_presence_key_keystore">Presence 密钥：Android Keystore，生物识别</string>
+    <string name="settings_presence_key_none">Presence 密钥：无（请设置屏幕锁定）</string>
+    <string name="settings_device_version">版本：%1$s</string>
+    <string name="settings_device_commit">提交：%1$s</string>
+    <string name="settings_ssh_public_key">SSH 公钥</string>
+
+    <!-- Voice input -->
+    <string name="voice_title">语音输入</string>
+    <string name="voice_set_up">设置语音输入</string>
+    <string name="voice_unavailable">这台设备不支持语音输入。</string>
+    <string name="voice_service">服务：%1$s</string>
+    <string name="voice_api_url">API 地址</string>
+    <string name="voice_model_placeholder">语音转文字模型</string>
+    <string name="voice_language">语言</string>
+    <string name="voice_language_placeholder">可选，如 zh 或 en；留空自动识别</string>
+    <string name="voice_api_key">API 密钥</string>
+    <string name="voice_api_key_saved">已保存；留空则保留</string>
+    <string name="voice_api_key_required">必填</string>
+    <string name="voice_show_microphone">在输入框显示麦克风</string>
+    <string name="voice_test_connection">测试连接</string>
+    <string name="voice_delete_api_key">删除 API Key</string>
+    <string name="voice_footer">点输入框里的麦克风开始录音，最长 120 秒；录音发送到上面的服务转成文字，再接在草稿后面。Muster 不保存录音，也不把录音或 API Key 写进日志。API Key 只写不读，只留在这台设备上。测试连接使用已保存的设置。</string>
+
+    <!-- The in-app keyboard -->
+    <string name="keyboard_enter_newline">换行</string>
+    <string name="keyboard_enter_return">回车</string>
+    <string name="keyboard_enter_done">完成</string>
+
+    <!-- The key that opens the numbers and symbols pages. -->
+    <string name="keyboard_numbers_key">符</string>
+    <string name="keyboard_shift">Shift 键</string>
+    <string name="keyboard_caps_lock">大写锁定</string>
+    <string name="keyboard_delete">删除</string>
+    <string name="keyboard_hide">隐藏键盘</string>
+    <string name="keyboard_dictionary_loading">词库加载中…</string>
+    <string name="keyboard_caps_lock_hint">caps lock：轻点切换中/英，按住锁定大写</string>
+    <string name="keyboard_key_home">Home 键</string>
+    <string name="keyboard_key_end">End 键</string>
+    <string name="keyboard_key_page_up">向上翻页</string>
+    <string name="keyboard_key_page_down">向下翻页</string>
+    <string name="keyboard_key_left">左箭头</string>
+    <string name="keyboard_key_up">上箭头</string>
+    <string name="keyboard_key_down">下箭头</string>
+    <string name="keyboard_key_right">右箭头</string>
+</resources>

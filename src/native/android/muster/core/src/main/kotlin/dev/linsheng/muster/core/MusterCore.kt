@@ -77,6 +77,12 @@ data class MusterConfig(
     val allowLoopback: Boolean = false,
     /** The app's release version the core reports (settings, heartbeat). */
     val version: String = "",
+    /**
+     * The display language the app's own catalog resolved, as a BCP 47 tag
+     * ("en", "zh-Hans"; ADR 0412), so Rust text matches the shell's. Empty
+     * leaves the core's default (English).
+     */
+    val locale: String = "",
 ) {
     fun toJson(): ByteArray = JSONObject().apply {
         put("dir", dir)
@@ -87,6 +93,7 @@ data class MusterConfig(
         put("bind", bind)
         put("allow_loopback", allowLoopback)
         if (version.isNotEmpty()) put("version", version)
+        if (locale.isNotEmpty()) put("locale", locale)
     }.toString().toByteArray()
 }
 
@@ -156,9 +163,9 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
         override fun onEffect(id: Long, bytes: ByteArray) {
             val effect = runCatching { Effect.parseFrom(bytes) }.getOrNull()
             if (effect == null) {
-                answer(id, ok = false, error = "undecodable effect")
+                answer(id, ok = false, error = "undecodable effect") // i18n: error text for the core
             } else if (!_effects.tryEmit(id to effect)) {
-                answer(id, ok = false, error = "shell busy")
+                answer(id, ok = false, error = "shell busy") // i18n: error text for the core
             }
         }
 
@@ -335,6 +342,9 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
     /** Diagnostics the shell read, saved by a member under /tmp/muster-reports; the result is a toast. */
     fun uploadDiagnostics(device: String, kind: String = "performance", data: ByteArray) =
         send(intent { uploadDiagnostics = uploadDiagnostics { deviceId = device; this.kind = kind; this.data = ByteString.copyFrom(data) } })
+    /** The display language changed while the core runs (ADR 0412): the app catalog's `core_locale` tag. */
+    fun setLocale(tag: String) = send(intent { setLocale = tag })
+
     /** kind 1 APNs, 2 FCM, 3 HarmonyOS. */
     fun setPushToken(kind: Int, token: ByteArray) =
         send(intent { setPushToken = setPushToken { this.kind = kind; this.token = ByteString.copyFrom(token) } })

@@ -9,13 +9,22 @@ import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { FlexPreference, flexPreference, FoldGeometry, WorkspaceArea } from './WorkspaceLayout';
 
+/** Why the layout preference is not persisted; Settings words it from the catalog. */
+export enum PreferenceError {
+  None = '',
+  /** The stored preference could not be read. */
+  Load = 'load',
+  /** The choice holds for this run only. */
+  Save = 'save',
+}
+
 @ObservedV2
 export class FoldDisplay {
   @Trace geometry: FoldGeometry = new FoldGeometry();
   @Trace preference: FlexPreference = FlexPreference.Automatic;
   /** Forced top and bottom shows upside down (the other landscape). */
   @Trace flipped: boolean = false;
-  @Trace preferenceError: string = '';
+  @Trace preferenceError: PreferenceError = PreferenceError.None;
   private mainWindow: window.Window | null = null;
   private store: preferences.Preferences | null = null;
   private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
@@ -29,7 +38,7 @@ export class FoldDisplay {
       this.preference = flexPreference(String(this.store.getSync('flexPreference', 'automatic')));
       this.flipped = this.store.getSync('flexFlipped', false) === true;
     } catch (_) {
-      this.preferenceError = 'Display preference could not be loaded.';
+      this.preferenceError = PreferenceError.Load;
     }
   }
 
@@ -47,12 +56,12 @@ export class FoldDisplay {
 
   private save(key: string, value: preferences.ValueType): void {
     try {
-      if (this.store === null) throw new Error('preferences unavailable');
+      if (this.store === null) throw new Error('preferences unavailable'); // i18n: caught below
       this.store.putSync(key, value);
-      this.store.flush().then((): void => { this.preferenceError = ''; })
-        .catch((): void => { this.preferenceError = 'Display preference applies for this run only.'; });
+      this.store.flush().then((): void => { this.preferenceError = PreferenceError.None; })
+        .catch((): void => { this.preferenceError = PreferenceError.Save; });
     } catch (_) {
-      this.preferenceError = 'Display preference applies for this run only.';
+      this.preferenceError = PreferenceError.Save;
     }
   }
 

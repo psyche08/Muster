@@ -1,6 +1,7 @@
 package dev.linsheng.muster.app.input
 
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.linsheng.muster.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -154,15 +157,25 @@ class KeyboardTarget(
     val paste: (() -> Unit)? = null,
 )
 
+/** What Enter does in the field holding the keyboard: the key's label, and whether the MacBook layout's return key shows it. */
+enum class EnterKey(@StringRes val label: Int, val hint: Boolean) {
+    /** A multi-line field: a line break. */
+    NEWLINE(R.string.keyboard_enter_newline, false),
+    /** A terminal: the Return key itself. */
+    RETURN(R.string.keyboard_enter_return, false),
+    /** A single-line field: done (submit, or close the keyboard). */
+    DONE(R.string.keyboard_enter_done, true),
+}
+
 /** The field (or terminal) the keyboard currently types into; the root shows the keyboard while one is set. */
 object KeyboardHost {
-    class Session(val target: KeyboardTarget, val enterLabel: String, val compact: Boolean)
+    class Session(val target: KeyboardTarget, val enter: EnterKey, val compact: Boolean)
 
     var session by mutableStateOf<Session?>(null)
         private set
 
-    fun show(target: KeyboardTarget, enterLabel: String, compact: Boolean) {
-        session = Session(target, enterLabel, compact)
+    fun show(target: KeyboardTarget, enter: EnterKey, compact: Boolean) {
+        session = Session(target, enter, compact)
     }
 
     /** Hides the keyboard if `target` still owns it (a later field may have taken over). */
@@ -292,7 +305,7 @@ private class Held(val shift: Boolean, val ctrl: Boolean, val alt: Boolean, val 
 private val REPEATING_EDITS = setOf("left", "up", "down", "right", "pageup", "pagedown")
 
 /** The keyboard's state and key logic; the composables below only draw it. */
-private class KeyboardState(val target: KeyboardTarget, val enterLabel: String, val clipboard: () -> String?) {
+private class KeyboardState(val target: KeyboardTarget, val enterLabel: String, val enterHint: Boolean, val clipboard: () -> String?) {
     var page by mutableStateOf(Page.LETTERS)
     /** Shift, Ctrl, Alt (option), Command and fn: 0 off, 1 for the next key, 2 locked. */
     var shift by mutableIntStateOf(0)
@@ -603,7 +616,7 @@ private class KeyboardState(val target: KeyboardTarget, val enterLabel: String, 
     fun lit(key: MacKey): Boolean = key.id == "return" || level(key.id) > 0
 
     /** Return shows what Enter does when it is more than a new line (send, done). */
-    val returnHint: String get() = if (enterLabel == "换行" || enterLabel == "回车") "" else enterLabel
+    val returnHint: String get() = if (enterHint) enterLabel else ""
 
     fun toggleLanguage() {
         val composer = Pinyin.composer
@@ -623,16 +636,17 @@ private class KeyboardState(val target: KeyboardTarget, val enterLabel: String, 
 }
 
 /**
- * The keyboard. `enterLabel` is what Enter does in this field, shown on the
- * key; `compact` draws shorter keys so the keyboard and its field fit below a
+ * The keyboard. `enter` is what Enter does in this field, shown on the key;
+ * `compact` draws shorter keys so the keyboard and its field fit below a
  * half-fold crease. The root shows it below the content while a field holds it.
  */
 @Composable
-fun MusterKeyboard(target: KeyboardTarget, enterLabel: String = "换行", compact: Boolean = false, modifier: Modifier = Modifier) {
+fun MusterKeyboard(target: KeyboardTarget, enter: EnterKey = EnterKey.NEWLINE, compact: Boolean = false, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val density = LocalDensity.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val state = remember(target) { KeyboardState(target, enterLabel) { clipboard.getText()?.text } }
+    val enterLabel = stringResource(enter.label)
+    val state = remember(target) { KeyboardState(target, enterLabel, enter.hint) { clipboard.getText()?.text } }
     var width by remember { mutableStateOf(0.dp) }
     val wide = width >= MAC_MIN_WIDTH
     LaunchedEffect(target) {
@@ -755,7 +769,7 @@ private fun PhoneLayout(state: KeyboardState, compact: Boolean, gap: Dp) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
             Cap(Modifier.weight(1.45f).height(height), variant, 8.dp, false, { state.toggleShift() }) {
-                Icon(Icons.Outlined.ArrowUpward, if (state.shift == 2) "Caps lock" else "Shift",
+                Icon(Icons.Outlined.ArrowUpward, stringResource(if (state.shift == 2) R.string.keyboard_caps_lock else R.string.keyboard_shift),
                     tint = if (state.shift == 2) MaterialTheme.colorScheme.primary else onSurface)
             }
             Spacer(Modifier.width(3.dp))
@@ -766,7 +780,7 @@ private fun PhoneLayout(state: KeyboardState, compact: Boolean, gap: Dp) {
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) { state.symbols(0).forEach { TextKey(state, it, height) } }
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-            ActionKey(state, if (state.page == Page.NUMBERS) "#+=" else "符", 1.45f, height) {
+            ActionKey(state, if (state.page == Page.NUMBERS) "#+=" else stringResource(R.string.keyboard_numbers_key), 1.45f, height) { // i18n: key cap
                 state.page = if (state.page == Page.NUMBERS) Page.SYMBOLS else Page.NUMBERS
             }
             Spacer(Modifier.width(3.dp))
@@ -778,25 +792,25 @@ private fun PhoneLayout(state: KeyboardState, compact: Boolean, gap: Dp) {
     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
         if (state.raw) {
             // Ctrl or Alt: highlighted while it applies, outlined when locked.
-            ActionKey(state, "ctrl", 1.1f, height, lit = state.ctrl > 0, locked = state.ctrl == 2) { state.toggleCtrl() }
-            ActionKey(state, "alt", 1.1f, height, lit = state.alt > 0, locked = state.alt == 2) { state.toggleAlt() }
+            ActionKey(state, "ctrl", 1.1f, height, lit = state.ctrl > 0, locked = state.ctrl == 2) { state.toggleCtrl() } // i18n: key cap
+            ActionKey(state, "alt", 1.1f, height, lit = state.alt > 0, locked = state.alt == 2) { state.toggleAlt() } // i18n: key cap
         }
-        ActionKey(state, if (state.page == Page.LETTERS) "符" else "ABC", 1.2f, height) {
+        ActionKey(state, if (state.page == Page.LETTERS) stringResource(R.string.keyboard_numbers_key) else "ABC", 1.2f, height) { // i18n: key cap
             state.page = if (state.page == Page.LETTERS) Page.NUMBERS else Page.LETTERS
         }
         // 中/英 with the current language emphasized.
         Cap(Modifier.weight(1.2f).height(height), variant, 8.dp, false, { state.toggleLanguage() }) {
             Row {
-                Text("中", fontSize = 16.sp, fontWeight = if (KeyboardPrefs.chinese) FontWeight.Bold else FontWeight.Normal,
+                Text("中", fontSize = 16.sp, fontWeight = if (KeyboardPrefs.chinese) FontWeight.Bold else FontWeight.Normal, // i18n: key cap: the input language
                     color = if (KeyboardPrefs.chinese) onSurface else MaterialTheme.colorScheme.outline)
                 Text("/", fontSize = 16.sp, color = MaterialTheme.colorScheme.outline)
-                Text("英", fontSize = 16.sp, fontWeight = if (KeyboardPrefs.chinese) FontWeight.Normal else FontWeight.Bold,
+                Text("英", fontSize = 16.sp, fontWeight = if (KeyboardPrefs.chinese) FontWeight.Normal else FontWeight.Bold, // i18n: key cap: the input language
                     color = if (KeyboardPrefs.chinese) MaterialTheme.colorScheme.outline else onSurface)
             }
         }
         if (!state.raw) PunctuationKey(state, 0, height)
         Cap(Modifier.weight(if (state.raw) 3f else 4f).height(height), surface, 8.dp, true, { state.space() }) {
-            Text(if (state.chinese) "拼音" else "space", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (state.chinese) "拼音" else "space", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) // i18n: key cap: the input mode
         }
         if (!state.raw) PunctuationKey(state, 1, height)
         Cap(Modifier.weight(1.6f).height(height), MaterialTheme.colorScheme.primary, 8.dp, false, { state.enter() }) {
@@ -816,7 +830,7 @@ private fun RowScope.PunctuationKey(state: KeyboardState, which: Int, height: Dp
 @Composable
 private fun DeleteKey(state: KeyboardState, modifier: Modifier) {
     Cap(modifier, MaterialTheme.colorScheme.surfaceVariant, 8.dp, false, { state.backspace() }, repeat = true) {
-        Icon(Icons.AutoMirrored.Filled.Backspace, "Delete", tint = MaterialTheme.colorScheme.onSurface)
+        Icon(Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.keyboard_delete), tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -884,7 +898,7 @@ private fun ActionCap(state: KeyboardState, key: MacKey, compact: Boolean) {
                     key.id == "caps" -> {
                         Box(Modifier.size(5.dp).background(if (state.capsLock) Color(0xFF34C759) else Color(0x40808080), CircleShape))
                         Spacer(Modifier.weight(1f))
-                        Text(if (state.chinese) "中" else "英", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (state.chinese) "中" else "英", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) // i18n: key cap: the input language
                     }
                     key.id == "return" -> Text(state.returnHint, fontSize = 10.sp, color = MaterialTheme.colorScheme.onPrimary)
                     key.top.isNotEmpty() -> Text(key.top, fontSize = if (key.id == "fn" || compact) 10.sp else 12.sp, color = legend)
@@ -923,7 +937,7 @@ private fun EditCap(state: KeyboardState, key: MacKey, compact: Boolean) {
         "down" -> Icons.Default.KeyboardArrowDown
         else -> null
     }
-    val name = EDIT_NAMES[key.id] ?: key.id
+    val name = EDIT_NAMES[key.id]?.let { stringResource(it) } ?: key.id
     Cap(
         Modifier.fillMaxWidth().fillMaxHeight().alpha(if (enabled) 1f else 0.4f).semantics { contentDescription = name },
         MaterialTheme.colorScheme.surfaceVariant, 5.dp, false, { if (enabled) state.editAction(key.id) },
@@ -938,9 +952,12 @@ private fun EditCap(state: KeyboardState, key: MacKey, compact: Boolean) {
     }
 }
 
-private val EDIT_NAMES = mapOf(
-    "copy" to "Copy", "paste" to "Paste", "home" to "Home", "end" to "End", "pageup" to "Page up", "pagedown" to "Page down",
-    "left" to "Left arrow", "up" to "Up arrow", "down" to "Down arrow", "right" to "Right arrow",
+/** The edit row's keys as accessibility names them. */
+private val EDIT_NAMES: Map<String, Int> = mapOf(
+    "copy" to R.string.common_copy, "paste" to R.string.common_paste, "home" to R.string.keyboard_key_home,
+    "end" to R.string.keyboard_key_end, "pageup" to R.string.keyboard_key_page_up, "pagedown" to R.string.keyboard_key_page_down,
+    "left" to R.string.keyboard_key_left, "up" to R.string.keyboard_key_up, "down" to R.string.keyboard_key_down,
+    "right" to R.string.keyboard_key_right,
 )
 
 // ---------------------------------------------------------------- top bar
@@ -964,15 +981,22 @@ private fun TopBar(state: KeyboardState, compact: Boolean, wide: Boolean) {
                 }
             }
         } else {
-            Text(if (state.chinese) "拼音" else if (KeyboardPrefs.chinese) "词库加载中…" else "English",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+            // The input mode, named in its own language, until the dictionary is ready.
+            Text(
+                when {
+                    state.chinese -> "拼音" // i18n: the input mode's own name
+                    KeyboardPrefs.chinese -> stringResource(R.string.keyboard_dictionary_loading)
+                    else -> "English" // i18n: the input mode's own name
+                },
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp),
+            )
             if (wide) {
-                Text("caps lock：轻点切换中/英，按住锁定大写", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline,
+                Text(stringResource(R.string.keyboard_caps_lock_hint), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
             }
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(40.dp, 34.dp).clip(RoundedCornerShape(8.dp)).clickable { state.target.hide() }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.KeyboardHide, "Hide keyboard", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Default.KeyboardHide, stringResource(R.string.keyboard_hide), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

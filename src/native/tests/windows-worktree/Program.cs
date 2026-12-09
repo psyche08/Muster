@@ -13,6 +13,9 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // Expectations are the English catalog's text, whatever this machine's display language.
+        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.CurrentUICulture =
+            System.Globalization.CultureInfo.GetCultureInfo("en-US");
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
         Application.EnableVisualStyles();
         Application.SetDefaultFont(WorkspaceStyle.BodyFont);

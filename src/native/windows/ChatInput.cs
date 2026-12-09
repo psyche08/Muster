@@ -102,7 +102,7 @@ internal class ChatInput : TextBox
     int ImportCapacity()
     {
         if (!CanImport || attachments.Count >= countLimit)
-            throw new InvalidOperationException($"This conversation allows up to {countLimit} attachments.");
+            throw new InvalidOperationException(L.F("chat_attachment_count_limit", countLimit));
         return (int)Math.Clamp(RemainingBytes, 0, int.MaxValue);
     }
 
@@ -130,12 +130,12 @@ internal class ChatInput : TextBox
         int capacity = ImportCapacity();
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (file.Length > capacity)
-            throw new InvalidOperationException($"The selected files exceed the {byteLimit:N0}-byte attachment limit.");
+            throw new InvalidOperationException(L.F("chat_attachment_byte_limit", byteLimit));
         var bytes = new byte[(int)file.Length];
         file.ReadExactly(bytes);
         var extension = Path.GetExtension(path);
         using var type = extension.Length > 0 ? Registry.ClassesRoot.OpenSubKey(extension) : null;
-        Add(Path.GetFileName(path), type?.GetValue("Content Type") as string ?? "application/octet-stream",
+        Add(Path.GetFileName(path), type?.GetValue("Content Type") as string ?? "application/octet-stream", // i18n: registry value name
             UnsafeByteOperations.UnsafeWrap(bytes));
     }
 
@@ -147,7 +147,7 @@ internal class ChatInput : TextBox
         {
             if (end <= Capacity) return;
             Exceeded = true;
-            throw new IOException("The PNG exceeds the attachment budget.");
+            throw new IOException("The PNG exceeds the attachment budget."); // i18n: internal; AddImage reports chat_image_too_large
         }
         public override void SetLength(long length) { CheckEnd(length); base.SetLength(length); }
         public override void Write(byte[] buffer, int offset, int count)
@@ -171,11 +171,11 @@ internal class ChatInput : TextBox
         try { image.Save(output, ImageFormat.Png); }
         catch (Exception ex) when (output.Exceeded || ex is NotSupportedException or System.Runtime.InteropServices.ExternalException)
         {
-            throw new InvalidOperationException($"Could not encode this image within the remaining {capacity:N0} bytes.", ex);
+            throw new InvalidOperationException(L.F("chat_image_too_large", capacity), ex);
         }
         if (output.Exceeded || output.Length == 0)
-            throw new InvalidOperationException($"Could not encode this image within the remaining {capacity:N0} bytes.");
-        Add("Pasted image.png", "image/png", ByteString.CopyFrom(output.GetBuffer(), 0, checked((int)output.Length)));
+            throw new InvalidOperationException(L.F("chat_image_too_large", capacity));
+        Add("Pasted image.png", "image/png", ByteString.CopyFrom(output.GetBuffer(), 0, checked((int)output.Length))); // i18n: file name sent with the attachment
     }
 
     public void RemoveAttachment(AgentAttachment attachment)

@@ -7,12 +7,12 @@ namespace Muster.Windows;
 
 internal sealed class InvitePanel : UserControl
 {
-    readonly Panel qr = new() { Name = "InviteQR", Dock = DockStyle.Fill, BackColor = Color.White, AccessibleName = "Network invite QR code" };
+    readonly Panel qr = new() { Name = "InviteQR", Dock = DockStyle.Fill, BackColor = Color.White, AccessibleName = L.T("invite_qr_code") };
     readonly TextBox text = new() { Name = "InviteText", Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical,
-        AccessibleName = "Invitation text" };
+        AccessibleName = L.T("invite_text") };
     readonly Label expiry = new() { Name = "InviteExpiry", AutoSize = true };
-    readonly Button copy = new() { Name = "CopyInvite", Text = "Copy invite", AutoSize = true };
-    readonly Button renew = new() { Name = "RenewInvite", Text = "New invite", AutoSize = true };
+    readonly Button copy = new() { Name = "CopyInvite", Text = L.T("invite_copy"), AutoSize = true };
+    readonly Button renew = new() { Name = "RenewInvite", Text = L.T("invite_new"), AutoSize = true };
     readonly System.Windows.Forms.Timer clock = new() { Interval = 1000 };
 
     BitMatrix? matrix;
@@ -33,14 +33,14 @@ internal sealed class InvitePanel : UserControl
         buttons.Controls.Add(copy);
         buttons.Controls.Add(renew);
         layout.Controls.Add(buttons, 0, 3);
-        layout.Controls.Add(new Label { Text = "Scan on a phone or paste on a desktop. Approve the joining device afterwards.", AutoSize = true }, 0, 4);
+        layout.Controls.Add(new Label { Text = L.T("invite_instructions"), AutoSize = true }, 0, 4);
         Controls.Add(layout);
         qr.Paint += PaintQr;
         qr.Resize += (_, _) => qr.Invalidate();
         copy.Click += (_, _) =>
         {
-            try { copyText(text.Text); copy.Text = "Copied"; }
-            catch (System.Runtime.InteropServices.ExternalException) { copy.Text = "Clipboard busy — retry"; }
+            try { copyText(text.Text); copy.Text = L.T("common_copied"); }
+            catch (System.Runtime.InteropServices.ExternalException) { copy.Text = L.T("common_clipboard_busy"); }
         };
         renew.Click += (_, _) => newInvite();
         clock.Tick += (_, _) => UpdateExpiry();
@@ -58,7 +58,7 @@ internal sealed class InvitePanel : UserControl
                 catch (WriterException) { /* The text can still be copied. */ }
             }
             text.Text = payload;
-            copy.Text = "Copy invite";
+            copy.Text = L.T("invite_copy");
             qr.Invalidate();
         }
         expires = invite?.ExpiresUnix ?? 0;
@@ -71,9 +71,10 @@ internal sealed class InvitePanel : UserControl
     {
         ulong now = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         ulong left = expires > now ? expires - now : 0;
-        expiry.Text = text.TextLength == 0 ? "Preparing the invite…" :
-            expires == 0 ? "Expiry not reported" : left == 0 ? "Expired" : $"Expires in {left / 60}:{left % 60:00}";
-        if (text.TextLength > 0 && matrix == null) expiry.Text += " · QR unavailable; use the invitation text";
+        expiry.Text = text.TextLength == 0 ? L.T("invite_preparing") :
+            expires == 0 ? L.T("invite_expiry_not_reported") : left == 0 ? L.T("invite_expired")
+            : L.F("invite_expires_in", $"{left / 60}:{left % 60:00}");
+        if (text.TextLength > 0 && matrix == null) expiry.Text += " · " + L.T("invite_qr_unavailable");
         clock.Enabled = Visible && text.TextLength > 0 && left > 0;
     }
 

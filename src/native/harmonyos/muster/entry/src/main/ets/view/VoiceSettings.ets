@@ -31,7 +31,7 @@ export struct VoiceInputSettings {
   private current(): pb.v1.IVoiceInputPreset | undefined {
     return this.presets().find((p: pb.v1.IVoiceInputPreset): boolean => p.id === this.preset);
   }
-  private urlPrompt(): string { return this.current()?.baseUrl || 'https://example.com/v1'; }
+  private urlPrompt(): string { return this.current()?.baseUrl || 'https://example.com/v1'; } // i18n: example URL
   private busy(): boolean { return this.status.busy === true; }
 
   /** A preset fills the fields; Custom keeps what is typed. */
@@ -72,7 +72,7 @@ export struct VoiceInputSettings {
   }
 
   @Builder
-  fieldLabel(label: string) {
+  fieldLabel(label: ResourceStr) {
     Text(label).fontSize(14).fontWeight(FontWeight.Medium)
   }
 
@@ -85,54 +85,55 @@ export struct VoiceInputSettings {
         }
       } else {
         Column({ space: 8 }) {
-          this.fieldLabel('服务')
+          this.fieldLabel($r('app.string.voice_service'))
           Select(this.presets().map((p: pb.v1.IVoiceInputPreset): SelectOption => ({ value: p.label || p.id || '' })))
             .selected(Math.max(0, this.presets().findIndex((p: pb.v1.IVoiceInputPreset): boolean => p.id === this.preset)))
             .value(this.current()?.label || this.preset)
-            .width('100%').height(44).borderRadius(10).accessibilityDescription('服务')
+            .width('100%').height(44).borderRadius(10).accessibilityDescription($r('app.string.voice_service'))
             .onSelect((index: number): void => { this.choose(this.presets()[index]?.id ?? 'custom'); })
         }.width('100%').alignItems(HorizontalAlign.Start)
         Column({ space: 8 }) {
-          this.fieldLabel('API 地址')
+          this.fieldLabel($r('app.string.voice_api_url'))
           MusterTextInput({ text: this.baseUrl, placeholder: this.urlPrompt(), monospace: true,
             onChange: (value: string): void => { this.baseUrl = value; } })
         }.width('100%').alignItems(HorizontalAlign.Start)
         if (this.format === 'openai') {
           Column({ space: 8 }) {
-            this.fieldLabel('模型')
-            MusterTextInput({ text: this.model, placeholder: '语音转文字模型',
+            this.fieldLabel($r('app.string.chat_options_model'))
+            MusterTextInput({ text: this.model, placeholder: $r('app.string.voice_model_placeholder'),
               onChange: (value: string): void => { this.model = value; } })
           }.width('100%').alignItems(HorizontalAlign.Start)
           Column({ space: 8 }) {
-            this.fieldLabel('语言')
-            MusterTextInput({ text: this.language, placeholder: '可选，如 zh 或 en；留空自动识别',
+            this.fieldLabel($r('app.string.voice_language'))
+            MusterTextInput({ text: this.language, placeholder: $r('app.string.voice_language_placeholder'),
               onChange: (value: string): void => { this.language = value; } })
           }.width('100%').alignItems(HorizontalAlign.Start)
         }
         Column({ space: 8 }) {
-          this.fieldLabel('API Key')
+          this.fieldLabel('API Key') // i18n: product term, the same in both
           // Write-only, and never offered to the password vault.
-          TextInput({ text: this.apiKey, placeholder: this.status.keyStored ? '已保存；留空则保留' : '必填' })
+          TextInput({ text: this.apiKey,
+            placeholder: this.status.keyStored ? $r('app.string.voice_key_saved') : $r('app.string.voice_key_required') })
             .type(InputType.Password).enableAutoFill(false).width('100%').height(44).borderRadius(10)
             .onChange((value: string): void => { this.apiKey = value; })
         }.width('100%').alignItems(HorizontalAlign.Start)
         Row() {
-          Text('在输入框显示麦克风').fontSize(14).layoutWeight(1)
+          Text($r('app.string.voice_show_mic')).fontSize(14).layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.voiceOn })
             .onChange((on: boolean): void => { this.voiceOn = on; })
         }.width('100%')
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-          Button('保存').height(40).borderRadius(10).margin({ right: 8, bottom: 8 })
+          Button($r('app.string.common_save')).height(40).borderRadius(10).margin({ right: 8, bottom: 8 })
             .backgroundColor($r('sys.color.font_primary')).fontColor($r('sys.color.font_on_primary'))
             .enabled(!this.busy()).onClick((): void => this.save())
-          Button('测试连接').height(40).borderRadius(10).margin({ right: 8, bottom: 8 })
+          Button($r('app.string.voice_test_connection')).height(40).borderRadius(10).margin({ right: 8, bottom: 8 })
             .backgroundColor($r('sys.color.comp_background_tertiary')).fontColor($r('sys.color.font_primary'))
             .enabled(!this.busy() && this.status.keyStored === true && (this.status.baseUrl ?? '') !== '')
             .onClick((): void => {
               this.core.send({ voiceInput: { action: pb.v1.VoiceInputRequest.Action.TEST } });
             })
           if (this.status.keyStored) {
-            Button('删除 API Key').height(40).borderRadius(10).margin({ right: 8, bottom: 8 })
+            Button($r('app.string.voice_delete_key')).height(40).borderRadius(10).margin({ right: 8, bottom: 8 })
               .backgroundColor($r('sys.color.comp_background_tertiary')).fontColor('#C62828')
               .enabled(!this.busy())
               .onClick((): void => {
