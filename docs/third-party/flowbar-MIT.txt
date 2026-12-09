@@ -48,22 +48,31 @@ Sources (paths below Flowbar's Sources/Flowbar/)
     S1   muster-monitors restore.rs: the saved hardware level and software
          baseline, the guard that never re-reads a dimmed display, a restore
          that clears only what verifies
+    S12  muster-platform macos/monitors_helper.rs: a software level as a
+         scale of the live transfer table, measured as the ratio of its peak
+         to the table it scaled
     S13  musterd monitors/: desk-wide dim and restore fan-out
   Displays/DDC.swift
     S1   muster-monitors ddc.rs: VCP 0x10 request and reply framing
-    S12  MusterMacShim Sources/Display/Monitors.m: DDC/CI over IOAVService
+    S12  MusterMacShim Sources/Display/Monitors.m: finding a display's
+         IOAVService by its EDID identity
+    S12  monitors_helper.rs: a DDC read tried twice, 60 ms apart
   Displays/DisplayController.swift
     S1   muster-monitors disconnect.rs: the last-display guard and the
          keep / mark gone / forget bookkeeping
     S1   muster-monitors inventory.rs: the debounced refresh and the
          reconfiguration flags it acts on
-    S12  Monitors.m: display enumeration and the reconfiguration callback
+    S12  Monitors.m: display enumeration with NSScreen names and the
+         reconfiguration callback
     S14  Monitors.m and musterd monitors/: disconnect and reconnect
   Displays/DisplayModel.swift
     S1   muster-monitors inventory.rs: the kind, size and resolution
          description
+    S12  Monitors.m: the name, sizes, refresh rate and physical size of
+         each display
   Displays/DisplayConfigurator.swift, Displays/PrivateSymbols.swift
-    S12  Monitors.m: DisplayServices symbol lookup with fallback
+    S12  Monitors.m: DisplayServices and IOAVService symbol lookup with
+         fallback (PrivateSymbols.swift)
     S14  Monitors.m: the display configuration calls for disconnect and
          reconnect
   Universal/DeskTopology.swift
@@ -102,7 +111,8 @@ Tests (paths below Flowbar's Tests/FlowbarTests/)
 
   UniversalControlTests.swift   S2, S3, S6, S8, S10, S11, S13
   DeskArrangerTests.swift       S5
-  DisplayControllerTests.swift  S1, S12
+  DisplayControllerTests.swift  S1, S12 (muster-platform
+                                tests/monitors_helper.rs)
   DisplayDisconnectTests.swift  S1, S14
   MenuRenderTests.swift         S15, S16, S17
 
