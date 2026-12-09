@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Release signing (ADR 0419). The keystore and its passwords stay on the
+// release Mac, outside the repository, in a properties file (storeFile,
+// storePassword, keyAlias, keyPassword) named by MUSTER_ANDROID_SIGNING.
+// Without it the release APK is unsigned, and the GitHub publisher refuses it.
+val releaseSigning = providers.environmentVariable("MUSTER_ANDROID_SIGNING").orNull?.let { path ->
+    Properties().apply { file(path).inputStream().use { load(it) } }
 }
 
 android {
@@ -14,6 +24,23 @@ android {
         targetSdk = 35
         versionCode = 4
         versionName = "1.6.1"
+    }
+
+    signingConfigs {
+        if (releaseSigning != null) {
+            create("release") {
+                storeFile = file(releaseSigning.getProperty("storeFile"))
+                storePassword = releaseSigning.getProperty("storePassword")
+                keyAlias = releaseSigning.getProperty("keyAlias")
+                keyPassword = releaseSigning.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     buildFeatures { compose = true }
