@@ -191,6 +191,8 @@ message Request {
     ReportSubmitRequest report_submit = 345;
     // Local owner only: keyboard-and-mouse sharing between Macs (ADR 0426).
     DeskRequest desk = 346;
+    // Local owner only for now: this Mac's display brightness (ADR 0432).
+    MonitorsRequest monitors = 347;
   }
 }
 
@@ -330,6 +332,7 @@ message Response {
     AgentSchedulerStatus agent_scheduler = 76;
     AgentDispatchStatus agent_dispatch = 81;
     DeskStatus desk = 346;
+    MonitorsStatus monitors = 347;
   }
 }
 
@@ -349,6 +352,7 @@ message Event {
     ForwardOpened forward_opened = 68;
     RpcTiming rpc_timing = 69; // Optional read-only diagnostics; never a business event.
     DeskStatus desk = 346; // DeskRequest.watch: on every change, then Ack on cancel
+    MonitorsStatus monitors = 347; // MonitorsRequest.watch: on every change, then Ack on cancel
   }
 }
 
@@ -862,6 +866,100 @@ message DeskStatus {
   repeated DeskInvite invites = 5;     // pending, oldest first
   map<string, uint32> color_slots = 9; // device id -> identity colour slot
   // Fields 2-4 and 6-8 belong to later desk slices.
+}
+
+// --------------------------------------------------------------- monitors
+
+// This Mac's display brightness (ADR 0432): DisplayServices, DDC/CI and a
+// software (gamma) scale, set by musterd's monitors helper. Every operation
+// is the local owner's for now. Each answers MonitorsStatus, except
+// `watch: true`, which streams MonitorsStatus on Event.monitors until
+// cancelled and then answers Ack. Fields 4-10 belong to later monitors
+// slices (ADR 0433, ADR 0434). Codes and values only, never display text.
+message MonitorsRequest {
+  oneof op {
+    bool watch = 1;                 // false answers the status once
+    bool list = 2;                  // re-reads the display list and DisplayServices levels; never DDC
+    MonitorSetLevel set_level = 3;
+    string refresh = 11;            // a display UUID, or "" for all: list, then DDC reads the quiet rules allow
+    MonitorDdc set_ddc = 12;        // the per-display "Use DDC/CI" switch
+    bool set_ask_before_dim = 13;   // kv monitors.ask_before_dim
+  }
+}
+
+message MonitorSetLevel {
+  string uuid = 1;
+  float level = 2;  // 0..1
+  // false: a preview while dragging. Latest wins; neither recorded nor
+  // verified; refused for DDC displays, which are written only on release.
+  bool commit = 3;
+}
+
+message MonitorDdc {
+  string uuid = 1;
+  bool enabled = 2;
+}
+
+enum MonitorMethod {
+  MONITOR_METHOD_NONE = 0;
+  MONITOR_METHOD_DISPLAY_SERVICES = 1;
+  MONITOR_METHOD_DDC = 2;
+  MONITOR_METHOD_SOFTWARE = 3;  // a gamma scale
+}
+
+enum MonitorWrite {
+  MONITOR_WRITE_IDLE = 0;
+  MONITOR_WRITE_PENDING = 1;   // queued and free to go, or in flight
+  MONITOR_WRITE_DEFERRED = 2;  // waiting for the DDC quiet window or a cover's release
+  MONITOR_WRITE_FAILED = 3;
+  MONITOR_WRITE_STALE = 4;     // the DDC level shown was read over a minute ago
+}
+
+// Why nothing can be written to a display now, on this Mac.
+enum MonitorBlock {
+  MONITOR_BLOCK_NONE = 0;
+  MONITOR_BLOCK_LOCKED = 1;      // the console is locking or locked
+  MONITOR_BLOCK_COVERED = 2;     // the privacy cover, Locked Use or a blackout is up
+  MONITOR_BLOCK_ASLEEP = 3;
+  MONITOR_BLOCK_NO_CONTROL = 4;  // nothing can change this display
+}
+
+// One online display of this Mac, keyed by its UUID.
+message MonitorPanel {
+  string uuid = 1;
+  string name = 2;  // the system's name; empty when it has none
+  bool built_in = 3;
+  bool main = 4;
+  MonitorMethod method = 5;
+  bool has_level = 6;
+  float level = 7;   // the last verified or read level, 0..1
+  bool has_target = 8;
+  float target = 9;  // the level waiting or in flight
+  MonitorWrite write = 10;
+  MonitorBlock block = 11;
+  bool dimmed = 12;  // a desk-wide dim is in effect
+  bool ddc_available = 13;
+  bool ddc_enabled = 14;
+  // The Settings detail line: points, pixels, refresh rate and physical size
+  // (0 when unreported).
+  uint32 points_w = 15;
+  uint32 points_h = 16;
+  uint32 pixels_w = 17;
+  uint32 pixels_h = 18;
+  float refresh_hz = 19;
+  uint32 width_mm = 20;
+  uint32 height_mm = 21;
+  uint64 read_unix_ms = 22;  // when `level` was last read from the display; 0 if never
+}
+
+// This Mac's displays. Fields 2 and 4 belong to later monitors slices.
+message MonitorsStatus {
+  repeated MonitorPanel panels = 1;  // in the order the system lists them
+  bool ask_before_dim = 3;
+  uint64 rev = 5;                    // grows with every change
+  // Flowbar runs with its brightness sync on, so it changes brightness too:
+  // musterd makes no automatic write while this holds.
+  bool flowbar_brightness_sync = 6;
 }
 
 // ---------------------------------------------------------------- forward

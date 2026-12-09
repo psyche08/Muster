@@ -104,6 +104,8 @@ fn access_for(req: &Req) -> Access {
         | Req::DesktopUpdateLease(_)
         // Desk grants are this Mac's owner's alone (ADR 0426).
         | Req::Desk(_)
+        // This Mac's display brightness, for now (ADR 0432).
+        | Req::Monitors(_)
         // A forward makes this machine reach into a member's loopback, so it
         // is the local owner's to ask for; the member decides its own side.
         | Req::ForwardOpen(_) => Access::LocalOnly,
@@ -1636,7 +1638,7 @@ async fn dispatch(
             Resp::Ack(v1::Ack {})
         }
         Req::DeviceSetCover(r) => {
-            daemon.set_cover(r.on);
+            daemon.set_privacy_cover(r.on).await;
             Resp::DeviceInfo(daemon.device_info())
         }
         Req::AuthorizeLoginKey(r) => {
@@ -1655,6 +1657,14 @@ async fn dispatch(
                 }
                 "ax-question" => agent_of(daemon)?.question_diagnostic(&r.arg)?,
                 "idle-compact" => crate::idle_compact::debug(daemon, &r.arg)?,
+                // The DDC requests this musterd sent lately (ADR 0432).
+                "monitors-ddc-log" => {
+                    let monitors = daemon.monitors().ok_or_else(|| {
+                        Error::Unavailable("this device does not control display brightness".into())
+                    })?;
+                    let log = monitors.ddc_log().await;
+                    log.iter().map(|entry| format!("{entry}\n")).collect()
+                }
                 "ax-chat-options" => {
                     let _write =
                         daemon
@@ -1944,6 +1954,19 @@ async fn dispatch(
             }
             None => return Err(Error::Invalid("desk operation is required".into())),
         },
+        Req::Monitors(r) => {
+            let monitors = daemon.monitors().ok_or_else(|| {
+                Error::Unavailable("this device does not control display brightness".into())
+            })?;
+            match r.op {
+                Some(v1::monitors_request::Op::Watch(true)) => {
+                    monitors.watch(&events).await?;
+                    Resp::Ack(v1::Ack {})
+                }
+                Some(op) => Resp::Monitors(monitors.request(op).await?),
+                None => return Err(Error::Invalid("monitors operation is required".into())),
+            }
+        }
         Req::PolicySet(r) => {
             let Some(policy) = r.policy else {
                 return Err(Error::Invalid("policy is required".into()));

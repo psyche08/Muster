@@ -1,5 +1,5 @@
 //! macOS: Core Graphics session state, sleep, wake and session signals, the
-//! HID input counter, code signature checks, Accessibility control, the
+//! display monitors helper and its client, Flowbar's brightness sync, the HID input counter, code signature checks, Accessibility control, the
 //! Secure Enclave signer and the NetHelper XPC client.
 
 pub mod ax;
@@ -9,11 +9,14 @@ pub mod blackout;
 pub mod bundle;
 pub mod codesign;
 pub mod events;
+pub mod flowbar;
 pub mod ghostty;
 mod handoff;
 pub mod input;
 pub mod local_socket;
 pub mod lock;
+pub mod monitors_client;
+pub mod monitors_helper;
 pub mod native_app;
 pub mod native_chat;
 pub mod nethelper;

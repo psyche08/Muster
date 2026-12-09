@@ -608,6 +608,9 @@ export namespace muster {
 
             /** Request desk */
             desk?: (muster.v1.IDeskRequest|null);
+
+            /** Request monitors */
+            monitors?: (muster.v1.IMonitorsRequest|null);
         }
 
         /** Represents a Request. */
@@ -868,8 +871,11 @@ export namespace muster {
             /** Request desk. */
             public desk?: (muster.v1.IDeskRequest|null);
 
+            /** Request monitors. */
+            public monitors?: (muster.v1.IMonitorsRequest|null);
+
             /** Request req. */
-            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk");
+            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors");
 
             /**
              * Creates a new Request instance using the specified properties.
@@ -1699,6 +1705,9 @@ export namespace muster {
 
             /** Response desk */
             desk?: (muster.v1.IDeskStatus|null);
+
+            /** Response monitors */
+            monitors?: (muster.v1.IMonitorsStatus|null);
         }
 
         /** Represents a Response. */
@@ -1827,8 +1836,11 @@ export namespace muster {
             /** Response desk. */
             public desk?: (muster.v1.IDeskStatus|null);
 
+            /** Response monitors. */
+            public monitors?: (muster.v1.IMonitorsStatus|null);
+
             /** Response resp. */
-            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk");
+            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors");
 
             /**
              * Creates a new Response instance using the specified properties.
@@ -1907,6 +1919,9 @@ export namespace muster {
 
             /** Event desk */
             desk?: (muster.v1.IDeskStatus|null);
+
+            /** Event monitors */
+            monitors?: (muster.v1.IMonitorsStatus|null);
         }
 
         /** Represents an Event. */
@@ -1960,8 +1975,11 @@ export namespace muster {
             /** Event desk. */
             public desk?: (muster.v1.IDeskStatus|null);
 
+            /** Event monitors. */
+            public monitors?: (muster.v1.IMonitorsStatus|null);
+
             /** Event ev. */
-            public ev?: ("deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming"|"desk");
+            public ev?: ("deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming"|"desk"|"monitors");
 
             /**
              * Creates a new Event instance using the specified properties.
@@ -6707,6 +6725,487 @@ export namespace muster {
 
             /**
              * Gets the default type url for DeskStatus
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a MonitorsRequest. */
+        interface IMonitorsRequest {
+
+            /** MonitorsRequest watch */
+            watch?: (boolean|null);
+
+            /** MonitorsRequest list */
+            list?: (boolean|null);
+
+            /** MonitorsRequest setLevel */
+            setLevel?: (muster.v1.IMonitorSetLevel|null);
+
+            /** MonitorsRequest refresh */
+            refresh?: (string|null);
+
+            /** MonitorsRequest setDdc */
+            setDdc?: (muster.v1.IMonitorDdc|null);
+
+            /** MonitorsRequest setAskBeforeDim */
+            setAskBeforeDim?: (boolean|null);
+        }
+
+        /** Represents a MonitorsRequest. */
+        class MonitorsRequest implements IMonitorsRequest {
+
+            /**
+             * Constructs a new MonitorsRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IMonitorsRequest);
+
+            /** MonitorsRequest watch. */
+            public watch?: (boolean|null);
+
+            /** MonitorsRequest list. */
+            public list?: (boolean|null);
+
+            /** MonitorsRequest setLevel. */
+            public setLevel?: (muster.v1.IMonitorSetLevel|null);
+
+            /** MonitorsRequest refresh. */
+            public refresh?: (string|null);
+
+            /** MonitorsRequest setDdc. */
+            public setDdc?: (muster.v1.IMonitorDdc|null);
+
+            /** MonitorsRequest setAskBeforeDim. */
+            public setAskBeforeDim?: (boolean|null);
+
+            /** MonitorsRequest op. */
+            public op?: ("watch"|"list"|"setLevel"|"refresh"|"setDdc"|"setAskBeforeDim");
+
+            /**
+             * Creates a new MonitorsRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns MonitorsRequest instance
+             */
+            public static create(properties?: muster.v1.IMonitorsRequest): muster.v1.MonitorsRequest;
+
+            /**
+             * Encodes the specified MonitorsRequest message. Does not implicitly {@link muster.v1.MonitorsRequest.verify|verify} messages.
+             * @param message MonitorsRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IMonitorsRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a MonitorsRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns MonitorsRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.MonitorsRequest;
+
+            /**
+             * Gets the default type url for MonitorsRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a MonitorSetLevel. */
+        interface IMonitorSetLevel {
+
+            /** MonitorSetLevel uuid */
+            uuid?: (string|null);
+
+            /** MonitorSetLevel level */
+            level?: (number|null);
+
+            /** MonitorSetLevel commit */
+            commit?: (boolean|null);
+        }
+
+        /** Represents a MonitorSetLevel. */
+        class MonitorSetLevel implements IMonitorSetLevel {
+
+            /**
+             * Constructs a new MonitorSetLevel.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IMonitorSetLevel);
+
+            /** MonitorSetLevel uuid. */
+            public uuid: string;
+
+            /** MonitorSetLevel level. */
+            public level: number;
+
+            /** MonitorSetLevel commit. */
+            public commit: boolean;
+
+            /**
+             * Creates a new MonitorSetLevel instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns MonitorSetLevel instance
+             */
+            public static create(properties?: muster.v1.IMonitorSetLevel): muster.v1.MonitorSetLevel;
+
+            /**
+             * Encodes the specified MonitorSetLevel message. Does not implicitly {@link muster.v1.MonitorSetLevel.verify|verify} messages.
+             * @param message MonitorSetLevel message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IMonitorSetLevel, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a MonitorSetLevel message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns MonitorSetLevel
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.MonitorSetLevel;
+
+            /**
+             * Gets the default type url for MonitorSetLevel
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a MonitorDdc. */
+        interface IMonitorDdc {
+
+            /** MonitorDdc uuid */
+            uuid?: (string|null);
+
+            /** MonitorDdc enabled */
+            enabled?: (boolean|null);
+        }
+
+        /** Represents a MonitorDdc. */
+        class MonitorDdc implements IMonitorDdc {
+
+            /**
+             * Constructs a new MonitorDdc.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IMonitorDdc);
+
+            /** MonitorDdc uuid. */
+            public uuid: string;
+
+            /** MonitorDdc enabled. */
+            public enabled: boolean;
+
+            /**
+             * Creates a new MonitorDdc instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns MonitorDdc instance
+             */
+            public static create(properties?: muster.v1.IMonitorDdc): muster.v1.MonitorDdc;
+
+            /**
+             * Encodes the specified MonitorDdc message. Does not implicitly {@link muster.v1.MonitorDdc.verify|verify} messages.
+             * @param message MonitorDdc message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IMonitorDdc, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a MonitorDdc message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns MonitorDdc
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.MonitorDdc;
+
+            /**
+             * Gets the default type url for MonitorDdc
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** MonitorMethod enum. */
+        enum MonitorMethod {
+            MONITOR_METHOD_NONE = 0,
+            MONITOR_METHOD_DISPLAY_SERVICES = 1,
+            MONITOR_METHOD_DDC = 2,
+            MONITOR_METHOD_SOFTWARE = 3
+        }
+
+        /** MonitorWrite enum. */
+        enum MonitorWrite {
+            MONITOR_WRITE_IDLE = 0,
+            MONITOR_WRITE_PENDING = 1,
+            MONITOR_WRITE_DEFERRED = 2,
+            MONITOR_WRITE_FAILED = 3,
+            MONITOR_WRITE_STALE = 4
+        }
+
+        /** MonitorBlock enum. */
+        enum MonitorBlock {
+            MONITOR_BLOCK_NONE = 0,
+            MONITOR_BLOCK_LOCKED = 1,
+            MONITOR_BLOCK_COVERED = 2,
+            MONITOR_BLOCK_ASLEEP = 3,
+            MONITOR_BLOCK_NO_CONTROL = 4
+        }
+
+        /** Properties of a MonitorPanel. */
+        interface IMonitorPanel {
+
+            /** MonitorPanel uuid */
+            uuid?: (string|null);
+
+            /** MonitorPanel name */
+            name?: (string|null);
+
+            /** MonitorPanel builtIn */
+            builtIn?: (boolean|null);
+
+            /** MonitorPanel main */
+            main?: (boolean|null);
+
+            /** MonitorPanel method */
+            method?: (muster.v1.MonitorMethod|null);
+
+            /** MonitorPanel hasLevel */
+            hasLevel?: (boolean|null);
+
+            /** MonitorPanel level */
+            level?: (number|null);
+
+            /** MonitorPanel hasTarget */
+            hasTarget?: (boolean|null);
+
+            /** MonitorPanel target */
+            target?: (number|null);
+
+            /** MonitorPanel write */
+            write?: (muster.v1.MonitorWrite|null);
+
+            /** MonitorPanel block */
+            block?: (muster.v1.MonitorBlock|null);
+
+            /** MonitorPanel dimmed */
+            dimmed?: (boolean|null);
+
+            /** MonitorPanel ddcAvailable */
+            ddcAvailable?: (boolean|null);
+
+            /** MonitorPanel ddcEnabled */
+            ddcEnabled?: (boolean|null);
+
+            /** MonitorPanel pointsW */
+            pointsW?: (number|null);
+
+            /** MonitorPanel pointsH */
+            pointsH?: (number|null);
+
+            /** MonitorPanel pixelsW */
+            pixelsW?: (number|null);
+
+            /** MonitorPanel pixelsH */
+            pixelsH?: (number|null);
+
+            /** MonitorPanel refreshHz */
+            refreshHz?: (number|null);
+
+            /** MonitorPanel widthMm */
+            widthMm?: (number|null);
+
+            /** MonitorPanel heightMm */
+            heightMm?: (number|null);
+
+            /** MonitorPanel readUnixMs */
+            readUnixMs?: (number|Long|null);
+        }
+
+        /** Represents a MonitorPanel. */
+        class MonitorPanel implements IMonitorPanel {
+
+            /**
+             * Constructs a new MonitorPanel.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IMonitorPanel);
+
+            /** MonitorPanel uuid. */
+            public uuid: string;
+
+            /** MonitorPanel name. */
+            public name: string;
+
+            /** MonitorPanel builtIn. */
+            public builtIn: boolean;
+
+            /** MonitorPanel main. */
+            public main: boolean;
+
+            /** MonitorPanel method. */
+            public method: muster.v1.MonitorMethod;
+
+            /** MonitorPanel hasLevel. */
+            public hasLevel: boolean;
+
+            /** MonitorPanel level. */
+            public level: number;
+
+            /** MonitorPanel hasTarget. */
+            public hasTarget: boolean;
+
+            /** MonitorPanel target. */
+            public target: number;
+
+            /** MonitorPanel write. */
+            public write: muster.v1.MonitorWrite;
+
+            /** MonitorPanel block. */
+            public block: muster.v1.MonitorBlock;
+
+            /** MonitorPanel dimmed. */
+            public dimmed: boolean;
+
+            /** MonitorPanel ddcAvailable. */
+            public ddcAvailable: boolean;
+
+            /** MonitorPanel ddcEnabled. */
+            public ddcEnabled: boolean;
+
+            /** MonitorPanel pointsW. */
+            public pointsW: number;
+
+            /** MonitorPanel pointsH. */
+            public pointsH: number;
+
+            /** MonitorPanel pixelsW. */
+            public pixelsW: number;
+
+            /** MonitorPanel pixelsH. */
+            public pixelsH: number;
+
+            /** MonitorPanel refreshHz. */
+            public refreshHz: number;
+
+            /** MonitorPanel widthMm. */
+            public widthMm: number;
+
+            /** MonitorPanel heightMm. */
+            public heightMm: number;
+
+            /** MonitorPanel readUnixMs. */
+            public readUnixMs: (number|Long);
+
+            /**
+             * Creates a new MonitorPanel instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns MonitorPanel instance
+             */
+            public static create(properties?: muster.v1.IMonitorPanel): muster.v1.MonitorPanel;
+
+            /**
+             * Encodes the specified MonitorPanel message. Does not implicitly {@link muster.v1.MonitorPanel.verify|verify} messages.
+             * @param message MonitorPanel message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IMonitorPanel, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a MonitorPanel message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns MonitorPanel
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.MonitorPanel;
+
+            /**
+             * Gets the default type url for MonitorPanel
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a MonitorsStatus. */
+        interface IMonitorsStatus {
+
+            /** MonitorsStatus panels */
+            panels?: (muster.v1.IMonitorPanel[]|null);
+
+            /** MonitorsStatus askBeforeDim */
+            askBeforeDim?: (boolean|null);
+
+            /** MonitorsStatus rev */
+            rev?: (number|Long|null);
+
+            /** MonitorsStatus flowbarBrightnessSync */
+            flowbarBrightnessSync?: (boolean|null);
+        }
+
+        /** Represents a MonitorsStatus. */
+        class MonitorsStatus implements IMonitorsStatus {
+
+            /**
+             * Constructs a new MonitorsStatus.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IMonitorsStatus);
+
+            /** MonitorsStatus panels. */
+            public panels: muster.v1.IMonitorPanel[];
+
+            /** MonitorsStatus askBeforeDim. */
+            public askBeforeDim: boolean;
+
+            /** MonitorsStatus rev. */
+            public rev: (number|Long);
+
+            /** MonitorsStatus flowbarBrightnessSync. */
+            public flowbarBrightnessSync: boolean;
+
+            /**
+             * Creates a new MonitorsStatus instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns MonitorsStatus instance
+             */
+            public static create(properties?: muster.v1.IMonitorsStatus): muster.v1.MonitorsStatus;
+
+            /**
+             * Encodes the specified MonitorsStatus message. Does not implicitly {@link muster.v1.MonitorsStatus.verify|verify} messages.
+             * @param message MonitorsStatus message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IMonitorsStatus, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a MonitorsStatus message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns MonitorsStatus
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.MonitorsStatus;
+
+            /**
+             * Gets the default type url for MonitorsStatus
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */

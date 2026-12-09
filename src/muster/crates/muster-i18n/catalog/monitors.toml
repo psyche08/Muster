@@ -1,0 +1,8 @@
+# This Mac's display brightness (ADR 0432). musterd reports codes and flags
+# in MonitorsStatus; the text the Displays section shows for them is here.
+
+# Flowbar runs with its brightness sync on: Muster writes only what a person
+# asks for (desk-and-displays §10).
+[flowbar_brightness_sync]
+en = "Flowbar is also changing brightness"
+zh-Hans = "Flowbar 也在调整亮度"

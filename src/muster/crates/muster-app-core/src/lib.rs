@@ -16,6 +16,7 @@ pub mod desktop_startup;
 pub mod desktop_update;
 mod drafts;
 mod locked_use_auth;
+pub mod monitors;
 mod render;
 mod send_diagnostics;
 mod session_diagnostics;

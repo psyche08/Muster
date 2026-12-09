@@ -996,6 +996,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IReportPrepareRequest|null} [reportPrepare] Request reportPrepare
              * @property {muster.v1.IReportSubmitRequest|null} [reportSubmit] Request reportSubmit
              * @property {muster.v1.IDeskRequest|null} [desk] Request desk
+             * @property {muster.v1.IMonitorsRequest|null} [monitors] Request monitors
              */
 
             /**
@@ -1677,17 +1678,25 @@ export const muster = $root.muster = (() => {
              */
             Request.prototype.desk = null;
 
+            /**
+             * Request monitors.
+             * @member {muster.v1.IMonitorsRequest|null|undefined} monitors
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.monitors = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Request req.
-             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|undefined} req
+             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|undefined} req
              * @memberof muster.v1.Request
              * @instance
              */
             Object.defineProperty(Request.prototype, "req", {
-                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "vision", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk"]),
+                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "vision", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -1885,6 +1894,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.ReportSubmitRequest.encode(message.reportSubmit, writer.uint32(/* id 345, wireType 2 =*/2762).fork(), q + 1).ldelim();
                 if (message.desk != null && Object.hasOwnProperty.call(message, "desk"))
                     $root.muster.v1.DeskRequest.encode(message.desk, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
+                if (message.monitors != null && Object.hasOwnProperty.call(message, "monitors"))
+                    $root.muster.v1.MonitorsRequest.encode(message.monitors, writer.uint32(/* id 347, wireType 2 =*/2778).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -2252,6 +2263,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 346: {
                             message.desk = $root.muster.v1.DeskRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 347: {
+                            message.monitors = $root.muster.v1.MonitorsRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -4105,6 +4120,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IAgentSchedulerStatus|null} [agentScheduler] Response agentScheduler
              * @property {muster.v1.IAgentDispatchStatus|null} [agentDispatch] Response agentDispatch
              * @property {muster.v1.IDeskStatus|null} [desk] Response desk
+             * @property {muster.v1.IMonitorsStatus|null} [monitors] Response monitors
              */
 
             /**
@@ -4434,17 +4450,25 @@ export const muster = $root.muster = (() => {
              */
             Response.prototype.desk = null;
 
+            /**
+             * Response monitors.
+             * @member {muster.v1.IMonitorsStatus|null|undefined} monitors
+             * @memberof muster.v1.Response
+             * @instance
+             */
+            Response.prototype.monitors = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Response resp.
-             * @member {"error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|undefined} resp
+             * @member {"error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|undefined} resp
              * @memberof muster.v1.Response
              * @instance
              */
             Object.defineProperty(Response.prototype, "resp", {
-                get: $util.oneOfGetter($oneOfFields = ["error", "ack", "opResult", "deviceInfo", "debugText", "lockedUseChallenge", "networkStatus", "inviteText", "pendingJoins", "policy", "terminalSessions", "terminalSession", "terminalLines", "terminalRuns", "agentSessions", "agentMessages", "agentSession", "fileList", "fileContent", "gitLog", "browserStatus", "agentChats", "agentChatOptions", "diagnosticsSaved", "agentSideAnswer", "agentCompletion", "presenceInfo", "multica", "multicaPage", "multicaService", "vision", "voiceInput", "transcript", "directoryList", "reportPrepared", "reportFiled", "agentScheduler", "agentDispatch", "desk"]),
+                get: $util.oneOfGetter($oneOfFields = ["error", "ack", "opResult", "deviceInfo", "debugText", "lockedUseChallenge", "networkStatus", "inviteText", "pendingJoins", "policy", "terminalSessions", "terminalSession", "terminalLines", "terminalRuns", "agentSessions", "agentMessages", "agentSession", "fileList", "fileContent", "gitLog", "browserStatus", "agentChats", "agentChatOptions", "diagnosticsSaved", "agentSideAnswer", "agentCompletion", "presenceInfo", "multica", "multicaPage", "multicaService", "vision", "voiceInput", "transcript", "directoryList", "reportPrepared", "reportFiled", "agentScheduler", "agentDispatch", "desk", "monitors"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -4554,6 +4578,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.ReportFiled.encode(message.reportFiled, writer.uint32(/* id 344, wireType 2 =*/2754).fork(), q + 1).ldelim();
                 if (message.desk != null && Object.hasOwnProperty.call(message, "desk"))
                     $root.muster.v1.DeskStatus.encode(message.desk, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
+                if (message.monitors != null && Object.hasOwnProperty.call(message, "monitors"))
+                    $root.muster.v1.MonitorsStatus.encode(message.monitors, writer.uint32(/* id 347, wireType 2 =*/2778).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -4747,6 +4773,10 @@ export const muster = $root.muster = (() => {
                             message.desk = $root.muster.v1.DeskStatus.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 347: {
+                            message.monitors = $root.muster.v1.MonitorsStatus.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -4798,6 +4828,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IForwardOpened|null} [forwardOpened] Event forwardOpened
              * @property {muster.v1.IRpcTiming|null} [rpcTiming] Event rpcTiming
              * @property {muster.v1.IDeskStatus|null} [desk] Event desk
+             * @property {muster.v1.IMonitorsStatus|null} [monitors] Event monitors
              */
 
             /**
@@ -4927,17 +4958,25 @@ export const muster = $root.muster = (() => {
              */
             Event.prototype.desk = null;
 
+            /**
+             * Event monitors.
+             * @member {muster.v1.IMonitorsStatus|null|undefined} monitors
+             * @memberof muster.v1.Event
+             * @instance
+             */
+            Event.prototype.monitors = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Event ev.
-             * @member {"deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming"|"desk"|undefined} ev
+             * @member {"deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming"|"desk"|"monitors"|undefined} ev
              * @memberof muster.v1.Event
              * @instance
              */
             Object.defineProperty(Event.prototype, "ev", {
-                get: $util.oneOfGetter($oneOfFields = ["deviceState", "networkStatus", "policy", "joinProgress", "terminalSessions", "terminalFrame", "agentEvent", "desktopSession", "desktopVideo", "desktopFrame", "desktopUpdateReady", "forwardOpened", "rpcTiming", "desk"]),
+                get: $util.oneOfGetter($oneOfFields = ["deviceState", "networkStatus", "policy", "joinProgress", "terminalSessions", "terminalFrame", "agentEvent", "desktopSession", "desktopVideo", "desktopFrame", "desktopUpdateReady", "forwardOpened", "rpcTiming", "desk", "monitors"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -4997,6 +5036,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 155, wireType 2 =*/1242).bytes(message.desktopVideo);
                 if (message.desk != null && Object.hasOwnProperty.call(message, "desk"))
                     $root.muster.v1.DeskStatus.encode(message.desk, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
+                if (message.monitors != null && Object.hasOwnProperty.call(message, "monitors"))
+                    $root.muster.v1.MonitorsStatus.encode(message.monitors, writer.uint32(/* id 347, wireType 2 =*/2778).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -5088,6 +5129,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 346: {
                             message.desk = $root.muster.v1.DeskStatus.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 347: {
+                            message.monitors = $root.muster.v1.MonitorsStatus.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -17285,6 +17330,1232 @@ export const muster = $root.muster = (() => {
             };
 
             return DeskStatus;
+        })();
+
+        v1.MonitorsRequest = (function() {
+
+            /**
+             * Properties of a MonitorsRequest.
+             * @memberof muster.v1
+             * @interface IMonitorsRequest
+             * @property {boolean|null} [watch] MonitorsRequest watch
+             * @property {boolean|null} [list] MonitorsRequest list
+             * @property {muster.v1.IMonitorSetLevel|null} [setLevel] MonitorsRequest setLevel
+             * @property {string|null} [refresh] MonitorsRequest refresh
+             * @property {muster.v1.IMonitorDdc|null} [setDdc] MonitorsRequest setDdc
+             * @property {boolean|null} [setAskBeforeDim] MonitorsRequest setAskBeforeDim
+             */
+
+            /**
+             * Constructs a new MonitorsRequest.
+             * @memberof muster.v1
+             * @classdesc Represents a MonitorsRequest.
+             * @implements IMonitorsRequest
+             * @constructor
+             * @param {muster.v1.IMonitorsRequest=} [properties] Properties to set
+             */
+            function MonitorsRequest(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MonitorsRequest watch.
+             * @member {boolean|null|undefined} watch
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.watch = null;
+
+            /**
+             * MonitorsRequest list.
+             * @member {boolean|null|undefined} list
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.list = null;
+
+            /**
+             * MonitorsRequest setLevel.
+             * @member {muster.v1.IMonitorSetLevel|null|undefined} setLevel
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.setLevel = null;
+
+            /**
+             * MonitorsRequest refresh.
+             * @member {string|null|undefined} refresh
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.refresh = null;
+
+            /**
+             * MonitorsRequest setDdc.
+             * @member {muster.v1.IMonitorDdc|null|undefined} setDdc
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.setDdc = null;
+
+            /**
+             * MonitorsRequest setAskBeforeDim.
+             * @member {boolean|null|undefined} setAskBeforeDim
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.setAskBeforeDim = null;
+
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            /**
+             * MonitorsRequest op.
+             * @member {"watch"|"list"|"setLevel"|"refresh"|"setDdc"|"setAskBeforeDim"|undefined} op
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            Object.defineProperty(MonitorsRequest.prototype, "op", {
+                get: $util.oneOfGetter($oneOfFields = ["watch", "list", "setLevel", "refresh", "setDdc", "setAskBeforeDim"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            /**
+             * Creates a new MonitorsRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.MonitorsRequest
+             * @static
+             * @param {muster.v1.IMonitorsRequest=} [properties] Properties to set
+             * @returns {muster.v1.MonitorsRequest} MonitorsRequest instance
+             */
+            MonitorsRequest.create = function create(properties) {
+                return new MonitorsRequest(properties);
+            };
+
+            /**
+             * Encodes the specified MonitorsRequest message. Does not implicitly {@link muster.v1.MonitorsRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.MonitorsRequest
+             * @static
+             * @param {muster.v1.IMonitorsRequest} message MonitorsRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MonitorsRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.watch != null && Object.hasOwnProperty.call(message, "watch"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.watch);
+                if (message.list != null && Object.hasOwnProperty.call(message, "list"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.list);
+                if (message.setLevel != null && Object.hasOwnProperty.call(message, "setLevel"))
+                    $root.muster.v1.MonitorSetLevel.encode(message.setLevel, writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.refresh != null && Object.hasOwnProperty.call(message, "refresh"))
+                    writer.uint32(/* id 11, wireType 2 =*/90).string(message.refresh);
+                if (message.setDdc != null && Object.hasOwnProperty.call(message, "setDdc"))
+                    $root.muster.v1.MonitorDdc.encode(message.setDdc, writer.uint32(/* id 12, wireType 2 =*/98).fork(), q + 1).ldelim();
+                if (message.setAskBeforeDim != null && Object.hasOwnProperty.call(message, "setAskBeforeDim"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.setAskBeforeDim);
+                return writer;
+            };
+
+            /**
+             * Decodes a MonitorsRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.MonitorsRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.MonitorsRequest} MonitorsRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MonitorsRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.MonitorsRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.watch = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.list = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.setLevel = $root.muster.v1.MonitorSetLevel.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 11: {
+                            message.refresh = reader.string();
+                            break;
+                        }
+                    case 12: {
+                            message.setDdc = $root.muster.v1.MonitorDdc.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 13: {
+                            message.setAskBeforeDim = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MonitorsRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.MonitorsRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MonitorsRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.MonitorsRequest";
+            };
+
+            return MonitorsRequest;
+        })();
+
+        v1.MonitorSetLevel = (function() {
+
+            /**
+             * Properties of a MonitorSetLevel.
+             * @memberof muster.v1
+             * @interface IMonitorSetLevel
+             * @property {string|null} [uuid] MonitorSetLevel uuid
+             * @property {number|null} [level] MonitorSetLevel level
+             * @property {boolean|null} [commit] MonitorSetLevel commit
+             */
+
+            /**
+             * Constructs a new MonitorSetLevel.
+             * @memberof muster.v1
+             * @classdesc Represents a MonitorSetLevel.
+             * @implements IMonitorSetLevel
+             * @constructor
+             * @param {muster.v1.IMonitorSetLevel=} [properties] Properties to set
+             */
+            function MonitorSetLevel(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MonitorSetLevel uuid.
+             * @member {string} uuid
+             * @memberof muster.v1.MonitorSetLevel
+             * @instance
+             */
+            MonitorSetLevel.prototype.uuid = "";
+
+            /**
+             * MonitorSetLevel level.
+             * @member {number} level
+             * @memberof muster.v1.MonitorSetLevel
+             * @instance
+             */
+            MonitorSetLevel.prototype.level = 0;
+
+            /**
+             * MonitorSetLevel commit.
+             * @member {boolean} commit
+             * @memberof muster.v1.MonitorSetLevel
+             * @instance
+             */
+            MonitorSetLevel.prototype.commit = false;
+
+            /**
+             * Creates a new MonitorSetLevel instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.MonitorSetLevel
+             * @static
+             * @param {muster.v1.IMonitorSetLevel=} [properties] Properties to set
+             * @returns {muster.v1.MonitorSetLevel} MonitorSetLevel instance
+             */
+            MonitorSetLevel.create = function create(properties) {
+                return new MonitorSetLevel(properties);
+            };
+
+            /**
+             * Encodes the specified MonitorSetLevel message. Does not implicitly {@link muster.v1.MonitorSetLevel.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.MonitorSetLevel
+             * @static
+             * @param {muster.v1.IMonitorSetLevel} message MonitorSetLevel message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MonitorSetLevel.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.uuid != null && Object.hasOwnProperty.call(message, "uuid"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.uuid);
+                if (message.level != null && Object.hasOwnProperty.call(message, "level"))
+                    writer.uint32(/* id 2, wireType 5 =*/21).float(message.level);
+                if (message.commit != null && Object.hasOwnProperty.call(message, "commit"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.commit);
+                return writer;
+            };
+
+            /**
+             * Decodes a MonitorSetLevel message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.MonitorSetLevel
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.MonitorSetLevel} MonitorSetLevel
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MonitorSetLevel.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.MonitorSetLevel();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.uuid = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.level = reader.float();
+                            break;
+                        }
+                    case 3: {
+                            message.commit = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MonitorSetLevel
+             * @function getTypeUrl
+             * @memberof muster.v1.MonitorSetLevel
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MonitorSetLevel.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.MonitorSetLevel";
+            };
+
+            return MonitorSetLevel;
+        })();
+
+        v1.MonitorDdc = (function() {
+
+            /**
+             * Properties of a MonitorDdc.
+             * @memberof muster.v1
+             * @interface IMonitorDdc
+             * @property {string|null} [uuid] MonitorDdc uuid
+             * @property {boolean|null} [enabled] MonitorDdc enabled
+             */
+
+            /**
+             * Constructs a new MonitorDdc.
+             * @memberof muster.v1
+             * @classdesc Represents a MonitorDdc.
+             * @implements IMonitorDdc
+             * @constructor
+             * @param {muster.v1.IMonitorDdc=} [properties] Properties to set
+             */
+            function MonitorDdc(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MonitorDdc uuid.
+             * @member {string} uuid
+             * @memberof muster.v1.MonitorDdc
+             * @instance
+             */
+            MonitorDdc.prototype.uuid = "";
+
+            /**
+             * MonitorDdc enabled.
+             * @member {boolean} enabled
+             * @memberof muster.v1.MonitorDdc
+             * @instance
+             */
+            MonitorDdc.prototype.enabled = false;
+
+            /**
+             * Creates a new MonitorDdc instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.MonitorDdc
+             * @static
+             * @param {muster.v1.IMonitorDdc=} [properties] Properties to set
+             * @returns {muster.v1.MonitorDdc} MonitorDdc instance
+             */
+            MonitorDdc.create = function create(properties) {
+                return new MonitorDdc(properties);
+            };
+
+            /**
+             * Encodes the specified MonitorDdc message. Does not implicitly {@link muster.v1.MonitorDdc.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.MonitorDdc
+             * @static
+             * @param {muster.v1.IMonitorDdc} message MonitorDdc message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MonitorDdc.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.uuid != null && Object.hasOwnProperty.call(message, "uuid"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.uuid);
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.enabled);
+                return writer;
+            };
+
+            /**
+             * Decodes a MonitorDdc message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.MonitorDdc
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.MonitorDdc} MonitorDdc
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MonitorDdc.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.MonitorDdc();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.uuid = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MonitorDdc
+             * @function getTypeUrl
+             * @memberof muster.v1.MonitorDdc
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MonitorDdc.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.MonitorDdc";
+            };
+
+            return MonitorDdc;
+        })();
+
+        /**
+         * MonitorMethod enum.
+         * @name muster.v1.MonitorMethod
+         * @enum {number}
+         * @property {number} MONITOR_METHOD_NONE=0 MONITOR_METHOD_NONE value
+         * @property {number} MONITOR_METHOD_DISPLAY_SERVICES=1 MONITOR_METHOD_DISPLAY_SERVICES value
+         * @property {number} MONITOR_METHOD_DDC=2 MONITOR_METHOD_DDC value
+         * @property {number} MONITOR_METHOD_SOFTWARE=3 MONITOR_METHOD_SOFTWARE value
+         */
+        v1.MonitorMethod = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MONITOR_METHOD_NONE"] = 0;
+            values[valuesById[1] = "MONITOR_METHOD_DISPLAY_SERVICES"] = 1;
+            values[valuesById[2] = "MONITOR_METHOD_DDC"] = 2;
+            values[valuesById[3] = "MONITOR_METHOD_SOFTWARE"] = 3;
+            return values;
+        })();
+
+        /**
+         * MonitorWrite enum.
+         * @name muster.v1.MonitorWrite
+         * @enum {number}
+         * @property {number} MONITOR_WRITE_IDLE=0 MONITOR_WRITE_IDLE value
+         * @property {number} MONITOR_WRITE_PENDING=1 MONITOR_WRITE_PENDING value
+         * @property {number} MONITOR_WRITE_DEFERRED=2 MONITOR_WRITE_DEFERRED value
+         * @property {number} MONITOR_WRITE_FAILED=3 MONITOR_WRITE_FAILED value
+         * @property {number} MONITOR_WRITE_STALE=4 MONITOR_WRITE_STALE value
+         */
+        v1.MonitorWrite = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MONITOR_WRITE_IDLE"] = 0;
+            values[valuesById[1] = "MONITOR_WRITE_PENDING"] = 1;
+            values[valuesById[2] = "MONITOR_WRITE_DEFERRED"] = 2;
+            values[valuesById[3] = "MONITOR_WRITE_FAILED"] = 3;
+            values[valuesById[4] = "MONITOR_WRITE_STALE"] = 4;
+            return values;
+        })();
+
+        /**
+         * MonitorBlock enum.
+         * @name muster.v1.MonitorBlock
+         * @enum {number}
+         * @property {number} MONITOR_BLOCK_NONE=0 MONITOR_BLOCK_NONE value
+         * @property {number} MONITOR_BLOCK_LOCKED=1 MONITOR_BLOCK_LOCKED value
+         * @property {number} MONITOR_BLOCK_COVERED=2 MONITOR_BLOCK_COVERED value
+         * @property {number} MONITOR_BLOCK_ASLEEP=3 MONITOR_BLOCK_ASLEEP value
+         * @property {number} MONITOR_BLOCK_NO_CONTROL=4 MONITOR_BLOCK_NO_CONTROL value
+         */
+        v1.MonitorBlock = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MONITOR_BLOCK_NONE"] = 0;
+            values[valuesById[1] = "MONITOR_BLOCK_LOCKED"] = 1;
+            values[valuesById[2] = "MONITOR_BLOCK_COVERED"] = 2;
+            values[valuesById[3] = "MONITOR_BLOCK_ASLEEP"] = 3;
+            values[valuesById[4] = "MONITOR_BLOCK_NO_CONTROL"] = 4;
+            return values;
+        })();
+
+        v1.MonitorPanel = (function() {
+
+            /**
+             * Properties of a MonitorPanel.
+             * @memberof muster.v1
+             * @interface IMonitorPanel
+             * @property {string|null} [uuid] MonitorPanel uuid
+             * @property {string|null} [name] MonitorPanel name
+             * @property {boolean|null} [builtIn] MonitorPanel builtIn
+             * @property {boolean|null} [main] MonitorPanel main
+             * @property {muster.v1.MonitorMethod|null} [method] MonitorPanel method
+             * @property {boolean|null} [hasLevel] MonitorPanel hasLevel
+             * @property {number|null} [level] MonitorPanel level
+             * @property {boolean|null} [hasTarget] MonitorPanel hasTarget
+             * @property {number|null} [target] MonitorPanel target
+             * @property {muster.v1.MonitorWrite|null} [write] MonitorPanel write
+             * @property {muster.v1.MonitorBlock|null} [block] MonitorPanel block
+             * @property {boolean|null} [dimmed] MonitorPanel dimmed
+             * @property {boolean|null} [ddcAvailable] MonitorPanel ddcAvailable
+             * @property {boolean|null} [ddcEnabled] MonitorPanel ddcEnabled
+             * @property {number|null} [pointsW] MonitorPanel pointsW
+             * @property {number|null} [pointsH] MonitorPanel pointsH
+             * @property {number|null} [pixelsW] MonitorPanel pixelsW
+             * @property {number|null} [pixelsH] MonitorPanel pixelsH
+             * @property {number|null} [refreshHz] MonitorPanel refreshHz
+             * @property {number|null} [widthMm] MonitorPanel widthMm
+             * @property {number|null} [heightMm] MonitorPanel heightMm
+             * @property {number|Long|null} [readUnixMs] MonitorPanel readUnixMs
+             */
+
+            /**
+             * Constructs a new MonitorPanel.
+             * @memberof muster.v1
+             * @classdesc Represents a MonitorPanel.
+             * @implements IMonitorPanel
+             * @constructor
+             * @param {muster.v1.IMonitorPanel=} [properties] Properties to set
+             */
+            function MonitorPanel(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MonitorPanel uuid.
+             * @member {string} uuid
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.uuid = "";
+
+            /**
+             * MonitorPanel name.
+             * @member {string} name
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.name = "";
+
+            /**
+             * MonitorPanel builtIn.
+             * @member {boolean} builtIn
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.builtIn = false;
+
+            /**
+             * MonitorPanel main.
+             * @member {boolean} main
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.main = false;
+
+            /**
+             * MonitorPanel method.
+             * @member {muster.v1.MonitorMethod} method
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.method = 0;
+
+            /**
+             * MonitorPanel hasLevel.
+             * @member {boolean} hasLevel
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.hasLevel = false;
+
+            /**
+             * MonitorPanel level.
+             * @member {number} level
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.level = 0;
+
+            /**
+             * MonitorPanel hasTarget.
+             * @member {boolean} hasTarget
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.hasTarget = false;
+
+            /**
+             * MonitorPanel target.
+             * @member {number} target
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.target = 0;
+
+            /**
+             * MonitorPanel write.
+             * @member {muster.v1.MonitorWrite} write
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.write = 0;
+
+            /**
+             * MonitorPanel block.
+             * @member {muster.v1.MonitorBlock} block
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.block = 0;
+
+            /**
+             * MonitorPanel dimmed.
+             * @member {boolean} dimmed
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.dimmed = false;
+
+            /**
+             * MonitorPanel ddcAvailable.
+             * @member {boolean} ddcAvailable
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.ddcAvailable = false;
+
+            /**
+             * MonitorPanel ddcEnabled.
+             * @member {boolean} ddcEnabled
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.ddcEnabled = false;
+
+            /**
+             * MonitorPanel pointsW.
+             * @member {number} pointsW
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.pointsW = 0;
+
+            /**
+             * MonitorPanel pointsH.
+             * @member {number} pointsH
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.pointsH = 0;
+
+            /**
+             * MonitorPanel pixelsW.
+             * @member {number} pixelsW
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.pixelsW = 0;
+
+            /**
+             * MonitorPanel pixelsH.
+             * @member {number} pixelsH
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.pixelsH = 0;
+
+            /**
+             * MonitorPanel refreshHz.
+             * @member {number} refreshHz
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.refreshHz = 0;
+
+            /**
+             * MonitorPanel widthMm.
+             * @member {number} widthMm
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.widthMm = 0;
+
+            /**
+             * MonitorPanel heightMm.
+             * @member {number} heightMm
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.heightMm = 0;
+
+            /**
+             * MonitorPanel readUnixMs.
+             * @member {number|Long} readUnixMs
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.readUnixMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * Creates a new MonitorPanel instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.MonitorPanel
+             * @static
+             * @param {muster.v1.IMonitorPanel=} [properties] Properties to set
+             * @returns {muster.v1.MonitorPanel} MonitorPanel instance
+             */
+            MonitorPanel.create = function create(properties) {
+                return new MonitorPanel(properties);
+            };
+
+            /**
+             * Encodes the specified MonitorPanel message. Does not implicitly {@link muster.v1.MonitorPanel.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.MonitorPanel
+             * @static
+             * @param {muster.v1.IMonitorPanel} message MonitorPanel message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MonitorPanel.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.uuid != null && Object.hasOwnProperty.call(message, "uuid"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.uuid);
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.name);
+                if (message.builtIn != null && Object.hasOwnProperty.call(message, "builtIn"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.builtIn);
+                if (message.main != null && Object.hasOwnProperty.call(message, "main"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.main);
+                if (message.method != null && Object.hasOwnProperty.call(message, "method"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).int32(message.method);
+                if (message.hasLevel != null && Object.hasOwnProperty.call(message, "hasLevel"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.hasLevel);
+                if (message.level != null && Object.hasOwnProperty.call(message, "level"))
+                    writer.uint32(/* id 7, wireType 5 =*/61).float(message.level);
+                if (message.hasTarget != null && Object.hasOwnProperty.call(message, "hasTarget"))
+                    writer.uint32(/* id 8, wireType 0 =*/64).bool(message.hasTarget);
+                if (message.target != null && Object.hasOwnProperty.call(message, "target"))
+                    writer.uint32(/* id 9, wireType 5 =*/77).float(message.target);
+                if (message.write != null && Object.hasOwnProperty.call(message, "write"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).int32(message.write);
+                if (message.block != null && Object.hasOwnProperty.call(message, "block"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).int32(message.block);
+                if (message.dimmed != null && Object.hasOwnProperty.call(message, "dimmed"))
+                    writer.uint32(/* id 12, wireType 0 =*/96).bool(message.dimmed);
+                if (message.ddcAvailable != null && Object.hasOwnProperty.call(message, "ddcAvailable"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.ddcAvailable);
+                if (message.ddcEnabled != null && Object.hasOwnProperty.call(message, "ddcEnabled"))
+                    writer.uint32(/* id 14, wireType 0 =*/112).bool(message.ddcEnabled);
+                if (message.pointsW != null && Object.hasOwnProperty.call(message, "pointsW"))
+                    writer.uint32(/* id 15, wireType 0 =*/120).uint32(message.pointsW);
+                if (message.pointsH != null && Object.hasOwnProperty.call(message, "pointsH"))
+                    writer.uint32(/* id 16, wireType 0 =*/128).uint32(message.pointsH);
+                if (message.pixelsW != null && Object.hasOwnProperty.call(message, "pixelsW"))
+                    writer.uint32(/* id 17, wireType 0 =*/136).uint32(message.pixelsW);
+                if (message.pixelsH != null && Object.hasOwnProperty.call(message, "pixelsH"))
+                    writer.uint32(/* id 18, wireType 0 =*/144).uint32(message.pixelsH);
+                if (message.refreshHz != null && Object.hasOwnProperty.call(message, "refreshHz"))
+                    writer.uint32(/* id 19, wireType 5 =*/157).float(message.refreshHz);
+                if (message.widthMm != null && Object.hasOwnProperty.call(message, "widthMm"))
+                    writer.uint32(/* id 20, wireType 0 =*/160).uint32(message.widthMm);
+                if (message.heightMm != null && Object.hasOwnProperty.call(message, "heightMm"))
+                    writer.uint32(/* id 21, wireType 0 =*/168).uint32(message.heightMm);
+                if (message.readUnixMs != null && Object.hasOwnProperty.call(message, "readUnixMs"))
+                    writer.uint32(/* id 22, wireType 0 =*/176).uint64(message.readUnixMs);
+                return writer;
+            };
+
+            /**
+             * Decodes a MonitorPanel message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.MonitorPanel
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.MonitorPanel} MonitorPanel
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MonitorPanel.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.MonitorPanel();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.uuid = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.builtIn = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.main = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.method = reader.int32();
+                            break;
+                        }
+                    case 6: {
+                            message.hasLevel = reader.bool();
+                            break;
+                        }
+                    case 7: {
+                            message.level = reader.float();
+                            break;
+                        }
+                    case 8: {
+                            message.hasTarget = reader.bool();
+                            break;
+                        }
+                    case 9: {
+                            message.target = reader.float();
+                            break;
+                        }
+                    case 10: {
+                            message.write = reader.int32();
+                            break;
+                        }
+                    case 11: {
+                            message.block = reader.int32();
+                            break;
+                        }
+                    case 12: {
+                            message.dimmed = reader.bool();
+                            break;
+                        }
+                    case 13: {
+                            message.ddcAvailable = reader.bool();
+                            break;
+                        }
+                    case 14: {
+                            message.ddcEnabled = reader.bool();
+                            break;
+                        }
+                    case 15: {
+                            message.pointsW = reader.uint32();
+                            break;
+                        }
+                    case 16: {
+                            message.pointsH = reader.uint32();
+                            break;
+                        }
+                    case 17: {
+                            message.pixelsW = reader.uint32();
+                            break;
+                        }
+                    case 18: {
+                            message.pixelsH = reader.uint32();
+                            break;
+                        }
+                    case 19: {
+                            message.refreshHz = reader.float();
+                            break;
+                        }
+                    case 20: {
+                            message.widthMm = reader.uint32();
+                            break;
+                        }
+                    case 21: {
+                            message.heightMm = reader.uint32();
+                            break;
+                        }
+                    case 22: {
+                            message.readUnixMs = reader.uint64();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MonitorPanel
+             * @function getTypeUrl
+             * @memberof muster.v1.MonitorPanel
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MonitorPanel.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.MonitorPanel";
+            };
+
+            return MonitorPanel;
+        })();
+
+        v1.MonitorsStatus = (function() {
+
+            /**
+             * Properties of a MonitorsStatus.
+             * @memberof muster.v1
+             * @interface IMonitorsStatus
+             * @property {Array.<muster.v1.IMonitorPanel>|null} [panels] MonitorsStatus panels
+             * @property {boolean|null} [askBeforeDim] MonitorsStatus askBeforeDim
+             * @property {number|Long|null} [rev] MonitorsStatus rev
+             * @property {boolean|null} [flowbarBrightnessSync] MonitorsStatus flowbarBrightnessSync
+             */
+
+            /**
+             * Constructs a new MonitorsStatus.
+             * @memberof muster.v1
+             * @classdesc Represents a MonitorsStatus.
+             * @implements IMonitorsStatus
+             * @constructor
+             * @param {muster.v1.IMonitorsStatus=} [properties] Properties to set
+             */
+            function MonitorsStatus(properties) {
+                this.panels = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MonitorsStatus panels.
+             * @member {Array.<muster.v1.IMonitorPanel>} panels
+             * @memberof muster.v1.MonitorsStatus
+             * @instance
+             */
+            MonitorsStatus.prototype.panels = $util.emptyArray;
+
+            /**
+             * MonitorsStatus askBeforeDim.
+             * @member {boolean} askBeforeDim
+             * @memberof muster.v1.MonitorsStatus
+             * @instance
+             */
+            MonitorsStatus.prototype.askBeforeDim = false;
+
+            /**
+             * MonitorsStatus rev.
+             * @member {number|Long} rev
+             * @memberof muster.v1.MonitorsStatus
+             * @instance
+             */
+            MonitorsStatus.prototype.rev = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * MonitorsStatus flowbarBrightnessSync.
+             * @member {boolean} flowbarBrightnessSync
+             * @memberof muster.v1.MonitorsStatus
+             * @instance
+             */
+            MonitorsStatus.prototype.flowbarBrightnessSync = false;
+
+            /**
+             * Creates a new MonitorsStatus instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.MonitorsStatus
+             * @static
+             * @param {muster.v1.IMonitorsStatus=} [properties] Properties to set
+             * @returns {muster.v1.MonitorsStatus} MonitorsStatus instance
+             */
+            MonitorsStatus.create = function create(properties) {
+                return new MonitorsStatus(properties);
+            };
+
+            /**
+             * Encodes the specified MonitorsStatus message. Does not implicitly {@link muster.v1.MonitorsStatus.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.MonitorsStatus
+             * @static
+             * @param {muster.v1.IMonitorsStatus} message MonitorsStatus message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MonitorsStatus.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.panels != null && message.panels.length)
+                    for (let i = 0; i < message.panels.length; ++i)
+                        $root.muster.v1.MonitorPanel.encode(message.panels[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.askBeforeDim != null && Object.hasOwnProperty.call(message, "askBeforeDim"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.askBeforeDim);
+                if (message.rev != null && Object.hasOwnProperty.call(message, "rev"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).uint64(message.rev);
+                if (message.flowbarBrightnessSync != null && Object.hasOwnProperty.call(message, "flowbarBrightnessSync"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.flowbarBrightnessSync);
+                return writer;
+            };
+
+            /**
+             * Decodes a MonitorsStatus message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.MonitorsStatus
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.MonitorsStatus} MonitorsStatus
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MonitorsStatus.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.MonitorsStatus();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.panels && message.panels.length))
+                                message.panels = [];
+                            message.panels.push($root.muster.v1.MonitorPanel.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 3: {
+                            message.askBeforeDim = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.rev = reader.uint64();
+                            break;
+                        }
+                    case 6: {
+                            message.flowbarBrightnessSync = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MonitorsStatus
+             * @function getTypeUrl
+             * @memberof muster.v1.MonitorsStatus
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MonitorsStatus.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.MonitorsStatus";
+            };
+
+            return MonitorsStatus;
         })();
 
         v1.ForwardOpenRequest = (function() {
