@@ -257,6 +257,13 @@ public nonisolated struct Muster_V1_OpResult: Sendable {
   /// with AgentSendRequest.release_unconfirmed.
   public var unconfirmed: String = String()
 
+  /// REJECTED or UNKNOWN by a desktop Accessibility failure: what the person
+  /// can do next, as a stable key (ADR 0414 D5): retry, wait_for_app,
+  /// check_app_before_retry, unlock_mac, toggle_accessibility, show_window,
+  /// show_window_space, leave_input_idle or check_app_view. Clients render
+  /// their own text for it and ignore a key they do not know. Empty otherwise.
+  public var recovery: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Status: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -7683,7 +7690,7 @@ nonisolated extension Muster_V1_Ack: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension Muster_V1_OpResult: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".OpResult"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}status\0\u{1}message\0\u{3}result_id\0\u{1}unconfirmed\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}status\0\u{1}message\0\u{3}result_id\0\u{1}unconfirmed\0\u{1}recovery\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7695,6 +7702,7 @@ nonisolated extension Muster_V1_OpResult: SwiftProtobuf.Message, SwiftProtobuf._
       case 2: try { try decoder.decodeSingularStringField(value: &self.message) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.resultID) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.unconfirmed) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.recovery) }()
       default: break
       }
     }
@@ -7713,6 +7721,9 @@ nonisolated extension Muster_V1_OpResult: SwiftProtobuf.Message, SwiftProtobuf._
     if !self.unconfirmed.isEmpty {
       try visitor.visitSingularStringField(value: self.unconfirmed, fieldNumber: 4)
     }
+    if !self.recovery.isEmpty {
+      try visitor.visitSingularStringField(value: self.recovery, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -7721,6 +7732,7 @@ nonisolated extension Muster_V1_OpResult: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.message != rhs.message {return false}
     if lhs.resultID != rhs.resultID {return false}
     if lhs.unconfirmed != rhs.unconfirmed {return false}
+    if lhs.recovery != rhs.recovery {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -35,19 +35,19 @@ internal sealed class Questions : Form
                     selected.Add(() => radio.Checked ? option.Id : null);
                 }
             }
-            var custom = question.AllowText ? new TextBox { Width = 500, PlaceholderText = "Your answer" } : null;
+            var custom = question.AllowText ? new TextBox { Width = 500, PlaceholderText = L.T("questions_your_answer") } : null;
             if (custom != null)
                 group.Controls.Add(custom);
             readers.Add(() => new QuestionAnswer { QuestionId = question.Id, Text = custom?.Text.Trim() ?? "",
                                                    OptionIds = { selected.Select(read => read()).OfType<string>() } });
             body.Controls.Add(group);
         }
-        var submit = new Button { Text = "Submit answers", Dock = DockStyle.Bottom, Height = 34 };
+        var submit = new Button { Text = L.T("questions_submit"), Dock = DockStyle.Bottom, Height = 34 };
         submit.Click += (_, _) =>
         {
             if (Answers.Any(a => a.Text.Length == 0 && a.OptionIds.Count == 0))
             {
-                MessageBox.Show(this, "Choose an option or enter an answer for each question.");
+                MessageBox.Show(this, L.T("questions_answer_each"));
                 return;
             }
             DialogResult = DialogResult.OK;

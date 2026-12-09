@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -101,7 +102,8 @@ fun parseMarkdown(text: String): List<MdBlock> {
     return blocks
 }
 
-fun parseInline(text: String): List<MdSpan> {
+/** `imageLabel` names an image whose link has no text (the catalog's `chat_image`). */
+fun parseInline(text: String, imageLabel: String): List<MdSpan> {
     val spans = ArrayList<MdSpan>()
     var last = 0
     for (match in INLINE.findAll(text)) {
@@ -114,7 +116,7 @@ fun parseInline(text: String): List<MdSpan> {
                 else -> {
                     val link = LINK.find(token)
                     val label = if (link != null && link.groupValues[1].isNotEmpty()) link.groupValues[1]
-                        else if (token.startsWith("!")) "Image" else token
+                        else if (token.startsWith("!")) imageLabel else token
                     MdSpan("link", label, link?.groupValues?.get(2) ?: "")
                 }
             }
@@ -167,9 +169,10 @@ fun ChatMarkdown(text: String, core: MusterCore?, modifier: Modifier = Modifier)
 private fun Inline(text: String, style: TextStyle, modifier: Modifier = Modifier, bold: Boolean = false, open: (String) -> Unit) {
     val link = MaterialTheme.colorScheme.primary
     val codeBackground = MaterialTheme.colorScheme.surfaceVariant
-    val annotated = remember(text, link, codeBackground) {
+    val imageLabel = stringResource(R.string.chat_image)
+    val annotated = remember(text, link, codeBackground, imageLabel) {
         buildAnnotatedString {
-            parseInline(text).forEach { span ->
+            parseInline(text, imageLabel).forEach { span ->
                 when (span.kind) {
                     "code" -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground)) { append(span.text) }
                     "bold" -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(span.text) }

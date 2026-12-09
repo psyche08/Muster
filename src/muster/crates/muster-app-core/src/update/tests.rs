@@ -4979,7 +4979,10 @@ async fn the_update_reminder_opens_the_download_page_once() {
     impl crate::Shell for Effects {
         fn on_view(&self, _: &[u8]) {}
         fn on_effect(&self, _: u64, bytes: &[u8]) {
-            self.0.lock().unwrap().push(app::Effect::decode(bytes).unwrap());
+            self.0
+                .lock()
+                .unwrap()
+                .push(app::Effect::decode(bytes).unwrap());
         }
         fn hw_public_key(&self) -> Option<Vec<u8>> {
             None

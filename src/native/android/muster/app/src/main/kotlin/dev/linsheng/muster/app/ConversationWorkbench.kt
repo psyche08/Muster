@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.linsheng.muster.core.MusterCore
 import muster.app.ChatView
@@ -24,8 +25,8 @@ fun ConversationParts(parts: List<MessagePart>, core: MusterCore?) {
             if (part.kind != "markdown") {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(part.language.uppercase().ifEmpty { "CODE" }, modifier = Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.labelSmall)
-                        if (part.commandId.isNotEmpty()) TextButton(onClick = { core?.codeAction(0, part.commandId) }) { Text("Run") }
+                        Text(part.language.uppercase().ifEmpty { stringResource(R.string.chat_code_block) }, modifier = Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.labelSmall)
+                        if (part.commandId.isNotEmpty()) TextButton(onClick = { core?.codeAction(0, part.commandId) }) { Text(stringResource(R.string.common_run)) }
                     }
                     HorizontalDivider()
                     SelectionContainer { Text(part.text.trimEnd(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.horizontalScroll(rememberScrollState()).padding(14.dp)) }
@@ -41,17 +42,17 @@ fun CodePreviewDialog(chat: ChatView, core: MusterCore, onRun: () -> Unit) {
         val preview = chat.codePreview
         AlertDialog(
             onDismissRequest = { core.codeAction(2) },
-            title = { Text("Review command") },
+            title = { Text(stringResource(R.string.code_review_command)) },
             text = {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(preview.deviceName, style = MaterialTheme.typography.titleSmall)
                     Text(preview.cwd, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
                     SelectionContainer { Text(preview.code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                    Text("The exit code and output will be sent back to this conversation when the command finishes.")
+                    Text(stringResource(R.string.code_review_hint))
                 }
             },
-            confirmButton = { TextButton(onClick = { core.codeAction(1, preview.id); onRun() }) { Text("Run & return result") } },
-            dismissButton = { TextButton(onClick = { core.codeAction(2) }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { core.codeAction(1, preview.id); onRun() }) { Text(stringResource(R.string.code_run_and_return)) } },
+            dismissButton = { TextButton(onClick = { core.codeAction(2) }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 }
@@ -61,7 +62,7 @@ fun CodeRunHistory(chat: ChatView, core: MusterCore) {
     var selected by remember(chat.deviceId, chat.session.id) { mutableStateOf<String?>(null) }
     if (chat.codeError.isNotEmpty()) Text(chat.codeError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
     if (chat.codeRunsList.isNotEmpty()) {
-        Text("RECENT RUNS", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        Text(stringResource(R.string.code_recent_runs), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             chat.codeRunsList.forEach { item ->
                 OutlinedButton(onClick = { selected = item.run.id }, shape = RoundedCornerShape(12.dp)) {
@@ -74,16 +75,17 @@ fun CodeRunHistory(chat: ChatView, core: MusterCore) {
         }
     }
     chat.codeRunsList.find { it.run.id == selected }?.let { item ->
-        AlertDialog(onDismissRequest = { selected = null }, title = { Text("Execution result") }, text = {
+        AlertDialog(onDismissRequest = { selected = null }, title = { Text(stringResource(R.string.code_execution_result)) }, text = {
             Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(item.run.cwd, style = MaterialTheme.typography.labelSmall)
                 Text(item.run.code, fontFamily = FontFamily.Monospace)
-                if (item.run.exitKnown) Text("Exit code ${item.run.exitCode}")
-                if (item.run.truncated) Text("Output truncated")
-                SelectionContainer { Text(item.run.output.ifEmpty { if (item.run.state == "completed") "No output" else "Waiting for output…" }, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                if (item.run.exitKnown) Text(stringResource(R.string.code_exit_code, item.run.exitCode))
+                if (item.run.truncated) Text(stringResource(R.string.code_output_truncated))
+                // `state` is the run's state id.
+                SelectionContainer { Text(item.run.output.ifEmpty { stringResource(if (item.run.state == "completed") R.string.code_no_output else R.string.code_waiting_for_output) }, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                 if (item.error.isNotEmpty()) Text(item.error, color = MaterialTheme.colorScheme.error)
-                if (item.canReturn) TextButton(onClick = { core.codeAction(3, item.run.id) }) { Text("Return result to conversation") }
+                if (item.canReturn) TextButton(onClick = { core.codeAction(3, item.run.id) }) { Text(stringResource(R.string.code_return_result)) }
             }
-        }, confirmButton = { TextButton(onClick = { selected = null }) { Text("Done") } })
+        }, confirmButton = { TextButton(onClick = { selected = null }) { Text(stringResource(R.string.common_done)) } })
     }
 }

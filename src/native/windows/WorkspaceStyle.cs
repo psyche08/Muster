@@ -3,9 +3,9 @@ namespace Muster.Windows;
 internal static class WorkspaceStyle
 {
     internal const float CodePoints = 9f;
-    internal static readonly Font BodyFont = new("Segoe UI", 10.5f);
-    internal static readonly Font SecondaryFont = new("Segoe UI", 9.75f);
-    internal static readonly Font MetadataFont = new("Segoe UI", 9f);
+    internal static readonly Font BodyFont = new("Segoe UI", 10.5f); // i18n: font name
+    internal static readonly Font SecondaryFont = new("Segoe UI", 9.75f); // i18n: font name
+    internal static readonly Font MetadataFont = new("Segoe UI", 9f); // i18n: font name
 
     public static Color Canvas => SystemColors.Window;
     public static Color Sidebar => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(246, 245, 242);
@@ -18,7 +18,7 @@ internal static class WorkspaceStyle
     public static Label DirectoryHeading(string text)
     {
         var label = new Label { Text = text, AutoSize = true, Dock = DockStyle.Top,
-            ForeColor = Ink, Font = new Font("Segoe UI", 14, FontStyle.Bold), Padding = new Padding(0, 0, 0, 8) };
+            ForeColor = Ink, Font = new Font("Segoe UI", 14, FontStyle.Bold), Padding = new Padding(0, 0, 0, 8) }; // i18n: font name
         label.Disposed += (_, _) => label.Font.Dispose();
         return label;
     }

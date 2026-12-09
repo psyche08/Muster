@@ -7,7 +7,7 @@ internal sealed class WorkspaceWelcome : UserControl
     readonly PictureBox mark = new() { SizeMode = PictureBoxSizeMode.Zoom, TabStop = false };
     readonly Label heading = new() { AutoSize = true, TextAlign = ContentAlignment.MiddleCenter };
     readonly Label description = new() { AutoSize = true, TextAlign = ContentAlignment.MiddleCenter };
-    readonly Button create = new() { Text = "New chat", AutoSize = true };
+    readonly Button create = new() { Text = L.T("desktop_chat_new"), AutoSize = true };
     readonly TableLayoutPanel card = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
         ColumnCount = 1, BackColor = Color.Transparent };
     public event Action? NewChat;
@@ -20,7 +20,7 @@ internal sealed class WorkspaceWelcome : UserControl
         using var image = Image.FromStream(resource);
         mark.Image = new Bitmap(image);
         mark.Size = new Size(76, 76);
-        heading.Font = new Font("Segoe UI", 19, FontStyle.Bold);
+        heading.Font = new Font("Segoe UI", 19, FontStyle.Bold); // i18n: font name
         heading.ForeColor = WorkspaceStyle.Ink;
         description.ForeColor = WorkspaceStyle.Muted;
         description.Font = WorkspaceStyle.SecondaryFont;
@@ -51,9 +51,9 @@ internal sealed class WorkspaceWelcome : UserControl
     public void Display(bool chats, DesktopChatsView? directory)
     {
         string? provider = directory?.Choices.FirstOrDefault(p => p.Id == directory.Provider)?.Label;
-        heading.Text = chats ? string.IsNullOrEmpty(provider) ? "Your chats" : "Chat with " + provider : "Your agents";
-        description.Text = chats ? "Choose a conversation on the left, or start a new chat."
-                                 : "Choose a session on the left to read the conversation and reply.";
+        heading.Text = chats ? string.IsNullOrEmpty(provider) ? L.T("welcome_your_chats") : L.F("welcome_chat_with", provider)
+            : L.T("welcome_your_agents");
+        description.Text = chats ? L.T("welcome_chats_description") : L.T("welcome_agents_description");
         create.Visible = chats;
         create.Enabled = directory is { DeviceId.Length: > 0, Opening.Length: 0 };
     }

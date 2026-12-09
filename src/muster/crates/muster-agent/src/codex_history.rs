@@ -426,9 +426,8 @@ pub(crate) fn mcp_result(v: &Value, tool: &str) -> Option<String> {
 /// a malformed item.
 pub(crate) fn file_change(v: &Value, cwd: Option<&Path>) -> Option<(String, String)> {
     let shown = |path: &str| -> String {
-        cwd.and_then(|cwd| Path::new(path).strip_prefix(cwd).ok())
-            .filter(|p| !p.as_os_str().is_empty())
-            .map_or_else(|| path.to_owned(), |p| p.to_string_lossy().into_owned())
+        cwd.and_then(|cwd| relative_to(path, cwd))
+            .unwrap_or_else(|| path.to_owned())
     };
     let mut titles = Vec::new();
     let mut patch = String::new();
@@ -460,6 +459,64 @@ pub(crate) fn file_change(v: &Value, cwd: Option<&Path>) -> Option<(String, Stri
         title.push_str(" (declined)");
     }
     Some((title, patch))
+}
+
+/// `path` relative to `root`, comparing them as the platform does. On
+/// Windows a verbatim prefix (`\\?\`, which a canonical session directory
+/// has), `/` separators and letter case do not matter. `None` when `path`
+/// is not strictly under `root`. The rest keeps the separators `path`
+/// wrote.
+fn relative_to(path: &str, root: &Path) -> Option<String> {
+    let plain = plain_path(path, cfg!(windows));
+    let base = plain_path(&root.to_string_lossy(), cfg!(windows));
+    let mut rest = Path::new(&plain).components();
+    for want in Path::new(&base).components() {
+        let got = rest.next()?;
+        let same = if cfg!(windows) {
+            got.as_os_str()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&want.as_os_str().to_string_lossy())
+        } else {
+            got == want
+        };
+        if !same {
+            return None;
+        }
+    }
+    let rest = rest.as_path().to_string_lossy();
+    if rest.is_empty() {
+        return None;
+    }
+    // Normalizing rewrote only the prefix and the separators, so the rest
+    // is the same number of bytes at the end of `path`.
+    let start = path.len().checked_sub(rest.len());
+    Some(match start {
+        Some(start) if plain.ends_with(&*rest) && path.is_char_boundary(start) => {
+            path[start..].to_owned()
+        }
+        _ => rest.into_owned(),
+    })
+}
+
+/// A path as `windows` compares it: without a verbatim prefix
+/// (`\\?\C:\…` → `C:\…`, `\\?\UNC\server\…` → `\\server\…`) and with `\`
+/// separators. Unchanged elsewhere.
+fn plain_path(path: &str, windows: bool) -> String {
+    if !windows {
+        return path.to_owned();
+    }
+    let path = match path.strip_prefix(r"\\?\") {
+        Some(rest)
+            if rest
+                .get(..4)
+                .is_some_and(|p| p.eq_ignore_ascii_case(r"UNC\")) =>
+        {
+            format!(r"\\{}", &rest[4..])
+        }
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        _ => path.to_owned(),
+    };
+    path.replace('/', "\\")
 }
 
 /// One file's change as a unified patch. Codex records an edit as its hunks
@@ -1229,6 +1286,56 @@ mod tests {
         .unwrap();
         assert_eq!(t.kind, MessageKind::ToolCall);
         assert!(item("system", r#"{"type":"system","text":"hidden"}"#, 0).is_none());
+    }
+    #[test]
+    fn changed_paths_are_shown_under_the_session_directory() {
+        // A canonical Windows directory has a verbatim prefix; the paths
+        // Codex reports may not, and may join with `/`.
+        for (raw, plain) in [
+            (r"\\?\D:\Temp\work", r"D:\Temp\work"),
+            (r"\\?\D:\Temp\work/notes.txt", r"D:\Temp\work\notes.txt"),
+            (r"\\?\UNC\server\share\work", r"\\server\share\work"),
+            (r"\\?\unc\server\share", r"\\server\share"),
+            (r"D:/Temp/work", r"D:\Temp\work"),
+            (r"\\?\Volume{0}\work", r"\\?\Volume{0}\work"),
+        ] {
+            assert_eq!(plain_path(raw, true), plain, "{raw}");
+        }
+        assert_eq!(plain_path("/work/a", false), "/work/a");
+        let root = std::env::temp_dir().join("work");
+        let sep = std::path::MAIN_SEPARATOR;
+        let root_text = root.to_string_lossy();
+        assert_eq!(
+            relative_to(&format!("{root_text}/notes.txt"), &root).as_deref(),
+            Some("notes.txt")
+        );
+        assert_eq!(
+            relative_to(&format!("{root_text}{sep}src{sep}a.rs"), &root).as_deref(),
+            Some(format!("src{sep}a.rs").as_str())
+        );
+        // The rest keeps the separators the path was written with.
+        assert_eq!(
+            relative_to(&format!("{root_text}/src/a.rs"), &root).as_deref(),
+            Some("src/a.rs")
+        );
+        assert_eq!(relative_to(&root_text, &root), None);
+        assert_eq!(
+            relative_to(&format!("{root_text}-other{sep}a"), &root),
+            None
+        );
+        #[cfg(windows)]
+        {
+            let verbatim = std::path::PathBuf::from(format!(r"\\?\{root_text}"));
+            let lower = root_text.to_lowercase();
+            assert_eq!(
+                relative_to(&format!("{lower}/notes.txt"), &verbatim).as_deref(),
+                Some("notes.txt")
+            );
+            assert_eq!(
+                relative_to(&format!(r"\\?\{root_text}\src/a.rs"), &root).as_deref(),
+                Some("src/a.rs")
+            );
+        }
     }
 }
 

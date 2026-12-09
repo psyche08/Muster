@@ -2,7 +2,7 @@
 // styled cells. The shell draws rows and the cursor and forwards keys.
 import { pasteboard } from '@kit.BasicServicesKit';
 import { MusterTextInput } from '../input/KeyboardFields';
-import { KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from '../input/Keyboard';
+import { EnterAction, KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from '../input/Keyboard';
 import { WorkspaceLayout } from '../display/WorkspaceLayout';
 import { MusterCore, ViewModel, TerminalKeys, StyleRun, palette256 } from '../core/MusterCore';
 import { muster as pb } from '../proto/muster';
@@ -25,6 +25,7 @@ class TerminalColors {
 }
 
 const keyBar: KeyButton[] = [
+  // i18n: key caps, the same on every keyboard
   new KeyButton('esc', TerminalKeys.ESCAPE), new KeyButton('tab', TerminalKeys.TAB),
   new KeyButton('^C', 'ctrl-c'), new KeyButton('^D', 'ctrl-d'), new KeyButton('^Z', 'ctrl-z'), new KeyButton('^L', 'ctrl-l'),
   new KeyButton('←', TerminalKeys.LEFT), new KeyButton('↓', TerminalKeys.DOWN), new KeyButton('↑', TerminalKeys.UP), new KeyButton('→', TerminalKeys.RIGHT),
@@ -50,11 +51,11 @@ export struct TerminalsView {
           Button({ type: ButtonType.Circle }) {
             SymbolGlyph($r('sys.symbol.plus')).fontSize(18).fontColor([$r('sys.color.font_primary')])
           }
-          .width(36).height(36).backgroundColor(Color.Transparent).accessibilityText('New window')
+          .width(36).height(36).backgroundColor(Color.Transparent).accessibilityText($r('app.string.terminal_new_window'))
           .onClick((): void => { this.core.terminalCreate(); })
         }
         if (this.vm.terminals?.sshAvailable) {
-          Button('SSH').buttonStyle(ButtonStyleMode.TEXTUAL).onClick((): void => { this.ssh = true; })
+          Button('SSH').buttonStyle(ButtonStyleMode.TEXTUAL).onClick((): void => { this.ssh = true; }) // i18n: protocol name
         }
       }
       .width('100%').padding({ right: 8 })
@@ -68,7 +69,7 @@ export struct TerminalsView {
               if (this.vm.terminals?.loading) {
                 LoadingProgress().width(32).height(32).margin(24)
               } else {
-                Text('Terminal sessions on the selected devices show up here.').padding(24).opacity(0.7)
+                Text($r('app.string.terminal_empty')).padding(24).opacity(0.7)
               }
             }.width('100%')
           }
@@ -77,7 +78,7 @@ export struct TerminalsView {
               Column({ space: 2 }) {
                 Text(session.title || (session.id ?? '')).fontSize(16).fontWeight(FontWeight.Medium).maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text(`${session.deviceName} · ${session.source} · ${session.cols}×${session.rows}`).fontSize(12).opacity(0.7)
+                Text(`${session.deviceName} · ${session.source} · ${session.cols}×${session.rows}`).fontSize(12).opacity(0.7) // i18n: the core's names and the grid size
               }
               .alignItems(HorizontalAlign.Start).width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
             }
@@ -95,7 +96,7 @@ export struct TerminalsView {
       })
     }
     .width('100%').height('100%')
-    .bindSheet($$this.ssh, this.sshSheet(), { height: 300, title: { title: 'SSH' } })
+    .bindSheet($$this.ssh, this.sshSheet(), { height: 300, title: { title: 'SSH' } }) // i18n: protocol name
   }
 
   @Builder
@@ -114,10 +115,10 @@ export struct SshSheet {
 
   build() {
     Column({ space: 12 }) {
-      MusterTextInput({ text: this.user, placeholder: 'User', onChange: (v: string): void => { this.user = v; } })
-      MusterTextInput({ text: this.port, placeholder: 'Port', onChange: (v: string): void => { this.port = v; } })
-      Text("Signs in with this phone's device key. Configure the Muster SSH login command on the target and grant this phone access to TCP 22.").fontSize(12).opacity(0.7)
-      Button('Connect').width('100%').enabled(this.user.trim() !== '')
+      MusterTextInput({ text: this.user, placeholder: $r('app.string.ssh_user'), onChange: (v: string): void => { this.user = v; } })
+      MusterTextInput({ text: this.port, placeholder: $r('app.string.ssh_port'), onChange: (v: string): void => { this.port = v; } })
+      Text($r('app.string.ssh_help')).fontSize(12).opacity(0.7)
+      Button($r('app.string.common_connect')).width('100%').enabled(this.user.trim() !== '')
         .onClick((): void => { this.core.openSsh(Number(this.port) || 22, this.user.trim(), 80, 24); this.close(); })
     }
     .padding(16)
@@ -162,7 +163,7 @@ export struct TerminalView {
 
   @Builder
   keyboard() {
-    MusterKeyboard({ target: this.terminalTarget(), enterLabel: '回车', compact: this.layout.flex })
+    MusterKeyboard({ target: this.terminalTarget(), enterAction: EnterAction.Return, compact: this.layout.flex })
   }
 
   // Top and bottom: the keyboard is up from the start, below the crease.
@@ -313,7 +314,7 @@ export struct TerminalView {
             }
             Blank()
             if (!this.embedded) {
-            Button('Close').buttonStyle(ButtonStyleMode.TEXTUAL).fontColor('#64B5F6')
+            Button($r('app.string.common_close')).buttonStyle(ButtonStyleMode.TEXTUAL).fontColor('#64B5F6')
               .onClick((): void => { this.core.closeTerminal(); })
             }
           }
@@ -337,7 +338,7 @@ export struct TerminalView {
           // sends what was added and a backspace per character removed;
           // Enter goes as a key and starts a new line.
           if (keyboardPrefs.terminalSystemKeyboard) {
-            TextInput({ placeholder: 'type here', text: this.input, controller: this.inputController })
+            TextInput({ placeholder: $r('app.string.terminal_type_here'), text: this.input, controller: this.inputController })
               .width('100%').enterKeyType(EnterKeyType.Send).enableKeyboardOnFocus(true)
               .backgroundColor('#26FFFFFF').fontColor('#FFFFFF').placeholderColor('#99FFFFFF').caretColor('#FFFFFF')
               .fontFamily('monospace').margin({ top: 4 })
@@ -345,14 +346,15 @@ export struct TerminalView {
               .onSubmit((): void => { this.core.terminalKey(TerminalKeys.ENTER); this.input = ''; })
           } else {
             // The in-app keyboard types straight into the terminal; the field only takes focus.
-            TextInput({ placeholder: 'tap to type', text: '', controller: this.inputController })
+            TextInput({ placeholder: $r('app.string.terminal_tap_to_type'), text: '', controller: this.inputController })
               .width('100%').enableKeyboardOnFocus(true).id(TERMINAL_INPUT)
               .backgroundColor('#26FFFFFF').fontColor('#FFFFFF').placeholderColor('#99FFFFFF').caretColor('#FFFFFF')
               .fontFamily('monospace').margin({ top: 4 })
               .customKeyboard(this.keyboard(), { supportAvoidance: true })
           }
           if (this.vm.terminal?.ended || (this.vm.terminal?.status ?? '') !== '') {
-            Text(this.vm.terminal?.ended ? `Ended · ${this.vm.terminal?.status}` : (this.vm.terminal?.status ?? ''))
+            Text(this.vm.terminal?.ended ? $r('app.string.terminal_ended_status', this.vm.terminal?.status ?? '') :
+              (this.vm.terminal?.status ?? ''))
               .fontSize(12).fontColor(this.vm.terminal?.ended ? '#FFB74D' : '#BBBBBB').width('100%').padding({ left: 8, top: 4, bottom: 4 })
           }
         }

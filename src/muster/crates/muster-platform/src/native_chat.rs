@@ -1645,7 +1645,7 @@ impl ChatDriver {
         // A Stop that reported an error may still have fired: the ledger
         // keeps it undecided, never "not sent" (ADR 0414).
         elements[stop].press().map_err(|code| {
-            Error::UnknownOutcome(format!(
+            muster_agent::ax_engine::failure::unknown_outcome(format!(
                 "Stop reported an error ({code}) and may have taken effect; check the app before pressing it again"
             ))
         })?;
@@ -1690,8 +1690,8 @@ impl ChatDriver {
             started.elapsed().as_millis()
         );
         if outcome == settle::Outcome::SuspectedNoop {
-            return Err(Error::UnknownOutcome(
-                "Stop was pressed but the reply still shows as being generated; check the app before pressing it again".into(),
+            return Err(muster_agent::ax_engine::failure::unknown_outcome(
+                "Stop was pressed but the reply still shows as being generated; check the app before pressing it again",
             ));
         }
         Ok(())

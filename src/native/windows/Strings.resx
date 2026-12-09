@@ -1,0 +1,1746 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!-- The desktop's English display strings, also the fallback for every other language (ADR 0412). Keep Strings.zh-Hans.resx in step. -->
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="access_add_port" xml:space="preserve">
+    <value>Add port</value>
+  </data>
+  <data name="access_add_provider" xml:space="preserve">
+    <value>Add provider</value>
+  </data>
+  <data name="access_clear_saved_port_rules" xml:space="preserve">
+    <value>Clear saved port rules</value>
+  </data>
+  <data name="access_provider_identifier" xml:space="preserve">
+    <value>Provider identifier</value>
+  </data>
+  <data name="agent_archive" xml:space="preserve">
+    <value>Archive</value>
+  </data>
+  <data name="agent_catalog_status" xml:space="preserve">
+    <value>Catalog status</value>
+  </data>
+  <data name="agent_clear_search" xml:space="preserve">
+    <value>Clear search</value>
+  </data>
+  <data name="agent_collapse_replies" xml:space="preserve">
+    <value>Collapse replies</value>
+  </data>
+  <data name="agent_creating_session" xml:space="preserve">
+    <value>Creating session…</value>
+  </data>
+  <data name="agent_directory" xml:space="preserve">
+    <value>Agents directory</value>
+  </data>
+  <data name="agent_expand_replies" xml:space="preserve">
+    <value>Expand replies</value>
+  </data>
+  <data name="agent_load_more" xml:space="preserve">
+    <value>Load more</value>
+  </data>
+  <data name="agent_loading_sessions" xml:space="preserve">
+    <value>Loading sessions…</value>
+  </data>
+  <data name="agent_more_results" xml:space="preserve">
+    <value>More results</value>
+  </data>
+  <data name="agent_new_session" xml:space="preserve">
+    <value>New session</value>
+  </data>
+  <data name="agent_pin" xml:space="preserve">
+    <value>Pin</value>
+  </data>
+  <data name="agent_search_sessions" xml:space="preserve">
+    <value>Search sessions</value>
+  </data>
+  <data name="agent_searching" xml:space="preserve">
+    <value>Searching conversations…</value>
+  </data>
+  <data name="agent_sessions" xml:space="preserve">
+    <value>Agent sessions</value>
+  </data>
+  <data name="agent_sessions_heading" xml:space="preserve">
+    <value>Sessions</value>
+  </data>
+  <data name="agent_unpin" xml:space="preserve">
+    <value>Unpin</value>
+  </data>
+  <data name="app_already_starting" xml:space="preserve">
+    <value>Muster is already starting in this session.</value>
+  </data>
+  <data name="app_usage" xml:space="preserve">
+    <value>Usage: {0}</value>
+    <comment>{0} is the command line</comment>
+  </data>
+  <data name="browser_address_copied" xml:space="preserve">
+    <value>Address copied</value>
+  </data>
+  <data name="browser_check_connection" xml:space="preserve">
+    <value>Check connection</value>
+  </data>
+  <data name="browser_connection_not_reported" xml:space="preserve">
+    <value>Connection not reported</value>
+  </data>
+  <data name="browser_connection_test" xml:space="preserve">
+    <value>Connection test</value>
+  </data>
+  <data name="browser_copy_extensions_address" xml:space="preserve">
+    <value>Copy extensions address</value>
+  </data>
+  <data name="browser_extension_folder" xml:space="preserve">
+    <value>Extension folder</value>
+  </data>
+  <data name="browser_extension_title" xml:space="preserve">
+    <value>Chrome extension</value>
+  </data>
+  <data name="browser_folder_unavailable" xml:space="preserve">
+    <value>The reported extension folder is unavailable. Check the connection again.</value>
+  </data>
+  <data name="browser_list_tabs" xml:space="preserve">
+    <value>List tabs</value>
+  </data>
+  <data name="browser_load_unpacked" xml:space="preserve">
+    <value>In Chrome, paste {0} into the address bar and press Enter. Turn on Developer mode, choose Load unpacked and select the {1} folder.</value>
+    <comment>{0} is chrome://extensions/, {1} the extension folder name</comment>
+  </data>
+  <data name="browser_local_chrome" xml:space="preserve">
+    <value>Local Chrome</value>
+  </data>
+  <data name="browser_register_host" xml:space="preserve">
+    <value>Run Apply-Update.cmd from the extracted Muster package to register the native host.</value>
+  </data>
+  <data name="browser_remote_chrome" xml:space="preserve">
+    <value>Remote Chrome</value>
+  </data>
+  <data name="browser_remote_setup" xml:space="preserve">
+    <value>Complete Chrome extension setup on the target device, then check the connection here.</value>
+  </data>
+  <data name="browser_request" xml:space="preserve">
+    <value>Browser request</value>
+  </data>
+  <data name="browser_result" xml:space="preserve">
+    <value>Browser result</value>
+  </data>
+  <data name="browser_result_heading" xml:space="preserve">
+    <value>Result</value>
+  </data>
+  <data name="browser_run" xml:space="preserve">
+    <value>Run</value>
+  </data>
+  <data name="browser_run_authenticate" xml:space="preserve">
+    <value>Run &amp; authenticate</value>
+  </data>
+  <data name="browser_setup_needed" xml:space="preserve">
+    <value>Setup needed</value>
+  </data>
+  <data name="browser_show_extension_folder" xml:space="preserve">
+    <value>Show extension folder</value>
+  </data>
+  <data name="browser_waiting" xml:space="preserve">
+    <value>Waiting for browser…</value>
+  </data>
+  <data name="chat_add_attachments" xml:space="preserve">
+    <value>Add attachments</value>
+  </data>
+  <data name="chat_add_files" xml:space="preserve">
+    <value>Add files</value>
+  </data>
+  <data name="chat_answer_questions" xml:space="preserve">
+    <value>Answer questions</value>
+  </data>
+  <data name="chat_attachment_byte_limit" xml:space="preserve">
+    <value>The selected files exceed the {0:N0}-byte attachment limit.</value>
+    <comment>{0} is a number of bytes</comment>
+  </data>
+  <data name="chat_attachment_count_limit" xml:space="preserve">
+    <value>This conversation allows up to {0} attachments.</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="chat_attachment_limits_changed" xml:space="preserve">
+    <value>Attachment limits changed. Remove files before sending.</value>
+  </data>
+  <data name="chat_attachment_size" xml:space="preserve">
+    <value>{0} ({1:N0} bytes)</value>
+    <comment>{0} is a file name, {1} its size</comment>
+  </data>
+  <data name="chat_attachment_title" xml:space="preserve">
+    <value>Chat attachment</value>
+  </data>
+  <data name="chat_changed_files" xml:space="preserve">
+    <value>Changed files</value>
+  </data>
+  <data name="chat_clipboard_no_image" xml:space="preserve">
+    <value>The clipboard contains no image.</value>
+  </data>
+  <data name="chat_code_copied" xml:space="preserve">
+    <value>Code copied</value>
+  </data>
+  <data name="chat_conversation_history" xml:space="preserve">
+    <value>Conversation history</value>
+  </data>
+  <data name="chat_copy_code" xml:space="preserve">
+    <value>Copy code</value>
+  </data>
+  <data name="chat_copy_diff" xml:space="preserve">
+    <value>Copy diff</value>
+  </data>
+  <data name="chat_copy_null_character" xml:space="preserve">
+    <value>This text contains a null character and cannot be copied as clipboard text.</value>
+  </data>
+  <data name="chat_delivery_unconfirmed" xml:space="preserve">
+    <value>Delivery of the previous message is unconfirmed.</value>
+  </data>
+  <data name="chat_diff_copied" xml:space="preserve">
+    <value>Diff copied</value>
+  </data>
+  <data name="chat_dismiss_delivery_notice" xml:space="preserve">
+    <value>Dismiss delivery notice</value>
+  </data>
+  <data name="chat_earlier_messages" xml:space="preserve">
+    <value>Earlier messages</value>
+  </data>
+  <data name="chat_end_side_chat" xml:space="preserve">
+    <value>End side chat</value>
+  </data>
+  <data name="chat_end_side_chat_confirm" xml:space="preserve">
+    <value>End this side chat? Its history will remain available to read.</value>
+  </data>
+  <data name="chat_file_diffs" xml:space="preserve">
+    <value>File diffs</value>
+  </data>
+  <data name="chat_file_diffs_menu" xml:space="preserve">
+    <value>File diffs…</value>
+  </data>
+  <data name="chat_image_preview" xml:space="preserve">
+    <value>Image preview</value>
+  </data>
+  <data name="chat_image_preview_unavailable" xml:space="preserve">
+    <value>Image preview unavailable</value>
+  </data>
+  <data name="chat_image_too_large" xml:space="preserve">
+    <value>Could not encode this image within the remaining {0:N0} bytes.</value>
+    <comment>{0} is a number of bytes</comment>
+  </data>
+  <data name="chat_interrupt" xml:space="preserve">
+    <value>Interrupt</value>
+  </data>
+  <data name="chat_jump_to_latest" xml:space="preserve">
+    <value>Jump to latest</value>
+  </data>
+  <data name="chat_model_and_effort" xml:space="preserve">
+    <value>Model and effort</value>
+  </data>
+  <data name="chat_newer_messages" xml:space="preserve">
+    <value>Newer messages</value>
+  </data>
+  <data name="chat_open_parent" xml:space="preserve">
+    <value>Open parent conversation</value>
+  </data>
+  <data name="chat_options_apply" xml:space="preserve">
+    <value>Apply choice</value>
+  </data>
+  <data name="chat_options_choices" xml:space="preserve">
+    <value>Model and reasoning choices</value>
+  </data>
+  <data name="chat_options_current" xml:space="preserve">
+    <value>Current</value>
+  </data>
+  <data name="chat_options_current_reasoning" xml:space="preserve">
+    <value>Current reasoning: {0}</value>
+    <comment>{0} is an effort level from the provider</comment>
+  </data>
+  <data name="chat_options_description" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="chat_options_model" xml:space="preserve">
+    <value>Model</value>
+  </data>
+  <data name="chat_options_option" xml:space="preserve">
+    <value>Option</value>
+  </data>
+  <data name="chat_options_reading" xml:space="preserve">
+    <value>Reading options from the host…</value>
+  </data>
+  <data name="chat_options_reasoning" xml:space="preserve">
+    <value>Reasoning</value>
+  </data>
+  <data name="chat_options_selected" xml:space="preserve">
+    <value>Yes</value>
+  </data>
+  <data name="chat_options_setting" xml:space="preserve">
+    <value>Setting</value>
+  </data>
+  <data name="chat_paste_image" xml:space="preserve">
+    <value>Paste image</value>
+  </data>
+  <data name="chat_preview_attachment" xml:space="preserve">
+    <value>Preview {0}</value>
+    <comment>{0} is a file name</comment>
+  </data>
+  <data name="chat_read_suggestion" xml:space="preserve">
+    <value>Read suggestion</value>
+  </data>
+  <data name="chat_remove_attachment" xml:space="preserve">
+    <value>Remove {0}</value>
+    <comment>{0} is a file name</comment>
+  </data>
+  <data name="chat_retry_draft" xml:space="preserve">
+    <value>Retry current draft</value>
+  </data>
+  <data name="chat_send" xml:space="preserve">
+    <value>Send</value>
+  </data>
+  <data name="chat_send_message" xml:space="preserve">
+    <value>Send message</value>
+  </data>
+  <data name="chat_start_side_chat" xml:space="preserve">
+    <value>Start side chat</value>
+  </data>
+  <data name="chat_title_fallback" xml:space="preserve">
+    <value>Chat</value>
+  </data>
+  <data name="chat_use_suggestion" xml:space="preserve">
+    <value>Use suggestion (Tab)</value>
+  </data>
+  <data name="chat_work_steps" xml:space="preserve">
+    <value>Work steps</value>
+  </data>
+  <data name="common_agents" xml:space="preserve">
+    <value>Agents</value>
+  </data>
+  <data name="common_back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="common_browser" xml:space="preserve">
+    <value>Browser</value>
+  </data>
+  <data name="common_cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="common_chats" xml:space="preserve">
+    <value>Chats</value>
+  </data>
+  <data name="common_clipboard_busy" xml:space="preserve">
+    <value>Clipboard busy — retry</value>
+  </data>
+  <data name="common_close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="common_connect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="common_connected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="common_continue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="common_copied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="common_device" xml:space="preserve">
+    <value>Device</value>
+  </data>
+  <data name="common_disconnect" xml:space="preserve">
+    <value>Disconnect</value>
+  </data>
+  <data name="common_done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="common_network" xml:space="preserve">
+    <value>Network</value>
+  </data>
+  <data name="common_next_page" xml:space="preserve">
+    <value>Next page</value>
+  </data>
+  <data name="common_none" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="common_not_connected" xml:space="preserve">
+    <value>Not connected</value>
+  </data>
+  <data name="common_not_reported" xml:space="preserve">
+    <value>not reported</value>
+  </data>
+  <data name="common_off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="common_on" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="common_paste" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="common_previous_page" xml:space="preserve">
+    <value>Previous page</value>
+  </data>
+  <data name="common_refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="common_remote" xml:space="preserve">
+    <value>Remote</value>
+  </data>
+  <data name="common_retry" xml:space="preserve">
+    <value>Retry</value>
+  </data>
+  <data name="common_save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="common_search" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="common_settings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="common_terminal" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="common_terminals" xml:space="preserve">
+    <value>Terminals</value>
+  </data>
+  <data name="common_try_again" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="common_unknown" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="core_isolated_daemon_unavailable" xml:space="preserve">
+    <value>The isolated development daemon is unavailable.</value>
+  </data>
+  <data name="core_locale" xml:space="preserve">
+    <value>en</value>
+    <comment>The language Rust text uses; must match the language of this file. Not shown.</comment>
+  </data>
+  <data name="core_start_failed" xml:space="preserve">
+    <value>Muster failed to start.</value>
+  </data>
+  <data name="core_start_installed_service" xml:space="preserve">
+    <value>Start the installed Muster background service, then retry.</value>
+  </data>
+  <data name="core_unexpected_phase" xml:space="preserve">
+    <value>Unexpected desktop startup phase {0}</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="desktop_chat_app" xml:space="preserve">
+    <value>Chat app</value>
+  </data>
+  <data name="desktop_chat_conversations" xml:space="preserve">
+    <value>Conversations</value>
+  </data>
+  <data name="desktop_chat_new" xml:space="preserve">
+    <value>New chat</value>
+  </data>
+  <data name="desktop_chat_none" xml:space="preserve">
+    <value>No conversations</value>
+  </data>
+  <data name="desktop_chat_opening" xml:space="preserve">
+    <value>Opening conversation…</value>
+  </data>
+  <data name="desktop_chat_switch_mode" xml:space="preserve">
+    <value>Switch to Chat mode</value>
+  </data>
+  <data name="desktop_chat_through" xml:space="preserve">
+    <value>Through {0}</value>
+    <comment>{0} is the device that hosts the app</comment>
+  </data>
+  <data name="desktop_chat_updating" xml:space="preserve">
+    <value>Updating conversations…</value>
+  </data>
+  <data name="desktop_chats" xml:space="preserve">
+    <value>Desktop chats</value>
+  </data>
+  <data name="desktop_connect_failed" xml:space="preserve">
+    <value>Muster could not connect</value>
+  </data>
+  <data name="desktop_connecting" xml:space="preserve">
+    <value>Connecting to Muster</value>
+  </data>
+  <data name="desktop_current_workspace" xml:space="preserve">
+    <value>Current workspace</value>
+  </data>
+  <data name="desktop_effect_unavailable" xml:space="preserve">
+    <value>{0} is unavailable on this Windows client.</value>
+    <comment>{0} is the name of a core request</comment>
+  </data>
+  <data name="desktop_open_link" xml:space="preserve">
+    <value>Open link</value>
+  </data>
+  <data name="desktop_page_details" xml:space="preserve">
+    <value>{0} details</value>
+    <comment>{0} is a screen name</comment>
+  </data>
+  <data name="desktop_service_stopped" xml:space="preserve">
+    <value>Muster background service is stopped</value>
+  </data>
+  <data name="desktop_shortcut_tooltip" xml:space="preserve">
+    <value>{0} ({1})</value>
+    <comment>{0} is a command, {1} its keyboard shortcut</comment>
+  </data>
+  <data name="desktop_start_musterd" xml:space="preserve">
+    <value>Start musterd</value>
+  </data>
+  <data name="desktop_start_musterd_hint" xml:space="preserve">
+    <value>Start musterd to connect to your network.</value>
+  </data>
+  <data name="desktop_tools" xml:space="preserve">
+    <value>Tools</value>
+  </data>
+  <data name="desktop_update_automatic" xml:space="preserve">
+    <value>Automatic updates</value>
+  </data>
+  <data name="desktop_update_automatic_footnote" xml:space="preserve">
+    <value>Checks for a signed update every hour, downloads it, and installs it and restarts Muster as soon as nothing is in progress (a send, a terminal, Locked Use, a CLI turn or a remote desktop), also while the screen is locked.</value>
+  </data>
+  <data name="desktop_update_check" xml:space="preserve">
+    <value>Check for updates</value>
+  </data>
+  <data name="desktop_update_daemon_did_not_stop" xml:space="preserve">
+    <value>The Muster background service did not stop.</value>
+  </data>
+  <data name="desktop_update_download" xml:space="preserve">
+    <value>Download update</value>
+  </data>
+  <data name="desktop_update_install" xml:space="preserve">
+    <value>Install and restart Muster</value>
+  </data>
+  <data name="desktop_update_new_version" xml:space="preserve">
+    <value>New version</value>
+  </data>
+  <data name="desktop_update_not_owner" xml:space="preserve">
+    <value>This window does not own the Muster background service.</value>
+  </data>
+  <data name="desktop_update_restart_failed" xml:space="preserve">
+    <value>Could not restart the Muster background service: {0}</value>
+    <comment>{0} is the error message</comment>
+  </data>
+  <data name="desktop_update_status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="desktop_update_status_available" xml:space="preserve">
+    <value>A new version is available</value>
+  </data>
+  <data name="desktop_update_status_checking" xml:space="preserve">
+    <value>Checking for updates…</value>
+  </data>
+  <data name="desktop_update_status_current" xml:space="preserve">
+    <value>Muster is up to date</value>
+  </data>
+  <data name="desktop_update_status_deferred" xml:space="preserve">
+    <value>Update ready. It installs and restarts Muster when the current work ends</value>
+  </data>
+  <data name="desktop_update_status_downloading" xml:space="preserve">
+    <value>Downloading and verifying the update…</value>
+  </data>
+  <data name="desktop_update_status_error" xml:space="preserve">
+    <value>The update did not finish. You can try again</value>
+  </data>
+  <data name="desktop_update_status_idle" xml:space="preserve">
+    <value>Signed updates from linsheng.dev</value>
+  </data>
+  <data name="desktop_update_status_installing" xml:space="preserve">
+    <value>Installing and restarting…</value>
+  </data>
+  <data name="desktop_update_status_ready" xml:space="preserve">
+    <value>Update ready. Installing briefly interrupts remote connections</value>
+  </data>
+  <data name="desktop_update_status_waiting" xml:space="preserve">
+    <value>Waiting for protection work to finish; the background service keeps running…</value>
+  </data>
+  <data name="desktop_update_unavailable" xml:space="preserve">
+    <value>Updates are not available for this window.</value>
+  </data>
+  <data name="device_access_heading" xml:space="preserve">
+    <value>Access to other devices</value>
+  </data>
+  <data name="device_all" xml:space="preserve">
+    <value>All devices</value>
+  </data>
+  <data name="device_all_detail" xml:space="preserve">
+    <value>Sessions from every device</value>
+  </data>
+  <data name="device_details" xml:space="preserve">
+    <value>Device details</value>
+  </data>
+  <data name="device_edit_access" xml:space="preserve">
+    <value>Edit access</value>
+  </data>
+  <data name="device_field_commit" xml:space="preserve">
+    <value>Device commit</value>
+  </data>
+  <data name="device_field_connection" xml:space="preserve">
+    <value>Connection</value>
+  </data>
+  <data name="device_field_fingerprint" xml:space="preserve">
+    <value>Fingerprint</value>
+  </data>
+  <data name="device_field_kind" xml:space="preserve">
+    <value>Kind</value>
+  </data>
+  <data name="device_field_link" xml:space="preserve">
+    <value>Link</value>
+  </data>
+  <data name="device_field_name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="device_field_role" xml:space="preserve">
+    <value>Role</value>
+  </data>
+  <data name="device_field_version" xml:space="preserve">
+    <value>Device version</value>
+  </data>
+  <data name="device_field_virtual_ip" xml:space="preserve">
+    <value>Virtual IP</value>
+  </data>
+  <data name="device_filter" xml:space="preserve">
+    <value>Device: {0}</value>
+    <comment>{0} is a device name or All devices</comment>
+  </data>
+  <data name="device_list" xml:space="preserve">
+    <value>Devices</value>
+  </data>
+  <data name="device_name_prompt" xml:space="preserve">
+    <value>Device name</value>
+  </data>
+  <data name="device_name_this_device" xml:space="preserve">
+    <value>{0} (this device)</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="device_no_match" xml:space="preserve">
+    <value>No device matches “{0}”</value>
+    <comment>{0} is the search text</comment>
+  </data>
+  <data name="device_not_found" xml:space="preserve">
+    <value>No such device</value>
+  </data>
+  <data name="device_offline" xml:space="preserve">
+    <value>Offline</value>
+  </data>
+  <data name="device_online" xml:space="preserve">
+    <value>Online</value>
+  </data>
+  <data name="device_online_count" xml:space="preserve">
+    <value>{0}/{1} online</value>
+    <comment>{0} online of {1} devices</comment>
+  </data>
+  <data name="device_open_agents" xml:space="preserve">
+    <value>Agents on device</value>
+  </data>
+  <data name="device_open_chrome" xml:space="preserve">
+    <value>Chrome on device</value>
+  </data>
+  <data name="device_open_remote" xml:space="preserve">
+    <value>Open in Remote</value>
+  </data>
+  <data name="device_open_terminals" xml:space="preserve">
+    <value>Terminals on device</value>
+  </data>
+  <data name="device_permissions_changed" xml:space="preserve">
+    <value>Member permissions changed. Reopen the editor to review them.</value>
+  </data>
+  <data name="device_remove" xml:space="preserve">
+    <value>Remove device</value>
+  </data>
+  <data name="device_remove_confirm" xml:space="preserve">
+    <value>Remove {0} ({1}) from the network?</value>
+    <comment>{0} is the device name, {1} its fingerprint</comment>
+  </data>
+  <data name="device_rename" xml:space="preserve">
+    <value>Rename device</value>
+  </data>
+  <data name="device_save_access" xml:space="preserve">
+    <value>Save access</value>
+  </data>
+  <data name="device_search" xml:space="preserve">
+    <value>Search devices</value>
+  </data>
+  <data name="device_this_device_inline" xml:space="preserve">
+    <value>this device</value>
+  </data>
+  <data name="diff_hide" xml:space="preserve">
+    <value>Hide diff</value>
+  </data>
+  <data name="diff_preview_shortened" xml:space="preserve">
+    <value>Preview shortened · Copy includes the full supplied diff</value>
+  </data>
+  <data name="diff_show" xml:space="preserve">
+    <value>Show diff</value>
+  </data>
+  <data name="files_current_file" xml:space="preserve">
+    <value>Current file</value>
+  </data>
+  <data name="files_link_prompt" xml:space="preserve">
+    <value>File link in this session</value>
+  </data>
+  <data name="files_loading_directory" xml:space="preserve">
+    <value>Loading directory…</value>
+  </data>
+  <data name="files_open_link" xml:space="preserve">
+    <value>Open file link</value>
+  </data>
+  <data name="files_open_link_menu" xml:space="preserve">
+    <value>Open file link…</value>
+  </data>
+  <data name="files_parent_directory" xml:space="preserve">
+    <value>Parent directory</value>
+  </data>
+  <data name="files_title" xml:space="preserve">
+    <value>Files</value>
+  </data>
+  <data name="git_diff" xml:space="preserve">
+    <value>Git diff</value>
+  </data>
+  <data name="git_history" xml:space="preserve">
+    <value>Git history</value>
+  </data>
+  <data name="git_loading_commits" xml:space="preserve">
+    <value>Loading commits…</value>
+  </data>
+  <data name="git_log" xml:space="preserve">
+    <value>Git log</value>
+  </data>
+  <data name="invite_copy" xml:space="preserve">
+    <value>Copy invite</value>
+  </data>
+  <data name="invite_create" xml:space="preserve">
+    <value>Create invite</value>
+  </data>
+  <data name="invite_expired" xml:space="preserve">
+    <value>Expired</value>
+  </data>
+  <data name="invite_expires_in" xml:space="preserve">
+    <value>Expires in {0}</value>
+    <comment>{0} is minutes:seconds</comment>
+  </data>
+  <data name="invite_expiry_not_reported" xml:space="preserve">
+    <value>Expiry not reported</value>
+  </data>
+  <data name="invite_instructions" xml:space="preserve">
+    <value>Scan on a phone or paste on a desktop. Approve the joining device afterwards.</value>
+  </data>
+  <data name="invite_join_title" xml:space="preserve">
+    <value>Join with an invite</value>
+  </data>
+  <data name="invite_new" xml:space="preserve">
+    <value>New invite</value>
+  </data>
+  <data name="invite_paste_placeholder" xml:space="preserve">
+    <value>Paste the invitation text here</value>
+  </data>
+  <data name="invite_preparing" xml:space="preserve">
+    <value>Preparing the invite…</value>
+  </data>
+  <data name="invite_qr_code" xml:space="preserve">
+    <value>Network invite QR code</value>
+  </data>
+  <data name="invite_qr_unavailable" xml:space="preserve">
+    <value>QR unavailable; use the invitation text</value>
+  </data>
+  <data name="invite_text" xml:space="preserve">
+    <value>Invitation text</value>
+  </data>
+  <data name="invite_title" xml:space="preserve">
+    <value>Invite a device</value>
+  </data>
+  <data name="language_menu" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="language_not_saved" xml:space="preserve">
+    <value>Text from Muster's core switches for this run, but the language could not be saved: {0}</value>
+    <comment>{0} is the system error</comment>
+  </data>
+  <data name="language_reopen" xml:space="preserve">
+    <value>Text from Muster's core switches now. Reopen Muster to show the rest of this window in the new language.</value>
+  </data>
+  <data name="language_system" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="locked_use" xml:space="preserve">
+    <value>Locked Use</value>
+  </data>
+  <data name="locked_use_cancel" xml:space="preserve">
+    <value>Cancel Locked Use operation</value>
+  </data>
+  <data name="network_approve_device" xml:space="preserve">
+    <value>Approve device</value>
+  </data>
+  <data name="network_connecting" xml:space="preserve">
+    <value>Connecting…</value>
+  </data>
+  <data name="network_create" xml:space="preserve">
+    <value>Create network</value>
+  </data>
+  <data name="network_decline_device" xml:space="preserve">
+    <value>Decline {0}</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="network_default_name" xml:space="preserve">
+    <value>Muster network</value>
+  </data>
+  <data name="network_join_failed" xml:space="preserve">
+    <value>Could not join network</value>
+  </data>
+  <data name="network_join_with_invite" xml:space="preserve">
+    <value>Join with invite</value>
+  </data>
+  <data name="network_joined" xml:space="preserve">
+    <value>Joined</value>
+  </data>
+  <data name="network_joining" xml:space="preserve">
+    <value>Joining network</value>
+  </data>
+  <data name="network_name_or_invite" xml:space="preserve">
+    <value>Network name or invitation</value>
+  </data>
+  <data name="network_review_device" xml:space="preserve">
+    <value>Review {0}</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="network_role" xml:space="preserve">
+    <value>Network role</value>
+  </data>
+  <data name="network_role_admin" xml:space="preserve">
+    <value>admin</value>
+  </data>
+  <data name="network_role_member" xml:space="preserve">
+    <value>member</value>
+  </data>
+  <data name="network_waiting_approval" xml:space="preserve">
+    <value>Waiting for approval</value>
+  </data>
+  <data name="new_session_browse_on" xml:space="preserve">
+    <value>Browse folders on {0}</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="new_session_catboss_help" xml:space="preserve">
+    <value>The session runs through the CatBoss gateway on that device with this model.</value>
+  </data>
+  <data name="new_session_catboss_model" xml:space="preserve">
+    <value>CatBoss model ID</value>
+  </data>
+  <data name="new_session_choose" xml:space="preserve">
+    <value>Choose</value>
+  </data>
+  <data name="new_session_choose_model" xml:space="preserve">
+    <value>Choose a model</value>
+  </data>
+  <data name="new_session_create" xml:space="preserve">
+    <value>Create</value>
+  </data>
+  <data name="new_session_first_message" xml:space="preserve">
+    <value>First message</value>
+  </data>
+  <data name="new_session_folder" xml:space="preserve">
+    <value>Folder</value>
+  </data>
+  <data name="new_session_folder_on" xml:space="preserve">
+    <value>Absolute folder on {0}</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="new_session_folders" xml:space="preserve">
+    <value>Folders</value>
+  </data>
+  <data name="new_session_folders_truncated" xml:space="preserve">
+    <value>Only the first {0} folders are shown; type the path to go further.</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="new_session_home_folder" xml:space="preserve">
+    <value>Home</value>
+    <comment>The user's home folder</comment>
+  </data>
+  <data name="new_session_loading_folders" xml:space="preserve">
+    <value>Loading folders…</value>
+  </data>
+  <data name="new_session_model_help" xml:space="preserve">
+    <value>Leave empty for the provider's own default. The list shows models this provider offered before.</value>
+  </data>
+  <data name="new_session_model_placeholder" xml:space="preserve">
+    <value>Model (provider default)</value>
+  </data>
+  <data name="new_session_no_sub_folders" xml:space="preserve">
+    <value>No sub-folders</value>
+  </data>
+  <data name="new_session_places" xml:space="preserve">
+    <value>Recent, projects and environments</value>
+  </data>
+  <data name="new_session_prompt_help" xml:space="preserve">
+    <value>Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.</value>
+  </data>
+  <data name="new_session_provider" xml:space="preserve">
+    <value>Provider</value>
+  </data>
+  <data name="new_session_provider_default" xml:space="preserve">
+    <value>Provider default</value>
+  </data>
+  <data name="new_session_sub_folders" xml:space="preserve">
+    <value>Sub-folders</value>
+  </data>
+  <data name="new_session_the_device" xml:space="preserve">
+    <value>the device</value>
+  </data>
+  <data name="new_session_up_to" xml:space="preserve">
+    <value>Up to {0}</value>
+    <comment>{0} is the parent folder name</comment>
+  </data>
+  <data name="new_session_use_catboss" xml:space="preserve">
+    <value>Use the CatBoss gateway</value>
+  </data>
+  <data name="new_session_use_folder" xml:space="preserve">
+    <value>Use this folder</value>
+  </data>
+  <data name="page_file" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="page_home" xml:space="preserve">
+    <value>Home</value>
+  </data>
+  <data name="page_invite" xml:space="preserve">
+    <value>Invite</value>
+  </data>
+  <data name="page_join" xml:space="preserve">
+    <value>Join</value>
+  </data>
+  <data name="page_onboarding" xml:space="preserve">
+    <value>Onboarding</value>
+  </data>
+  <data name="ports_hint" xml:space="preserve">
+    <value>One rule per line, for example {0}.</value>
+    <comment>{0} is a rule such as tcp/22</comment>
+  </data>
+  <data name="ports_rules" xml:space="preserve">
+    <value>Open port rules</value>
+  </data>
+  <data name="power_apply_failed" xml:space="preserve">
+    <value>Windows could not apply the power request.</value>
+  </data>
+  <data name="power_keep_awake" xml:space="preserve">
+    <value>Keep Awake</value>
+  </data>
+  <data name="power_keep_screen_on" xml:space="preserve">
+    <value>Keep Screen On</value>
+  </data>
+  <data name="power_menu" xml:space="preserve">
+    <value>&amp;Power</value>
+    <comment>&amp; marks the access key</comment>
+  </data>
+  <data name="power_read_failed" xml:space="preserve">
+    <value>Could not read power preference: {0}</value>
+    <comment>{0} is the system error</comment>
+  </data>
+  <data name="power_save_failed" xml:space="preserve">
+    <value>Applied for this run. Could not save power preference: {0}</value>
+    <comment>{0} is the system error</comment>
+  </data>
+  <data name="presence_cancels_in" xml:space="preserve">
+    <value>Cancels in {0} seconds</value>
+    <comment>{0} is a number of seconds</comment>
+  </data>
+  <data name="presence_cli_start_failed" xml:space="preserve">
+    <value>Could not start the Muster CLI.</value>
+  </data>
+  <data name="presence_enroll" xml:space="preserve">
+    <value>Enroll current Presence key</value>
+  </data>
+  <data name="presence_enroll_locked_control" xml:space="preserve">
+    <value>Enroll and allow locked control</value>
+  </data>
+  <data name="presence_enrolled" xml:space="preserve">
+    <value>Presence key: Enrolled</value>
+  </data>
+  <data name="presence_invalid_challenge" xml:space="preserve">
+    <value>Invalid Muster presence challenge.</value>
+  </data>
+  <data name="presence_key" xml:space="preserve">
+    <value>Presence key</value>
+  </data>
+  <data name="presence_key_description" xml:space="preserve">
+    <value>Confirm each protected Muster operation.</value>
+  </data>
+  <data name="presence_key_failed" xml:space="preserve">
+    <value>Presence key request failed</value>
+  </data>
+  <data name="presence_key_title" xml:space="preserve">
+    <value>Muster presence key</value>
+  </data>
+  <data name="presence_not_enrolled" xml:space="preserve">
+    <value>Presence key: Not enrolled</value>
+  </data>
+  <data name="presence_register_candidate" xml:space="preserve">
+    <value>Register presence candidate</value>
+  </data>
+  <data name="presence_register_reason" xml:space="preserve">
+    <value>Register this Windows device’s TPM public key so you can confirm protected Muster operations.</value>
+  </data>
+  <data name="presence_request_cancelled" xml:space="preserve">
+    <value>Presence request cancelled.</value>
+  </data>
+  <data name="presence_request_expired" xml:space="preserve">
+    <value>Presence request expired or its owner closed.</value>
+  </data>
+  <data name="presence_request_open" xml:space="preserve">
+    <value>Another presence request is already open.</value>
+  </data>
+  <data name="presence_revoke" xml:space="preserve">
+    <value>Revoke Presence key</value>
+  </data>
+  <data name="presence_title" xml:space="preserve">
+    <value>Muster presence</value>
+  </data>
+  <data name="presence_tpm_curve" xml:space="preserve">
+    <value>The TPM presence key must use the NIST P-256 curve.</value>
+  </data>
+  <data name="presence_tpm_protection_lost" xml:space="preserve">
+    <value>The TPM did not retain mandatory interactive P-256 key protection.</value>
+  </data>
+  <data name="presence_tpm_silent_signing" xml:space="preserve">
+    <value>The TPM permits silent signing with this key.</value>
+  </data>
+  <data name="presence_tpm_unverified" xml:space="preserve">
+    <value>Could not verify interactive TPM protection ({0}).</value>
+    <comment>{0} is an error code</comment>
+  </data>
+  <data name="presence_windows_security" xml:space="preserve">
+    <value>Windows Security will verify the protection for this device’s Muster key.</value>
+  </data>
+  <data name="presence_worker_start_failed" xml:space="preserve">
+    <value>Could not start Windows key confirmation.</value>
+  </data>
+  <data name="preview_binary" xml:space="preserve">
+    <value>Binary file · {0:N0} bytes in preview</value>
+    <comment>{0} is a number of bytes</comment>
+  </data>
+  <data name="preview_commit" xml:space="preserve">
+    <value>Commit {0}</value>
+    <comment>{0} is a commit hash</comment>
+  </data>
+  <data name="preview_contents" xml:space="preserve">
+    <value>Preview contents</value>
+  </data>
+  <data name="preview_current_file" xml:space="preserve">
+    <value>Current file contents</value>
+  </data>
+  <data name="preview_empty_file" xml:space="preserve">
+    <value>Empty file.</value>
+  </data>
+  <data name="preview_loading_commit" xml:space="preserve">
+    <value>Loading commit…</value>
+  </data>
+  <data name="preview_loading_file" xml:space="preserve">
+    <value>Loading file…</value>
+  </data>
+  <data name="preview_no_changes" xml:space="preserve">
+    <value>No recorded changes.</value>
+  </data>
+  <data name="preview_no_diff" xml:space="preserve">
+    <value>No diff to display.</value>
+  </data>
+  <data name="preview_recorded_changes" xml:space="preserve">
+    <value>Recorded turn changes</value>
+  </data>
+  <data name="preview_truncated" xml:space="preserve">
+    <value>Preview truncated</value>
+  </data>
+  <data name="questions_answer_each" xml:space="preserve">
+    <value>Choose an option or enter an answer for each question.</value>
+  </data>
+  <data name="questions_submit" xml:space="preserve">
+    <value>Submit answers</value>
+  </data>
+  <data name="questions_your_answer" xml:space="preserve">
+    <value>Your answer</value>
+  </data>
+  <data name="queue_error" xml:space="preserve">
+    <value>Queue error</value>
+  </data>
+  <data name="queue_heading" xml:space="preserve">
+    <value>Queued messages ({0})</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="queue_messages" xml:space="preserve">
+    <value>Queued messages</value>
+  </data>
+  <data name="queue_provider_queue" xml:space="preserve">
+    <value>Provider message queue</value>
+  </data>
+  <data name="queue_selected_message" xml:space="preserve">
+    <value>Selected queued message</value>
+  </data>
+  <data name="related_fork" xml:space="preserve">
+    <value>Fork</value>
+  </data>
+  <data name="related_no_sessions" xml:space="preserve">
+    <value>No sessions</value>
+  </data>
+  <data name="related_no_subagents" xml:space="preserve">
+    <value>No subagents</value>
+  </data>
+  <data name="related_read_only" xml:space="preserve">
+    <value>read only</value>
+  </data>
+  <data name="related_relationship" xml:space="preserve">
+    <value>Relationship</value>
+  </data>
+  <data name="related_sessions" xml:space="preserve">
+    <value>Related sessions</value>
+  </data>
+  <data name="related_side_chat" xml:space="preserve">
+    <value>Side chat</value>
+  </data>
+  <data name="related_state" xml:space="preserve">
+    <value>State</value>
+  </data>
+  <data name="related_sub_session" xml:space="preserve">
+    <value>Sub-session</value>
+  </data>
+  <data name="related_subagent" xml:space="preserve">
+    <value>Subagent</value>
+  </data>
+  <data name="related_title" xml:space="preserve">
+    <value>Title</value>
+  </data>
+  <data name="relay_address" xml:space="preserve">
+    <value>Relay address</value>
+  </data>
+  <data name="relay_address_hint" xml:space="preserve">
+    <value>Relay address (host:port) for this device</value>
+  </data>
+  <data name="relay_use" xml:space="preserve">
+    <value>Use this relay</value>
+  </data>
+  <data name="remote_desktop" xml:space="preserve">
+    <value>Remote desktop</value>
+  </data>
+  <data name="remote_device_offline" xml:space="preserve">
+    <value>{0} · offline</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="remote_keep_session" xml:space="preserve">
+    <value>Keep current session</value>
+  </data>
+  <data name="remote_no_paired_desktops" xml:space="preserve">
+    <value>No paired desktops</value>
+  </data>
+  <data name="remote_paired_desktop" xml:space="preserve">
+    <value>Paired desktop</value>
+  </data>
+  <data name="remote_take_over" xml:space="preserve">
+    <value>Disconnect and connect</value>
+  </data>
+  <data name="remote_takeover_prompt" xml:space="preserve">
+    <value>{0} is using this desktop. Disconnect it and connect this device?</value>
+    <comment>{0} names the device in control</comment>
+  </data>
+  <data name="run_command" xml:space="preserve">
+    <value>Command</value>
+  </data>
+  <data name="run_delivery" xml:space="preserve">
+    <value>Result delivery: {0}</value>
+    <comment>{0} is the delivery state from Rust</comment>
+  </data>
+  <data name="run_directory" xml:space="preserve">
+    <value>Directory: {0}</value>
+    <comment>{0} is a path</comment>
+  </data>
+  <data name="run_execution" xml:space="preserve">
+    <value>Execution: {0}</value>
+    <comment>{0} is the run state from Rust</comment>
+  </data>
+  <data name="run_execution_result" xml:space="preserve">
+    <value>Execution result</value>
+  </data>
+  <data name="run_exit_code" xml:space="preserve">
+    <value>Exit code: {0}</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="run_language" xml:space="preserve">
+    <value>Language: {0}</value>
+    <comment>{0} is a programming language</comment>
+  </data>
+  <data name="run_no_output" xml:space="preserve">
+    <value>No output recorded</value>
+  </data>
+  <data name="run_output_truncated" xml:space="preserve">
+    <value>Output (truncated)</value>
+  </data>
+  <data name="run_recent_runs" xml:space="preserve">
+    <value>Recent runs</value>
+  </data>
+  <data name="run_return_result" xml:space="preserve">
+    <value>Return result to conversation</value>
+  </data>
+  <data name="run_select" xml:space="preserve">
+    <value>Select a run to view its result.</value>
+  </data>
+  <data name="session_tab_conversation" xml:space="preserve">
+    <value>Conversation</value>
+  </data>
+  <data name="session_tab_sessions" xml:space="preserve">
+    <value>Sessions</value>
+  </data>
+  <data name="session_tab_sessions_count" xml:space="preserve">
+    <value>Sessions ({0})</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="session_tab_subagents" xml:space="preserve">
+    <value>Subagents</value>
+  </data>
+  <data name="session_tab_subagents_count" xml:space="preserve">
+    <value>Subagents ({0})</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="session_tab_trace" xml:space="preserve">
+    <value>Trace</value>
+  </data>
+  <data name="session_views" xml:space="preserve">
+    <value>Session views</value>
+  </data>
+  <data name="settings_access_advanced" xml:space="preserve">
+    <value>advanced</value>
+  </data>
+  <data name="settings_access_basic" xml:space="preserve">
+    <value>basic</value>
+  </data>
+  <data name="settings_access_mode" xml:space="preserve">
+    <value>Network access mode: {0}</value>
+    <comment>{0} is basic or advanced</comment>
+  </data>
+  <data name="settings_assigned_vip" xml:space="preserve">
+    <value>Assigned virtual IP</value>
+  </data>
+  <data name="settings_categories" xml:space="preserve">
+    <value>Settings categories</value>
+  </data>
+  <data name="settings_change_relay" xml:space="preserve">
+    <value>Change local relay</value>
+  </data>
+  <data name="settings_desktop_version" xml:space="preserve">
+    <value>Desktop version</value>
+  </data>
+  <data name="settings_group_device" xml:space="preserve">
+    <value>This device</value>
+  </data>
+  <data name="settings_group_members" xml:space="preserve">
+    <value>Member permissions</value>
+  </data>
+  <data name="settings_group_sharing" xml:space="preserve">
+    <value>Local sharing</value>
+  </data>
+  <data name="settings_group_updates" xml:space="preserve">
+    <value>Updates</value>
+  </data>
+  <data name="settings_local_relay" xml:space="preserve">
+    <value>Local relay</value>
+  </data>
+  <data name="settings_local_vnet" xml:space="preserve">
+    <value>Local vnet</value>
+  </data>
+  <data name="settings_node_commit" xml:space="preserve">
+    <value>Local node commit</value>
+  </data>
+  <data name="settings_node_version" xml:space="preserve">
+    <value>Local node version</value>
+  </data>
+  <data name="settings_relay_none" xml:space="preserve">
+    <value>none configured</value>
+  </data>
+  <data name="settings_relay_registration" xml:space="preserve">
+    <value>Relay registration</value>
+  </data>
+  <data name="settings_require_locked_use_auth" xml:space="preserve">
+    <value>Confirm on this PC before controlling a locked Mac</value>
+  </data>
+  <data name="settings_retry_vnet" xml:space="preserve">
+    <value>Retry local vnet</value>
+  </data>
+  <data name="settings_use_advanced_access" xml:space="preserve">
+    <value>Use advanced network access</value>
+  </data>
+  <data name="settings_use_basic_access" xml:space="preserve">
+    <value>Use basic network access</value>
+  </data>
+  <data name="settings_vnet_down" xml:space="preserve">
+    <value>down</value>
+  </data>
+  <data name="settings_vnet_up" xml:space="preserve">
+    <value>up</value>
+  </data>
+  <data name="sharing_accept_tasks" xml:space="preserve">
+    <value>Accept external scheduler tasks</value>
+  </data>
+  <data name="sharing_access_rules" xml:space="preserve">
+    <value>{0} access rules</value>
+    <comment>{0} is a service such as Agents</comment>
+  </data>
+  <data name="sharing_access_rules_summary" xml:space="preserve">
+    <value>{0} access rules: {1}</value>
+    <comment>{0} is a service, {1} its rules</comment>
+  </data>
+  <data name="sharing_add_rule" xml:space="preserve">
+    <value>Add rule</value>
+  </data>
+  <data name="sharing_agent_access" xml:space="preserve">
+    <value>Agent access: {0}</value>
+    <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_all_paired_desktops" xml:space="preserve">
+    <value>All paired desktops</value>
+  </data>
+  <data name="sharing_all_paired_devices" xml:space="preserve">
+    <value>All paired devices</value>
+  </data>
+  <data name="sharing_allow_access_for" xml:space="preserve">
+    <value>Allow access for</value>
+  </data>
+  <data name="sharing_allow_locked" xml:space="preserve">
+    <value>Allow control while the screen is locked</value>
+  </data>
+  <data name="sharing_allowed_apps" xml:space="preserve">
+    <value>Allowed apps: {0}</value>
+    <comment>{0} lists application identifiers</comment>
+  </data>
+  <data name="sharing_app_identifiers" xml:space="preserve">
+    <value>Allowed application identifiers</value>
+  </data>
+  <data name="sharing_app_identifiers_hint" xml:space="preserve">
+    <value>Allowed application identifiers, one per line</value>
+  </data>
+  <data name="sharing_assigned_devices" xml:space="preserve">
+    <value>Assigned devices</value>
+  </data>
+  <data name="sharing_clear_ports" xml:space="preserve">
+    <value>Clear saved local open ports</value>
+  </data>
+  <data name="sharing_desktop_mouse_note" xml:space="preserve">
+    <value>{0} grants control: mouse and keyboard on an unlocked desktop</value>
+    <comment>{0} is the scope desktop.mouse</comment>
+  </data>
+  <data name="sharing_disable_network" xml:space="preserve">
+    <value>Disable network service</value>
+  </data>
+  <data name="sharing_edit_open_ports" xml:space="preserve">
+    <value>Edit open ports</value>
+  </data>
+  <data name="sharing_edit_permissions" xml:space="preserve">
+    <value>Edit local service permissions</value>
+  </data>
+  <data name="sharing_enable_network" xml:space="preserve">
+    <value>Enable network service</value>
+  </data>
+  <data name="sharing_existing_policy" xml:space="preserve">
+    <value>Existing policy</value>
+  </data>
+  <data name="sharing_existing_port_policy" xml:space="preserve">
+    <value>Existing port policy</value>
+  </data>
+  <data name="sharing_locked_control" xml:space="preserve">
+    <value>Locked control: {0}</value>
+    <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_network_offer" xml:space="preserve">
+    <value>Network offer: {0}</value>
+    <comment>{0} is On, Off or the existing port policy</comment>
+  </data>
+  <data name="sharing_no_assigned_devices" xml:space="preserve">
+    <value>No assigned devices</value>
+  </data>
+  <data name="sharing_open_ports" xml:space="preserve">
+    <value>Open ports</value>
+  </data>
+  <data name="sharing_open_ports_changed" xml:space="preserve">
+    <value>Open ports changed. Reopen the editor to review the current rules.</value>
+  </data>
+  <data name="sharing_permissions_changed" xml:space="preserve">
+    <value>Local permissions changed. Reopen the editor to review them.</value>
+  </data>
+  <data name="sharing_permissions_title" xml:space="preserve">
+    <value>Local service permissions</value>
+  </data>
+  <data name="sharing_remove_rule" xml:space="preserve">
+    <value>Remove rule</value>
+  </data>
+  <data name="sharing_rules_changed" xml:space="preserve">
+    <value>Rules changed. Reopen the editor to review the current rules.</value>
+  </data>
+  <data name="sharing_saved_ports" xml:space="preserve">
+    <value>Saved open ports: {0}</value>
+    <comment>{0} lists port rules</comment>
+  </data>
+  <data name="sharing_scheduler_tasks" xml:space="preserve">
+    <value>External scheduler tasks: {0}</value>
+    <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_scopes_three" xml:space="preserve">
+    <value>{0}, {1} or {2}</value>
+    <comment>Scope names, kept as typed</comment>
+  </data>
+  <data name="sharing_scopes_two" xml:space="preserve">
+    <value>{0} or {1}</value>
+    <comment>Scope names, kept as typed</comment>
+  </data>
+  <data name="sharing_selector_all" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="sharing_service_desktop" xml:space="preserve">
+    <value>Desktop (all includes mouse and keyboard control)</value>
+  </data>
+  <data name="sharing_service_selector" xml:space="preserve">
+    <value>Service selector</value>
+  </data>
+  <data name="sharing_share_agents" xml:space="preserve">
+    <value>Share agent sessions and chats</value>
+  </data>
+  <data name="sharing_share_terminals" xml:space="preserve">
+    <value>Share terminals</value>
+  </data>
+  <data name="sharing_terminal_access" xml:space="preserve">
+    <value>Terminal access: {0}</value>
+    <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_web_origin" xml:space="preserve">
+    <value>Shared web origin: {0}</value>
+    <comment>{0} is an origin or Off</comment>
+  </data>
+  <data name="sharing_web_origin_hint" xml:space="preserve">
+    <value>Shared web origin (empty to close)</value>
+  </data>
+  <data name="sharing_web_origin_label" xml:space="preserve">
+    <value>Shared web origin</value>
+  </data>
+  <data name="sharing_whole_network" xml:space="preserve">
+    <value>Whole network</value>
+  </data>
+  <data name="stream_automatic" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="stream_bitrate" xml:space="preserve">
+    <value>Bitrate limit</value>
+  </data>
+  <data name="stream_frame_rate" xml:space="preserve">
+    <value>Frame rate limit</value>
+  </data>
+  <data name="stream_longest_edge" xml:space="preserve">
+    <value>Longest edge</value>
+  </data>
+  <data name="stream_quality" xml:space="preserve">
+    <value>Stream quality</value>
+  </data>
+  <data name="stream_settings" xml:space="preserve">
+    <value>Stream settings</value>
+  </data>
+  <data name="stream_show_cursor" xml:space="preserve">
+    <value>Show host cursor</value>
+  </data>
+  <data name="terminal_actions_menu" xml:space="preserve">
+    <value>Terminal actions…</value>
+  </data>
+  <data name="terminal_close" xml:space="preserve">
+    <value>Close terminal</value>
+  </data>
+  <data name="terminal_copy_desktop_command" xml:space="preserve">
+    <value>Copy desktop connection command</value>
+  </data>
+  <data name="terminal_copy_iterm2_command" xml:space="preserve">
+    <value>Copy iTerm2 connection command</value>
+  </data>
+  <data name="terminal_end" xml:space="preserve">
+    <value>End terminal</value>
+  </data>
+  <data name="terminal_ended" xml:space="preserve">
+    <value>Ended</value>
+  </data>
+  <data name="terminal_grid_description" xml:space="preserve">
+    <value>Type to send terminal input. Ctrl+Shift+V pastes. Ctrl+Tab moves focus to other controls.</value>
+  </data>
+  <data name="terminal_loading_list" xml:space="preserve">
+    <value>Loading terminals…</value>
+  </data>
+  <data name="terminal_new_source" xml:space="preserve">
+    <value>New {0}</value>
+    <comment>{0} is a terminal source such as PowerShell</comment>
+  </data>
+  <data name="terminal_none" xml:space="preserve">
+    <value>No terminals</value>
+  </data>
+  <data name="terminal_open_in" xml:space="preserve">
+    <value>Open in {0}</value>
+    <comment>{0} is an app such as Windows Terminal</comment>
+  </data>
+  <data name="terminal_paste_shortcut" xml:space="preserve">
+    <value>Paste (Ctrl+Shift+V)</value>
+  </data>
+  <data name="terminal_restart" xml:space="preserve">
+    <value>Restart terminal</value>
+  </data>
+  <data name="terminal_updating" xml:space="preserve">
+    <value>Updating terminal…</value>
+  </data>
+  <data name="trace_before_first_turn" xml:space="preserve">
+    <value>Before first turn</value>
+  </data>
+  <data name="trace_collapse_all" xml:space="preserve">
+    <value>Collapse all</value>
+  </data>
+  <data name="trace_details" xml:space="preserve">
+    <value>Trace details</value>
+  </data>
+  <data name="trace_duration" xml:space="preserve">
+    <value>Duration: {0}</value>
+    <comment>{0} is a duration</comment>
+  </data>
+  <data name="trace_duration_equal" xml:space="preserve">
+    <value>Duration: Equal width</value>
+  </data>
+  <data name="trace_duration_recorded" xml:space="preserve">
+    <value>Duration: Recorded time</value>
+  </data>
+  <data name="trace_ended" xml:space="preserve">
+    <value>Ended: {0}</value>
+    <comment>{0} is a time</comment>
+  </data>
+  <data name="trace_expand_all" xml:space="preserve">
+    <value>Expand all</value>
+  </data>
+  <data name="trace_kind" xml:space="preserve">
+    <value>Kind: {0}</value>
+    <comment>{0} is a record kind from Rust</comment>
+  </data>
+  <data name="trace_lane_think" xml:space="preserve">
+    <value>Think</value>
+  </data>
+  <data name="trace_lane_tools" xml:space="preserve">
+    <value>Tools</value>
+  </data>
+  <data name="trace_lane_turn" xml:space="preserve">
+    <value>Turn</value>
+  </data>
+  <data name="trace_loading" xml:space="preserve">
+    <value>Loading trace…</value>
+  </data>
+  <data name="trace_no_matches" xml:space="preserve">
+    <value>No matching records</value>
+  </data>
+  <data name="trace_no_times" xml:space="preserve">
+    <value>No recorded times</value>
+  </data>
+  <data name="trace_none" xml:space="preserve">
+    <value>No trace records in the loaded history</value>
+  </data>
+  <data name="trace_overview" xml:space="preserve">
+    <value>Trace overview</value>
+  </data>
+  <data name="trace_records" xml:space="preserve">
+    <value>Trace records</value>
+  </data>
+  <data name="trace_search" xml:space="preserve">
+    <value>Search trace</value>
+  </data>
+  <data name="trace_seconds" xml:space="preserve">
+    <value>{0} s</value>
+    <comment>{0} is a number of seconds</comment>
+  </data>
+  <data name="trace_started" xml:space="preserve">
+    <value>Started: {0}</value>
+    <comment>{0} is a time</comment>
+  </data>
+  <data name="trace_status" xml:space="preserve">
+    <value>Status: {0}</value>
+    <comment>{0} is a status from Rust</comment>
+  </data>
+  <data name="trace_turn" xml:space="preserve">
+    <value>Turn {0}</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="transcript_assistant" xml:space="preserve">
+    <value>Assistant</value>
+  </data>
+  <data name="transcript_code" xml:space="preserve">
+    <value>Code</value>
+  </data>
+  <data name="transcript_context_compacted" xml:space="preserve">
+    <value>Context compacted</value>
+  </data>
+  <data name="transcript_copy_code_block" xml:space="preserve">
+    <value>Copy code block</value>
+  </data>
+  <data name="transcript_cost_estimated" xml:space="preserve">
+    <value>Estimated API-equivalent cost USD {0:F5}</value>
+    <comment>{0} is an amount in US dollars</comment>
+  </data>
+  <data name="transcript_cost_recorded" xml:space="preserve">
+    <value>Recorded API-equivalent cost USD {0:F5}</value>
+    <comment>{0} is an amount in US dollars</comment>
+  </data>
+  <data name="transcript_cost_unavailable" xml:space="preserve">
+    <value>Cost unavailable</value>
+  </data>
+  <data name="transcript_end_time_unavailable" xml:space="preserve">
+    <value>End time unavailable</value>
+  </data>
+  <data name="transcript_ended_at" xml:space="preserve">
+    <value>Ended {0}</value>
+    <comment>{0} is a date and time</comment>
+  </data>
+  <data name="transcript_hide_compacted" xml:space="preserve">
+    <value>Hide compacted context</value>
+  </data>
+  <data name="transcript_hide_reasoning" xml:space="preserve">
+    <value>Hide reasoning</value>
+  </data>
+  <data name="transcript_hide_steps" xml:space="preserve">
+    <value>Hide steps</value>
+  </data>
+  <data name="transcript_load_steps" xml:space="preserve">
+    <value>Load steps</value>
+  </data>
+  <data name="transcript_loading" xml:space="preserve">
+    <value>Loading conversation…</value>
+  </data>
+  <data name="transcript_loading_steps" xml:space="preserve">
+    <value>Loading steps…</value>
+  </data>
+  <data name="transcript_no_messages" xml:space="preserve">
+    <value>No messages yet</value>
+  </data>
+  <data name="transcript_output" xml:space="preserve">
+    <value>Output</value>
+  </data>
+  <data name="transcript_partial_turn_tokens" xml:space="preserve">
+    <value>Partial turn input {0:N0} · Output {1:N0} · Cache hit unavailable</value>
+    <comment>{0} and {1} are token counts</comment>
+  </data>
+  <data name="transcript_pricing_snapshot" xml:space="preserve">
+    <value>Pricing snapshot {0}</value>
+    <comment>{0} is a date</comment>
+  </data>
+  <data name="transcript_retry_steps" xml:space="preserve">
+    <value>Retry loading steps</value>
+  </data>
+  <data name="transcript_show_compacted" xml:space="preserve">
+    <value>Show compacted context</value>
+  </data>
+  <data name="transcript_show_reasoning" xml:space="preserve">
+    <value>Show reasoning</value>
+  </data>
+  <data name="transcript_show_steps" xml:space="preserve">
+    <value>Show steps</value>
+  </data>
+  <data name="transcript_tokens_unavailable" xml:space="preserve">
+    <value>Token usage unavailable</value>
+  </data>
+  <data name="transcript_turn_tokens" xml:space="preserve">
+    <value>Turn input {0:N0} · Output {1:N0} · Cache hit {2}</value>
+    <comment>{0} and {1} are token counts, {2} a percentage or unavailable</comment>
+  </data>
+  <data name="transcript_unavailable" xml:space="preserve">
+    <value>unavailable</value>
+  </data>
+  <data name="transcript_you" xml:space="preserve">
+    <value>You</value>
+  </data>
+  <data name="voice_api_key" xml:space="preserve">
+    <value>API key</value>
+  </data>
+  <data name="voice_api_url" xml:space="preserve">
+    <value>API URL</value>
+  </data>
+  <data name="voice_delete_key" xml:space="preserve">
+    <value>Delete API key</value>
+  </data>
+  <data name="voice_key_required" xml:space="preserve">
+    <value>Required</value>
+  </data>
+  <data name="voice_key_saved" xml:space="preserve">
+    <value>Saved; leave empty to keep it</value>
+  </data>
+  <data name="voice_language" xml:space="preserve">
+    <value>Language</value>
+    <comment>The spoken language, not the app's</comment>
+  </data>
+  <data name="voice_language_placeholder" xml:space="preserve">
+    <value>Optional, such as zh or en; leave empty to detect automatically</value>
+  </data>
+  <data name="voice_model_placeholder" xml:space="preserve">
+    <value>Speech-to-text model</value>
+  </data>
+  <data name="voice_service" xml:space="preserve">
+    <value>Service</value>
+  </data>
+  <data name="voice_set_up" xml:space="preserve">
+    <value>Set up voice input</value>
+  </data>
+  <data name="voice_show_microphone" xml:space="preserve">
+    <value>Show the microphone in the composer</value>
+  </data>
+  <data name="voice_test" xml:space="preserve">
+    <value>Test connection</value>
+  </data>
+  <data name="voice_title" xml:space="preserve">
+    <value>Voice input</value>
+  </data>
+  <data name="welcome_agents_description" xml:space="preserve">
+    <value>Choose a session on the left to read the conversation and reply.</value>
+  </data>
+  <data name="welcome_chat_with" xml:space="preserve">
+    <value>Chat with {0}</value>
+    <comment>{0} is a chat app such as ChatGPT</comment>
+  </data>
+  <data name="welcome_chats_description" xml:space="preserve">
+    <value>Choose a conversation on the left, or start a new chat.</value>
+  </data>
+  <data name="welcome_your_agents" xml:space="preserve">
+    <value>Your agents</value>
+  </data>
+  <data name="welcome_your_chats" xml:space="preserve">
+    <value>Your chats</value>
+  </data>
+  <data name="worktree_changed_files" xml:space="preserve">
+    <value>{0} changed files</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="worktree_changes_unavailable" xml:space="preserve">
+    <value>Some recorded changes are unavailable</value>
+  </data>
+  <data name="worktree_renamed_from" xml:space="preserve">
+    <value>From {0}</value>
+    <comment>{0} is the file's previous path</comment>
+  </data>
+</root>

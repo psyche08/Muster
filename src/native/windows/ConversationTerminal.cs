@@ -25,11 +25,11 @@ internal sealed class ConversationTerminal : UserControl
         Controls.Add(toolbar);
         grid.Intent += intent => Intent?.Invoke(intent);
         grid.ClipboardError += error => status.Text = error;
-        AddButton("Conversation", () => ReturnToChat?.Invoke());
-        connect = AddButton("Connect", () => Act(SessionAction.Start));
-        disconnect = AddButton("Disconnect", () => Act(SessionAction.Detach));
-        paste = AddButton("Paste", () => { grid.PasteClipboard(); grid.Focus(); });
-        options = AddButton("Terminal actions…", ShowOptions);
+        AddButton(L.T("session_tab_conversation"), () => ReturnToChat?.Invoke());
+        connect = AddButton(L.T("common_connect"), () => Act(SessionAction.Start));
+        disconnect = AddButton(L.T("common_disconnect"), () => Act(SessionAction.Detach));
+        paste = AddButton(L.T("common_paste"), () => { grid.PasteClipboard(); grid.Focus(); });
+        options = AddButton(L.T("terminal_actions_menu"), ShowOptions);
     }
 
     Button AddButton(string label, Action clicked)
@@ -48,9 +48,9 @@ internal sealed class ConversationTerminal : UserControl
         if (chat?.Terminal is not {} workspace) { grid.Display(null); return; }
         directory.Text = workspace.Cwd;
         status.Text = workspace.Error.Length > 0 ? workspace.Error
-                    : workspace.Busy ? "Updating terminal…"
+                    : workspace.Busy ? L.T("terminal_updating")
                     : next?.Status is { Length: > 0 } state ? state
-                    : workspace.Attached ? "Connected" : "Not connected";
+                    : (workspace.Attached ? L.T("common_connected") : L.T("common_not_connected"));
         connect.Visible = !workspace.Attached;
         connect.Enabled = workspace.Available && !workspace.Busy;
         disconnect.Visible = workspace.Attached;
@@ -84,7 +84,7 @@ internal sealed class ConversationTerminal : UserControl
         if (workspace.Attached && terminal is { Ended: false } opened)
         {
             foreach (var source in opened.NativeSources)
-                Choice("Open in " + source.Label,
+                Choice(L.F("terminal_open_in", source.Label),
                     () => terminal is { Ended: false } t && t.NativeSources.Any(s => s.Source == source.Source),
                     () => Intent?.Invoke(new() { TerminalCreate = new() { Source = source.Source, AttachManaged = true } }));
             void Copy(string label, Func<TerminalView, string> command)
@@ -96,12 +96,12 @@ internal sealed class ConversationTerminal : UserControl
                     catch (System.Runtime.InteropServices.ExternalException ex) { status.Text = ex.Message; }
                 });
             }
-            Copy("Copy desktop connection command", t => t.DesktopAttachCommand);
-            Copy("Copy iTerm2 connection command", t => t.Iterm2AttachCommand);
+            Copy(L.T("terminal_copy_desktop_command"), t => t.DesktopAttachCommand);
+            Copy(L.T("terminal_copy_iterm2_command"), t => t.Iterm2AttachCommand);
         }
         if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
-        Choice("Restart terminal", () => chat!.Terminal.CanRestart, () => Act(SessionAction.Restart));
-        Choice("End terminal", () => chat!.Terminal.CanEnd, () => Act(SessionAction.End));
+        Choice(L.T("terminal_restart"), () => chat!.Terminal.CanRestart, () => Act(SessionAction.Restart));
+        Choice(L.T("terminal_end"), () => chat!.Terminal.CanEnd, () => Act(SessionAction.End));
         return menu;
     }
 

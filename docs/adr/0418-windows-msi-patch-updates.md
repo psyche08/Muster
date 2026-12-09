@@ -43,7 +43,7 @@ Applying starts one detached waiter (Windows PowerShell with an encoded command,
 - Release work grows: keep each supported baseline's build output (MSI, `Muster.wixpdb`, `baseline.json`) and extracted payload, build one patch per baseline, sign with the registered certificate, and publish patches before the feed. Removing a payload file, changing the signer or dropping a baseline needs a new baseline MSI, installed by an administrator.
 - Policy `DisableLUAPatching` or a property `MSIDISABLELUAPATCHING` turns the channel off. The failure marker and log then show the refusal.
 - The console worker task is not removed by an MSI uninstall. It points to a missing file until the next install or until an administrator deletes it.
-- Windows settings text is English, like the rest of the Windows shell, until the shell joins the zh/en catalogs (ADR 0412). Rust error text uses the catalog.
+- The Windows Updates settings text lives in `Strings.resx` and `Strings.zh-Hans.resx` (`desktop_update_*`, `settings_group_updates`), with the Chinese wording the macOS Updates section already uses (ADR 0412). Rust error text uses the Rust catalog.
 
 ## Verification
 
@@ -51,7 +51,7 @@ Applying starts one detached waiter (Windows PowerShell with an encoded command,
 
 - `cargo test -p muster-app-core --lib -- desktop_update`: patch selection per baseline, refusal of entries the packager never writes, current and newer installations, an unreachable baseline, the failure marker, the waiter's order (wait for this app, patch quietly, reopen) and quoting, and the encoded command. The existing feed, lease and cached-package tests also pass.
 - `cargo check -p muster-app-core --target x86_64-pc-windows-gnu` compiles the `cfg(windows)` platform layer without warnings. `cargo clippy -p muster-app-core --tests` (macOS) and `cargo clippy -p muster-app-core --target x86_64-pc-windows-gnu` report nothing in the changed code; the one remaining muster-app-core warning (`desktop_startup.rs`) predates this change.
-- `cargo test -p muster-app-core --lib -- desktop_update automatic_updates unattended_update` and `cargo test -p muster-i18n` pass; `scripts/check-i18n.py` accepts the new catalog entries.
+- `cargo test -p muster-app-core --lib -- desktop_update automatic_updates unattended_update` and `cargo test -p muster-i18n` pass; `scripts/check-i18n.py` accepts the new Rust and Windows catalog entries.
 - `python3 -m unittest scripts/tests/test_msi_channel.py`: the product code, app component and registry key match the Rust constants. Component identities are stable across releases. The baseline registers the patch certificate and records itself. The services, their controls and the enrolled account are authored as described. The patch family covers every component. The feed lists one signed patch per baseline, rejects unsigned or altered patches, and is signed with its file name bound in.
 - msitools `wixl` built the generated product source, with the elements it does not support removed (PatchCertificates, PermissionEx, ServiceConfig). Its ServiceInstall, ServiceControl (events 0xA3 and 0xA2), Registry, Shortcut, AppSearch/RegLocator and LaunchCondition tables are as intended. This is not a WiX 3.14 build.
 

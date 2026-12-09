@@ -6,13 +6,13 @@ internal sealed class LockedUseStatus : TableLayoutPanel
 {
     readonly Label message = new() { Name = "LockedUseMessage", AutoSize = true,
         Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false };
-    readonly Button cancel = new() { Text = "Cancel", AccessibleName = "Cancel Locked Use operation", AutoSize = true };
+    readonly Button cancel = new() { Text = L.T("common_cancel"), AccessibleName = L.T("locked_use_cancel"), AutoSize = true };
     public event Action<Intent>? Intent;
 
     public LockedUseStatus()
     {
         Name = "LockedUseStatus";
-        AccessibleName = "Locked Use";
+        AccessibleName = L.T("locked_use");
         Dock = DockStyle.Bottom;
         Visible = false;
         AutoSize = true;

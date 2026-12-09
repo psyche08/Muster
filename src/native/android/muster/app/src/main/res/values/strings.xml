@@ -1,3 +1,396 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English, the default language (ADR 0412). Every entry but the untranslatable ones has a
+     Simplified Chinese counterpart in values-zh-rCN/strings.xml with the same format arguments. -->
 <resources>
-    <string name="app_name">Muster</string>
+    <!-- The same in both languages. -->
+    <string name="app_name" translatable="false">Muster</string>
+    <string name="network_relay" translatable="false">Relay</string>
+
+    <!-- The language the app's own catalog resolved, passed to the Rust core (ADR 0412). Not display text. -->
+    <string name="core_locale">en</string>
+
+    <!-- Shared words -->
+    <string name="common_back">Back</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_close">Close</string>
+    <string name="common_copy">Copy</string>
+    <string name="common_create">Create</string>
+    <string name="common_done">Done</string>
+    <string name="common_paste">Paste</string>
+    <string name="common_refresh">Refresh</string>
+    <string name="common_remove">Remove</string>
+    <string name="common_remove_named">Remove %1$s</string>
+    <string name="common_retry">Retry</string>
+    <string name="common_run">Run</string>
+    <string name="common_save">Save</string>
+    <string name="common_selected">Selected</string>
+    <string name="common_stop">Stop</string>
+    <string name="common_unknown_screen">Unknown screen</string>
+
+    <!-- Relative times -->
+    <string name="time_now">now</string>
+    <string name="time_minutes_ago">%1$d min. ago</string>
+    <string name="time_hours_ago">%1$d hr. ago</string>
+    <string name="time_one_day_ago">1 day ago</string>
+    <string name="time_days_ago">%1$d days ago</string>
+
+    <!-- Screen titles and workspaces -->
+    <string name="title_welcome">Welcome</string>
+    <string name="title_invite_device">Invite a device</string>
+    <string name="title_joining">Joining</string>
+    <string name="title_device">Device</string>
+    <string name="title_chat">Chat</string>
+    <string name="title_terminal">Terminal</string>
+    <string name="title_files">Files</string>
+    <string name="title_git_log">Git log</string>
+    <string name="workspace_agents">Agents</string>
+    <string name="workspace_terminals">Terminals</string>
+    <string name="workspace_welcome_terminals">Choose a terminal on the left to watch it and type into it.</string>
+    <string name="workspace_welcome_desktop_chats">Choose a conversation on the left, or start a new one. It is shown in the desktop app on a Mac, and its replies are read from there.</string>
+    <string name="workspace_welcome_agents">Choose a Claude or Codex session on the left to follow it and send it messages.</string>
+
+    <!-- Display -->
+    <string name="display_layout">Layout</string>
+    <string name="display_layout_automatic">Automatic</string>
+    <string name="display_layout_stacked">Top and bottom</string>
+    <string name="display_layout_side">Side by side</string>
+    <string name="display_layout_single">Single pane</string>
+
+    <!-- Agents -->
+    <string name="agent_new_session">New session</string>
+    <string name="agent_creating_session">Creating session…</string>
+    <string name="agent_list_empty">Codex and Claude sessions on the selected devices show up here.</string>
+    <string name="agent_process_alive">process alive</string>
+    <string name="agent_state_working">working</string>
+    <string name="agent_state_needs_you">needs you</string>
+    <string name="agent_state_idle">idle</string>
+    <string name="agent_state_ended">ended</string>
+    <string name="agent_state_unknown">unknown</string>
+
+    <!-- A conversation -->
+    <string name="chat_actions">Conversation actions</string>
+    <string name="chat_model_and_effort">Model and effort</string>
+    <string name="chat_parent_session">Parent session</string>
+    <string name="chat_tab_chat">Chat</string>
+    <string name="chat_tab_activity">Activity</string>
+    <string name="chat_tab_terminal">Terminal</string>
+    <string name="chat_terminal_start">Start</string>
+    <string name="chat_terminal_end">End</string>
+    <string name="chat_terminal_restart">Restart</string>
+    <string name="chat_terminal_starting">Starting terminal…</string>
+    <string name="chat_terminal_stopped">Terminal stopped</string>
+    <string name="chat_activity_tracing">Tracing</string>
+    <string name="chat_activity_subagents">Subagents</string>
+    <string name="chat_activity_sessions">Sessions</string>
+    <string name="chat_trace_caption">Execution trace · durations are approximate</string>
+    <string name="chat_trace_duration">≈ %1$d s</string>
+    <string name="chat_load_earlier_events">Load earlier events</string>
+    <string name="chat_no_trace_events">No execution events yet</string>
+    <string name="chat_no_subagents">No subagents</string>
+    <string name="chat_no_sessions">No sessions</string>
+    <string name="chat_loading_conversation">Loading conversation…</string>
+    <string name="chat_no_messages">No messages yet</string>
+    <string name="chat_load_newer">Load newer</string>
+    <string name="chat_load_earlier">Load earlier</string>
+    <string name="chat_jump_to_latest">Jump to latest</string>
+    <string name="chat_queue_title">Queued messages · %1$d</string>
+    <string name="chat_queue_delete">Delete queued message</string>
+    <string name="chat_follow_up">Follow up</string>
+    <string name="chat_use_suggestion">Use suggestion</string>
+    <string name="chat_use">Use</string>
+    <string name="chat_add_attachment">Add attachment</string>
+    <string name="chat_photo_library">Photo library</string>
+    <string name="chat_add_files">Add files</string>
+    <string name="chat_send_message">Send message</string>
+    <string name="chat_attachment_limit">Up to %1$d files, %2$s total.</string>
+    <string name="chat_attachment_unreadable">Cannot read the file</string>
+    <string name="chat_unconfirmed_title">Delivery of the last message hasn\'t been confirmed on the Mac</string>
+    <string name="chat_unconfirmed_body">Check this conversation on the Mac first. Send again only if that message really isn\'t there.</string>
+    <string name="chat_unconfirmed_send">Not delivered, send again</string>
+    <string name="chat_question_select_all">Select all that apply</string>
+    <string name="chat_question_select_one">Select one</string>
+    <string name="chat_question_other">Other</string>
+    <string name="chat_question_other_detail">Type your own answer</string>
+    <string name="chat_question_your_answer">Your answer</string>
+    <string name="chat_optional_answer">Optional answer</string>
+    <string name="chat_input_needed">Your input is needed</string>
+    <string name="chat_approval_needed">Approval needed</string>
+    <string name="chat_submitting">Submitting…</string>
+    <string name="chat_submit_answers">Submit answers</string>
+    <string name="chat_check_answer_on_desktop">Check the answer in the desktop app before trying again.</string>
+    <string name="chat_loading_steps">Loading steps…</string>
+    <string name="chat_tool_activity">Tool activity</string>
+    <string name="chat_tool_output">Output</string>
+    <string name="chat_tool_output_received">Output received</string>
+    <string name="chat_tool_arguments">Arguments</string>
+    <string name="chat_changed_files">%1$d changed files</string>
+    <string name="chat_changes_incomplete">Some recorded changes could not be displayed</string>
+    <string name="chat_change_from">From %1$s</string>
+    <string name="chat_change_add">Add</string>
+    <string name="chat_change_update">Update</string>
+    <string name="chat_change_delete">Delete</string>
+    <string name="chat_change_rename">Rename</string>
+
+    <!-- A SimpleDateFormat pattern for a turn's end time; its last space separates the time from the day. -->
+    <string name="chat_stamp_pattern">MMM d HH:mm:ss</string>
+    <string name="chat_usage_counts">input %1$s · Output %2$s</string>
+    <string name="chat_usage_turn">Turn %1$s · Cache hit %2$s</string>
+    <string name="chat_usage_turn_no_hit">Turn %1$s · Cache hit unavailable</string>
+    <string name="chat_usage_partial_turn">Partial turn %1$s · Cache hit unavailable</string>
+    <string name="chat_usage_unavailable">Token usage unavailable</string>
+    <string name="chat_usage_requests">%1$d requests · Read %2$s · Write %3$s tokens</string>
+    <string name="chat_usage_requests_no_breakdown">%1$d requests · Token breakdown unavailable</string>
+    <string name="chat_cache_ttl_unavailable">Cache TTL unavailable</string>
+    <string name="chat_cache_until">%1$s · until %2$s</string>
+    <string name="chat_cache_estimated_expiry">Estimated expiry %1$s</string>
+    <string name="chat_cache_first_request_hit">First request hit %1$s</string>
+    <string name="chat_cache_observed_gap">Observed gap before first request: %1$s seconds. Hits and misses do not prove a TTL.</string>
+    <string name="chat_cache_no_expiry">No expiry data received</string>
+    <string name="chat_cache_hit_rate_note">Turn hit rate = cached reads ÷ all input across this turn\'s requests. Input includes cache reads and writes.</string>
+    <string name="chat_cost_unavailable">Cost unavailable</string>
+    <string name="chat_cost_recorded">Recorded $%1$.5f USD</string>
+    <string name="chat_cost_estimated">Estimated $%1$.5f USD</string>
+    <string name="chat_end_time_unavailable">End time unavailable</string>
+    <string name="chat_compact_context">Compact context</string>
+    <string name="chat_image_preview">Image preview</string>
+    <string name="chat_image">Image</string>
+    <string name="chat_preview_shortened">Preview shortened</string>
+    <string name="chat_code_block">CODE</string>
+    <string name="chat_options_model">Model</string>
+    <string name="chat_options_reasoning">Reasoning</string>
+    <string name="chat_options_effort">Effort</string>
+
+    <!-- Commands run from a conversation -->
+    <string name="code_review_command">Review command</string>
+    <string name="code_review_hint">The exit code and output will be sent back to this conversation when the command finishes.</string>
+    <string name="code_run_and_return">Run &amp; return result</string>
+    <string name="code_recent_runs">RECENT RUNS</string>
+    <string name="code_execution_result">Execution result</string>
+    <string name="code_exit_code">Exit code %1$d</string>
+    <string name="code_output_truncated">Output truncated</string>
+    <string name="code_no_output">No output</string>
+    <string name="code_waiting_for_output">Waiting for output…</string>
+    <string name="code_return_result">Return result to conversation</string>
+
+    <!-- Desktop chats -->
+    <string name="desktop_chats_through">Through %1$s. Every Mac shows the same %2$s chats; another one is used when this one is busy.</string>
+    <string name="desktop_chats_finding_mac">Finding a Mac that can show %1$s chats…</string>
+    <string name="desktop_chats_new">New chat</string>
+    <string name="desktop_chats_loading_all">Loading all conversations…</string>
+    <string name="desktop_chats_conversations">Conversations</string>
+    <string name="desktop_chats_not_chat_mode">%1$s is not in its Chat mode on %2$s.</string>
+    <string name="desktop_chats_switching">Switching…</string>
+    <string name="desktop_chats_switch_mode">Switch to Chat mode</string>
+    <string name="desktop_chats_none">No conversations</string>
+
+    <!-- New session -->
+    <string name="new_session_the_device">the device</string>
+    <string name="new_session_device">Device</string>
+    <string name="new_session_this_device_named">%1$s (this device)</string>
+    <string name="new_session_provider">Provider</string>
+    <string name="new_session_folder">Folder</string>
+    <string name="new_session_absolute_folder">Absolute folder on %1$s</string>
+    <string name="new_session_browse_folders">Browse folders on %1$s</string>
+    <string name="new_session_places">Recent, projects and environments</string>
+    <string name="new_session_catboss_model">CatBoss model ID</string>
+    <string name="new_session_model_default">Model (provider default)</string>
+    <string name="new_session_choose_model">Choose a model</string>
+    <string name="new_session_provider_default">Provider default</string>
+    <string name="new_session_use_catboss">Use the CatBoss gateway</string>
+    <string name="new_session_catboss_hint">The session runs through the CatBoss gateway on that device with this model.</string>
+    <string name="new_session_model_hint">Leave empty for the provider\'s own default. The list shows models this provider offered before.</string>
+    <string name="new_session_first_message">First message</string>
+    <string name="new_session_first_message_hint">Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.</string>
+    <string name="new_session_folders">Folders</string>
+    <string name="new_session_up_to">Up to %1$s</string>
+    <string name="new_session_folders_truncated">Only the first 500 folders are shown; type the path to go further.</string>
+    <string name="new_session_no_subfolders">No sub-folders</string>
+    <string name="new_session_home_folder">Home</string>
+    <string name="new_session_use_folder">Use this folder</string>
+
+    <!-- Files and Git -->
+    <string name="file_recorded_changes">Recorded turn changes</string>
+    <string name="file_current_contents">Current file contents</string>
+    <string name="file_preview_truncated">Preview truncated</string>
+    <string name="file_current_file">Current file</string>
+    <string name="file_preview_unavailable">Preview unavailable: %1$s</string>
+    <string name="file_binary">Binary file: %1$s of binary data</string>
+
+    <!-- Terminals -->
+    <string name="terminal_new_window">New window</string>
+    <string name="terminal_list_empty">Terminal sessions on the selected devices show up here.</string>
+    <string name="terminal_tap_to_type">Tap the terminal to type</string>
+    <string name="terminal_ended">Ended · %1$s</string>
+    <string name="terminal_type_here">type here</string>
+
+    <!-- Device picker -->
+    <string name="device_picker_all">All devices</string>
+    <string name="device_picker_all_detail">Sessions from every device</string>
+    <string name="device_picker_choose">Choose a device, %1$d of %2$d online</string>
+    <string name="device_picker_title">Devices</string>
+    <string name="device_picker_search">Search devices</string>
+    <string name="device_picker_online">Online · %1$d</string>
+    <string name="device_picker_offline">Offline · %1$d</string>
+    <string name="device_picker_no_match">No device matches “%1$s”</string>
+
+    <!-- Chrome extension (Agent Halo Browser) -->
+    <string name="browser_extension">Chrome extension</string>
+    <string name="browser_connected">Connected</string>
+    <string name="browser_setup_needed">Setup needed</string>
+    <string name="browser_checking">Checking the target device…</string>
+    <string name="browser_set_up_native_host">1. Set up native host</string>
+    <string name="browser_load_unpacked_hint">In Chrome, turn on Developer mode, choose Load unpacked, and select the AgentHaloBrowser folder. Chrome asks for browser debugging permission.</string>
+    <string name="browser_remote_setup_hint">On the target Mac, open Muster → Settings → Chrome extension and complete installation. Then return here and check the connection.</string>
+    <string name="browser_check_connection">Check connection</string>
+    <string name="browser_remote_access">Remote access &amp; Locked Use</string>
+    <string name="browser_permissions_hint">Grant this device browser.view to read pages and browser.control to change them in Network → device → permissions. These permissions are separate from agent access.</string>
+    <string name="browser_locked_hint">For a locked Mac, also grant locked.control and enable control while locked on the target. Authenticate each remote request. Browser operations keep the Mac locked; no screen cover or temporary unlock is needed.</string>
+    <string name="browser_request">Browser request</string>
+    <string name="browser_list_tabs">List tabs</string>
+    <string name="browser_connection_test">Connection test</string>
+    <string name="browser_snapshot_hint">Use snapshot with a tabId first. Click/type/press also need document and ref from that snapshot.</string>
+    <string name="browser_run_authenticate">Run &amp; authenticate</string>
+    <string name="browser_result">Result</string>
+    <string name="browser_waiting">Waiting for browser…</string>
+
+    <!-- Network: onboarding, invites and joins -->
+    <string name="network_relay_not_set">Relay: not set</string>
+    <string name="network_relay_value">Relay: %1$s</string>
+    <string name="network_scan_invite">Scan an invite</string>
+    <string name="network_create">Create a network</string>
+    <string name="network_paste_invite">Paste an invite</string>
+    <string name="network_new">New network</string>
+    <string name="network_name">Network name</string>
+    <string name="network_join_title">Join a network</string>
+    <string name="network_paste_invite_hint">Paste the invite text shown on the admin\'s device.</string>
+    <string name="network_join">Join</string>
+    <string name="network_use_relay">Use this relay</string>
+    <string name="network_relay_footer">Where this device registers so members can reach it from anywhere. TCP/TLS and UDP/QUIC share host:port and are selected automatically. Both verify the server certificate. Joining a network switches to the relay in its invite.</string>
+    <string name="network_approve_named">Approve %1$s</string>
+    <string name="network_wants_to_join">%1$s wants to join</string>
+    <string name="network_approve_ellipsis">Approve…</string>
+    <string name="network_reject">Reject</string>
+    <string name="network_this_device_badge">this device</string>
+    <string name="network_admin_badge">admin</string>
+    <string name="network_role">Network role</string>
+    <string name="network_role_member">Member</string>
+    <string name="network_role_admin">Administrator</string>
+    <string name="network_clear_port_rules">Clear saved port rules</string>
+    <string name="network_provider_id">Provider ID</string>
+    <string name="network_add_provider">Add provider</string>
+    <string name="network_add_port">Add port</string>
+    <string name="network_invite_qr">Invite QR code</string>
+    <string name="network_invite_expires">Expires in %1$d:%2$s</string>
+    <string name="network_invite_expired">Expired</string>
+    <string name="network_new_invite">New invite</string>
+    <string name="network_invite_hint">Scan on the phone, or paste the text on a desktop. One invite admits one device; approve it here afterwards.</string>
+    <string name="network_invite_device">Invite device</string>
+
+    <!-- A device -->
+    <string name="device_not_found">No such device</string>
+    <string name="device_kind">Kind</string>
+    <string name="device_role">Role</string>
+    <string name="device_virtual_ip">Virtual IP</string>
+    <string name="device_fingerprint">Fingerprint</string>
+    <string name="device_link">Link</string>
+    <string name="device_version">Version</string>
+    <string name="device_commit">Commit</string>
+    <string name="device_not_reported">not reported</string>
+    <string name="device_section_use">Use</string>
+    <string name="device_chrome_browser">Chrome browser</string>
+    <string name="device_agent_sessions">Agent sessions</string>
+    <string name="device_cover_screen">Cover its screen</string>
+    <string name="device_uncover_screen">Uncover its screen</string>
+    <string name="device_access_other">Access to other devices</string>
+    <string name="device_change_access">Change access…</string>
+    <string name="device_access_for">Access for %1$s</string>
+    <string name="device_presence_key">Presence key</string>
+    <string name="device_presence_enrolled">Enrolled</string>
+    <string name="device_presence_not_enrolled">Not enrolled</string>
+    <string name="device_enroll_current_key">Enroll current key…</string>
+    <string name="device_enroll_ellipsis">Enroll…</string>
+    <string name="device_revoke_ellipsis">Revoke…</string>
+    <string name="device_revoke_presence_title">Revoke Presence key?</string>
+    <string name="device_enroll_presence_title">Enroll Presence key?</string>
+    <string name="device_grant_locked_control">Also grant locked control</string>
+    <string name="device_revoke">Revoke</string>
+    <string name="device_enroll">Enroll</string>
+    <string name="device_remove_from_network">Remove from the network</string>
+    <string name="device_remove_title">Remove %1$s?</string>
+    <string name="device_remove_body">Its links close within two seconds and it cannot rejoin without a new invite.</string>
+    <string name="device_locked_use">Locked Use</string>
+    <string name="device_force_cover">Force cover</string>
+
+    <!-- SSH -->
+    <string name="ssh_user">User</string>
+    <string name="ssh_port">Port</string>
+    <string name="ssh_hint">Signs in with this phone\'s device key. Configure the Muster SSH login command on the target and grant this phone access to TCP 22.</string>
+    <string name="ssh_connect">Connect</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_join_waiting">Settings, a device is waiting to join</string>
+    <string name="settings_group_permissions">Member permissions</string>
+    <string name="settings_group_display">Display and keyboard</string>
+    <string name="settings_group_network">Network</string>
+    <string name="settings_group_device">This device</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">System</string>
+    <string name="settings_language_footer">The same choice as Android Settings › Apps › Muster › Language.</string>
+    <string name="settings_access_mode">Network access mode</string>
+    <string name="settings_access_basic">Basic</string>
+    <string name="settings_access_advanced">Advanced</string>
+    <string name="settings_use_basic">Use basic</string>
+    <string name="settings_use_advanced">Use advanced</string>
+    <string name="settings_half_fold">Half-fold workspace</string>
+    <string name="settings_half_fold_hint">Top and bottom: read above a horizontal crease, type and respond below it. Side by side: the list beside the conversation or terminal across a vertical crease. Automatic follows how the phone is folded.</string>
+    <string name="settings_muster_keyboard">Muster keyboard</string>
+    <string name="settings_muster_keyboard_hint">Pinyin Chinese and English, numbers and symbols in every text field; a MacBook\'s layout from 560 dp wide. Off, the default, uses the system keyboard.</string>
+    <string name="settings_terminal_keyboard">Muster keyboard in terminals</string>
+    <string name="settings_terminal_keyboard_hint">On, the default, types straight into the session and adds Esc, F-keys, Ctrl and Alt, which the system keyboard lacks.</string>
+    <string name="settings_device_key">Key: %1$s</string>
+    <string name="settings_presence_key_keystore">Presence key: Android Keystore, biometric</string>
+    <string name="settings_presence_key_none">Presence key: none (set a screen lock)</string>
+    <string name="settings_device_version">Version: %1$s</string>
+    <string name="settings_device_commit">Commit: %1$s</string>
+    <string name="settings_ssh_public_key">SSH public key</string>
+
+    <!-- Voice input -->
+    <string name="voice_title">Voice input</string>
+    <string name="voice_set_up">Set up voice input</string>
+    <string name="voice_unavailable">Voice input is not available on this device.</string>
+    <string name="voice_service">Service: %1$s</string>
+    <string name="voice_api_url">API URL</string>
+    <string name="voice_model_placeholder">Speech-to-text model</string>
+    <string name="voice_language">Language</string>
+    <string name="voice_language_placeholder">Optional, e.g. zh or en; leave empty to auto-detect</string>
+    <string name="voice_api_key">API Key</string>
+    <string name="voice_api_key_saved">Saved; leave empty to keep</string>
+    <string name="voice_api_key_required">Required</string>
+    <string name="voice_show_microphone">Show microphone in the input field</string>
+    <string name="voice_test_connection">Test connection</string>
+    <string name="voice_delete_api_key">Delete API Key</string>
+    <string name="voice_footer">Tap the microphone in the input field to record, up to 120 seconds. The recording is sent to the service above for transcription, and the text is appended to your draft. Muster doesn\'t keep recordings and never writes recordings or the API Key to logs. The API Key is write-only and stays on this device. Test connection uses the saved settings.</string>
+
+    <!-- The in-app keyboard -->
+    <string name="keyboard_enter_newline">return</string>
+    <string name="keyboard_enter_return">return</string>
+    <string name="keyboard_enter_done">done</string>
+
+    <!-- The key that opens the numbers and symbols pages. -->
+    <string name="keyboard_numbers_key">123</string>
+    <string name="keyboard_shift">Shift</string>
+    <string name="keyboard_caps_lock">Caps lock</string>
+    <string name="keyboard_delete">Delete</string>
+    <string name="keyboard_hide">Hide keyboard</string>
+    <string name="keyboard_dictionary_loading">Loading dictionary…</string>
+    <string name="keyboard_caps_lock_hint">caps lock: tap to switch Chinese and English, hold for capitals</string>
+    <string name="keyboard_key_home">Home</string>
+    <string name="keyboard_key_end">End</string>
+    <string name="keyboard_key_page_up">Page up</string>
+    <string name="keyboard_key_page_down">Page down</string>
+    <string name="keyboard_key_left">Left arrow</string>
+    <string name="keyboard_key_up">Up arrow</string>
+    <string name="keyboard_key_down">Down arrow</string>
+    <string name="keyboard_key_right">Right arrow</string>
 </resources>

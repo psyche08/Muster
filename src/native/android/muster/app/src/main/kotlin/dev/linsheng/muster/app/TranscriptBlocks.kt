@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,7 +121,7 @@ fun DiffFileCard(file: ChatDiffFile) {
                 file.linesList.forEach { line -> DiffLineRow(line) }
             }
             if (file.truncated) {
-                Text("Preview shortened", Modifier.padding(10.dp), style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.chat_preview_shortened), Modifier.padding(10.dp), style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

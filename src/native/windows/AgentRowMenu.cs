@@ -18,12 +18,12 @@ internal static class AgentRowMenu
 
         if (row.CanOrganize)
         {
-            if (row.Session.Pinned) OrganizeItem("Unpin", Organize.Unpin);
-            else OrganizeItem("Pin", Organize.Pin);
+            if (row.Session.Pinned) OrganizeItem(L.T("agent_unpin"), Organize.Unpin);
+            else OrganizeItem(L.T("agent_pin"), Organize.Pin);
         }
-        if (row.CanArchive) OrganizeItem("Archive", Organize.Archive);
+        if (row.CanArchive) OrganizeItem(L.T("agent_archive"), Organize.Archive);
         if (row.Session.ParentSessionId.Length > 0)
-            Item("Open parent conversation", new() { OpenAgent = new()
+            Item(L.T("chat_open_parent"), new() { OpenAgent = new()
                 { Session = row.Session.ParentSessionId, DeviceId = row.Session.DeviceId } }, true);
     }
 }

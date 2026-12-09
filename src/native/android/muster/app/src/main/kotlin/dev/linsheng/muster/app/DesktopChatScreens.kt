@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.linsheng.muster.core.MusterCore
@@ -62,8 +65,8 @@ fun DesktopChatsScreen(core: MusterCore, vm: ViewModel) {
     val picked = view.deviceId.isNotEmpty()
     val catalog = if (view.hasCatalog()) view.catalog else null
     val footer = when {
-        picked -> "Through ${view.deviceName}. Every Mac shows the same $appName chats; another one is used when this one is busy."
-        view.loading -> "Finding a Mac that can show $appName chats…"
+        picked -> stringResource(R.string.desktop_chats_through, view.deviceName, appName)
+        view.loading -> stringResource(R.string.desktop_chats_finding_mac, appName)
         else -> ""
     }
     PullToRefreshBox(isRefreshing = false, onRefresh = { core.refresh() }, modifier = Modifier.fillMaxSize()) {
@@ -88,7 +91,8 @@ fun DesktopChatsScreen(core: MusterCore, vm: ViewModel) {
                     }
                     Button(onClick = { core.desktopChatOpen("") }, Modifier.fillMaxWidth(), enabled = !busy && picked) {
                         Icon(Icons.Default.Edit, null, Modifier.size(16.dp))
-                        Text("  New chat")
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.desktop_chats_new))
                     }
                     if (footer.isNotEmpty()) {
                         Text(footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -101,21 +105,21 @@ fun DesktopChatsScreen(core: MusterCore, vm: ViewModel) {
                     Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text("Loading all conversations…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.desktop_chats_loading_all), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                item(key = "conversations") { SectionHeader("Conversations") }
+                item(key = "conversations") { SectionHeader(stringResource(R.string.desktop_chats_conversations)) }
                 if (!catalog.chatMode) {
                     item(key = "chat-mode") {
                         Column(Modifier.padding(16.dp, 4.dp, 16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("$appName is not in its Chat mode on ${view.deviceName}.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.desktop_chats_not_chat_mode, appName, view.deviceName), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             OutlinedButton(onClick = { core.desktopChatOpen("", onDesktop = true) }, enabled = !busy && picked) {
-                                Text(if (view.opening == "new") "Switching…" else "Switch to Chat mode")
+                                Text(stringResource(if (view.opening == "new") R.string.desktop_chats_switching else R.string.desktop_chats_switch_mode))
                             }
                         }
                     }
                 } else if (catalog.chatsList.isEmpty()) {
-                    item(key = "none") { Text("No conversations", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    item(key = "none") { Text(stringResource(R.string.desktop_chats_none), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 items(catalog.chatsList, key = { it.id }) { chat ->
                     val open = vm.screen == Screen.CHAT && vm.chat.session.id == chat.id
@@ -152,27 +156,27 @@ fun ChatOptionsSheet(core: MusterCore, chat: ChatView, onDismiss: () -> Unit) {
     val options = chat.chatOptions
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Model and effort", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.chat_model_and_effort), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             if (chat.chatOptionsBusy) {
                 CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             } else {
-                IconButton(onClick = { core.chatOptionsLoad() }) { Icon(Icons.Default.Refresh, "Refresh") }
+                IconButton(onClick = { core.chatOptionsLoad() }) { Icon(Icons.Default.Refresh, stringResource(R.string.common_refresh)) }
             }
         }
         LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.7f)) {
             if (chat.chatOptionsError.isNotEmpty()) item(key = "error") { ErrorLine(chat.chatOptionsError) }
-            item(key = "models") { SectionHeader("Model") }
+            item(key = "models") { SectionHeader(stringResource(R.string.chat_options_model)) }
             if (options.modelsList.isEmpty() && chat.chatOptionsBusy) {
                 item(key = "models-loading") { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp)) }
             }
             items(options.modelsList, key = { "model-${it.name}" }) { option ->
                 OptionRow(option, chat.chatOptionsBusy) { core.chatSetOptions(model = option.name) }
             }
-            item(key = "efforts") { SectionHeader("Reasoning") }
+            item(key = "efforts") { SectionHeader(stringResource(R.string.chat_options_reasoning)) }
             if (options.effortsList.isEmpty()) {
                 item(key = "effort-only") {
                     Row(Modifier.fillMaxWidth().padding(16.dp, 10.dp)) {
-                        Text("Effort", Modifier.weight(1f))
+                        Text(stringResource(R.string.chat_options_effort), Modifier.weight(1f))
                         Text(options.effort.ifEmpty { "—" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

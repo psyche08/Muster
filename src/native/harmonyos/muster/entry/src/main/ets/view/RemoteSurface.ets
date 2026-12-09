@@ -95,7 +95,7 @@ export struct RemoteSurface {
       }.width(Math.max(1, this.frameWidth)).height(Math.max(1, this.frameHeight))
         .position({ x: this.origin(this.viewWidth, this.frameWidth, this.offsetX), y: this.origin(this.viewHeight, this.frameHeight, this.offsetY) })
       if (this.frameWidth <= 0) {
-        Text(this.frameWidth < 0 ? 'Video decoder failed. Disconnect and reconnect.' : 'Waiting for video…')
+        Text(this.frameWidth < 0 ? $r('app.string.remote_decoder_failed') : $r('app.string.remote_waiting_video'))
           .fontColor(Color.White).padding(12)
       }
     }.width('100%').layoutWeight(1).clip(true).backgroundColor(Color.Black)

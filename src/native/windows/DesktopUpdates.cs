@@ -42,21 +42,19 @@ internal static class DesktopUpdates
 
     internal static string Describe(string status) => status switch
     {
-        "checking" => "Checking for updates…",
-        "available" => "A new version is available",
-        "downloading" => "Downloading and verifying the update…",
-        "ready" => "Update ready. Installing briefly interrupts remote connections",
-        "waiting" => "Waiting for protection work to finish; the background service keeps running…",
-        "deferred" => "Update ready. It installs and restarts Muster when the current work ends",
-        "installing" => "Installing and restarting…",
-        "current" => "Muster is up to date",
-        "error" => "The update did not finish. You can try again",
-        _ => "Signed updates from linsheng.dev",
+        "checking" => L.T("desktop_update_status_checking"),
+        "available" => L.T("desktop_update_status_available"),
+        "downloading" => L.T("desktop_update_status_downloading"),
+        "ready" => L.T("desktop_update_status_ready"),
+        "waiting" => L.T("desktop_update_status_waiting"),
+        "deferred" => L.T("desktop_update_status_deferred"),
+        "installing" => L.T("desktop_update_status_installing"),
+        "current" => L.T("desktop_update_status_current"),
+        "error" => L.T("desktop_update_status_error"),
+        _ => L.T("desktop_update_status_idle"),
     };
 
-    internal const string AutomaticFootnote =
-        "Checks for a signed update every hour, downloads it, and installs it and restarts Muster as soon as nothing is " +
-        "in progress (a send, a terminal, Locked Use, a CLI turn or a remote desktop), also while the screen is locked.";
+    internal static string AutomaticFootnote => L.T("desktop_update_automatic_footnote");
 
     /// Stops this user's daemon started from this installation, and what it
     /// started (vnet helper, terminal hosts), before files are replaced. The
@@ -73,7 +71,7 @@ internal static class DesktopUpdates
                 try { daemon.Kill(entireProcessTree: true); }
                 catch (InvalidOperationException) when (daemon.HasExited) { continue; }
                 if (!daemon.WaitForExit(15000))
-                    throw new InvalidOperationException("The Muster background service did not stop.");
+                    throw new InvalidOperationException(L.T("desktop_update_daemon_did_not_stop"));
             }
         }
     }

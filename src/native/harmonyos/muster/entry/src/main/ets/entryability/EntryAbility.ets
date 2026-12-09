@@ -1,8 +1,9 @@
 // The app's ability: starts the core once, forwards foreground/background,
 // hands the window to the model for the fold display.
-import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, UIAbility, Want } from '@kit.AbilityKit';
 import { AppStorageV2, ThemeControl, window } from '@kit.ArkUI';
 import { MODEL_KEY, MusterModel } from '../core/MusterModel';
+import { attachStrings } from '../core/Strings';
 import { MusterTheme } from '../theme/MusterTheme';
 
 export default class EntryAbility extends UIAbility {
@@ -10,6 +11,7 @@ export default class EntryAbility extends UIAbility {
   readonly model: MusterModel = new MusterModel();
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    attachStrings(this.context);
     AppStorageV2.connect<MusterModel>(MusterModel, MODEL_KEY, (): MusterModel => this.model);
     this.model.start(this.context).catch((): void => {});
   }
@@ -34,4 +36,8 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void { this.model.foreground(); }
   onBackground(): void { this.model.background(); }
+
+  // A language change (the system's, or the app's own from Settings) reaches
+  // the core as the catalog's new core_locale.
+  onConfigurationUpdate(newConfig: Configuration): void { this.model.syncLocale(); }
 }

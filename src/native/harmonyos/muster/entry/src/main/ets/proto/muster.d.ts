@@ -283,6 +283,9 @@ export namespace muster {
 
             /** OpResult unconfirmed */
             unconfirmed?: (string|null);
+
+            /** OpResult recovery */
+            recovery?: (string|null);
         }
 
         /** Represents an OpResult. */
@@ -305,6 +308,9 @@ export namespace muster {
 
             /** OpResult unconfirmed. */
             public unconfirmed: string;
+
+            /** OpResult recovery. */
+            public recovery: string;
 
             /**
              * Creates a new OpResult instance using the specified properties.

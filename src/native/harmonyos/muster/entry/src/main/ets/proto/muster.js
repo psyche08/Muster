@@ -703,6 +703,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [message] OpResult message
              * @property {string|null} [resultId] OpResult resultId
              * @property {string|null} [unconfirmed] OpResult unconfirmed
+             * @property {string|null} [recovery] OpResult recovery
              */
 
             /**
@@ -753,6 +754,14 @@ export const muster = $root.muster = (() => {
             OpResult.prototype.unconfirmed = "";
 
             /**
+             * OpResult recovery.
+             * @member {string} recovery
+             * @memberof muster.v1.OpResult
+             * @instance
+             */
+            OpResult.prototype.recovery = "";
+
+            /**
              * Creates a new OpResult instance using the specified properties.
              * @function create
              * @memberof muster.v1.OpResult
@@ -788,6 +797,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 3, wireType 2 =*/26).string(message.resultId);
                 if (message.unconfirmed != null && Object.hasOwnProperty.call(message, "unconfirmed"))
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.unconfirmed);
+                if (message.recovery != null && Object.hasOwnProperty.call(message, "recovery"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.recovery);
                 return writer;
             };
 
@@ -839,6 +850,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 4: {
                             message.unconfirmed = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.recovery = reader.string();
                             break;
                         }
                     default:

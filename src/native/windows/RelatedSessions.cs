@@ -5,7 +5,7 @@ namespace Muster.Windows;
 internal sealed class RelatedSessions : UserControl
 {
     sealed record Row(string Id, string Title, string Relation, string State);
-    readonly ListView list = new() { Name = "RelatedList", AccessibleName = "Related sessions",
+    readonly ListView list = new() { Name = "RelatedList", AccessibleName = L.T("related_sessions"),
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false,
         HideSelection = false, Activation = ItemActivation.OneClick, HeaderStyle = ColumnHeaderStyle.Nonclickable };
     readonly Label empty = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
@@ -15,9 +15,9 @@ internal sealed class RelatedSessions : UserControl
 
     public RelatedSessions()
     {
-        list.Columns.Add("Title");
-        list.Columns.Add("Relationship");
-        list.Columns.Add("State");
+        list.Columns.Add(L.T("related_title"));
+        list.Columns.Add(L.T("related_relationship"));
+        list.Columns.Add(L.T("related_state"));
         list.SizeChanged += (_, _) => SizeColumns();
         list.DpiChangedAfterParent += (_, _) => SizeColumns();
         list.ItemActivate += (_, _) =>
@@ -51,9 +51,9 @@ internal sealed class RelatedSessions : UserControl
         var source = tab == SessionTab.Subagents ? chat.Session.Subagents : chat.Session.Subsessions;
         var items = source.Select(s =>
         {
-            string relation = s.Relationship switch { "sidechat" => "Side chat", "fork" => "Fork",
-                _ => tab == SessionTab.Subagents ? "Subagent" : "Sub-session" };
-            if (s.ReadOnly) relation += " · read only";
+            string relation = s.Relationship switch { "sidechat" => L.T("related_side_chat"), "fork" => L.T("related_fork"),
+                _ => tab == SessionTab.Subagents ? L.T("related_subagent") : L.T("related_sub_session") };
+            if (s.ReadOnly) relation += " · " + L.T("related_read_only");
             return new Row(s.Id, s.Title.Length == 0 ? s.Id : s.Title, relation, s.State);
         }).ToArray();
         if (scope == next && rows.SequenceEqual(items)) return;
@@ -73,7 +73,7 @@ internal sealed class RelatedSessions : UserControl
         }
         finally { list.EndUpdate(); }
         if (list.SelectedItems.Count == 1) list.SelectedItems[0].EnsureVisible();
-        empty.Text = tab == SessionTab.Subagents ? "No subagents" : "No sessions";
+        empty.Text = tab == SessionTab.Subagents ? L.T("related_no_subagents") : L.T("related_no_sessions");
         empty.Visible = rows.Length == 0;
         list.Visible = rows.Length != 0;
     }

@@ -114,6 +114,9 @@ internal static class Program
     [STAThread]
     static void Main()
     {
+        // Expectations are the English catalog's text, whatever this machine's display language.
+        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.CurrentUICulture =
+            System.Globalization.CultureInfo.GetCultureInfo("en-US");
         using var input = new ChatInput();
         input.CreateControl();
         var chat = new ChatView { Draft = new() { Key = "fixture-a" } };

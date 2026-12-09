@@ -15,20 +15,20 @@ internal sealed class Desktop : Form
     }
     readonly FlowLayoutPanel nav = Bar(), actions = Bar();
     enum SettingsGroup { Members, Sharing, Network, Device, Updates }
-    readonly ListBox settingsGroups = new() { Name = "SettingsGroups", AccessibleName = "Settings categories",
+    readonly ListBox settingsGroups = new() { Name = "SettingsGroups", AccessibleName = L.T("settings_categories"),
         Dock = DockStyle.Left, Width = 160, IntegralHeight = false, Visible = false };
     readonly CheckBox requireLockedUseAuth = new() { Name = "RequireLockedUseAuth",
-        Text = "Confirm on this PC before controlling a locked Mac", AutoCheck = false,
+        Text = L.T("settings_require_locked_use_auth"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
     // Bound to DesktopUpdateView.automatic; the choice is stored here and sent to Rust (ADR 0418).
-    readonly CheckBox automaticUpdates = new() { Name = "AutomaticUpdates", Text = "Automatic updates", AutoCheck = false,
+    readonly CheckBox automaticUpdates = new() { Name = "AutomaticUpdates", Text = L.T("desktop_update_automatic"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
     readonly FlowLayoutPanel utilities = Bar();
     readonly Button back, settings, agentsTab, chatsTab, terminalsTab, remoteTab;
     readonly TableLayoutPanel toolbar = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 1,
         Padding = new Padding(8, 2, 8, 2) };
     readonly Label title = new() { Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
-                                   Font = new Font("Segoe UI", 17) };
+                                   Font = new Font("Segoe UI", 17) }; // i18n: font name
     readonly Label status = new() { Dock = DockStyle.Bottom, Height = 30, AutoEllipsis = true };
     readonly ListBox list = new() { Dock = DockStyle.Left, Width = 310, IntegralHeight = false, HorizontalScrollbar = true };
     readonly TextBox output = new() { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Both,
@@ -58,7 +58,7 @@ internal sealed class Desktop : Form
     readonly QueuedMessages queue = new();
     readonly LockedUseStatus lockedUse = new();
     readonly ComposerSurface composerSurface = new();
-    readonly Button sendDraft = new() { Text = "Send", AccessibleName = "Send message", Dock = DockStyle.Right, Width = 78 };
+    readonly Button sendDraft = new() { Text = L.T("chat_send"), AccessibleName = L.T("chat_send_message"), Dock = DockStyle.Right, Width = 78 };
     readonly ChatInput input =
         new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 120 };
@@ -97,7 +97,7 @@ internal sealed class Desktop : Form
     internal Desktop(bool attachOnly, string? fixtureSocket)
     {
         deviceAuthAvailable = fixtureSocket == null;
-        Text = !deviceAuthAvailable ? "Muster (isolated development)" : attachOnly ? "Muster (development)" : "Muster";
+        Text = !deviceAuthAvailable ? "Muster (isolated development)" : attachOnly ? "Muster (development)" : "Muster"; // i18n: titles the development guides name and DesktopInstance matches
         MinimumSize = new Size(740, 480);
         Size = new Size(1050, 700);
         BackColor = WorkspaceStyle.Canvas;
@@ -132,9 +132,9 @@ internal sealed class Desktop : Form
             if (!history.Visible || readingScope == null || current?.Screen != Page.Chat) return;
             if (Uri.TryCreate(destination, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "mailto")
             {
-                if (MessageBox.Show(this, uri.AbsoluteUri, "Open link", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+                if (MessageBox.Show(this, uri.AbsoluteUri, L.T("desktop_open_link"), MessageBoxButtons.OKCancel) != DialogResult.OK) return;
                 try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
-                catch (System.ComponentModel.Win32Exception ex) { MessageBox.Show(this, ex.Message, "Open link"); }
+                catch (System.ComponentModel.Win32Exception ex) { MessageBox.Show(this, ex.Message, L.T("desktop_open_link")); }
             }
             else Send(new() { OpenFileLink = new() { Url = destination } });
         };
@@ -143,7 +143,7 @@ internal sealed class Desktop : Form
         chatWelcome.NewChat += () => Send(new() { DesktopChatOpen = new() { Chat = "" } });
         workspace.Controls.Add(detail);
         workspace.Controls.Add(settingsGroups);
-        settingsGroups.Items.AddRange(["Member permissions", "Local sharing", "Network", "This device", "Updates"]);
+        settingsGroups.Items.AddRange([L.T("settings_group_members"), L.T("settings_group_sharing"), L.T("common_network"), L.T("settings_group_device"), L.T("settings_group_updates")]);
         settingsGroups.SelectedIndex = (int)SettingsGroup.Members;
         settingsGroups.SelectedIndexChanged += (_, _) => { if (current?.Screen == Page.Settings) Render(current); };
         workspace.Controls.Add(chatSidebar);
@@ -207,7 +207,7 @@ internal sealed class Desktop : Form
         sessionTabs.Chosen += SelectTab;
         related.Open += Send;
         conversationTerminal.ReturnToChat += () => SelectTab(SessionTab.Conversation);
-        back = Button(nav, "Back", () =>
+        back = Button(nav, L.T("common_back"), () =>
         {
             if (current is { CanGoBack: true } view)
                 Send(new() { Navigate = new() { Back = true, BackCount = 1, ExpectedPath = { view.NavigationPath } } });
@@ -224,9 +224,9 @@ internal sealed class Desktop : Form
                 Go(Page.Settings);
             }
         }
-        agentsTab = Button(nav, "Agents", () => Send(new() { OpenAgents = new() { DeviceId = "*" } }));
-        chatsTab = Button(nav, "Chats", () => Send(new() { OpenDesktopChats = new() }));
-        terminalsTab = Button(nav, "Terminals", () =>
+        agentsTab = Button(nav, L.T("common_agents"), () => Send(new() { OpenAgents = new() { DeviceId = "*" } }));
+        chatsTab = Button(nav, L.T("common_chats"), () => Send(new() { OpenDesktopChats = new() }));
+        terminalsTab = Button(nav, L.T("common_terminals"), () =>
         {
             string device = current?.Screen switch
             {
@@ -236,26 +236,27 @@ internal sealed class Desktop : Form
             };
             Send(new() { OpenTerminals = new() { DeviceId = device } });
         });
-        remoteTab = Button(nav, "Remote", () => Send(new() { OpenRemote = new() }));
-        var tools = new Button { Text = "Tools ▾", AccessibleName = "Tools", AutoSize = true };
+        remoteTab = Button(nav, L.T("common_remote"), () => Send(new() { OpenRemote = new() }));
+        var tools = new Button { Text = L.T("desktop_tools") + " ▾", AccessibleName = L.T("desktop_tools"), AutoSize = true };
         WorkspaceStyle.StyleButton(tools);
         utilities.Controls.Add(tools);
         tools.Click += (_, _) =>
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Network", null, (_, _) => Network());
-            menu.Items.Add("Browser", null, (_, _) => Send(new() { OpenBrowser = new() {
+            menu.Items.Add(L.T("common_network"), null, (_, _) => Network());
+            menu.Items.Add(L.T("common_browser"), null, (_, _) => Send(new() { OpenBrowser = new() {
                 Device = current?.SelectedDeviceHasServices == true ? current.SelectedDevice : "" } }));
             if (deviceAuthAvailable)
-                menu.Items.Add("Presence key", null, (_, _) => ShowPresenceReport(() => Presence.ReadReport(core.Socket)));
+                menu.Items.Add(L.T("presence_key"), null, (_, _) => ShowPresenceReport(() => Presence.ReadReport(core.Socket)));
+            menu.Items.Add(LanguageMenu());
             menu.ShowBelow(tools);
         };
-        settings = Button(utilities, "Settings", () => Go(Page.Settings));
+        settings = Button(utilities, L.T("common_settings"), () => Go(Page.Settings));
         var tips = new ToolTip();
-        tips.SetToolTip(back, "Back (Alt+Left)");
-        tips.SetToolTip(settings, "Settings (Ctrl+,)");
+        tips.SetToolTip(back, L.F("desktop_shortcut_tooltip", L.T("common_back"), "Alt+Left")); // i18n: key names
+        tips.SetToolTip(settings, L.F("desktop_shortcut_tooltip", L.T("common_settings"), "Ctrl+,")); // i18n: key names
         Disposed += (_, _) => tips.Dispose();
-        Button(utilities, "Refresh", () => Send(new() { Refresh = new() }));
+        Button(utilities, L.T("common_refresh"), () => Send(new() { Refresh = new() }));
         input.ReturnPressed += () => Submit();
         input.AllowDrop = true;
         input.DragEnter += (_, e) =>
@@ -348,6 +349,41 @@ internal sealed class Desktop : Form
         utilities.Controls.SetChildIndex(menu, 0);
     }
 
+    // System, English or 简体中文 (ADR 0412). Rust text switches at once; this
+    // window's own text came from the catalog as its controls were made and
+    // switches when Muster reopens.
+    ToolStripMenuItem LanguageMenu()
+    {
+        var menu = new ToolStripMenuItem(L.T("language_menu"));
+        foreach (var (choice, label) in new[] {
+                     (Language.System, L.T("language_system")),
+                     (Language.English, "English"), // i18n: each language is named in itself
+                     (Language.Chinese, "简体中文") }) // i18n: each language is named in itself
+        {
+            var item = new ToolStripMenuItem(label) { Checked = choice == Language.Current };
+            item.Click += (_, _) => ChooseLanguage(choice);
+            menu.DropDownItems.Add(item);
+        }
+        return menu;
+    }
+
+    void ChooseLanguage(string choice)
+    {
+        if (choice == Language.Current) return;
+        string? failure = null;
+        try { Language.Save(PowerMenu.PreferenceKey, choice); }
+        catch (Exception ex) when (ex is IOException or System.Security.SecurityException or UnauthorizedAccessException)
+        {
+            failure = ex.Message;
+        }
+        Language.Choose(choice);
+        core.SetLocale(Language.CoreLocale(choice));
+        // Said in the chosen language, which the window shows after it reopens.
+        var culture = Language.Culture(choice);
+        MessageBox.Show(this, failure == null ? L.T("language_reopen", culture)
+            : string.Format(culture, L.T("language_not_saved", culture), failure), L.T("language_menu", culture));
+    }
+
     protected override bool ProcessCmdKey(ref Message message, Keys keyData)
     {
         if (ready && current != null && Control.FromChildHandle(message.HWnd) is not TerminalGrid)
@@ -384,14 +420,14 @@ internal sealed class Desktop : Form
         opening = true;
         toolbar.Enabled = false;
         ClearBar(actions);
-        title.Text = "Connecting to Muster";
+        title.Text = L.T("desktop_connecting");
         try
         {
             if (!start && await Task.Run(core.NeedsStart))
             {
-                title.Text = "Muster background service is stopped";
-                output.Text = "Start musterd to connect to your network.";
-                Button(actions, "Start musterd", async () => await Connect(true));
+                title.Text = L.T("desktop_service_stopped");
+                output.Text = L.T("desktop_start_musterd_hint");
+                Button(actions, L.T("desktop_start_musterd"), async () => await Connect(true));
                 return;
             }
             await Task.Run(core.Open);
@@ -405,11 +441,11 @@ internal sealed class Desktop : Form
         }
         catch (Exception e)
         {
-            title.Text = "Muster could not connect";
+            title.Text = L.T("desktop_connect_failed");
             output.Text = e.Message + "\r\n\r\n" +
                           Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                        "Muster", "musterd.log");
-            Button(actions, "Retry", async () => await Connect());
+            Button(actions, L.T("common_retry"), async () => await Connect());
         }
         finally
         {
@@ -446,11 +482,11 @@ internal sealed class Desktop : Form
         try
         {
             var report = await query();
-            if (!IsDisposed) MessageBox.Show(this, report, "Muster presence key");
+            if (!IsDisposed) MessageBox.Show(this, report, L.T("presence_key_title"));
         }
         catch (Exception ex)
         {
-            if (!IsDisposed) MessageBox.Show(this, ex.Message, "Presence key request failed");
+            if (!IsDisposed) MessageBox.Show(this, ex.Message, L.T("presence_key_failed"));
         }
         finally { presenceReportOpen = false; }
     }
@@ -460,8 +496,8 @@ internal sealed class Desktop : Form
         var request = input.WithDraft(new() { SideChatAction = new() { End = true } });
         var key = request.ComposerAction?.Draft?.Key;
         if (string.IsNullOrEmpty(key) || key != chat.Draft?.Key) return;
-        var answer = MessageBox.Show(this, "End this side chat? Its history will remain available to read.",
-            "End side chat", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        var answer = MessageBox.Show(this, L.T("chat_end_side_chat_confirm"),
+            L.T("chat_end_side_chat"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
         if (answer == DialogResult.OK && current?.Screen == Page.Chat &&
             current.Chat is { CanEndSideChat: true } active && active.DeviceId == chat.DeviceId &&
             active.Session?.Id == chat.Session?.Id && active.Draft?.Key == key)
@@ -469,17 +505,18 @@ internal sealed class Desktop : Form
     }
 
     void Go(Page page) => Send(new() { Navigate = new() { Screen = page } });
-    void CopySource(string text, string kind)
+    void CopySource(string text, bool diff)
     {
+        string caption = diff ? L.T("chat_copy_diff") : L.T("chat_copy_code");
         if (text.Contains('\0'))
         {
-            MessageBox.Show(this, "This text contains a null character and cannot be copied as clipboard text.", "Copy " + kind);
+            MessageBox.Show(this, L.T("chat_copy_null_character"), caption);
             return;
         }
-        try { Clipboard.SetText(text); status.Text = kind == "diff" ? "Diff copied" : "Code copied"; }
+        try { Clipboard.SetText(text); status.Text = diff ? L.T("chat_diff_copied") : L.T("chat_code_copied"); }
         catch (System.Runtime.InteropServices.ExternalException ex)
         {
-            MessageBox.Show(this, ex.Message, "Copy " + kind, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, ex.Message, caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
 
@@ -487,14 +524,14 @@ internal sealed class Desktop : Form
     void Import(Action import)
     {
         try { import(); }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Chat attachment"); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, L.T("chat_attachment_title")); }
         if (current != null) Render(current);
     }
 
     void ChooseFiles()
     {
         string? origin = input.DraftKey;
-        using var picker = new OpenFileDialog { Title = "Add attachments", Multiselect = true };
+        using var picker = new OpenFileDialog { Title = L.T("chat_add_attachments"), Multiselect = true };
         if (picker.ShowDialog(this) == DialogResult.OK && input.CanImport && input.DraftKey == origin)
             Import(() => { foreach (string path in picker.FileNames) input.AddFile(path); });
     }
@@ -510,14 +547,14 @@ internal sealed class Desktop : Form
             dialog.Controls.Add(new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Image = image });
             dialog.ShowDialog(this);
         }
-        catch (Exception ex) { if (!IsDisposed) MessageBox.Show(this, ex.Message, "Image preview"); }
+        catch (Exception ex) { if (!IsDisposed) MessageBox.Show(this, ex.Message, L.T("chat_image_preview")); }
     }
 
     void PasteImage()
     {
         Import(() =>
         {
-            using var image = Clipboard.GetImage() ?? throw new InvalidOperationException("The clipboard contains no image.");
+            using var image = Clipboard.GetImage() ?? throw new InvalidOperationException(L.T("chat_clipboard_no_image"));
             input.AddImage(image);
         });
     }
@@ -569,7 +606,7 @@ internal sealed class Desktop : Form
         else if (e.OpenUrl != null && Uri.TryCreate(e.OpenUrl.Url, UriKind.Absolute, out var url) &&
                  (url.Scheme == "https" || url.Scheme == "http"))
         {
-            if (MessageBox.Show(this, url.ToString(), "Open link", MessageBoxButtons.OKCancel) == DialogResult.OK)
+            if (MessageBox.Show(this, url.ToString(), L.T("desktop_open_link"), MessageBoxButtons.OKCancel) == DialogResult.OK)
             {
                 try
                 {
@@ -587,7 +624,7 @@ internal sealed class Desktop : Form
             // Rust holds the daemon's update lease: console work has drained and
             // nothing is in progress. Stop the daemon so its files can be replaced.
             if (!core.OwnsDaemon)
-                result.Error = "This window does not own the Muster background service.";
+                result.Error = L.T("desktop_update_not_owner");
             else
             {
                 try
@@ -609,15 +646,36 @@ internal sealed class Desktop : Form
             else if (core.OwnsDaemon)
             {
                 try { DesktopUpdates.StartDaemon(Core.DaemonPath); }
-                catch (Exception ex) { status.Text = "Could not restart the Muster background service: " + ex.Message; }
+                catch (Exception ex) { status.Text = L.F("desktop_update_restart_failed", ex.Message); }
             }
             return;
         }
         else
-            result.Error = $"{e.EfCase} is unavailable on this Windows client.";
+            result.Error = L.F("desktop_effect_unavailable", e.EfCase);
         if (!IsDisposed && !Disposing) core.Answer(id, result);
     }
-    static string Reported(string? value) => string.IsNullOrWhiteSpace(value) ? "not reported" : value;
+    static string Reported(string? value) => string.IsNullOrWhiteSpace(value) ? L.T("common_not_reported") : value;
+    static string OnOff(bool on) => on ? L.T("common_on") : L.T("common_off");
+    // The title a screen shows when it names no other, and its reader's accessible name.
+    static string PageTitle(Page page) => page switch
+    {
+        Page.Onboarding => L.T("page_onboarding"),
+        Page.Home => L.T("page_home"),
+        Page.Invite => L.T("page_invite"),
+        Page.Join => L.T("page_join"),
+        Page.Device => L.T("common_device"),
+        Page.Agents => L.T("common_agents"),
+        Page.Chat => L.T("chat_title_fallback"),
+        Page.Terminals => L.T("common_terminals"),
+        Page.Terminal => L.T("common_terminal"),
+        Page.Settings => L.T("common_settings"),
+        Page.Files => L.T("files_title"),
+        Page.File => L.T("page_file"),
+        Page.Browser => L.T("common_browser"),
+        Page.DesktopChats => L.T("common_chats"),
+        Page.Remote => L.T("common_remote"),
+        _ => page.ToString() // i18n: Git and Multica are product names
+    };
 
     internal void Render(ViewModel v)
     {
@@ -643,14 +701,14 @@ internal sealed class Desktop : Form
             bool selected = v.Workspace == route;
             button.BackColor = selected ? WorkspaceStyle.Selected : WorkspaceStyle.Canvas;
             button.ForeColor = selected ? WorkspaceStyle.SelectedText : WorkspaceStyle.Ink;
-            button.AccessibleDescription = selected ? "Current workspace" : null;
+            button.AccessibleDescription = selected ? L.T("desktop_current_workspace") : null;
         }
         title.Visible = page is not (Page.Agents or Page.DesktopChats);
         output.WordWrap = page == Page.Chat;
         runHistory?.Display(page == Page.Chat ? v.Chat : null);
         chatOptions?.Display(page == Page.Chat ? v.Chat : null);
         voiceSetup?.Display(v.VoiceInput, v.Chat?.Voice?.Available == true);
-        title.Text=page is Page.Home or Page.Onboarding ? v.Network?.Name is {Length:>0} n ? n : "Muster network" : page.ToString();
+        title.Text=page is Page.Home or Page.Onboarding ? v.Network?.Name is {Length:>0} n ? n : L.T("network_default_name") : PageTitle(page);
         status.Text = v.Toasts.LastOrDefault()?.Text ?? v.Join?.Message ?? "";
         var rows = new List<Row>();
         var lines = new List<string>();
@@ -660,6 +718,8 @@ internal sealed class Desktop : Form
         var speakers = new HashSet<int>();
         var styles = new List<TranscriptStyle>();
         void Row(string name, Intent intent) => rows.Add(new(name, intent));
+        // A label from the catalog and a value, as the detail pages list them.
+        void Field(string label, string value) => lines.Add(label + "    " + value);
         composerButtons.Clear();
         composerSuggestion = "";
         int actionIndex = 0;
@@ -704,7 +764,7 @@ internal sealed class Desktop : Form
             selectedTab = SessionTab.Conversation;
         }
         var conversation = page == Page.Chat && selectedTab == SessionTab.Conversation ? v.Chat : null;
-        output.AccessibleName = conversation != null ? "Conversation history" : $"{page} details";
+        output.AccessibleName = conversation != null ? L.T("chat_conversation_history") : L.F("desktop_page_details", PageTitle(page));
         queue.Display(conversation);
         lockedUse.Display(conversation);
         bool inRelated = selectedTab is SessionTab.Subagents or SessionTab.Sessions;
@@ -718,51 +778,51 @@ internal sealed class Desktop : Form
         switch (page)
         {
         case Page.Remote:
-            title.Text = "Remote";
+            title.Text = L.T("common_remote");
             break;
         case Page.Device:
         {
             var selected = v.Network?.Members.FirstOrDefault(member => member.DeviceId == v.SelectedDevice);
             if (selected == null)
             {
-                lines.Add("No such device");
+                lines.Add(L.T("device_not_found"));
                 break;
             }
             title.Text = selected.Name;
-            lines.Add($"Name    {Reported(selected.Name)}");
-            lines.Add($"Kind    {Reported(selected.Kind)}");
-            lines.Add($"Role    {Reported(selected.Role)}");
-            lines.Add($"Virtual IP    {Reported(selected.Vip)}");
-            lines.Add($"Fingerprint    {Reported(selected.Fingerprint)}");
-            if (selected.Link.Length > 0) lines.Add($"Link    {selected.Link}");
-            if (selected.ConnectionStatus.Length > 0) lines.Add($"Connection    {selected.ConnectionStatus}");
-            lines.Add($"Device version    {Reported(selected.Version)}");
-            lines.Add($"Device commit    {Reported(selected.Commit)}");
+            Field(L.T("device_field_name"), Reported(selected.Name));
+            Field(L.T("device_field_kind"), Reported(selected.Kind));
+            Field(L.T("device_field_role"), Reported(AccessDialog.RoleLabel(selected.Role)));
+            Field(L.T("device_field_virtual_ip"), Reported(selected.Vip));
+            Field(L.T("device_field_fingerprint"), Reported(selected.Fingerprint));
+            if (selected.Link.Length > 0) Field(L.T("device_field_link"), selected.Link);
+            if (selected.ConnectionStatus.Length > 0) Field(L.T("device_field_connection"), selected.ConnectionStatus);
+            Field(L.T("device_field_version"), Reported(selected.Version));
+            Field(L.T("device_field_commit"), Reported(selected.Commit));
             if (v.SelectedDeviceHasServices)
             {
-                Act("Chrome on device", () => new() { OpenBrowser = new() { Device = selected.DeviceId } });
-                Act("Agents on device", () => new() { OpenAgents = new() { DeviceId = selected.DeviceId } });
-                Act("Terminals on device", () => new() { OpenTerminals = new() { DeviceId = selected.DeviceId } });
+                Act(L.T("device_open_chrome"), () => new() { OpenBrowser = new() { Device = selected.DeviceId } });
+                Act(L.T("device_open_agents"), () => new() { OpenAgents = new() { DeviceId = selected.DeviceId } });
+                Act(L.T("device_open_terminals"), () => new() { OpenTerminals = new() { DeviceId = selected.DeviceId } });
             }
             if (v.DeviceActions is {} deviceActions)
             {
                 if (deviceActions.CanViewDesktop || deviceActions.DesktopSessionOpen)
-                    Act("Open in Remote", () => new() { OpenRemote = new() { DeviceId = selected.DeviceId } });
+                    Act(L.T("device_open_remote"), () => new() { OpenRemote = new() { DeviceId = selected.DeviceId } });
                 if (deviceActions.ShowAccess && v.DeviceAccess is {} access)
                 {
-                    lines.Add("Access to other devices");
+                    lines.Add(L.T("device_access_heading"));
                     foreach (var section in access.Sections)
                         lines.Add($"{section.Title}    {section.Summary}");
                     if (deviceActions.CanEditAccess)
-                        AddAction("Edit access", () =>
+                        AddAction(L.T("device_edit_access"), () =>
                         {
-                            using var dialog = new AccessDialog("Save access", selected.Name + "\r\n" + selected.Fingerprint, access, selected.Role);
+                            using var dialog = new AccessDialog(L.T("device_save_access"), selected.Name + "\r\n" + selected.Fingerprint, access, selected.Role);
                             if (dialog.ShowDialog(this) != DialogResult.OK || current?.Screen != Page.Device ||
                                 current.SelectedDevice != selected.DeviceId || current.DeviceActions?.CanEditAccess != true) return;
                             var latest = current.Network?.Members.FirstOrDefault(m => m.DeviceId == selected.DeviceId);
                             if (latest?.Role != selected.Role || !latest.Scopes.SequenceEqual(selected.Scopes) || !access.Equals(current.DeviceAccess))
                             {
-                                MessageBox.Show(this, "Member permissions changed. Reopen the editor to review them.", "Member permissions");
+                                MessageBox.Show(this, L.T("device_permissions_changed"), L.T("settings_group_members"));
                                 return;
                             }
                             Send(new() { SetScopes = new() { DeviceId = selected.DeviceId, Role = dialog.ChangedRole,
@@ -771,24 +831,24 @@ internal sealed class Desktop : Form
                 }
                 if (deviceActions.HasPresenceEnrolled)
                 {
-                    lines.Add("Presence key: " + (deviceActions.PresenceEnrolled ? "Enrolled" : "Not enrolled"));
-                    Act("Enroll current Presence key", () => new() { SetMemberPresence = new() { DeviceId = selected.DeviceId } });
-                    Act("Enroll and allow locked control", () => new() { SetMemberPresence = new() { DeviceId = selected.DeviceId, GrantLockedControl = true } });
+                    lines.Add(deviceActions.PresenceEnrolled ? L.T("presence_enrolled") : L.T("presence_not_enrolled"));
+                    Act(L.T("presence_enroll"), () => new() { SetMemberPresence = new() { DeviceId = selected.DeviceId } });
+                    Act(L.T("presence_enroll_locked_control"), () => new() { SetMemberPresence = new() { DeviceId = selected.DeviceId, GrantLockedControl = true } });
                     if (deviceActions.PresenceEnrolled)
-                        Act("Revoke Presence key", () => new() { SetMemberPresence = new() { DeviceId = selected.DeviceId, Revoke = true } });
+                        Act(L.T("presence_revoke"), () => new() { SetMemberPresence = new() { DeviceId = selected.DeviceId, Revoke = true } });
                 }
                 if (deviceActions.CanRename)
-                    AddAction("Rename device", () =>
+                    AddAction(L.T("device_rename"), () =>
                     {
-                        var name = Microsoft.VisualBasic.Interaction.InputBox("Device name", "Rename device", selected.Name);
+                        var name = Microsoft.VisualBasic.Interaction.InputBox(L.T("device_name_prompt"), L.T("device_rename"), selected.Name);
                         if (name.Trim().Length > 0 && name != selected.Name)
                             Send(new() { RenameDevice = new() { DeviceId = selected.DeviceId, Name = name.Trim() } });
                     });
                 if (deviceActions.CanRemove)
-                    AddAction("Remove device", () =>
+                    AddAction(L.T("device_remove"), () =>
                     {
-                        if (MessageBox.Show(this, $"Remove {selected.Name} ({selected.Fingerprint}) from the network?",
-                                            "Remove device", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                        if (MessageBox.Show(this, L.F("device_remove_confirm", selected.Name, selected.Fingerprint),
+                                            L.T("device_remove"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                                             MessageBoxDefaultButton.Button2) == DialogResult.Yes)
                             Send(new() { RemoveDevice = new() { DeviceId = selected.DeviceId } });
                     });
@@ -796,17 +856,17 @@ internal sealed class Desktop : Form
             break;
         }
         case Page.Invite:
-            title.Text = "Invite a device";
+            title.Text = L.T("invite_title");
             break;
         case Page.Join:
-            title.Text = "Joining network";
+            title.Text = L.T("network_joining");
             lines.Add(v.Join?.Phase switch {
-                "failed" => "Could not join network", "waiting_approval" => "Waiting for approval",
-                "joined" => "Joined", "connecting" => "Connecting…", _ => "Joining network"
+                "failed" => L.T("network_join_failed"), "waiting_approval" => L.T("network_waiting_approval"),
+                "joined" => L.T("network_joined"), "connecting" => L.T("network_connecting"), _ => L.T("network_joining")
             });
             lines.Add(v.Join?.Message ?? "");
             if (v.Join?.Phase == "failed")
-                Act("Try again", () => new() { JoinNetwork = new() });
+                Act(L.T("common_try_again"), () => new() { JoinNetwork = new() });
             break;
         case Page.Home:
         case Page.Onboarding:
@@ -820,45 +880,48 @@ internal sealed class Desktop : Form
             if (page == Page.Settings && group == SettingsGroup.Device)
             {
                 if (deviceAuthAvailable)
-                    AddAction("Register presence candidate", () => ShowPresenceReport(() => Presence.Register(this, core.Socket)));
+                    AddAction(L.T("presence_register_candidate"), () => ShowPresenceReport(() => Presence.Register(this, core.Socket)));
                 var desktopVersion = typeof(Desktop).Assembly.GetName().Version?.ToString(3);
-                lines.Add($"Desktop version    {Reported(desktopVersion)}");
-                lines.Add($"Local node version    {Reported(v.Self?.Version)}");
-                lines.Add($"Local node commit    {Reported(v.Self?.Commit)}");
+                Field(L.T("settings_desktop_version"), Reported(desktopVersion));
+                Field(L.T("settings_node_version"), Reported(v.Self?.Version));
+                Field(L.T("settings_node_commit"), Reported(v.Self?.Commit));
             }
             if (page == Page.Settings && group == SettingsGroup.Updates)
             {
                 if (update is not { Supported: true })
-                    lines.Add("Updates are not available for this window.");
+                    lines.Add(L.T("desktop_update_unavailable"));
                 else
                 {
-                    lines.Add($"Status    {DesktopUpdates.Describe(update.Status)}");
-                    if (update.Version.Length > 0) lines.Add($"New version    {update.Version}");
+                    Field(L.T("desktop_update_status"), DesktopUpdates.Describe(update.Status));
+                    if (update.Version.Length > 0) Field(L.T("desktop_update_new_version"), update.Version);
                     if (update.Error.Length > 0) lines.Add(update.Error);
                     if (update.Automatic) lines.Add(DesktopUpdates.AutomaticFootnote);
                     if (update.CanCheck)
-                        Act("Check for updates", () => DesktopUpdates.Action(DesktopUpdateAction.Types.Action.Check));
+                        Act(L.T("desktop_update_check"), () => DesktopUpdates.Action(DesktopUpdateAction.Types.Action.Check));
                     if (update.CanDownload)
-                        Act("Download update", () => DesktopUpdates.Action(DesktopUpdateAction.Types.Action.Download));
+                        Act(L.T("desktop_update_download"), () => DesktopUpdates.Action(DesktopUpdateAction.Types.Action.Download));
                     if (update.CanInstall)
-                        Act("Install and restart Muster", () => DesktopUpdates.Action(DesktopUpdateAction.Types.Action.Install));
+                        Act(L.T("desktop_update_install"), () => DesktopUpdates.Action(DesktopUpdateAction.Types.Action.Install));
                 }
             }
             if (page == Page.Onboarding || page == Page.Settings && group == SettingsGroup.Network)
             {
                 var self = v.Self;
                 var state = self?.State;
-                lines.Add($"Local relay    {(self == null ? "not reported" : self.Relay.Length == 0 ? "none configured" : self.Relay)}");
-                lines.Add($"Relay registration    {Reported(state?.Relay)}");
+                Field(L.T("settings_local_relay"), self == null ? L.T("common_not_reported") : self.Relay.Length == 0 ? L.T("settings_relay_none") : self.Relay);
+                Field(L.T("settings_relay_registration"), Reported(state?.Relay));
                 if (page == Page.Settings)
                 {
-                    lines.Add($"Assigned virtual IP    {Reported(state?.Vip)}");
-                    lines.Add($"Local vnet    {state?.VnetUp switch { true => "up", false => "down", null => "not reported" }}");
+                    Field(L.T("settings_assigned_vip"), Reported(state?.Vip));
+                    Field(L.T("settings_local_vnet"), state?.VnetUp switch
+                    {
+                        true => L.T("settings_vnet_up"), false => L.T("settings_vnet_down"), null => L.T("common_not_reported")
+                    });
                     if (state?.CanRetryVnet == true)
-                        Act("Retry local vnet", () => new() { DesktopSetupAction = new() { Action = DesktopSetupAction.Types.Action.RetryVnet } });
+                        Act(L.T("settings_retry_vnet"), () => new() { DesktopSetupAction = new() { Action = DesktopSetupAction.Types.Action.RetryVnet } });
                 }
                 if (self != null)
-                    AddAction("Change local relay", () =>
+                    AddAction(L.T("settings_change_relay"), () =>
                     {
                         using var editor = new RelayDialog(self.Relay);
                         if (editor.ShowDialog(this) == DialogResult.OK)
@@ -867,11 +930,12 @@ internal sealed class Desktop : Form
             }
             if (page == Page.Settings && group == SettingsGroup.Members && v.Network is { AccessMode.Length: > 0 } modeNetwork)
             {
-                lines.Add("Network access mode: " + modeNetwork.AccessMode);
+                lines.Add(L.F("settings_access_mode", modeNetwork.AccessMode switch {
+                    "basic" => L.T("settings_access_basic"), "advanced" => L.T("settings_access_advanced"), var mode => mode }));
                 if (v.CanInvite)
                 {
                     var next = modeNetwork.AccessMode == "basic" ? "advanced" : "basic";
-                    Act("Use " + next + " network access",
+                    Act(next == "basic" ? L.T("settings_use_basic_access") : L.T("settings_use_advanced_access"),
                         () => new() { SetNetworkAccessMode = new() { Mode = next } });
                 }
             }
@@ -880,40 +944,40 @@ internal sealed class Desktop : Form
                 lines.Add(v.Network.VnetCidr);
                 foreach (var m in v.Network.Members)
                 {
-                    var parts = new[] { m.Name, m.IsSelf ? "this device" : "", m.Role, m.Vip, m.Link };
+                    var parts = new[] { m.Name, m.IsSelf ? L.T("device_this_device_inline") : "", AccessDialog.RoleLabel(m.Role), m.Vip, m.Link };
                     Row(string.Join(" · ", parts.Where(part => part.Length > 0)),
                         new() { SelectDevice = new() { DeviceId = m.DeviceId } });
                 }
             }
             if (ShowGroup(SettingsGroup.Members) && v.Network?.HasNetwork != true)
             {
-                input.PlaceholderText = "Network name or invitation";
-                Act("Create network", () => new() { CreateNetwork = new() { Name = input.Text.Trim() } });
-                Act("Join with invite", () => new() { JoinNetwork = new() { InviteText = input.Text.Trim(),
+                input.PlaceholderText = L.T("network_name_or_invite");
+                Act(L.T("network_create"), () => new() { CreateNetwork = new() { Name = input.Text.Trim() } });
+                Act(L.T("network_join_with_invite"), () => new() { JoinNetwork = new() { InviteText = input.Text.Trim(),
                                                                             DeviceName = v.Self?.Name ?? "",
                                                                             DeviceKind = v.Self?.Kind ?? "" } });
             }
             if (ShowGroup(SettingsGroup.Members) && v.CanInvite)
             {
-                Act("Create invite", () => new() { ShowInvite = new() });
+                Act(L.T("invite_create"), () => new() { ShowInvite = new() });
                 foreach (var p in v.Pending)
                 {
-                    AddAction("Review " + p.Name,
+                    AddAction(L.F("network_review_device", p.Name),
                               () =>
                               {
                                   using var dialog =
-                                      new AccessDialog("Approve device", p.Name + "\r\n" + p.Fingerprint, v.JoinAccess);
+                                      new AccessDialog(L.T("network_approve_device"), p.Name + "\r\n" + p.Fingerprint, v.JoinAccess);
                                   if (dialog.ShowDialog(this) == DialogResult.OK)
                                       Send(new() { DecideJoin = new() { DeviceId = p.DeviceId, Approve = true,
                                                                         Scopes = { dialog.Scopes } } });
                               });
-                    Act("Decline " + p.Name, () => new() { DecideJoin = new() { DeviceId = p.DeviceId } });
+                    Act(L.F("network_decline_device", p.Name), () => new() { DecideJoin = new() { DeviceId = p.DeviceId } });
                 }
             }
             if (ShowGroup(SettingsGroup.Members) && v.SelectedDevice.Length > 0 && v.SelectedDeviceHasServices)
             {
-                Act("Agents on device", () => new() { OpenAgents = new() { DeviceId = v.SelectedDevice } });
-                Act("Terminals on device", () => new() { OpenTerminals = new() { DeviceId = v.SelectedDevice } });
+                Act(L.T("device_open_agents"), () => new() { OpenAgents = new() { DeviceId = v.SelectedDevice } });
+                Act(L.T("device_open_terminals"), () => new() { OpenTerminals = new() { DeviceId = v.SelectedDevice } });
             }
             if (page == Page.Settings && group == SettingsGroup.Sharing && v.Policy is {} policy)
             {
@@ -924,31 +988,32 @@ internal sealed class Desktop : Form
                                      Action<Muster.V1.ServiceGrants, Muster.V1.GrantSet?> write)
                     {
                         var original = read(policy.ServiceGrants ?? new());
-                        string summary = "Existing policy";
-                        if (original?.AllDevices == true) summary = "All paired devices";
+                        string summary = L.T("sharing_existing_policy");
+                        if (original?.AllDevices == true) summary = L.T("sharing_all_paired_devices");
                         else if (original != null)
                         {
                             var assignments = original.Rules
                                 .Where(rule => placeholder.Length > 0 || rule.Scope == wholeScope)
                                 .Select(rule => (
-                                    Selector: rule.Scope == wholeScope ? "All" : rule.Scope,
+                                    Selector: rule.Scope == wholeScope ? L.T("sharing_selector_all") : rule.Scope,
                                     Devices: network.Members.Where(member => rule.DeviceIds.Contains(member.DeviceId))
                                         .Select(member => member.Name).ToArray()))
                                 .Where(rule => rule.Devices.Length > 0)
                                 .Select(rule => rule.Selector + " → " + string.Join(", ", rule.Devices));
-                            summary = string.Join("; ", assignments);
-                            if (summary.Length == 0) summary = "No assigned devices";
+                            summary = string.Join("; ", assignments); // i18n: separator between rules
+                            if (summary.Length == 0) summary = L.T("sharing_no_assigned_devices");
                         }
-                        lines.Add(name + " access rules: " + summary);
-                        AddAction(name + " access rules", () =>
+                        lines.Add(L.F("sharing_access_rules_summary", name, summary));
+                        string rulesTitle = L.F("sharing_access_rules", name);
+                        AddAction(rulesTitle, () =>
                         {
-                            using var dialog = new ServiceGrantsDialog(name, wholeScope, placeholder,
+                            using var dialog = new ServiceGrantsDialog(rulesTitle, wholeScope, placeholder,
                                 network.Members.Where(member => !member.IsSelf && (wholeScope != "desktop.mouse" || member.Kind is "desktop" or "phone")), original);
                             if (dialog.ShowDialog(this) != DialogResult.OK || current?.Screen != Page.Settings ||
                                 current.Policy is not {} latest) return;
                             if (!Equals(original, read(latest.ServiceGrants ?? new())))
                             {
-                                MessageBox.Show(this, "Rules changed. Reopen the editor to review the current rules.", name);
+                                MessageBox.Show(this, L.T("sharing_rules_changed"), name);
                                 return;
                             }
                             var updated = latest.Clone();
@@ -957,16 +1022,16 @@ internal sealed class Desktop : Form
                             Send(new() { SetPolicy = new() { Policy = updated } });
                         });
                     }
-                    EditService("Agents", "agents", "agents or agents:codex", rules => rules.Agents,
+                    EditService(L.T("common_agents"), "agents", L.F("sharing_scopes_two", "agents", "agents:codex"), rules => rules.Agents,
                         (rules, value) => rules.Agents = value);
-                    EditService("Terminals", "terminals", "terminals, terminal.view or terminal.control",
+                    EditService(L.T("common_terminals"), "terminals", L.F("sharing_scopes_three", "terminals", "terminal.view", "terminal.control"),
                         rules => rules.Terminals, (rules, value) => rules.Terminals = value);
-                    EditService("Desktop (all includes mouse and keyboard control)", "desktop.mouse", "desktop.view or desktop.mouse",
+                    EditService(L.T("sharing_service_desktop"), "desktop.mouse", L.F("sharing_scopes_two", "desktop.view", "desktop.mouse"),
                         rules => rules.Desktop, (rules, value) => { rules.Desktop = value; rules.ManagesDesktop = true; });
-                    EditService("Network", "net:*", network.AccessMode == "advanced" ? "net:* or net:tcp/443" : "",
+                    EditService(L.T("common_network"), "net:*", network.AccessMode == "advanced" ? L.F("sharing_scopes_two", "net:*", "net:tcp/443") : "",
                         rules => rules.Network, (rules, value) => rules.Network = value);
-                    lines.Add("Network offer: " + (policy.HasOfferNetwork
-                        ? (policy.OfferNetwork ? "On" : "Off") : "Existing port policy"));
+                    lines.Add(L.F("sharing_network_offer", policy.HasOfferNetwork
+                        ? OnOff(policy.OfferNetwork) : L.T("sharing_existing_port_policy")));
                     Intent NetworkOffer(bool enabled)
                     {
                         var updated = policy.Clone();
@@ -974,23 +1039,23 @@ internal sealed class Desktop : Form
                         return new() { SetPolicy = new() { Policy = updated } };
                     }
                     if (!policy.HasOfferNetwork || !policy.OfferNetwork)
-                        Act("Enable network service", () => NetworkOffer(true));
+                        Act(L.T("sharing_enable_network"), () => NetworkOffer(true));
                     if (!policy.HasOfferNetwork || policy.OfferNetwork)
-                        Act("Disable network service", () => NetworkOffer(false));
+                        Act(L.T("sharing_disable_network"), () => NetworkOffer(false));
                 }
-                lines.Add("Agent access: " + (policy.OfferAgent ? "On" : "Off") +
-                          "\r\nTerminal access: " + (policy.OfferTerminal ? "On" : "Off"));
+                lines.Add(L.F("sharing_agent_access", OnOff(policy.OfferAgent)) +
+                          "\r\n" + L.F("sharing_terminal_access", OnOff(policy.OfferTerminal)));
                 if (v.Network?.AccessMode != "basic")
                 {
-                    lines.Add("Open ports    " + (policy.OpenPorts.Count == 0 ? "None" : string.Join(", ", policy.OpenPorts)));
-                    AddAction("Edit open ports", () =>
+                    Field(L.T("sharing_open_ports"), policy.OpenPorts.Count == 0 ? L.T("common_none") : string.Join(", ", policy.OpenPorts));
+                    AddAction(L.T("sharing_edit_open_ports"), () =>
                     {
                         using var dialog = new OpenPortsDialog(policy.OpenPorts);
                         if (dialog.ShowDialog(this) != DialogResult.OK || current?.Screen != Page.Settings ||
                             current.Policy is not {} latest) return;
                         if (!policy.OpenPorts.SequenceEqual(latest.OpenPorts))
                         {
-                            MessageBox.Show(this, "Open ports changed. Reopen the editor to review the current rules.", "Open ports");
+                            MessageBox.Show(this, L.T("sharing_open_ports_changed"), L.T("sharing_open_ports"));
                             return;
                         }
                         var updated = latest.Clone();
@@ -999,18 +1064,18 @@ internal sealed class Desktop : Form
                         Send(new() { SetPolicy = new() { Policy = updated } });
                     });
                 }
-                lines.Add("External scheduler tasks: " + (policy.OfferTasks ? "On" : "Off"));
-                lines.Add("Locked control: " + (policy.AllowLockedControl ? "On" : "Off"));
-                lines.Add("Allowed apps: " + (policy.AxAllowlist.Count > 0 ? string.Join(", ", policy.AxAllowlist) : "None"));
-                lines.Add("Shared web origin: " + (policy.WebWindow?.Origin ?? "Off"));
-                AddAction("Edit local service permissions", () =>
+                lines.Add(L.F("sharing_scheduler_tasks", OnOff(policy.OfferTasks)));
+                lines.Add(L.F("sharing_locked_control", OnOff(policy.AllowLockedControl)));
+                lines.Add(L.F("sharing_allowed_apps", policy.AxAllowlist.Count > 0 ? string.Join(", ", policy.AxAllowlist) : L.T("common_none")));
+                lines.Add(L.F("sharing_web_origin", policy.WebWindow?.Origin ?? L.T("common_off")));
+                AddAction(L.T("sharing_edit_permissions"), () =>
                 {
                     using var dialog = new SharingDialog(policy, v.Network?.AccessMode == "basic");
                     if (dialog.ShowDialog(this) != DialogResult.OK || current?.Screen != Page.Settings ||
                         current.Policy is not {} latest) return;
                     if (!policy.Equals(latest) || current.Network?.AccessMode != v.Network?.AccessMode)
                     {
-                        MessageBox.Show(this, "Local permissions changed. Reopen the editor to review them.", "Local sharing");
+                        MessageBox.Show(this, L.T("sharing_permissions_changed"), L.T("settings_group_sharing"));
                         return;
                     }
                     Send(new() { SetPolicy = new() { Policy = dialog.Apply(latest) } });
@@ -1018,22 +1083,22 @@ internal sealed class Desktop : Form
             }
             break;
         case Page.DesktopChats:
-            title.Text = "Chats";
+            title.Text = L.T("common_chats");
             break;
         case Page.Chat:
             if (v.Chat is {} chatView)
             {
-                title.Text = chatView.Session?.Title ?? "Chat";
+                title.Text = chatView.Session?.Title ?? L.T("chat_title_fallback");
                 if (inWorkspaceTerminal || inRelated) break;
                 if (inTrace)
                 {
                     if (chatView.HasEarlier)
-                        Act("Earlier messages", () => new() { AgentLoadEarlier = new() });
+                        Act(L.T("chat_earlier_messages"), () => new() { AgentLoadEarlier = new() });
                     break;
                 }
                 lines.Add(chatView.CodeError);
                 if (chatKey != null && chatView.CodeRuns.Count > 0)
-                    AddAction("Recent runs", () =>
+                    AddAction(L.T("run_recent_runs"), () =>
                     {
                         using var dialog = new RunHistoryDialog(chatView, Send);
                         runHistory = dialog;
@@ -1041,14 +1106,14 @@ internal sealed class Desktop : Form
                         finally { runHistory = null; }
                     });
                 if (chatView.Session is { ParentSessionId.Length: > 0 } child)
-                    Act("Open parent conversation", () => new() { OpenAgent = new() { Session = child.ParentSessionId, DeviceId = chatView.DeviceId } });
+                    Act(L.T("chat_open_parent"), () => new() { OpenAgent = new() { Session = child.ParentSessionId, DeviceId = chatView.DeviceId } });
                 transcript.AppendTo(lines, images, blocks, links, speakers, styles);
                 if (transcript.HasCode)
                 {
                     int copyIndex = actionIndex;
-                    AddAction("Copy code", () =>
+                    AddAction(L.T("chat_copy_code"), () =>
                     {
-                        var menu = transcript.CopyCode(text => CopySource(text, "code"));
+                        var menu = transcript.CopyCode(text => CopySource(text, diff: false));
                         if (menu == null) return;
                         var anchor = actions.Controls[copyIndex];
                         menu.ShowBelow(anchor);
@@ -1057,9 +1122,9 @@ internal sealed class Desktop : Form
                 if (transcript.HasDiffs)
                 {
                     int menuIndex = actionIndex;
-                    AddAction("File diffs…", () =>
+                    AddAction(L.T("chat_file_diffs_menu"), () =>
                     {
-                        var menu = transcript.DiffMenu(text => CopySource(text, "diff"),
+                        var menu = transcript.DiffMenu(text => CopySource(text, diff: true),
                             () => { if (current != null) Render(current); });
                         menu.ShowBelow(actions.Controls[menuIndex]);
                     });
@@ -1067,7 +1132,7 @@ internal sealed class Desktop : Form
                 if (transcript.HasStepsMenu)
                 {
                     int menuIndex = actionIndex;
-                    AddAction("Work steps", () =>
+                    AddAction(L.T("chat_work_steps"), () =>
                     {
                         var menu = transcript.Menu(core.Send, () => { if (current != null) Render(current); });
                         var anchor = actions.Controls[menuIndex];
@@ -1078,7 +1143,7 @@ internal sealed class Desktop : Form
                 if (changedTurns.Length > 0)
                 {
                     int menuIndex = actionIndex;
-                    AddAction("Changed files", () =>
+                    AddAction(L.T("chat_changed_files"), () =>
                     {
                         var menu = new ContextMenuStrip();
                         WorktreeNavigation.AddChanges(menu, changedTurns, Send);
@@ -1094,11 +1159,11 @@ internal sealed class Desktop : Form
                 bool canSubmit = input.CanSubmit;
                 if (input.CanImport)
                 {
-                    AddAction("Add files", ChooseFiles);
-                    AddAction("Paste image", PasteImage);
+                    AddAction(L.T("chat_add_files"), ChooseFiles);
+                    AddAction(L.T("chat_paste_image"), PasteImage);
                 }
                 if (chatView.Voice is { Setup: true })
-                    AddAction("Set up voice input", () =>
+                    AddAction(L.T("voice_set_up"), () =>
                     {
                         using var dialog = new VoiceInputDialog(current?.VoiceInput, Send);
                         voiceSetup = dialog;
@@ -1106,14 +1171,14 @@ internal sealed class Desktop : Form
                         finally { voiceSetup = null; }
                     });
                 if (!input.FitsAttachmentLimits)
-                    lines.Add("Attachment limits changed. Remove files before sending.");
+                    lines.Add(L.T("chat_attachment_limits_changed"));
                 foreach (var attachment in input.Attachments)
                 {
-                    lines.Add($"{attachment.Name} ({attachment.Data.Length:N0} bytes)");
+                    lines.Add(L.F("chat_attachment_size", attachment.Name, attachment.Data.Length));
                     if (attachment.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                        AddAction($"Preview {attachment.Name}", async () => await ShowPreview(attachment));
+                        AddAction(L.F("chat_preview_attachment", attachment.Name), async () => await ShowPreview(attachment));
                     if (!busy)
-                        AddAction($"Remove {attachment.Name}", () =>
+                        AddAction(L.F("chat_remove_attachment", attachment.Name), () =>
                         {
                             input.RemoveAttachment(attachment);
                             if (current != null) Render(current);
@@ -1126,20 +1191,20 @@ internal sealed class Desktop : Form
                 }
                 if (chatView.Unconfirmed is {} refusal)
                 {
-                    lines.Add("Delivery of the previous message is unconfirmed.");
+                    lines.Add(L.T("chat_delivery_unconfirmed"));
                     lines.Add(refusal.Message);
                     if (canSubmit)
-                        ComposerButton("Retry current draft", true, () => Submit(refusal.Token));
+                        ComposerButton(L.T("chat_retry_draft"), true, () => Submit(refusal.Token));
                     if (!busy)
-                        Act("Dismiss delivery notice", () => new() { ResolveAgentSend = new() { Token = refusal.Token, Dismiss = true } });
+                        Act(L.T("chat_dismiss_delivery_notice"), () => new() { ResolveAgentSend = new() { Token = refusal.Token, Dismiss = true } });
                 }
                 if (chatView.CanComplete && !busy)
-                    ComposerButton("Read suggestion", false, () => Send(new() { ComposerComplete = new() }));
+                    ComposerButton(L.T("chat_read_suggestion"), false, () => Send(new() { ComposerComplete = new() }));
                 // The placeholder already shows the suggestion; Tab or this button accepts it.
                 if (chatView.ComposerSuggestion.Length > 0 && !busy)
                 {
                     composerSuggestion = chatView.ComposerSuggestion;
-                    ComposerButton("Use suggestion (Tab)", false, () => input.Text = chatView.ComposerSuggestion);
+                    ComposerButton(L.T("chat_use_suggestion"), false, () => input.Text = chatView.ComposerSuggestion);
                 }
                 lines.Add(chatView.CompletionError);
                 foreach (var i in chatView.Interactions)
@@ -1148,7 +1213,7 @@ internal sealed class Desktop : Form
                     if (chatView.ResponseUnknown || chatView.RespondingInteraction.Length > 0)
                         continue;
                     if (i.Questions.Count > 0)
-                        AddAction("Answer questions",
+                        AddAction(L.T("chat_answer_questions"),
                                   () =>
                                   {
                                       using var dialog = new Questions(i);
@@ -1158,14 +1223,14 @@ internal sealed class Desktop : Form
                                   });
                     else
                         foreach (var option in i.Options)
-                            Act(option, () => new() { AgentRespond = new() { Interaction = i.Id, Option = option } });
+                            Act(option, () => new() { AgentRespond = new() { Interaction = i.Id, Option = option } }); // Rust supplies the option labels
                 }
                 if (chatView.CanCreateSideChat)
-                    Act("Start side chat", () => new() { SideChatAction = new() });
+                    Act(L.T("chat_start_side_chat"), () => new() { SideChatAction = new() });
                 if (chatView.CanEndSideChat)
-                    AddAction("End side chat", () => ConfirmEndSideChat(chatView));
+                    AddAction(L.T("chat_end_side_chat"), () => ConfirmEndSideChat(chatView));
                 if (chatView.CanChooseModel && chatView.Session != null)
-                    AddAction("Model and effort", () =>
+                    AddAction(L.T("chat_model_and_effort"), () =>
                     {
                         using var dialog = new ChatOptionsDialog(chatView, Send);
                         chatOptions = dialog;
@@ -1173,15 +1238,15 @@ internal sealed class Desktop : Form
                         finally { chatOptions = null; }
                     });
                 if (chatView.HasNewer)
-                    Act("Newer messages", () => new() { AgentLoadEarlier = new() { Newer = true } });
+                    Act(L.T("chat_newer_messages"), () => new() { AgentLoadEarlier = new() { Newer = true } });
                 if (chatView.CanInterrupt)
-                    Act("Interrupt", () => new() { AgentInterrupt = new() });
+                    Act(L.T("chat_interrupt"), () => new() { AgentInterrupt = new() });
                 if (chatView.HasEarlier)
-                    Act("Earlier messages", () => new() { AgentLoadEarlier = new() });
+                    Act(L.T("chat_earlier_messages"), () => new() { AgentLoadEarlier = new() });
                 if (chatView.CanBrowseFiles)
                 {
-                    Act("Files", () => new() { OpenFiles = new() });
-                    Act("Git history", () => new() { OpenGit = new() });
+                    Act(L.T("files_title"), () => new() { OpenFiles = new() });
+                    Act(L.T("git_history"), () => new() { OpenGit = new() });
                 }
             }
             break;
@@ -1190,16 +1255,16 @@ internal sealed class Desktop : Form
             {
                 DeviceFilter(t.DeviceId, id => Send(new() { OpenTerminals = new() { DeviceId = id } }));
                 if (t.DeviceId.Length > 0 && t.DeviceId != "*")
-                    Act("Device details", () => new() { SelectDevice = new() { DeviceId = t.DeviceId } });
+                    Act(L.T("device_details"), () => new() { SelectDevice = new() { DeviceId = t.DeviceId } });
                 if (t.Sessions.Count == 0)
-                    lines.Add(t.Loading ? "Loading terminals…" : "No terminals");
+                    lines.Add(t.Loading ? L.T("terminal_loading_list") : L.T("terminal_none"));
                 foreach (var s in t.Sessions)
                     Row($"{(s.Title.Length == 0 ? s.Id : s.Title)}    {s.DeviceName} · {s.Source} · {s.Cols}×{s.Rows}",
                         new() { OpenTerminal = new() { Session = s.Id, DeviceId = s.DeviceId } });
                 if (t.CanCreate)
                     foreach (var src in t.Sources)
                     {
-                        Act("New " + src.Label, () => new() { TerminalCreate = new() { Source = src.Source } });
+                        Act(L.F("terminal_new_source", src.Label), () => new() { TerminalCreate = new() { Source = src.Source } });
                         actions.Controls[actionIndex - 1].Enabled = !v.Busy;
                     }
                 lines.AddRange(t.Errors);
@@ -1208,30 +1273,30 @@ internal sealed class Desktop : Form
         case Page.Terminal:
             if (v.Terminal is {} term)
             {
-                title.Text = term.Session.Length == 0 ? "Terminal" : $"{term.Source} · {term.Session}";
+                title.Text = term.Session.Length == 0 ? L.T("common_terminal") : $"{term.Source} · {term.Session}";
                 if (status.Text.Length == 0)
-                    status.Text = term.Ended && term.Status.Length > 0 ? "Ended · " + term.Status
-                                  : term.Ended ? "Ended" : term.Status;
+                    status.Text = term.Ended && term.Status.Length > 0 ? L.T("terminal_ended") + " · " + term.Status
+                                  : term.Ended ? L.T("terminal_ended") : term.Status;
                 if (term.CanPaste && !term.Ended)
-                    AddAction("Paste (Ctrl+Shift+V)", () => { terminal.PasteClipboard(); terminal.Focus(); });
-                Act("Close terminal", () => new() { CloseTerminal = new() });
+                    AddAction(L.T("terminal_paste_shortcut"), () => { terminal.PasteClipboard(); terminal.Focus(); });
+                Act(L.T("terminal_close"), () => new() { CloseTerminal = new() });
             }
             break;
         case Page.Files:
             if (v.Files is {} files)
             {
-                title.Text = files.Path.Length == 0 ? "Files" : files.Path;
+                title.Text = files.Path.Length == 0 ? L.T("files_title") : files.Path;
                 if (files.Path.Length != 0)
-                    Row("↑  Parent directory", WorktreeNavigation.Parent(files.Path));
-                AddAction("Open file link…", () =>
+                    Row("↑  " + L.T("files_parent_directory"), WorktreeNavigation.Parent(files.Path));
+                AddAction(L.T("files_open_link_menu"), () =>
                 {
-                    string link = Microsoft.VisualBasic.Interaction.InputBox("File link in this session", "Open file link");
+                    string link = Microsoft.VisualBasic.Interaction.InputBox(L.T("files_link_prompt"), L.T("files_open_link"));
                     if (!string.IsNullOrWhiteSpace(link)) Send(new() { OpenFileLink = new() { Url = link.Trim() } });
                 });
-                if (files.Loading) lines.Add("Loading directory…");
+                if (files.Loading) lines.Add(L.T("files_loading_directory"));
                 foreach (var entry in files.Entries)
                 {
-                    string label = entry.Dir ? entry.Name + "/" : $"{entry.Name}    {entry.Size:N0} B";
+                    string label = entry.Dir ? entry.Name + "/" : $"{entry.Name}    {entry.Size:N0} B"; // i18n: B is the byte unit symbol
                     Row(label, WorktreeNavigation.Entry(files.Path, entry));
                 }
             }
@@ -1242,7 +1307,7 @@ internal sealed class Desktop : Form
                 title.Text = file.Path;
                 preview.ShowFile(file);
                 if (file.IsDiff && file.CurrentPath.Length > 0)
-                    Act("Current file", () => new() { OpenFile = new() { Path = file.CurrentPath } });
+                    Act(L.T("files_current_file"), () => new() { OpenFile = new() { Path = file.CurrentPath } });
             }
             break;
         case Page.Git:
@@ -1250,14 +1315,14 @@ internal sealed class Desktop : Form
             {
                 if (git.DiffCommit.Length != 0)
                 {
-                    title.Text = "Git diff";
+                    title.Text = L.T("git_diff");
                     preview.ShowCommit(git);
-                    Act("Git log", () => new() { OpenGit = new() });
+                    Act(L.T("git_log"), () => new() { OpenGit = new() });
                 }
                 else
                 {
-                    title.Text = "Git log";
-                    if (git.Loading) lines.Add("Loading commits…");
+                    title.Text = L.T("git_log");
+                    if (git.Loading) lines.Add(L.T("git_loading_commits"));
                     foreach (var commit in git.Commits)
                         Row($"{commit.Subject}    {commit.Hash[..Math.Min(8, commit.Hash.Length)]} · {commit.Author} {WorktreeNavigation.Time(commit.TsUnix)}",
                             new() { OpenGit = new() { DiffCommit = commit.Hash } });
@@ -1265,7 +1330,7 @@ internal sealed class Desktop : Form
             }
             break;
         case Page.Browser:
-            title.Text = "Agent Halo Browser";
+            title.Text = "Agent Halo Browser"; // i18n: product name of the Chrome extension
             break;
         case Page.Multica:
             if (v.MulticaWorkspace is {} space)
@@ -1294,10 +1359,10 @@ internal sealed class Desktop : Form
                     foreach (var run in mp.Runs)
                         lines.Add(run.Status + "  " + run.FailureReason);
                     if (mp.Offset != 0)
-                        Act("Previous page", () => new() { MulticaBrowse = new() { WorkspaceId = mp.WorkspaceId,
+                        Act(L.T("common_previous_page"), () => new() { MulticaBrowse = new() { WorkspaceId = mp.WorkspaceId,
                                                                                    Offset = mp.PreviousOffset } });
                     if (mp.HasMore)
-                        Act("Next page", () => new() { MulticaBrowse = new() { WorkspaceId = mp.WorkspaceId,
+                        Act(L.T("common_next_page"), () => new() { MulticaBrowse = new() { WorkspaceId = mp.WorkspaceId,
                                                                                Offset = mp.NextOffset } });
                 }
             }

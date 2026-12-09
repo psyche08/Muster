@@ -26,6 +26,8 @@ export class MusterConfig {
   allowLoopback: boolean = false;
   /** The app's release version the core reports (settings, heartbeat). */
   version: string = '';
+  /** The language the catalog resolved (`core_locale`), so Rust text matches the shell's (ADR 0412). */
+  locale: string = '';
 
   toJson(): Uint8Array {
     const json: Record<string, string | boolean> = {
@@ -34,6 +36,7 @@ export class MusterConfig {
     };
     if (this.relay !== null) json['relay'] = this.relay;
     if (this.version !== '') json['version'] = this.version;
+    if (this.locale !== '') json['locale'] = this.locale;
     return new util.TextEncoder().encodeInto(JSON.stringify(json));
   }
 }
@@ -55,7 +58,7 @@ export class SoftwareKeys implements MusterKeys {
   deviceKeyAlias(): string { return ''; }
   presencePublicKey(): Uint8Array | null { return null; }
   presenceSign(message: Uint8Array, reason: string): Promise<Uint8Array> {
-    return Promise.reject(new Error('no presence key on this device'));
+    return Promise.reject(new Error('no presence key on this device')); // i18n: effect error for the core
   }
 }
 
@@ -109,7 +112,7 @@ export class MusterCore {
       (id: string, bytes: Uint8Array): void => {
         let effect: Effect | null = null;
         try { effect = pb.app.Effect.decode(bytes); } catch (e) { effect = null; }
-        if (effect === null) { this.answer(id, false, 'undecodable effect'); return; }
+        if (effect === null) { this.answer(id, false, 'undecodable effect'); return; } // i18n: effect error for the core
         onEffect(id, effect);
       },
       keys.devicePublicKey(),
@@ -173,6 +176,8 @@ export class MusterCore {
     this.send({ setScopes: { deviceId: device, scopes: scopes, role: role, clearSavedPortRules: clearSavedPortRules } });
   }
   setRelay(relay: string): void { this.send({ setRelay: { relay: relay } }); }
+  /** The catalog's new `core_locale` after a language change while running (ADR 0412). */
+  setLocale(tag: string): void { this.send({ setLocale: tag }); }
   /** Covers (or uncovers) a desktop's screen; device "" for this one. The core checks who may. */
   setDeviceLockedUse(on: boolean, device: string): void { this.send({ setDeviceLockedUse: { on: on, deviceId: device } }); }
   setBlackout(on: boolean, device: string): void { this.send({ setBlackout: { on: on, deviceId: device } }); }

@@ -40,6 +40,8 @@ internal sealed class Core : IDisposable
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     static extern void muster_log_init_file(uint level);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    static extern void muster_set_locale([MarshalAs(UnmanagedType.LPUTF8Str)] string tag);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     static extern void muster_string_free(nint value);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     static extern void muster_core_intent(nint core, byte[] data, nuint length);
@@ -57,6 +59,9 @@ internal sealed class Core : IDisposable
     nint handle;
     readonly bool attachOnly;
     readonly string? fixtureSocket;
+    // The language Rust text uses: the one this desktop's catalog resolved (ADR 0412).
+    string locale = L.T("core_locale");
+    bool localeSet;
     public string Socket => fixtureSocket ?? Path.Combine(attachOnly ? InstalledDirectory : StateDirectory, "musterd.sock");
     public Core(Action<ViewModel> view, Action<ulong, Effect> effect, bool attachOnly, string? fixtureSocket)
     {
@@ -76,7 +81,7 @@ internal sealed class Core : IDisposable
     {
         try
         {
-            return new InvalidOperationException(Marshal.PtrToStringUTF8(pointer) ?? "Muster failed to start.");
+            return new InvalidOperationException(Marshal.PtrToStringUTF8(pointer) ?? L.T("core_start_failed"));
         }
         finally
         {
@@ -91,18 +96,26 @@ internal sealed class Core : IDisposable
     /// so it may stop and restart it around an update.
     internal bool OwnsDaemon => !attachOnly;
     static int Inspect(uint action) => action == 3 && File.Exists(DaemonPath) ? 1 : -1;
+    // The desktop startup checks run before any core exists and report Rust text.
+    void SetStartupLocale()
+    {
+        if (localeSet) return;
+        muster_set_locale(locale);
+        localeSet = true;
+    }
     public bool NeedsStart()
     {
         muster_log_init_file(3);
+        SetStartupLocale();
         int phase = muster_desktop_check(Socket, (byte)(attachOnly ? 0 : 1), 0, attachOnly ? null : Inspect, out var error);
         return phase switch
         {
             0 => false,
-            1 when fixtureSocket != null => throw new InvalidOperationException("The isolated development daemon is unavailable."),
-            1 when attachOnly => throw new InvalidOperationException("Start the installed Muster background service, then retry."),
+            1 when fixtureSocket != null => throw new InvalidOperationException(L.T("core_isolated_daemon_unavailable")),
+            1 when attachOnly => throw new InvalidOperationException(L.T("core_start_installed_service")),
             1 => true,
             -1 => throw Error(error),
-            _ => throw new InvalidOperationException($"Unexpected desktop startup phase {phase}")
+            _ => throw new InvalidOperationException(L.F("core_unexpected_phase", phase))
         };
     }
     public void Open()
@@ -137,9 +150,10 @@ internal sealed class Core : IDisposable
                 return 2;
             }
         }
+        SetStartupLocale();
         if (muster_desktop_prepare(socket, (byte)(attachOnly ? 0 : 1), attachOnly ? null : Start, out var error) != 0)
             throw Error(error);
-        byte[] config = JsonSerializer.SerializeToUtf8Bytes(new { dir, socket, mode = "socket" });
+        byte[] config = JsonSerializer.SerializeToUtf8Bytes(new { dir, socket, mode = "socket", locale });
         handle = muster_core_new(config, (nuint)config.Length, ref platform, out error);
         if (handle == 0)
             throw Error(error);
@@ -151,6 +165,13 @@ internal sealed class Core : IDisposable
             var b = intent.ToByteArray();
             muster_core_intent(handle, b, (nuint)b.Length);
         }
+    }
+    /// <summary>Switches Rust text to <paramref name="tag"/> (a <c>core_locale</c> value) while the core runs.</summary>
+    public void SetLocale(string tag)
+    {
+        locale = tag;
+        if (localeSet) muster_set_locale(tag);
+        Send(new Intent { SetLocale = tag });
     }
     public void Answer(ulong id, EffectResult result)
     {

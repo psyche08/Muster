@@ -13,7 +13,7 @@ vm.runInNewContext(code, { exports: md });
 // JSON round trip: arrays made in the vm context have that realm's prototypes.
 const plain = value => JSON.parse(JSON.stringify(value));
 const blocks = text => plain(md.parseMarkdown(text).map(b => [b.kind, b.text, b.level]));
-const spans = text => plain(md.parseInline(text).map(s => s.kind === 'link' ? [s.kind, s.text, s.url] : [s.kind, s.text]));
+const spans = text => plain(md.parseInline(text, 'Image').map(s => s.kind === 'link' ? [s.kind, s.text, s.url] : [s.kind, s.text]));
 let count = 0;
 function test(name, run) { run(); count++; console.log(`ok ${count} - ${name}`); }
 

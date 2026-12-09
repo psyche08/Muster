@@ -11,6 +11,14 @@ internal sealed class AccessDialog : Form
     public bool ClearSavedPortRules { get; private set; }
     public string ChangedRole { get; private set; } = "";
 
+    /// <summary>A network role's display name; the role itself stays the wire value.</summary>
+    internal static string RoleLabel(string role) => role switch
+    {
+        "member" => L.T("network_role_member"),
+        "admin" => L.T("network_role_admin"),
+        _ => role
+    };
+
     public AccessDialog(string title, string identity, AccessView? access, string? memberRole = null)
     {
         Text = title;
@@ -21,9 +29,11 @@ internal sealed class AccessDialog : Form
         sections.Controls.Add(new Label { Text = identity, AutoSize = true, MaximumSize = new Size(475, 0) });
         if (memberRole != null)
         {
-            sections.Controls.Add(new Label { Text = "Network role", AutoSize = true });
-            var role = new ComboBox { AccessibleName = "Network role", DropDownStyle = ComboBoxStyle.DropDownList };
-            role.Items.AddRange(["member", "admin"]);
+            sections.Controls.Add(new Label { Text = L.T("network_role"), AutoSize = true });
+            var role = new ComboBox { AccessibleName = L.T("network_role"), DropDownStyle = ComboBoxStyle.DropDownList,
+                FormattingEnabled = true };
+            role.Format += (_, e) => { if (e.ListItem is string value) e.Value = RoleLabel(value); };
+            role.Items.AddRange(["member", "admin"]); // i18n: wire values; Format shows RoleLabel
             role.SelectedItem = memberRole;
             role.SelectedIndexChanged += (_, _) =>
                 ChangedRole = role.SelectedItem is string choice && choice != memberRole ? choice : "";
@@ -56,7 +66,7 @@ internal sealed class AccessDialog : Form
                     Add(items, item, item.RequiresToggle ? toggle : null);
                 if (section.Id == "network" && !access.NetworkAdvanced && access.HasSavedPortRules && memberRole != null)
                 {
-                    var clear = new CheckBox { Text = "Clear saved port rules", AutoSize = true };
+                    var clear = new CheckBox { Text = L.T("access_clear_saved_port_rules"), AutoSize = true };
                     clear.CheckedChanged += (_, _) => ClearSavedPortRules = clear.Checked;
                     items.Controls.Add(clear);
                 }
@@ -64,8 +74,8 @@ internal sealed class AccessDialog : Form
                 if (provider || section.Id == "network" && access.NetworkAdvanced)
                 {
                     var entry = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-                    var input = new TextBox { PlaceholderText = provider ? "Provider identifier" : "tcp/443", Width = 160 };
-                    var add = new Button { Text = provider ? "Add provider" : "Add port", AutoSize = true };
+                    var input = new TextBox { PlaceholderText = provider ? L.T("access_provider_identifier") : "tcp/443", Width = 160 }; // i18n: tcp/443 is rule syntax
+                    var add = new Button { Text = provider ? L.T("access_add_provider") : L.T("access_add_port"), AutoSize = true };
                     if (provider && toggle != null)
                     {
                         entry.Enabled = toggle.Checked;
@@ -90,7 +100,7 @@ internal sealed class AccessDialog : Form
         }
         var buttons =
             new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+        var cancel = new Button { Text = L.T("common_cancel"), DialogResult = DialogResult.Cancel };
         var save = new Button { Text = title, DialogResult = DialogResult.OK, AutoSize = true };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(save);

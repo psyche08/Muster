@@ -56,7 +56,7 @@ fun MusterTextField(
     label: String? = null,
     singleLine: Boolean = false,
     submitOnEnter: Boolean = false,
-    enterLabel: String = if (singleLine) "完成" else "换行",
+    enterKey: EnterKey = if (singleLine) EnterKey.DONE else EnterKey.NEWLINE,
     monospace: Boolean = false,
     enabled: Boolean = true,
     outlined: Boolean = true,
@@ -107,8 +107,8 @@ fun MusterTextField(
     var focused by remember { mutableStateOf(false) }
     // The keyboard follows the focus while it is the in-app one; the system
     // keyboard is the platform's business.
-    LaunchedEffect(focused, systemKeyboard, enterLabel, compactKeyboard) {
-        if (focused && !systemKeyboard) KeyboardHost.show(target, enterLabel, compactKeyboard) else KeyboardHost.hide(target)
+    LaunchedEffect(focused, systemKeyboard, enterKey, compactKeyboard) {
+        if (focused && !systemKeyboard) KeyboardHost.show(target, enterKey, compactKeyboard) else KeyboardHost.hide(target)
     }
     DisposableEffect(target) { onDispose { KeyboardHost.hide(target) } }
     LaunchedEffect(autoFocus) { if (autoFocus) runCatching { focus.requestFocus() } }

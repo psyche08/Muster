@@ -2331,16 +2331,24 @@ mod record_gap_tests {
         ]);
         viewer.poll().unwrap();
         assert_eq!(viewer.meta().cwd, Path::new("/workspace/example"));
-        writeln!(file, "{}", relocated("/workspace/moved")).unwrap();
+        // An absolute directory as the platform writes one.
+        let moved = if cfg!(windows) {
+            r"C:\workspace\moved"
+        } else {
+            "/workspace/moved"
+        };
+        writeln!(file, "{}", relocated(moved)).unwrap();
         let polled = viewer.poll().unwrap();
         assert!(polled.meta_changed);
         assert!(polled.messages.is_empty());
-        assert_eq!(viewer.meta().cwd, Path::new("/workspace/moved"));
-        // The same directory again, or no directory, changes nothing.
-        writeln!(file, "{}", relocated("/workspace/moved")).unwrap();
+        assert_eq!(viewer.meta().cwd, Path::new(moved));
+        // The same directory again, no directory, or a relative one,
+        // changes nothing.
+        writeln!(file, "{}", relocated(moved)).unwrap();
         writeln!(file, "{}", relocated("")).unwrap();
+        writeln!(file, "{}", relocated("workspace/elsewhere")).unwrap();
         writeln!(file, "{}", json!({"type":"relocated","sessionId":ID})).unwrap();
         assert!(!viewer.poll().unwrap().meta_changed);
-        assert_eq!(viewer.meta().cwd, Path::new("/workspace/moved"));
+        assert_eq!(viewer.meta().cwd, Path::new(moved));
     }
 }

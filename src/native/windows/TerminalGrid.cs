@@ -19,8 +19,8 @@ internal partial class TerminalGrid : ScrollableControl
     public TerminalGrid()
     {
         Name = "TerminalGrid";
-        AccessibleName = "Terminal";
-        AccessibleDescription = "Type to send terminal input. Ctrl+Shift+V pastes. Ctrl+Tab moves focus to other controls.";
+        AccessibleName = L.T("common_terminal");
+        AccessibleDescription = L.T("terminal_grid_description");
         AccessibleRole = AccessibleRole.Text;
         BackColor = Color.Black;
         ForeColor = Color.White;
