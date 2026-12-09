@@ -1,0 +1,237 @@
+// Portions of this file are ported from Flowbar's
+// Sources/Flowbar/Displays/DisplayController.swift (the last-display guard
+// and the keep / mark gone / forget bookkeeping) and its tests in
+// Tests/FlowbarTests/DisplayDisconnectTests.swift, under the MIT License; the
+// copyright notice and license text are in docs/third-party/flowbar-MIT.txt.
+
+//! Disconnecting a display and remembering it (architecture §7.6).
+//!
+//! A disconnected display is gone from every list the system offers, so its
+//! identity is kept here or there is nothing left to reconnect. The list is
+//! keyed by UUID and persisted in kv `monitors.disconnected`; the last
+//! `CGDirectDisplayID` is kept only as the handle to try first.
+//!
+//! Disconnecting is local only, and never leaves the Mac without an active
+//! display: musterd re-reads the active list in the helper immediately
+//! before the call and passes it to [`check`].
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+/// A display this Mac disconnected.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Disconnected {
+    pub uuid: String,
+    /// The `CGDirectDisplayID` it had; it may come back under another.
+    pub last_id: u32,
+    pub name: String,
+    pub built_in: bool,
+    /// Seen inactive since it was disconnected. Until then, still being
+    /// active means the disconnect has not landed yet, not that the display
+    /// came back.
+    #[serde(default)]
+    pub seen_gone: bool,
+}
+
+impl Disconnected {
+    pub fn new(uuid: &str, last_id: u32, name: &str, built_in: bool) -> Disconnected {
+        Disconnected {
+            uuid: uuid.to_owned(),
+            last_id,
+            name: name.to_owned(),
+            built_in,
+            seen_gone: false,
+        }
+    }
+}
+
+/// Why a disconnect is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Refused {
+    /// No other display would stay active: with nothing left to draw on there
+    /// is no menu bar to reconnect it from.
+    LastDisplay,
+    /// The display configuration call is missing from this macOS.
+    Unavailable,
+}
+
+/// Whether removing `removing` leaves an active display. A display that is
+/// not active itself leaves whatever is.
+pub fn leaves_a_display(removing: &str, active: &BTreeSet<String>) -> bool {
+    active.iter().any(|uuid| uuid != removing)
+}
+
+/// The guard before a disconnect, against the active list re-read just now.
+pub fn check(
+    removing: &str,
+    active: &BTreeSet<String>,
+    configurator_available: bool,
+) -> Result<(), Refused> {
+    if !configurator_available {
+        Err(Refused::Unavailable)
+    } else if !leaves_a_display(removing, active) {
+        Err(Refused::LastDisplay)
+    } else {
+        Ok(())
+    }
+}
+
+/// Brings the remembered list up to date with the active UUIDs.
+///
+/// A display seen gone and active again came back (reconnected, replugged,
+/// or restored by a new login) and is forgotten. One never seen gone is kept
+/// even while active: the disconnect may not have landed yet, and dropping
+/// it then would strand the display with no way back.
+pub fn reconcile(remembered: &[Disconnected], active: &BTreeSet<String>) -> Vec<Disconnected> {
+    remembered
+        .iter()
+        .filter_map(|display| {
+            if active.contains(&display.uuid) {
+                return (!display.seen_gone).then(|| display.clone());
+            }
+            Some(Disconnected {
+                seen_gone: true,
+                ..display.clone()
+            })
+        })
+        .collect()
+}
+
+/// Records a disconnect that succeeded, replacing any older entry.
+pub fn remember(list: &mut Vec<Disconnected>, display: Disconnected) {
+    list.retain(|d| d.uuid != display.uuid);
+    list.push(display);
+}
+
+/// Forgets a display: reconnected, or removed by the person.
+pub fn forget(list: &mut Vec<Disconnected>, uuid: &str) -> bool {
+    let before = list.len();
+    list.retain(|d| d.uuid != uuid);
+    list.len() != before
+}
+
+/// Whether an online display is shown only under the disconnected rows.
+pub fn hidden(list: &[Disconnected], uuid: &str) -> bool {
+    list.iter().any(|d| d.uuid == uuid)
+}
+
+/// The kv value of `monitors.disconnected`.
+pub fn encode(list: &[Disconnected]) -> Vec<u8> {
+    serde_json::to_vec(list).unwrap_or_default()
+}
+
+/// Reads kv `monitors.disconnected` back one entry at a time, dropping only
+/// entries that do not parse, have an invalid UUID or repeat an earlier one,
+/// so one bad entry never strands the other displays. Unreadable text reads
+/// as empty.
+pub fn decode(bytes: &[u8]) -> Vec<Disconnected> {
+    let list: Vec<serde_json::Value> = serde_json::from_slice(bytes).unwrap_or_default();
+    let mut seen = BTreeSet::new();
+    list.into_iter()
+        .filter_map(|value| serde_json::from_value::<Disconnected>(value).ok())
+        .filter(|d| crate::valid_uuid(&d.uuid) && seen.insert(d.uuid.clone()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const D1: &str = "D1000000-0000-4000-8000-0000000000D1";
+    const D3: &str = "D3000000-0000-4000-8000-0000000000D3";
+    const D4: &str = "D4000000-0000-4000-8000-0000000000D4";
+    const D5: &str = "D5000000-0000-4000-8000-0000000000D5";
+
+    fn active(uuids: &[&str]) -> BTreeSet<String> {
+        uuids.iter().map(|u| (*u).to_owned()).collect()
+    }
+
+    fn remembered(uuid: &str, seen_gone: bool) -> Disconnected {
+        Disconnected {
+            seen_gone,
+            ..Disconnected::new(uuid, 3, "Display 3", false)
+        }
+    }
+
+    /// Flowbar DD 2.
+    #[test]
+    fn last_active_refused() {
+        assert!(!leaves_a_display(D3, &active(&[D3])));
+        assert!(!leaves_a_display(D3, &active(&[])));
+        assert!(leaves_a_display(D3, &active(&[D3, D4])));
+        // Not active itself, so removing it leaves whatever is.
+        assert!(leaves_a_display(D5, &active(&[D3])));
+        assert_eq!(check(D3, &active(&[D3]), true), Err(Refused::LastDisplay));
+        assert_eq!(
+            check(D3, &active(&[D3, D4]), false),
+            Err(Refused::Unavailable)
+        );
+        assert_eq!(check(D3, &active(&[D3, D4]), true), Ok(()));
+    }
+
+    /// Flowbar DD 3, on a fixture instead of the live list: with one active
+    /// display, that display cannot be disconnected, built-in or not.
+    #[test]
+    fn lone_display_refused() {
+        let lone = active(&[D1]);
+        assert_eq!(check(D1, &lone, true), Err(Refused::LastDisplay));
+        // A second display that is online but inactive does not count.
+        let mut list = Vec::new();
+        remember(&mut list, Disconnected::new(D4, 4, "Display 4", false));
+        assert_eq!(check(D1, &lone, true), Err(Refused::LastDisplay));
+        assert!(hidden(&list, D4));
+        assert!(!hidden(&list, D1));
+    }
+
+    /// Flowbar DD 4: still active right after the disconnect, so kept.
+    #[test]
+    fn reconcile_keeps_still_active() {
+        let kept = reconcile(&[remembered(D3, false)], &active(&[D1, D3]));
+        assert_eq!(kept, [remembered(D3, false)]);
+    }
+
+    /// Flowbar DD 5.
+    #[test]
+    fn reconcile_marks_gone() {
+        let kept = reconcile(&[remembered(D3, false)], &active(&[D1]));
+        assert_eq!(kept, [remembered(D3, true)]);
+    }
+
+    /// Flowbar DD 6.
+    #[test]
+    fn reconcile_forgets_returned() {
+        let kept = reconcile(
+            &[remembered(D3, true), remembered(D4, true)],
+            &active(&[D1, D3]),
+        );
+        assert_eq!(kept, [remembered(D4, true)]);
+    }
+
+    #[test]
+    fn list_round_trips_by_uuid() {
+        let mut list = Vec::new();
+        remember(&mut list, remembered(D3, true));
+        remember(&mut list, remembered(D4, false));
+        remember(&mut list, remembered(D3, false));
+        assert_eq!(list, [remembered(D4, false), remembered(D3, false)]);
+        assert_eq!(decode(&encode(&list)), list);
+        let text = format!(
+            r#"[{{"uuid":"{D3}","last_id":3,"name":"Display 3","built_in":false}},
+                {{"uuid":"nope","last_id":4,"name":"x","built_in":false}},
+                {{"uuid":"{D4}","last_id":"four","name":"x","built_in":false}},
+                {{"uuid":"{D3}","last_id":9,"name":"again","built_in":false}},
+                {{"uuid":"{D5}","last_id":3,"name":"Display 3","built_in":false}}]"#
+        );
+        // The entry that does not parse is dropped on its own.
+        let five = Disconnected {
+            uuid: D5.into(),
+            ..remembered(D3, false)
+        };
+        assert_eq!(decode(text.as_bytes()), [remembered(D3, false), five]);
+        assert!(decode(b"[").is_empty());
+        assert!(forget(&mut list, D4));
+        assert!(!forget(&mut list, D4));
+        assert_eq!(list, [remembered(D3, false)]);
+    }
+}

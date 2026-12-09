@@ -28,6 +28,7 @@ pub mod vision;
 pub mod voice;
 pub mod web;
 
+pub(crate) mod desk;
 mod desktop_session;
 #[cfg(windows)]
 pub use desktop_session::console_worker::run_console_worker;
@@ -262,6 +263,8 @@ pub struct Daemon {
     #[cfg(target_os = "macos")]
     desktop_idle: desktop_session::host::IdleHost,
     desktop_permissions: desktop_session::permissions::Permissions,
+    /// Keyboard-and-mouse sharing: the desk lease generation (ADR 0426).
+    desk: desk::Desk,
     #[cfg(any(windows, target_os = "macos"))]
     desktop_occupancy: Arc<desktop_session::occupancy::Occupancy>,
     #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
@@ -269,6 +272,10 @@ pub struct Daemon {
     #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
     desktop_confirmation: desktop_session::confirmation::Confirmation,
     blackout: Option<blackout::Blackout>,
+    /// Sleep, wake, lock and session signals on their own run-loop thread
+    /// (ADR 0427). Logged only, for now.
+    #[cfg(target_os = "macos")]
+    session_signals: Option<muster_platform::macos::session_signals::SessionSignals>,
     multica: multica::Manager,
     /// Display-only root-helper installation observation: 0 unavailable, 1 checking, 2 verified, 3 pending.
     plugin_setup: std::sync::atomic::AtomicU8,
@@ -547,11 +554,18 @@ impl Daemon {
         };
         #[cfg(not(target_os = "macos"))]
         let blackout = None;
+        #[cfg(target_os = "macos")]
+        let session_signals = if config.listen && kind == DeviceKind::Desktop {
+            start_session_signals()
+        } else {
+            None
+        };
         let daemon = Arc::new(Self {
             desktop_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             #[cfg(target_os = "macos")]
             desktop_idle: Default::default(),
             desktop_permissions: Default::default(),
+            desk: Default::default(),
             #[cfg(any(windows, target_os = "macos"))]
             desktop_occupancy: Default::default(),
             #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
@@ -559,6 +573,8 @@ impl Daemon {
             #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
             desktop_confirmation: Default::default(),
             blackout,
+            #[cfg(target_os = "macos")]
+            session_signals,
             #[cfg(windows)]
             _identity_owner,
             locked_use,
@@ -1227,6 +1243,10 @@ impl Daemon {
         if let Some(blackout) = &self.blackout {
             blackout.stop().await;
         }
+        #[cfg(target_os = "macos")]
+        if let Some(signals) = &self.session_signals {
+            signals.stop();
+        }
         self.locked_use.shutdown();
         // Drop the listening endpoint before a replacement daemon binds the same name.
         let tasks = std::mem::take(&mut *self.tasks.lock().unwrap());
@@ -1243,6 +1263,31 @@ impl Daemon {
         self.node().shutdown().await;
         #[cfg(unix)]
         let _ = std::fs::remove_file(self.config.socket_path());
+    }
+}
+
+/// Starts the session signals thread, which logs each signal (ADR 0427).
+/// Without it musterd runs on; nothing consumes the signals yet.
+#[cfg(target_os = "macos")]
+fn start_session_signals() -> Option<muster_platform::macos::session_signals::SessionSignals> {
+    use muster_platform::macos::session_signals::SessionSignals;
+    match SessionSignals::start(|signal| log::info!("session signal: {}", signal.name())) {
+        Ok(signals) => {
+            if let Some(now) = signals.current() {
+                log::info!(
+                    "session signals: watching; on console {}, login done {}, locked {}, screens asleep {}",
+                    now.on_console,
+                    now.login_done,
+                    now.screen_locked,
+                    now.screens_asleep
+                );
+            }
+            Some(signals)
+        }
+        Err(error) => {
+            log::warn!("session signals unavailable: {error}");
+            None
+        }
     }
 }
 

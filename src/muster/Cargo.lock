@@ -2344,6 +2344,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-desk"
+version = "0.1.0"
+dependencies = [
+ "muster-core",
+ "proptest",
+]
+
+[[package]]
 name = "muster-ffi"
 version = "0.1.0"
 dependencies = [
@@ -2437,6 +2445,15 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+]
+
+[[package]]
+name = "muster-monitors"
+version = "0.1.0"
+dependencies = [
+ "muster-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

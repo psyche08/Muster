@@ -2,7 +2,7 @@
 use crate::{Daemon, Error};
 use muster_core::{
     DeviceId, LocalPolicy, Scope,
-    policy::{DesktopPairing, DeviceGrant, GrantSet, Permission, TargetState, authorize},
+    policy::{DesktopPairing, DeviceGrant, GrantSet, Permission, authorize},
     roster::{EntryHash, State},
 };
 use muster_proto::v1::{DesktopAccess, NetworkStatus};
@@ -92,7 +92,7 @@ impl Permissions {
                 &peer,
                 &Permission::Desktop { mouse },
                 &policy,
-                &TargetState::default(),
+                &crate::desk::target(daemon, false),
             )
             .is_allow()
         };

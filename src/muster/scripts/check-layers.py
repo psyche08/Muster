@@ -46,9 +46,16 @@ ALLOWED = {
     "muster-agent": {"muster-proto", "muster-core"},
     "muster-terminal": {"muster-proto", "muster-core"},
     "muster-browser": {"muster-local", "muster-paths"},
+    # Display brightness rules (ADR 0421): pure, no I/O; device ids from the
+    # foundation, display text from the caller.
+    "muster-monitors": {"muster-core"},
     # The web window serves one foreign origin on a loopback port; it knows
     # nothing of Muster's own types.
     "muster-web": {"muster-local"},
+    # Universal Control's portable input model, macOS key tables, validation,
+    # rate limits and desk geometry (ADR 0422): pure policy, no OS calls; the
+    # macOS shim and its adapter live in muster-platform.
+    "muster-desk": {"muster-core"},
     # OS adapters: what only the operating system provides, behind traits.
     "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core"},
     # Composition: the daemon and its command line.
