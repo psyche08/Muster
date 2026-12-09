@@ -404,6 +404,142 @@ impl Hooks for CodexHooks {
     ) -> Option<Message> {
         tracker.codex(offset, record)
     }
+    /// A rollout's `item_completed` event: the item as the app's history
+    /// shows it (`codex_history::project_all`).
+    fn structured_item(
+        &self,
+        offset: u64,
+        record: &Value,
+        cwd: &Path,
+    ) -> Option<(String, Vec<Message>)> {
+        let payload = &record["payload"];
+        if record["type"] != "event_msg" || payload["type"] != "item_completed" {
+            return None;
+        }
+        let item = &payload["item"];
+        let ts = payload["completed_at_ms"]
+            .as_i64()
+            .unwrap_or_else(|| crate::jsonl::timestamp(records(), record) as i64 * 1000);
+        let cwd = (!cwd.as_os_str().is_empty()).then_some(cwd);
+        let shown = thread_item(item)
+            .and_then(|item| crate::codex_history::project_all(&offset.to_string(), &item, ts, cwd))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|mut message| {
+                // Named by the record's offset, as the rollout's other messages.
+                if let Some(id) = message.id.strip_prefix("sqlite:") {
+                    message.id = id.to_owned();
+                }
+                message
+            })
+            .collect();
+        Some((item["id"].as_str().unwrap_or("").to_owned(), shown))
+    }
+    /// Code mode's `exec` runs JavaScript whose commands, edits and tool
+    /// calls the rollout records as items.
+    fn code_call(&self, call: &Value) -> bool {
+        call["type"] == "custom_tool_call" && call["name"] == "exec"
+    }
+    fn tool_namespace<'a>(&self, call: &'a Value) -> Option<&'a str> {
+        call["namespace"].as_str()
+    }
+}
+
+/// A rollout's `item_completed` item in the shape the app-server's history
+/// stores (`codex_history::project_all`): its type and top-level keys
+/// camelCase, a command line as one string, file changes as a list, an
+/// extension item as the item it stands for. `None` for the messages,
+/// reasoning and tool outputs the rollout's own records show, and for an
+/// item it cannot convert.
+fn thread_item(item: &Value) -> Option<Value> {
+    let kind = item["type"].as_str()?;
+    if matches!(
+        kind,
+        "UserMessage" | "AgentMessage" | "Reasoning" | "FunctionCallOutput"
+    ) {
+        return None;
+    }
+    let mut out = serde_json::Map::new();
+    for (key, value) in item.as_object()? {
+        // A generated image's own bytes, base64: never copied.
+        if !(kind == "ImageGeneration" && key == "result") {
+            out.insert(camel_case(key), value.clone());
+        }
+    }
+    let mut first = kind.chars();
+    let kind_camel = first
+        .next()
+        .map(|c| c.to_ascii_lowercase().to_string() + first.as_str())?;
+    out.insert("type".into(), Value::String(kind_camel));
+    match kind {
+        "CommandExecution" => {
+            if let Some(argv) = item["command"].as_array() {
+                out.insert("command".into(), Value::String(command_line(argv)));
+            }
+        }
+        "FileChange" => {
+            if let Some(changes) = item["changes"].as_object() {
+                let list = changes
+                    .iter()
+                    .map(|(path, change)| {
+                        serde_json::json!({
+                            "path": path,
+                            "kind": {"type": change["type"], "move_path": change["move_path"]},
+                            "diff": change["unified_diff"]
+                                .as_str()
+                                .or_else(|| change["content"].as_str())
+                                .unwrap_or(""),
+                        })
+                    })
+                    .collect();
+                out.insert("changes".into(), Value::Array(list));
+            }
+        }
+        "Extension" => {
+            let kind = match item["kind"].as_str()? {
+                "web.search" => "webSearch",
+                "clock.sleep" => "sleep",
+                _ => return None,
+            };
+            out.insert("type".into(), Value::String(kind.into()));
+        }
+        _ => {}
+    }
+    Some(Value::Object(out))
+}
+
+/// `snake_case` as `camelCase`; a camelCase key stays as it is.
+fn camel_case(key: &str) -> String {
+    let mut out = String::with_capacity(key.len());
+    let mut upper = false;
+    for c in key.chars() {
+        if c == '_' {
+            upper = !out.is_empty();
+        } else if upper {
+            out.push(c.to_ascii_uppercase());
+            upper = false;
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A command's argv as the person reads it: the script of a shell's `-lc`
+/// or `-c`, else the words joined.
+fn command_line(argv: &[Value]) -> String {
+    let words: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
+    match words.as_slice() {
+        [shell, "-lc" | "-c", script]
+            if Path::new(shell)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| matches!(n, "bash" | "zsh" | "sh")) =>
+        {
+            (*script).to_owned()
+        }
+        _ => words.join(" "),
+    }
 }
 
 /// The rollout viewer: the engine over the Codex grammar and hooks.
@@ -1207,5 +1343,127 @@ mod rollout_gap_tests {
         assert!(found[1].hidden);
         assert_eq!(found[1].parent_id.as_deref(), Some(parent));
         assert_eq!(found[1].meta.title, "session 5f8d6b3a");
+    }
+
+    #[test]
+    fn completed_items_replace_code_mode_exec_and_name_namespaced_tools() {
+        let event = |payload: Value| json!({"type":"event_msg","payload":payload});
+        let response = |payload: Value| json!({"type":"response_item","payload":payload});
+        let item = |item: Value| {
+            event(
+                json!({"type":"item_completed","thread_id":ID,"turn_id":"t1",
+                "started_at_ms":1000,"completed_at_ms":2000,"item":item}),
+            )
+        };
+        let records = [
+            json!({"type":"session_meta","payload":{"id":ID,"cwd":"/workspace/example"}}),
+            json!({"type":"turn_context","payload":{"model":"gpt-test"}}),
+            event(json!({"type":"task_started"})),
+            response(json!({"type":"message","role":"user",
+                "content":[{"type":"input_text","text":"List the files"}]})),
+            item(json!({"type":"UserMessage","id":"u1",
+                "content":[{"type":"text","text":"List the files"}]})),
+            response(
+                json!({"type":"custom_tool_call","name":"exec","call_id":"x1","status":"completed",
+                "input":"text(await tools.exec_command({cmd: 'ls'}))"}),
+            ),
+            item(
+                json!({"type":"CommandExecution","id":"c1","command":["/bin/zsh","-lc","ls"],
+                "cwd":"/workspace/example","aggregated_output":"a","exit_code":0,
+                "status":"completed","source":"unified_exec_startup","process_id":"1",
+                "parsed_cmd":[],"duration":{"secs":0,"nanos":1}}),
+            ),
+            response(json!({"type":"custom_tool_call_output","call_id":"x1",
+                "output":[{"type":"input_text","text":"a"}]})),
+            response(
+                json!({"type":"function_call","namespace":"collaboration","name":"send_message",
+                "call_id":"m1","arguments":"{\"target\":\"helper\",\"message\":\"Check a\"}"}),
+            ),
+            response(json!({"type":"function_call_output","call_id":"m1","output":"sent"})),
+            // The same call as an item: shown once.
+            item(
+                json!({"type":"SubAgentActivity","id":"m1","agent_path":"/root/helper",
+                "agent_thread_id":"t2","kind":"interacted","model":null,"reasoning_effort":null}),
+            ),
+            item(
+                json!({"type":"FileChange","id":"f1","status":"completed","stdout":"","stderr":"",
+                "changes":{"/workspace/example/a.txt":{"type":"update","move_path":null,
+                    "unified_diff":"@@ -1 +1 @@\n-a\n+b\n"}}}),
+            ),
+            item(
+                json!({"type":"ImageGeneration","id":"g1","status":"completed","revised_prompt":"A map",
+                "saved_path":"/workspace/example/missing.png","result":"QUJD"}),
+            ),
+            item(
+                json!({"type":"AgentMessage","id":"a1","phase":"final_answer",
+                "content":[{"type":"Text","text":"Done"}]}),
+            ),
+            response(
+                json!({"type":"message","role":"assistant","phase":"final_answer",
+                "content":[{"type":"output_text","text":"Done"}]}),
+            ),
+            event(json!({"type":"task_complete"})),
+            // A turn without items keeps its code call.
+            event(json!({"type":"task_started"})),
+            response(
+                json!({"type":"custom_tool_call","name":"exec","call_id":"x2","input":"1 + 1"}),
+            ),
+            response(json!({"type":"custom_tool_call_output","call_id":"x2","output":"2"})),
+            event(json!({"type":"task_complete"})),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("archived_sessions");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(
+            day.join(format!("rollout-2026-09-24T10-00-00-{ID}.jsonl")),
+            records.iter().map(|r| format!("{r}\n")).collect::<String>(),
+        )
+        .unwrap();
+        let found = scan(dir.path(), &mut Heads::default());
+        use crate::model::MessageKind::{Text, ToolCall, ToolResult, TurnSummary};
+        let messages: Vec<_> = viewer(&found[0])
+            .poll()
+            .unwrap()
+            .messages
+            .into_iter()
+            .filter(|m| m.kind != TurnSummary)
+            .collect();
+        let rows: Vec<_> = messages
+            .iter()
+            .map(|m| (m.kind, m.tool_name.as_str(), m.text.as_str()))
+            .collect();
+        let patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n";
+        assert_eq!(
+            rows,
+            [
+                (Text, "", "List the files"),
+                (ToolCall, "shell", "ls\na"),
+                (
+                    ToolCall,
+                    "collaboration.send_message",
+                    "collaboration.send_message {\"target\":\"helper\",\"message\":\"Check a\"}"
+                ),
+                (
+                    ToolResult,
+                    "collaboration.send_message",
+                    "collaboration.send_message: sent"
+                ),
+                (ToolCall, "diff", "Edited a.txt"),
+                (ToolResult, "diff", patch),
+                (
+                    Text,
+                    "",
+                    "Generated image\nImage preview unavailable\nA map"
+                ),
+                (Text, "", "Done"),
+                (ToolCall, "exec", "exec 1 + 1"),
+                (ToolResult, "exec", "exec: 2"),
+            ]
+        );
+        assert_eq!(messages[1].tool_status, "completed");
+        assert!(messages.iter().all(|m| !m.text.contains("text(await")));
+        let ids: std::collections::HashSet<_> = messages.iter().map(|m| &m.id).collect();
+        assert_eq!(ids.len(), messages.len());
+        assert_eq!(messages[4].tool_call_id, messages[5].tool_call_id);
     }
 }
