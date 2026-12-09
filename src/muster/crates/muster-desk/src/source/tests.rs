@@ -5,12 +5,15 @@
 
 //! Arbitration tests ported from Flowbar (R139 item 22) and source engine
 //! tests in a state-machine harness with a recording shim per Mac (R139
-//! items 8, 9, 14, 16, 17, 19–21, 23, 26, 28–31, 35).
+//! items 8, 9, 14, 16, 17, 19–21, 23, 26, 28–31, 35), and the seat of a
+//! stream the desk layer admitted (R139 items 37–46: R149–R151).
 
 use super::*;
 use crate::geometry::Panel;
 use crate::keymap::macos::{flags, vk};
 use crate::shim::fake::{Call, FakeShim};
+use crate::shim::{ShimDisplay, TapLocation, TapOption, capture_mask};
+use crate::sim::{Hardware, SimCall, SimClock, SimShim};
 use crate::target::{TargetConfig, TargetEngine};
 use crate::validate::{Gates, Origin};
 
@@ -1778,4 +1781,476 @@ fn scroll_gesture_bound_to_target_in_engine() {
         home.iter().all(|c| !matches!(c, Call::Scroll { .. })),
         "{home:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Streams admitted by the desk layer (R149–R151)
+// ---------------------------------------------------------------------------
+
+/// Mac-B alone, as its engine thread runs it: its own arbitration, which
+/// never routes another Mac's input, so Mac-A's stream reaches it only
+/// through the desk layer's seat (R149), and a [`SimShim`] with a running
+/// filtering tap over one 100 × 100 display.
+struct Solo {
+    clock: SimClock,
+    shim: SimShim,
+    source: SourceEngine,
+    streams: Streams,
+}
+
+impl Solo {
+    fn new(topology: Topology) -> Solo {
+        let clock = SimClock::new();
+        let display = ShimDisplay {
+            id: 1,
+            uuid: "mac-b-display".into(),
+            is_main: true,
+            is_builtin: false,
+            is_mirror_secondary: false,
+            bounds: Rect::new(0.0, 0.0, 100.0, 100.0),
+        };
+        let mut shim = SimShim::new(clock.clone(), vec![display]);
+        shim.tap_start(TapLocation::Session, TapOption::Filter, capture_mask(26))
+            .unwrap();
+        let streams = Streams::new(topology);
+        let mut source = SourceEngine::new(B);
+        source.arm(&mut shim, EPOCH, &streams);
+        shim.take_calls();
+        Solo {
+            clock,
+            shim,
+            source,
+            streams,
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.clock.now()
+    }
+
+    /// One hardware event at Mac-B's own keyboard or mouse, drained and
+    /// handled at once.
+    fn hw(&mut self, event: Hardware) -> Vec<Outgoing> {
+        self.shim.hardware(event);
+        let mut buf = vec![ShimRecord::default(); 8];
+        let count = self.shim.drain(&mut buf).unwrap();
+        let now = self.now();
+        let mut out = Vec::new();
+        for record in &buf[..count] {
+            self.source
+                .handle_record(&mut self.shim, &mut self.streams, record, now, &mut out);
+        }
+        self.source.end_batch(&mut self.shim, now);
+        out
+    }
+
+    fn sync(&mut self) -> Vec<Outgoing> {
+        let now = self.now();
+        let mut out = Vec::new();
+        self.source
+            .sync(&mut self.shim, &mut self.streams, now, &mut out);
+        out
+    }
+
+    /// The desk layer seats Mac-A's stream on Mac-B at `at`; then the
+    /// engine reconciles, as the next turn of its loop does (R150 item 4).
+    fn seat(&mut self, at: DeskPoint) -> (Option<Vec<(DeviceId, DeviceId)>>, Vec<Outgoing>) {
+        let now = self.now();
+        let ended = self.streams.seat(&A, &B, at, now);
+        (ended, self.sync())
+    }
+}
+
+fn ended_in(out: &[Outgoing]) -> Vec<(DeviceId, DeviceId)> {
+    out.iter()
+        .filter_map(|o| match o {
+            Outgoing::Ended { source, device } => Some((*source, *device)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn dp(x: f64, y: f64) -> DeskPoint {
+    DeskPoint { x, y }
+}
+
+/// R139 item 37 (R149, R150 item 1): a seat ends the device's idle own
+/// stream, places the stream and makes the device receive; nothing else
+/// changes.
+#[test]
+fn seat_places_a_stream_and_ends_the_idle_own_stream() {
+    let mut s = Streams::new(three());
+    s.route(&B, &motion(1, 50.0, 1.0, 0), 0).unwrap();
+    s.route(&C, &motion(1, 50.0, 1.0, 0), 100 * MS).unwrap();
+    let owner = s.owner().copied();
+    let c_session = s.session(&C).cloned();
+    let b_generation = s.generation(&B);
+    assert_eq!(s.seat(&A, &B, dp(150.0, 40.0), 2 * SEC), Some(vec![(B, B)]));
+    assert_eq!(s.target(&A), Some(B));
+    assert_eq!(s.seated(&B), Some(A));
+    assert_eq!(s.incoming(&B), Some(A));
+    assert_eq!(
+        s.position(&A),
+        Some(Position {
+            panel: 1,
+            point: dp(150.0, 40.0)
+        })
+    );
+    let focus = s.focus(&B);
+    assert_eq!(
+        (focus.mode, focus.show, focus.incoming, focus.outgoing),
+        (Mode::Receiving, true, Some(A), None)
+    );
+    // Mac-B's own stream ended as a route onto Mac-B ends it.
+    assert_eq!(s.target(&B), None);
+    assert_eq!(focus.generation, b_generation + 1);
+    assert!(s.held(&B).is_empty());
+    assert_eq!(s.last_input(&B), None);
+    // The seated stream is a new one: owned, a generation above the one it
+    // had, holding nothing, active now.
+    assert_eq!(s.session(&A).and_then(Session::owner), Some(&A));
+    assert_eq!(s.generation(&A), 1);
+    assert!(s.held(&A).is_empty());
+    assert_eq!(s.last_input(&A), Some(2 * SEC));
+    assert_eq!(s.focus(&A).mode, Mode::Sending);
+    // Neither the latest routed source nor any stream not ended changes.
+    assert_eq!(s.owner().copied(), owner);
+    assert_eq!(s.session(&C).cloned(), c_session);
+    assert_eq!(s.targets(), targets(&[(A, B), (C, C)]));
+}
+
+/// R139 item 38 (R149 (a)–(c)): refused without any change.
+#[test]
+fn seat_refused_for_own_device_unknown_device_or_third_stream() {
+    let mut s = Streams::new(three());
+    s.route(&B, &motion(1, 50.0, 1.0, 0), 0).unwrap();
+    let before = s.clone();
+    // (a) A Mac's own stream is never seated on itself.
+    assert_eq!(s.seat(&B, &B, dp(150.0, 50.0), 5 * SEC), None);
+    // (b) A device without a panel.
+    assert_eq!(s.seat(&A, &UNKNOWN, dp(150.0, 50.0), 5 * SEC), None);
+    assert_eq!(s, before);
+    // (c) Mac-C's stream, which entered Mac-B once Mac-B's own stream had
+    // idled, reserves Mac-B.
+    s.route(&C, &motion(1, 50.0, 1.0, 0), 5 * SEC).unwrap();
+    s.route(&C, &motion(2, 50.0, -100.0, 0), 5 * SEC).unwrap();
+    assert_eq!(s.targets(), targets(&[(C, B)]));
+    let before = s.clone();
+    assert_eq!(s.seat(&A, &B, dp(150.0, 50.0), 60 * SEC), None);
+    assert_eq!(s, before);
+}
+
+/// R139 item 39 (R149 (d)): the yield rule of `route_with`, at its exact
+/// threshold.
+#[test]
+fn seat_refused_while_own_stream_is_active_or_holding() {
+    let mut s = Streams::new(two());
+    s.route(&B, &motion(1, 50.0, 1.0, 0), SEC).unwrap();
+    let before = s.clone();
+    assert_eq!(
+        s.seat(&A, &B, dp(150.0, 50.0), SEC + IDLE_YIELD_NS - 1),
+        None
+    );
+    assert_eq!(s, before);
+    assert_eq!(
+        s.seat(&A, &B, dp(150.0, 50.0), SEC + IDLE_YIELD_NS),
+        Some(vec![(B, B)])
+    );
+    // A held key keeps the own stream however long it idles.
+    let mut s = Streams::new(two());
+    s.route(&B, &key(1, true, 0x00, 0), SEC).unwrap();
+    let before = s.clone();
+    assert_eq!(s.seat(&A, &B, dp(150.0, 50.0), 20 * SEC), None);
+    assert_eq!(s, before);
+    s.route(&B, &key(2, false, 0x00, 1), 21 * SEC).unwrap();
+    assert_eq!(
+        s.seat(&A, &B, dp(150.0, 50.0), 21 * SEC + IDLE_YIELD_NS - 1),
+        None
+    );
+    assert_eq!(
+        s.seat(&A, &B, dp(150.0, 50.0), 21 * SEC + IDLE_YIELD_NS),
+        Some(vec![(B, B)])
+    );
+}
+
+/// R139 item 40 (R149): a second seat of the same source on the same
+/// device moves it; a seat replaces the session the source had elsewhere.
+#[test]
+fn reseat_moves_the_same_source() {
+    let mut s = Streams::new(two());
+    s.route(&A, &motion(1, 50.0, 1.0, 0), 0).unwrap();
+    assert_eq!(s.target(&A), Some(A));
+    assert_eq!(s.seat(&A, &B, dp(120.0, 30.0), SEC), Some(vec![]));
+    assert_eq!(s.target(&A), Some(B));
+    assert_eq!(s.generation(&A), 2);
+    assert_eq!(s.seat(&A, &B, dp(180.0, 70.0), 2 * SEC), Some(vec![]));
+    assert_eq!(s.position(&A).map(|p| p.point), Some(dp(180.0, 70.0)));
+    assert_eq!(s.targets(), targets(&[(A, B)]));
+    assert_eq!(s.last_input(&A), Some(2 * SEC));
+}
+
+/// R139 item 41 (R149 item 2): the panel of the device that contains the
+/// point, else the device's first panel in topology order, clamped into its
+/// desk frame.
+#[test]
+fn seat_clamps_into_the_panel_containing_at_or_the_first_panel() {
+    let t = Topology::new(vec![
+        panel(A, 0.0),
+        panel(B, 100.0),
+        panel_at(B, 200.0, 0.0, 100.0),
+    ]);
+    assert_eq!(t.validate(), Ok(()));
+    let first = t.panels[1].frame;
+    let mut s = Streams::new(t);
+    s.seat(&A, &B, dp(250.0, 40.0), 0).unwrap();
+    assert_eq!(
+        s.position(&A),
+        Some(Position {
+            panel: 2,
+            point: dp(250.0, 40.0)
+        })
+    );
+    // On Mac-A's panel, below and right of every panel of Mac-B: the first
+    // panel, clamped, never the nearest one.
+    for (x, y) in [(50.0, 500.0), (900.0, 50.0), (f64::NAN, f64::INFINITY)] {
+        s.seat(&A, &B, dp(x, y), 0).unwrap();
+        let (cx, cy) = first.clamp(x, y);
+        let position = s.position(&A).unwrap();
+        assert_eq!((position.panel, position.point), (1, dp(cx, cy)), "{x} {y}");
+        assert!(first.contains(cx, cy), "{x} {y}");
+    }
+}
+
+/// R139 item 42 (R150 item 2; R8 items 1 and 3, R96): Mac-B's own claiming
+/// input ends the seated stream with `Ended`; input that does not claim
+/// leaves it.
+#[test]
+fn own_claim_ends_a_seated_stream_with_ended() {
+    let mut mac_b = Solo::new(two());
+    let (ended, out) = mac_b.seat(dp(150.0, 50.0));
+    assert_eq!(ended, Some(vec![]));
+    assert!(out.is_empty(), "{out:?}");
+    assert!(mac_b.source.incoming());
+    assert_eq!(mac_b.source.mode(), Mode::Receiving);
+    // A key up, a modifier, and a motion without a delta never claim.
+    for event in [
+        Hardware::Key {
+            vk: 0x00,
+            down: false,
+        },
+        Hardware::Modifier {
+            vk: vk::SHIFT,
+            down: true,
+        },
+        Hardware::Modifier {
+            vk: vk::SHIFT,
+            down: false,
+        },
+        Hardware::Motion { dx: 0.0, dy: 0.0 },
+    ] {
+        mac_b.clock.advance(MS);
+        let out = mac_b.hw(event);
+        assert!(ended_in(&out).is_empty(), "{event:?}: {out:?}");
+        assert_eq!(mac_b.streams.seated(&B), Some(A), "{event:?}");
+    }
+    // Mac-B's mouse takes Mac-B back.
+    mac_b.clock.advance(MS);
+    let out = mac_b.hw(Hardware::Motion { dx: 1.0, dy: 0.0 });
+    assert_eq!(ended_in(&out), vec![(A, B)]);
+    assert_eq!(mac_b.streams.targets(), targets(&[(B, B)]));
+    assert_eq!(mac_b.source.mode(), Mode::Native);
+    assert!(!mac_b.source.incoming());
+    // Seated again once Mac-B idles, a button down takes it back too.
+    mac_b.clock.advance(2 * SEC);
+    let (ended, _) = mac_b.seat(dp(150.0, 50.0));
+    assert_eq!(ended, Some(vec![(B, B)]));
+    mac_b.clock.advance(MS);
+    let out = mac_b.hw(Hardware::Button {
+        button: Button::Left,
+        down: true,
+    });
+    assert_eq!(ended_in(&out), vec![(A, B)]);
+    let out = mac_b.hw(Hardware::Button {
+        button: Button::Left,
+        down: false,
+    });
+    assert!(ended_in(&out).is_empty());
+    assert_eq!(mac_b.source.mode(), Mode::Native);
+}
+
+/// R139 item 43 (R150 item 3, R145): while Mac-A is seated on Mac-B,
+/// Mac-B's own stream on Mac-C cannot route back onto Mac-B, and a recall
+/// ends it instead of bringing it home.
+#[test]
+fn seated_device_blocks_own_return_and_recall_ends_own_stream() {
+    let mut mac_b = Solo::new(three());
+    mac_b.shim.set_cursor(lp(98.0, 50.0));
+    mac_b.hw(Hardware::Motion { dx: 1.0, dy: 0.0 });
+    mac_b.clock.advance(MS);
+    mac_b.hw(Hardware::Motion { dx: 5.0, dy: 0.0 });
+    assert_eq!(mac_b.streams.target(&B), Some(C));
+    assert_eq!(mac_b.source.mode(), Mode::Sending);
+    mac_b.shim.take_calls();
+    // Seated while Mac-B's own stream is on another Mac: nothing ends and
+    // Mac-B keeps sending (R145).
+    let (ended, out) = mac_b.seat(dp(150.0, 50.0));
+    assert_eq!(ended, Some(vec![]));
+    assert!(out.is_empty(), "{out:?}");
+    let focus = mac_b.streams.focus(&B);
+    assert_eq!(
+        (focus.mode, focus.show, focus.incoming, focus.outgoing),
+        (Mode::Sending, true, Some(A), Some(C))
+    );
+    assert_eq!(mac_b.source.mode(), Mode::Sending);
+    assert!(mac_b.source.incoming());
+    assert_eq!(mac_b.shim.take_calls(), vec![SimCall::CursorShow]);
+    // On a locked Mac-C that accepts placement it would be pointing.
+    let mut pointing = mac_b.streams.clone();
+    pointing.offline.insert(C);
+    pointing.cursor_targets.insert(C);
+    assert_eq!(pointing.focus(&B).mode, Mode::Pointing);
+    // Mac-B's mouse stops at Mac-C's left edge.
+    mac_b.clock.advance(MS);
+    let out = mac_b.hw(Hardware::Motion { dx: -50.0, dy: 0.0 });
+    assert!(ended_in(&out).is_empty());
+    assert_eq!(mac_b.streams.target(&B), Some(C));
+    assert_eq!(mac_b.streams.seated(&B), Some(A));
+    assert!(mac_b.streams.position(&B).unwrap().point.x >= 200.0);
+    // A claiming input of Mac-B's goes on to Mac-C: its stream is not
+    // taking anything back.
+    let out = mac_b.hw(Hardware::Button {
+        button: Button::Left,
+        down: true,
+    });
+    assert!(ended_in(&out).is_empty());
+    mac_b.hw(Hardware::Button {
+        button: Button::Left,
+        down: false,
+    });
+    // A recall ends Mac-B's own stream: it cannot enter its screens.
+    let now = mac_b.now();
+    let mut out = Vec::new();
+    mac_b.source.recall(
+        &mut mac_b.shim,
+        &mut mac_b.streams,
+        ReleaseTrigger::PeerLost,
+        now,
+        &mut out,
+    );
+    assert_eq!(
+        out.iter()
+            .filter(|o| matches!(o, Outgoing::Release { target, .. } if *target == C))
+            .count(),
+        1,
+        "{out:?}"
+    );
+    assert_eq!(mac_b.streams.target(&B), None);
+    assert_eq!(mac_b.source.target(), None);
+    assert_eq!(mac_b.streams.seated(&B), Some(A));
+    assert_eq!(mac_b.source.mode(), Mode::Receiving);
+    assert_eq!(mac_b.shim.mode(), TapMode::Pass);
+}
+
+/// R139 item 44 (R150 item 4): the existing reconciliation of `sync` after
+/// a seat ended Mac-B's idle own stream.
+#[test]
+fn sync_after_seat_releases_own_stream_taken_back_and_receives() {
+    let mut mac_b = Solo::new(two());
+    mac_b.hw(Hardware::Motion { dx: 1.0, dy: 0.0 });
+    assert_eq!(mac_b.source.mode(), Mode::Native);
+    mac_b.clock.advance(2 * SEC);
+    let (ended, out) = mac_b.seat(dp(150.0, 50.0));
+    assert_eq!(ended, Some(vec![(B, B)]));
+    assert!(
+        matches!(out.as_slice(), [Outgoing::Release { target, event }]
+            if *target == B && event.body == DeskBody::ReleaseAll),
+        "{out:?}"
+    );
+    let taken = ReleaseTrigger::TakenBack.index();
+    assert_eq!(mac_b.source.counters().releases[taken], 1);
+    assert!(mac_b.source.incoming());
+    assert_eq!(mac_b.source.mode(), Mode::Receiving);
+    assert_eq!(mac_b.source.target(), None);
+    assert_eq!(mac_b.shim.mode(), TapMode::Pass);
+}
+
+/// R139 item 45 (R150 item 5): arming and disarming touch only this Mac's
+/// own stream; a topology without the seated panel, `end` and `reset` end
+/// the seat.
+#[test]
+fn seat_survives_arm_and_disarm_and_ends_with_topology_and_reset() {
+    let mut mac_b = Solo::new(two());
+    mac_b.seat(dp(150.0, 50.0));
+    let now = mac_b.now();
+    let mut out = Vec::new();
+    mac_b.source.disarm(
+        &mut mac_b.shim,
+        &mut mac_b.streams,
+        ReleaseTrigger::DeskStopped,
+        now,
+        &mut out,
+    );
+    assert_eq!(mac_b.source.mode(), Mode::Disarmed);
+    assert_eq!(mac_b.streams.seated(&B), Some(A));
+    mac_b
+        .source
+        .arm(&mut mac_b.shim, Epoch([7; 16]), &mac_b.streams);
+    assert_eq!(mac_b.streams.seated(&B), Some(A));
+    mac_b.sync();
+    assert!(mac_b.source.incoming());
+    assert_eq!(mac_b.source.mode(), Mode::Receiving);
+    // `end` removes it and says where it was.
+    assert_eq!(mac_b.streams.end(&A), Some(B));
+    assert_eq!(mac_b.streams.seated(&B), None);
+    assert_eq!(mac_b.streams.last_input(&A), None);
+    assert_eq!(mac_b.streams.end(&A), None);
+    // A layout that keeps Mac-B's panel keeps it; one without Mac-B ends it.
+    let mut s = Streams::new(two());
+    s.seat(&A, &B, dp(150.0, 50.0), 0).unwrap();
+    s.set_topology(Topology::new(vec![panel(B, 100.0)]));
+    assert_eq!(s.target(&A), Some(B));
+    assert_eq!(s.position(&A).map(|p| p.panel), Some(0));
+    s.set_topology(Topology::new(vec![panel(A, 0.0)]));
+    assert_eq!(s.target(&A), None);
+    assert_eq!(s.last_input(&A), None);
+    // `reset` forgets it.
+    s.set_topology(two());
+    s.seat(&A, &B, dp(150.0, 50.0), 0).unwrap();
+    s.reset();
+    assert_eq!(s.seated(&B), None);
+    assert_eq!(s.last_input(&A), None);
+}
+
+/// R139 item 46 (R151): the time of the latest routed input or seat,
+/// forgotten when the stream ends.
+#[test]
+fn last_input_follows_route_and_seat_and_clears_on_end() {
+    let mut s = Streams::new(three());
+    assert_eq!(s.last_input(&A), None);
+    s.route(&A, &motion(1, 50.0, 1.0, 0), 10).unwrap();
+    assert_eq!(s.last_input(&A), Some(10));
+    s.route(&A, &key(2, true, 0x00, 1), 20).unwrap();
+    s.route(&A, &key(3, false, 0x00, 1), 30).unwrap();
+    assert_eq!(s.last_input(&A), Some(30));
+    // A route that returns `None` records nothing.
+    assert!(s.route(&A, &motion(3, 50.0, 1.0, 1), 40).is_none());
+    assert_eq!(s.last_input(&A), Some(30));
+    // A seat records its time; `end` forgets it.
+    s.seat(&A, &B, dp(150.0, 50.0), 50).unwrap();
+    assert_eq!(s.last_input(&A), Some(50));
+    s.end(&A);
+    assert_eq!(s.last_input(&A), None);
+    // Ended by another stream's route: Mac-B's own claim.
+    s.seat(&A, &B, dp(150.0, 50.0), 60).unwrap();
+    let back = s.route(&B, &motion(1, 50.0, 1.0, 0), 70).unwrap();
+    assert_eq!(back.ended, vec![(A, B)]);
+    assert_eq!(s.last_input(&A), None);
+    assert_eq!(s.last_input(&B), Some(70));
+    // Ended by another stream's seat: Mac-C's seat on the idle Mac-B.
+    let later = 70 + IDLE_YIELD_NS;
+    assert_eq!(s.seat(&C, &B, dp(150.0, 50.0), later), Some(vec![(B, B)]));
+    assert_eq!(s.last_input(&B), None);
+    assert_eq!(s.last_input(&C), Some(later));
+    s.reset();
+    assert_eq!(s.last_input(&C), None);
 }

@@ -6,13 +6,16 @@
 // docs/third-party/flowbar-MIT.txt (docs/DESK_INPUT_SPEC.md R4).
 
 //! Routing of desk streams (docs/DESK_INPUT_SPEC.md R8 items 1–3, R106–R117,
-//! R145) and the source engine that drives this Mac's shim.
+//! R145, R149–R151) and the source engine that drives this Mac's shim.
 //!
 //! - [`Streams`] is the arbitration state of the whole desk, ported from
 //!   Flowbar's `DeskStreams` and `DeskSession`: each source Mac's stream
 //!   has its own position; a destination is exclusive; a Mac's own input
 //!   takes it back; a stream that stays on its own Mac yields after 1.5 s
 //!   idle with nothing held; and only some inputs may claim (R8 item 3).
+//!   The desk layer seats another Mac's stream that it admitted onto this
+//!   Mac, so the same rules apply to it ([`Streams::seat`],
+//!   [`Streams::last_input`], R149–R151).
 //! - [`Mode`] and [`Focus`] are what each Mac is told to be (R8 item 1).
 //! - [`SourceEngine`] consumes this Mac's shim records, routes them through
 //!   [`Streams`], issues the shim commands in the orders the specification
@@ -555,6 +558,114 @@ impl Streams {
         self.activity.remove(source);
     }
 
+    /// Whether `other`'s stream, which is on `device`, keeps `device` from
+    /// every other stream (R8 item 3; Flowbar `DeskStreams`): any other
+    /// Mac's stream reserves its destination until it leaves; a Mac's own
+    /// stream yields only after [`IDLE_YIELD_NS`] without input, with
+    /// nothing held. [`Streams::route_with`] and [`Streams::seat`] (R149
+    /// (d)) apply the same rule.
+    fn reserves(&self, other: &DeviceId, device: &DeviceId, now_ns: u64) -> bool {
+        let idle_since = self.activity.get(other).copied().unwrap_or(now_ns);
+        other != device
+            || now_ns.saturating_sub(idle_since) < IDLE_YIELD_NS
+            || !self.held(other).is_empty()
+    }
+
+    /// The engine-clock time of `source`'s latest input that
+    /// [`Streams::route_with`] routed (it returned `Some`) or of its latest
+    /// successful [`Streams::seat`]; `None` if neither happened or after
+    /// its activity was forgotten ([`Streams::end`], [`Streams::reset`], or
+    /// its stream ended by another stream's route or seat). With
+    /// [`Streams::held`] and [`Streams::target`] it tells the desk layer
+    /// whether this Mac's own input is active on its own displays with the
+    /// clock and the 1.5 s threshold arbitration uses (R151, R8 item 1).
+    /// Reads no clock and allocates nothing.
+    pub fn last_input(&self, source: &DeviceId) -> Option<u64> {
+        self.activity.get(source).copied()
+    }
+
+    /// Seats `source`'s stream on `device` at desk point `at` (R149): the
+    /// desk layer admitted another Mac's stream onto `device` (normally this
+    /// Mac), whose own arbitration never routes that stream's input. From
+    /// then on R8 items 1 and 3, R96 and R145 treat it as a stream that
+    /// [`Streams::route_with`] routed onto `device` (R150).
+    ///
+    /// Refused, with `None` and no change, when (a) `source == device`, (b)
+    /// the topology has no panel of `device`, (c) a third source's stream
+    /// (neither `source` nor `device`) is on `device`, or (d) `device`'s own
+    /// stream is on `device` and still reserves it under the yield rule of
+    /// [`Streams::route_with`]. Otherwise every other stream on `device`
+    /// ends as a route onto it would end it; `source`'s session is replaced
+    /// by one it owns, a generation above the one it had, on the panel of
+    /// `device` whose desk frame contains `at` (else the first panel of
+    /// `device`), clamped into that frame; `source` holds nothing and its
+    /// activity is `now_ns`. [`Streams::owner`] and every session that did
+    /// not end are unchanged. Returns the ended (source, device) pairs in
+    /// ascending source order, empty when nothing ended (a second seat of
+    /// the same source on the same device moves it). Deterministic:
+    /// `now_ns` is the engine clock, never read here.
+    pub fn seat(
+        &mut self,
+        source: &DeviceId,
+        device: &DeviceId,
+        at: DeskPoint,
+        now_ns: u64,
+    ) -> Option<Vec<(DeviceId, DeviceId)>> {
+        // R149 (a).
+        if source == device {
+            return None;
+        }
+        // R149 (b).
+        let first = self
+            .topology
+            .panels
+            .iter()
+            .position(|p| p.device == *device)?;
+        // `targets` is ordered by source, so the ended list is too (R149).
+        let on_device: Vec<DeviceId> = self
+            .targets()
+            .into_iter()
+            .filter(|(other, target)| target == device && other != source)
+            .map(|(other, _)| other)
+            .collect();
+        for other in &on_device {
+            // R149 (c): a third source's stream; (d): `device`'s own stream
+            // that is not idle or holds a key or button.
+            if other != device || self.reserves(other, device, now_ns) {
+                return None;
+            }
+        }
+        let index = self
+            .topology
+            .panels
+            .iter()
+            .position(|p| p.device == *device && p.frame.contains(at.x, at.y))
+            .unwrap_or(first);
+        // `Rect::clamp` also brings a coordinate that is not finite into
+        // the frame (R149 item 2, R11).
+        let (x, y) = self.topology.panels[index].frame.clamp(at.x, at.y);
+        let position = Position {
+            panel: index,
+            point: DeskPoint { x, y },
+        };
+        // R149 item 1: as `route_with` ends the streams on its destination.
+        let mut ended = Vec::with_capacity(on_device.len());
+        for other in on_device {
+            self.end_session(&other);
+            ended.push((other, *device));
+        }
+        // R149 item 2: a new stream, as at a claim, so an input stamped
+        // with an earlier generation never claims (R8 item 3).
+        let session = self.sessions.entry(*source).or_default();
+        session.owner = Some(*source);
+        session.position = Some(position);
+        session.generation += 1;
+        // R149 item 3; `owner` stays as it was (item 4).
+        self.held.insert(*source, HeldSet::EMPTY);
+        self.activity.insert(*source, now_ns);
+        Some(ended)
+    }
+
     /// Routes one input of `source` at `now_ns` (Flowbar `DeskStreams.route`).
     pub fn route(&mut self, source: &DeviceId, input: &RouteInput, now_ns: u64) -> Option<Route> {
         self.route_with(source, input, now_ns, false)
@@ -604,12 +715,7 @@ impl Streams {
         // A local stream yields only after being idle, with nothing held.
         let mut blocked: BTreeSet<DeviceId> = others
             .iter()
-            .filter(|(other, device)| {
-                let idle_since = self.activity.get(other).copied().unwrap_or(now_ns);
-                other != device
-                    || now_ns.saturating_sub(idle_since) < IDLE_YIELD_NS
-                    || !self.held(other).is_empty()
-            })
+            .filter(|(other, device)| self.reserves(other, device, now_ns))
             .map(|(_, device)| *device)
             .collect();
         if solid {

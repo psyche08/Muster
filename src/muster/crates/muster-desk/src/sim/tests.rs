@@ -9,7 +9,7 @@
 // docs/third-party/flowbar-MIT.txt (docs/DESK_INPUT_SPEC.md R4).
 
 //! Desk tests over the simulator: the ported Flowbar desk tests (R139
-//! item 22) and R139 items 8 (the trigger sweep), 15, 32, 33 and 36.
+//! item 22) and R139 items 8 (the trigger sweep), 15, 32, 33, 36 and 47.
 //! Mac-A, Mac-B and Mac-C are synthetic.
 
 use super::*;
@@ -1230,4 +1230,75 @@ fn stalled_engine_restores_local_control_in_the_shim() {
         desk.sharing.last_pause().map(|p| p.reason),
         Some(PauseReason::Interrupted(Interruption::Watchdog))
     );
+}
+
+/// R149, R150 (R139 item 47): seating Mac-A's stream on Mac-B through the
+/// desk layer leaves the desk as routing Mac-A's input onto Mac-B does: the
+/// same streams and positions, the same focus for both Macs, Mac-B's idle
+/// own stream released as taken back, and on Mac-B's own claim the same
+/// `Ended` for Mac-A's stream and the same desk afterwards.
+#[test]
+fn seat_matches_a_routed_entry() {
+    // Mac-B's own stream is on Mac-B and has idled past the yield.
+    let idle_b = || {
+        let mut desk = started(&[A, B]);
+        desk.motion(B, 1.0, 0.0);
+        desk.step(2_000 * MS);
+        desk.take_log();
+        desk
+    };
+    let mut routed = idle_b();
+    cross_right(&mut routed, A, 10.0);
+    let entry = routed.streams.position(&A).expect("Mac-A's stream");
+    assert_eq!(routed.streams.device_at(entry), Some(B));
+    let mut seated = idle_b();
+    assert_eq!(seated.seat(A, B, entry.point), Some(vec![(B, B)]));
+
+    let same = |routed: &SimDesk, seated: &SimDesk| {
+        assert_eq!(seated.streams.targets(), routed.streams.targets());
+        assert_eq!(seated.streams.position(&A), routed.streams.position(&A));
+        for id in [A, B] {
+            assert_eq!(seated.streams.focus(&id), routed.streams.focus(&id), "{id}");
+            assert_eq!(mode(seated, id), mode(routed, id), "{id}");
+            assert_eq!(
+                mac(seated, id).source.incoming(),
+                mac(routed, id).source.incoming(),
+                "{id}"
+            );
+        }
+    };
+    same(&routed, &seated);
+    assert_eq!(routed.streams.targets().get(&A), Some(&B));
+    let focus = seated.streams.focus(&B);
+    assert_eq!(
+        (focus.mode, focus.show, focus.incoming),
+        (Mode::Receiving, true, Some(A))
+    );
+    let taken = ReleaseTrigger::TakenBack.index();
+    for desk in [&routed, &seated] {
+        assert_eq!(mac(desk, B).source.counters().releases[taken], 1);
+    }
+
+    // Mac-B's mouse takes Mac-B back from Mac-A's stream in both.
+    for desk in [&mut routed, &mut seated] {
+        desk.take_log();
+        desk.motion(B, 1.0, 0.0);
+        let ended: Vec<(DeviceId, DeviceId)> = desk
+            .take_log()
+            .into_iter()
+            .filter_map(|(from, o)| match o {
+                Outgoing::Ended { source, device } => Some((from, source, device)),
+                _ => None,
+            })
+            .map(|(from, source, device)| {
+                assert_eq!(from, B);
+                (source, device)
+            })
+            .collect();
+        assert_eq!(ended, vec![(A, B)]);
+        assert_eq!(desk.streams.targets().get(&B), Some(&B));
+        assert_eq!(mode(desk, A), Mode::Idle);
+        assert_eq!(mode(desk, B), Mode::Native);
+    }
+    same(&routed, &seated);
 }
