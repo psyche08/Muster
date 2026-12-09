@@ -59,8 +59,9 @@ ALLOWED = {
     "muster-desk": {"muster-core", "muster-proto"},
     # OS adapters: what only the operating system provides, behind traits.
     # The monitors helper and its client (ADR 0432) speak muster-monitors'
-    # types; muster-monitors never depends back.
-    "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core", "muster-monitors"},
+    # types; muster-monitors never depends back. The macOS input adapter
+    # serves the desk engine (ADR 0424).
+    "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core", "muster-monitors", "muster-desk"},
     # Composition: the daemon and its command line.
     "muster-secure-surface": {"muster-local"},
     "musterd": {

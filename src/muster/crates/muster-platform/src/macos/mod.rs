@@ -8,6 +8,7 @@ mod ax_port;
 pub mod blackout;
 pub mod bundle;
 pub mod codesign;
+pub mod desk_input;
 pub mod events;
 pub mod flowbar;
 pub mod ghostty;
