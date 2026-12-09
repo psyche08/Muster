@@ -1,15 +1,18 @@
 //! The fake input adapter (ADR 0428): a [`Shim`] with no OS behind it, which
-//! the desk engine drives exactly as it will drive the macOS adapter (S9).
+//! the desk engine drives as it drives the macOS adapter (ADR 0429).
 //!
 //! It builds on every target. It records what the target engine posts, so
 //! tests can see a visitor's input arrive, and reports the displays it was
 //! given, which a test can change as a hotplug would. A *ready* adapter
 //! (tests only) lets the desk run; a *down* one answers
-//! `Status{UNAVAILABLE, [ADAPTER_DOWN]}` and every `Enter` is refused. No
-//! shipped build starts the desk service in this slice, and `desk.v1` is
-//! advertised only while a ready fake adapter runs.
+//! `Status{UNAVAILABLE, [ADAPTER_DOWN]}` and every `Enter` is refused. Only
+//! a macOS daemon started with the input adapter, or a test with a ready
+//! fake adapter, advertises `desk.v1`. On macOS, tests can also run the
+//! fake adapter on an engine thread of the macOS adapter's kind
+//! ([`super::mac`]), so the wiring is tested without a tap, an injected
+//! event or a permission.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use muster_desk::doc::InventoryPanel;
 use muster_desk::event::{Button, Delta, LocalPoint};
@@ -63,6 +66,8 @@ pub enum Injected {
     },
     /// `release_all`: everything injected went up.
     ReleaseAll,
+    /// Locked Use's inhibit was set or cleared (R64, R94).
+    Inhibit(bool),
     /// A pointer-only visitor placed the cursor.
     Warp {
         x: f64,
@@ -77,9 +82,26 @@ pub enum Injected {
 /// The fake adapter. Clones share the record of injections.
 pub struct FakeAdapter {
     ready: bool,
-    displays: Vec<FakeDisplay>,
+    /// Shared with the desk engine, which changes them as a hotplug would
+    /// while the adapter runs on an engine thread.
+    displays: Arc<Mutex<Vec<FakeDisplay>>>,
     log: Arc<Mutex<Vec<Injected>>>,
     keys: u128,
+    /// Keys the system reports down though nobody presses them: what a
+    /// crashed daemon left (R144).
+    stuck: u128,
+    /// Locked Use's inhibit (R64): every post and warp is refused.
+    inhibited: bool,
+    /// A failure the next engine-thread check reports once (R143); shared
+    /// with siblings.
+    fault: Arc<Mutex<Option<AdapterFailure>>>,
+    /// `tap_start` (true) and `tap_stop` (false) calls, shared with
+    /// siblings; the tap retry's tests read them (R87).
+    taps: Arc<Mutex<Vec<bool>>>,
+    /// `tap_start` fails, as a tap macOS keeps disabled does.
+    refuse_taps: bool,
+    /// `permissions` cannot be read: readiness never comes (R143).
+    refuse_permissions: bool,
     buttons: u32,
     caps: bool,
     mode: TapMode,
@@ -100,9 +122,15 @@ impl FakeAdapter {
     fn new(ready: bool, displays: Vec<FakeDisplay>) -> FakeAdapter {
         FakeAdapter {
             ready,
-            displays,
+            displays: Arc::new(Mutex::new(displays)),
             log: Arc::default(),
             keys: 0,
+            stuck: 0,
+            inhibited: false,
+            fault: Arc::default(),
+            taps: Arc::default(),
+            refuse_taps: false,
+            refuse_permissions: false,
             buttons: 0,
             caps: false,
             mode: TapMode::Pass,
@@ -110,8 +138,56 @@ impl FakeAdapter {
         }
     }
 
-    /// Whether this Mac may advertise `desk.v1`: only a ready fake adapter
-    /// under test does in this slice.
+    /// Virtual keys the system still reports down, not physically pressed,
+    /// as a crash with an injected modifier down leaves them (R144).
+    pub fn with_stuck_keys(mut self, vks: &[u16]) -> FakeAdapter {
+        for vk in vks {
+            self.stuck |= 1u128.checked_shl(u32::from(*vk)).unwrap_or(0);
+        }
+        self
+    }
+
+    /// The adapter fails with `failure` at the engine thread's first check
+    /// (R143); a restarted sibling runs.
+    pub fn failing(self, failure: AdapterFailure) -> FakeAdapter {
+        *self.fault.lock().unwrap_or_else(PoisonError::into_inner) = Some(failure);
+        self
+    }
+
+    /// A fresh adapter as a restart creates one: nothing held, the same
+    /// record of injections, displays and pending failure.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn sibling(&self) -> FakeAdapter {
+        FakeAdapter {
+            displays: self.displays.clone(),
+            log: self.log.clone(),
+            fault: self.fault.clone(),
+            taps: self.taps.clone(),
+            refuse_taps: self.refuse_taps,
+            refuse_permissions: self.refuse_permissions,
+            ..FakeAdapter::new(self.ready, Vec::new())
+        }
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn refusing_taps(mut self) -> FakeAdapter {
+        self.refuse_taps = true;
+        self
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn refusing_permissions(mut self) -> FakeAdapter {
+        self.refuse_permissions = true;
+        self
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn taps(&self) -> Arc<Mutex<Vec<bool>>> {
+        self.taps.clone()
+    }
+
+    /// Whether this Mac may advertise `desk.v1`: a ready fake adapter under
+    /// test.
     pub(crate) fn advertises(&self) -> bool {
         self.ready
     }
@@ -132,7 +208,7 @@ impl FakeAdapter {
 
     /// This Mac's own displays for its `Inventory`.
     pub(crate) fn inventory_panels(&self) -> Vec<InventoryPanel> {
-        self.displays
+        self.current()
             .iter()
             .map(|d| InventoryPanel {
                 uuid: d.uuid.clone(),
@@ -144,18 +220,40 @@ impl FakeAdapter {
     }
 
     /// A display was plugged in or unplugged, or changed size.
-    pub(crate) fn set_displays(&mut self, displays: Vec<FakeDisplay>) {
-        self.displays = displays;
+    pub(crate) fn set_displays(&self, displays: Vec<FakeDisplay>) {
+        *self.displays.lock().unwrap_or_else(PoisonError::into_inner) = displays;
+    }
+
+    /// The displays, shared with clones of this handle.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn displays_handle(&self) -> Arc<Mutex<Vec<FakeDisplay>>> {
+        self.displays.clone()
+    }
+
+    fn current(&self) -> Vec<FakeDisplay> {
+        self.displays
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn log(&self) -> Arc<Mutex<Vec<Injected>>> {
         self.log.clone()
     }
 
+    /// R64: while inhibit is set every post and warp is refused.
+    fn allowed(&self) -> ShimResult<()> {
+        if self.inhibited {
+            Err(muster_desk::ShimError::Inhibited)
+        } else {
+            Ok(())
+        }
+    }
+
     fn record(&self, injected: Injected) {
         self.log
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .push(injected);
     }
 }
@@ -173,9 +271,21 @@ impl Shim for FakeAdapter {
         Ok(())
     }
     fn tap_start(&mut self, _: TapLocation, _: TapOption, mask: u64) -> ShimResult<u64> {
-        Ok(mask)
+        self.taps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(true);
+        if self.refuse_taps {
+            Err(muster_desk::ShimError::Tap)
+        } else {
+            Ok(mask)
+        }
     }
     fn tap_stop(&mut self) -> ShimResult<()> {
+        self.taps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(false);
         Ok(())
     }
     fn drain(&mut self, _: &mut [ShimRecord]) -> ShimResult<usize> {
@@ -198,6 +308,7 @@ impl Shim for FakeAdapter {
         _: u8,
         _: u64,
     ) -> ShimResult<Posted> {
+        self.allowed()?;
         self.record(Injected::Motion { x: at.x, y: at.y });
         Ok(Posted::Done)
     }
@@ -209,6 +320,7 @@ impl Shim for FakeAdapter {
         _: u8,
         _: u64,
     ) -> ShimResult<Posted> {
+        self.allowed()?;
         let bit = 1u32.checked_shl(u32::from(button.number())).unwrap_or(0);
         let held = self.buttons & bit != 0;
         if !down && !held {
@@ -226,10 +338,12 @@ impl Shim for FakeAdapter {
         Ok(Posted::Done)
     }
     fn post_scroll(&mut self, at: LocalPoint, _: &ScrollPost, _: u64) -> ShimResult<Posted> {
+        self.allowed()?;
         self.record(Injected::Scroll { x: at.x, y: at.y });
         Ok(Posted::Done)
     }
     fn post_key(&mut self, vk: u16, down: bool, _: bool, _: u64, _: u8) -> ShimResult<Posted> {
+        self.allowed()?;
         let bit = 1u128.checked_shl(u32::from(vk)).unwrap_or(0);
         if !down && self.keys & bit == 0 {
             return Ok(Posted::Noop);
@@ -249,7 +363,9 @@ impl Shim for FakeAdapter {
         self.record(Injected::ReleaseAll);
         Ok(released)
     }
-    fn set_inhibit(&mut self, _: bool) -> ShimResult<()> {
+    fn set_inhibit(&mut self, on: bool) -> ShimResult<()> {
+        self.inhibited = on;
+        self.record(Injected::Inhibit(on));
         Ok(())
     }
     fn injected_state(&mut self) -> ShimResult<InjectedState> {
@@ -260,15 +376,19 @@ impl Shim for FakeAdapter {
     }
     fn post_repair_up(
         &mut self,
-        _: RepairKind,
+        kind: RepairKind,
         code: u16,
         _: Option<LocalPoint>,
         _: u64,
     ) -> ShimResult<Posted> {
+        if kind == RepairKind::Key {
+            self.stuck &= !1u128.checked_shl(u32::from(code)).unwrap_or(0);
+        }
         self.record(Injected::RepairUp { code });
         Ok(Posted::Done)
     }
     fn warp(&mut self, at: LocalPoint, _: bool) -> ShimResult<()> {
+        self.allowed()?;
         self.record(Injected::Warp { x: at.x, y: at.y });
         Ok(())
     }
@@ -286,7 +406,7 @@ impl Shim for FakeAdapter {
     }
     fn displays(&mut self) -> ShimResult<Vec<ShimDisplay>> {
         Ok(self
-            .displays
+            .current()
             .iter()
             .enumerate()
             .map(|(i, d)| ShimDisplay {
@@ -322,7 +442,7 @@ impl Shim for FakeAdapter {
     fn key_state(&mut self, vk: u16) -> ShimResult<HeldState> {
         let bit = 1u128.checked_shl(u32::from(vk)).unwrap_or(0);
         Ok(HeldState {
-            down: self.keys & bit != 0,
+            down: (self.keys | self.stuck) & bit != 0,
             physically_down: false,
         })
     }
@@ -337,6 +457,9 @@ impl Shim for FakeAdapter {
         Ok(0.0)
     }
     fn permissions(&mut self) -> ShimResult<InputPermissions> {
+        if self.refuse_permissions {
+            return Err(muster_desk::ShimError::Denied);
+        }
         let access = if self.ready {
             Access::Granted
         } else {
@@ -352,6 +475,23 @@ impl Shim for FakeAdapter {
     }
     fn request(&mut self, _: PermissionRequest) -> ShimResult<InputPermissions> {
         self.permissions()
+    }
+}
+
+/// The fake adapter on an engine thread of the macOS adapter's kind (tests
+/// of the wiring, ADR 0429): it runs no tap, and reports a failure only
+/// when a test asked for one ([`FakeAdapter::failing`]).
+#[cfg(target_os = "macos")]
+impl muster_platform::macos::desk_input::EngineShim for FakeAdapter {
+    fn tap_running(&self) -> bool {
+        false
+    }
+
+    fn fault(&self) -> Option<AdapterFailure> {
+        self.fault
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
 

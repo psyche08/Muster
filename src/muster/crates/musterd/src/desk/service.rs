@@ -17,6 +17,7 @@ use muster_desk::event::{DeskBody, DeskEvent, Epoch};
 use muster_desk::wire::{self, Incoming, Reader, StreamRole, WireError};
 use muster_desk::{Panel, Stamp, Tile};
 use muster_net::node::Node;
+use muster_platform::session_signals::Signal;
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
 use muster_proto::v1;
@@ -25,9 +26,11 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use super::adapter::{Adapter, Reach, Spec};
 use super::engine::Engine;
-use super::fake::{FakeAdapter, FakeDisplay, Injected};
+use super::fake::{FakeDisplay, Injected};
 use super::policy::{self, Advert};
+use super::session::Feed;
 use crate::{Daemon, Error};
 
 /// The muster-net service version of `desk.v1`.
@@ -147,35 +150,62 @@ pub(crate) struct DeskService {
     adverts: Arc<Adverts>,
     advertises: bool,
     injected: Arc<Mutex<Vec<Injected>>>,
+    /// What the will-sleep hook and Locked Use reach of the adapter.
+    reach: Reach,
     cancel: CancellationToken,
     task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
 }
 
 impl DeskService {
-    pub(crate) fn start(daemon: &Arc<Daemon>, adapter: FakeAdapter) -> Arc<DeskService> {
+    /// Starts the service with the adapter `spec` names. The macOS adapter
+    /// reads the daemon's session signals; a test adapter gets a feed of its
+    /// own, which the test drives ([`DeskHandle::session`]).
+    pub(crate) async fn start(daemon: &Arc<Daemon>, spec: Spec) -> Arc<DeskService> {
         let (tx, rx) = mpsc::channel(INBOX);
         let adverts = Arc::new(Adverts::default());
+        let kind = match &spec {
+            Spec::Fake(fake) if fake.advertises() => "test adapter",
+            Spec::Fake(_) => "adapter down",
+            #[cfg(target_os = "macos")]
+            Spec::Mac => "macOS input adapter",
+            #[cfg(target_os = "macos")]
+            Spec::FakeThread(_) => "test adapter on an engine thread",
+        };
+        #[cfg(target_os = "macos")]
+        let feed = if matches!(spec, Spec::Mac) {
+            daemon.desk.feed()
+        } else {
+            Arc::new(Feed::default())
+        };
+        #[cfg(not(target_os = "macos"))]
+        let feed = Arc::new(Feed::default());
+        let (mut adapter, reach) = Adapter::new(daemon.device_id(), &daemon.config.dir, spec, feed);
+        adapter.start().await;
         let advertises = adapter.advertises();
         let injected = adapter.log();
         let cancel = CancellationToken::new();
-        let engine = Engine::new(daemon, adapter, tx.clone(), adverts.clone());
-        let task = tokio::spawn(engine.run(rx, cancel.clone()));
-        log::info!(
-            "desk service started ({})",
-            if advertises {
-                "test adapter"
-            } else {
-                "adapter down"
-            }
+        let engine = Engine::new(
+            daemon,
+            adapter,
+            reach.feed().clone(),
+            tx.clone(),
+            adverts.clone(),
         );
+        let task = tokio::spawn(engine.run(rx, cancel.clone()));
+        log::info!("desk service started ({kind})");
         Arc::new(DeskService {
             tx,
             adverts,
             advertises,
             injected,
+            reach,
             cancel,
             task: tokio::sync::Mutex::new(Some(task)),
         })
+    }
+
+    pub(crate) fn reach(&self) -> &Reach {
+        &self.reach
     }
 
     pub(crate) fn advertises(&self) -> bool {
@@ -1030,13 +1060,15 @@ pub(crate) enum Command {
         peer: DeviceId,
         reply: oneshot::Sender<()>,
     },
-    /// The fake adapter's displays changed.
+    /// The fake adapter's displays changed; on an engine thread they are
+    /// reported at its next display read.
     SetDisplays(Vec<FakeDisplay>, oneshot::Sender<()>),
     AdmitDelay(Duration, oneshot::Sender<()>),
 }
 
 /// Drives a running desk service from tests: the source side stands in for
-/// the input adapter's captured events until S9 wires the real one.
+/// the input adapter's captured events, and the session signals, the
+/// will-sleep hook and Locked Use's inhibit are driven by hand.
 #[derive(Clone)]
 pub struct DeskHandle {
     service: Arc<DeskService>,
@@ -1117,6 +1149,43 @@ impl DeskHandle {
         self.service
             .ask(|reply| Command::AdmitDelay(delay, reply))
             .await;
+    }
+
+    /// A session signal on this Mac (ADR 0427), as the daemon's signals
+    /// thread reports it to the macOS adapter's service.
+    pub fn session(&self, signal: Signal) {
+        self.service.reach.feed().signal(signal);
+    }
+
+    /// The system is going to sleep: the signal, then the will-sleep hook
+    /// on a thread of its own, as `session_signals` runs it. Returns when
+    /// the acknowledgement would be sent, and how long the hook took.
+    pub async fn will_sleep(&self) -> Duration {
+        self.session(Signal::WillSleep);
+        let service = self.service.clone();
+        tokio::task::spawn_blocking(move || {
+            let started = Instant::now();
+            service.reach.will_sleep();
+            started.elapsed()
+        })
+        .await
+        .unwrap_or(Duration::MAX)
+    }
+
+    /// Locked Use asks for inhibit (R94); whether it was acknowledged.
+    pub async fn inhibit(&self) -> bool {
+        let service = self.service.clone();
+        tokio::task::spawn_blocking(move || service.reach.inhibit().acknowledges())
+            .await
+            .unwrap_or(false)
+    }
+
+    /// Locked Use clears inhibit (R94); whether it was cleared.
+    pub async fn clear_inhibit(&self, relocked: bool, cover_released: bool) -> bool {
+        let service = self.service.clone();
+        tokio::task::spawn_blocking(move || service.reach.clear_inhibit(relocked, cover_released))
+            .await
+            .unwrap_or(false)
     }
 
     /// What the fake adapter injected.

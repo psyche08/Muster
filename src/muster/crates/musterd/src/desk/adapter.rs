@@ -1,0 +1,513 @@
+//! The desk engine's input adapter (ADR 0429): the target engine, the shim
+//! it injects through, and what other threads reach of them.
+//!
+//! [`Adapter::Fake`] keeps the fake adapter (ADR 0428) and its target
+//! engine in the desk engine's task, behind a lock the will-sleep hook can
+//! take: every platform's tests, and the only adapter off macOS, where no
+//! shipped build starts the desk. On macOS [`Adapter::Thread`] drives an
+//! engine thread through jobs ([`super::mac`]): the macOS input adapter in
+//! the daemon, or the fake adapter on an engine thread in tests.
+//!
+//! Either way the crash record `desk.held` follows what the target engine
+//! holds (R144), the will-sleep hook releases everything injected before
+//! the sleep is acknowledged, and Locked Use's inhibit fence (R94) is
+//! answered here.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+#[cfg(target_os = "macos")]
+use std::time::Duration;
+use std::time::Instant;
+
+use muster_core::DeviceId;
+use muster_desk::doc::InventoryPanel;
+use muster_desk::event::{DeskEvent, DeskPoint, Epoch};
+use muster_desk::policy::{Availability, Inhibit, InhibitAck, ReadinessState, Suspension, recover};
+#[cfg(target_os = "macos")]
+use muster_desk::shim::{Shim, ShimError};
+use muster_desk::validate::Gates;
+use muster_desk::{Panel, Refusal, ReleaseTrigger, TargetConfig, TargetEngine};
+
+use super::fake::{FakeAdapter, FakeDisplay, Injected};
+use super::held::HeldFile;
+use super::session::Feed;
+
+#[cfg(target_os = "macos")]
+use super::mac::{self, Runner, Spawner, ThreadSide};
+
+/// How long the will-sleep hook waits for the engine thread's release, within
+/// the 1 s the acknowledgement waits for every hook (ADR 0427).
+#[cfg(target_os = "macos")]
+pub(crate) const RELEASE_BEFORE_SLEEP: Duration = Duration::from_millis(900);
+
+/// How long Locked Use waits for the inhibit acknowledgement (R94).
+#[cfg(target_os = "macos")]
+pub(crate) const INHIBIT_TIMEOUT: Duration =
+    Duration::from_nanos(muster_desk::policy::INHIBIT_ACK_TIMEOUT_NS);
+
+/// Which adapter a desk service runs with.
+pub(crate) enum Spec {
+    /// The fake adapter in the desk engine's task.
+    Fake(FakeAdapter),
+    /// The macOS input adapter on its engine thread.
+    #[cfg(target_os = "macos")]
+    Mac,
+    /// The fake adapter on an engine thread of the macOS adapter's kind.
+    #[cfg(target_os = "macos")]
+    FakeThread(FakeAdapter),
+}
+
+/// The fake adapter and its target engine, in the desk engine's task.
+pub(crate) struct Local {
+    pub(crate) target: TargetEngine,
+    pub(crate) shim: FakeAdapter,
+    held: HeldFile,
+}
+
+impl Local {
+    fn parts(&mut self) -> (&mut TargetEngine, &mut FakeAdapter, &mut HeldFile) {
+        (&mut self.target, &mut self.shim, &mut self.held)
+    }
+}
+
+pub(crate) enum Adapter {
+    Fake(Arc<Mutex<Local>>),
+    #[cfg(target_os = "macos")]
+    Thread(Box<ThreadSide>),
+}
+
+/// What an engine thread reports, and what the desk engine does about it.
+#[cfg(target_os = "macos")]
+pub(crate) use super::mac::{Effect, Message};
+/// No engine thread runs off macOS, so nothing reports.
+#[cfg(not(target_os = "macos"))]
+pub(crate) type Message = std::convert::Infallible;
+pub(crate) type Messages = tokio::sync::mpsc::UnboundedReceiver<Message>;
+
+impl Adapter {
+    /// The adapter `spec` names, with the crash record in `dir`, and what
+    /// other threads reach of it. The fake adapter in the task replays the
+    /// record at once; an engine thread does it in its first job (R144).
+    pub(crate) fn new(me: DeviceId, dir: &Path, spec: Spec, feed: Arc<Feed>) -> (Adapter, Reach) {
+        let held = HeldFile::new(dir);
+        let inhibit = Arc::new(Mutex::new(Inhibit::default()));
+        match spec {
+            Spec::Fake(shim) => {
+                let local = Arc::new(Mutex::new(Local::new(me, shim, held)));
+                let reach = Reach {
+                    feed,
+                    inhibit,
+                    route: Route::Local(local.clone()),
+                };
+                (Adapter::Fake(local), reach)
+            }
+            #[cfg(target_os = "macos")]
+            Spec::Mac => Adapter::thread(me, Spawner::Mac, held, inhibit, feed),
+            #[cfg(target_os = "macos")]
+            Spec::FakeThread(shim) => Adapter::thread(me, Spawner::fake(shim), held, inhibit, feed),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn thread(
+        me: DeviceId,
+        spawner: Spawner,
+        held: HeldFile,
+        inhibit: Arc<Mutex<Inhibit>>,
+        feed: Arc<Feed>,
+    ) -> (Adapter, Reach) {
+        let side = ThreadSide::new(me, spawner, held, inhibit.clone(), feed.clone());
+        let reach = Reach {
+            feed,
+            inhibit,
+            route: Route::Thread {
+                runner: side.runner_slot(),
+                held: side.held(),
+            },
+        };
+        (Adapter::Thread(Box::new(side)), reach)
+    }
+
+    /// The fake adapter in the task, for unit tests.
+    #[cfg(test)]
+    pub(crate) fn local(me: DeviceId, dir: &Path, shim: FakeAdapter) -> Adapter {
+        Adapter::Fake(Arc::new(Mutex::new(Local::new(
+            me,
+            shim,
+            HeldFile::new(dir),
+        ))))
+    }
+
+    /// Whether this Mac lists `desk.v1` in its services: the macOS adapter,
+    /// or a ready fake adapter under test.
+    pub(crate) fn advertises(&self) -> bool {
+        match self {
+            Adapter::Fake(local) => lock(local).shim.advertises(),
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.advertises(),
+        }
+    }
+
+    /// What injection the fake adapter recorded; nothing for the macOS one.
+    pub(crate) fn log(&self) -> Arc<Mutex<Vec<Injected>>> {
+        match self {
+            Adapter::Fake(local) => lock(local).shim.log(),
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.log(),
+        }
+    }
+
+    pub(crate) fn readiness(&self) -> ReadinessState {
+        match self {
+            Adapter::Fake(local) => lock(local).shim.readiness(),
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.readiness(),
+        }
+    }
+
+    /// This Mac's session for the seat (§5.8): the signals' suspensions,
+    /// `Displays` without a usable display (R72), and a failed adapter for
+    /// one that cannot post (R103).
+    pub(crate) fn session(&self, feed: &Feed) -> Availability {
+        let mut session = feed.availability();
+        let cannot_inject = match self {
+            Adapter::Fake(_) => false,
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.cannot_inject(),
+        };
+        session.set_failed(cannot_inject);
+        session.set(Suspension::Displays, self.inventory_panels().is_empty());
+        session
+    }
+
+    pub(crate) fn inventory_panels(&self) -> Vec<InventoryPanel> {
+        match self {
+            Adapter::Fake(local) => lock(local).shim.inventory_panels(),
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.inventory_panels(),
+        }
+    }
+
+    /// The fake adapter's displays change, as a hotplug would. The new
+    /// inventory when the desk engine applies it at once; an engine thread
+    /// reports it at its next display read (R73).
+    pub(crate) fn set_displays(
+        &mut self,
+        displays: Vec<FakeDisplay>,
+    ) -> Option<Vec<InventoryPanel>> {
+        match self {
+            Adapter::Fake(local) => {
+                let local = lock(local);
+                local.shim.set_displays(displays);
+                Some(local.shim.inventory_panels())
+            }
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => {
+                side.set_displays(displays);
+                None
+            }
+        }
+    }
+
+    /// The engine thread's messages, taken once by the desk engine's loop.
+    pub(crate) fn take_messages(&mut self) -> Option<Messages> {
+        match self {
+            Adapter::Fake(_) => None,
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.take_messages(),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn message(&mut self, message: Message) -> Option<Effect> {
+        match self {
+            Adapter::Fake(_) => None,
+            Adapter::Thread(side) => side.message(message),
+        }
+    }
+
+    /// Starts an engine thread and waits for its first display read; the
+    /// fake adapter in the task is ready as it is.
+    pub(crate) async fn start(&mut self) {
+        match self {
+            Adapter::Fake(_) => {}
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.start().await,
+        }
+    }
+
+    /// Every tick: the target engine's keepalive (R120) in the task; for an
+    /// engine thread, the owner's restart after a failure when sharing is
+    /// turned on (`enabled`), and whether the desk is `active` (R73).
+    pub(crate) fn tick(&mut self, now_ns: u64, enabled: bool, active: bool) {
+        match self {
+            Adapter::Fake(local) => {
+                let _ = (enabled, active);
+                let mut local = lock(local);
+                let (target, shim, held) = local.parts();
+                target.tick(shim, now_ns);
+                held.observe(target);
+            }
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.tick(enabled, active),
+        }
+    }
+
+    /// The end of the desk service. An engine thread is joined: it
+    /// destroys the handle, which releases everything injected and restores
+    /// the cursor, before the daemon exits (R144).
+    pub(crate) async fn stop(&mut self) {
+        match self {
+            Adapter::Fake(local) => {
+                let mut local = lock(local);
+                let (target, shim, held) = local.parts();
+                target.release_all_streams(shim, ReleaseTrigger::AdapterStopped);
+                held.observe(target);
+            }
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.stop().await,
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // The target engine
+    // -----------------------------------------------------------------------
+
+    pub(crate) fn open_stream(
+        &mut self,
+        source: &DeviceId,
+        epoch: Epoch,
+        generation: u64,
+        now_ns: u64,
+    ) -> Result<(), Refusal> {
+        match self {
+            Adapter::Fake(local) => {
+                let mut local = lock(local);
+                let (target, shim, _) = local.parts();
+                target.open_stream(shim, source, epoch, generation, now_ns)
+            }
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.open_stream(source, epoch, generation),
+        }
+    }
+
+    pub(crate) fn close_stream(&mut self, source: &DeviceId, trigger: ReleaseTrigger) {
+        match self {
+            Adapter::Fake(local) => {
+                let mut local = lock(local);
+                let (target, shim, held) = local.parts();
+                target.close_stream(shim, source, trigger);
+                held.observe(target);
+            }
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.close_stream(source, trigger),
+        }
+    }
+
+    pub(crate) fn release_all_streams(&mut self, trigger: ReleaseTrigger) {
+        match self {
+            Adapter::Fake(local) => {
+                let mut local = lock(local);
+                let (target, shim, held) = local.parts();
+                target.release_all_streams(shim, trigger);
+                held.observe(target);
+            }
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.release_all_streams(trigger),
+        }
+    }
+
+    /// One event of `source`'s admitted stream. In the task it is validated
+    /// and injected at once; on an engine thread it is buffered (R32) and
+    /// validated there.
+    pub(crate) fn receive(
+        &mut self,
+        source: &DeviceId,
+        gates: Gates,
+        panels: &[Panel],
+        event: DeskEvent,
+        encoded_len: usize,
+        now_ns: u64,
+    ) -> Result<(), Refusal> {
+        match self {
+            Adapter::Fake(local) => {
+                let mut local = lock(local);
+                let (target, shim, held) = local.parts();
+                let received =
+                    target.receive(shim, &gates, panels, source, &event, encoded_len, now_ns);
+                held.observe(target);
+                received.map(|_| ())
+            }
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => {
+                let _ = now_ns;
+                side.receive(source, gates, panels, event, encoded_len)
+            }
+        }
+    }
+
+    pub(crate) fn place(&mut self, panels: &[Panel], at: DeskPoint, allowed: bool) {
+        match self {
+            Adapter::Fake(local) => {
+                let mut local = lock(local);
+                let (target, shim, _) = local.parts();
+                target.place(shim, panels, at, allowed);
+            }
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.place(panels, at, allowed),
+        }
+    }
+}
+
+impl Local {
+    /// The fake adapter in the task replays the crash record at once
+    /// (R144).
+    fn new(me: DeviceId, mut shim: FakeAdapter, mut held: HeldFile) -> Local {
+        let recovery = recover(&mut shim, held.read());
+        if recovery.keys + recovery.buttons > 0 {
+            log::info!(
+                "desk: released {} keys and {} buttons an earlier run left down",
+                recovery.keys,
+                recovery.buttons
+            );
+        }
+        held.clear();
+        Local {
+            target: TargetEngine::new(me, TargetConfig::default()),
+            shim,
+            held,
+        }
+    }
+}
+
+/// What other threads reach of the adapter: the will-sleep hook, Locked
+/// Use's inhibit fence, and the tests' session signals.
+pub(crate) struct Reach {
+    feed: Arc<Feed>,
+    inhibit: Arc<Mutex<Inhibit>>,
+    route: Route,
+}
+
+enum Route {
+    Local(Arc<Mutex<Local>>),
+    #[cfg(target_os = "macos")]
+    Thread {
+        runner: Arc<Mutex<Option<Arc<dyn Runner>>>>,
+        held: Arc<Mutex<HeldFile>>,
+    },
+}
+
+impl Reach {
+    pub(crate) fn feed(&self) -> &Arc<Feed> {
+        &self.feed
+    }
+
+    /// The will-sleep hook (ADR 0427): everything the target engine
+    /// injected is released before the sleep is acknowledged, within
+    /// `RELEASE_BEFORE_SLEEP` on an engine thread. The session feed already says the Mac is
+    /// going to sleep, so nothing is injected after it and the visitor is
+    /// revoked with `ASLEEP` at the desk engine's next tick.
+    pub(crate) fn will_sleep(&self) {
+        let started = Instant::now();
+        match &self.route {
+            Route::Local(local) => {
+                let mut local = lock(local);
+                let (target, shim, held) = local.parts();
+                target.release_all_streams(shim, ReleaseTrigger::Suspended);
+                held.observe(target);
+            }
+            #[cfg(target_os = "macos")]
+            Route::Thread { runner, held } => {
+                let Some(runner) = lock(runner).clone() else {
+                    return;
+                };
+                let held = held.clone();
+                let released = mac::call(
+                    &*runner,
+                    move |side| {
+                        let (target, shim) = side.parts();
+                        target.release_all_streams(shim, ReleaseTrigger::Suspended);
+                        lock(&held).observe(target);
+                    },
+                    RELEASE_BEFORE_SLEEP,
+                );
+                if let Err(error) = released {
+                    log::warn!("desk: input not released before sleep: {error:?}");
+                    return;
+                }
+            }
+        }
+        log::info!(
+            "desk: released injected input before sleep in {:?}",
+            started.elapsed()
+        );
+    }
+
+    /// Locked Use asks for inhibit (R94): every stream on this Mac is
+    /// released, then the shim refuses every post until it is cleared.
+    /// Without a running adapter the request is recorded and applied when
+    /// it starts. No answer within 2 s is a refusal: Locked Use fails
+    /// closed.
+    pub(crate) fn inhibit(&self) -> InhibitAck {
+        match &self.route {
+            Route::Local(local) => {
+                let mut local = lock(local);
+                let (target, shim, _) = local.parts();
+                lock(&self.inhibit).apply(shim, target)
+            }
+            #[cfg(target_os = "macos")]
+            Route::Thread { runner, held } => {
+                let Some(runner) = lock(runner).clone() else {
+                    return lock(&self.inhibit).record();
+                };
+                let (inhibit, held) = (self.inhibit.clone(), held.clone());
+                mac::call(
+                    &*runner,
+                    move |side| {
+                        let (target, shim) = side.parts();
+                        let ack = lock(&inhibit).apply(shim, target);
+                        lock(&held).observe(target);
+                        ack
+                    },
+                    INHIBIT_TIMEOUT,
+                )
+                .unwrap_or(InhibitAck::Refused(ShimError::State))
+            }
+        }
+    }
+
+    /// Clears inhibit once Locked Use reports the console relocked and the
+    /// cover released (R94). False while either is missing, or when the
+    /// shim refused.
+    pub(crate) fn clear_inhibit(&self, relocked: bool, cover_released: bool) -> bool {
+        match &self.route {
+            Route::Local(local) => {
+                let mut local = lock(local);
+                let (_, shim, _) = local.parts();
+                lock(&self.inhibit).clear(Some(shim), relocked, cover_released)
+            }
+            #[cfg(target_os = "macos")]
+            Route::Thread { runner, .. } => {
+                let Some(runner) = lock(runner).clone() else {
+                    return lock(&self.inhibit).clear::<dyn Shim>(None, relocked, cover_released);
+                };
+                let inhibit = self.inhibit.clone();
+                mac::call(
+                    &*runner,
+                    move |side| {
+                        let shim = side.parts().1;
+                        lock(&inhibit).clear(Some(shim), relocked, cover_released)
+                    },
+                    INHIBIT_TIMEOUT,
+                )
+                .unwrap_or(false)
+            }
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

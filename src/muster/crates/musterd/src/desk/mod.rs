@@ -6,14 +6,21 @@
 //! the local owner's `DeskRequest` operations, and the `desk.v1` service
 //! over PeerLink (ADR 0428): [`service`] runs the streams, [`engine`] the
 //! desk, [`policy`] the gate and the admission facts, [`diagnostics`] the
-//! per-link measurements. In this slice the service runs only with the
-//! [`fake`] adapter, under tests.
+//! per-link measurements. [`adapter`] holds the input adapter (ADR 0429):
+//! on a macOS desktop the daemon runs the service with the macOS input
+//! adapter ([`mac`]), fed by the session signals ([`session`]) and keeping
+//! the crash record ([`held`]); tests run it with the [`fake`] adapter.
 
+pub(crate) mod adapter;
 pub(crate) mod diagnostics;
 pub(crate) mod engine;
 pub(crate) mod fake;
+pub(crate) mod held;
+#[cfg(target_os = "macos")]
+pub(crate) mod mac;
 pub(crate) mod policy;
 pub(crate) mod service;
+pub(crate) mod session;
 pub(crate) mod store;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -48,6 +55,9 @@ pub(crate) struct Desk {
     /// Held while a service starts or stops, so a new engine never runs
     /// beside the one it replaces.
     lifecycle: tokio::sync::Mutex<()>,
+    /// This Mac's session signals, which the signals thread writes and the
+    /// macOS adapter's service reads (ADR 0429).
+    feed: Arc<session::Feed>,
 }
 
 /// One desk write in progress. The kv writers in [`store`] take it, so
@@ -55,6 +65,14 @@ pub(crate) struct Desk {
 pub(crate) struct Edit<'a>(#[allow(dead_code)] MutexGuard<'a, ()>);
 
 impl Desk {
+    /// The desk with the session feed the signals thread writes.
+    pub(crate) fn with_feed(feed: Arc<session::Feed>) -> Desk {
+        Desk {
+            feed,
+            ..Desk::default()
+        }
+    }
+
     /// Waits for any other desk write to finish. The lock guards no data,
     /// so a write that panicked leaves nothing to distrust.
     pub(crate) fn edit(&self) -> Edit<'_> {
@@ -98,28 +116,43 @@ impl Desk {
         )
     }
 
-    /// Whether `DeviceInfo.services` lists `desk.v1`: only while the service
-    /// runs with an adapter that can take visitors. No shipped build starts
-    /// it in this slice.
+    /// Whether `DeviceInfo.services` lists `desk.v1`: while the service runs
+    /// with the macOS input adapter (ADR 0429), or with a ready fake adapter
+    /// under test.
     pub(crate) fn advertises(&self) -> bool {
         self.service().is_some_and(|s| s.advertises())
     }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn feed(&self) -> Arc<session::Feed> {
+        self.feed.clone()
+    }
 }
 
-/// Starts the `desk.v1` service with `adapter`, replacing a running one.
-/// The running one stops first: its engine's last writes (the document,
-/// the inventories, the run register's flag) land before the new engine
-/// reads the store, and never after it starts.
+/// The will-sleep hook (ADR 0427, 0429): everything injected on this Mac is
+/// released before the sleep is acknowledged. Runs on the hook thread.
+#[cfg(target_os = "macos")]
+pub(crate) fn will_sleep(daemon: &Daemon) {
+    if let Some(service) = daemon.desk.service() {
+        service.reach().will_sleep();
+    }
+}
+
+/// Starts the `desk.v1` service with the adapter `spec` names, replacing a
+/// running one. The running one stops first: its engine's last writes (the
+/// document, the inventories, the run register's flag) land, and its engine
+/// thread destroys its handle, before the new engine reads the store, and
+/// never after it starts.
 pub(crate) async fn start_service(
     daemon: &Arc<Daemon>,
-    adapter: fake::FakeAdapter,
+    spec: adapter::Spec,
 ) -> service::DeskHandle {
     let _lifecycle = daemon.desk.lifecycle.lock().await;
     if let Some(previous) = daemon.desk.replace_service(None) {
         previous.stop();
         previous.stopped().await;
     }
-    let service = service::DeskService::start(daemon, adapter);
+    let service = service::DeskService::start(daemon, spec).await;
     daemon.desk.replace_service(Some(service.clone()));
     service::DeskHandle::new(service)
 }

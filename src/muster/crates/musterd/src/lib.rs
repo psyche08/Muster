@@ -29,13 +29,13 @@ pub mod voice;
 pub mod web;
 
 pub(crate) mod desk;
-/// The `desk.v1` service's test surface (ADR 0428): the fake input adapter
-/// and a handle that drives this Mac's side of the desk until the macOS
-/// adapter is wired.
+/// The `desk.v1` service's test surface (ADR 0428, 0429): the fake input
+/// adapter and a handle that drives this Mac's side of the desk.
 #[doc(hidden)]
 pub mod desk_testing {
     pub use crate::desk::diagnostics::{Crossing, Diagnostics, Direction};
     pub use crate::desk::fake::{FakeAdapter, FakeDisplay, Injected};
+    pub use crate::desk::held::FILE as HELD_FILE;
     pub use crate::desk::service::{
         CLOSE_CODE, DeskHandle, DeskSnapshot, PROTOCOL_CODE, PeerView, SourceView, UNBOUND_CODE,
         UNKNOWN_ROLE_CODE,
@@ -172,6 +172,11 @@ pub struct DaemonConfig {
     /// Where problem reports go (ADR 0391); `None` turns them off. Only the
     /// daemon binary sets it.
     pub report_url: Option<String>,
+    /// Share keyboard and mouse with the macOS input adapter (ADR 0429): a
+    /// macOS desktop that listens runs the `desk.v1` service with it and
+    /// advertises `desk.v1`. Only the daemon binary sets it; tests and
+    /// embedded daemons never start the input adapter.
+    pub desk: bool,
 }
 
 /// Whether `policy` lets Muster drive `app` through the interface the app
@@ -204,6 +209,7 @@ impl std::fmt::Debug for DaemonConfig {
             .field("log_upload", &self.log_upload)
             .field("price_refresh", &self.price_refresh)
             .field("report_url", &self.report_url)
+            .field("desk", &self.desk)
             .finish()
     }
 }
@@ -234,6 +240,7 @@ impl DaemonConfig {
             log_upload: None,
             price_refresh: false,
             report_url: None,
+            desk: false,
         }
     }
 
@@ -582,9 +589,10 @@ impl Daemon {
         };
         #[cfg(not(target_os = "macos"))]
         let blackout = None;
+        let desk_feed = Arc::new(desk::session::Feed::default());
         #[cfg(target_os = "macos")]
         let session_signals = if config.listen && kind == DeviceKind::Desktop {
-            start_session_signals(monitors.clone())
+            start_session_signals(monitors.clone(), desk_feed.clone())
         } else {
             None
         };
@@ -593,7 +601,7 @@ impl Daemon {
             #[cfg(target_os = "macos")]
             desktop_idle: Default::default(),
             desktop_permissions: Default::default(),
-            desk: Default::default(),
+            desk: desk::Desk::with_feed(desk_feed),
             #[cfg(any(windows, target_os = "macos"))]
             desktop_occupancy: Default::default(),
             #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
@@ -720,6 +728,8 @@ impl Daemon {
         if let Err(error) = daemon.sync_web_window().await {
             log::warn!("web window: {error}");
         }
+        #[cfg(target_os = "macos")]
+        daemon.start_desk_adapter().await;
         // Only a platform that drives desktop apps discovers their sessions.
         #[cfg(target_os = "macos")]
         if let Some(agent) = &daemon.agent
@@ -1240,16 +1250,47 @@ impl Daemon {
     pub fn vnet(&self) -> Option<Arc<Vnet>> {
         self.vnet.lock().unwrap().clone()
     }
-    /// Starts the `desk.v1` service with the fake input adapter (ADR 0428),
-    /// after a running one has stopped. Tests only: no shipped build starts
-    /// it until the macOS adapter is wired, and only a ready adapter
-    /// advertises `desk.v1`.
+    /// Starts the `desk.v1` service with the fake input adapter in the desk
+    /// engine's task (ADR 0428), after a running one has stopped. Tests
+    /// only; only a ready adapter advertises `desk.v1`.
     #[doc(hidden)]
     pub async fn start_desk(
         self: &Arc<Self>,
         adapter: desk_testing::FakeAdapter,
     ) -> desk_testing::DeskHandle {
-        desk::start_service(self, adapter).await
+        desk::start_service(self, desk::adapter::Spec::Fake(adapter)).await
+    }
+
+    /// Starts the `desk.v1` service with the fake input adapter on an engine
+    /// thread of the macOS adapter's kind (ADR 0429): the daemon's wiring,
+    /// with no tap, no posted event and no permission. Tests only.
+    #[cfg(target_os = "macos")]
+    #[doc(hidden)]
+    pub async fn start_desk_on_engine_thread(
+        self: &Arc<Self>,
+        adapter: desk_testing::FakeAdapter,
+    ) -> desk_testing::DeskHandle {
+        desk::start_service(self, desk::adapter::Spec::FakeThread(adapter)).await
+    }
+
+    /// On a macOS desktop that listens and was asked to (the daemon
+    /// binary): the will-sleep hook that releases injected input before the
+    /// sleep is acknowledged, and the `desk.v1` service with the macOS input
+    /// adapter (ADR 0429).
+    #[cfg(target_os = "macos")]
+    async fn start_desk_adapter(self: &Arc<Self>) {
+        if !(self.config.desk && self.config.listen && self.kind() == DeviceKind::Desktop) {
+            return;
+        }
+        if let Some(signals) = &self.session_signals {
+            let weak = Arc::downgrade(self);
+            signals.add_will_sleep_hook(move || {
+                if let Some(daemon) = weak.upgrade() {
+                    desk::will_sleep(&daemon);
+                }
+            });
+        }
+        desk::start_service(self, desk::adapter::Spec::Mac).await;
     }
 
     /// Stops the `desk.v1` service; this Mac stops advertising it.
@@ -1352,11 +1393,15 @@ impl Daemon {
 #[cfg(target_os = "macos")]
 fn start_session_signals(
     monitors: Option<monitors::Monitors>,
+    desk: Arc<desk::session::Feed>,
 ) -> Option<muster_platform::macos::session_signals::SessionSignals> {
     use muster_platform::macos::session_signals::SessionSignals;
     let sink = monitors.clone();
+    let feed = desk.clone();
     let started = SessionSignals::start(move |signal| {
         log::info!("session signal: {}", signal.name());
+        // The desk reads it before a will-sleep hook runs (ADR 0429).
+        feed.signal(signal);
         if let Some(monitors) = &sink {
             monitors.session(signal);
         }
@@ -1364,6 +1409,7 @@ fn start_session_signals(
     match started {
         Ok(signals) => {
             if let Some(now) = signals.current() {
+                desk.observe(now);
                 if let Some(monitors) = &monitors {
                     monitors.observed(now);
                 }

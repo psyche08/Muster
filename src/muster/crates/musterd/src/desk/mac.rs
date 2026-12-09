@@ -1,0 +1,1128 @@
+//! The desk engine's side of the macOS input adapter (ADR 0429).
+//!
+//! The target engine and the shim handle live on the engine thread of
+//! `muster_platform::macos::desk_input` (ADR 0424), the only thread that
+//! uses the handle (R37). The desk engine reaches them through jobs
+//! ([`Runner`]), and the engine thread reports back through one channel
+//! ([`Message`]). This module does the hand-offs ADR 0424 left to the desk
+//! layer:
+//!
+//! - **Lifecycle and readiness (R143).** The engine thread starts with the
+//!   desk service, whether or not sharing is on, so this Mac's displays are
+//!   known; it posts nothing without a visitor and runs no tap until this
+//!   Mac's capture is armed. It starts preparing; a job replays the crash
+//!   record (R144), applies a recorded inhibit (R94) and measures the
+//!   capabilities, which make it ready. Five seconds without readiness are
+//!   reported once. A failure ends the thread, which destroys the handle and
+//!   restores local control; only the owner restarts it, by turning sharing
+//!   off and on, never a loop.
+//! - **Inbound input (R32).** One `InboundQueue` per stream between PeerLink
+//!   and the engine thread, moved with one job when it goes from empty to
+//!   non-empty; at most one such job per stream is pending.
+//! - **The tap retry (R87).** `TAP_REENABLE_FAILED` stops the tap and
+//!   starts it again after 3 s, at most three times a minute; then it is an
+//!   adapter failure.
+//! - **Exit (R144).** An orderly stop joins the engine thread, which
+//!   destroys the handle (`muster_input_destroy`) before the daemon exits.
+//!
+//! The same wiring drives the fake adapter on an engine thread of the same
+//! kind ([`Spawner::Fake`]), so tests cover it without a tap, a posted
+//! event or a permission.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc as std_mpsc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use muster_core::DeviceId;
+use muster_desk::doc::InventoryPanel;
+use muster_desk::event::{DeskEvent, DeskPoint, Epoch};
+use muster_desk::policy::{
+    self, AdapterFailure, Clock, Inhibit, InhibitAck, InputCapabilities, Readiness, ReadinessState,
+    Recovery, Report, TapRetry, TapRetryPlan,
+};
+use muster_desk::rate::{Enqueued, InboundQueue};
+use muster_desk::shim::{Shim, ShimError, ShimResult, TapLocation, TapOption, capture_mask};
+use muster_desk::source::{EscapeKind, Outgoing};
+use muster_desk::validate::{Gates, MAX_MESSAGE_BYTES};
+use muster_desk::{Panel, Refusal, ReleaseTrigger, TargetConfig, TargetEngine};
+use muster_platform::macos::desk_input::{
+    self, CallError, EngineConfig, EngineEvent, EngineShim, EngineThread, JOB_CAPACITY, UptimeClock,
+};
+use tokio::sync::mpsc;
+
+use super::fake::{FakeAdapter, FakeDisplay, Injected};
+use super::held::HeldFile;
+use super::session::Feed;
+
+/// What a job may use on the engine thread.
+pub(crate) trait Side {
+    /// The target engine and the shim it injects through.
+    fn parts(&mut self) -> (&mut TargetEngine, &mut dyn Shim);
+    /// The engine thread's clock, which the target engine's times use.
+    fn now_ns(&mut self) -> u64;
+    /// Readiness: permissions and, when `capture`, the filtering tap (R143).
+    fn prepare(&mut self, capture: bool) -> ShimResult<InputCapabilities>;
+    /// Secure Input and displays are polled while the desk is active (R73,
+    /// R133).
+    fn set_active(&mut self, active: bool);
+    /// An adapter failure: the thread stops and destroys the handle.
+    fn fail(&mut self, failure: AdapterFailure);
+}
+
+impl<S: EngineShim + 'static, C: Clock + 'static> Side for desk_input::Engine<S, C> {
+    fn parts(&mut self) -> (&mut TargetEngine, &mut dyn Shim) {
+        (&mut self.target, &mut self.shim)
+    }
+
+    fn now_ns(&mut self) -> u64 {
+        desk_input::Engine::now_ns(self)
+    }
+
+    fn prepare(&mut self, capture: bool) -> ShimResult<InputCapabilities> {
+        desk_input::Engine::prepare(self, capture)
+    }
+
+    fn set_active(&mut self, active: bool) {
+        self.active = active;
+    }
+
+    fn fail(&mut self, failure: AdapterFailure) {
+        desk_input::Engine::fail(self, failure);
+    }
+}
+
+/// A job for the engine thread.
+pub(crate) type Job = Box<dyn FnOnce(&mut dyn Side) + Send>;
+
+/// An engine thread, as the desk engine and the will-sleep hook drive it.
+pub(crate) trait Runner: Send + Sync {
+    /// Queues `job`; never blocks. `Full` when the thread is behind.
+    fn run(&self, job: Job) -> Result<(), CallError>;
+    /// Stops the thread and waits until it destroyed the handle (R144).
+    fn stop(&self);
+}
+
+/// Runs `job` on the engine thread and waits up to `timeout` for its
+/// result: the will-sleep release and the Locked Use inhibit (R94).
+pub(crate) fn call<R: Send + 'static>(
+    runner: &dyn Runner,
+    job: impl FnOnce(&mut dyn Side) -> R + Send + 'static,
+    timeout: Duration,
+) -> Result<R, CallError> {
+    let (answer, answered) = std_mpsc::sync_channel(1);
+    runner.run(Box::new(move |side| {
+        let _ = answer.send(job(side));
+    }))?;
+    answered.recv_timeout(timeout).map_err(|error| match error {
+        std_mpsc::RecvTimeoutError::Timeout => CallError::TimedOut,
+        std_mpsc::RecvTimeoutError::Disconnected => CallError::Stopped,
+    })
+}
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The macOS input adapter's engine thread.
+struct Real(Mutex<Option<EngineThread>>);
+
+impl Runner for Real {
+    fn run(&self, job: Job) -> Result<(), CallError> {
+        match lock(&self.0).as_ref() {
+            Some(thread) => thread.run(move |engine| job(engine)),
+            None => Err(CallError::Stopped),
+        }
+    }
+
+    fn stop(&self) {
+        let thread = lock(&self.0).take();
+        if let Some(thread) = thread {
+            if thread.stop().is_err() {
+                log::warn!("desk: the input engine thread panicked; its handle was destroyed");
+            }
+        }
+    }
+}
+
+type FakeJob = desk_input::Job<FakeAdapter, UptimeClock>;
+
+/// The fake adapter on an engine thread that runs the same loop as the
+/// macOS adapter's (`Engine::start`, `serve`, `shutdown`), without a handle.
+struct FakeThread {
+    jobs: std_mpsc::SyncSender<FakeJob>,
+    stop: Arc<AtomicBool>,
+    join: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl FakeThread {
+    fn spawn(
+        device: DeviceId,
+        shim: FakeAdapter,
+        sink: desk_input::Sink,
+        mut stopped: impl FnMut(EngineEvent) + Send + 'static,
+    ) -> Result<FakeThread, String> {
+        let (jobs, receiver) = std_mpsc::sync_channel::<FakeJob>(JOB_CAPACITY);
+        let stop = Arc::new(AtomicBool::new(false));
+        let (started, started_rx) = std_mpsc::sync_channel(1);
+        let stopping = stop.clone();
+        let join = std::thread::Builder::new()
+            .name("muster-desk-fake-input".into())
+            .spawn(move || {
+                let mut engine = desk_input::Engine::new(
+                    device,
+                    TargetConfig::default(),
+                    shim,
+                    UptimeClock,
+                    sink,
+                );
+                engine.start();
+                let _ = started.send(());
+                let failure = engine.serve(&receiver, &stopping);
+                engine.shutdown();
+                stopped(EngineEvent::Stopped {
+                    failure,
+                    destroyed: Ok(()),
+                });
+            })
+            .map_err(|error| error.to_string())?;
+        started_rx
+            .recv()
+            .map_err(|_| "the fake engine thread ended while starting".to_string())?;
+        Ok(FakeThread {
+            jobs,
+            stop,
+            join: Mutex::new(Some(join)),
+        })
+    }
+}
+
+impl Runner for FakeThread {
+    fn run(&self, job: Job) -> Result<(), CallError> {
+        self.jobs
+            .try_send(Box::new(move |engine| job(engine)))
+            .map_err(|error| match error {
+                std_mpsc::TrySendError::Full(_) => CallError::Full,
+                std_mpsc::TrySendError::Disconnected(_) => CallError::Stopped,
+            })?;
+        if let Some(join) = lock(&self.join).as_ref() {
+            join.thread().unpark();
+        }
+        Ok(())
+    }
+
+    fn stop(&self) {
+        let join = lock(&self.join).take();
+        if let Some(join) = join {
+            self.stop.store(true, Ordering::Release);
+            join.thread().unpark();
+            let _ = join.join();
+        }
+    }
+}
+
+impl Drop for FakeThread {
+    fn drop(&mut self) {
+        Runner::stop(self);
+    }
+}
+
+/// What starts the engine thread.
+pub(crate) enum Spawner {
+    /// The macOS input adapter (`muster_input_create`).
+    Mac,
+    /// The fake adapter, for tests.
+    Fake(Box<FakeSpawner>),
+}
+
+/// The fake adapter to run first; a restart runs a sibling of `template`,
+/// which shares its record of injections and its displays.
+pub(crate) struct FakeSpawner {
+    first: Mutex<Option<FakeAdapter>>,
+    template: FakeAdapter,
+}
+
+impl Spawner {
+    pub(crate) fn fake(adapter: FakeAdapter) -> Spawner {
+        Spawner::Fake(Box::new(FakeSpawner {
+            template: adapter.sibling(),
+            first: Mutex::new(Some(adapter)),
+        }))
+    }
+
+    fn spawn(
+        &self,
+        device: DeviceId,
+        run: u64,
+        tx: mpsc::UnboundedSender<Message>,
+    ) -> Result<Arc<dyn Runner>, String> {
+        let events = tx.clone();
+        let sink = move |event| {
+            let _ = events.send(Message {
+                run,
+                kind: Kind::Engine(event),
+            });
+        };
+        match self {
+            Spawner::Mac => EngineThread::spawn(EngineConfig::new(device), sink)
+                .map(|thread| Arc::new(Real(Mutex::new(Some(thread)))) as Arc<dyn Runner>)
+                .map_err(|error| format!("{error:?}")),
+            Spawner::Fake(fake) => {
+                let shim = lock(&fake.first)
+                    .take()
+                    .unwrap_or_else(|| fake.template.sibling());
+                let stopped = move |event| {
+                    let _ = tx.send(Message {
+                        run,
+                        kind: Kind::Engine(event),
+                    });
+                };
+                FakeThread::spawn(device, shim, Box::new(sink), stopped)
+                    .map(|thread| Arc::new(thread) as Arc<dyn Runner>)
+            }
+        }
+    }
+
+    /// The fake adapter's record of injections; empty for the macOS one.
+    fn log(&self) -> Arc<Mutex<Vec<Injected>>> {
+        match self {
+            Spawner::Mac => Arc::default(),
+            Spawner::Fake(fake) => fake.template.log(),
+        }
+    }
+
+    /// The fake adapter's displays, which tests change as a hotplug would.
+    fn displays(&self) -> Option<Arc<Mutex<Vec<FakeDisplay>>>> {
+        match self {
+            Spawner::Mac => None,
+            Spawner::Fake(fake) => Some(fake.template.displays_handle()),
+        }
+    }
+}
+
+/// What the engine thread and its jobs report, tagged with the start they
+/// belong to: a message from an earlier start is stale.
+pub(crate) struct Message {
+    run: u64,
+    kind: Kind,
+}
+
+enum Kind {
+    Spawned(Result<Arc<dyn Runner>, String>),
+    Engine(EngineEvent),
+    Prepared {
+        capabilities: ShimResult<InputCapabilities>,
+        recovery: Recovery,
+        inhibit: Option<InhibitAck>,
+    },
+    OpenFailed {
+        source: DeviceId,
+        generation: u64,
+        refusal: Refusal,
+    },
+    TapStarted(ShimResult<u64>),
+}
+
+/// What the desk engine must do after a [`Message`].
+pub(crate) enum Effect {
+    /// This Mac's usable displays changed: a new inventory (R72, R73).
+    Panels(Vec<InventoryPanel>),
+    /// The stream of an admitted visitor did not open on the engine thread.
+    OpenFailed {
+        source: DeviceId,
+        generation: u64,
+        refusal: Refusal,
+    },
+}
+
+/// One stream's buffer between PeerLink and the engine thread (R32), with
+/// the gates and panels its next job applies.
+struct Inbound {
+    queue: InboundQueue,
+    gates: Gates,
+    panels: Vec<Panel>,
+    /// A job that moves the buffer is queued and has not started.
+    scheduled: bool,
+    /// The buffer overflowed with an event that must not be dropped: the
+    /// stream is released before the rest is delivered.
+    reset: bool,
+}
+
+/// The engine thread as the desk engine holds it.
+pub(crate) struct ThreadSide {
+    me: DeviceId,
+    spawner: Arc<Spawner>,
+    advertises: bool,
+    runner: Arc<Mutex<Option<Arc<dyn Runner>>>>,
+    tx: mpsc::UnboundedSender<Message>,
+    rx: Option<mpsc::UnboundedReceiver<Message>>,
+    /// The current start; messages of earlier ones are dropped.
+    run: u64,
+    /// An owner's restart is under way.
+    starting: bool,
+    origin: Instant,
+    /// `DeskPolicy.enabled` at the last tick, to see the owner turn sharing
+    /// on.
+    enabled: Option<bool>,
+    readiness: Readiness,
+    retry: TapRetry,
+    /// Whether the filtering tap runs. Off until the source engine is armed
+    /// by the desk; until then this Mac receives and does not capture.
+    capture: bool,
+    panels: Vec<Panel>,
+    inbound: HashMap<DeviceId, Arc<Mutex<Inbound>>>,
+    held: Arc<Mutex<HeldFile>>,
+    inhibit: Arc<Mutex<Inhibit>>,
+    feed: Arc<Feed>,
+    /// What the engine thread was last told about the desk being active.
+    active: Option<bool>,
+}
+
+impl ThreadSide {
+    pub(crate) fn new(
+        me: DeviceId,
+        spawner: Spawner,
+        held: HeldFile,
+        inhibit: Arc<Mutex<Inhibit>>,
+        feed: Arc<Feed>,
+    ) -> ThreadSide {
+        let advertises = match &spawner {
+            Spawner::Mac => true,
+            Spawner::Fake(fake) => fake.template.advertises(),
+        };
+        let (tx, rx) = mpsc::unbounded_channel();
+        ThreadSide {
+            me,
+            spawner: Arc::new(spawner),
+            advertises,
+            runner: Arc::default(),
+            tx,
+            rx: Some(rx),
+            run: 0,
+            starting: false,
+            origin: Instant::now(),
+            enabled: None,
+            readiness: Readiness::default(),
+            retry: TapRetry::default(),
+            capture: false,
+            panels: Vec::new(),
+            inbound: HashMap::new(),
+            held: Arc::new(Mutex::new(held)),
+            inhibit,
+            feed,
+            active: None,
+        }
+    }
+
+    pub(crate) fn advertises(&self) -> bool {
+        self.advertises
+    }
+
+    /// The slot the will-sleep hook and Locked Use read the runner from.
+    pub(crate) fn runner_slot(&self) -> Arc<Mutex<Option<Arc<dyn Runner>>>> {
+        self.runner.clone()
+    }
+
+    pub(crate) fn held(&self) -> Arc<Mutex<HeldFile>> {
+        self.held.clone()
+    }
+
+    pub(crate) fn log(&self) -> Arc<Mutex<Vec<Injected>>> {
+        self.spawner.log()
+    }
+
+    /// The channel the engine thread reports on; taken once by the desk
+    /// engine's loop.
+    pub(crate) fn take_messages(&mut self) -> Option<mpsc::UnboundedReceiver<Message>> {
+        self.rx.take()
+    }
+
+    fn current(&self) -> Option<Arc<dyn Runner>> {
+        lock(&self.runner).clone()
+    }
+
+    /// Readiness as the seat sees it (R143).
+    pub(crate) fn readiness(&self) -> ReadinessState {
+        self.readiness.state()
+    }
+
+    /// Ready, but macOS lets this process post no events (Post Event is
+    /// not granted, R103): not a destination.
+    pub(crate) fn cannot_inject(&self) -> bool {
+        self.readiness.capabilities().is_some_and(|c| !c.inject)
+    }
+
+    pub(crate) fn inventory_panels(&self) -> Vec<InventoryPanel> {
+        inventory(&self.me, &self.panels)
+    }
+
+    /// The fake adapter's displays change; its engine thread notices them
+    /// at its next display read (R73). Nothing for the macOS adapter.
+    pub(crate) fn set_displays(&self, displays: Vec<FakeDisplay>) {
+        if let Some(handle) = self.spawner.displays() {
+            *lock(&handle) = displays;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Lifecycle (R143, R144)
+    // -----------------------------------------------------------------------
+
+    /// This side's clock: readiness and the tap retry run on it.
+    fn now_ns(&self) -> u64 {
+        u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX)
+    }
+
+    /// Starts the engine thread with the desk service and waits for its
+    /// first display read, so this Mac's first inventory is its real
+    /// display set. A thread that does not start is an adapter failure.
+    pub(crate) async fn start(&mut self) {
+        let now = self.now_ns();
+        if !self.readiness.start(now) {
+            return;
+        }
+        self.run += 1;
+        let (run, me, tx, spawner) = (self.run, self.me, self.tx.clone(), self.spawner.clone());
+        let spawned = tokio::task::spawn_blocking(move || spawner.spawn(me, run, tx))
+            .await
+            .unwrap_or_else(|error| Err(error.to_string()));
+        self.spawned(spawned);
+        // The engine thread reports its displays before it is started.
+        let mut early = Vec::new();
+        if let Some(rx) = self.rx.as_mut() {
+            while let Ok(message) = rx.try_recv() {
+                early.push(message);
+            }
+        }
+        for message in early {
+            let _ = self.message(message);
+        }
+    }
+
+    /// The owner restarts a failed adapter without waiting for it.
+    fn restart(&mut self) {
+        let now = self.now_ns();
+        self.readiness.restart_by_owner(now);
+        self.run += 1;
+        self.starting = true;
+        let (run, me, tx, spawner) = (self.run, self.me, self.tx.clone(), self.spawner.clone());
+        tokio::task::spawn_blocking(move || {
+            let spawned = spawner.spawn(me, run, tx.clone());
+            let _ = tx.send(Message {
+                run,
+                kind: Kind::Spawned(spawned),
+            });
+        });
+    }
+
+    fn spawned(&mut self, spawned: Result<Arc<dyn Runner>, String>) {
+        self.starting = false;
+        match spawned {
+            Ok(runner) => {
+                *lock(&self.runner) = Some(runner.clone());
+                self.prepare(&*runner);
+            }
+            Err(error) => {
+                log::warn!("desk: the input adapter did not start: {error}");
+                self.failed(AdapterFailure::Internal);
+            }
+        }
+    }
+
+    /// Every tick: a failed adapter restarts when the owner turns sharing
+    /// on again (R143), readiness has a deadline, a tap retry may be due,
+    /// the engine thread learns whether the desk is active (R73), and a
+    /// buffer a full job queue left behind is moved.
+    pub(crate) fn tick(&mut self, enabled: bool, active: bool) {
+        let now_ns = self.now_ns();
+        let turned_on = enabled && self.enabled == Some(false);
+        self.enabled = Some(enabled);
+        let failed = matches!(self.readiness.state(), ReadinessState::Failed(_));
+        if turned_on && failed && !self.starting {
+            log::info!("desk: restarting the input adapter for its owner");
+            self.restart();
+        }
+        if let Some(Report::InputCouldNotStart) = self.readiness.poll(now_ns) {
+            log::warn!(
+                "desk: keyboard and mouse input did not start within 5 s; check the Accessibility and Input Monitoring permissions"
+            );
+        }
+        let Some(runner) = self.current() else {
+            return;
+        };
+        if self.retry.take_due(now_ns) {
+            let (tx, run) = (self.tx.clone(), self.run);
+            let mask = capture_mask(desk_input::macos_major());
+            let job: Job = Box::new(move |side| {
+                let (_, shim) = side.parts();
+                let started = shim.tap_start(TapLocation::Session, TapOption::Filter, mask);
+                let _ = tx.send(Message {
+                    run,
+                    kind: Kind::TapStarted(started),
+                });
+            });
+            if runner.run(job).is_err() {
+                self.tap_failed();
+            }
+        }
+        if self.active != Some(active)
+            && runner
+                .run(Box::new(move |side| side.set_active(active)))
+                .is_ok()
+        {
+            self.active = Some(active);
+        }
+        let waiting: Vec<DeviceId> = self
+            .inbound
+            .iter()
+            .filter(|(_, inbound)| {
+                let inbound = lock(inbound);
+                !inbound.scheduled && !inbound.queue.is_empty()
+            })
+            .map(|(source, _)| *source)
+            .collect();
+        for source in waiting {
+            self.schedule(&runner, &source);
+        }
+    }
+
+    /// Forgets the engine thread: what it held went with its handle.
+    fn forget(&mut self) -> Option<Arc<dyn Runner>> {
+        self.inbound.clear();
+        self.active = None;
+        self.retry = TapRetry::default();
+        lock(&self.inhibit).adapter_stopped();
+        lock(&self.runner).take()
+    }
+
+    /// The orderly stop at the end of the desk service: waits until the
+    /// engine thread destroyed the handle, so injected input is released
+    /// and the cursor restored before the daemon exits (R144).
+    pub(crate) async fn stop(&mut self) {
+        self.run += 1;
+        self.starting = false;
+        self.readiness.stop();
+        if let Some(runner) = self.forget() {
+            let held = self.held.clone();
+            let _ = tokio::task::spawn_blocking(move || stop_runner(&*runner, &held)).await;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Messages
+    // -----------------------------------------------------------------------
+
+    pub(crate) fn message(&mut self, message: Message) -> Option<Effect> {
+        if message.run != self.run {
+            // An earlier start: a thread it still started is stopped.
+            if let Kind::Spawned(Ok(runner)) = message.kind {
+                let held = self.held.clone();
+                tokio::task::spawn_blocking(move || stop_runner(&*runner, &held));
+            }
+            return None;
+        }
+        match message.kind {
+            Kind::Spawned(spawned) => {
+                self.spawned(spawned);
+                None
+            }
+            Kind::Prepared {
+                capabilities,
+                recovery,
+                inhibit,
+            } => {
+                if recovery.keys + recovery.buttons + recovery.errors > 0 {
+                    log::info!(
+                        "desk: released {} keys and {} buttons an earlier run left down ({} failed)",
+                        recovery.keys,
+                        recovery.buttons,
+                        recovery.errors
+                    );
+                }
+                if let Some(ack) = inhibit {
+                    log::info!("desk: the recorded inhibit was applied ({ack:?})");
+                }
+                match capabilities {
+                    Ok(capabilities) => {
+                        if self.readiness.ready(capabilities) {
+                            log::info!(
+                                "desk: input ready (inject {}, capture keyboard {}, capture pointer {}, restart required {})",
+                                capabilities.inject,
+                                capabilities.capture_keyboard,
+                                capabilities.capture_pointer,
+                                capabilities.restart_required
+                            );
+                        }
+                        if !capabilities.inject {
+                            log::warn!(
+                                "desk: this Mac cannot post keyboard and mouse events; grant Accessibility"
+                            );
+                        }
+                    }
+                    // A failure ends the thread, which reports it; anything
+                    // else leaves readiness to its deadline.
+                    Err(error) => log::warn!("desk: input permissions not read: {error:?}"),
+                }
+                None
+            }
+            Kind::OpenFailed {
+                source,
+                generation,
+                refusal,
+            } => Some(Effect::OpenFailed {
+                source,
+                generation,
+                refusal,
+            }),
+            Kind::TapStarted(Ok(_)) => {
+                log::info!("desk: the event tap runs again");
+                None
+            }
+            Kind::TapStarted(Err(error)) => {
+                log::warn!("desk: the event tap did not start again: {error:?}");
+                self.tap_failed();
+                None
+            }
+            Kind::Engine(event) => self.engine_event(event),
+        }
+    }
+
+    fn engine_event(&mut self, event: EngineEvent) -> Option<Effect> {
+        match event {
+            EngineEvent::Panels(panels) => {
+                log::info!("desk: {} usable displays", panels.len());
+                self.panels = panels;
+                Some(Effect::Panels(self.inventory_panels()))
+            }
+            EngineEvent::Stopped { failure, destroyed } => {
+                let failure = failure.unwrap_or(AdapterFailure::Internal);
+                if let Err(error) = destroyed {
+                    log::warn!("desk: the input handle was not destroyed cleanly: {error:?}");
+                }
+                if let Some(runner) = self.forget() {
+                    let held = self.held.clone();
+                    tokio::task::spawn_blocking(move || stop_runner(&*runner, &held));
+                }
+                self.failed(failure);
+                None
+            }
+            EngineEvent::Output(Outgoing::Escape(escape)) => {
+                if escape.kind == EscapeKind::TapReenableFailed {
+                    self.tap_failed();
+                } else {
+                    log::info!("desk: input escape {:?}", escape.kind);
+                }
+                None
+            }
+            EngineEvent::SecureInput(on) => {
+                log::info!("desk: Secure Input {}", if on { "on" } else { "off" });
+                None
+            }
+            // This Mac's own capture is not armed yet: nothing to route.
+            EngineEvent::Output(_) | EngineEvent::Status(_) => None,
+        }
+    }
+
+    /// The adapter failed (R143): its thread destroyed the handle, local
+    /// control is restored, and this Mac is unavailable until the owner
+    /// restarts it.
+    fn failed(&mut self, failure: AdapterFailure) {
+        if self.readiness.fail(failure).is_some() {
+            log::warn!("desk: the input adapter failed ({failure:?}); local control restored");
+        }
+    }
+
+    /// The first job of a start: crash recovery before anything is armed
+    /// (R144), a recorded inhibit (R94), then readiness (R143).
+    fn prepare(&mut self, runner: &dyn Runner) {
+        let (held, inhibit, tx, run, capture) = (
+            self.held.clone(),
+            self.inhibit.clone(),
+            self.tx.clone(),
+            self.run,
+            self.capture,
+        );
+        let job: Job = Box::new(move |side| {
+            let record = lock(&held).read();
+            let recovery = policy::recover(side.parts().1, record);
+            lock(&held).clear();
+            let inhibit = {
+                let mut inhibit = lock(&inhibit);
+                inhibit.pending().then(|| {
+                    let (target, shim) = side.parts();
+                    inhibit.apply(shim, target)
+                })
+            };
+            let capabilities = side.prepare(capture);
+            let _ = tx.send(Message {
+                run,
+                kind: Kind::Prepared {
+                    capabilities,
+                    recovery,
+                    inhibit,
+                },
+            });
+        });
+        if let Err(error) = runner.run(job) {
+            log::warn!("desk: the input adapter could not be prepared: {error:?}");
+        }
+    }
+
+    /// `TAP_REENABLE_FAILED`, or a retry that did not start the tap (R87).
+    fn tap_failed(&mut self) {
+        let Some(runner) = self.current() else {
+            return;
+        };
+        let job: Job = match self.retry.failed(self.now_ns()) {
+            TapRetryPlan::RetryAt(_) => {
+                log::warn!("desk: the event tap stays disabled; retrying in 3 s");
+                Box::new(|side| {
+                    let _ = side.parts().1.tap_stop();
+                })
+            }
+            TapRetryPlan::GiveUp => Box::new(|side| side.fail(AdapterFailure::TapReenableFailed)),
+        };
+        if let Err(error) = runner.run(job) {
+            log::warn!("desk: the tap retry was not queued: {error:?}");
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // The target engine
+    // -----------------------------------------------------------------------
+
+    /// Opens `source`'s stream. The job runs before any of the stream's
+    /// input; if the target engine refuses, the desk engine hears of it
+    /// ([`Effect::OpenFailed`]).
+    pub(crate) fn open_stream(
+        &mut self,
+        source: &DeviceId,
+        epoch: Epoch,
+        generation: u64,
+    ) -> Result<(), Refusal> {
+        let runner = self
+            .current()
+            .filter(|_| self.readiness.is_ready())
+            .ok_or(Refusal::Shim(ShimError::State))?;
+        let (tx, run, held, source) = (self.tx.clone(), self.run, self.held.clone(), *source);
+        let job: Job = Box::new(move |side| {
+            let now = side.now_ns();
+            let (target, shim) = side.parts();
+            if let Err(refusal) = target.open_stream(shim, &source, epoch, generation, now) {
+                let _ = tx.send(Message {
+                    run,
+                    kind: Kind::OpenFailed {
+                        source,
+                        generation,
+                        refusal,
+                    },
+                });
+            }
+            lock(&held).observe(target);
+        });
+        runner
+            .run(job)
+            .map_err(|_| Refusal::Shim(ShimError::Full))?;
+        self.inbound.insert(
+            source,
+            Arc::new(Mutex::new(Inbound {
+                queue: InboundQueue::new(),
+                gates: Gates::OPEN,
+                panels: Vec::new(),
+                scheduled: false,
+                reset: false,
+            })),
+        );
+        Ok(())
+    }
+
+    pub(crate) fn close_stream(&mut self, source: &DeviceId, trigger: ReleaseTrigger) {
+        self.inbound.remove(source);
+        let (held, source) = (self.held.clone(), *source);
+        self.target_job(Box::new(move |side| {
+            let (target, shim) = side.parts();
+            target.close_stream(shim, &source, trigger);
+            lock(&held).observe(target);
+        }));
+    }
+
+    pub(crate) fn release_all_streams(&mut self, trigger: ReleaseTrigger) {
+        let held = self.held.clone();
+        self.target_job(Box::new(move |side| {
+            let (target, shim) = side.parts();
+            target.release_all_streams(shim, trigger);
+            lock(&held).observe(target);
+        }));
+    }
+
+    pub(crate) fn place(&mut self, panels: &[Panel], at: DeskPoint, allowed: bool) {
+        let panels = panels.to_vec();
+        self.target_job(Box::new(move |side| {
+            let (target, shim) = side.parts();
+            target.place(shim, &panels, at, allowed);
+        }));
+    }
+
+    fn target_job(&mut self, job: Job) {
+        let Some(runner) = self.current() else {
+            // No thread: its handle, and everything it held, is gone.
+            return;
+        };
+        if let Err(error) = runner.run(job) {
+            log::warn!("desk: an input job was not queued: {error:?}");
+        }
+    }
+
+    /// One event of `source`'s stream into its buffer (R32); the buffer
+    /// moves to the engine thread with one job when it was empty.
+    pub(crate) fn receive(
+        &mut self,
+        source: &DeviceId,
+        gates: Gates,
+        panels: &[Panel],
+        event: DeskEvent,
+        encoded_len: usize,
+    ) -> Result<(), Refusal> {
+        if encoded_len > MAX_MESSAGE_BYTES {
+            return Err(Refusal::TooLarge);
+        }
+        let inbound = self.inbound.get(source).ok_or(Refusal::NoStream)?.clone();
+        let schedule = {
+            let mut inbound = lock(&inbound);
+            inbound.gates = gates;
+            if inbound.panels != panels {
+                inbound.panels = panels.to_vec();
+            }
+            if inbound.queue.push(event) == Enqueued::Reset {
+                inbound.reset = true;
+            }
+            !std::mem::replace(&mut inbound.scheduled, true)
+        };
+        if schedule {
+            match self.current() {
+                Some(runner) => self.schedule(&runner, source),
+                None => lock(&inbound).scheduled = false,
+            }
+        }
+        Ok(())
+    }
+
+    /// Queues the job that moves `source`'s buffer. A full job queue leaves
+    /// the events buffered for the next tick.
+    fn schedule(&self, runner: &Arc<dyn Runner>, source: &DeviceId) {
+        let Some(inbound) = self.inbound.get(source).cloned() else {
+            return;
+        };
+        lock(&inbound).scheduled = true;
+        let (held, feed, source) = (self.held.clone(), self.feed.clone(), *source);
+        let moved = inbound.clone();
+        let job: Job = Box::new(move |side| {
+            let (events, mut gates, panels, reset) = {
+                let mut inbound = lock(&moved);
+                inbound.scheduled = false;
+                let mut events = Vec::with_capacity(inbound.queue.len());
+                while let Some(event) = inbound.queue.pop() {
+                    events.push(event);
+                }
+                let reset = std::mem::take(&mut inbound.reset);
+                (events, inbound.gates, inbound.panels.clone(), reset)
+            };
+            // Nothing is injected once a sleep is under way, whatever the
+            // gates were when the events arrived.
+            if feed.asleep() {
+                gates.displays_awake = false;
+            }
+            let now = side.now_ns();
+            let (target, shim) = side.parts();
+            if reset {
+                target.release_stream(shim, &source, ReleaseTrigger::StreamReset);
+            }
+            for event in events {
+                let _ = target.deliver(&source, event, 0);
+            }
+            target.process(shim, &gates, &panels, now);
+            lock(&held).observe(target);
+        });
+        if runner.run(job).is_err() {
+            lock(&inbound).scheduled = false;
+        }
+    }
+}
+
+/// Stops `runner` (the handle is destroyed) and empties the crash record:
+/// the destroy released everything (R41, R144).
+fn stop_runner(runner: &dyn Runner, held: &Mutex<HeldFile>) {
+    runner.stop();
+    lock(held).clear();
+}
+
+/// This Mac's inventory from the engine thread's panels: each display's
+/// UUID (the panel id after this Mac's id) and its local rectangle.
+fn inventory(me: &DeviceId, panels: &[Panel]) -> Vec<InventoryPanel> {
+    let prefix = format!("{me}:");
+    panels
+        .iter()
+        .map(|panel| InventoryPanel {
+            uuid: panel
+                .id
+                .strip_prefix(&prefix)
+                .unwrap_or(&panel.id)
+                .to_string(),
+            name: panel.name.clone(),
+            local: panel.local,
+            // Not reported by the engine thread's panels.
+            built_in: false,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use muster_desk::source::Escape;
+
+    use super::*;
+
+    const MAC_A: DeviceId = DeviceId([1; 32]);
+
+    fn side(adapter: FakeAdapter, dir: &std::path::Path) -> ThreadSide {
+        ThreadSide::new(
+            MAC_A,
+            Spawner::fake(adapter),
+            HeldFile::new(dir),
+            Arc::default(),
+            Arc::default(),
+        )
+    }
+
+    /// Hands the engine thread's messages to `side` until `done`.
+    async fn until(
+        side: &mut ThreadSide,
+        rx: &mut mpsc::UnboundedReceiver<Message>,
+        what: &str,
+        done: impl Fn(&ThreadSide) -> bool,
+    ) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while !done(side) {
+            let message = tokio::time::timeout_at(deadline, rx.recv())
+                .await
+                .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+                .expect("the channel stays open");
+            side.message(message);
+        }
+    }
+
+    /// Moves this side's clock forward, as time passing would.
+    fn advance(side: &mut ThreadSide, by: Duration) {
+        side.origin = side.origin.checked_sub(by).expect("an earlier instant");
+    }
+
+    fn taps(adapter: &FakeAdapter) -> impl Fn() -> Vec<bool> + use<> {
+        let taps = adapter.taps();
+        move || lock(&taps).clone()
+    }
+
+    async fn wait(what: &str, check: impl Fn() -> bool) {
+        let started = std::time::Instant::now();
+        while !check() {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "timed out: {what}"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// R87: after `TAP_REENABLE_FAILED` the tap is stopped and started again
+    /// 3 s later; a retry that fails is retried, three times a minute, and
+    /// then the adapter fails (R143), which only the owner undoes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn tap_retry_then_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter =
+            FakeAdapter::ready(vec![FakeDisplay::new("A-display", 1000.0, 700.0)]).refusing_taps();
+        let taps = taps(&adapter);
+        let mut side = side(adapter, dir.path());
+        side.start().await;
+        let mut rx = side.take_messages().unwrap();
+        until(&mut side, &mut rx, "readiness", |s| s.readiness.is_ready()).await;
+        assert!(taps().is_empty(), "no tap before capture is armed");
+
+        side.engine_event(EngineEvent::Output(Outgoing::Escape(Escape {
+            kind: EscapeKind::TapReenableFailed,
+            resumes: true,
+        })));
+        wait("the tap stopped", || taps() == [false]).await;
+        side.tick(true, true);
+        assert_eq!(taps(), [false], "not before 3 s");
+
+        for attempt in 1..=3 {
+            advance(&mut side, Duration::from_secs(3));
+            side.tick(true, true);
+            let failed = |s: &ThreadSide| {
+                s.retry.pending().is_some()
+                    || matches!(s.readiness.state(), ReadinessState::Failed(_))
+            };
+            until(&mut side, &mut rx, "the retry's answer", failed).await;
+            assert_eq!(taps().iter().filter(|t| **t).count(), attempt);
+        }
+        until(&mut side, &mut rx, "the failure", |s| {
+            s.readiness.state() == ReadinessState::Failed(AdapterFailure::TapReenableFailed)
+        })
+        .await;
+        assert!(side.current().is_none(), "the handle was destroyed");
+
+        // Still failed while sharing stays on; the owner turns it off and
+        // on, and a new engine thread starts.
+        side.tick(true, true);
+        assert!(!side.starting);
+        side.tick(false, false);
+        side.tick(true, true);
+        until(&mut side, &mut rx, "the owner's restart", |s| {
+            s.readiness.is_ready()
+        })
+        .await;
+        side.stop().await;
+    }
+
+    /// R143: an adapter that is not ready within 5 s is reported once and
+    /// is no destination; a late readiness is still accepted.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn readiness_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = FakeAdapter::ready(vec![FakeDisplay::new("A-display", 1000.0, 700.0)])
+            .refusing_permissions();
+        let mut side = side(adapter, dir.path());
+        side.start().await;
+        // Nothing more reaches `side` than what `start` handled.
+        let _messages = side.take_messages();
+        assert!(matches!(side.readiness(), ReadinessState::Preparing { .. }));
+        advance(&mut side, Duration::from_secs(5));
+        side.tick(true, true);
+        assert_eq!(side.readiness(), ReadinessState::TimedOut);
+        // A readiness that comes late is taken.
+        let capabilities = InputCapabilities {
+            inject: true,
+            ..InputCapabilities::default()
+        };
+        let late = Message {
+            run: side.run,
+            kind: Kind::Prepared {
+                capabilities: Ok(capabilities),
+                recovery: Recovery::default(),
+                inhibit: None,
+            },
+        };
+        side.message(late);
+        assert_eq!(side.readiness(), ReadinessState::Ready(capabilities));
+        // A message of an earlier start changes nothing.
+        let stale = Message {
+            run: side.run - 1,
+            kind: Kind::Engine(EngineEvent::Panels(Vec::new())),
+        };
+        assert!(side.message(stale).is_none());
+        assert_eq!(side.inventory_panels().len(), 1);
+        side.stop().await;
+    }
+}

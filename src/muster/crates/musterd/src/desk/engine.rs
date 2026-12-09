@@ -1,6 +1,6 @@
 //! The desk engine (ADR 0428): one task that owns this Mac's seat, its
-//! replica of the desk document, the target engine and the input adapter,
-//! and every `desk.v1` link (desk-and-displays §4.2, §4.6, §5.4, §5.5).
+//! replica of the desk document, the input adapter and every `desk.v1` link
+//! (desk-and-displays §4.2, §4.6, §5.4, §5.5).
 //!
 //! **Links.** Between two Macs there are two links, one per direction, each
 //! opened by its source. On a link this Mac is either the target (`In`: the
@@ -12,12 +12,15 @@
 //! **Admission.** The seat ([`Seat`]) answers each `Enter` on its link with
 //! the facts of [`super::policy`]; an `Admit` opens the visitor's stream in
 //! the target engine, which validates and injects its input through the
-//! adapter ([`Shim`]). Silence, a heartbeat of another generation, a
-//! `Leave`, a `ReleaseAll`, a lost link or a revoke ends it, and everything
-//! injected for the visitor is released.
+//! adapter ([`Adapter`]): in this task for the fake adapter, on the engine
+//! thread for the macOS one (ADR 0429). Silence, a heartbeat of another
+//! generation, a `Leave`, a `ReleaseAll`, a lost link or a revoke ends it,
+//! and everything injected for the visitor is released. This Mac's session
+//! (sleep, lock, console, screens, displays) comes from the session signals
+//! and the adapter's displays ([`super::session`]).
 //!
 //! **Source.** This Mac's own side is kept minimal until the adapter's
-//! capture is wired (S9): enter a Mac, send events, leave. It keeps every
+//! capture is wired: enter a Mac, send events, leave. It keeps every
 //! rule of the link: the `Enter` timeout of max(300 ms, 2 × RTT), the
 //! `ReleaseAll` + `Leave` answer to a late `Admit`, Home on silence, and
 //! after a lost link a new `Enter` to the Mac it was on and to no other
@@ -35,19 +38,20 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use muster_core::DeviceId;
+use muster_desk::admission::Conditions;
 use muster_desk::admission::{
     Answer, Availability, EndCause, Ended, Enter, Facts, LocalUse, Occupancy, Path, Reason, Screen,
     Seat, SeatStatus,
 };
+use muster_desk::doc::InventoryPanel;
 use muster_desk::doc::{DocError, InventoryMerge, LayoutMerge, Stored};
 use muster_desk::event::{DeskBody, DeskEvent, DeskPoint, Epoch, SourceTime};
-use muster_desk::policy::ReadinessState;
+use muster_desk::policy::Suspension;
 use muster_desk::run::{RunError, RunMerge, RunReason, Transition, mint_epoch};
 use muster_desk::validate::Gates;
 use muster_desk::wire::{self, Features, Incoming, ProtocolErrors, Rights, StreamRole};
 use muster_desk::{
-    Delivery, DeskDoc, Inventory, Panel, Refusal, ReleaseTrigger, Replica, Shim, Stamp,
-    TargetConfig, TargetEngine, Tile,
+    Delivery, DeskDoc, Inventory, Panel, Refusal, ReleaseTrigger, Replica, Stamp, Tile,
 };
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
@@ -56,13 +60,14 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
+use super::adapter::{self, Adapter, Messages};
 use super::diagnostics::{self, Crossing, Diagnostics, Direction};
-use super::fake::{FakeAdapter, FakeDisplay};
 use super::policy;
 use super::service::{
     self, Adverts, CLOSE_CODE, Command, DeskSnapshot, EngineStatus, Event, Failure, InputOutbox,
     Outbox, PARK, PROTOCOL_CODE, PeerView, Pushed, SourceView, Stream, UNBOUND_CODE,
 };
+use super::session::Feed;
 use super::store::{DeskStore, Invite, StoredDoc};
 use crate::{Daemon, Error};
 
@@ -259,10 +264,11 @@ pub(crate) struct Engine {
     tx: mpsc::Sender<Event>,
     adverts: Arc<Adverts>,
     origin: Instant,
-    adapter: FakeAdapter,
+    adapter: Adapter,
+    /// This Mac's session signals (ADR 0427, §5.8).
+    feed: Arc<Feed>,
     seat: Seat,
     replica: Replica,
-    target: TargetEngine,
     inventory: Inventory,
     links: HashMap<u64, Link>,
     peers: HashMap<DeviceId, PeerState>,
@@ -294,7 +300,8 @@ pub(crate) struct Engine {
 impl Engine {
     pub(crate) fn new(
         daemon: &Arc<Daemon>,
-        adapter: FakeAdapter,
+        adapter: Adapter,
+        feed: Arc<Feed>,
         tx: mpsc::Sender<Event>,
         adverts: Arc<Adverts>,
     ) -> Engine {
@@ -352,9 +359,9 @@ impl Engine {
             adverts,
             origin: Instant::now(),
             adapter,
+            feed,
             seat: Seat::new(me),
             replica,
-            target: TargetEngine::new(me, TargetConfig::default()),
             inventory,
             links: HashMap::new(),
             peers: HashMap::new(),
@@ -383,6 +390,7 @@ impl Engine {
     pub(crate) async fn run(mut self, mut rx: mpsc::Receiver<Event>, cancel: CancellationToken) {
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut messages = self.adapter.take_messages();
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => break,
@@ -393,6 +401,10 @@ impl Engine {
                     }
                     None => break,
                 },
+                Some(message) = next_message(&mut messages) => {
+                    let Some(daemon) = self.daemon.upgrade() else { break };
+                    self.adapter_message(&daemon, message);
+                }
                 _ = tick.tick() => {
                     let Some(daemon) = self.daemon.upgrade() else { break };
                     self.tick(&daemon);
@@ -400,6 +412,10 @@ impl Engine {
             }
         }
         self.shutdown();
+        // The engine thread destroys its handle before the service ends
+        // (R144).
+        self.adapter.stop().await;
+        log::info!("desk service stopped");
     }
 
     fn now_ns(&self) -> u64 {
@@ -411,8 +427,8 @@ impl Engine {
             self.ended(ended);
         }
         self.go_home(Reason::Stopped, true);
-        self.target
-            .release_all_streams(&mut self.adapter, ReleaseTrigger::DeskStopped);
+        self.adapter
+            .release_all_streams(ReleaseTrigger::DeskStopped);
         let ids: Vec<u64> = self.links.keys().copied().collect();
         for id in ids {
             self.close_link(id, CLOSE_CODE, "the desk service stopped");
@@ -426,7 +442,6 @@ impl Engine {
             self.persist(&daemon);
             daemon.desk.set_run_active(false);
         }
-        log::info!("desk service stopped");
     }
 
     fn event(&mut self, daemon: &Arc<Daemon>, event: Event) {
@@ -1131,8 +1146,8 @@ impl Engine {
             if let Some(ended) = self.seat.revoke(reason) {
                 self.ended(ended);
             }
-            self.target
-                .release_all_streams(&mut self.adapter, ReleaseTrigger::DeskStopped);
+            self.adapter
+                .release_all_streams(ReleaseTrigger::DeskStopped);
             self.go_home(reason, true);
         }
     }
@@ -1158,8 +1173,15 @@ impl Engine {
         })
     }
 
-    fn readiness(&self) -> ReadinessState {
-        self.adapter.readiness()
+    /// This Mac's state for the seat (§5.8): the adapter's readiness, and
+    /// the session from the signals and the adapter's displays.
+    fn conditions(&self, daemon: &Daemon, run_active: bool) -> Conditions {
+        policy::conditions(
+            daemon,
+            self.adapter.readiness(),
+            self.adapter.session(&self.feed),
+            run_active,
+        )
     }
 
     fn own_panels(&self) -> Vec<Panel> {
@@ -1204,7 +1226,7 @@ impl Engine {
         }
         state.enters.push_back(now);
         let run_active = self.replica.run().active();
-        let conditions = policy::conditions(daemon, self.readiness(), run_active);
+        let conditions = self.conditions(daemon, run_active);
         let granted = policy::grants(daemon, &peer, conditions.locked(), run_active);
         let candidate = {
             let roster = daemon.roster().read().unwrap();
@@ -1237,7 +1259,6 @@ impl Engine {
         }
         let answer = open_admitted(
             &mut self.seat,
-            &mut self.target,
             &mut self.adapter,
             &peer,
             enter.epoch,
@@ -1266,19 +1287,22 @@ impl Engine {
         let now_ns = self.now_ns();
         let fresh = self.seat.input(&peer, id, batch.generation, now_ns);
         let run_active = self.replica.run().active();
-        let conditions = policy::conditions(daemon, self.readiness(), run_active);
+        let conditions = self.conditions(daemon, run_active);
         let granted = policy::grants(daemon, &peer, conditions.locked(), run_active);
         let in_desk = {
             let roster = daemon.roster().read().unwrap();
             policy::roster_candidate(roster.state(), &self.me, &peer).is_ok()
         } && policy::entry(&daemon.policy().read().unwrap(), &peer);
+        let session = &conditions.session;
         let gates = Gates {
             authenticated: true,
             source_in_desk: in_desk,
             input_granted: granted.input,
-            console_unlocked: !conditions.locked(),
-            displays_awake: true,
-            no_locked_use: !conditions.session.locked_use(),
+            console_unlocked: !conditions.locked() && !session.suspended(Suspension::Session),
+            displays_awake: !session.suspended(Suspension::Sleep)
+                && !session.suspended(Suspension::Screens)
+                && !session.suspended(Suspension::Displays),
+            no_locked_use: !session.locked_use(),
             keyboard_allowed: true,
         };
         let visitor = self
@@ -1319,15 +1343,9 @@ impl Engine {
             };
             match screen {
                 Screen::Inject => {
-                    let received = self.target.receive(
-                        &mut self.adapter,
-                        &gates,
-                        &panels,
-                        &peer,
-                        &event,
-                        size,
-                        now_ns,
-                    );
+                    let received = self
+                        .adapter
+                        .receive(&peer, gates, &panels, event, size, now_ns);
                     if fresh && matches!(received, Err(Refusal::Dropped(_))) {
                         self.diagnostics.dropped(
                             peer,
@@ -1338,12 +1356,8 @@ impl Engine {
                 }
                 Screen::Pointer => {
                     if let Some(at) = event.body.at() {
-                        self.target.place(
-                            &mut self.adapter,
-                            &panels,
-                            at,
-                            conditions.accepts_placement(),
-                        );
+                        self.adapter
+                            .place(&panels, at, conditions.accepts_placement());
                     }
                 }
                 Screen::Ignore => {}
@@ -1374,8 +1388,7 @@ impl Engine {
             EndCause::Revoked(Reason::DisplayChanged) => ReleaseTrigger::DisplaysChanged,
             EndCause::Revoked(_) => ReleaseTrigger::Suspended,
         };
-        self.target
-            .close_stream(&mut self.adapter, &ended.source, trigger);
+        self.adapter.close_stream(&ended.source, trigger);
         self.last_end = Some(ended.cause);
         let now_ns = self.now_ns();
         match ended.cause {
@@ -1821,9 +1834,10 @@ impl Engine {
         if let Some(ended) = self.seat.tick(now_ns) {
             self.ended(ended);
         }
-        self.target.tick(&mut self.adapter, now_ns);
         let run_active = self.replica.run().active();
-        let conditions = policy::conditions(daemon, self.readiness(), run_active);
+        let enabled = daemon.policy().read().unwrap().desk.enabled;
+        self.adapter.tick(now_ns, enabled, enabled && run_active);
+        let conditions = self.conditions(daemon, run_active);
         if let Some(source) = self.seat.visitor().map(|v| v.source()) {
             let granted = policy::grants(daemon, &source, conditions.locked(), run_active);
             if let Some(ended) = self.seat.recheck(&conditions, granted) {
@@ -2172,7 +2186,9 @@ impl Engine {
                 let _ = reply.send(());
             }
             Command::SetDisplays(displays, reply) => {
-                self.displays_changed(daemon, displays);
+                if let Some(panels) = self.adapter.set_displays(displays) {
+                    self.displays_changed(daemon, panels);
+                }
                 let _ = reply.send(());
             }
             Command::AdmitDelay(delay, reply) => {
@@ -2299,6 +2315,45 @@ impl Engine {
         }
     }
 
+    /// What the engine thread reported (ADR 0429): this Mac's displays, or
+    /// a stream it could not open, which ends the admission it was opened
+    /// for.
+    #[cfg(target_os = "macos")]
+    fn adapter_message(&mut self, daemon: &Arc<Daemon>, message: adapter::Message) {
+        match self.adapter.message(message) {
+            Some(adapter::Effect::Panels(panels)) => self.displays_changed(daemon, panels),
+            Some(adapter::Effect::OpenFailed {
+                source,
+                generation,
+                refusal,
+            }) => {
+                let current = self
+                    .seat
+                    .visitor()
+                    .is_some_and(|v| v.source() == source && v.generation() == generation);
+                if current {
+                    log::warn!(
+                        "desk: stream of {} not opened ({refusal:?}); revoked",
+                        source.short()
+                    );
+                    let reason = match refusal {
+                        Refusal::TooManyStreams => Reason::Busy,
+                        _ => Reason::AdapterDown,
+                    };
+                    if let Some(ended) = self.seat.revoke(reason) {
+                        self.ended(ended);
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn adapter_message(&mut self, _: &Arc<Daemon>, message: adapter::Message) {
+        match message {}
+    }
+
     /// This Mac's displays changed: a new inventory to every link at once
     /// (§4.6 step 4) and a re-arrange. A change in the usable display set,
     /// any display added, removed, moved or resized in this Mac's own
@@ -2306,12 +2361,11 @@ impl Engine {
     /// point computed from the old geometry is used again (R73, §5.7): the
     /// visitor is revoked with `DISPLAY_CHANGED`, and this Mac's own input
     /// comes home from another Mac, releasing what it held there.
-    fn displays_changed(&mut self, daemon: &Arc<Daemon>, displays: Vec<FakeDisplay>) {
+    fn displays_changed(&mut self, daemon: &Arc<Daemon>, panels: Vec<InventoryPanel>) {
         let before = geometry(&self.inventory);
-        self.adapter.set_displays(displays);
         self.inventory = Inventory {
             rev: next_inventory_rev(daemon),
-            panels: self.adapter.inventory_panels(),
+            panels,
         };
         if let Err(error) = self.replica.set_own_inventory(self.inventory.clone()) {
             log::warn!("desk: this Mac's displays were refused: {error}");
@@ -2339,7 +2393,7 @@ impl Engine {
     /// The engine's half of `DeskStatus` (§4.4).
     fn status(&self, daemon: &Arc<Daemon>, with_diagnostics: bool) -> EngineStatus {
         let run_active = self.replica.run().active();
-        let conditions = policy::conditions(daemon, self.readiness(), run_active);
+        let conditions = self.conditions(daemon, run_active);
         let reasons = conditions.reasons();
         let (enabled, interrupted, entries) = {
             let policy = daemon.policy().read().unwrap();
@@ -2539,10 +2593,9 @@ impl Engine {
 /// behind it would drop every event the source sends and hold the seat
 /// until its silence ran out.
 #[allow(clippy::too_many_arguments)]
-fn open_admitted<S: Shim + ?Sized>(
+fn open_admitted(
     seat: &mut Seat,
-    target: &mut TargetEngine,
-    shim: &mut S,
+    adapter: &mut Adapter,
     peer: &DeviceId,
     epoch: Epoch,
     answer: Answer,
@@ -2557,7 +2610,7 @@ fn open_admitted<S: Shim + ?Sized>(
     else {
         return answer;
     };
-    let Err(refusal) = target.open_stream(shim, peer, epoch, generation, now_ns) else {
+    let Err(refusal) = adapter.open_stream(peer, epoch, generation, now_ns) else {
         return answer;
     };
     let reason = match refusal {
@@ -2575,6 +2628,14 @@ fn open_admitted<S: Shim + ?Sized>(
         request,
         reason,
         occupancy: seat.occupancy(local, now_ns),
+    }
+}
+
+/// The next engine-thread message; never, without an engine thread.
+async fn next_message(messages: &mut Option<Messages>) -> Option<adapter::Message> {
+    match messages {
+        Some(messages) => messages.recv().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -2701,11 +2762,12 @@ fn frame_name(frame: &F) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use muster_desk::admission::{Conditions, Granted};
+    use muster_desk::admission::Granted;
     use muster_desk::target::MAX_STREAMS;
     use muster_desk::{Rect, Topology};
 
     use super::*;
+    use crate::desk::fake::{FakeAdapter, FakeDisplay};
 
     const MAC_A: DeviceId = DeviceId([1; 32]);
     const MAC_B: DeviceId = DeviceId([2; 32]);
@@ -2722,7 +2784,10 @@ mod tests {
     #[test]
     fn admission_without_a_stream_is_refused() {
         let display = FakeDisplay::new("A-display", 1000.0, 700.0);
-        let mut adapter = FakeAdapter::ready(vec![display.clone()]);
+        let shim = FakeAdapter::ready(vec![display.clone()]);
+        let log = shim.log();
+        let dir = tempfile::tempdir().unwrap();
+        let mut adapter = Adapter::local(MAC_A, dir.path(), shim);
         let topology = Topology::new(vec![Panel {
             id: Panel::id_for(&MAC_A, &display.uuid),
             device: MAC_A,
@@ -2763,19 +2828,15 @@ mod tests {
             pointer_only: false,
         };
         // The target engine already holds as many streams as it takes.
-        let mut target = TargetEngine::new(MAC_A, TargetConfig::default());
         for n in 0..MAX_STREAMS {
             let other = DeviceId([u8::try_from(n + 10).unwrap(); 32]);
-            target
-                .open_stream(&mut adapter, &other, Epoch([0; 16]), 1, 1)
-                .unwrap();
+            adapter.open_stream(&other, Epoch([0; 16]), 1, 1).unwrap();
         }
         let mut seat = Seat::new(MAC_A);
         let decision = seat.enter(&facts, &enter);
         assert!(matches!(decision.answer, Answer::Admit { .. }));
         let answer = open_admitted(
             &mut seat,
-            &mut target,
             &mut adapter,
             &MAC_B,
             enter.epoch,
@@ -2792,15 +2853,14 @@ mod tests {
             }
         );
         assert!(seat.visitor().is_none());
-        assert!(adapter.log().lock().unwrap().is_empty());
+        assert!(log.lock().unwrap().is_empty());
 
         // With room in the target engine the same Enter is admitted, and
         // its stream is open.
-        let mut target = TargetEngine::new(MAC_A, TargetConfig::default());
+        let mut adapter = Adapter::local(MAC_A, dir.path(), FakeAdapter::ready(vec![display]));
         let decision = seat.enter(&facts, &enter);
         let answer = open_admitted(
             &mut seat,
-            &mut target,
             &mut adapter,
             &MAC_B,
             enter.epoch,

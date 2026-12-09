@@ -1981,3 +1981,288 @@ async fn inventory_and_doc_bursts_coalesce() {
     a.shutdown().await;
     b.shutdown().await;
 }
+
+// ---------------------------------------------------------------------------
+// The input adapter (ADR 0429)
+// ---------------------------------------------------------------------------
+
+fn one_display(name: &str) -> FakeAdapter {
+    FakeAdapter::ready(vec![FakeDisplay::new(
+        &format!("{name}-display"),
+        1000.0,
+        700.0,
+    )])
+}
+
+/// The desk with the fake adapter on an engine thread of the macOS
+/// adapter's kind: the daemon's wiring, without a tap, a posted event or a
+/// permission.
+#[cfg(target_os = "macos")]
+async fn threaded(mac: &Mac, adapter: FakeAdapter) -> DeskHandle {
+    mac.start_desk_on_engine_thread(adapter).await
+}
+
+/// Off macOS there is no engine thread: the adapter runs in the task.
+#[cfg(not(target_os = "macos"))]
+async fn threaded(mac: &Mac, adapter: FakeAdapter) -> DeskHandle {
+    mac.start_desk(adapter).await
+}
+
+/// Waits until this Mac's reasons satisfy `check`.
+async fn reasons(mac: &Mac, what: &str, check: impl Fn(&[i32]) -> bool) {
+    let started = Instant::now();
+    loop {
+        let status = status(mac).await;
+        if check(&status.reasons) {
+            return;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "timed out waiting for {what}: {:?}",
+            status.reasons
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// This Mac's adapter is ready and nothing else holds it.
+async fn ready(mac: &Mac) {
+    reasons(mac, "readiness", <[i32]>::is_empty).await;
+}
+
+fn has(reason: v1::DeskReason) -> impl Fn(&[i32]) -> bool {
+    move |reasons| reasons.contains(&(reason as i32))
+}
+
+/// Mac-A with the fake adapter in its task, Mac-B with `b` on an engine
+/// thread, linked, sharing with each other, and Mac-B ready.
+async fn pair_with(b_adapter: FakeAdapter) -> (Vec<Mac>, DeskHandle, DeskHandle) {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(a, true);
+    share(b, true);
+    add(a, b.id(), true).await;
+    add(b, a.id(), true).await;
+    let a_desk = desk(a, "A").await;
+    let b_desk = threaded(b, b_adapter).await;
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    ready(b).await;
+    (macs, a_desk, b_desk)
+}
+
+/// The will-sleep hook releases everything injected on this Mac before the
+/// sleep is acknowledged, within the hook bound (ADR 0427); nothing is
+/// injected after it, the visitor is sent home with `ASLEEP`, and after the
+/// wake it may come back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn release_all_before_will_sleep_ack() {
+    use muster_platform::session_signals::{Signal, WILL_SLEEP_BOUND};
+
+    let (macs, a_desk, b_desk) = pair_with(one_display("B")).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let first = a_desk.enter(b.id()).await.expect("admitted");
+    assert!(a_desk.send(vec![key(0x04, true)]).await);
+    wait("the key down on Mac-B", || {
+        keys(&b_desk.injected()).len() == 1
+    })
+    .await;
+
+    let took = b_desk.will_sleep().await;
+    // The hook has returned, so the acknowledgement would go now: the
+    // release is already done.
+    let injected = b_desk.injected();
+    let down = injected
+        .iter()
+        .position(|i| matches!(i, Injected::Key { down: true, .. }))
+        .unwrap();
+    assert!(
+        injected[down..].contains(&Injected::ReleaseAll),
+        "{injected:?}"
+    );
+    assert!(took < WILL_SLEEP_BOUND, "{took:?}");
+
+    let home = until("Mac-A sent home", &a_desk, |s| s.source == SourceView::Home).await;
+    assert_eq!(home.last_revoke, Some(Reason::Asleep));
+    let asleep = until("Mac-B free", &b_desk, |s| s.visitor.is_none()).await;
+    assert_eq!(asleep.last_end, Some(EndCause::Revoked(Reason::Asleep)));
+    reasons(b, "ASLEEP", has(v1::DeskReason::Asleep)).await;
+    assert_eq!(keys(&b_desk.injected()).len(), 1, "nothing after the hook");
+    assert!(
+        a_desk.enter(b.id()).await.is_err(),
+        "an asleep Mac admits nobody"
+    );
+
+    b_desk.session(Signal::DidWake);
+    ready(b).await;
+    let again = a_desk.enter(b.id()).await.expect("admitted after the wake");
+    assert!(again > first);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// The screens, console and lock signals hold this Mac as §5.8 says: the
+/// visitor goes home with the reason, and the Mac is available again when
+/// the signal clears.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn session_signals_suspend_the_desk() {
+    use muster_platform::session_signals::Signal;
+
+    let (macs, a_desk, b_desk) = pair_with(one_display("B")).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a_desk.enter(b.id()).await.expect("admitted");
+    b_desk.session(Signal::ScreensDidSleep);
+    let home = until("Mac-A sent home", &a_desk, |s| s.source == SourceView::Home).await;
+    assert_eq!(home.last_revoke, Some(Reason::ScreensAsleep));
+    reasons(b, "SCREENS_ASLEEP", has(v1::DeskReason::ScreensAsleep)).await;
+    b_desk.session(Signal::ScreensDidWake);
+    ready(b).await;
+
+    b_desk.session(Signal::SessionResignedActive);
+    reasons(b, "NOT_ON_CONSOLE", has(v1::DeskReason::NotOnConsole)).await;
+    b_desk.session(Signal::SessionBecameActive);
+    b_desk.session(Signal::ScreenLocked);
+    reasons(b, "LOCKED", |r| r == [v1::DeskReason::Locked as i32]).await;
+    b_desk.session(Signal::ScreenUnlocked);
+    ready(b).await;
+    a_desk.enter(b.id()).await.expect("admitted again");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// The crash record follows the modifiers injected on this Mac (R144): a
+/// visitor's Shift is in `desk.held` while it is down. A record an earlier
+/// run left is replayed when the adapter starts: a key the system still
+/// reports down and nobody presses gets one up, and the file is emptied.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn crash_record_follows_and_is_replayed() {
+    use muster_desk::Modifier;
+    use muster_desk::policy::CrashRecord;
+    use musterd::desk_testing::HELD_FILE;
+
+    let (macs, a_desk, _b_desk) = pair_with(one_display("B")).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let held = b.dir.path().join(HELD_FILE);
+    let record = || CrashRecord::decode(&std::fs::read(&held).unwrap_or_default());
+    a_desk.enter(b.id()).await.expect("admitted");
+    assert!(a_desk.send(vec![key(0xE1, true)]).await);
+    wait("Shift in the record", || {
+        record().is_some_and(|r| r.modifiers.contains(Modifier::LeftShift))
+    })
+    .await;
+    assert!(a_desk.send(vec![key(0xE1, false)]).await);
+    wait("an empty record", || record() == Some(CrashRecord::EMPTY)).await;
+
+    // Mac-B's daemon was killed with Shift down.
+    b.stop_desk().await;
+    let shifted = CrashRecord {
+        modifiers: Modifiers::EMPTY.with(Modifier::LeftShift),
+        buttons: 0,
+    };
+    std::fs::write(&held, shifted.encode()).unwrap();
+    let shift = muster_desk::keymap::macos::reverse(Modifier::LeftShift.key_code()).unwrap();
+    let b_desk = threaded(b, one_display("B").with_stuck_keys(&[shift])).await;
+    wait("the repair", || {
+        b_desk
+            .injected()
+            .contains(&Injected::RepairUp { code: shift })
+    })
+    .await;
+    wait("an empty record", || {
+        std::fs::read(&held).is_ok_and(|bytes| bytes.is_empty())
+    })
+    .await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Locked Use's inhibit fence (R94): the visitor's input is released before
+/// the shim refuses posts, and inhibit clears only once the console is
+/// relocked and the cover released.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn locked_use_inhibit_releases_then_fences() {
+    let (macs, a_desk, b_desk) = pair_with(one_display("B")).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a_desk.enter(b.id()).await.expect("admitted");
+    assert!(a_desk.send(vec![key(0x04, true)]).await);
+    wait("the key down on Mac-B", || {
+        keys(&b_desk.injected()).len() == 1
+    })
+    .await;
+    assert!(b_desk.inhibit().await);
+    let injected = b_desk.injected();
+    let release = injected.iter().position(|i| *i == Injected::ReleaseAll);
+    let inhibit = injected.iter().position(|i| *i == Injected::Inhibit(true));
+    assert!(
+        matches!((release, inhibit), (Some(r), Some(i)) if r < i),
+        "{injected:?}"
+    );
+    assert!(!b_desk.clear_inhibit(true, false).await);
+    assert!(!b_desk.clear_inhibit(false, true).await);
+    assert!(b_desk.clear_inhibit(true, true).await);
+    assert_eq!(b_desk.injected().last(), Some(&Injected::Inhibit(false)));
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// On an engine thread the displays are re-read while the desk is active
+/// (R73): a moved display sends the visitor home with `DISPLAY_CHANGED`
+/// after its input was released, and no usable display makes the Mac
+/// unavailable (R72).
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn engine_thread_follows_displays() {
+    let (macs, a_desk, b_desk) = pair_with(one_display("B")).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a_desk.enter(b.id()).await.expect("admitted");
+    assert!(a_desk.send(vec![key(0x04, true)]).await);
+    wait("the key down on Mac-B", || {
+        keys(&b_desk.injected()).len() == 1
+    })
+    .await;
+    b_desk
+        .set_displays(vec![display("B-display", 200.0, 1000.0, 700.0)])
+        .await;
+    let home = until("Mac-A sent home", &a_desk, |s| s.source == SourceView::Home).await;
+    assert_eq!(home.last_revoke, Some(Reason::DisplayChanged));
+    assert!(b_desk.injected().contains(&Injected::ReleaseAll));
+    b_desk.set_displays(Vec::new()).await;
+    reasons(b, "NO_DISPLAYS", has(v1::DeskReason::NoDisplays)).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// An adapter failure destroys the handle and leaves the Mac unavailable,
+/// with no restart loop; the owner turning sharing off and on starts it
+/// again (R143). An adapter that cannot post is no destination either.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn adapter_failure_waits_for_the_owner() {
+    use muster_desk::policy::AdapterFailure;
+
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(a, true);
+    share(b, true);
+    let _a_desk = threaded(a, one_display("A").failing(AdapterFailure::Thread)).await;
+    reasons(a, "ADAPTER_DOWN", has(v1::DeskReason::AdapterDown)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    reasons(a, "still ADAPTER_DOWN", has(v1::DeskReason::AdapterDown)).await;
+
+    owner(a, Op::SetEnabled(false)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    owner(a, Op::SetEnabled(true)).await.unwrap();
+    ready(a).await;
+
+    // Without Post Event the adapter is ready but posts nothing.
+    let _b_desk = threaded(
+        b,
+        FakeAdapter::down(vec![FakeDisplay::new("B-display", 1000.0, 700.0)]),
+    )
+    .await;
+    reasons(b, "ADAPTER_DOWN", |r| {
+        r == [v1::DeskReason::AdapterDown as i32]
+    })
+    .await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
