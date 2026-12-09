@@ -108,10 +108,10 @@ impl QueuedMessage {
     }
 }
 
-/// The live state file, its stamp when cached by stamp, and its queues.
 type CachedQueueState = (
     PathBuf,
-    Option<(SystemTime, u64)>,
+    SystemTime,
+    u64,
     HashMap<String, Vec<QueuedMessage>>,
 );
 #[derive(Default)]
@@ -120,44 +120,12 @@ pub struct Reader {
     claude: HashMap<PathBuf, ClaudeQueue>,
 }
 
-const GLOBAL_STATE_JSON: &str = ".codex-global-state.json";
-const GLOBAL_STATE_DATABASE: &str = ".codex-global-state.sqlite";
-const FOLLOW_UPS: &str = "queued-follow-ups";
-
-/// Codex keeps its desktop state in a JSON file or, behind its own gate, in
-/// a SQLite settings table; the store it does not use stops changing. Follow
-/// the one written last (a write-ahead log write counts for the database).
-fn global_state(home: &Path) -> Option<(PathBuf, bool)> {
-    let written = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    let json = home.join(GLOBAL_STATE_JSON);
-    let database = home.join(GLOBAL_STATE_DATABASE);
-    let json_at = written(&json);
-    let database_at = written(&database).map(|at| {
-        written(&home.join(format!("{GLOBAL_STATE_DATABASE}-wal"))).map_or(at, |wal| wal.max(at))
-    });
-    match (json_at, database_at) {
-        (Some(json_at), Some(database_at)) if json_at > database_at => Some((json, false)),
-        (_, Some(_)) => Some((database, true)),
-        (Some(_), None) => Some((json, false)),
-        (None, None) => None,
-    }
-}
-
 impl Reader {
     pub fn read(&mut self, home: &Path) -> Result<&HashMap<String, Vec<QueuedMessage>>, Error> {
-        let unavailable = || Error::Unavailable("Cannot read the native message queue".into());
-        let (path, database) = global_state(home).ok_or_else(unavailable)?;
-        if database {
-            // A primary-key read of one small row: not worth a stale cache.
-            let queues = read_database(&path)?;
-            self.cached = Some((path, None, queues));
-            return Ok(&self.cached.as_ref().unwrap().2);
-        }
-        let meta = std::fs::metadata(&path).map_err(|_| unavailable())?;
-        let stamp = Some((
-            meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-            meta.len(),
-        ));
+        let path = home.join(".codex-global-state.json");
+        let meta = std::fs::metadata(&path)
+            .map_err(|_| Error::Unavailable("Cannot read the native message queue".into()))?;
+        let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         if meta.len() > 16 * 1024 * 1024 {
             return Err(Error::Unavailable(
                 "Native queue state exceeds the read limit".into(),
@@ -166,44 +134,15 @@ impl Reader {
         if !self
             .cached
             .as_ref()
-            .is_some_and(|(p, s, _)| *p == path && s.is_some() && *s == stamp)
+            .is_some_and(|(p, t, n, _)| *p == path && *t == modified && *n == meta.len())
         {
-            let bytes = std::fs::read(&path).map_err(|_| unavailable())?;
+            let bytes = std::fs::read(&path)
+                .map_err(|_| Error::Unavailable("Cannot read the native message queue".into()))?;
             let queues = parse(&bytes)?;
-            self.cached = Some((path, stamp, queues));
+            self.cached = Some((path, modified, meta.len(), queues));
         }
-        Ok(&self.cached.as_ref().unwrap().2)
+        Ok(&self.cached.as_ref().unwrap().3)
     }
-}
-
-/// The follow-up queues in the desktop state database, read-only.
-fn read_database(path: &Path) -> Result<HashMap<String, Vec<QueuedMessage>>, Error> {
-    use rusqlite::OptionalExtension;
-    let unavailable = || Error::Unavailable("Cannot read the native message queue".into());
-    let db =
-        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|_| unavailable())?;
-    db.busy_timeout(std::time::Duration::from_millis(100))
-        .map_err(|_| unavailable())?;
-    let value: Option<String> = db
-        .query_row(
-            "SELECT value FROM settings WHERE scope='global' AND key=?1",
-            [FOLLOW_UPS],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|_| Error::Unavailable("Native message queue format is unavailable".into()))?;
-    let Some(value) = value else {
-        return Ok(HashMap::new());
-    };
-    if value.len() > 16 * 1024 * 1024 {
-        return Err(Error::Unavailable(
-            "Native queue state exceeds the read limit".into(),
-        ));
-    }
-    let raw: Value = serde_json::from_str(&value)
-        .map_err(|_| Error::Unavailable("Native message queue format is unavailable".into()))?;
-    parse_queues(&raw)
 }
 
 /// Claude persists enqueue/dequeue/remove events in its session transcript.
@@ -358,7 +297,7 @@ pub fn read_session(
     home: &Path,
     session: &str,
 ) -> Result<Vec<QueuedMessage>, Error> {
-    let mut result = if global_state(home).is_some() {
+    let mut result = if home.join(".codex-global-state.json").exists() {
         reader.read(home)?.get(session).cloned().unwrap_or_default()
     } else {
         Vec::new()
@@ -492,17 +431,11 @@ impl Admission {
 }
 
 fn parse(bytes: &[u8]) -> Result<HashMap<String, Vec<QueuedMessage>>, Error> {
-    let state: Value = serde_json::from_slice(bytes)
-        .map_err(|_| Error::Unavailable("Native message queue format is unavailable".into()))?;
-    match state.get(FOLLOW_UPS) {
-        Some(raw) => parse_queues(raw),
-        None => Ok(HashMap::new()),
-    }
-}
-
-/// The `queued-follow-ups` value: each thread's local deferred submissions.
-fn parse_queues(raw: &Value) -> Result<HashMap<String, Vec<QueuedMessage>>, Error> {
     let invalid = || Error::Unavailable("Native message queue format is unavailable".into());
+    let state: Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    let Some(raw) = state.get("queued-follow-ups") else {
+        return Ok(HashMap::new());
+    };
     let queues = raw.as_object().ok_or_else(invalid)?;
     let mut result = HashMap::new();
     for (session, entries) in queues {
@@ -766,80 +699,43 @@ mod tests {
         }
     }
 
-    /// Codex moves its desktop state into a SQLite settings table behind its
-    /// own gate and stops writing the JSON file; it may later move back.
+    /// A prompt queued while a turn runs keeps the composer's Markdown
+    /// escapes in the server queue; only the new item for this thread with
+    /// the same decoded text confirms.
     #[test]
-    fn follow_ups_are_read_from_the_state_store_written_last() {
-        use std::time::{Duration, SystemTime};
+    fn an_escaped_server_queue_item_confirms_once() {
         let dir = tempfile::tempdir().unwrap();
-        let json = dir.path().join(GLOBAL_STATE_JSON);
-        let stamp = |path: &Path, at: SystemTime| {
-            std::fs::File::options()
-                .write(true)
-                .open(path)
-                .unwrap()
-                .set_modified(at)
-                .unwrap();
-        };
-        let stale = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-        std::fs::write(
-            &json,
-            serde_json::json!({(FOLLOW_UPS):{"s":[item("stale","left behind")]}}).to_string(),
-        )
-        .unwrap();
-        stamp(&json, stale);
-        let db = rusqlite::Connection::open(dir.path().join(GLOBAL_STATE_DATABASE)).unwrap();
-        db.execute_batch(
-            "PRAGMA journal_mode=WAL;
-             CREATE TABLE settings (scope TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
-                                    PRIMARY KEY (scope, key)) WITHOUT ROWID;
-             INSERT INTO settings VALUES ('global','queued-follow-ups','{}');",
-        )
-        .unwrap();
+        let db = rusqlite::Connection::open(dir.path().join("queue_1.sqlite")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE queued_items (id TEXT, thread_id TEXT, payload_json TEXT, queue_order INTEGER, created_at_ms INTEGER);").unwrap();
         let home = dir.path().to_owned();
         let reader = std::sync::Mutex::new(Reader::default());
         let source: Source =
             Arc::new(move || read_session(&mut reader.lock().unwrap(), &home, "s"));
-        assert!(source().unwrap().is_empty(), "the stale file is not live");
         let text = "Check `ls -la`\n\n- then report";
         let admission = Admission::new(source.clone(), "codex", text).unwrap();
-        let put = |queues: Value| {
+        let insert = |id: &str, thread: &str, text: &str| {
+            let payload = serde_json::json!({"input":[{"type":"text","text":text}]}).to_string();
             db.execute(
-                "UPDATE settings SET value=?1 WHERE scope='global' AND key=?2",
-                [queues.to_string(), FOLLOW_UPS.into()],
+                "INSERT INTO queued_items VALUES (?1,?2,?3,0,0)",
+                [id, thread, payload.as_str()],
             )
             .unwrap();
         };
         let encoded = "Check \\`ls -la\\`\\\n\\\n\\- then report";
-        put(serde_json::json!({"other":[item("new",encoded)]}));
+        insert("other", "t", encoded);
         assert!(!admission.confirmed(), "another thread cannot confirm");
-        db.execute(
-            "INSERT INTO settings VALUES ('electron-owner-atoms:x','queued-follow-ups',?1)",
-            [serde_json::json!({"s":[item("new",encoded)]}).to_string()],
-        )
-        .unwrap();
-        assert!(
-            !admission.confirmed(),
-            "only the global setting is the queue"
-        );
-        put(serde_json::json!({"s":[item("new","Check `ls -la`")]}));
+        insert("partial", "s", "Check \\`ls -la\\`");
         assert!(!admission.confirmed(), "a different prompt cannot confirm");
-        put(serde_json::json!({"s":[item("new",encoded)]}));
+        insert("new", "s", encoded);
         assert!(admission.confirmed());
-        assert_eq!(source().unwrap().len(), 1);
-        let baseline = Admission::new(source.clone(), "codex", text).unwrap();
+        let claude = Admission::new(source.clone(), "claude", text).unwrap();
+        insert("again", "s", encoded);
+        assert!(!claude.confirmed(), "Claude text is compared exactly");
+        let baseline = Admission::new(source, "codex", text).unwrap();
         assert!(
             !baseline.confirmed(),
             "already queued is not newly accepted"
         );
-
-        // Moving back: the restored file is written last and is live again.
-        std::fs::write(&json, r#"{"queued-follow-ups":{}}"#).unwrap();
-        stamp(&json, SystemTime::now() + Duration::from_secs(3600));
-        assert!(source().unwrap().is_empty());
-        put(serde_json::json!({"s":"not a queue"}));
-        stamp(&json, stale);
-        assert!(source().is_err(), "an unreadable live queue is not empty");
     }
 
     #[test]

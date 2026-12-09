@@ -1,4 +1,4 @@
-# ADR 0409: Confirm working-turn sends from Codex's composer encoding and live queue store
+# ADR 0409: Confirm working-turn Codex sends from the composer's controls and encoding
 
 - Date: 2026-12-09
 - Status: Accepted; source tests verified, live desktop acceptance pending
@@ -29,14 +29,17 @@ timestamp and escape shape only; no prompt text was copied.
   escaped (`\-`) after a blank line. Both were delivered; neither matched. The
   existing normalization reverses URL wrapping, hard breaks and, for multi-line
   prompts only, re-encodes a subset of escapes.
-- **A queue Muster no longer reads.** Codex now keeps its desktop global state,
-  including `queued-follow-ups`, in the `settings` table of
-  `.codex-global-state.sqlite`, behind its own state gate. It stops writing
-  `.codex-global-state.json`, which it restores only if the gate is turned off.
-  On the development Mac the JSON file last changed on 2026-11-25 and the
-  app-server `queue_1.sqlite` on 2026-11-26. A prompt queued rather than steered
-  during a turn therefore had no readable queue evidence; only the user record
-  written after the turn ended could confirm it.
+- **A moved global state.** Codex now keeps its desktop global state, including
+  the local `queued-follow-ups`, in the `settings` table of
+  `.codex-global-state.sqlite`, behind its own state gate, and has stopped
+  writing `.codex-global-state.json`; Muster still reads the JSON file. The
+  local follow-up queue was empty in both stores. Server-side queued prompts
+  live in the app-server `queue_1.sqlite`, which Muster already reads.
+  Migrating the global-state reads belongs to a separate change.
+- **Paginated threads.** Every current Codex thread is paginated. Its receipt
+  already follows the thread's own rollout through the registry (ADR 0293).
+  Every thread updated in the last week names a plain `.jsonl` rollout; only
+  finished rollouts are compressed.
 
 The composer's text is serialized by a Markdown serializer: a line break becomes
 a backslash before LF, ASCII punctuation that could start a construct is
@@ -49,8 +52,8 @@ soon as it accepts a prompt during a turn. Two weeks of local transcripts hold
 
 ## Decision
 
-All rules live in Shared Rust; the macOS adapter only reports the controls and
-editor value it reads.
+Both rules live in Shared Rust; the macOS adapter only reports the controls
+and editor value it reads.
 
 1. **Composer controls.** A submit that reports itself disabled cannot act and
    does not count beside a live control. The composer shows Submit when exactly
@@ -69,12 +72,8 @@ editor value it reads.
    This normalizes the observed side only. It applies wherever Codex text is
    matched: transcript receipts, queue admission and the display-only
    queued-row accounting. Claude and other providers keep exact comparison.
-3. **Codex local queue store.** Read `queued-follow-ups` from the global-state
-   store that Codex wrote last. Compare the JSON file's modification time with
-   the database's, counting its write-ahead log. In the database, read only the
-   `global` scope row, read-only and without caching. A live store that cannot
-   be read is an error, never an empty queue. ADR 0063's baseline, identity,
-   migration and single-new-match rules are unchanged.
+   ADR 0063's baseline, identity, migration and single-new-match rules are
+   unchanged.
 
 ### Evidence sources considered
 
@@ -82,14 +81,14 @@ editor value it reads.
 | --- | --- | --- |
 | Codex rollout user record (a steer is recorded in the running turn; a queued prompt after it ends) | Session rollout tail positioned before the press; exact text | Kept; decoding added |
 | Claude `queue-operation` enqueue and `queued_command` attachment | Session transcript tail; exact text | Kept unchanged |
-| Codex local `queued-follow-ups` | Pre-press identity baseline; one new matching item | Kept; follows the live store |
-| Codex app-server `queue_1.sqlite` | Same | Kept unchanged |
+| Codex app-server `queue_1.sqlite` | Pre-press identity baseline; one new matching item | Kept; decoding added |
+| Codex local `queued-follow-ups` | Same | Kept; its moved store is migrated separately |
 | Working composer returning to Stop (ADR 0292) | Same view, process, input generation and operation | Kept; disabled duplicates ignored |
 | Queued-message rows in the AX tree | Clipped, rendered previews without durable identity | Rejected (ADR 0063 forbids preview confirmation) |
 | Rendered user message in the AX transcript | Lossy Markdown rendering; an earlier identical bubble cannot be excluded | Rejected |
 | File-system change notifications on these files | Carry no content | Not evidence; reads already poll every 100 ms |
 | Codex app-server JSON-RPC events (`turn/steer`, item events) | Owned by the desktop app's private connection | Not observable without injecting into the app |
-| Codex `logs_2.sqlite`, the `prompt-history` setting, `~/.claude/history.jsonl` | Not session-bound, or diagnostic formats that hold prompt text | Rejected |
+| Codex `logs_2.sqlite`, the `prompt-history` setting, Claude `last-prompt` records, `~/.claude/history.jsonl` | Not bound to this operation: the person at the Mac may type the same text; or diagnostic formats that hold prompt text | Rejected; never upgrade an unknown send |
 
 ## Alternatives
 
@@ -97,8 +96,7 @@ Re-encoding the submitted prompt, as the multi-line Multica check does, would
 require reproducing the serializer's context rules (line starts, intraword
 underscores, references). Decoding is exact because the serializer also escapes
 literal backslashes before punctuation. Removing every backslash or comparing
-loosely would equate different prompts. Reading both global-state stores and
-merging them would let a stale file resurrect phantom queued rows. Pressing
+loosely would equate different prompts. Pressing
 again, or treating any Stop or any new record as acceptance, could double-send
 or confirm from stale state.
 
@@ -106,8 +104,9 @@ or confirm from stale state.
 
 A Codex prompt steered into a running turn confirms from the composer's return
 to Stop or from its same-turn record within the existing receipt budget. A
-queued Codex prompt confirms from the live queue store while the turn still
-runs. Formatted idle and multi-line Codex prompts no longer stay pending. Evidence
+queued Codex prompt with Markdown escapes confirms from the app-server queue
+while the turn still runs. Formatted idle and multi-line Codex prompts no
+longer stay pending. Evidence
 that arrives after the budget still settles the latch, as before.
 
 A record that matches only after decoding is still a new, complete user record
@@ -116,9 +115,9 @@ another writer submitting the same prompt to the same thread with literal
 Markdown escapes in the same window: the same boundary ADR 0061 accepted for
 URL wrapping.
 
-Other readers of `.codex-global-state.json`, such as local projects, sidebar
-sections, pinned threads and native creation, still read the stale file. That
-is a separate change. The Windows Codex adapter is unchanged.
+Readers of `.codex-global-state.json`, including the local follow-up queue,
+still read the stale file until the separate global-state migration lands. The
+Windows Codex adapter is unchanged.
 
 ## Verification
 
@@ -135,15 +134,14 @@ Source tests cover both providers and the negative cases:
   non-punctuation escapes, and malformed, NUL, out-of-range or overlong
   references do not match. A receipt ignores an earlier identical steer and a
   partial prompt and confirms the new complete record.
-- Queue store: the stale file is ignored while the database is live; another
-  thread, another scope, a different prompt and an already queued item do not
-  confirm; a new escaped item confirms once; a restored newer file becomes live;
-  an unreadable live store is an error.
+- Queue admission: in the app-server queue, another thread's item, a
+  different prompt and an already queued item do not confirm; a new escaped
+  item confirms once for Codex and never for Claude's exact comparison.
 
 Test results from the m4mini build host are recorded with the pull request.
 GitHub Actions is disabled for this repository, so no GitHub CI ran. Not done:
 signing, installation, and paired harness AX-02 (idle send) and AX-04 (running
 send and queue) on installed Codex Desktop and Claude Code. In particular, a
 live check is still needed that Codex returns the composer to Stop after a
-steer, and that a queued prompt appears in the database store within the
+steer, and that a queued prompt reaches the app-server queue within the
 receipt budget.
