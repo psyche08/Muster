@@ -66,11 +66,14 @@ authorize(state, subject, permission, policy, target) =
       Chat{p}   ← chats ∧ chats:p
       Agent{p}  ← (agents ∧ agents:p) ∨ legacy agent.view / agent.control (for view / control)
       Terminal  ← terminals ∨ legacy terminal.view / terminal.control
+      Desk(r)   ← no scope or role; see "Desk rights" below
       others    ← matching scope (network.admin also requires role=admin; net matches port coverage)
   ∧ local policy allows permission (offer_agent covers Chats / Agents / browser; offer_terminal / open_ports / allow_locked_control)
   ∧ (while locked: permission is net or high-risk, or policy permits locked control)
   → high-risk permissions (locked.control, network.admin) additionally require proof of presence
 ```
+
+- **Desk rights** (`Desk(Input | PointerPlacement | Clipboard | Displays)`, keyboard-and-mouse sharing, ADR 0426) are decided by their own branch, before the scope check and outside the locked clause above, so `allow_locked_control` never applies to them. The subject must be an active `Desktop` member that is not controlled-only, the target must name itself (`TargetState.host`), and this device's local policy must hold an entry for the subject bound to their current `DesktopPairing`; a pairing change voids the entry. A covered target (privacy cover, Locked Use or blackout) refuses every desk right. `Input` and `Clipboard` need the right in the entry, sharing on, this device taking part in the desk and an unlocked target; while locked only `PointerPlacement` passes, which the entry's `input` implies. `Displays` needs the right and an uncovered target. Only the local principal reads or writes the entries: `DeskRequest` is local-only, and other members, network admins included, see `Policy.desk` as absent.
 
 - **Per-session provider decisions**: requests targeting an Agent session first require at least one Agents provider grant, then check that session's provider. If the session does not exist, only callers holding all providers continue to receive the service's own result; others receive NOT_FOUND. Lists and full pushes contain only visible providers' sessions. Open push streams recheck authorization before every event and end when authorization narrows.
 

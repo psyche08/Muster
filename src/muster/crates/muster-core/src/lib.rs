@@ -18,7 +18,8 @@ pub mod scope;
 pub use identity::{DeviceId, HwSigner, PublicKey, SharedSigner, SoftSigner};
 pub use invite::Invite;
 pub use policy::{
-    Decision, LocalPolicy, Permission, PortRule, TargetState, authorize, authorize_port,
+    Decision, DeskGrant, DeskPolicy, DeskRight, LocalPolicy, Permission, PortRule, TargetState,
+    authorize, authorize_port,
 };
 pub use roster::{
     Author, Body, DeviceKind, DeviceRecord, DeviceUpdate, Entry, EntryHash, Member, NetworkId,

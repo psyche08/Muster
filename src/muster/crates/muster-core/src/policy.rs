@@ -7,7 +7,7 @@
 //!
 //! Service streams, forward streams and the vnet packet filter all call it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -50,6 +50,34 @@ pub enum Permission {
         proto: Proto,
         port: u16,
     },
+    /// Keyboard-and-mouse sharing between Macs (ADR 0426). No roster scope
+    /// grants it: only this Mac's own [`DeskPolicy`] entry for the subject,
+    /// bound to the pairing it was stored under.
+    Desk(DeskRight),
+}
+
+/// What a desk member may do on this Mac (ADR 0426).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DeskRight {
+    /// Keyboard and pointer, while this Mac is unlocked.
+    Input,
+    /// Placing the pointer on this Mac while it is locked, never typing.
+    /// Derived from [`DeskGrant::input`]; it has no switch of its own.
+    PointerPlacement,
+    Clipboard,
+    /// Brightness and dimming of this Mac's displays.
+    Displays,
+}
+
+impl fmt::Display for DeskRight {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            DeskRight::Input => "input",
+            DeskRight::PointerPlacement => "pointer",
+            DeskRight::Clipboard => "clipboard",
+            DeskRight::Displays => "displays",
+        })
+    }
 }
 
 impl Permission {
@@ -111,6 +139,8 @@ impl Permission {
                 };
                 scopes.iter().any(|s| s.covers(&wanted))
             }
+            // Receiver-owned only: no scope, admin role included, grants it.
+            Permission::Desk(_) => false,
         }
     }
 }
@@ -182,6 +212,7 @@ impl fmt::Display for Permission {
                     port: Some(*port)
                 }
             ),
+            Permission::Desk(right) => write!(f, "desk.{right}"),
         }
     }
 }
@@ -299,6 +330,82 @@ pub struct LocalPolicy {
     /// the owner says which one, if any.
     #[serde(default)]
     pub web_window: Option<WebWindow>,
+    /// Keyboard-and-mouse sharing (ADR 0426). Written only through the
+    /// local owner's desk requests; a whole-policy save carries it over.
+    #[serde(default)]
+    pub desk: DeskPolicy,
+}
+
+/// This Mac's own say over keyboard-and-mouse sharing (ADR 0426). It never
+/// replicates: each Mac decides who may come in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeskPolicy {
+    /// "Share keyboard and mouse on this Mac". Off until the owner turns it
+    /// on: a Mac that does not share is a wall.
+    pub enabled: bool,
+    pub follow_desk_locks: bool,
+    pub allow_relay: bool,
+    /// The sender's master switch for its own clipboard; never widens a grant.
+    pub send_clipboard: bool,
+    /// One entry per Mac allowed in, added one by one by this Mac's owner.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub grants: BTreeMap<DeviceId, DeskGrant>,
+    /// Why sharing stopped by itself (a sticky local stop the owner clears).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped_reason: Option<String>,
+}
+
+/// What one member may do on this Mac.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeskGrant {
+    /// Keyboard and mouse; while this Mac is locked, pointer placement only.
+    pub input: bool,
+    pub clipboard: bool,
+    /// Brightness and dimming of this Mac's displays.
+    pub displays: bool,
+    /// The pairing the entry was stored under. A member removed and added
+    /// again, or a new network, voids the entry until the owner adds it
+    /// again.
+    pub pairing: DesktopPairing,
+}
+
+impl DeskGrant {
+    /// A new entry's rights (owner decision 12): keyboard and mouse on,
+    /// clipboard and displays off.
+    pub fn new_entry(pairing: DesktopPairing) -> Self {
+        Self {
+            input: true,
+            clipboard: false,
+            displays: false,
+            pairing,
+        }
+    }
+
+    fn holds(&self, right: DeskRight) -> bool {
+        match right {
+            DeskRight::Input | DeskRight::PointerPlacement => self.input,
+            DeskRight::Clipboard => self.clipboard,
+            DeskRight::Displays => self.displays,
+        }
+    }
+}
+
+impl DeskPolicy {
+    /// The local half of a desk decision, for a subject whose entry and
+    /// pairing `authorize` has already checked. `allow_locked_control` plays
+    /// no part: it must never let keys into a locked Mac.
+    fn allows(&self, right: DeskRight, grant: &DeskGrant, target: &TargetState) -> bool {
+        let sharing = self.enabled && target.run_active && !target.covered;
+        grant.holds(right)
+            && match right {
+                DeskRight::Input | DeskRight::Clipboard => sharing && !target.locked,
+                DeskRight::PointerPlacement => sharing && target.locked,
+                // Locked handling is per display operation; a restore has
+                // its own access path.
+                DeskRight::Displays => !target.covered,
+            }
+    }
 }
 
 /// One origin this machine's browser fetches for members who cannot reach it.
@@ -333,6 +440,7 @@ impl Default for LocalPolicy {
             offer_multica: false,
             multica_workspaces: BTreeSet::new(),
             web_window: None,
+            desk: DeskPolicy::default(),
         }
     }
 }
@@ -355,7 +463,19 @@ impl LocalPolicy {
         self.open_ports.iter().any(|rule| rule.matches(proto, port))
     }
 
-    fn allows(&self, wanted: &Permission, target: &TargetState, mode: NetworkAccessMode) -> bool {
+    /// `desk` is the subject's desk entry, looked up and pairing-checked by
+    /// `authorize`; it is read only for `Permission::Desk`.
+    fn allows(
+        &self,
+        wanted: &Permission,
+        target: &TargetState,
+        mode: NetworkAccessMode,
+        desk: Option<&DeskGrant>,
+    ) -> bool {
+        // Desk rights return before the locked tail below.
+        if let Permission::Desk(right) = wanted {
+            return desk.is_some_and(|grant| self.desk.allows(*right, grant, target));
+        }
         // Chats are desktop apps' own conversations, offered with Agent Halo.
         let offered = match wanted {
             Permission::Chat { .. } | Permission::Agent { .. } | Permission::Browser { .. } => {
@@ -377,6 +497,8 @@ impl LocalPolicy {
                 Some(true) if mode == NetworkAccessMode::Basic => true,
                 _ => self.port_open(*proto, *port),
             },
+            // Answered above.
+            Permission::Desk(_) => false,
         };
         offered
             && (!target.locked
@@ -413,9 +535,20 @@ impl DesktopPairing {
 }
 
 /// What the target machine is doing right now, as far as authorization cares.
+/// The defaults refuse every desk right, so callers that never ask for one
+/// (the vnet filter, forwards) leave the desk fields alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TargetState {
     pub locked: bool,
+    /// The privacy cover, Locked Use or the blackout is up. Read by desk
+    /// rights only: any of them makes this Mac unavailable to the desk.
+    pub covered: bool,
+    /// This machine's own id, which a desk entry's pairing is checked
+    /// against. `None` refuses every desk right.
+    pub host: Option<DeviceId>,
+    /// This Mac's desk run register is active. False refuses keyboard,
+    /// pointer placement and clipboard.
+    pub run_active: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -447,6 +580,9 @@ pub fn authorize(
     if member.record.kind.controlled_only() {
         return Decision::Deny("a controlled-only device cannot act on other devices");
     }
+    if let Permission::Desk(_) = wanted {
+        return authorize_desk(state, subject, member, wanted, policy, target);
+    }
     let is_network = matches!(wanted, Permission::Net { .. });
     let mode = if is_network {
         state.network_access_mode()
@@ -473,11 +609,41 @@ pub fn authorize(
     if grants.is_some_and(|grants| !grants.allows(subject, wanted, mode)) {
         return Decision::Deny("device not assigned to this service");
     }
-    if !policy.allows(wanted, target, mode) {
+    if !policy.allows(wanted, target, mode, None) {
         return Decision::Deny("refused by local policy");
     }
     if wanted.high_risk() {
         return Decision::NeedsPresence;
+    }
+    Decision::Allow
+}
+
+/// The desk branch (ADR 0426): neither a scope nor `service_grants` can
+/// grant it, and there is no blanket rule. Only this Mac's entry for the
+/// subject, stored under the subject's current pairing with this Mac.
+fn authorize_desk(
+    state: &State,
+    subject: &DeviceId,
+    member: &crate::roster::Member,
+    wanted: &Permission,
+    policy: &LocalPolicy,
+    target: &TargetState,
+) -> Decision {
+    // Phones and controlled-only devices are never desk members.
+    if member.record.kind != crate::roster::DeviceKind::Desktop {
+        return Decision::Deny("desk members are desktops only");
+    }
+    let Some(host) = target.host else {
+        return Decision::Deny("desk access needs this device's identity");
+    };
+    let Some(grant) = policy.desk.grants.get(subject) else {
+        return Decision::Deny("this device has not added the member");
+    };
+    if DesktopPairing::current(state, host, *subject) != Some(grant.pairing) {
+        return Decision::Deny("the member was added under an earlier pairing");
+    }
+    if !policy.allows(wanted, target, NetworkAccessMode::Basic, Some(grant)) {
+        return Decision::Deny("refused by local policy");
     }
     Decision::Allow
 }
@@ -634,7 +800,10 @@ mod tests {
             origin: "https://example.test".into(),
         });
         let read = Permission::Browser { control: false };
-        let locked = TargetState { locked: true };
+        let locked = TargetState {
+            locked: true,
+            ..TargetState::default()
+        };
 
         assert!(
             authorize(
@@ -883,7 +1052,10 @@ mod tests {
         let (roster, phone_id) = roster_with(&["agent.view", "net:tcp/22", "locked.control"]);
         let policy = LocalPolicy::default();
         let unlocked = TargetState::default();
-        let locked = TargetState { locked: true };
+        let locked = TargetState {
+            locked: true,
+            ..TargetState::default()
+        };
         let decide = |wanted: &Permission, policy: &LocalPolicy, target: &TargetState| {
             authorize(roster.state(), &phone_id, wanted, policy, target)
         };
@@ -1008,5 +1180,473 @@ mod tests {
             ),
             Decision::Deny("refused by local policy")
         );
+    }
+
+    // ------------------------------------------------------------- desk
+
+    const DESK: [DeskRight; 4] = [
+        DeskRight::Input,
+        DeskRight::PointerPlacement,
+        DeskRight::Clipboard,
+        DeskRight::Displays,
+    ];
+
+    /// A roster whose admin, Mac-A (the host), added Mac-B, a desktop
+    /// holding `scopes`.
+    fn desk_roster(scopes: &[&str]) -> (Roster, SoftSigner, DeviceRecord) {
+        let host = SoftSigner::generate();
+        let peer = SoftSigner::generate();
+        let mut roster = Roster::new();
+        let genesis = Author {
+            roster: &roster,
+            signer: &host,
+        }
+        .genesis(
+            "home",
+            (Ipv4Addr::new(192, 168, 14, 0), 24),
+            DeviceRecord::new(host.public_key(), "Mac-A", DeviceKind::Desktop),
+        )
+        .unwrap();
+        roster.insert(genesis).unwrap();
+        let mut record = DeviceRecord::new(peer.public_key(), "Mac-B", DeviceKind::Desktop);
+        record
+            .scopes
+            .extend(scopes.iter().map(|s| s.parse::<Scope>().unwrap()));
+        let add = Author {
+            roster: &roster,
+            signer: &host,
+        }
+        .add(record.clone())
+        .unwrap();
+        roster.insert(add).unwrap();
+        (roster, host, record)
+    }
+
+    /// Sharing on, with an entry for `peer` under its current pairing.
+    fn desk_policy(state: &State, host: DeviceId, peer: DeviceId, grant: DeskGrant) -> LocalPolicy {
+        let mut policy = LocalPolicy::default();
+        policy.desk.enabled = true;
+        let pairing = DesktopPairing::current(state, host, peer).unwrap();
+        policy
+            .desk
+            .grants
+            .insert(peer, DeskGrant { pairing, ..grant });
+        policy
+    }
+
+    fn rights(input: bool, clipboard: bool, displays: bool) -> DeskGrant {
+        DeskGrant {
+            input,
+            clipboard,
+            displays,
+            // Replaced by `desk_policy` with the current pairing.
+            pairing: DesktopPairing {
+                network: crate::roster::EntryHash([0; 32]),
+                host: crate::roster::EntryHash([0; 32]),
+                viewer: crate::roster::EntryHash([0; 32]),
+            },
+        }
+    }
+
+    /// This Mac taking part in the desk, unlocked and uncovered.
+    fn sharing(host: DeviceId) -> TargetState {
+        TargetState {
+            host: Some(host),
+            run_active: true,
+            ..TargetState::default()
+        }
+    }
+
+    fn allowed(
+        state: &State,
+        peer: &DeviceId,
+        policy: &LocalPolicy,
+        target: &TargetState,
+    ) -> Vec<DeskRight> {
+        DESK.into_iter()
+            .filter(|right| {
+                authorize(state, peer, &Permission::Desk(*right), policy, target).is_allow()
+            })
+            .collect()
+    }
+
+    /// Flowbar's pairing-code test has no counterpart (there is no pairing
+    /// code); what replaces it is that no roster scope, role or service rule
+    /// grants a desk right.
+    #[test]
+    fn desk_not_granted_by_any_scope() {
+        let every = [
+            "agents",
+            "agent.control",
+            "terminals",
+            "desktop.mouse",
+            "browser.control",
+            "locked.control",
+            "network.admin",
+            "net:*",
+        ];
+        let (roster, host, record) = desk_roster(&every);
+        let (host, peer) = (host.public_key().device_id(), record.device_id);
+        let scopes: BTreeSet<Scope> = every.iter().map(|s| s.parse().unwrap()).collect();
+        for right in DESK {
+            assert!(!Permission::Desk(right).granted(&scopes, Role::Admin));
+            assert!(!Permission::Desk(right).high_risk());
+        }
+        let blanket = || GrantSet {
+            all_devices: true,
+            rules: Vec::new(),
+        };
+        let mut policy = LocalPolicy {
+            allow_locked_control: true,
+            service_grants: ServiceGrants {
+                agents: Some(blanket()),
+                terminals: Some(blanket()),
+                network: Some(blanket()),
+                desktop: Some(blanket()),
+            },
+            ..LocalPolicy::default()
+        };
+        policy.desk.enabled = true;
+        let locked = TargetState {
+            locked: true,
+            ..sharing(host)
+        };
+        for target in [sharing(host), locked] {
+            assert!(allowed(roster.state(), &peer, &policy, &target).is_empty());
+        }
+        // This Mac is never a member of its own desk, entry or not.
+        let mut own = policy.clone();
+        own.desk.grants.insert(
+            host,
+            DeskGrant::new_entry(DesktopPairing {
+                network: roster.state().network_id.unwrap(),
+                host: roster.state().active(&host).unwrap().joined_at.unwrap(),
+                viewer: roster.state().active(&host).unwrap().joined_at.unwrap(),
+            }),
+        );
+        assert!(allowed(roster.state(), &host, &own, &sharing(host)).is_empty());
+    }
+
+    /// An entry is bound to the pairing it was stored under: a member removed
+    /// and added again comes back with nothing until the owner adds it again.
+    #[test]
+    fn desk_grant_void_on_pairing_change() {
+        let (mut roster, host_key, record) = desk_roster(&[]);
+        let (host, peer) = (host_key.public_key().device_id(), record.device_id);
+        let policy = desk_policy(roster.state(), host, peer, rights(true, true, true));
+        assert_eq!(
+            allowed(roster.state(), &peer, &policy, &sharing(host)),
+            [DeskRight::Input, DeskRight::Clipboard, DeskRight::Displays]
+        );
+        for body in ["remove", "add"] {
+            let author = Author {
+                roster: &roster,
+                signer: &host_key,
+            };
+            let entry = match body {
+                "remove" => author.remove(peer),
+                _ => author.add(record.clone()),
+            }
+            .unwrap();
+            roster.insert(entry).unwrap();
+        }
+        assert!(roster.state().active(&peer).is_some());
+        for right in DESK {
+            assert_eq!(
+                authorize(
+                    roster.state(),
+                    &peer,
+                    &Permission::Desk(right),
+                    &policy,
+                    &sharing(host)
+                ),
+                Decision::Deny("the member was added under an earlier pairing"),
+                "{right}"
+            );
+        }
+        // Adding it again binds the new pairing.
+        let again = desk_policy(roster.state(), host, peer, rights(true, false, false));
+        assert_eq!(
+            allowed(roster.state(), &peer, &again, &sharing(host)),
+            [DeskRight::Input]
+        );
+    }
+
+    /// An invite or a pairing never arms input: without this Mac's own entry
+    /// every desk right is refused, whatever else holds.
+    #[test]
+    fn desk_without_grant_refused() {
+        let (roster, host, record) = desk_roster(&["desktop.mouse", "locked.control"]);
+        let (host, peer) = (host.public_key().device_id(), record.device_id);
+        let mut policy = LocalPolicy::default();
+        policy.desk.enabled = true;
+        let other = SoftSigner::generate().public_key().device_id();
+        policy.desk.grants.insert(
+            other,
+            DeskGrant::new_entry(DesktopPairing::current(roster.state(), host, peer).unwrap()),
+        );
+        for right in DESK {
+            assert_eq!(
+                authorize(
+                    roster.state(),
+                    &peer,
+                    &Permission::Desk(right),
+                    &policy,
+                    &sharing(host)
+                ),
+                Decision::Deny("this device has not added the member"),
+                "{right}"
+            );
+        }
+        // A non-member is refused before any entry is looked at.
+        assert_eq!(
+            authorize(
+                roster.state(),
+                &other,
+                &Permission::Desk(DeskRight::Input),
+                &policy,
+                &sharing(host)
+            ),
+            Decision::Deny("not an active member")
+        );
+    }
+
+    /// Phones never hold a desk grant, even a stored one.
+    #[test]
+    fn desk_members_are_desktops_only() {
+        let (roster, phone) = roster_with(&["desktop.mouse"]);
+        let host = roster
+            .state()
+            .active_members()
+            .find(|m| m.record.kind == DeviceKind::Desktop)
+            .unwrap()
+            .record
+            .device_id;
+        let policy = desk_policy(roster.state(), host, phone, rights(true, true, true));
+        for right in DESK {
+            assert_eq!(
+                authorize(
+                    roster.state(),
+                    &phone,
+                    &Permission::Desk(right),
+                    &policy,
+                    &sharing(host)
+                ),
+                Decision::Deny("desk members are desktops only"),
+                "{right}"
+            );
+        }
+    }
+
+    /// Agent Halo's `allow_locked_control` lets agents act on a locked Mac;
+    /// it must never let keys or a clipboard into one.
+    #[test]
+    fn desk_exempt_from_allow_locked_control() {
+        let (roster, host, record) = desk_roster(&["locked.control", "terminals"]);
+        let (host, peer) = (host.public_key().device_id(), record.device_id);
+        let mut policy = desk_policy(roster.state(), host, peer, rights(true, true, true));
+        policy.allow_locked_control = true;
+        let locked = TargetState {
+            locked: true,
+            ..sharing(host)
+        };
+        // The tail would let these through on a locked Mac.
+        assert!(
+            authorize(
+                roster.state(),
+                &peer,
+                &Permission::LockedControl,
+                &policy,
+                &locked
+            )
+            .is_allow()
+        );
+        assert!(
+            authorize(
+                roster.state(),
+                &peer,
+                &Permission::Terminal { control: true },
+                &policy,
+                &locked
+            )
+            .is_allow()
+        );
+        assert_eq!(
+            allowed(roster.state(), &peer, &policy, &locked),
+            [DeskRight::PointerPlacement, DeskRight::Displays]
+        );
+    }
+
+    #[test]
+    fn desk_rights_independent() {
+        let (roster, host, record) = desk_roster(&[]);
+        let (host, peer) = (host.public_key().device_id(), record.device_id);
+        let locked = TargetState {
+            locked: true,
+            ..sharing(host)
+        };
+        for (grant, unlocked_rights, locked_rights) in [
+            (rights(false, false, false), vec![], vec![]),
+            (
+                rights(true, false, false),
+                vec![DeskRight::Input],
+                vec![DeskRight::PointerPlacement],
+            ),
+            (
+                rights(false, true, false),
+                vec![DeskRight::Clipboard],
+                vec![],
+            ),
+            (
+                rights(false, false, true),
+                vec![DeskRight::Displays],
+                vec![DeskRight::Displays],
+            ),
+        ] {
+            let policy = desk_policy(roster.state(), host, peer, grant);
+            assert_eq!(
+                allowed(roster.state(), &peer, &policy, &sharing(host)),
+                unlocked_rights,
+                "{grant:?}"
+            );
+            assert_eq!(
+                allowed(roster.state(), &peer, &policy, &locked),
+                locked_rights,
+                "{grant:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pointer_placement_only_when_locked_and_input_granted() {
+        let (roster, host, record) = desk_roster(&[]);
+        let (host, peer) = (host.public_key().device_id(), record.device_id);
+        let place = |policy: &LocalPolicy, target: TargetState| {
+            authorize(
+                roster.state(),
+                &peer,
+                &Permission::Desk(DeskRight::PointerPlacement),
+                policy,
+                &target,
+            )
+            .is_allow()
+        };
+        let input = desk_policy(roster.state(), host, peer, rights(true, false, false));
+        let locked = TargetState {
+            locked: true,
+            ..sharing(host)
+        };
+        assert!(place(&input, locked));
+        assert!(!place(&input, sharing(host)));
+        assert!(!place(
+            &input,
+            TargetState {
+                covered: true,
+                ..locked
+            }
+        ));
+        let without_input = desk_policy(roster.state(), host, peer, rights(false, true, true));
+        assert!(!place(&without_input, locked));
+    }
+
+    #[test]
+    fn desk_denied_without_host() {
+        let (roster, host, record) = desk_roster(&[]);
+        let (host, peer) = (host.public_key().device_id(), record.device_id);
+        let policy = desk_policy(roster.state(), host, peer, rights(true, true, true));
+        for locked in [false, true] {
+            let target = TargetState {
+                locked,
+                host: None,
+                ..sharing(host)
+            };
+            for right in DESK {
+                assert_eq!(
+                    authorize(
+                        roster.state(),
+                        &peer,
+                        &Permission::Desk(right),
+                        &policy,
+                        &target
+                    ),
+                    Decision::Deny("desk access needs this device's identity"),
+                    "{right}"
+                );
+            }
+        }
+        // `authorize_port` and every caller that never asks for desk keep the
+        // default: no host.
+        assert_eq!(TargetState::default().host, None);
+    }
+
+    /// Keyboard, pointer and clipboard need this Mac's switch and an active
+    /// run; displays need neither. A cover refuses all four.
+    #[test]
+    fn desk_arms_need_run_active() {
+        let (roster, host, record) = desk_roster(&[]);
+        let (host, peer) = (host.public_key().device_id(), record.device_id);
+        let policy = desk_policy(roster.state(), host, peer, rights(true, true, true));
+        let mut off = policy.clone();
+        off.desk.enabled = false;
+        let stopped = TargetState {
+            run_active: false,
+            ..sharing(host)
+        };
+        let locked = |target: TargetState| TargetState {
+            locked: true,
+            ..target
+        };
+        for (policy, target) in [
+            (&policy, stopped),
+            (&policy, locked(stopped)),
+            (&off, sharing(host)),
+            (&off, locked(sharing(host))),
+        ] {
+            assert_eq!(
+                allowed(roster.state(), &peer, policy, &target),
+                [DeskRight::Displays],
+                "{target:?}"
+            );
+        }
+        let covered = TargetState {
+            covered: true,
+            ..sharing(host)
+        };
+        assert!(allowed(roster.state(), &peer, &policy, &covered).is_empty());
+        assert!(allowed(roster.state(), &peer, &policy, &locked(covered)).is_empty());
+    }
+
+    /// New entries start with keyboard and mouse only; a Mac starts not
+    /// sharing, with relay and lock-following off; a policy stored before
+    /// the desk existed reads as that.
+    #[test]
+    fn desk_defaults_and_storage() {
+        let pairing = DesktopPairing {
+            network: crate::roster::EntryHash([1; 32]),
+            host: crate::roster::EntryHash([2; 32]),
+            viewer: crate::roster::EntryHash([3; 32]),
+        };
+        let entry = DeskGrant::new_entry(pairing);
+        assert!(entry.input && !entry.clipboard && !entry.displays);
+        let desk = LocalPolicy::default().desk;
+        assert!(!desk.enabled && !desk.allow_relay && !desk.follow_desk_locks);
+        assert!(!desk.send_clipboard && desk.grants.is_empty());
+        let stored = serde_json::json!({
+            "open_ports": [],
+            "allow_locked_control": false,
+            "ax_allowlist": [],
+            "offer_agent": true,
+            "offer_terminal": true,
+        });
+        let policy: LocalPolicy = serde_json::from_value(stored).unwrap();
+        assert_eq!(policy.desk, DeskPolicy::default());
+        let mut policy = LocalPolicy::default();
+        policy.desk.enabled = true;
+        policy
+            .desk
+            .grants
+            .insert(DeviceId([9; 32]), DeskGrant::new_entry(pairing));
+        let text = serde_json::to_string(&policy).unwrap();
+        assert_eq!(serde_json::from_str::<LocalPolicy>(&text).unwrap(), policy);
     }
 }

@@ -605,6 +605,9 @@ export namespace muster {
 
             /** Request reportSubmit */
             reportSubmit?: (muster.v1.IReportSubmitRequest|null);
+
+            /** Request desk */
+            desk?: (muster.v1.IDeskRequest|null);
         }
 
         /** Represents a Request. */
@@ -862,8 +865,11 @@ export namespace muster {
             /** Request reportSubmit. */
             public reportSubmit?: (muster.v1.IReportSubmitRequest|null);
 
+            /** Request desk. */
+            public desk?: (muster.v1.IDeskRequest|null);
+
             /** Request req. */
-            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit");
+            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk");
 
             /**
              * Creates a new Request instance using the specified properties.
@@ -1690,6 +1696,9 @@ export namespace muster {
 
             /** Response agentDispatch */
             agentDispatch?: (muster.v1.IAgentDispatchStatus|null);
+
+            /** Response desk */
+            desk?: (muster.v1.IDeskStatus|null);
         }
 
         /** Represents a Response. */
@@ -1815,8 +1824,11 @@ export namespace muster {
             /** Response agentDispatch. */
             public agentDispatch?: (muster.v1.IAgentDispatchStatus|null);
 
+            /** Response desk. */
+            public desk?: (muster.v1.IDeskStatus|null);
+
             /** Response resp. */
-            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch");
+            public resp?: ("error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk");
 
             /**
              * Creates a new Response instance using the specified properties.
@@ -1892,6 +1904,9 @@ export namespace muster {
 
             /** Event rpcTiming */
             rpcTiming?: (muster.v1.IRpcTiming|null);
+
+            /** Event desk */
+            desk?: (muster.v1.IDeskStatus|null);
         }
 
         /** Represents an Event. */
@@ -1942,8 +1957,11 @@ export namespace muster {
             /** Event rpcTiming. */
             public rpcTiming?: (muster.v1.IRpcTiming|null);
 
+            /** Event desk. */
+            public desk?: (muster.v1.IDeskStatus|null);
+
             /** Event ev. */
-            public ev?: ("deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming");
+            public ev?: ("deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming"|"desk");
 
             /**
              * Creates a new Event instance using the specified properties.
@@ -5951,6 +5969,9 @@ export namespace muster {
 
             /** Policy serviceGrants */
             serviceGrants?: (muster.v1.IServiceGrants|null);
+
+            /** Policy desk */
+            desk?: (muster.v1.IDeskPolicy|null);
         }
 
         /** Represents a Policy. */
@@ -5988,6 +6009,9 @@ export namespace muster {
 
             /** Policy serviceGrants. */
             public serviceGrants?: (muster.v1.IServiceGrants|null);
+
+            /** Policy desk. */
+            public desk?: (muster.v1.IDeskPolicy|null);
 
             /**
              * Creates a new Policy instance using the specified properties.
@@ -6318,6 +6342,371 @@ export namespace muster {
 
             /**
              * Gets the default type url for PolicySetRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DeskPolicy. */
+        interface IDeskPolicy {
+
+            /** DeskPolicy enabled */
+            enabled?: (boolean|null);
+
+            /** DeskPolicy followDeskLocks */
+            followDeskLocks?: (boolean|null);
+
+            /** DeskPolicy allowRelay */
+            allowRelay?: (boolean|null);
+
+            /** DeskPolicy sendClipboard */
+            sendClipboard?: (boolean|null);
+
+            /** DeskPolicy grants */
+            grants?: (muster.v1.IDeskGrant[]|null);
+
+            /** DeskPolicy stoppedReason */
+            stoppedReason?: (string|null);
+        }
+
+        /** Represents a DeskPolicy. */
+        class DeskPolicy implements IDeskPolicy {
+
+            /**
+             * Constructs a new DeskPolicy.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeskPolicy);
+
+            /** DeskPolicy enabled. */
+            public enabled: boolean;
+
+            /** DeskPolicy followDeskLocks. */
+            public followDeskLocks: boolean;
+
+            /** DeskPolicy allowRelay. */
+            public allowRelay: boolean;
+
+            /** DeskPolicy sendClipboard. */
+            public sendClipboard: boolean;
+
+            /** DeskPolicy grants. */
+            public grants: muster.v1.IDeskGrant[];
+
+            /** DeskPolicy stoppedReason. */
+            public stoppedReason: string;
+
+            /**
+             * Creates a new DeskPolicy instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeskPolicy instance
+             */
+            public static create(properties?: muster.v1.IDeskPolicy): muster.v1.DeskPolicy;
+
+            /**
+             * Encodes the specified DeskPolicy message. Does not implicitly {@link muster.v1.DeskPolicy.verify|verify} messages.
+             * @param message DeskPolicy message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeskPolicy, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeskPolicy message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeskPolicy
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeskPolicy;
+
+            /**
+             * Gets the default type url for DeskPolicy
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DeskGrant. */
+        interface IDeskGrant {
+
+            /** DeskGrant deviceId */
+            deviceId?: (string|null);
+
+            /** DeskGrant input */
+            input?: (boolean|null);
+
+            /** DeskGrant clipboard */
+            clipboard?: (boolean|null);
+
+            /** DeskGrant displays */
+            displays?: (boolean|null);
+        }
+
+        /** Represents a DeskGrant. */
+        class DeskGrant implements IDeskGrant {
+
+            /**
+             * Constructs a new DeskGrant.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeskGrant);
+
+            /** DeskGrant deviceId. */
+            public deviceId: string;
+
+            /** DeskGrant input. */
+            public input: boolean;
+
+            /** DeskGrant clipboard. */
+            public clipboard: boolean;
+
+            /** DeskGrant displays. */
+            public displays: boolean;
+
+            /**
+             * Creates a new DeskGrant instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeskGrant instance
+             */
+            public static create(properties?: muster.v1.IDeskGrant): muster.v1.DeskGrant;
+
+            /**
+             * Encodes the specified DeskGrant message. Does not implicitly {@link muster.v1.DeskGrant.verify|verify} messages.
+             * @param message DeskGrant message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeskGrant, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeskGrant message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeskGrant
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeskGrant;
+
+            /**
+             * Gets the default type url for DeskGrant
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DeskInvite. */
+        interface IDeskInvite {
+
+            /** DeskInvite deviceId */
+            deviceId?: (string|null);
+
+            /** DeskInvite receivedUnixMs */
+            receivedUnixMs?: (number|Long|null);
+
+            /** DeskInvite expiresUnixMs */
+            expiresUnixMs?: (number|Long|null);
+        }
+
+        /** Represents a DeskInvite. */
+        class DeskInvite implements IDeskInvite {
+
+            /**
+             * Constructs a new DeskInvite.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeskInvite);
+
+            /** DeskInvite deviceId. */
+            public deviceId: string;
+
+            /** DeskInvite receivedUnixMs. */
+            public receivedUnixMs: (number|Long);
+
+            /** DeskInvite expiresUnixMs. */
+            public expiresUnixMs: (number|Long);
+
+            /**
+             * Creates a new DeskInvite instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeskInvite instance
+             */
+            public static create(properties?: muster.v1.IDeskInvite): muster.v1.DeskInvite;
+
+            /**
+             * Encodes the specified DeskInvite message. Does not implicitly {@link muster.v1.DeskInvite.verify|verify} messages.
+             * @param message DeskInvite message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeskInvite, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeskInvite message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeskInvite
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeskInvite;
+
+            /**
+             * Gets the default type url for DeskInvite
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DeskRequest. */
+        interface IDeskRequest {
+
+            /** DeskRequest watch */
+            watch?: (boolean|null);
+
+            /** DeskRequest addMember */
+            addMember?: (muster.v1.IDeskGrant|null);
+
+            /** DeskRequest setRights */
+            setRights?: (muster.v1.IDeskGrant|null);
+
+            /** DeskRequest removeMember */
+            removeMember?: (string|null);
+
+            /** DeskRequest acceptInvite */
+            acceptInvite?: (muster.v1.IDeskGrant|null);
+
+            /** DeskRequest declineInvite */
+            declineInvite?: (string|null);
+        }
+
+        /** Represents a DeskRequest. */
+        class DeskRequest implements IDeskRequest {
+
+            /**
+             * Constructs a new DeskRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeskRequest);
+
+            /** DeskRequest watch. */
+            public watch?: (boolean|null);
+
+            /** DeskRequest addMember. */
+            public addMember?: (muster.v1.IDeskGrant|null);
+
+            /** DeskRequest setRights. */
+            public setRights?: (muster.v1.IDeskGrant|null);
+
+            /** DeskRequest removeMember. */
+            public removeMember?: (string|null);
+
+            /** DeskRequest acceptInvite. */
+            public acceptInvite?: (muster.v1.IDeskGrant|null);
+
+            /** DeskRequest declineInvite. */
+            public declineInvite?: (string|null);
+
+            /** DeskRequest op. */
+            public op?: ("watch"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite");
+
+            /**
+             * Creates a new DeskRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeskRequest instance
+             */
+            public static create(properties?: muster.v1.IDeskRequest): muster.v1.DeskRequest;
+
+            /**
+             * Encodes the specified DeskRequest message. Does not implicitly {@link muster.v1.DeskRequest.verify|verify} messages.
+             * @param message DeskRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeskRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeskRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeskRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeskRequest;
+
+            /**
+             * Gets the default type url for DeskRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DeskStatus. */
+        interface IDeskStatus {
+
+            /** DeskStatus policy */
+            policy?: (muster.v1.IDeskPolicy|null);
+
+            /** DeskStatus invites */
+            invites?: (muster.v1.IDeskInvite[]|null);
+
+            /** DeskStatus colorSlots */
+            colorSlots?: ({ [k: string]: number }|null);
+        }
+
+        /** Represents a DeskStatus. */
+        class DeskStatus implements IDeskStatus {
+
+            /**
+             * Constructs a new DeskStatus.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeskStatus);
+
+            /** DeskStatus policy. */
+            public policy?: (muster.v1.IDeskPolicy|null);
+
+            /** DeskStatus invites. */
+            public invites: muster.v1.IDeskInvite[];
+
+            /** DeskStatus colorSlots. */
+            public colorSlots: { [k: string]: number };
+
+            /**
+             * Creates a new DeskStatus instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeskStatus instance
+             */
+            public static create(properties?: muster.v1.IDeskStatus): muster.v1.DeskStatus;
+
+            /**
+             * Encodes the specified DeskStatus message. Does not implicitly {@link muster.v1.DeskStatus.verify|verify} messages.
+             * @param message DeskStatus message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeskStatus, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeskStatus message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeskStatus
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeskStatus;
+
+            /**
+             * Gets the default type url for DeskStatus
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */

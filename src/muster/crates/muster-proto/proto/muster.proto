@@ -189,6 +189,8 @@ message Request {
     // report about them (ADR 0391).
     ReportPrepareRequest report_prepare = 344;
     ReportSubmitRequest report_submit = 345;
+    // Local owner only: keyboard-and-mouse sharing between Macs (ADR 0426).
+    DeskRequest desk = 346;
   }
 }
 
@@ -327,6 +329,7 @@ message Response {
     ReportFiled report_filed = 344;
     AgentSchedulerStatus agent_scheduler = 76;
     AgentDispatchStatus agent_dispatch = 81;
+    DeskStatus desk = 346;
   }
 }
 
@@ -345,6 +348,7 @@ message Event {
     Ack desktop_update_ready = 57; // local streaming lease; held until cancellation/disconnect
     ForwardOpened forward_opened = 68;
     RpcTiming rpc_timing = 69; // Optional read-only diagnostics; never a business event.
+    DeskStatus desk = 346; // DeskRequest.watch: on every change, then Ack on cancel
   }
 }
 
@@ -765,6 +769,10 @@ message Policy {
   WebWindow web_window = 7;
   optional bool offer_network = 8; // absent retains the existing open-port offer
   ServiceGrants service_grants = 9;
+  // Read-only here: written only through DeskRequest. PolicySetRequest
+  // ignores it and keeps the stored one. Only the local principal sees it;
+  // other members read it as absent (ADR 0426).
+  DeskPolicy desk = 10;
 }
 
 // A missing service retains its earlier authorization rule. A present
@@ -800,6 +808,60 @@ message WebWindow {
 
 message PolicySetRequest {
   Policy policy = 1;
+}
+
+// ------------------------------------------------------------------- desk
+
+// Keyboard-and-mouse sharing between Macs (ADR 0426). Each Mac decides who
+// may come in, one Mac at a time: its own entries, never a roster scope, and
+// never replicated. Codes and values only, never display text.
+message DeskPolicy {
+  bool enabled = 1;           // "Share keyboard and mouse on this Mac"; starts off
+  bool follow_desk_locks = 2;
+  bool allow_relay = 3;
+  bool send_clipboard = 4;    // the sender's master switch; never widens a grant
+  repeated DeskGrant grants = 5;
+  string stopped_reason = 6;  // "" unless sharing stopped by itself
+}
+
+// What `device_id` may do on this Mac. The daemon binds each entry to the
+// member's current pairing when it stores it; the binding never leaves the
+// device. A new entry's suggested rights are input on, clipboard and
+// displays off.
+message DeskGrant {
+  string device_id = 1;
+  bool input = 2;     // keyboard and mouse; while this Mac is locked, pointer placement only
+  bool clipboard = 3;
+  bool displays = 4;  // brightness and dimming of this Mac's displays
+}
+
+// A Mac that asked to be let in. Pending until this Mac's owner accepts or
+// declines it, at most one per Mac, gone after 24 hours. Never a grant.
+message DeskInvite {
+  string device_id = 1;
+  uint64 received_unix_ms = 2;
+  uint64 expires_unix_ms = 3;
+}
+
+// Every operation is the local owner's. Each answers DeskStatus, except
+// `watch: true`, which streams DeskStatus on Event.desk until cancelled and
+// then answers Ack. Fields 2 and 8 onwards belong to later desk slices.
+message DeskRequest {
+  oneof op {
+    bool watch = 1;              // false answers the status once
+    DeskGrant add_member = 3;    // stores this Mac's entry; replaces an existing one
+    DeskGrant set_rights = 4;    // an existing entry's rights; its pairing is kept
+    string remove_member = 5;    // device id
+    DeskGrant accept_invite = 6; // grants the inviting Mac only
+    string decline_invite = 7;   // device id
+  }
+}
+
+message DeskStatus {
+  DeskPolicy policy = 1;
+  repeated DeskInvite invites = 5;     // pending, oldest first
+  map<string, uint32> color_slots = 9; // device id -> identity colour slot
+  // Fields 2-4 and 6-8 belong to later desk slices.
 }
 
 // ---------------------------------------------------------------- forward

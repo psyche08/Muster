@@ -1,6 +1,6 @@
 //! Workspace-selected service policy. Never turns a peer into a local owner.
 use crate::{Daemon, Error};
-use muster_core::{Permission, TargetState};
+use muster_core::Permission;
 use muster_proto::v1;
 use muster_rpc::{Context, Principal};
 
@@ -22,9 +22,7 @@ pub(crate) fn authorize(
         &peer,
         &permission,
         &daemon.policy().read().unwrap(),
-        &TargetState {
-            locked: control && daemon.platform().locked(),
-        },
+        &crate::desk::target(daemon, control && daemon.platform().locked()),
     )
     .is_allow()
     {

@@ -1272,7 +1272,10 @@ fn authorization(
     if target == requester || state.active(&target).is_none() {
         return Err(reject("target is not an active remote member"));
     }
-    let locked = TargetState { locked: true };
+    let locked = TargetState {
+        locked: true,
+        ..TargetState::default()
+    };
     // A read-only inspection answers to the same grant as a write: ADR 0120
     // removed the separate key rule that distinguished them.
     let control = match scope {
