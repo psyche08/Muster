@@ -11,6 +11,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { ChinesePunctuation, EDIT_ROW, FUNCTION_ROW, KeyKind, MAC_ROWS, MacKey } from './MacLayout';
 import { Candidate, PinyinComposer, PinyinDict } from './PinyinEngine';
 import { charLeft, charRight, lineDown, lineEnd, lineStart, lineUp, wordLeft, wordRight } from './TextEdits';
+import { plain } from '../core/Strings';
 
 /**
  * Keyboard choices shared by every field: the system IME instead, the same
@@ -357,7 +358,7 @@ function caps(labels: string[]): KeyCap[] {
 export struct MusterKeyboard {
   @Param @Require target: KeyboardTarget;
   /** What Enter does in this field, shown on the key. */
-  @Param enter: EnterAction = EnterAction.NewLine;
+  @Param enterAction: EnterAction = EnterAction.NewLine;
   /** Shorter keys, so the keyboard and its field fit below a half-fold crease. */
   @Param compact: boolean = false;
   @Local page: Page = Page.Letters;
@@ -740,12 +741,12 @@ export struct MusterKeyboard {
   private lit(key: MacKey): boolean { return key.id === 'return' || this.level(key.id) > 0; }
 
   private enterLabel(): Resource {
-    if (this.enter === EnterAction.Done) return $r('app.string.keyboard_enter_done');
-    return this.enter === EnterAction.Return ? $r('app.string.keyboard_enter_return') : $r('app.string.keyboard_enter_newline');
+    if (this.enterAction === EnterAction.Done) return $r('app.string.keyboard_enter_done');
+    return this.enterAction === EnterAction.Return ? $r('app.string.keyboard_enter_return') : $r('app.string.keyboard_enter_newline');
   }
 
   /** Return shows what Enter does when it is more than a new line (done). */
-  private returnHint(): ResourceStr { return this.enter === EnterAction.Done ? this.enterLabel() : ''; }
+  private returnHint(): ResourceStr { return this.enterAction === EnterAction.Done ? this.enterLabel() : ''; }
 
   private gap(): number { return this.compact ? 4 : 5; }
 
@@ -929,9 +930,9 @@ export struct MusterKeyboard {
     .backgroundColor(this.lit(key) ? $r('app.color.accent') :
       (key.id === 'space' ? $r('sys.color.comp_background_primary') : $r('sys.color.comp_background_tertiary')))
     .border({ width: this.level(key.id) === 2 ? 2 : 0, color: $r('sys.color.font_primary') })
-    .accessibilityText(key.id === 'caps' ?
+    .accessibilityText(plain(key.id === 'caps' ?
       (this.capsLock ? $r('app.string.keyboard_caps_lock_on') : $r('app.string.keyboard_caps_lock')) :
-      (this.level(key.id) === 2 ? $r('app.string.keyboard_key_locked', key.id) : key.id)) // i18n: key ids name a MacBook's keys
+      (this.level(key.id) === 2 ? $r('app.string.keyboard_key_locked', key.id) : key.id))) // i18n: key ids name a MacBook's keys
     .stateStyles({ pressed: { .opacity(0.7) } })
     .onClick((): void => { this.macPress(key); })
     .gesture(LongPressGesture({ repeat: key.id === 'delete', duration: 400 })
@@ -967,7 +968,7 @@ export struct MusterKeyboard {
     }
     .width('100%').height('100%').borderRadius(5).backgroundColor($r('sys.color.comp_background_tertiary'))
     .enabled(this.editEnabled(key.id)).opacity(this.editEnabled(key.id) ? 1 : 0.4)
-    .accessibilityText(EDIT_NAMES.get(key.id) ?? key.id)
+    .accessibilityText(plain(EDIT_NAMES.get(key.id) ?? key.id))
     .stateStyles({ pressed: { .opacity(0.7) } })
     .onClick((): void => { this.editAction(key.id); })
     .gesture(LongPressGesture({ repeat: REPEATING_EDITS.has(key.id), duration: 400 })
@@ -1118,7 +1119,7 @@ export struct MusterKeyboard {
         .fontColor([this.shift === 2 ? $r('app.color.accent') : $r('sys.color.font_primary')])
     }
     .layoutWeight(1.45).height(this.keyHeight()).borderRadius(8).backgroundColor($r('sys.color.comp_background_tertiary'))
-    .accessibilityText(this.shift === 2 ? $r('app.string.keyboard_caps_lock') : 'Shift') // i18n: key name
+    .accessibilityText(plain(this.shift === 2 ? $r('app.string.keyboard_caps_lock') : 'Shift')) // i18n: key name
     .stateStyles({ pressed: { .opacity(0.7) } })
     .onClick((): void => { this.toggleShift(); })
   }
@@ -1131,7 +1132,7 @@ export struct MusterKeyboard {
       .fontColor((name === 'ctrl' ? this.ctrl : this.alt) > 0 ? Color.White : $r('sys.color.font_primary'))
       .backgroundColor((name === 'ctrl' ? this.ctrl : this.alt) > 0 ? $r('app.color.accent') : $r('sys.color.comp_background_tertiary'))
       .border({ width: (name === 'ctrl' ? this.ctrl : this.alt) === 2 ? 2 : 0, color: $r('sys.color.font_primary') })
-      .accessibilityText((name === 'ctrl' ? this.ctrl : this.alt) === 2 ? $r('app.string.keyboard_key_locked', name) : name)
+      .accessibilityText(plain((name === 'ctrl' ? this.ctrl : this.alt) === 2 ? $r('app.string.keyboard_key_locked', name) : name))
       .stateStyles({ pressed: { .opacity(0.7) } })
       .onClick((): void => { if (name === 'ctrl') this.toggleCtrl(); else this.toggleAlt(); })
   }

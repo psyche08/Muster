@@ -25,3 +25,11 @@ export function str(res: Resource, ...args: (string | number)[]): string {
     return '';
   }
 }
+
+/**
+ * A ResourceStr as plain text, for attributes such as accessibilityText whose
+ * string and Resource overloads are separate, so a union matches neither.
+ */
+export function plain(value: ResourceStr): string {
+  return typeof value === 'string' ? value : str(value as Resource);
+}

@@ -6,7 +6,7 @@ import { MusterCore } from '../core/MusterCore';
 import { EnterAction, KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from '../input/Keyboard';
 import { muster as pb } from '../proto/muster';
 import { RemoteSurface } from './RemoteSurface';
-import { str } from '../core/Strings';
+import { plain, str } from '../core/Strings';
 
 const REMOTE_INPUT = 'muster-remote-input';
 /**
@@ -87,7 +87,7 @@ export struct RemoteView {
     Button({ type: ButtonType.Normal }) {
       SymbolGlyph(icon).fontSize(20).fontColor([tint])
     }.width(44).height(44).padding(0).borderRadius(12).backgroundColor(background)
-      .accessibilityText(label).onClick(action)
+      .accessibilityText(plain(label)).onClick(action)
   }
 
   @Builder
@@ -173,7 +173,7 @@ export struct RemoteView {
 
   @Builder
   keyboard() {
-    MusterKeyboard({ target: this.remoteTarget(), enter: EnterAction.Return })
+    MusterKeyboard({ target: this.remoteTarget(), enterAction: EnterAction.Return })
   }
 
   /**

@@ -10,7 +10,7 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { util } from '@kit.ArkTS';
 import { WorkspaceLayout } from '../display/WorkspaceLayout';
 import { MusterCore, ViewModel, uint64 } from '../core/MusterCore';
-import { str } from '../core/Strings';
+import { plain, str } from '../core/Strings';
 import { muster as pb } from '../proto/muster';
 import { ErrorLine, bytesText, capitalized } from './Workspace';
 import { TerminalView } from './TerminalViews';
@@ -929,8 +929,8 @@ export struct WorkingGroup {
         }
       }
       .width('100%').padding({ top: 4, bottom: 4 })
-      .accessibilityText(this.foldable() ? (this.expanded() ? $r('app.string.common_expanded_a11y', this.title()) :
-        $r('app.string.common_collapsed_a11y', this.title())) : this.title())
+      .accessibilityText(plain(this.foldable() ? (this.expanded() ? $r('app.string.common_expanded_a11y', this.title()) :
+        $r('app.string.common_collapsed_a11y', this.title())) : this.title()))
       .onClick((): void => {
         if (this.foldable()) { this.toggled = !this.expanded(); }
       })
