@@ -198,8 +198,11 @@ as in `timeline.toml`.
 - No shell draws the view yet: ADR 0437 adds the status item and panel,
   and ADR 0436 fills the mode, the desk and display attention rows and the
   quit fields.
-- Swift protos are regenerated. HarmonyOS protos are not: its core decodes
-  the new ViewModel field as unknown and sends neither intent. Android
+- Swift protos are regenerated. The HarmonyOS proto module was not
+  regenerated in this slice, but ADR 0426 regenerated it for its own
+  messages, so the combined desk branch regenerates it once more with
+  `scripts/gen-protos.sh` (protobufjs-cli 1.3.3) to carry this slice's
+  messages too. The HarmonyOS shell sends neither intent yet. Android
   generates its protos at build time.
 
 ## Verification
@@ -281,6 +284,5 @@ its watch's device and epoch.
 - A real musterd stopping. In `muster-rpc`, end of file on the socket
   closes the client, which is what the feed checks; the test closes the
   client itself.
-- The HarmonyOS proto module, not regenerated in this slice.
 - Device acceptance: none in this slice, which has no UI. U2 runs with
   ADR 0437.
