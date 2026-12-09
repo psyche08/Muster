@@ -76,7 +76,9 @@ impl Feed {
         state.observed = Some(observed);
     }
 
-    /// A sleep is under way: nothing may be injected any more.
+    /// A sleep is under way: nothing may be injected any more. Only an
+    /// engine thread's jobs ask, so only macOS uses it outside tests.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn asleep(&self) -> bool {
         self.state().asleep
     }

@@ -15,10 +15,14 @@
 //!   capabilities, which make it ready. Five seconds without readiness are
 //!   reported once. A failure ends the thread, which destroys the handle and
 //!   restores local control; only the owner restarts it, by turning sharing
-//!   off and on, never a loop.
+//!   off and on, never a loop. A thread that ends without reporting (a
+//!   panic, whose unwinding destroys the handle) is the same failure: the
+//!   end of its sink tells this side ([`ThreadEnd`]).
 //! - **Inbound input (R32).** One `InboundQueue` per stream between PeerLink
 //!   and the engine thread, moved with one job when it goes from empty to
-//!   non-empty; at most one such job per stream is pending.
+//!   non-empty; at most one such job per stream is pending. A pointer-only
+//!   visitor's placements (R92) travel the same way: only the latest is
+//!   kept, and it moves with the stream's buffer.
 //! - **The tap retry (R87).** `TAP_REENABLE_FAILED` stops the tap and
 //!   starts it again after 3 s, at most three times a minute; then it is an
 //!   adapter failure.
@@ -269,7 +273,13 @@ impl Spawner {
         tx: mpsc::UnboundedSender<Message>,
     ) -> Result<Arc<dyn Runner>, String> {
         let events = tx.clone();
+        let end = ThreadEnd {
+            tx: tx.clone(),
+            run,
+        };
         let sink = move |event| {
+            // The sink owns the guard, so it ends with the engine thread.
+            let _ = &end;
             let _ = events.send(Message {
                 run,
                 kind: Kind::Engine(event),
@@ -312,6 +322,24 @@ impl Spawner {
     }
 }
 
+/// Says that an engine thread ended, when its sink is dropped with it. A
+/// thread that stops or fails reports `EngineEvent::Stopped` through the
+/// same sink first; one that panicked reports nothing else, its jobs'
+/// queue is gone and its unwinding destroyed the handle (R143).
+struct ThreadEnd {
+    tx: mpsc::UnboundedSender<Message>,
+    run: u64,
+}
+
+impl Drop for ThreadEnd {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Message {
+            run: self.run,
+            kind: Kind::Ended,
+        });
+    }
+}
+
 /// What the engine thread and its jobs report, tagged with the start they
 /// belong to: a message from an earlier start is stale.
 pub(crate) struct Message {
@@ -333,6 +361,8 @@ enum Kind {
         refusal: Refusal,
     },
     TapStarted(ShimResult<u64>),
+    /// The engine thread's sink was dropped: the thread ended ([`ThreadEnd`]).
+    Ended,
 }
 
 /// What the desk engine must do after a [`Message`].
@@ -358,6 +388,9 @@ struct Inbound {
     /// The buffer overflowed with an event that must not be dropped: the
     /// stream is released before the rest is delivered.
     reset: bool,
+    /// A pointer-only visitor's latest cursor placement and whether it is
+    /// allowed (R92); an earlier one is replaced, never queued.
+    placement: Option<(DeskPoint, bool)>,
 }
 
 /// The engine thread as the desk engine holds it.
@@ -378,8 +411,9 @@ pub(crate) struct ThreadSide {
     enabled: Option<bool>,
     readiness: Readiness,
     retry: TapRetry,
-    /// Whether the filtering tap runs. Off until the source engine is armed
-    /// by the desk; until then this Mac receives and does not capture.
+    /// Whether the filtering tap runs. Always off for now: nothing arms
+    /// this Mac's source engine yet (ADR 0429, Departures), so this Mac
+    /// receives and does not capture.
     capture: bool,
     panels: Vec<Panel>,
     inbound: HashMap<DeviceId, Arc<Mutex<Inbound>>>,
@@ -556,6 +590,12 @@ impl ThreadSide {
     fn spawned(&mut self, spawned: Result<Arc<dyn Runner>, String>) {
         self.starting = false;
         match spawned {
+            // The thread ended before its start was handled (an owner's
+            // restart reports it from another thread): it is not installed.
+            Ok(runner) if matches!(self.readiness.state(), ReadinessState::Failed(_)) => {
+                let held = self.held.clone();
+                tokio::task::spawn_blocking(move || stop_runner(&*runner, &held));
+            }
             Ok(runner) => {
                 *lock(&self.runner) = Some(runner.clone());
                 self.prepare(&*runner);
@@ -629,7 +669,7 @@ impl ThreadSide {
             .iter()
             .filter(|(_, inbound)| {
                 let inbound = lock(inbound);
-                !inbound.scheduled && !inbound.queue.is_empty()
+                !inbound.scheduled && (!inbound.queue.is_empty() || inbound.placement.is_some())
             })
             .map(|(source, _)| *source)
             .collect();
@@ -736,7 +776,31 @@ impl ThreadSide {
                 None
             }
             Kind::Engine(event) => self.engine_event(event),
+            Kind::Ended => {
+                self.thread_ended();
+                None
+            }
         }
+    }
+
+    /// The engine thread of the current start ended. After its `Stopped`
+    /// report the adapter has already failed; without one the thread
+    /// panicked: its handle was destroyed while unwinding and every job
+    /// would be refused, so it is the same adapter failure (R143), which
+    /// only the owner undoes, and this Mac stops being a destination.
+    fn thread_ended(&mut self) {
+        if matches!(
+            self.readiness.state(),
+            ReadinessState::Failed(_) | ReadinessState::Stopped
+        ) {
+            return;
+        }
+        log::warn!("desk: the input engine thread ended without stopping");
+        if let Some(runner) = self.forget() {
+            let held = self.held.clone();
+            tokio::task::spawn_blocking(move || stop_runner(&*runner, &held));
+        }
+        self.failed(AdapterFailure::Thread);
     }
 
     fn engine_event(&mut self, event: EngineEvent) -> Option<Effect> {
@@ -770,7 +834,8 @@ impl ThreadSide {
                 log::info!("desk: Secure Input {}", if on { "on" } else { "off" });
                 None
             }
-            // This Mac's own capture is not armed yet: nothing to route.
+            // This Mac's own capture is not wired yet (ADR 0429,
+            // Departures): nothing to route.
             EngineEvent::Output(_) | EngineEvent::Status(_) => None,
         }
     }
@@ -889,6 +954,7 @@ impl ThreadSide {
                 panels: Vec::new(),
                 scheduled: false,
                 reset: false,
+                placement: None,
             })),
         );
         Ok(())
@@ -913,12 +979,32 @@ impl ThreadSide {
         }));
     }
 
-    pub(crate) fn place(&mut self, panels: &[Panel], at: DeskPoint, allowed: bool) {
-        let panels = panels.to_vec();
-        self.target_job(Box::new(move |side| {
-            let (target, shim) = side.parts();
-            target.place(shim, &panels, at, allowed);
-        }));
+    /// A pointer-only visitor's placement (R92). Only the latest is kept
+    /// and it moves with the stream's buffer, so a burst of motion costs at
+    /// most one pending job and cannot crowd out the releases and the
+    /// inhibit that must not be refused (R32, R94). Nothing is placed for a
+    /// stream that is not open here.
+    pub(crate) fn place(
+        &mut self,
+        source: &DeviceId,
+        panels: &[Panel],
+        at: DeskPoint,
+        allowed: bool,
+    ) {
+        let Some(inbound) = self.inbound.get(source).cloned() else {
+            return;
+        };
+        let schedule = {
+            let mut inbound = lock(&inbound);
+            if inbound.panels != panels {
+                inbound.panels = panels.to_vec();
+            }
+            inbound.placement = Some((at, allowed));
+            !std::mem::replace(&mut inbound.scheduled, true)
+        };
+        if schedule {
+            self.kick(source, &inbound);
+        }
     }
 
     fn target_job(&mut self, job: Job) {
@@ -957,16 +1043,21 @@ impl ThreadSide {
             !std::mem::replace(&mut inbound.scheduled, true)
         };
         if schedule {
-            match self.current() {
-                Some(runner) => self.schedule(&runner, source),
-                None => lock(&inbound).scheduled = false,
-            }
+            self.kick(source, &inbound);
         }
         Ok(())
     }
 
-    /// Queues the job that moves `source`'s buffer. A full job queue leaves
-    /// the events buffered for the next tick.
+    /// The buffer of `source` went from idle to holding something: move it.
+    fn kick(&self, source: &DeviceId, inbound: &Mutex<Inbound>) {
+        match self.current() {
+            Some(runner) => self.schedule(&runner, source),
+            None => lock(inbound).scheduled = false,
+        }
+    }
+
+    /// Queues the job that moves `source`'s buffer and its latest
+    /// placement. A full job queue leaves them buffered for the next tick.
     fn schedule(&self, runner: &Arc<dyn Runner>, source: &DeviceId) {
         let Some(inbound) = self.inbound.get(source).cloned() else {
             return;
@@ -975,7 +1066,7 @@ impl ThreadSide {
         let (held, feed, source) = (self.held.clone(), self.feed.clone(), *source);
         let moved = inbound.clone();
         let job: Job = Box::new(move |side| {
-            let (events, mut gates, panels, reset) = {
+            let (events, mut gates, panels, reset, placement) = {
                 let mut inbound = lock(&moved);
                 inbound.scheduled = false;
                 let mut events = Vec::with_capacity(inbound.queue.len());
@@ -983,11 +1074,19 @@ impl ThreadSide {
                     events.push(event);
                 }
                 let reset = std::mem::take(&mut inbound.reset);
-                (events, inbound.gates, inbound.panels.clone(), reset)
+                let placement = inbound.placement.take();
+                (
+                    events,
+                    inbound.gates,
+                    inbound.panels.clone(),
+                    reset,
+                    placement,
+                )
             };
-            // Nothing is injected once a sleep is under way, whatever the
-            // gates were when the events arrived.
-            if feed.asleep() {
+            // Nothing is injected or placed once a sleep is under way,
+            // whatever the gates were when the events arrived.
+            let asleep = feed.asleep();
+            if asleep {
                 gates.displays_awake = false;
             }
             let now = side.now_ns();
@@ -999,6 +1098,9 @@ impl ThreadSide {
                 let _ = target.deliver(&source, event, 0);
             }
             target.process(shim, &gates, &panels, now);
+            if let Some((at, allowed)) = placement {
+                target.place(shim, &panels, at, allowed && !asleep);
+            }
             lock(&held).observe(target);
         });
         if runner.run(job).is_err() {
@@ -1179,6 +1281,107 @@ mod tests {
         };
         assert!(side.message(stale).is_none());
         assert_eq!(side.inventory_panels().len(), 1);
+        side.stop().await;
+    }
+
+    /// R143: an engine thread that panics reports nothing itself. The end
+    /// of its sink tells this side, which treats it as an adapter failure:
+    /// the dead thread is forgotten, this Mac is no destination, and only
+    /// the owner turning sharing off and on starts a new one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn engine_thread_panic_is_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = FakeAdapter::ready(vec![FakeDisplay::new("A-display", 1000.0, 700.0)]);
+        let mut side = side(adapter, dir.path());
+        side.start().await;
+        let mut rx = side.take_messages().unwrap();
+        until(&mut side, &mut rx, "readiness", |s| s.readiness.is_ready()).await;
+
+        let runner = side.current().expect("a running engine thread");
+        runner
+            .run(Box::new(|_| panic!("a job panics on the engine thread")))
+            .expect("queued");
+        until(&mut side, &mut rx, "the failure", |s| {
+            s.readiness.state() == ReadinessState::Failed(AdapterFailure::Thread)
+        })
+        .await;
+        assert!(side.current().is_none(), "the dead thread is forgotten");
+        assert_eq!(
+            side.open_stream(&DeviceId([2; 32]), Epoch([4; 16]), 1),
+            Err(Refusal::Shim(ShimError::State)),
+            "no destination"
+        );
+
+        side.tick(true, true);
+        assert!(!side.starting, "no restart while sharing stays on");
+        side.tick(false, false);
+        side.tick(true, true);
+        until(&mut side, &mut rx, "the owner's restart", |s| {
+            s.readiness.is_ready()
+        })
+        .await;
+        side.stop().await;
+    }
+
+    /// R32, R92: a pointer-only visitor's placements do not travel one job
+    /// per event. While the engine thread is busy, a burst of placements
+    /// several times the job queue's capacity keeps only the latest: the
+    /// queue keeps room for the jobs that must not be refused, and the
+    /// cursor is placed once, where the last placement put it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn placements_coalesce() {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = FakeAdapter::ready(vec![FakeDisplay::new("A-display", 1000.0, 700.0)]);
+        let log = adapter.log();
+        let mut side = side(adapter, dir.path());
+        side.start().await;
+        let mut rx = side.take_messages().unwrap();
+        until(&mut side, &mut rx, "readiness", |s| s.readiness.is_ready()).await;
+        let source = DeviceId([2; 32]);
+        side.open_stream(&source, Epoch([4; 16]), 1)
+            .expect("the stream opens");
+
+        // The engine thread waits until the burst is over.
+        let runner = side.current().expect("a running engine thread");
+        let (release, released) = std_mpsc::channel::<()>();
+        runner
+            .run(Box::new(move |_| {
+                let _ = released.recv();
+            }))
+            .expect("queued");
+        let panels = side.panels.clone();
+        let frame = panels[0].frame;
+        let mut last = DeskPoint {
+            x: frame.x,
+            y: frame.y,
+        };
+        for step in 0..JOB_CAPACITY * 4 {
+            last = DeskPoint {
+                x: frame.x + 1.0 + step as f64 * 0.1,
+                y: frame.y + 10.0,
+            };
+            side.place(&source, &panels, last, true);
+        }
+        assert!(
+            runner.run(Box::new(|_| {})).is_ok(),
+            "the job queue has room"
+        );
+        release.send(()).unwrap();
+        call(&*runner, |_| (), Duration::from_secs(5)).expect("the thread caught up");
+
+        let expected = panels[0].local_point(last);
+        let warps: Vec<Injected> = lock(&log)
+            .iter()
+            .filter(|injected| matches!(injected, Injected::Warp { .. }))
+            .cloned()
+            .collect();
+        assert_eq!(
+            warps,
+            [Injected::Warp {
+                x: expected.x,
+                y: expected.y
+            }]
+        );
         side.stop().await;
     }
 }

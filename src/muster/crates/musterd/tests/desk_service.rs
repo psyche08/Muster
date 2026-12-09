@@ -2464,7 +2464,8 @@ async fn flowbar_input_helper_blocks_arm() {
     let policy = stopped.policy.unwrap();
     assert!(!policy.enabled);
     assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
-    assert_eq!(stopped.mode, v1::DeskMode::Interrupted as i32);
+    // Not the repeated-interruptions mode, whose action would be refused.
+    assert_eq!(stopped.mode, v1::DeskMode::Paused as i32);
 
     // Arming and Resume are refused; nothing is written.
     refused(owner(a, Op::SetEnabled(true)).await);

@@ -59,6 +59,8 @@ pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// adapter measured a failed tap or cleared key bits under a granted
 /// preflight, or it measured no injection and Post Event reads as granted
 /// now. macOS caches grants per process, so only a new process sees them.
+/// Only an engine thread measures capabilities, so only macOS asks.
+#[cfg(target_os = "macos")]
 pub(crate) fn restart_required(
     read: &InputPermissions,
     measured: Option<&InputCapabilities>,
@@ -208,10 +210,10 @@ impl Adapter {
 
     /// Whether this adapter shows the first-admission notice: only the
     /// macOS input adapter does, so tests never open a banner.
+    #[cfg(target_os = "macos")]
     pub(crate) fn shows_notices(&self) -> bool {
         match self {
             Adapter::Fake(_) => false,
-            #[cfg(target_os = "macos")]
             Adapter::Thread(side) => side.is_mac(),
         }
     }
@@ -397,15 +399,26 @@ impl Adapter {
         }
     }
 
-    pub(crate) fn place(&mut self, panels: &[Panel], at: DeskPoint, allowed: bool) {
+    /// A pointer-only visitor's cursor placement (R92). In the task it is
+    /// placed at once; on an engine thread only `source`'s latest placement
+    /// is kept and moved with its stream's buffer (R32), so a burst of
+    /// motion costs at most one pending job.
+    pub(crate) fn place(
+        &mut self,
+        source: &DeviceId,
+        panels: &[Panel],
+        at: DeskPoint,
+        allowed: bool,
+    ) {
         match self {
             Adapter::Fake(local) => {
+                let _ = source;
                 let mut local = lock(local);
                 let (target, shim, _) = local.parts();
                 target.place(shim, panels, at, allowed);
             }
             #[cfg(target_os = "macos")]
-            Adapter::Thread(side) => side.place(panels, at, allowed),
+            Adapter::Thread(side) => side.place(source, panels, at, allowed),
         }
     }
 }

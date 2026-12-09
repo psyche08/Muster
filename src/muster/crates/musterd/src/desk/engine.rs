@@ -20,7 +20,8 @@
 //! and the adapter's displays ([`super::session`]).
 //!
 //! **Source.** This Mac's own side is kept minimal until the adapter's
-//! capture is wired: enter a Mac, send events, leave. It keeps every
+//! capture is wired (not in ADR 0429; see its Departures): enter a Mac,
+//! send events, leave; only the test handle starts a crossing. It keeps every
 //! rule of the link: the `Enter` timeout of max(300 ms, 2 × RTT), the
 //! `ReleaseAll` + `Leave` answer to a late `Admit`, Home on silence, and
 //! after a lost link a new `Enter` to the Mac it was on and to no other
@@ -105,8 +106,9 @@ const INVITE_EVERY: Duration = Duration::from_secs(60);
 const APPLY_EVERY: Duration = Duration::from_millis(100);
 /// How long after a lost link this Mac goes back to the Mac it was on, once
 /// the link returns (§4.6 step 5). Until the adapter's capture tells
-/// whether the person still pushes into that Mac's tile (S9), this window
-/// stands in for it.
+/// whether the person still pushes into that Mac's tile, this window stands
+/// in for it. ADR 0429 did not wire the capture; the owner decides which
+/// slice does (ADR 0429, Departures).
 const RESUME_WINDOW: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1400,7 +1402,7 @@ impl Engine {
                 Screen::Pointer => {
                     if let Some(at) = event.body.at() {
                         self.adapter
-                            .place(&panels, at, conditions.accepts_placement());
+                            .place(&peer, &panels, at, conditions.accepts_placement());
                     }
                 }
                 Screen::Ignore => {}
@@ -2481,14 +2483,17 @@ impl Engine {
         let run_active = self.replica.run().active();
         let conditions = self.conditions(daemon, run_active);
         let reasons = conditions.reasons();
-        // Sharing that stopped by itself, for repeated interruptions or
-        // Flowbar's Universal Control (ADR 0429), is INTERRUPTED; the
-        // reason is `stopped_reason`.
+        // Only the interruption limit (R87, `stopped_reason`
+        // "interrupted") is INTERRUPTED, the mode menu-bar-ui §3.6 shows as
+        // repeated interruptions with "Turn On Again". The Flowbar guard's
+        // stop (ADR 0429) is PAUSED with `stopped_reason` "flowbar": turning
+        // sharing on is refused until Universal Control is disconnected in
+        // Flowbar, so the panel must not offer it as a plain retry.
         let (enabled, interrupted, entries) = {
             let policy = daemon.policy().read().unwrap();
             (
                 policy.desk.enabled,
-                policy.desk.stopped_reason.is_some(),
+                policy.desk.stopped_reason.as_deref() == Some("interrupted"),
                 policy.desk.grants.keys().copied().collect::<BTreeSet<_>>(),
             )
         };

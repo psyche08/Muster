@@ -1,5 +1,9 @@
-# Keyboard-and-mouse sharing between Macs (ADR 0429): the text musterd
-# itself shows or answers with. The panel and Settings text is the shells'.
+# Keyboard-and-mouse sharing between Macs (ADR 0429). The entries so far are
+# musterd's: the first-admission banner on this Mac's own screen, and two
+# answers sent over RPC (the update deferral and the Flowbar refusal), which
+# render in the daemon's language until ADR 0412 slice 3 sends keys for the
+# client to render. app-core's panel and Settings text joins this domain in
+# S16 (menu-bar-ui sections 10 and 11).
 
 [update_deferred]
 en = "keyboard and mouse are being shared with {mac}"
