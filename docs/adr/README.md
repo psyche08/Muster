@@ -532,3 +532,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0415](0415-cli-stream-format-compatibility.md) | Accepted; source tests on the build Mac, Linux checks and installed acceptance pending | Read every frame current Claude Code and Codex CLIs send |
 | [0416](0416-history-and-desktop-format-compatibility.md) | Accepted; source tests on the build Mac per half, combined build, Linux, Android, Windows tests and installed acceptance pending | Read every record current Claude Code and Codex stores keep |
 | [0417](0417-hourly-desktop-updates-and-phone-update-reminder.md) | Accepted; source and unit tests verified, installed-device acceptance pending | Hourly desktop updates that wait only for work in progress, and a daily phone update reminder |
+| [0427](0427-macos-session-signals.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Observe macOS sleep, lock and session signals on their own run-loop thread |

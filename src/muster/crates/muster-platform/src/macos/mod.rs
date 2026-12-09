@@ -1,6 +1,6 @@
-//! macOS: Core Graphics session state, the HID input counter, code
-//! signature checks, Accessibility control, the Secure Enclave signer and
-//! the NetHelper XPC client.
+//! macOS: Core Graphics session state, sleep, wake and session signals, the
+//! HID input counter, code signature checks, Accessibility control, the
+//! Secure Enclave signer and the NetHelper XPC client.
 
 pub mod ax;
 mod ax_capture;
@@ -21,6 +21,7 @@ pub mod notice;
 pub mod procs;
 #[cfg(feature = "sep")]
 pub mod sep;
+pub mod session_signals;
 mod session_window;
 pub mod vision;
 
