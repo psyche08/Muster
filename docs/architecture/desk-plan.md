@@ -825,7 +825,7 @@ S1–S19 → S20 ; S21 only after a failed A13
   - [ ] M4: Dim desk across three Macs; a locked Mac-C refuses; Restore defers until unlock; a lock after the dim restores gamma at once and DDC 3 s after unlock; Locked Use during a dim completes the restore after release; dims from two Macs restore to the original level.
   - [ ] M7: the chord restores only Mac-A's own dim.
   - [ ] A10: dim half.
-- [ ] **S14:** M6, disconnect and reconnect; the last display is refused; the list survives restart and logout.
+- [ ] **S14:** M6, disconnect and reconnect; the last display is refused; the list survives a musterd restart; a logout brings the display back and drops its entry (ADR 0434); record whether a lone disconnected built-in display comes back by itself.
 - [ ] **S17:**
   - [ ] U2: the panel feed stays live for 10 min with the window closed.
   - [ ] U3: every mode × badge state and resize, in English and Simplified Chinese (Swift literals included).
