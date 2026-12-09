@@ -22,7 +22,7 @@ depends only on the layers below it, with the two exceptions named in §2.
 │ muster-platform (macOS: AX, lock state, SEP, NetHelper XPC, Locked Use)    │
 ├─ 3 Services (the integration layer) ──────────────────────────────────────┤
 │ muster-agent (Agent Halo)   muster-terminal (iTerm2 / SSH)   muster-browser│
-│ muster-web (the one-origin web window)                                     │
+│ muster-web (the one-origin web window)   muster-desk (desk input model)    │
 ├─ 2 Infrastructure ────────────────────────────────────────────────────────┤
 │ muster-store  muster-rpc  muster-net  muster-relay  muster-apns muster-logs│
 ├─ 1 Foundation (no I/O, no runtime) ───────────────────────────────────────┤
@@ -34,7 +34,7 @@ depends only on the layers below it, with the two exceptions named in §2.
 |---|---|---|---|
 | 1 Foundation | `muster-core`, `muster-proto`, `muster-paths`, `muster-fileguard`, `muster-i18n` | Device identity, the signed roster and its fold, scopes, local policy, the one `authorize()`, Locked Use proofs, the desktop app registry (`apps`); protobuf schemas; state-directory paths; file protection rules and their pure evaluation (ADR 0378); the English and Simplified Chinese display-string catalog and display locale (ADR 0412) | I/O, async, platform code, a dependency on any other workspace crate |
 | 2 Infrastructure | `muster-store`, `muster-rpc`, `muster-net`, `muster-relay`, `muster-apns`, `muster-logs` | SQLite state and the OperationLedger; muster-rpc envelopes over any byte stream; the QUIC link, paths, gossip, pairing, forwarding, vnet; the dumb relay; the APNs provider; the hourly redacted log upload and its collector (ADR 0228) | Product semantics (what an agent session or a terminal is), authorization decisions beyond what `muster-core` exports |
-| 3 Services | `muster-agent`, `muster-terminal`, `muster-browser`, `muster-web` | Agent Halo: viewers, controllers, Chat mode, question cards, queues, receipts, **app profiles**; the iTerm2 client, VT grid, SSH client; the Chrome native host; the web window onto one foreign origin (ADR 0049) | OS calls (no Accessibility, no Apple Events, no XPC); knowledge of the daemon or the shells |
+| 3 Services | `muster-agent`, `muster-terminal`, `muster-browser`, `muster-web`, `muster-desk` | Agent Halo: viewers, controllers, Chat mode, question cards, queues, receipts, **app profiles**; the iTerm2 client, VT grid, SSH client; the Chrome native host; the web window onto one foreign origin (ADR 0049); Universal Control's portable input model, macOS key tables, input validation, rate limits and desk geometry (ADR 0422, [DESK_INPUT_SPEC](DESK_INPUT_SPEC.md)) | OS calls (no Accessibility, no Apple Events, no XPC); knowledge of the daemon or the shells |
 | 4 OS adapters | `muster-platform` | Traits for what only the OS provides, and their macOS implementations: Accessibility driving of the profiled apps, lock state, input counter, code signing, Secure Enclave signing, NetHelper XPC, Locked Use console helpers | Business decisions: it executes a profile's strategies and the engine's checks, it does not choose them; a dependency on `musterd` or `muster-app-core` |
 | 5 Composition | `musterd`, `muster-cli`, `muster-acp` | The daemon composes identity, roster, link, services, authorization and the Locked Use actor; the CLI and its ACP runtime adapter speak muster-rpc to it | Logic that another layer should own (a provider branch belongs in a profile, a protocol rule in `muster-core` / `muster-net`) |
 | 6 Clients | `muster-app-core`, `muster-ffi`, `muster-fileguard-ffi` | One reducer per feature, ViewModel projections, subscriptions, in-app SSH; nine C functions; the file protection extension's rule store and C ABI (ADR 0378) | Anything a shell could reconstruct business state from: the shell receives display-only ViewModels and sends Intents |
@@ -53,6 +53,7 @@ muster-net       → core                       muster-relay → core, net  must
 muster-logs      → core
 muster-agent     → proto, core                muster-terminal → proto, core
 muster-browser   → paths                      muster-web   → (none)
+muster-desk      → core (Universal Control input model and desk geometry, ADR 0422)
 muster-secure-surface → local (Windows view-only helper, ADR 0397)
 muster-platform  → proto, agent, store, core, windows-tpm, linux-tpm
 muster-linux-tpm → core (the Linux TPM device key, ADR 0404)
@@ -103,6 +104,7 @@ authorization decision to live in Shared Rust. This is where each one is:
 | Multica runtime bridge and provider routing | `musterd::multica::bridge`, `muster-acp::native_host`, `muster-acp::scheduler`; `muster-agent::native_runtime` for destination choice | Provider wrapper handshake over the container's private gateway (token + `MUSTER_NATIVE_V1`); session key requires `MULTICA_TASK_ID`; native app preferred, CLI fallback; task credentials revoked when a turn ends and stale launchers at daemon startup |
 | Multica install progress and client state | `muster-app-core::update::multica` and the `update/mod.rs` dispatch | Polls progress only while an installation is outstanding, recovers a daemon-owned installation after reconnect, never replays an install; the shell only renders status/version/migration flags |
 | File protection rules, decisions and settings | `muster-fileguard` (rules, `evaluate`, status), `muster-fileguard-ffi` (store, C ABI for the Endpoint Security extension), `muster-app-core::update::file_guard` (install states, editor, apply) | ADR 0378. The extension translates ES messages and answers with Rust's verdict; the Swift adapter only reports OSSystemExtension and XPC facts |
+| Universal Control input: event model, key tables, inbound validation, rate limits, desk geometry | `muster-desk` (`event`, `keymap`, `validate`, `rate`, `geometry`) | ADR 0422, [DESK_INPUT_SPEC](DESK_INPUT_SPEC.md). Clean-room from the specification; the macOS shim only captures and injects. `geometry` is ported from Flowbar's MIT `DeskTopology` |
 | Client state, retries, merging, ViewModels | `muster-app-core::state`, `update/*`, `render` | One module per feature in `update/`; shells never retry or merge |
 
 ## 4. Product Knowledge as Data (the Upper Layer's DSL)
