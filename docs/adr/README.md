@@ -524,3 +524,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0407](0407-product-version-1-6-1.md) | Accepted; released | Release 1.6.1 from main |
 | [0408](0408-windows-remote-stream-settings.md) | Accepted | Configure the embedded Windows Remote viewer |
 | [0409](0409-working-turn-send-confirmation-sources.md) | Accepted; source tests verified, live desktop acceptance pending | Confirm working-turn Codex sends from the composer's controls and encoding |
+| [0410](0410-cli-resume-on-continue.md) | Accepted; source tests and live CLI checks recorded, installed-host acceptance pending | Resume the provider conversation in every later CLI child |
