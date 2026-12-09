@@ -539,4 +539,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0426](0426-receiver-owned-desk-grants.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Receiver-owned desk grants for keyboard-and-mouse sharing between Macs |
 | [0427](0427-macos-session-signals.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Observe macOS sleep, lock and session signals on their own run-loop thread |
 | [0432](0432-display-brightness-monitors-helper.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Control display brightness through the monitors helper |
+| [0434](0434-display-disconnect-and-reconnect.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Disconnect and reconnect displays through the monitors helper |
 | [0435](0435-menu-bar-summary-and-ambient-session-feed.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Project the menu bar summary and an ambient session feed from app-core |

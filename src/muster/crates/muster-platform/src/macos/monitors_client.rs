@@ -39,7 +39,8 @@ use crate::monitors_wire::{
     STOP_GRACE, Value, decode_line, encode, write_result, written,
 };
 pub use crate::monitors_wire::{
-    CONFIGURATION_PING_DEADLINE, CallError, DdcRecord, Display, PING_INTERVAL, Refusal, Wrote,
+    CONFIGURATION_PING_DEADLINE, CallError, Configuration, DdcRecord, Display, PING_INTERVAL,
+    Refusal, Wrote,
 };
 
 /// How long past an operation's own deadline the client still waits for
@@ -59,6 +60,8 @@ pub struct Ready {
     pub display_services: bool,
     /// The IOAVService I2C calls could be loaded.
     pub ddc: bool,
+    /// The display configuration call could be found (ADR 0434).
+    pub configuration: bool,
 }
 
 /// What the helper reports on its own, in order.
@@ -304,6 +307,20 @@ impl MonitorsClient {
         written(self.set(uuid, Value::of_hardware(hardware), true).await)
     }
 
+    /// Disconnects or reconnects a display (ADR 0434). The helper's main
+    /// thread runs the last-display guard and the call in one turn and may
+    /// stay busy for seconds: while this is in flight, musterd allows
+    /// [`CONFIGURATION_PING_DEADLINE`] for a ping's echo. Read the answer
+    /// with [`crate::monitors_wire::configured`].
+    pub async fn configure(&self, configuration: &Configuration) -> Result<Body, CallError> {
+        match self.call(Op::Configure(configuration.clone())).await? {
+            body @ (Body::Configured { .. } | Body::NotConfigured { .. } | Body::Refused(_)) => {
+                Ok(body)
+            }
+            other => Err(unexpected(&other)),
+        }
+    }
+
     /// A run's `Step::WriteGamma`, answered for `Answer::Written`.
     pub async fn write_gamma(&self, uuid: &str, scale: f32) -> Written {
         written(self.set(uuid, Value::Gamma(scale), true).await)
@@ -420,6 +437,7 @@ async fn read_lines(
                 watching,
                 display_services,
                 ddc,
+                configuration,
             } => {
                 if let Some(ready) = ready.take() {
                     let _ = ready.send((
@@ -429,6 +447,7 @@ async fn read_lines(
                             watching,
                             display_services,
                             ddc,
+                            configuration,
                         },
                     ));
                 }
@@ -454,7 +473,7 @@ mod tests {
     /// A stand-in helper: a shell script that announces itself and then
     /// does what `script` says with the requests on its stdin.
     async fn stand_in(script: &str) -> (MonitorsClient, mpsc::UnboundedReceiver<Notice>) {
-        let ready = r#"{"event":{"ready":{"protocol":1,"pid":1,"watching":true,"display_services":true,"ddc":false}}}"#;
+        let ready = r#"{"event":{"ready":{"protocol":2,"pid":1,"watching":true,"display_services":true,"ddc":false,"configuration":true}}}"#;
         let mut command = Command::new("/bin/sh");
         command.arg("-c").arg(format!("echo '{ready}'; {script}"));
         MonitorsClient::start(command).await.unwrap()
@@ -467,7 +486,7 @@ mod tests {
             r#"while read -r line; do id=${line#*\"id\":}; id=${id%%,*}; echo "{\"id\":$id,\"body\":\"pong\"}"; done"#,
         )
         .await;
-        assert!(client.ready().watching);
+        assert!(client.ready().watching && client.ready().configuration);
         assert!(client.ping().await.unwrap() < PING_DEADLINE);
         assert!(client.ping().await.is_ok());
         client.stop().await;

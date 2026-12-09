@@ -1,4 +1,12 @@
-//! This Mac's display brightness (ADR 0432). One actor owns everything
+// Portions of this file are ported from Flowbar's
+// Sources/Flowbar/Displays/DisplayController.swift (a disconnected display
+// left out of the display list and reconciled on every refresh, and dropped
+// from the disconnected list once its reconnect succeeds) under the MIT
+// License; the copyright notice and license text are in
+// docs/third-party/flowbar-MIT.txt.
+
+//! This Mac's display brightness (ADR 0432) and the displays it
+//! disconnected (ADR 0434). One actor owns everything
 //! `muster-monitors` decides with: the controller, the quiet rules, the
 //! restore record, the display inventory and the monitors helper
 //! (`muster-panel --monitors`). It is the only writer of the monitors
@@ -23,6 +31,13 @@
 //! - **Flowbar** (§10): while Flowbar runs with its brightness sync on, the
 //!   status says so and nothing is written automatically; what a person asks
 //!   for is still written.
+//! - **Disconnect and reconnect** (ADR 0434, §7.6): local only. musterd
+//!   checks its own list, records the display in kv `monitors.disconnected`
+//!   (by UUID, the last ID as a hint) and only then asks the helper, which
+//!   reads the active list again and runs the configuration in one
+//!   main-thread turn, for the login session only. A disconnected display
+//!   is listed as disconnected, not as a panel, and is not controlled until
+//!   it comes back. The ping allows 10 s while a configuration runs.
 //! - **Local operations**: Request/Response 347 `MonitorsRequest`, and
 //!   Event 347 streaming `MonitorsStatus`. All are the local owner's.
 //!
@@ -37,7 +52,7 @@ mod record;
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -46,6 +61,7 @@ use muster_monitors::control::{
     Appeared, Caps, Controller, DdcOp, Failure, Method, Phase, Refused, Saved, Write, WriteResult,
     WriteState, encode_saved,
 };
+use muster_monitors::disconnect::{self, Disconnected};
 use muster_monitors::inventory::{Change, Coalescer, DisplayRecord, Inventory, interesting};
 use muster_monitors::outcome::RestoreOutcome;
 use muster_monitors::quiet::{Quiet, ReadDecision, Signal as QuietSignal};
@@ -53,7 +69,8 @@ use muster_monitors::restore::{
     Answer, DdcReach, Entry, Hardware, Origin, Reach, Reapply, Record, RestoreRun, Step, Written,
 };
 use muster_platform::monitors_wire::{
-    Body, CallError, Display, Read, Value, write_result, written,
+    Body, CallError, Configuration, ConfigurationStep, ConfigureError, Display, Read, Refusal,
+    Value, configured, write_result, written,
 };
 use muster_platform::session_signals::{Observed, Signal as SessionSignal};
 use muster_proto::v1;
@@ -200,6 +217,10 @@ enum Msg {
     Run {
         id: u64,
         reply: RunReply,
+    },
+    Configured {
+        id: u64,
+        answer: Result<Body, CallError>,
     },
     DdcLog(oneshot::Sender<Vec<DdcEntry>>),
     Shutdown(oneshot::Sender<()>),
@@ -475,6 +496,31 @@ enum Cut {
     Superseded,
 }
 
+/// A disconnect (`enabled` false) or reconnect asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ConfigRequest {
+    uuid: String,
+    enabled: bool,
+}
+
+impl ConfigRequest {
+    fn verb(&self) -> &'static str {
+        if self.enabled {
+            "reconnect"
+        } else {
+            "disconnect"
+        }
+    }
+}
+
+/// The display configuration the helper is running. One at a time, so the
+/// next disconnect's guard counts this one's display as gone.
+struct InFlight {
+    id: u64,
+    request: ConfigRequest,
+    reply: Reply,
+}
+
 /// What a restore step's call returned.
 struct RunReply {
     /// The helper generation and display the step went to: the controller
@@ -536,6 +582,14 @@ struct Actor {
     ddc_log: VecDeque<DdcEntry>,
     ddc_seq: u64,
 
+    /// Displays this Mac disconnected (kv `monitors.disconnected`).
+    disconnected: Vec<Disconnected>,
+    /// The last helper found the display configuration call.
+    can_configure: bool,
+    configs: VecDeque<(ConfigRequest, Reply)>,
+    config: Option<InFlight>,
+    config_seq: u64,
+
     replies: Vec<Reply>,
     rev: u64,
     last: Option<v1::MonitorsStatus>,
@@ -585,6 +639,11 @@ impl Actor {
             restore_retry: BTreeMap::new(),
             ddc_log: VecDeque::new(),
             ddc_seq: 0,
+            disconnected: loaded.disconnected,
+            can_configure: false,
+            configs: VecDeque::new(),
+            config: None,
+            config_seq: 0,
             replies: Vec::new(),
             rev: 0,
             last: None,
@@ -653,6 +712,7 @@ impl Actor {
             Msg::Request(op, reply) => match self.apply(op, now) {
                 Ok(Wait::Now) => self.replies.push(reply),
                 Ok(Wait::List) => self.lists.next.push(reply),
+                Ok(Wait::Configure(request)) => self.queue_config(request, reply),
                 Err(error) => {
                     let _ = reply.send(Err(error));
                 }
@@ -736,6 +796,7 @@ impl Actor {
                 answer,
             } => self.dim_wrote(generation, uuid, answer, now),
             Msg::Run { id, reply } => self.run_reply(id, reply, now),
+            Msg::Configured { id, answer } => self.configured(id, answer),
             Msg::DdcLog(reply) => {
                 let _ = reply.send(self.ddc_log.iter().cloned().collect());
             }
@@ -788,6 +849,33 @@ impl Actor {
                 self.records.save_ask_before_dim(ask)?;
                 self.ask_before_dim = ask;
                 Ok(Wait::Now)
+            }
+            Op::Disconnect(uuid) | Op::Connect(uuid) if !muster_monitors::valid_uuid(&uuid) => {
+                Err(unknown(&uuid))
+            }
+            Op::Disconnect(uuid) => Ok(Wait::Configure(ConfigRequest {
+                uuid,
+                enabled: false,
+            })),
+            Op::Connect(uuid) => Ok(Wait::Configure(ConfigRequest {
+                uuid,
+                enabled: true,
+            })),
+            Op::Forget(uuid) => {
+                if self.configuring_display(&uuid) {
+                    return Err(Error::Busy(format!(
+                        "display {uuid} is being disconnected or reconnected"
+                    )));
+                }
+                let mut list = self.disconnected.clone();
+                if !disconnect::forget(&mut list, &uuid) {
+                    return Err(not_disconnected(&uuid));
+                }
+                self.records.save_disconnected(&list)?;
+                log::info!("monitors: display {uuid} is no longer listed as disconnected");
+                self.disconnected = list;
+                // If it is still online it is a panel again after the read.
+                Ok(self.want_list())
             }
         }
     }
@@ -985,6 +1073,7 @@ impl Actor {
             })
         };
         log::info!("monitors: helper {generation} running");
+        self.can_configure = helper.configuration();
         self.helper = HelperState::Running {
             helper,
             since: now,
@@ -1076,6 +1165,16 @@ impl Actor {
         self.replies.append(&mut self.lists.current);
         self.replies.append(&mut self.lists.next);
         self.lists.wanted = false;
+        // A configuration in flight is answered by its call, which ends
+        // with the helper; the ones waiting are not sent.
+        self.configuring.store(false, Ordering::Release);
+        for (request, reply) in self.configs.drain(..) {
+            let _ = reply.send(Err(Error::Unavailable(format!(
+                "the monitors helper stopped before the {} of display {}",
+                request.verb(),
+                request.uuid
+            ))));
+        }
     }
 
     /// Gamma tables went back to ColorSync: the record marks nothing applied
@@ -1176,6 +1275,29 @@ impl Actor {
     }
 
     fn apply_list(&mut self, displays: Vec<Display>, now: Mono) {
+        // The disconnected list against every display the system lists
+        // active: one seen gone and active again came back (§7.6).
+        let active: BTreeSet<String> = displays
+            .iter()
+            .filter(|display| display.active)
+            .map(|display| display.uuid.clone())
+            .collect();
+        let reconciled = disconnect::reconcile(&self.disconnected, &active);
+        if reconciled != self.disconnected {
+            for gone in &self.disconnected {
+                if !disconnect::hidden(&reconciled, &gone.uuid) {
+                    log::info!("monitors: disconnected display {} came back", gone.uuid);
+                }
+            }
+            self.disconnected = reconciled;
+            self.save_disconnected();
+        }
+        // A display this Mac disconnected is listed only as disconnected,
+        // and not controlled, even while the system still lists it.
+        let displays: Vec<Display> = displays
+            .into_iter()
+            .filter(|display| !disconnect::hidden(&self.disconnected, &display.uuid))
+            .collect();
         let appeared = if self.listed_once {
             Appeared::Plugged
         } else {
@@ -1756,6 +1878,207 @@ impl Actor {
         self.drive(step, now);
     }
 
+    // ---- disconnect and reconnect (§7.6)
+
+    /// Queues a disconnect or reconnect. None is sent while a cover is up
+    /// (a display change would count against it, ADR 0223) or without a
+    /// running helper.
+    fn queue_config(&mut self, request: ConfigRequest, reply: Reply) {
+        let refused = if self.quiet.frozen().is_some() {
+            Some(Error::Conflict(
+                "displays are not changed while a cover is up".into(),
+            ))
+        } else if !matches!(self.helper, HelperState::Running { .. }) {
+            Some(Error::Unavailable(
+                "the monitors helper is not running".into(),
+            ))
+        } else {
+            None
+        };
+        match refused {
+            Some(error) => {
+                let _ = reply.send(Err(error));
+            }
+            None => self.configs.push_back((request, reply)),
+        }
+    }
+
+    /// Whether a disconnect or reconnect of `uuid` is waiting or running.
+    fn configuring_display(&self, uuid: &str) -> bool {
+        self.config
+            .as_ref()
+            .is_some_and(|flight| flight.request.uuid == uuid)
+            || self.configs.iter().any(|(request, _)| request.uuid == uuid)
+    }
+
+    /// The displays that stay active: the active ones listed, less those
+    /// this Mac disconnected.
+    fn staying(&self) -> BTreeSet<String> {
+        self.inventory
+            .active()
+            .into_iter()
+            .filter(|uuid| !disconnect::hidden(&self.disconnected, uuid))
+            .collect()
+    }
+
+    /// Sends the next configuration, one at a time.
+    fn start_config(&mut self, helper: &Arc<dyn Helper>) {
+        while self.config.is_none() {
+            let Some((request, reply)) = self.configs.pop_front() else {
+                return;
+            };
+            let configuration = match self.prepare_config(&request) {
+                Ok(configuration) => configuration,
+                Err(error) => {
+                    log::info!(
+                        "monitors: not going to {} display {}: {error}",
+                        request.verb(),
+                        request.uuid
+                    );
+                    let _ = reply.send(Err(error));
+                    continue;
+                }
+            };
+            log::info!(
+                "monitors: asking the helper to {} display {} (last id {}, gone {:?})",
+                request.verb(),
+                request.uuid,
+                configuration.last_id,
+                configuration.gone
+            );
+            self.config_seq += 1;
+            let id = self.config_seq;
+            // The ping allows the longer deadline from before the request
+            // reaches the helper's main thread.
+            self.configuring.store(true, Ordering::Release);
+            self.config = Some(InFlight { id, request, reply });
+            let (helper, tx) = (helper.clone(), self.tx.clone());
+            tokio::spawn(async move {
+                let answer = helper.configure(configuration).await;
+                post(&tx, Msg::Configured { id, answer });
+            });
+        }
+    }
+
+    /// Checks a request against musterd's own list and, for a disconnect,
+    /// records the display before the helper is asked, so a display that
+    /// goes away is never left with nothing to reconnect it from.
+    fn prepare_config(&mut self, request: &ConfigRequest) -> Result<Configuration, Error> {
+        if !self.can_configure {
+            return Err(no_configuration());
+        }
+        let uuid = &request.uuid;
+        if request.enabled {
+            let Some(entry) = self.disconnected.iter().find(|d| d.uuid == *uuid) else {
+                return Err(not_disconnected(uuid));
+            };
+            return Ok(Configuration {
+                uuid: uuid.clone(),
+                enabled: true,
+                last_id: entry.last_id,
+                gone: Vec::new(),
+            });
+        }
+        if disconnect::hidden(&self.disconnected, uuid) {
+            return Err(Error::Conflict(format!(
+                "display {uuid} is disconnected already"
+            )));
+        }
+        let Some(display) = self.inventory.get(uuid).cloned() else {
+            return Err(unknown(uuid));
+        };
+        disconnect::check(uuid, &self.staying(), true).map_err(|_| last_display())?;
+        let mut list = self.disconnected.clone();
+        disconnect::remember(
+            &mut list,
+            Disconnected::new(
+                uuid,
+                display.id,
+                display.name.as_deref().unwrap_or_default(),
+                display.built_in,
+            ),
+        );
+        self.records.save_disconnected(&list)?;
+        self.disconnected = list;
+        Ok(Configuration {
+            uuid: uuid.clone(),
+            enabled: false,
+            last_id: display.id,
+            gone: self
+                .disconnected
+                .iter()
+                .filter(|d| d.uuid != *uuid)
+                .map(|d| d.uuid.clone())
+                .collect(),
+        })
+    }
+
+    fn configured(&mut self, id: u64, answer: Result<Body, CallError>) {
+        let Some(InFlight { request, reply, .. }) = self.config.take_if(|flight| flight.id == id)
+        else {
+            return;
+        };
+        self.configuring.store(false, Ordering::Release);
+        let uuid = request.uuid.as_str();
+        match configured(answer) {
+            Ok(display) => {
+                if request.enabled {
+                    log::info!("monitors: display {uuid} reconnected");
+                    if disconnect::forget(&mut self.disconnected, uuid) {
+                        self.save_disconnected();
+                    }
+                } else {
+                    log::info!(
+                        "monitors: display {uuid} (id {display}) disconnected for this session"
+                    );
+                    // The ID it was configured under is the reconnect's hint.
+                    if let Some(entry) = self.disconnected.iter_mut().find(|d| d.uuid == uuid) {
+                        if entry.last_id != display {
+                            entry.last_id = display;
+                            self.save_disconnected();
+                        }
+                    }
+                }
+                // Answered once the list shows the change.
+                match self.want_list() {
+                    Wait::List => self.lists.next.push(reply),
+                    _ => self.replies.push(reply),
+                }
+            }
+            Err(error) => {
+                log::warn!(
+                    "monitors: could not {} display {uuid}: {error}",
+                    request.verb()
+                );
+                if !request.enabled {
+                    if error.may_have_changed() {
+                        log::warn!(
+                            "monitors: display {uuid} may be disconnected; it stays listed so it can be reconnected"
+                        );
+                    } else if disconnect::forget(&mut self.disconnected, uuid) {
+                        self.save_disconnected();
+                    }
+                }
+                let _ = reply.send(Err(configuration_error(&request, error)));
+            }
+        }
+    }
+
+    fn save_disconnected(&self) {
+        if let Err(error) = self.records.save_disconnected(&self.disconnected) {
+            log::warn!("monitors: cannot save the disconnected displays: {error}");
+        }
+    }
+
+    /// Whether `uuid` can be disconnected now, as the panel shows it.
+    fn disconnect_state(&self, uuid: &str, staying: &BTreeSet<String>) -> v1::MonitorDisconnect {
+        match disconnect::check(uuid, staying, self.can_configure) {
+            Ok(()) => v1::MonitorDisconnect::Allowed,
+            Err(disconnect::Refused::LastDisplay) => v1::MonitorDisconnect::LastDisplay,
+            Err(disconnect::Refused::Unavailable) => v1::MonitorDisconnect::Unavailable,
+        }
+    }
+
     // ---- the DDC log
 
     fn log_start(&mut self, uuid: &str, op: DdcOp, cause: DdcCause, now: Mono) -> u64 {
@@ -1812,6 +2135,9 @@ impl Actor {
             if coalesced || self.lists.wanted {
                 self.start_list(&helper, coalesced);
             }
+        }
+        if self.listed_once {
+            self.start_config(&helper);
         }
         if !self.flowbar_known {
             // The first look at Flowbar takes moments; until then nothing is
@@ -1882,12 +2208,24 @@ impl Actor {
     }
 
     fn project(&self, now: Mono) -> v1::MonitorsStatus {
+        let staying = self.staying();
         v1::MonitorsStatus {
             panels: self
                 .inventory
                 .displays()
                 .iter()
-                .map(|display| self.panel(display, now))
+                .filter(|display| !disconnect::hidden(&self.disconnected, &display.uuid))
+                .map(|display| self.panel(display, &staying, now))
+                .collect(),
+            disconnected: self
+                .disconnected
+                .iter()
+                .map(|display| v1::MonitorPanel {
+                    uuid: display.uuid.clone(),
+                    name: display.name.clone(),
+                    built_in: display.built_in,
+                    ..v1::MonitorPanel::default()
+                })
                 .collect(),
             ask_before_dim: self.ask_before_dim,
             rev: 0,
@@ -1895,7 +2233,12 @@ impl Actor {
         }
     }
 
-    fn panel(&self, display: &DisplayRecord, now: Mono) -> v1::MonitorPanel {
+    fn panel(
+        &self,
+        display: &DisplayRecord,
+        staying: &BTreeSet<String>,
+        now: Mono,
+    ) -> v1::MonitorPanel {
         let state = self.controller.state(&display.uuid, &self.quiet, now);
         let method = state.as_ref().and_then(|state| state.method);
         let block = if self.quiet.frozen().is_some() {
@@ -1953,6 +2296,7 @@ impl Actor {
                 .get(&display.uuid)
                 .copied()
                 .unwrap_or_default(),
+            disconnect: self.disconnect_state(&display.uuid, staying) as i32,
         }
     }
 }
@@ -1962,10 +2306,45 @@ enum Wait {
     Now,
     /// After the next display list read.
     List,
+    /// After the display configuration, then the next list read.
+    Configure(ConfigRequest),
 }
 
 fn unknown(uuid: &str) -> Error {
     Error::NotFound(format!("no display {uuid} on this Mac"))
+}
+
+fn not_disconnected(uuid: &str) -> Error {
+    Error::NotFound(format!("display {uuid} is not listed as disconnected"))
+}
+
+fn last_display() -> Error {
+    Error::Conflict("no other display would stay active; keep at least one connected".into())
+}
+
+fn no_configuration() -> Error {
+    Error::Unavailable("this Mac's macOS offers no display configuration call".into())
+}
+
+/// The answer to a disconnect or reconnect that did not complete.
+fn configuration_error(request: &ConfigRequest, error: ConfigureError) -> Error {
+    let uuid = &request.uuid;
+    match error {
+        ConfigureError::Refused(Refusal::LastDisplay) => last_display(),
+        ConfigureError::Refused(Refusal::UnknownDisplay) => {
+            Error::NotFound(format!("display {uuid} cannot be found"))
+        }
+        ConfigureError::Refused(Refusal::NoControl) => no_configuration(),
+        ConfigureError::Failed {
+            step: ConfigurationStep::Complete,
+            ..
+        }
+        | ConfigureError::Unanswered(_) => Error::UnknownOutcome(format!(
+            "the {} of display {uuid} may or may not have happened: {error}",
+            request.verb()
+        )),
+        error => Error::Unavailable(format!("the {} of display {uuid}: {error}", request.verb())),
+    }
 }
 
 fn result_of(result: WriteResult) -> Result<(), Failure> {

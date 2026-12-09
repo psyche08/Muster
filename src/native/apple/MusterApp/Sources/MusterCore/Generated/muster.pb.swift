@@ -168,6 +168,49 @@ public nonisolated enum Muster_V1_MonitorWrite: SwiftProtobuf.Enum, Swift.CaseIt
 
 }
 
+/// Whether a display can be disconnected now (ADR 0434).
+public nonisolated enum Muster_V1_MonitorDisconnect: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+
+  /// this macOS has no display configuration call, or not known yet
+  case unavailable // = 0
+  case allowed // = 1
+
+  /// no other display would stay active
+  case lastDisplay // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unavailable
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unavailable
+    case 1: self = .allowed
+    case 2: self = .lastDisplay
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unavailable: return 0
+    case .allowed: return 1
+    case .lastDisplay: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_MonitorDisconnect] = [
+    .unavailable,
+    .allowed,
+    .lastDisplay,
+  ]
+
+}
+
 /// Why nothing can be written to a display now, on this Mac.
 public nonisolated enum Muster_V1_MonitorBlock: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
@@ -4214,11 +4257,14 @@ public nonisolated struct Muster_V1_DeskStatus: Sendable {
 }
 
 /// This Mac's display brightness (ADR 0432): DisplayServices, DDC/CI and a
-/// software (gamma) scale, set by musterd's monitors helper. Every operation
-/// is the local owner's for now. Each answers MonitorsStatus, except
-/// `watch: true`, which streams MonitorsStatus on Event.monitors until
-/// cancelled and then answers Ack. Fields 4-10 belong to later monitors
-/// slices (ADR 0433, ADR 0434). Codes and values only, never display text.
+/// software (gamma) scale, set by musterd's monitors helper; and disconnecting
+/// and reconnecting this Mac's displays (ADR 0434). Every operation is the
+/// local owner's for now; disconnect, connect and forget stay local only, since
+/// a remote disconnect could leave a Mac with no display. Each answers
+/// MonitorsStatus, except `watch: true`, which streams MonitorsStatus on
+/// Event.monitors until cancelled and then answers Ack. Fields 4-7 belong to
+/// a later monitors slice (ADR 0433). Codes and values only, never display
+/// text.
 public nonisolated struct Muster_V1_MonitorsRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4250,6 +4296,36 @@ public nonisolated struct Muster_V1_MonitorsRequest: Sendable {
       return Muster_V1_MonitorSetLevel()
     }
     set {op = .setLevel(newValue)}
+  }
+
+  /// A display UUID. Disconnects it for this login session, unless no other
+  /// display would stay active: musterd checks, then the helper checks again
+  /// against the active list it reads just before the call. Answers after
+  /// the next list read.
+  public var disconnect: String {
+    get {
+      if case .disconnect(let v)? = op {return v}
+      return String()
+    }
+    set {op = .disconnect(newValue)}
+  }
+
+  /// a UUID from MonitorsStatus.disconnected: reconnects it
+  public var connect: String {
+    get {
+      if case .connect(let v)? = op {return v}
+      return String()
+    }
+    set {op = .connect(newValue)}
+  }
+
+  /// a UUID from MonitorsStatus.disconnected: drops it from the list only
+  public var forget: String {
+    get {
+      if case .forget(let v)? = op {return v}
+      return String()
+    }
+    set {op = .forget(newValue)}
   }
 
   /// a display UUID, or "" for all: list, then DDC reads the quiet rules allow
@@ -4287,6 +4363,15 @@ public nonisolated struct Muster_V1_MonitorsRequest: Sendable {
     /// re-reads the display list and DisplayServices levels; never DDC
     case list(Bool)
     case setLevel(Muster_V1_MonitorSetLevel)
+    /// A display UUID. Disconnects it for this login session, unless no other
+    /// display would stay active: musterd checks, then the helper checks again
+    /// against the active list it reads just before the call. Answers after
+    /// the next list read.
+    case disconnect(String)
+    /// a UUID from MonitorsStatus.disconnected: reconnects it
+    case connect(String)
+    /// a UUID from MonitorsStatus.disconnected: drops it from the list only
+    case forget(String)
     /// a display UUID, or "" for all: list, then DDC reads the quiet rules allow
     case refresh(String)
     /// the per-display "Use DDC/CI" switch
@@ -4455,6 +4540,11 @@ public nonisolated struct Muster_V1_MonitorPanel: @unchecked Sendable {
     set {_uniqueStorage()._readUnixMs = newValue}
   }
 
+  public var disconnect: Muster_V1_MonitorDisconnect {
+    get {_storage._disconnect}
+    set {_uniqueStorage()._disconnect = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4462,7 +4552,7 @@ public nonisolated struct Muster_V1_MonitorPanel: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// This Mac's displays. Fields 2 and 4 belong to later monitors slices.
+/// This Mac's displays. Field 4 belongs to a later monitors slice.
 public nonisolated struct Muster_V1_MonitorsStatus: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4470,6 +4560,11 @@ public nonisolated struct Muster_V1_MonitorsStatus: Sendable {
 
   /// in the order the system lists them
   public var panels: [Muster_V1_MonitorPanel] = []
+
+  /// Displays this Mac disconnected (kv monitors.disconnected, by UUID), each
+  /// with its UUID, name and built_in only. A disconnected display is listed
+  /// here and not in `panels`, even while the system still lists it.
+  public var disconnected: [Muster_V1_MonitorPanel] = []
 
   public var askBeforeDim: Bool = false
 
@@ -8173,6 +8268,10 @@ nonisolated extension Muster_V1_MonitorMethod: SwiftProtobuf._ProtoNameProviding
 
 nonisolated extension Muster_V1_MonitorWrite: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MONITOR_WRITE_IDLE\0\u{1}MONITOR_WRITE_PENDING\0\u{1}MONITOR_WRITE_DEFERRED\0\u{1}MONITOR_WRITE_FAILED\0\u{1}MONITOR_WRITE_STALE\0")
+}
+
+nonisolated extension Muster_V1_MonitorDisconnect: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MONITOR_DISCONNECT_UNAVAILABLE\0\u{1}MONITOR_DISCONNECT_ALLOWED\0\u{1}MONITOR_DISCONNECT_LAST_DISPLAY\0")
 }
 
 nonisolated extension Muster_V1_MonitorBlock: SwiftProtobuf._ProtoNameProviding {
@@ -14835,7 +14934,7 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Muster_V1_MonitorsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MonitorsRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{1}list\0\u{3}set_level\0\u{2}\u{8}refresh\0\u{3}set_ddc\0\u{3}set_ask_before_dim\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{1}list\0\u{3}set_level\0\u{2}\u{5}disconnect\0\u{1}connect\0\u{1}forget\0\u{1}refresh\0\u{3}set_ddc\0\u{3}set_ask_before_dim\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14870,6 +14969,30 @@ nonisolated extension Muster_V1_MonitorsRequest: SwiftProtobuf.Message, SwiftPro
         if let v = v {
           if hadOneofValue {try decoder.handleConflictingOneOf()}
           self.op = .setLevel(v)
+        }
+      }()
+      case 8: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .disconnect(v)
+        }
+      }()
+      case 9: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .connect(v)
+        }
+      }()
+      case 10: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .forget(v)
         }
       }()
       case 11: try {
@@ -14923,6 +15046,18 @@ nonisolated extension Muster_V1_MonitorsRequest: SwiftProtobuf.Message, SwiftPro
     case .setLevel?: try {
       guard case .setLevel(let v)? = self.op else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
+    case .disconnect?: try {
+      guard case .disconnect(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+    }()
+    case .connect?: try {
+      guard case .connect(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 9)
+    }()
+    case .forget?: try {
+      guard case .forget(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 10)
     }()
     case .refresh?: try {
       guard case .refresh(let v)? = self.op else { preconditionFailure() }
@@ -15025,7 +15160,7 @@ nonisolated extension Muster_V1_MonitorDdc: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MonitorPanel"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uuid\0\u{1}name\0\u{3}built_in\0\u{1}main\0\u{1}method\0\u{3}has_level\0\u{1}level\0\u{3}has_target\0\u{1}target\0\u{1}write\0\u{1}block\0\u{1}dimmed\0\u{3}ddc_available\0\u{3}ddc_enabled\0\u{3}points_w\0\u{3}points_h\0\u{3}pixels_w\0\u{3}pixels_h\0\u{3}refresh_hz\0\u{3}width_mm\0\u{3}height_mm\0\u{3}read_unix_ms\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uuid\0\u{1}name\0\u{3}built_in\0\u{1}main\0\u{1}method\0\u{3}has_level\0\u{1}level\0\u{3}has_target\0\u{1}target\0\u{1}write\0\u{1}block\0\u{1}dimmed\0\u{3}ddc_available\0\u{3}ddc_enabled\0\u{3}points_w\0\u{3}points_h\0\u{3}pixels_w\0\u{3}pixels_h\0\u{3}refresh_hz\0\u{3}width_mm\0\u{3}height_mm\0\u{3}read_unix_ms\0\u{1}disconnect\0")
 
   fileprivate class _StorageClass {
     var _uuid: String = String()
@@ -15050,6 +15185,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
     var _widthMm: UInt32 = 0
     var _heightMm: UInt32 = 0
     var _readUnixMs: UInt64 = 0
+    var _disconnect: Muster_V1_MonitorDisconnect = .unavailable
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -15082,6 +15218,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
       _widthMm = source._widthMm
       _heightMm = source._heightMm
       _readUnixMs = source._readUnixMs
+      _disconnect = source._disconnect
     }
   }
 
@@ -15122,6 +15259,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
         case 20: try { try decoder.decodeSingularUInt32Field(value: &_storage._widthMm) }()
         case 21: try { try decoder.decodeSingularUInt32Field(value: &_storage._heightMm) }()
         case 22: try { try decoder.decodeSingularUInt64Field(value: &_storage._readUnixMs) }()
+        case 23: try { try decoder.decodeSingularEnumField(value: &_storage._disconnect) }()
         default: break
         }
       }
@@ -15196,6 +15334,9 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
       if _storage._readUnixMs != 0 {
         try visitor.visitSingularUInt64Field(value: _storage._readUnixMs, fieldNumber: 22)
       }
+      if _storage._disconnect != .unavailable {
+        try visitor.visitSingularEnumField(value: _storage._disconnect, fieldNumber: 23)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -15227,6 +15368,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
         if _storage._widthMm != rhs_storage._widthMm {return false}
         if _storage._heightMm != rhs_storage._heightMm {return false}
         if _storage._readUnixMs != rhs_storage._readUnixMs {return false}
+        if _storage._disconnect != rhs_storage._disconnect {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -15238,7 +15380,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MonitorsStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}panels\0\u{4}\u{2}ask_before_dim\0\u{2}\u{2}rev\0\u{3}flowbar_brightness_sync\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}panels\0\u{1}disconnected\0\u{3}ask_before_dim\0\u{2}\u{2}rev\0\u{3}flowbar_brightness_sync\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -15247,6 +15389,7 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.panels) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.disconnected) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.askBeforeDim) }()
       case 5: try { try decoder.decodeSingularUInt64Field(value: &self.rev) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.flowbarBrightnessSync) }()
@@ -15258,6 +15401,9 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
     if !self.panels.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.panels, fieldNumber: 1)
+    }
+    if !self.disconnected.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.disconnected, fieldNumber: 2)
     }
     if self.askBeforeDim != false {
       try visitor.visitSingularBoolField(value: self.askBeforeDim, fieldNumber: 3)
@@ -15273,6 +15419,7 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
 
   public static func ==(lhs: Muster_V1_MonitorsStatus, rhs: Muster_V1_MonitorsStatus) -> Bool {
     if lhs.panels != rhs.panels {return false}
+    if lhs.disconnected != rhs.disconnected {return false}
     if lhs.askBeforeDim != rhs.askBeforeDim {return false}
     if lhs.rev != rhs.rev {return false}
     if lhs.flowbarBrightnessSync != rhs.flowbarBrightnessSync {return false}

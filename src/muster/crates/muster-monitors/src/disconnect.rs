@@ -12,8 +12,9 @@
 //! `CGDirectDisplayID` is kept only as the handle to try first.
 //!
 //! Disconnecting is local only, and never leaves the Mac without an active
-//! display: musterd re-reads the active list in the helper immediately
-//! before the call and passes it to [`check`].
+//! display: musterd checks its own list with [`check`] first, and the
+//! helper re-reads the active list immediately before the call, in the same
+//! main-thread turn, and passes it to [`guard`].
 
 use std::collections::BTreeSet;
 
@@ -74,6 +75,44 @@ pub fn check(
         Err(Refused::LastDisplay)
     } else {
         Ok(())
+    }
+}
+
+/// The guard the helper runs immediately before the call, against the
+/// active list it has just read: `gone` are displays this Mac disconnected
+/// and has not seen come back. They count as gone even while the system
+/// still lists them active, so two disconnects in a row cannot both pass
+/// before the first has landed.
+pub fn guard(
+    removing: &str,
+    active: &BTreeSet<String>,
+    gone: &BTreeSet<String>,
+    configurator_available: bool,
+) -> Result<(), Refused> {
+    let staying: BTreeSet<String> = active.difference(gone).cloned().collect();
+    check(removing, &staying, configurator_available)
+}
+
+/// The `CGDirectDisplayID` a reconnect configures.
+///
+/// A disconnected display may no longer resolve from its UUID (device step
+/// M6), so the last ID it had is tried next, unless that ID now names
+/// another display. `by_uuid` is what the UUID resolves to, if anything;
+/// `uuid_of_last` is the UUID the system gives the last ID, if any. 0 is
+/// never a display.
+pub fn reconnect_id(
+    uuid: &str,
+    by_uuid: Option<u32>,
+    last_id: u32,
+    uuid_of_last: Option<&str>,
+) -> Option<u32> {
+    if let Some(id) = by_uuid.filter(|id| *id != 0) {
+        return Some(id);
+    }
+    match uuid_of_last {
+        _ if last_id == 0 => None,
+        Some(other) if other != uuid => None,
+        _ => Some(last_id),
     }
 }
 
@@ -206,6 +245,34 @@ mod tests {
             &active(&[D1, D3]),
         );
         assert_eq!(kept, [remembered(D4, true)]);
+    }
+
+    /// The helper's guard: a display this Mac already disconnected counts as
+    /// gone even while the system still lists it active.
+    #[test]
+    fn guard_counts_displays_disconnected_here_as_gone() {
+        let gone = active(&[D4]);
+        assert_eq!(
+            guard(D3, &active(&[D3, D4]), &gone, true),
+            Err(Refused::LastDisplay)
+        );
+        assert_eq!(guard(D3, &active(&[D3, D4, D5]), &gone, true), Ok(()));
+        assert_eq!(guard(D3, &active(&[D3, D4]), &active(&[]), true), Ok(()));
+        assert_eq!(
+            guard(D3, &active(&[D3, D4]), &active(&[]), false),
+            Err(Refused::Unavailable)
+        );
+    }
+
+    #[test]
+    fn reconnect_tries_the_uuid_then_the_last_id() {
+        assert_eq!(reconnect_id(D3, Some(7), 3, None), Some(7));
+        // The UUID no longer resolves: the last ID, if it names no other
+        // display.
+        assert_eq!(reconnect_id(D3, None, 3, None), Some(3));
+        assert_eq!(reconnect_id(D3, Some(0), 3, Some(D3)), Some(3));
+        assert_eq!(reconnect_id(D3, None, 3, Some(D4)), None);
+        assert_eq!(reconnect_id(D3, None, 0, None), None);
     }
 
     #[test]
