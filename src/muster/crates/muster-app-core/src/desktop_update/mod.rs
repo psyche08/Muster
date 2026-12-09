@@ -148,11 +148,12 @@ impl Prepared {
         }
     }
 }
-pub fn check() -> Result<Option<Candidate>, String> {
+/// `attended`: the person pressed Check, rather than the hourly schedule.
+pub fn check(attended: bool) -> Result<Option<Candidate>, String> {
     // An MSI installation is serviced only through signed patches; the
     // Velopack feed would replace files Windows Installer owns.
     if let Some(installed) = msi::installed()? {
-        return msi::check(installed).map(|found| found.map(Candidate::Msi));
+        return msi::check(installed, attended).map(|found| found.map(Candidate::Msi));
     }
     let manager = UpdateManager::new(
         SignedDohSource,

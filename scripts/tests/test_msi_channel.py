@@ -14,6 +14,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 RUST = (ROOT / 'src/muster/crates/muster-app-core/src/desktop_update/msi.rs').read_text(encoding='utf-8')
+INSTALL_SCRIPT = ROOT / 'src/native/windows/installer/Install-MsiChannel.ps1'
 
 
 def load(name, path):
@@ -104,7 +105,7 @@ class MsiAuthoringTests(unittest.TestCase):
         self.assertEqual(stream.get('Start'), 'auto')
         # No MsiServiceConfig (CNDL1150): the administrator script sets the SID type.
         self.assertEqual(self.find(root, 'ServiceConfig'), [])
-        script = (ROOT / 'src/native/windows/installer/Install-MsiChannel.ps1').read_text(encoding='utf-8')
+        script = INSTALL_SCRIPT.read_text(encoding='utf-8')
         self.assertRegex(script, r"'sc\.exe'\) sidtype MusterStream unrestricted")
         self.assertLess(script.index('sidtype MusterStream'), script.index('Restart-Service -Name MusterStream'))
         controls = {c.get('Name'): c for c in self.find(root, 'ServiceControl')}
@@ -158,9 +159,27 @@ class MsiAuthoringTests(unittest.TestCase):
         self.assertEqual(self.find(node, 'RegistrySearch')[0].get('Name'), 'NodeSid')
         self.assertEqual(self.find(root, 'Condition')[0].text, 'Installed OR MUSTERNODESID')
 
+    def test_a_new_baseline_replaces_the_installed_one(self):
+        # Baselines share the product code, so msiexec /i over an installed
+        # one fails with 1638: the script uninstalls it first, after checking
+        # the new MSI's signature.
+        script = INSTALL_SCRIPT.read_text(encoding='utf-8')
+        self.assertIn(f"$product = '{build.PRODUCT}'", script)
+        signature = script.index('Get-AuthenticodeSignature')
+        remove = script.index("'/x ' + $product")
+        install = script.index("'/i \"'")
+        self.assertLess(signature, remove)
+        self.assertLess(remove, install)
+        self.assertIn('-notin 0, 1605, 3010', script)
+        # A reinstall keeps the enrolled account.
+        self.assertIn('-ne $nodeSid', script)
+
     def test_the_patch_family_covers_every_component(self):
         root, product = self.product('1.6.5', '1.6.0')
         patch = build.patch('1.6.5', product)
+        # Each patch targets the baseline, not the version an earlier patch
+        # installed, so a second cumulative patch still validates.
+        self.assertEqual(self.find(patch, 'Patch')[0].get('MinorUpdateTargetRTM'), 'yes')
         family = self.find(patch, 'PatchFamily')[0]
         self.assertEqual((family.get('ProductCode'), family.get('Version'), family.get('Supersede')),
                          (build.PRODUCT, '1.6.5.0', 'yes'))
