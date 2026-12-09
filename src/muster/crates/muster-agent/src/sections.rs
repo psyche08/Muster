@@ -347,13 +347,20 @@ fn codex(home: &Path) -> rusqlite::Result<Catalog> {
 }
 
 fn codex_projects(home: &Path, db: &Connection, out: &mut Catalog) {
-    let state_path = home.join(".codex-global-state.json");
-    let state: Value = std::fs::metadata(&state_path)
-        .ok()
-        .filter(|m| m.len() <= 16 << 20)
-        .and_then(|_| std::fs::read(&state_path).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    use crate::codex_global_state::{Key, Scope};
+    let state = crate::codex_global_state::read(
+        home,
+        Scope::Global,
+        &[
+            Key::Exact("app-server-project-id-by-legacy-project-id-by-host"),
+            Key::Exact("projectless-thread-ids"),
+            Key::Exact("thread-project-membership-host-ids"),
+            Key::Exact("thread-project-assignments"),
+            Key::Exact("thread-workspace-root-hints"),
+        ],
+    )
+    .map(Value::Object)
+    .unwrap_or_default();
     let host = format!("local:{}", home.display());
     let migrated = &state["app-server-project-id-by-legacy-project-id-by-host"][&host];
     let known: HashSet<_> = out.sections.iter().map(|s| s.id.clone()).collect();
@@ -768,6 +775,11 @@ mod tests {
     }
     #[test]
     fn codex_projects_use_local_uuid_assignments_and_unambiguous_full_paths() {
+        for backend in crate::codex_global_state::fixture::Backend::ALL {
+            codex_projects_from(backend);
+        }
+    }
+    fn codex_projects_from(backend: crate::codex_global_state::fixture::Backend) {
         let dir = tempfile::tempdir().unwrap();
         let db = Connection::open(dir.path().join("state_5.sqlite")).unwrap();
         db.execute_batch("CREATE TABLE thread_sections(id TEXT,name TEXT); CREATE TABLE projects(id TEXT,name TEXT,position INTEGER); CREATE TABLE project_roots(project_id TEXT,path TEXT); CREATE TABLE threads(id TEXT,thread_section_id TEXT,project_id TEXT,section_position INTEGER,archived INTEGER,cwd TEXT);
@@ -800,13 +812,9 @@ mod tests {
             "thread-project-membership-host-ids":{&ids[5]:"remote-host"},
             "thread-workspace-root-hints":{&ids[6]:"/workspace/one/app"}
         });
-        std::fs::write(
-            dir.path().join(".codex-global-state.json"),
-            state.to_string(),
-        )
-        .unwrap();
+        backend.write(dir.path(), &state);
         let c = codex(dir.path()).unwrap();
-        assert_eq!(c.members.len(), 3);
+        assert_eq!(c.members.len(), 3, "{backend:?}");
         for (i, expected) in [(0, "project:two"), (1, "project:two"), (6, "project:one")] {
             assert_eq!(c.members[&("codex".into(), ids[i].clone())].0, expected);
         }

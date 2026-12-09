@@ -73,6 +73,7 @@ impl AgentService {
                 meta: viewer.meta().clone(),
                 custom_title: viewer.custom_title(),
                 notice: viewer.transcript_notice().to_owned(),
+                progress: viewer.progress(),
                 generation: Arc::new(()),
                 viewer: Some(viewer),
                 messages: polled.messages,

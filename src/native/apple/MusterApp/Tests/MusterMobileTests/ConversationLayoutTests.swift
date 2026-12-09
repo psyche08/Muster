@@ -79,7 +79,7 @@ final class ConversationLayoutTests: XCTestCase {
             $0.text = "已连通 mac-a 和 mac-b；本机是 mac-c，三台的 Muster 守护进程都在运行。接下来会建立日志增量读取基线。"
         }
         vm.chat.messageCount = 4
-        let work = Muster_App_ChatBlock.fixture {
+        var work = Muster_App_ChatBlock.fixture {
             $0.id = "working"; $0.kind = "working"; $0.title = "Working"; $0.defaultExpanded = true
             $0.children = [
                 .fixture { $0.id = commentary.id; $0.kind = "message"; $0.message = commentary },
@@ -102,6 +102,19 @@ final class ConversationLayoutTests: XCTestCase {
         XCTAssertGreaterThan(open.sizeThatFits(in: CGSize(width: 370, height: 900)).height,
                              closed.sizeThatFits(in: CGSize(width: 370, height: 900)).height + 100,
                              "Working must render progress text by default while its tool batch stays collapsed")
+        // The running turn's clock and tokens (ADR 0411) stay on the title's
+        // one line at the narrowest phone width, whatever the clock reads.
+        var timed = collapsed
+        timed.progress = .fixture { $0.startedUnix = UInt64(Date().timeIntervalSince1970) - 4000; $0.tokensLabel = "12.3k tokens" }
+        let now = Date(timeIntervalSince1970: TimeInterval(timed.progress.startedUnix) + 72)
+        XCTAssertEqual(TurnProgress.title(timed, now: now), "Working · 12.3k tokens · 1:12")
+        for width in [CGFloat(320), 370] {
+            XCTAssertEqual(UIHostingController(rootView: WorkingGroup(block: timed)).sizeThatFits(in: CGSize(width: width, height: 900)).height,
+                           closed.sizeThatFits(in: CGSize(width: width, height: 900)).height, accuracy: 1,
+                           "The clock and tokens must not wrap the Working title")
+        }
+        work.progress = .fixture { $0.startedUnix = UInt64(Date().timeIntervalSince1970) - 72; $0.tokensLabel = "3.4k tokens" }
+        vm.chat.timeline[1] = work
         for width in [CGFloat(320), 402] {
             for attachmentLimit in [UInt32(0), 4] {
                 var chat = vm.chat
@@ -115,7 +128,8 @@ final class ConversationLayoutTests: XCTestCase {
             }
         }
         vm.chat.composerSuggestion = "继续检查发送失败，并保留现有草稿。"
-        vm.chat.composerPlaceholder = "Work with Codex"
+        // The core shows the suggestion as the empty composer's ghost text (ADR 0413).
+        vm.chat.composerPlaceholder = vm.chat.composerSuggestion
         vm.chat.providerLabel = "Codex"
         for scheme in [ColorScheme.light, .dark] {
             let content = NavigationStack {

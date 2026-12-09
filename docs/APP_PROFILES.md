@@ -336,7 +336,7 @@ placeholder handling, and the scoped Queue control, including exclusion of
 the adjacent Markdown editor. These variants are not new live recordings
 and do not establish installed-daemon or real-send acceptance.
 
-### Codex composer suggestions (2026-10-17)
+### Composer suggestions (2026-10-17, updated 2026-12-09)
 
 After a turn completes, the Codex desktop app (ChatGPT 26.1002, CLI
 0.163.0-alpha.10.2) can show a predicted next user message as the gray
@@ -347,31 +347,65 @@ expose it either: the composer reports title and description `Work with Codex`,
 a value of `\n`, and no `AXPlaceholderValue`. The text is drawn by a
 ProseMirror placeholder decoration. The app produces it through its own
 app-server connection, using a prompt fetched from `/wham/predictions/config`.
-App-server 0.163 rejects `thread/prediction/request` as not implemented, and
-`experimentalPredictionMode` forks need the parent thread loaded. A second
-app-server cannot load the parent while the app holds its writer.
+App-server 0.163 through 0.174 reject `thread/prediction/request` as not
+implemented, and `experimentalPredictionMode` forks need the parent thread
+loaded. A second app-server cannot load the parent while the app holds its
+writer. Claude.app keeps no suggestion on disk or in the Accessibility tree
+either. ADR 0413 records the sources Muster uses instead.
 
-`muster_agent::prediction` therefore asks for its own suggestion. It does so
-only for a watched Codex session: when the session is first watched, and when
-its transcript shows a completed turn (`task_complete`). One request covers
-each completed turn:
+**Desktop Codex sessions.** `muster_agent::prediction` asks for its own
+suggestion, only for a watched session: when the session is first watched,
+and when its newest turn completes. One request covers each completed turn:
 
 1. Start the desktop app's bundled `codex app-server` with
    `-c mcp_servers={}`.
 2. Send `initialize` with `experimentalApi`.
-3. Call `thread/fork` with the rollout `path`, `ephemeral: true`,
-   `permissions: ":read-only"` and `approvalPolicy: "never"`.
+3. Call `thread/fork` with `ephemeral: true`, `lastTurnId` set to the
+   completed turn, `permissions: ":read-only"` and `approvalPolicy: "never"`.
+   A thread with a JSONL rollout also passes its `path`. A paginated thread
+   (`threads.rollout_path` names `thread_history_1.sqlite`) is forked by id
+   alone; its newest turn and status come from `thread_turns`, ordered by
+   `rollout_ordinal`.
 4. Run one `turn/start` that asks for `{"suggestion": …}`.
 5. Close the server's input. The server exits; one that lingers is killed with
    its process group.
 
-The fork is never persisted, and the source rollout is not written. The
-suggestion is kept while that turn remains the newest. A new turn drops it.
-`AgentSession.composer_suggestion` carries it, and `ChatView.composer_placeholder`
-shows it when present. Otherwise the placeholder is the provider app's own
-text: `Do anything` and `Work with Codex` for Codex, `Ask ChatGPT` for its Chat
-mode, and Claude.app's new-chat text for Claude. Each suggestion is one
-low-effort model call, and its wording may differ from the app's.
+App-server 0.174.0-alpha.17 forks a thread by id with `lastTurnId` and rejects
+an unknown turn id (`turn not found`). The fork is never persisted, and the
+source thread is not written.
+
+**Desktop Claude sessions.** The same trigger runs
+`claude --print --safe-mode --no-session-persistence --resume <id>
+--fork-session --tools "" --strict-mcp-config --disable-slash-commands`
+with the prediction prompt, from the session's working directory. The fork is
+not saved and has no tools. A Claude turn has ended when the transcript's
+newest non-sidechain record is an assistant message whose `stop_reason` is
+`end_turn`, `stop_sequence` or `refusal`.
+
+**CLI sessions Muster runs.** Claude Code 2.1.339 prints
+`{"type":"prompt_suggestion","suggestion":…}` after a turn when started with
+`--prompt-suggestions` (which needs `--print` and stream-json). Muster passes
+the flag to every Claude CLI session it starts, except CatBoss routes, and
+retries without it if the CLI refuses. While no client watches the session it
+sends the control request `set_prompt_suggestions_paused` with `paused: true`,
+and `false` when a client watches again. For Codex CLI sessions, Muster calls
+`thread/sample` on the session's own app-server after a completed turn
+(app-server 0.164.0-alpha.11 or later, watched sessions only). The sample's
+`thread/tokenUsage/updated` does not count as the user's turn.
+
+**Shown text.** A suggestion is kept while its turn remains the newest. A new
+turn drops it, and it is hidden while the session runs or waits for approval.
+`AgentSession.composer_suggestion` carries it and
+`AgentSession.composer_suggestion_state` says why there is none: `pending`,
+`ready`, `empty` (the model had no prediction) or `unavailable:<class>`
+(`fork`, `turn`, `sample`, `timeout`, `cli-missing`, `unsupported` and the
+like). `muster agent-watch` prints the state. `ChatView.composer_placeholder`
+shows the suggestion when present; Tab in an empty composer, or the **Use**
+control, puts it in the draft. Otherwise the placeholder is the provider app's
+own text: `Do anything` and `Work with Codex` for Codex, `Ask ChatGPT` for its
+Chat mode, and Claude.app's new-chat text for Claude. Each suggestion is one
+low-effort model call, and its wording may differ from the app's. Failures are
+logged at info level with the class only, never the text.
 
 ### Subagent viewing
 

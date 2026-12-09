@@ -7459,6 +7459,9 @@
         }
       }
     },
+    "Tab" : {
+      "shouldTranslate" : false
+    },
     "Terminal" : {
       "localizations" : {
         "en" : {
@@ -8239,6 +8242,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用建议"
+          }
+        }
+      }
+    },
+    "Use suggestion (Tab)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use suggestion (Tab)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用建议（Tab）"
           }
         }
       }

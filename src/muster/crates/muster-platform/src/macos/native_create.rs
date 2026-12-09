@@ -326,11 +326,28 @@ enum Selection {
     Codex(muster_agent::native_runtime::CodexProject),
 }
 
+/// The app's projects and its selected project, shaped like its older
+/// `.codex-global-state.json` (`codex_global_state` reads the SQLite store
+/// Codex 26.1201 keeps them in, else that JSON).
 fn codex_project_state() -> Option<Vec<u8>> {
+    use muster_agent::codex_global_state::{self as state, Key, Scope};
     let home = std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))?;
-    std::fs::read(home.join(".codex-global-state.json")).ok()
+    if !state::exists(&home) {
+        return None;
+    }
+    let values = state::read(
+        &home,
+        Scope::Global,
+        &[
+            Key::Exact("local-projects"),
+            Key::Exact("selected-project"),
+            Key::Prefix("electron-owner-value:selected-project:"),
+        ],
+    )
+    .ok()?;
+    serde_json::to_vec(&serde_json::Value::Object(values)).ok()
 }
 
 /// Claude's environments, each a name for a main folder (ADR 0221, 0230).

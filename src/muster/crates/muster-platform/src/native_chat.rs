@@ -256,11 +256,20 @@ async fn switch_mode(app: ChatApp, guard: &Guard, root: &Element, chat: bool) ->
 }
 
 fn require_chat_process(app: ChatApp) -> Result<(u32, u64), Error> {
-    process(app).ok_or_else(|| {
+    let (pid, start) = process(app).ok_or_else(|| {
         Error::Unavailable(muster_core::apps::chat_window_unavailable(
             app.provider().as_str(),
         ))
-    })
+    })?;
+    // UIPI drops input to a process above this daemon's integrity level:
+    // a Definite refusal instead of presses that do nothing (ADR 0414).
+    if os::elevated(pid) {
+        return Err(Error::Unavailable(format!(
+            "{} runs as administrator; Muster cannot drive it",
+            app.name()
+        )));
+    }
+    Ok((pid, start))
 }
 
 /// Local diagnosis: switch `app` to Chat mode or back (`muster debug
@@ -1485,7 +1494,25 @@ impl ChatDriver {
                             "Local input changed before focus; not sent".into(),
                         ));
                     }
-                    let _ = elements[located.composer].set_bool("AXFocused", true);
+                    let in_front = os::in_front(self.pid);
+                    let leased = muster_agent::control_guard::current_check().is_some();
+                    if muster_agent::native_send::may_focus(
+                        os::FOCUS_TAKES_FOREGROUND,
+                        in_front,
+                        leased,
+                    ) {
+                        let _ = elements[located.composer].set_bool("AXFocused", true);
+                        log::info!(
+                            "chat send {}: focus took_foreground={}",
+                            self.app.name(),
+                            u8::from(!in_front && os::in_front(self.pid))
+                        );
+                    } else {
+                        log::info!(
+                            "chat send {}: focus skipped, the app is not in front and no lease covers it",
+                            self.app.name()
+                        );
+                    }
                     readiness.focus_completed(started.elapsed());
                 }
                 Readiness::Wait => {}
@@ -1612,10 +1639,62 @@ impl ChatDriver {
         let stop = located
             .stop
             .ok_or_else(|| Error::Conflict("no reply is being generated".into()))?;
-        muster_agent::control_guard::delivery_attempt();
         muster_agent::control_guard::check()?;
         self.check_identity()?;
-        press(&elements[stop], "Stop")
+        muster_agent::control_guard::delivery_attempt();
+        // A Stop that reported an error may still have fired: the ledger
+        // keeps it undecided, never "not sent" (ADR 0414).
+        elements[stop].press().map_err(|code| {
+            Error::UnknownOutcome(format!(
+                "Stop reported an error ({code}) and may have taken effect; check the app before pressing it again"
+            ))
+        })?;
+        // Stop has no provider receipt: read the conversation again until
+        // it no longer offers Stop, and never press again.
+        use muster_agent::ax_engine::settle;
+        let before = settle::Look {
+            complete: tree.complete,
+            stop_shown: true,
+            card: None,
+        };
+        let mut settle = settle::Settle::new(settle::Expect::StopGone, before);
+        let started = std::time::Instant::now();
+        let mut next = settle.start();
+        let outcome = loop {
+            match next {
+                settle::Next::Done(outcome) => break outcome,
+                settle::Next::Read(wait) => {
+                    tokio::time::sleep(wait).await;
+                    let look = match os::window(&self.root) {
+                        Ok(root) => {
+                            let (tree, _) = take(&root, false).await;
+                            match self.locate(&agent, &tree, session) {
+                                Ok(located) => settle::Look {
+                                    complete: tree.complete,
+                                    stop_shown: located.stop.is_some(),
+                                    card: None,
+                                },
+                                Err(_) => settle::Look::default(),
+                            }
+                        }
+                        Err(_) => settle::Look::default(),
+                    };
+                    next = settle.observe(started.elapsed(), look);
+                }
+            }
+        };
+        log::info!(
+            "chat interrupt {}: settle={} settle_ms={}",
+            self.app.name(),
+            outcome.name(),
+            started.elapsed().as_millis()
+        );
+        if outcome == settle::Outcome::SuspectedNoop {
+            return Err(Error::UnknownOutcome(
+                "Stop was pressed but the reply still shows as being generated; check the app before pressing it again".into(),
+            ));
+        }
+        Ok(())
     }
 }
 

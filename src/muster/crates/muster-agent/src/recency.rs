@@ -139,7 +139,6 @@ fn activity_at_scope(
     sidechain: bool,
 ) -> std::io::Result<Activity> {
     use crate::model::SessionState as S;
-    use crate::profile::field;
     let Some((records, _)) = provider.jsonl() else {
         return Ok((S::Unknown, 0));
     };
@@ -155,33 +154,7 @@ fn activity_at_scope(
         } else {
             r
         };
-        let ts = crate::jsonl::timestamp(records, r);
-        if ts == 0 || crate::jsonl::skipped(records, r) {
-            return None;
-        }
-        let turn = &records.turn;
-        let state = if turn.ends(r) {
-            S::Idle
-        } else if turn.started.as_ref().is_some_and(|m| m.matches(r)) {
-            S::Running
-        } else if records.message.when.matches(r) {
-            let envelope = records.message.envelope(r);
-            let final_phase = turn.final_phase.is_some_and(|phase| {
-                records
-                    .message
-                    .phase
-                    .is_some_and(|p| field(envelope, p) == phase)
-            });
-            if final_phase {
-                S::Idle
-            } else if turn.activity_on_messages {
-                S::Running
-            } else {
-                return None;
-            }
-        } else {
-            return None;
-        };
+        let (state, ts) = record_state(records, r)?;
         // A start left behind by a previous worker launch is not current work.
         Some((
             if state == S::Running && ts < process_start / 1_000_000 {
@@ -193,6 +166,67 @@ fn activity_at_scope(
         ))
     })?
     .unwrap_or((S::Unknown, 0)))
+}
+
+/// A dated record's turn state under the provider's grammar: a turn's end
+/// is idle, its start or a non-final message is running; `None` for every
+/// other record.
+fn record_state(
+    records: &crate::profile::Records,
+    r: &Value,
+) -> Option<(crate::model::SessionState, u64)> {
+    use crate::model::SessionState as S;
+    use crate::profile::field;
+    let ts = crate::jsonl::timestamp(records, r);
+    if ts == 0 || crate::jsonl::skipped(records, r) {
+        return None;
+    }
+    let turn = &records.turn;
+    let state = if turn.ends(r) {
+        S::Idle
+    } else if turn.started.as_ref().is_some_and(|m| m.matches(r)) {
+        S::Running
+    } else if records.message.when.matches(r) {
+        let envelope = records.message.envelope(r);
+        let final_phase = turn.final_phase.is_some_and(|phase| {
+            records
+                .message
+                .phase
+                .is_some_and(|p| field(envelope, p) == phase)
+        });
+        if final_phase {
+            S::Idle
+        } else if turn.activity_on_messages {
+            S::Running
+        } else {
+            return None;
+        }
+    } else {
+        return None;
+    };
+    Some((state, ts))
+}
+
+/// The record that ended the newest turn of a JSONL transcript, when no
+/// turn started after it, by its `uuid` (or its time when it has none).
+/// Only the last `window` bytes are read.
+pub(crate) fn completed_turn(path: &Path, provider: Provider, window: u64) -> Option<String> {
+    let (records, _) = provider.jsonl()?;
+    last_record_within(path, window, |r| {
+        if r["isSidechain"] == true {
+            return None;
+        }
+        let (state, ts) = record_state(records, r)?;
+        Some((state == crate::model::SessionState::Idle).then(|| {
+            r["uuid"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .map_or_else(|| format!("t{ts}"), str::to_owned)
+        }))
+    })
+    .ok()
+    .flatten()
+    .flatten()
 }
 
 fn last_record<T>(path: &Path, select: impl Fn(&Value) -> Option<T>) -> std::io::Result<Option<T>> {

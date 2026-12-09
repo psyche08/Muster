@@ -873,12 +873,20 @@ struct WorkingGroup: View {
     var body: some View {
         Group {
             if block.children.isEmpty && block.details.isEmpty {
-                if style == .deepseek {
-                    DeepSeekRowTitle(title: block.title, expanded: false, running: !block.completed)
-                } else {
-                    Label(block.title, systemImage: "circle.dotted")
+                // A bare marker: nothing to disclose (ADR 0411).
+                Group {
+                    if style == .deepseek {
+                        DeepSeekRowTitle(title: block.title, progress: turnProgress, expanded: false,
+                                         running: !block.completed, disclosure: false)
+                    } else {
+                        Label {
+                            HStack(spacing: 0) { Text(block.title).lineLimit(1); progressLabel }
+                        } icon: { Image(systemName: "circle.dotted") }
                         .foregroundStyle(.secondary)
+                    }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(TurnProgress.title(block, now: Date()))
             } else if style == .deepseek {
                 deepseekGroup
             } else {
@@ -893,10 +901,10 @@ struct WorkingGroup: View {
     private var deepseekGroup: some View {
         VStack(alignment: .leading, spacing: DeepSeekChat.titleGap) {
             Button { expansion.wrappedValue.toggle() } label: {
-                DeepSeekRowTitle(title: block.title, expanded: expanded, running: !block.completed)
+                DeepSeekRowTitle(title: block.title, progress: turnProgress, expanded: expanded, running: !block.completed)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(block.title)
+            .accessibilityLabel(TurnProgress.title(block, now: Date()))
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
                 VStack(alignment: .leading, spacing: DeepSeekChat.rowGap) { rows }
@@ -911,13 +919,14 @@ struct WorkingGroup: View {
             Button { expansion.wrappedValue.toggle() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: block.completed ? "checkmark.circle" : "circle.dotted")
-                    Text(block.title)
+                    Text(block.title).lineLimit(1)
+                    progressLabel
                     Spacer(minLength: 0)
                     Image(systemName: expanded ? "chevron.down" : "chevron.right").chatFont(.caption)
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
-            .accessibilityLabel(block.title)
+            .accessibilityLabel(TurnProgress.title(block, now: Date()))
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
                 VStack(alignment: .leading, spacing: 12) { rows }
@@ -925,6 +934,11 @@ struct WorkingGroup: View {
         }
         .chatFont(.toolRow)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var turnProgress: Muster_App_ChatTurnProgress? { block.hasProgress ? block.progress : nil }
+    @ViewBuilder private var progressLabel: some View {
+        if let turnProgress { TurnProgressLabel(progress: turnProgress) }
     }
 
     @ViewBuilder private var rows: some View {

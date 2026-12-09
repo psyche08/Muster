@@ -23,6 +23,17 @@ en = "Worked"
 zh-Hans = "已完成工作"
 note = "Title of a completed turn's collapsed group of steps."
 
+# Beside a running turn's clock (ADR 0411). {count} is already compact:
+# "950", "3.4k", "1.2M".
+[turn_token]
+en = "{count} token"
+zh-Hans = "{count} 个 token"
+note = "{count} is 1."
+
+[turn_tokens]
+en = "{count} tokens"
+zh-Hans = "{count} 个 token"
+
 [subagents_working]
 en = "Subagents working"
 zh-Hans = "子智能体工作中"

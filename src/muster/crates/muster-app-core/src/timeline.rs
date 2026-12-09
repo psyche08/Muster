@@ -3,10 +3,13 @@ mod diff;
 
 use muster_i18n::{k, t};
 use muster_proto::{
-    app::{ChatActivityRow, ChatBlock},
+    app::{ChatActivityRow, ChatBlock, ChatTurnProgress},
     outline::{self, Class},
-    v1::AgentMessage,
+    v1::{AgentMessage, AgentSession},
 };
+
+/// The ID of the live marker [`activity_indicator`] adds.
+const SESSION_ACTIVITY: &str = "session-activity";
 
 /// Loaded and loading work by work record ID.
 pub(crate) type Work = std::collections::HashMap<String, crate::state::Work>;
@@ -234,13 +237,17 @@ fn window_blocks(
 /// separate live marker when the worker has not finished, or descendants are
 /// active, rather than reopening a completed reply or inventing tool messages.
 pub(crate) fn activity_indicator(out: &mut Vec<ChatBlock>, own: &str, descendants: &str) {
+    // Waiting on someone is not work in progress: that marker is complete,
+    // so no shell draws it with a spinner.
+    let waiting =
+        own == "waiting_approval" || own != "running" && descendants == "waiting_approval";
     let title = if own == "waiting_approval" {
         muster_i18n::text(k::timeline::NEEDS_YOU)
     } else if own == "running" {
-        if out
-            .iter()
-            .any(|b| !b.completed && matches!(b.kind.as_str(), "working" | "activity"))
-        {
+        // A running turn's Working group carries the turn's clock. A CLI
+        // tool group has no title of the turn's own, so the marker follows
+        // it to show the clock (ADR 0411).
+        if out.iter().any(|b| !b.completed && b.kind == "working") {
             return;
         }
         muster_i18n::text(k::timeline::WORKING)
@@ -252,11 +259,81 @@ pub(crate) fn activity_indicator(out: &mut Vec<ChatBlock>, own: &str, descendant
         }
     };
     out.push(ChatBlock {
-        id: "session-activity".into(),
+        id: SESSION_ACTIVITY.into(),
         kind: "working".into(),
         title: title.into(),
+        completed: waiting,
         ..Default::default()
     });
+}
+
+/// Put the running turn's clock and output tokens on its live Working block
+/// (ADR 0411). The host's account of the turn comes first; from a host that
+/// reports none, the clock starts at the loaded prompt that opened the
+/// running turn. Nothing unknown is shown: no clock without a start, no count
+/// before a response reports usage. "Needs you" is about the user, not the
+/// work, and gets neither.
+pub(crate) fn turn_progress(
+    out: &mut [ChatBlock],
+    session: &AgentSession,
+    messages: &[AgentMessage],
+) {
+    let own = session.state.as_str();
+    if !matches!(own, "running" | "waiting_approval") {
+        return;
+    }
+    let host = session.turn_progress.as_ref();
+    let started_unix = host
+        .map(|p| p.started_unix)
+        .filter(|&t| t > 0)
+        .or_else(|| prompt_time(messages))
+        .unwrap_or(0);
+    let tokens_label = host
+        .filter(|p| p.tokens_known && p.output_tokens > 0)
+        .map(|p| tokens_label(p.output_tokens))
+        .unwrap_or_default();
+    if started_unix == 0 && tokens_label.is_empty() {
+        return;
+    }
+    if let Some(block) = out.iter_mut().rev().find(|b| {
+        b.kind == "working" && !b.completed && (b.id != SESSION_ACTIVITY || own == "running")
+    }) {
+        block.progress = Some(ChatTurnProgress {
+            started_unix,
+            tokens_label,
+        });
+    }
+}
+
+/// When the prompt that opened the running turn was recorded, if it is
+/// loaded and no turn has ended since.
+fn prompt_time(messages: &[AgentMessage]) -> Option<u64> {
+    let last = messages.iter().rposition(|m| {
+        outline::starts_turn(m) || outline::ends_turn(m) || m.kind == "turn_status"
+    })?;
+    let prompt = &messages[last];
+    (outline::starts_turn(prompt) && prompt.ts_unix > 0).then_some(prompt.ts_unix)
+}
+
+/// A running turn's output as it reads beside the clock: "950 tokens",
+/// "3.4k tokens", "12k tokens", "1.2M tokens" (ADR 0411).
+pub(crate) fn tokens_label(n: u64) -> String {
+    let compact = |value: f64, unit: &str| {
+        let text = format!("{value:.1}");
+        format!("{}{unit}", text.strip_suffix(".0").unwrap_or(&text))
+    };
+    let count = match n {
+        0..1_000 => n.to_string(),
+        1_000..9_950 => compact(n as f64 / 1e3, "k"),
+        9_950..999_500 => format!("{}k", (n as f64 / 1e3).round() as u64),
+        999_500..9_950_000 => compact(n as f64 / 1e6, "M"),
+        _ => format!("{}M", (n as f64 / 1e6).round() as u64),
+    };
+    if n == 1 {
+        t!(timeline::TURN_TOKEN, count = count)
+    } else {
+        t!(timeline::TURN_TOKENS, count = count)
+    }
 }
 
 fn turn(
@@ -707,6 +784,146 @@ mod tests {
         // Reasoning starts collapsed; tool activity keeps its own default.
         assert!(!live[1].default_expanded && live[2].default_expanded);
         assert_eq!(done[3].message.as_ref().unwrap().id, "answer");
+    }
+    #[test]
+    fn token_labels_are_compact_and_never_round_into_the_next_unit() {
+        let labels: Vec<_> = [
+            1, 950, 999, 1_000, 3_449, 9_949, 9_950, 12_345, 999_499, 999_500, 1_250_000,
+            12_000_000,
+        ]
+        .into_iter()
+        .map(tokens_label)
+        .collect();
+        assert_eq!(
+            labels,
+            [
+                "1 token",
+                "950 tokens",
+                "999 tokens",
+                "1k tokens",
+                "3.4k tokens",
+                "9.9k tokens",
+                "10k tokens",
+                "12k tokens",
+                "999k tokens",
+                "1M tokens",
+                "1.2M tokens",
+                "12M tokens",
+            ]
+        );
+    }
+    fn running(state: &str, progress: Option<muster_proto::v1::TurnProgress>) -> AgentSession {
+        AgentSession {
+            state: state.into(),
+            turn_progress: progress,
+            ..Default::default()
+        }
+    }
+    fn progress(started_unix: u64, output_tokens: u64) -> Option<muster_proto::v1::TurnProgress> {
+        Some(muster_proto::v1::TurnProgress {
+            started_unix,
+            output_tokens,
+            tokens_known: true,
+        })
+    }
+    fn shown(blocks: &[ChatBlock]) -> Vec<(&str, Option<&ChatTurnProgress>)> {
+        blocks
+            .iter()
+            .filter(|b| b.progress.is_some())
+            .map(|b| (b.id.as_str(), b.progress.as_ref()))
+            .collect()
+    }
+    /// The running turn's Working group shows the host's clock and count; a
+    /// finished group, "Needs you" and an idle session show none (ADR 0411).
+    #[test]
+    fn the_running_turns_working_block_carries_its_progress() {
+        let mut prompt = m("u", "user", "text");
+        prompt.ts_unix = 100;
+        let messages = [
+            m("u0", "user", "text"),
+            m("t0", "assistant", "tool_call"),
+            m("s0", "system", "turn_summary"),
+            prompt,
+            m("t1", "assistant", "tool_call"),
+        ];
+        let mut view = for_session(&messages, true, false);
+        let session = running("running", progress(90, 3_400));
+        activity_indicator(&mut view, &session.state, "");
+        turn_progress(&mut view, &session, &messages);
+        let expected = ChatTurnProgress {
+            started_unix: 90,
+            tokens_label: "3.4k tokens".into(),
+        };
+        assert_eq!(shown(&view), [("working:activity:t1", Some(&expected))]);
+        assert!(view.iter().all(|b| b.id != SESSION_ACTIVITY));
+        // An older host reports nothing: the loaded prompt starts the clock,
+        // and an unknown count is left out rather than shown as zero.
+        let mut older = for_session(&messages, true, false);
+        turn_progress(&mut older, &running("running", None), &messages);
+        let clock_only = ChatTurnProgress {
+            started_unix: 100,
+            tokens_label: String::new(),
+        };
+        assert_eq!(shown(&older), [("working:activity:t1", Some(&clock_only))]);
+        let mut unknown = for_session(&messages, true, false);
+        let mut no_count = progress(90, 0);
+        no_count.as_mut().unwrap().tokens_known = false;
+        turn_progress(&mut unknown, &running("running", no_count), &messages);
+        assert_eq!(
+            unknown[unknown.len() - 1]
+                .progress
+                .as_ref()
+                .unwrap()
+                .tokens_label,
+            ""
+        );
+        // Waiting for approval keeps the clock on the work, not on "Needs you".
+        let mut waiting = for_session(&messages, true, false);
+        let session = running("waiting_approval", progress(90, 3_400));
+        activity_indicator(&mut waiting, &session.state, "");
+        turn_progress(&mut waiting, &session, &messages);
+        assert_eq!(shown(&waiting), [("working:activity:t1", Some(&expected))]);
+        let needs_you = waiting.last().unwrap();
+        assert_eq!(needs_you.id, SESSION_ACTIVITY);
+        assert!(
+            needs_you.completed,
+            "waiting on the user is not work in progress"
+        );
+        // A session that is not running shows no progress, even a stale one.
+        let mut idle = for_session(&messages, false, false);
+        turn_progress(&mut idle, &running("idle", progress(90, 3_400)), &messages);
+        assert!(shown(&idle).is_empty());
+        // Nothing known, nothing shown: no prompt time and no host progress.
+        let mut bare = for_session(&messages[..3], true, false);
+        activity_indicator(&mut bare, "running", "");
+        turn_progress(&mut bare, &running("running", None), &messages[..3]);
+        assert!(shown(&bare).is_empty());
+    }
+    /// A CLI timeline has no Working group: the marker follows a running
+    /// tool group and carries the clock (ADR 0411).
+    #[test]
+    fn a_running_cli_turn_shows_its_clock_after_its_tool_group() {
+        let mut tool = m("tool", "assistant", "tool_call");
+        tool.tool_status = "running".into();
+        let messages = [m("u", "user", "text"), tool];
+        let mut view = for_session(&messages, true, true);
+        let session = running("running", progress(50, 120));
+        activity_indicator(&mut view, &session.state, "");
+        turn_progress(&mut view, &session, &messages);
+        assert_eq!(
+            view.iter().map(|b| b.kind.as_str()).collect::<Vec<_>>(),
+            ["message", "activity", "working"]
+        );
+        assert_eq!(
+            shown(&view),
+            [(
+                SESSION_ACTIVITY,
+                Some(&ChatTurnProgress {
+                    started_unix: 50,
+                    tokens_label: "120 tokens".into(),
+                })
+            )]
+        );
     }
     #[test]
     fn cli_turn_boundaries_preserve_old_answers_and_stop_stale_spinners() {

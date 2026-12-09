@@ -133,6 +133,10 @@ fn admitted_block(send: &crate::state::AdmittedSend) -> app::ChatBlock {
     }
 }
 
+/// Every block kind a timeline carries, the list each shell's tests mirror.
+#[cfg(test)]
+mod block_kinds;
+
 fn session_timeline(
     chat: &crate::state::Chat,
     admitted: &[crate::state::AdmittedSend],
@@ -351,6 +355,22 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                         })
                 })
                 .partition(|i| i.kind == muster_agent::queue::KIND);
+        // The provider's next-prompt suggestion, or the one read from the
+        // desktop composer on request; never for a read-only session or a
+        // running turn.
+        // A suggestion follows a finished turn: never while one runs, even
+        // before the daemon's next snapshot drops it (ADR 0413).
+        let suggestion = if chat.session.read_only
+            || matches!(chat.session.state.as_str(), "running" | "waiting_approval")
+        {
+            String::new()
+        } else {
+            chat.completion
+                .as_ref()
+                .filter(|(turn, _)| *turn == chat.content_revision)
+                .map(|(_, text)| text.clone())
+                .unwrap_or_else(|| chat.session.composer_suggestion.clone())
+        };
         vm.chat = Some(app::ChatView {
             device_id: chat.device.clone(),
             session: Some({
@@ -368,7 +388,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             message_count: chat.messages.len() as u32,
             content_revision: chat.content_revision,
             timeline: if content {
-                session_timeline(chat, crate::update::admitted::open(state))
+                let mut timeline = session_timeline(chat, crate::update::admitted::open(state));
+                crate::timeline::turn_progress(&mut timeline, &chat.session, &chat.messages);
+                timeline
             } else {
                 Vec::new()
             },
@@ -467,21 +489,16 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 && !chat.session.cwd.is_empty()
                 && offers(state, &chat.session, Capability::Files),
             provider_label: provider_label(&chat.session),
-            composer_suggestion: if chat.session.read_only {
-                String::new()
+            // The empty composer shows it as ghost text (ADR 0413).
+            composer_placeholder: if suggestion.is_empty() {
+                composer_placeholder(
+                    &chat.session,
+                    chat.session.message_count > 0 || !chat.messages.is_empty(),
+                )
             } else {
-                chat.completion
-                    .as_ref()
-                    .filter(|(turn, _)| {
-                        *turn == chat.content_revision
-                            && !matches!(
-                                chat.session.state.as_str(),
-                                "running" | "waiting_approval"
-                            )
-                    })
-                    .map(|(_, text)| text.clone())
-                    .unwrap_or_else(|| chat.session.composer_suggestion.clone())
+                suggestion.clone()
             },
+            composer_suggestion: suggestion,
             // An older host refuses a side chat on an exited parent.
             can_create_side_chat: muster_agent::side_chat::available(&chat.session)
                 && disabled.is_empty()
@@ -522,10 +539,6 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 .unwrap_or_default(),
             completing: chat.completing,
             completion_error: chat.completion_error.clone(),
-            composer_placeholder: composer_placeholder(
-                &chat.session,
-                chat.session.message_count > 0 || !chat.messages.is_empty(),
-            ),
         });
     }
     // Frames stream at up to 60 Hz: only the terminal's own screen shows them.
@@ -766,6 +779,15 @@ impl Renderer {
         if let Some(chat) = &mut vm.chat {
             chat.timeline = self.timeline.clone();
             chat.trace = self.trace.clone();
+            // Progress changes far more often than the content; it is set on
+            // the cached timeline, never rebuilt into it (ADR 0411).
+            if let Some(source) = &state.chat {
+                crate::timeline::turn_progress(
+                    &mut chat.timeline,
+                    &source.session,
+                    &source.messages,
+                );
+            }
         }
         let agents = vm.agents.as_mut().unwrap();
         (agents.sessions, agents.sections) = self.catalog.rows.as_ref().unwrap().clone();
@@ -1023,11 +1045,17 @@ mod tests {
             children.last().unwrap().title,
             t!(timeline::SUBAGENTS_WORKING)
         );
+        assert!(!children.last().unwrap().completed, "work in progress");
         assert_eq!(children[..children.len() - 1], running[..running.len() - 1]);
         state.chat.as_mut().unwrap().session.descendant_activity = "waiting_approval".into();
+        let attention = render(&state);
         assert_eq!(
-            render(&state).last().unwrap().title,
+            attention.last().unwrap().title,
             t!(timeline::SUBAGENTS_NEED_ATTENTION)
+        );
+        assert!(
+            attention.last().unwrap().completed,
+            "waiting on someone is not work in progress"
         );
         state
             .chat
@@ -1058,6 +1086,49 @@ mod tests {
             t!(timeline::WORKING),
             "waiting for the first message is still active"
         );
+    }
+
+    /// A host's new token count re-renders the Working block's progress
+    /// without rebuilding the timeline (ADR 0411).
+    #[test]
+    fn turn_progress_updates_without_rebuilding_the_timeline() {
+        let mut state = State::new(false, None);
+        state.screen = app::Screen::Chat;
+        state.chat = Some(crate::state::Chat {
+            session: v1::AgentSession {
+                provider: "claude".into(),
+                state: "running".into(),
+                ..Default::default()
+            },
+            messages: vec![v1::AgentMessage {
+                id: "tool".into(),
+                role: "assistant".into(),
+                kind: "tool_call".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut renderer = Renderer::default();
+        let mut progress = |state: &State| {
+            let bytes = renderer.prepare(state)?;
+            let chat = app::ViewModel::decode(bytes.as_slice())
+                .unwrap()
+                .chat
+                .unwrap();
+            Some(chat.timeline.last().unwrap().progress.clone())
+        };
+        assert_eq!(progress(&state), Some(None), "nothing known yet");
+        for tokens in [900, 1_500] {
+            state.chat.as_mut().unwrap().session.turn_progress = Some(v1::TurnProgress {
+                started_unix: 1_700_000_000,
+                output_tokens: tokens,
+                tokens_known: true,
+            });
+            let shown = progress(&state).unwrap().unwrap();
+            assert_eq!(shown.started_unix, 1_700_000_000);
+            assert_eq!(shown.tokens_label, crate::timeline::tokens_label(tokens));
+        }
+        assert_eq!(renderer.timeline_builds, 1);
     }
 
     /// The 2026-10-04 iPhone heat finding: the daemon refreshes a member's
@@ -1563,11 +1634,29 @@ mod tests {
             view_model(&state).chat.unwrap().composer_suggestion,
             "Commit and install it"
         );
+        // The suggestion is the empty composer's ghost text (ADR 0413).
+        assert_eq!(
+            view_model(&state).chat.unwrap().composer_placeholder,
+            "Commit and install it"
+        );
+        // Never while a turn runs: the app's own hint comes back.
+        state.chat.as_mut().unwrap().session.state = "running".into();
+        let chat = view_model(&state).chat.unwrap();
+        assert!(chat.composer_suggestion.is_empty());
+        assert_eq!(chat.composer_placeholder, "Work with Codex");
+        state.chat.as_mut().unwrap().session.state = "idle".into();
+        // A CLI session has no hint of its own but shows the CLI's.
+        state.chat.as_mut().unwrap().session.mode = "cli".into();
+        assert_eq!(
+            view_model(&state).chat.unwrap().composer_placeholder,
+            "Commit and install it"
+        );
+        state.chat.as_mut().unwrap().session.mode = String::new();
+        state.chat.as_mut().unwrap().session.read_only = true;
         assert_eq!(
             view_model(&state).chat.unwrap().composer_placeholder,
             t!(render::PLACEHOLDER_WORK_WITH_CODEX)
         );
-        state.chat.as_mut().unwrap().session.read_only = true;
         assert!(
             view_model(&state)
                 .chat

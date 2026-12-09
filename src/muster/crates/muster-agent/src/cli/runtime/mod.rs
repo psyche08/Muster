@@ -3,7 +3,9 @@ pub mod catboss;
 mod options;
 mod process;
 pub(crate) mod program;
+mod suggestion;
 mod translate;
+pub(super) use translate::CLAUDE_PENDING;
 mod workspace;
 use super::{Action, Error, diagnostic, render, string};
 use muster_proto::v1::{AgentSession, QuestionAnswer};
@@ -11,7 +13,7 @@ use process::Process;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex, Weak,
@@ -69,6 +71,29 @@ struct Session {
     model: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     effort: String,
+    /// The CLI's suggested next prompt after the last completed turn, its
+    /// `composer_suggestion_state`, and the turn it follows (ADR 0413).
+    /// Memory only: never journaled, gone with the child.
+    #[serde(skip)]
+    suggestion: String,
+    #[serde(skip)]
+    suggestion_state: String,
+    #[serde(skip)]
+    suggestion_turn: String,
+    /// Codex: a `thread/sample` for this session is in flight; usage it
+    /// may report is not the user's turn (ADR 0375, 0413).
+    #[serde(skip)]
+    sampling: bool,
+    /// Claude: the content blocks recent messages have shown, by message
+    /// id. Claude Code sends one `assistant` frame per block, so a block's
+    /// API index is the count of blocks its message showed before it
+    /// (ADR 0415). The most recent few messages only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    claude_blocks: Vec<(String, usize)>,
+    /// The journal item of a provider retry notice still open; its turn's
+    /// end clears it (ADR 0415).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    retry: String,
 }
 /// What a create may ask for beyond its directory and agent; see
 /// `OrcaCreateRequest` fields 5-7. The default is a session in the named
@@ -92,6 +117,20 @@ impl Session {
     fn cli(&self) -> &'static muster_core::apps::NativeCli {
         muster_core::apps::native_cli_for_agent(&self.agent).expect("validated stored CLI agent")
     }
+    /// What `composer_suggestion` and its state show: a suggestion follows
+    /// a completed turn of a live child, never a running one.
+    fn shown_suggestion(&self, live: bool) -> (String, String) {
+        if live && matches!(self.state.as_str(), "completed" | "interrupted" | "idle") {
+            (self.suggestion.clone(), self.suggestion_state.clone())
+        } else {
+            Default::default()
+        }
+    }
+    fn clear_suggestion(&mut self) {
+        self.suggestion.clear();
+        self.suggestion_state.clear();
+        self.suggestion_turn.clear();
+    }
 }
 struct Store {
     db: Connection,
@@ -114,6 +153,10 @@ pub struct NativeRuntime {
     /// the caller supplies them again — instead of launching a provider with
     /// a credential that expired while the daemon was down.
     session_env: Mutex<HashMap<String, Vec<(String, String)>>>,
+    /// Sessions a client watches; only these get suggestions (ADR 0413).
+    watched: Mutex<HashSet<String>>,
+    /// The Claude CLI refused `--prompt-suggestions` once: it is too old.
+    no_prompt_suggestions: AtomicBool,
 }
 impl NativeRuntime {
     pub fn open(dir: &Path) -> Result<Arc<Self>, Error> {
@@ -180,6 +223,8 @@ impl NativeRuntime {
             programs,
             journal_dir,
             session_env: Mutex::new(HashMap::new()),
+            watched: Mutex::new(HashSet::new()),
+            no_prompt_suggestions: AtomicBool::new(false),
         });
         // Pending callbacks belonged to the previous process generation.
         let ids: Vec<_> = runtime
@@ -393,6 +438,12 @@ impl NativeRuntime {
             usage_total: None,
             model: options.model.clone(),
             effort: String::new(),
+            suggestion: String::new(),
+            suggestion_state: String::new(),
+            suggestion_turn: String::new(),
+            sampling: false,
+            claude_blocks: Vec::new(),
+            retry: String::new(),
         };
         let tx = store.db.transaction().map_err(db_error)?;
         tx.execute(
@@ -550,20 +601,67 @@ impl NativeRuntime {
         } else {
             Some(catboss::Launch::new(&self.journal_dir, &s)?)
         };
-        let process = Process::spawn(
-            &program,
-            &args,
-            &s.cwd,
-            s.agent == "claude",
-            self.owner.clone(),
-            id.into(),
-            path.as_deref(),
-            &env,
-            gateway.as_ref(),
-        )?;
+        // Claude Code's own next-prompt suggestions (ADR 0413); not on the
+        // CatBoss route until it is checked there, and not after the CLI
+        // refused the flag.
+        let suggest = s.agent == "claude"
+            && s.catboss_model.is_empty()
+            && !self.no_prompt_suggestions.load(Ordering::Acquire);
+        if suggest {
+            args.push("--prompt-suggestions".into());
+        }
+        let (session, program, path, env, gateway) =
+            (&s, &program, path.as_deref(), &env, gateway.as_ref());
+        let launch = |args: Vec<String>| async move {
+            let process = Process::spawn(
+                program,
+                &args,
+                &session.cwd,
+                session.agent == "claude",
+                self.owner.clone(),
+                id.into(),
+                path,
+                env,
+                gateway,
+            )?;
+            self.initialize(id, process, resume).await
+        };
+        let started = match launch(args.clone()).await {
+            Err(_) if suggest => {
+                // An older CLI exits on an option it does not know.
+                args.retain(|a| a != "--prompt-suggestions");
+                let started = launch(args).await?;
+                self.no_prompt_suggestions.store(true, Ordering::Release);
+                started
+            }
+            result => {
+                let started = result?;
+                if let Some(process) = &started {
+                    process.suggestions.store(suggest, Ordering::Release);
+                }
+                started
+            }
+        };
+        if let Some(process) = started
+            .as_ref()
+            .filter(|p| p.suggestions.load(Ordering::Acquire))
+        {
+            self.pause_unwatched(id, process).await;
+        }
+        Ok(started)
+    }
+    /// Initializes a child just started for session `id`; a child that does
+    /// not answer is stopped. `None` when a resumed Claude child says it has
+    /// no such conversation.
+    async fn initialize(
+        &self,
+        id: &str,
+        process: Arc<Process>,
+        resume: bool,
+    ) -> Result<Option<Arc<Process>>, Error> {
         self.update(id, |s| s.generation = process.generation.clone())?;
         let result = async {
-            if s.agent == "codex" {
+            if !process.claude {
                 process
                     .request(
                         "initialize",
@@ -572,7 +670,12 @@ impl NativeRuntime {
                             "capabilities": {"experimentalApi":true}
                         }),
                     )
-                    .await?;
+                    .await
+                    .inspect(|reply| {
+                        *process.version.lock().unwrap() = suggestion::codex_version(
+                            reply["userAgent"].as_str().unwrap_or_default(),
+                        );
+                    })?;
                 process
                     .write(json!({"method":"initialized","params":{}}))
                     .await?;
@@ -584,6 +687,9 @@ impl NativeRuntime {
                     .await?;
                 if let Some(models) = reply["models"].as_array() {
                     *process.models.lock().unwrap() = Some(models.clone());
+                }
+                if let Some(version) = reply["claude_code_version"].as_str() {
+                    *process.version.lock().unwrap() = version.to_owned();
                 }
             }
             Ok::<_, Error>(())
@@ -708,6 +814,7 @@ impl NativeRuntime {
                 s.generation.clear();
                 s.state = "unknown".into();
                 s.turn.clear();
+                s.clear_suggestion();
             });
             let _ = self.cancel_prompts(id);
         }
@@ -1045,11 +1152,24 @@ impl NativeRuntime {
                         launch: crate::launch::MUSTER.into(),
                         // Muster owns this store; archiving never touches it.
                         muster_archivable: true,
+                        composer_suggestion: s.shown_suggestion(live).0,
+                        composer_suggestion_state: s.shown_suggestion(live).1,
                         ..Default::default()
                     },
                 )
             })
             .collect())
+    }
+    /// The suggestion a client may show for session `id` and its state
+    /// (ADR 0413); empty while a turn runs or no child is live.
+    pub(super) fn suggestion(&self, id: &str) -> (String, String) {
+        self.store
+            .lock()
+            .unwrap()
+            .sessions
+            .get(id)
+            .map(|s| s.shown_suggestion(!s.generation.is_empty()))
+            .unwrap_or_default()
     }
     pub(super) fn snapshot(&self, id: &str) -> Result<(String, Vec<Value>), Error> {
         self.ensure_active()?;
@@ -1115,7 +1235,10 @@ impl NativeRuntime {
             &format!("user:{operation}"),
             json!({"kind":"message","role":"user","blocks":[{"type":"text","text":text}]}),
         )?;
-        self.update(id, |s| s.state = "running".into())?;
+        self.update(id, |s| {
+            s.state = "running".into();
+            s.clear_suggestion();
+        })?;
         let sent = if s.agent == "codex" {
             let mut params =
                 json!({"threadId":s.provider_id,"input":[{"type":"text","text":text}]});
@@ -1384,6 +1507,9 @@ impl NativeRuntime {
             _ => return Err(Error::Invalid("Reply does not match this prompt".into())),
         };
         let mut body = item["body"].clone();
+        if body["async"] == true {
+            return self.answer_async(id, &item, reply).await;
+        }
         let s = self.session(id)?;
         if body["resolution"]["state"] != "pending" || body["generation"] != s.generation {
             return Err(Error::Conflict(
@@ -1420,10 +1546,37 @@ impl NativeRuntime {
         process.write(result).await.map_err(|_| unknown())?;
         Ok(())
     }
-    fn event(&self, id: &str, generation: &str, frame: &Value) -> Result<(), Error> {
+    /// Answers questions an agent asked without waiting (`delivery:
+    /// async`): the answer is the next message of the conversation, so it
+    /// needs no waiting child, only an idle session (ADR 0415).
+    async fn answer_async(
+        &self,
+        id: &str,
+        item: &Value,
+        reply: PromptReply<'_>,
+    ) -> Result<(), Error> {
+        let item_id = string(item, "itemId")?;
+        let mut body = item["body"].clone();
+        let later = self.items(id)?.iter().any(|i| {
+            i["sequence"].as_i64() > item["sequence"].as_i64()
+                && i["itemId"].as_str().is_some_and(|k| k.starts_with("user:"))
+        });
+        if body["resolution"]["state"] != "open" || later {
+            return Err(Error::Conflict("Questions were already answered".into()));
+        }
+        let text = translate::async_answer(&body, reply)?;
+        self.send(id, &format!("answer:{}", hex::encode(&item_id)), &text)
+            .await?;
+        body["resolution"]["state"] = json!("resolved");
+        self.item(id, &item_id, body)
+    }
+    /// Journals one provider frame. `Some` is a reply the child needs at
+    /// once: an answer to a request Muster cannot put to the person
+    /// (ADR 0415).
+    fn event(&self, id: &str, generation: &str, frame: &Value) -> Result<Option<Value>, Error> {
         let s = self.session(id)?;
         if s.generation != generation {
-            return Ok(());
+            return Ok(None);
         }
         translate::event(self, &s, frame)
     }

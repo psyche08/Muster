@@ -227,6 +227,12 @@ impl crate::provider::AppDriver for Driver {
         })
     }
 
+    /// Claude Desktop keeps its suggestion in memory only; a watched
+    /// session gets one from a fork Muster never persists (ADR 0413).
+    fn predicts(&self) -> bool {
+        true
+    }
+
     fn side_chat(&self) -> Option<crate::provider::SideChat> {
         let ask: crate::provider::SideChat = crate::side_chat::claude_answer;
         Some(ask)
@@ -463,6 +469,36 @@ impl Hooks for ClaudeHooks {
 
     fn notice(&self, record: &Value) -> Option<String> {
         system_notice(record)
+    }
+    fn app_reply(&self, record: &Value) -> Option<Option<String>> {
+        synthetic_reply(record)
+    }
+    /// A local slash command's output Claude Code records as a `system`
+    /// record instead of a user one.
+    fn system_command(&self, record: &Value) -> Option<(&'static str, String)> {
+        if record["type"] != "system" || record["subtype"] != "local_command" {
+            return None;
+        }
+        let content = record["content"].as_str()?;
+        command_output(content).or_else(|| {
+            // Plain text is the output itself; tags without output show nothing.
+            let text = strip_hidden_blocks(content);
+            if tagged(&text).is_some() {
+                return None;
+            }
+            let output = strip_ansi(text.trim_matches(['\r', '\n']));
+            (!output.trim().is_empty()).then_some(("Command", output))
+        })
+    }
+    /// The summary that continues a compacted conversation is no prompt.
+    fn message_phase(&self, record: &Value) -> Option<&'static str> {
+        (record["isCompactSummary"] == true).then_some("summary")
+    }
+    fn relocated<'a>(&self, record: &'a Value) -> Option<&'a str> {
+        if record["type"] != "relocated" {
+            return None;
+        }
+        record["relocatedCwd"].as_str()
     }
     fn title(&self, record: &Value) -> Option<(String, bool)> {
         title_record(record)
@@ -1304,14 +1340,73 @@ fn strip_ansi(text: &str) -> String {
 /// The notice a `system` record stands for, compactly: an API error and the
 /// retry it caused, the errors of the hooks that ran when a turn stopped
 /// (none: nothing to show), a refusal that made Claude Code retry with
-/// another model.
+/// another model, a compaction and its token counts, an informational
+/// line. Transcripts name fields in camelCase; `--output-format
+/// stream-json` frames name the same ones in snake_case (ADR 0415).
 pub(crate) fn system_notice(record: &Value) -> Option<String> {
     if record["type"] != "system" {
         return None;
     }
     let line =
         |text: &str| crate::text::clip(&text.split_whitespace().collect::<Vec<_>>().join(" "), 300);
+    let tokens = |n: u64| {
+        if n >= 1000 {
+            format!("{}k", (n + 500) / 1000)
+        } else {
+            n.to_string()
+        }
+    };
     match record["subtype"].as_str()? {
+        "compact_boundary" => {
+            let meta = if record["compact_metadata"].is_object() {
+                &record["compact_metadata"]
+            } else {
+                &record["compactMetadata"]
+            };
+            let count = |snake: &str, camel: &str| meta[snake].as_u64().or(meta[camel].as_u64());
+            let mut detail = Vec::new();
+            if let Some(trigger) = meta["trigger"].as_str().map(line).filter(|s| !s.is_empty()) {
+                detail.push(trigger);
+            }
+            match (
+                count("pre_tokens", "preTokens"),
+                count("post_tokens", "postTokens"),
+            ) {
+                (Some(pre), Some(post)) => {
+                    detail.push(format!("{} → {} tokens", tokens(pre), tokens(post)))
+                }
+                (Some(pre), None) => detail.push(format!("{} tokens before", tokens(pre))),
+                _ => {}
+            }
+            Some(if detail.is_empty() {
+                "Context compacted".into()
+            } else {
+                format!("Context compacted ({})", detail.join(", "))
+            })
+        }
+        // A stream-json retry notice: the attempt, the limit and the error
+        // that caused it, which may be only an HTTP status.
+        "api_retry" => {
+            let head = match (record["attempt"].as_u64(), record["max_retries"].as_u64()) {
+                (Some(attempt), Some(max)) => format!("API error, retry {attempt}/{max}"),
+                _ => "API error, retrying".to_string(),
+            };
+            let error = &record["error"];
+            let detail = error["message"]
+                .as_str()
+                .or_else(|| error.as_str())
+                .map(line)
+                .filter(|s| !s.is_empty())
+                .or_else(|| record["error_status"].as_u64().map(|s| format!("HTTP {s}")));
+            Some(match detail {
+                Some(detail) => format!("{head}: {detail}"),
+                None => head,
+            })
+        }
+        "informational" => record["content"]
+            .as_str()
+            .map(line)
+            .filter(|s| !s.is_empty()),
         "api_error" => {
             let error = &record["error"];
             let detail = error["formatted"]
@@ -1362,6 +1457,33 @@ pub(crate) fn system_notice(record: &Value) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// An assistant record Claude Code wrote itself (model `<synthetic>`), not
+/// the model's reply: an API error or a rate limit is a notice line like
+/// [`system_notice`]'s; "No response requested." is nothing to show.
+/// `None` for any other record.
+pub(crate) fn synthetic_reply(record: &Value) -> Option<Option<String>> {
+    let message = &record["message"];
+    if record["type"] != "assistant" || message["model"] != "<synthetic>" {
+        return None;
+    }
+    let text = text_blocks(&message["content"]).join("\n");
+    if record["isApiErrorMessage"] == true {
+        let line = |text: &str| {
+            crate::text::clip(&text.split_whitespace().collect::<Vec<_>>().join(" "), 300)
+        };
+        let text = text.trim();
+        let detail = Some(line(text.strip_prefix("API Error:").unwrap_or(text)))
+            .filter(|s| !s.is_empty())
+            .or_else(|| record["error"].as_str().map(line))
+            .filter(|s| !s.is_empty());
+        return Some(Some(match detail {
+            Some(detail) => format!("API error: {detail}"),
+            None => "API error".to_string(),
+        }));
+    }
+    (text.trim() == "No response requested.").then_some(None)
 }
 
 /// Claude Desktop sends pasted text as `<pasted_content id="…">…` closed by
@@ -1917,6 +2039,9 @@ mod record_gap_tests {
                 "originalModel":"model-large","fallbackModel":"model-small","content":"retrying"}),
             json!({"type":"system","subtype":"api_error","isSidechain":true,"error":{"message":"hidden"}}),
             json!({"type":"system","subtype":"turn_duration","durationMs":5}),
+            json!({"type":"system","subtype":"compact_boundary","content":"Conversation compacted",
+                "compactMetadata":{"trigger":"auto","preTokens":151_234,"postTokens":9_800,"durationMs":40}}),
+            json!({"type":"system","subtype":"informational","level":"notice","content":"Session  resumed\nafter  a pause"}),
         ]);
         let notices: Vec<_> = viewer
             .poll()
@@ -1936,8 +2061,27 @@ mod record_gap_tests {
                 "API error: Overloaded",
                 "Stop hook errors (2): check.sh failed: exit 1",
                 "Model refusal fallback: model-large → model-small",
+                "Context compacted (auto, 151k → 10k tokens)",
+                "Session resumed after a pause",
             ]
         );
+        // The same notices as `--output-format stream-json` frames name them.
+        for (frame, shown) in [
+            (
+                json!({"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":800}}),
+                "Context compacted (manual, 800 tokens before)",
+            ),
+            (
+                json!({"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":529,"error":"overloaded_error"}),
+                "API error, retry 1/10: overloaded_error",
+            ),
+            (
+                json!({"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"error_status":500}),
+                "API error, retry 3/10: HTTP 500",
+            ),
+        ] {
+            assert_eq!(system_notice(&frame).as_deref(), Some(shown));
+        }
     }
 
     #[test]
@@ -2034,5 +2178,169 @@ mod record_gap_tests {
         // Its records are its own conversation.
         let messages = viewer(agent).poll().unwrap().messages;
         assert_eq!(messages[0].text, "Review step");
+    }
+
+    fn synthetic(api_error: bool, stop: &str, text: &str) -> Value {
+        let mut record = json!({"type":"assistant","isApiErrorMessage":api_error,
+            "message":{"role":"assistant","model":"<synthetic>","stop_reason":stop,
+                "content":[{"type":"text","text":text}]}});
+        if api_error {
+            record["error"] = json!("server_error");
+        }
+        record
+    }
+
+    /// Shown messages other than turn summaries.
+    fn shown(messages: Vec<crate::model::Message>) -> Vec<crate::model::Message> {
+        messages
+            .into_iter()
+            .filter(|m| m.kind != MessageKind::TurnSummary)
+            .collect()
+    }
+
+    #[test]
+    fn synthetic_replies_are_notices_that_still_end_the_turn() {
+        let (_dir, mut file, mut viewer) = session(&[
+            user(json!("Check the build")),
+            synthetic(
+                true,
+                "stop_sequence",
+                "API Error: Connection error.\n  retry later",
+            ),
+        ]);
+        let messages = shown(viewer.poll().unwrap().messages);
+        assert_eq!(
+            messages
+                .iter()
+                .map(|m| (m.role, m.text.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (Role::User, "Check the build"),
+                (Role::System, "API error: Connection error. retry later"),
+            ]
+        );
+        assert!(messages.iter().all(|m| m.phase != "final_answer"));
+        assert_eq!(viewer.state(), SessionState::Idle);
+
+        writeln!(file, "{}", user(json!("Try again"))).unwrap();
+        writeln!(
+            file,
+            "{}",
+            synthetic(true, "refusal", "You've hit your limit · resets at noon")
+        )
+        .unwrap();
+        writeln!(file, "{}", user(json!("Continue"))).unwrap();
+        writeln!(
+            file,
+            "{}",
+            synthetic(false, "stop_sequence", "No response requested.")
+        )
+        .unwrap();
+        let messages = shown(viewer.poll().unwrap().messages);
+        assert_eq!(
+            messages
+                .iter()
+                .map(|m| (m.role, m.text.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (Role::User, "Try again"),
+                (
+                    Role::System,
+                    "API error: You've hit your limit · resets at noon"
+                ),
+                (Role::User, "Continue"),
+            ]
+        );
+        assert_eq!(viewer.state(), SessionState::Idle);
+        // An error record with no text still says what failed.
+        let mut empty = synthetic(true, "stop_sequence", "");
+        empty["error"] = json!("rate_limit");
+        assert_eq!(
+            synthetic_reply(&empty),
+            Some(Some("API error: rate_limit".into()))
+        );
+        // A model's own reply is no synthetic record.
+        let mut reply = synthetic(false, "end_turn", "No response requested.");
+        reply["message"]["model"] = json!("model-large");
+        assert_eq!(synthetic_reply(&reply), None);
+    }
+
+    #[test]
+    fn local_command_records_show_their_output() {
+        let local = |content: &str| json!({"type":"system","subtype":"local_command","level":"info","isMeta":false,"content":content});
+        let (_dir, _file, mut viewer) = session(&[
+            user(json!("<command-name>/context</command-name>")),
+            local(
+                "<local-command-stdout>\u{1b}[1mContext\u{1b}[0m: 12% used</local-command-stdout>",
+            ),
+            local("Remote control is on"),
+            local("<local-command-stdout></local-command-stdout>"),
+        ]);
+        let outputs: Vec<_> = viewer
+            .poll()
+            .unwrap()
+            .messages
+            .into_iter()
+            .filter(|m| m.role == Role::Tool)
+            .map(|m| {
+                assert_eq!(
+                    (m.kind, m.tool_name.as_str()),
+                    (MessageKind::ToolResult, "Command")
+                );
+                m.text
+            })
+            .collect();
+        assert_eq!(
+            outputs,
+            [
+                "Command: Context: 12% used",
+                "Command: Remote control is on"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_compact_summary_is_compact_context_whatever_its_words() {
+        let summary = json!({"type":"user","isCompactSummary":true,"cwd":"/workspace/example",
+            "message":{"role":"user","content":"Earlier work: the parser now accepts empty files."}});
+        let (_dir, _file, mut viewer) = session(&[user(json!("Fix the parser")), summary]);
+        let messages = viewer.poll().unwrap().messages;
+        let summary = messages
+            .iter()
+            .find(|m| m.text.starts_with("Earlier work"))
+            .unwrap();
+        assert_eq!(
+            (summary.role, summary.phase.as_str()),
+            (Role::User, "summary")
+        );
+        assert!(muster_proto::outline::is_compact_context(summary));
+        let prompt = messages
+            .iter()
+            .find(|m| m.text == "Fix the parser")
+            .unwrap();
+        assert!(!muster_proto::outline::is_compact_context(prompt));
+    }
+
+    #[test]
+    fn a_relocated_session_follows_its_new_directory() {
+        let relocated = |cwd: &str| json!({"type":"relocated","sessionId":ID,"relocatedCwd":cwd});
+        let (_dir, mut file, mut viewer) = session(&[
+            user(json!("Start here")),
+            // The directory it already has: nothing changes.
+            relocated("/workspace/example"),
+        ]);
+        viewer.poll().unwrap();
+        assert_eq!(viewer.meta().cwd, Path::new("/workspace/example"));
+        writeln!(file, "{}", relocated("/workspace/moved")).unwrap();
+        let polled = viewer.poll().unwrap();
+        assert!(polled.meta_changed);
+        assert!(polled.messages.is_empty());
+        assert_eq!(viewer.meta().cwd, Path::new("/workspace/moved"));
+        // The same directory again, or no directory, changes nothing.
+        writeln!(file, "{}", relocated("/workspace/moved")).unwrap();
+        writeln!(file, "{}", relocated("")).unwrap();
+        writeln!(file, "{}", json!({"type":"relocated","sessionId":ID})).unwrap();
+        assert!(!viewer.poll().unwrap().meta_changed);
+        assert_eq!(viewer.meta().cwd, Path::new("/workspace/moved"));
     }
 }

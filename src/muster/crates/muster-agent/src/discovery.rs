@@ -207,6 +207,8 @@ mod tests {
             "thread_history_1.sqlite-wal",
             "session_index.jsonl",
             ".codex-global-state.json",
+            ".codex-global-state.sqlite",
+            ".codex-global-state.sqlite-wal",
         ] {
             let mut c = change(&home.join(name));
             c.retain_relevant(&cfg);
@@ -214,6 +216,7 @@ mod tests {
         }
         for name in [
             "state_5.sqlite-shm",
+            ".codex-global-state.sqlite-shm",
             "logs/app.log",
             "shell_snapshots/current",
         ] {

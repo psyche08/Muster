@@ -4598,3 +4598,69 @@ mod host_adapter_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod interrupt_settle_tests {
+    use super::*;
+    use muster_agent::ax_engine::failure::{CANNOT_COMPLETE, INVALID_ELEMENT, classify_status};
+    use muster_agent::control_guard::{self, Delivery};
+
+    /// The ledger outcome of a Stop press that returned `code` after
+    /// `elapsed_ms`, under the macOS adapter's delivery timeout.
+    async fn stop_press(delivery: &Delivery, code: i32, elapsed_ms: u64) -> Settled {
+        let timeout = Duration::from_millis(1500);
+        let outcome = delivery
+            .scope(async move {
+                control_guard::delivery_enter(true);
+                control_guard::check()?;
+                control_guard::delivery_attempt();
+                let failure = classify_status(
+                    "stop_press",
+                    code,
+                    Duration::from_millis(elapsed_ms),
+                    timeout,
+                    true,
+                )
+                .expect("an error status");
+                Err::<String, _>(Error::from(failure.into_error("synthetic Stop failure")))
+            })
+            .await;
+        settle(outcome, Some(delivery))
+    }
+
+    /// ADR 0414: a Stop whose press errored after the delivery attempt may
+    /// have fired. It must stay undecided, never be reported as not sent,
+    /// or a retry could stop the next turn.
+    #[tokio::test]
+    async fn a_stop_press_that_errored_after_delivery_is_unknown_not_rejected() {
+        for elapsed in [3, 1500] {
+            assert!(
+                matches!(
+                    stop_press(&Delivery::default(), CANNOT_COMPLETE, elapsed).await,
+                    Settled::Unknown(_)
+                ),
+                "{elapsed} ms"
+            );
+        }
+        // The mapping it replaces: "AX press failed" after the attempt.
+        let old = Delivery::default();
+        let outcome = old
+            .scope(async {
+                control_guard::delivery_enter(true);
+                control_guard::delivery_attempt();
+                Err::<String, _>(Error::Unavailable("AX press failed (-25204)".into()))
+            })
+            .await;
+        assert!(matches!(settle(outcome, Some(&old)), Settled::Rejected(..)));
+    }
+
+    /// A press the system refused because the element was gone reached no
+    /// control, so it was not sent.
+    #[tokio::test]
+    async fn a_stop_press_on_a_vanished_element_was_not_sent() {
+        assert!(matches!(
+            stop_press(&Delivery::default(), INVALID_ELEMENT, 1).await,
+            Settled::Rejected(..)
+        ));
+    }
+}

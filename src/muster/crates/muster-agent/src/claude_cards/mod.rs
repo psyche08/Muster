@@ -9,6 +9,9 @@ pub const START: &str = "mcp__ccd_session__start_session";
 pub const SPAWN: &str = "mcp__ccd_session__spawn_task";
 pub const DISMISS: &str = "mcp__ccd_session__dismiss_task";
 pub const CHAPTER: &str = "mcp__ccd_session__mark_chapter";
+/// Claude Code's own todo tools: their task list is shown as the plan card.
+pub const TASK_CREATE: &str = "TaskCreate";
+pub const TASK_UPDATE: &str = "TaskUpdate";
 pub const WRAP_QUESTION: &str = "claude:wrap_up";
 pub const PROPOSAL_QUESTION: &str = "claude:proposal";
 pub const OFFER_QUESTION: &str = "claude:offer";
@@ -314,7 +317,7 @@ fn valid_task(s: &str) -> Option<String> {
 
 mod presentation;
 mod state;
-pub use presentation::{Presentation, title};
+pub use presentation::{Presentation, card_name, title};
 pub use state::{
     TrackedFile, Tracker, delivered_file, delivered_key, desktop_tasks, records, snapshot,
 };

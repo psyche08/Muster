@@ -21,6 +21,7 @@ pub mod claude_runtime;
 pub mod cli;
 pub mod cloud;
 pub mod codex;
+pub mod codex_global_state;
 mod codex_history;
 pub mod controller;
 pub mod deepseek;
@@ -104,6 +105,8 @@ struct Open {
     meta: model::SessionMeta,
     custom_title: bool,
     notice: String,
+    /// The viewer's running turn as of its last read (ADR 0411).
+    progress: Option<muster_proto::v1::TurnProgress>,
     messages: Vec<Message>,
     last_used: Instant,
     stat: (SystemTime, u64),
@@ -173,7 +176,26 @@ struct Inner {
 /// for or when there is none.
 struct Prediction {
     turn: String,
-    text: Option<String>,
+    /// `None` while asked; then the provider's answer or failure class.
+    outcome: Option<Result<Option<String>, prediction::Failure>>,
+}
+
+impl Prediction {
+    fn text(&self) -> Option<&str> {
+        match &self.outcome {
+            Some(Ok(Some(text))) => Some(text),
+            _ => None,
+        }
+    }
+    /// `AgentSession.composer_suggestion_state` (ADR 0413).
+    fn state(&self) -> String {
+        match &self.outcome {
+            None => "pending".into(),
+            Some(Ok(Some(_))) => "ready".into(),
+            Some(Ok(None)) => "empty".into(),
+            Some(Err(class)) => format!("unavailable:{class}"),
+        }
+    }
 }
 
 /// Keeps a transcript alive only while an authorized RPC watch is open.

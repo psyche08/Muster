@@ -11,10 +11,14 @@ pub enum ComposerButton {
 }
 
 impl ComposerButton {
+    /// A submit reported disabled cannot act. Codex keeps a disabled Send
+    /// beside a working composer's Steer, and may keep it beside Stop; it
+    /// must not hide the one live control. An unknown state stays ambiguous.
     pub fn from_scoped(submits: &[Option<bool>], stops: &[Option<bool>]) -> Self {
-        match (submits, stops) {
-            ([Some(true)], []) => Self::Submit,
-            ([], [Some(true)]) => Self::Stop,
+        let mut live = submits.iter().filter(|state| **state != Some(false));
+        match (live.next(), live.next(), stops) {
+            (Some(Some(true)), None, []) => Self::Submit,
+            (None, None, [Some(true)]) => Self::Stop,
             _ => Self::Other,
         }
     }
@@ -243,6 +247,16 @@ pub fn echo_mismatch(value: Option<&str>, text: &str) -> &'static str {
     } else {
         "different"
     }
+}
+
+/// Whether the send-readiness Focus step may focus the composer (ADR
+/// 0414). Where focusing a control can bring the app to the front (UIA
+/// `SetFocus` on Windows), it runs only when the target is already in
+/// front or a console lease covers the operation. Otherwise the step is
+/// skipped, and readiness ends as "send button not ready" instead of
+/// taking the foreground from the person at the computer.
+pub fn may_focus(focus_takes_foreground: bool, target_in_front: bool, leased: bool) -> bool {
+    !focus_takes_foreground || target_in_front || leased
 }
 
 #[derive(Default)]
@@ -1212,6 +1226,41 @@ mod tests {
     }
 
     #[test]
+    fn a_disabled_send_beside_steer_or_stop_does_not_hide_the_live_control() {
+        use ComposerButton::{Other, Stop, Submit};
+        let (on, off) = (Some(true), Some(false));
+        // Codex while working: disabled Send beside enabled Steer.
+        assert_eq!(ComposerButton::from_scoped(&[off, on], &[]), Submit);
+        assert_eq!(ComposerButton::from_scoped(&[on, off], &[]), Submit);
+        // An empty working composer may keep the disabled Send beside Stop.
+        assert_eq!(ComposerButton::from_scoped(&[off], &[on]), Stop);
+        assert_eq!(ComposerButton::from_scoped(&[off, off], &[on]), Stop);
+        // Unknown, live or missing controls stay ambiguous.
+        for (submits, stops) in [
+            (&[None, on][..], &[][..]),
+            (&[on, on], &[]),
+            (&[off], &[]),
+            (&[off, off], &[]),
+            (&[None], &[on]),
+            (&[off, on], &[on]),
+            (&[off], &[None]),
+            (&[off], &[on, on]),
+        ] {
+            assert_eq!(ComposerButton::from_scoped(submits, stops), Other);
+        }
+        for provider in ["codex", "claude"] {
+            let profile = crate::profile::app(provider).unwrap();
+            let before_draft = ComposerButton::from_scoped(&[off], &[on]);
+            let before_press = ComposerButton::from_scoped(&[off, on], &[]);
+            let press = WorkingQueuePress::observed(profile, before_draft, before_press).unwrap();
+            assert!(press.accepted(ComposerButton::from_scoped(&[off], &[on]), Some("")));
+            // A draft still in place, or Steer still live, is not acceptance.
+            assert!(!press.accepted(ComposerButton::from_scoped(&[off], &[on]), Some("x")));
+            assert!(!press.accepted(ComposerButton::from_scoped(&[off, on], &[]), Some("")));
+        }
+    }
+
+    #[test]
     fn working_submit_excludes_stop_and_queued_row_steer() {
         use crate::profile::CODEX;
         let button = |label: &str| crate::desktop_chat::AxNode {
@@ -1512,5 +1561,16 @@ mod ancestry_tests {
             |_, _| true,
             || true
         ));
+    }
+
+    #[test]
+    fn focus_never_takes_the_foreground_from_a_person_without_a_lease() {
+        use super::may_focus;
+        // macOS focuses through AX without activating the app.
+        assert!(may_focus(false, false, false));
+        // Windows' SetFocus may activate the window.
+        assert!(!may_focus(true, false, false));
+        assert!(may_focus(true, true, false));
+        assert!(may_focus(true, false, true));
     }
 }

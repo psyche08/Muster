@@ -19,14 +19,14 @@ impl AgentService {
         }
     }
 
-    /// One suggestion per completed turn of a watched Codex session: asked
-    /// for once, kept while that turn stays the newest, dropped when a new
-    /// turn starts.
+    /// One suggestion per completed turn of a watched session whose provider
+    /// predicts (Codex, Claude): asked for once, kept while that turn stays
+    /// the newest, dropped when a new turn starts (ADR 0413).
     pub(crate) async fn refresh_prediction(self: &Arc<Self>, id: String) {
         let Some(predictor) = self.config.predictor.clone() else {
             return;
         };
-        let rollout = {
+        let source = {
             let inner = self.inner.lock().unwrap();
             match inner.catalog.get(&id) {
                 Some(d)
@@ -34,12 +34,12 @@ impl AgentService {
                         && !d.hidden
                         && inner.watching.contains_key(&id) =>
                 {
-                    d.path.clone()
+                    d.clone()
                 }
                 _ => return,
             }
         };
-        let prediction::Turn::Completed(turn) = Self::latest_turn(&rollout).await else {
+        let prediction::Turn::Completed(turn) = Self::latest_turn(&source).await else {
             self.drop_prediction(&id);
             return;
         };
@@ -50,29 +50,35 @@ impl AgentService {
             }
             let pending = Prediction {
                 turn: turn.clone(),
-                text: None,
+                outcome: None,
             };
-            if inner
-                .predictions
-                .insert(id.clone(), pending)
-                .is_some_and(|p| p.text.is_some())
-                && let Some(session) = Self::project_locked(&inner, &id)
-            {
+            inner.predictions.insert(id.clone(), pending);
+            if let Some(session) = Self::project_locked(&inner, &id) {
                 let _ = self.events.send(Event::State(session));
             }
         }
         let service = self.clone();
         tokio::spawn(async move {
             let request = prediction::Request {
+                provider: source.provider.as_str().to_owned(),
                 thread: id.clone(),
                 turn: turn.clone(),
-                rollout: rollout.clone(),
+                // A paginated Codex thread is forked by id: its catalog path
+                // is the shared history database, not a rollout.
+                rollout: (source.provider == crate::codex::PROVIDER && !codex_history::is(&source))
+                    .then(|| source.path.clone()),
+                cwd: source.meta.cwd.clone(),
             };
-            let Some(text) = predictor.predict(request).await else {
-                return;
-            };
+            let outcome = predictor.predict(request).await;
+            if let Err(class) = outcome {
+                // Once per turn, never with any text.
+                log::info!(
+                    "composer suggestion unavailable for {} session {id} turn {turn}: {class}",
+                    source.provider.as_str()
+                );
+            }
             // Kept only if no newer turn started meanwhile.
-            let current = Self::latest_turn(&rollout).await;
+            let current = Self::latest_turn(&source).await;
             let session = {
                 let mut inner = service.inner.lock().unwrap();
                 if !inner.predictions.get(&id).is_some_and(|p| p.turn == turn) {
@@ -80,10 +86,8 @@ impl AgentService {
                 }
                 if current != prediction::Turn::Completed(turn) {
                     inner.predictions.remove(&id);
-                    return;
-                }
-                if let Some(entry) = inner.predictions.get_mut(&id) {
-                    entry.text = Some(text);
+                } else if let Some(entry) = inner.predictions.get_mut(&id) {
+                    entry.outcome = Some(outcome);
                 }
                 Self::project_locked(&inner, &id)
             };
@@ -93,19 +97,16 @@ impl AgentService {
         });
     }
 
-    pub(crate) async fn latest_turn(rollout: &std::path::Path) -> prediction::Turn {
-        let rollout = rollout.to_owned();
-        tokio::task::spawn_blocking(move || prediction::latest_turn(&rollout))
+    pub(crate) async fn latest_turn(source: &Discovered) -> prediction::Turn {
+        let source = source.clone();
+        tokio::task::spawn_blocking(move || prediction::session_turn(&source))
             .await
             .unwrap_or(prediction::Turn::Other)
     }
 
     pub(crate) fn drop_prediction(&self, id: &str) {
         let mut inner = self.inner.lock().unwrap();
-        if inner
-            .predictions
-            .remove(id)
-            .is_some_and(|p| p.text.is_some())
+        if inner.predictions.remove(id).is_some()
             && let Some(session) = Self::project_locked(&inner, id)
         {
             let _ = self.events.send(Event::State(session));

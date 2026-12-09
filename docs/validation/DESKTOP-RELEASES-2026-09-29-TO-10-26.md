@@ -1989,7 +1989,7 @@ after 1.0.94 are recorded in their own ADRs under [adr/](../adr/README.md).
 - **Source.** `0b81348c2c51f615e0f04c949ca4849d0f5aec6f` adds the version bump
   to `4826e33f`. For a watched Codex session, muster-agent now asks a
   short-lived `codex app-server` for the suggested next message after each
-  completed turn (see APP_PROFILES.md, "Codex composer suggestions"). The
+  completed turn (see APP_PROFILES.md, "Composer suggestions"). The
   composer shows that suggestion, or the provider app's own empty-composer
   text, on macOS and iOS.
 - **Validation.** muster-agent, muster-app-core, musterd and muster-proto tests

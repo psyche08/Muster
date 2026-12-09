@@ -45,6 +45,8 @@ unsafe extern "C" {
     static kCGWindowOwnerPID: CFStringRef;
     static kCGWindowBounds: CFStringRef;
     static kCGWindowAlpha: CFStringRef;
+    static kCGWindowLayer: CFStringRef;
+    static kCGWindowIsOnscreen: CFStringRef;
 }
 
 const COMBINED_SESSION_STATE: i32 = 0;
@@ -61,6 +63,10 @@ const POINTER_TYPES: [u32; 11] = [1, 2, 3, 4, 5, 6, 7, 22, 25, 26, 27];
 const MODIFIERS: u64 = 0x0002_0000 | 0x0004_0000 | 0x0008_0000 | 0x0010_0000 | 0x0080_0000;
 /// `kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements`.
 const ON_SCREEN_WINDOWS: u32 = 1 | 16;
+/// `kCGWindowListOptionAll | kCGWindowListExcludeDesktopElements`.
+const ALL_WINDOWS: u32 = 16;
+/// Smaller windows are helpers, not windows a person could look at.
+const MIN_WINDOW_SIDE: f64 = 100.0;
 /// `kAXErrorNoValue`: no application has keyboard focus.
 const NO_VALUE: i32 = -25212;
 
@@ -171,6 +177,69 @@ fn under_pointer() -> Owner {
         };
     }
     Owner::Nobody
+}
+
+/// How many ordinary (layer 0), visible-sized windows of `pid` the window
+/// server shows on screen now, and how many it holds off screen: on
+/// another Space, in full screen elsewhere, minimized or ordered out.
+/// Counts only; reading owners, layers and bounds needs no Screen
+/// Recording permission and no title is read (ADR 0414). `None` when the
+/// window server gave no list.
+pub(super) fn window_server_windows(pid: u32) -> Option<(usize, usize)> {
+    // SAFETY: returns a +1 array or NULL.
+    let raw = unsafe { CGWindowListCopyWindowInfo(ALL_WINDOWS, 0) };
+    if raw.is_null() {
+        return None;
+    }
+    // SAFETY: a valid +1 CFArray, released when dropped.
+    let windows: CFArray<CFType> = unsafe { CFArray::wrap_under_create_rule(raw as _) };
+    let number = |value: CFTypeRef, kind: u32, out: *mut std::ffi::c_void| {
+        // SAFETY: a CFNumber from the window's dictionary, read into a
+        // buffer of the requested type.
+        !value.is_null() && unsafe { CFNumberGetValue(value as CFNumberRef, kind, out) }
+    };
+    let (mut on, mut off) = (0, 0);
+    for window in windows.iter() {
+        let info = window.as_CFTypeRef() as CFDictionaryRef;
+        // SAFETY: CoreGraphics' constant keys; values are owned by `info`.
+        let (owner, layer, bounds, alpha, onscreen) = unsafe {
+            (
+                CFDictionaryGetValue(info, kCGWindowOwnerPID as _),
+                CFDictionaryGetValue(info, kCGWindowLayer as _),
+                CFDictionaryGetValue(info, kCGWindowBounds as _),
+                CFDictionaryGetValue(info, kCGWindowAlpha as _),
+                CFDictionaryGetValue(info, kCGWindowIsOnscreen as _),
+            )
+        };
+        let (mut owner_pid, mut window_layer) = (0i32, -1i32);
+        if !number(owner, 3, (&mut owner_pid as *mut i32).cast())
+            || owner_pid as u32 != pid
+            || !number(layer, 3, (&mut window_layer as *mut i32).cast())
+            || window_layer != 0
+        {
+            continue;
+        }
+        let mut opacity = 1.0f64;
+        number(alpha, 6, (&mut opacity as *mut f64).cast());
+        let mut rect = CGRect::default();
+        // SAFETY: `bounds` is the window's bounds dictionary, checked non-null.
+        let sized = !bounds.is_null()
+            && unsafe { CGRectMakeWithDictionaryRepresentation(bounds as _, &mut rect) }
+            && rect.size.x >= MIN_WINDOW_SIDE
+            && rect.size.y >= MIN_WINDOW_SIDE;
+        if !sized || opacity <= 0.0 {
+            continue;
+        }
+        // The key is left out for a window that is not on screen.
+        let shown = !onscreen.is_null()
+            && onscreen == core_foundation::boolean::CFBoolean::true_value().as_CFTypeRef();
+        if shown {
+            on += 1;
+        } else {
+            off += 1;
+        }
+    }
+    Some((on, off))
 }
 
 fn sample() -> Sample {

@@ -4739,13 +4739,15 @@ public nonisolated struct Muster_App_ChatView: @unchecked Sendable {
     set {_uniqueStorage()._contentRevision = newValue}
   }
 
-  /// Empty-composer hint, never user input.
+  /// Empty-composer hint, never user input. It is the suggestion when there
+  /// is one (ghost text, ADR 0413), otherwise the app's own hint.
   public var composerPlaceholder: String {
     get {_storage._composerPlaceholder}
     set {_uniqueStorage()._composerPlaceholder = newValue}
   }
 
-  /// Explicit suggestion the user may choose to copy into their editable draft.
+  /// The suggestion the user may accept into their editable draft (Tab, or
+  /// the composer's accept control); empty when there is none.
   public var composerSuggestion: String {
     get {_storage._composerSuggestion}
     set {_uniqueStorage()._composerSuggestion = newValue}
@@ -4968,6 +4970,17 @@ public nonisolated struct Muster_App_ChatBlock: Sendable {
 
   public var detailsError: String = String()
 
+  /// working only (ADR 0411): the live Working block of a running turn. Absent
+  /// on every other block.
+  public var progress: Muster_App_ChatTurnProgress {
+    get {_progress ?? Muster_App_ChatTurnProgress()}
+    set {_progress = newValue}
+  }
+  /// Returns true if `progress` has been explicitly set.
+  public var hasProgress: Bool {self._progress != nil}
+  /// Clears the value of `progress`. Subsequent reads from it will return its default value.
+  public mutating func clearProgress() {self._progress = nil}
+
   /// admitted_send only: "" plain, "attention" (not yet confirmed in the
   /// conversation) or "failed". Shells style by this, never by the title,
   /// which is display text in the person's language (ADR 0412).
@@ -4978,6 +4991,26 @@ public nonisolated struct Muster_App_ChatBlock: Sendable {
   public init() {}
 
   fileprivate var _message: Muster_V1_AgentMessage? = nil
+  fileprivate var _progress: Muster_App_ChatTurnProgress? = nil
+}
+
+/// A running turn's clock and tokens, decided by Shared Rust (ADR 0411). The
+/// shell shows the block's title, then the elapsed time it ticks from
+/// started_unix, then tokens_label, joined with " · ".
+public nonisolated struct Muster_App_ChatTurnProgress: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 0: no clock
+  public var startedUnix: UInt64 = 0
+
+  /// e.g. "3.4k tokens"; empty when the count is unknown
+  public var tokensLabel: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// Read-only transcript presentation, prepared by Shared Rust. These labels do
@@ -13787,7 +13820,7 @@ nonisolated extension Muster_App_QueuedMessagesView: SwiftProtobuf.Message, Swif
 
 nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatBlock"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}message\0\u{1}activity\0\u{1}completed\0\u{3}activity_rows\0\u{1}children\0\u{1}title\0\u{3}default_expanded\0\u{1}diffs\0\u{1}parts\0\u{1}details\0\u{3}details_error\0\u{2}\u{1b}tone\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}message\0\u{1}activity\0\u{1}completed\0\u{3}activity_rows\0\u{1}children\0\u{1}title\0\u{3}default_expanded\0\u{1}diffs\0\u{1}parts\0\u{1}details\0\u{3}details_error\0\u{1}progress\0\u{2}\u{1a}tone\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13808,6 +13841,7 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
       case 11: try { try decoder.decodeRepeatedMessageField(value: &self.parts) }()
       case 12: try { try decoder.decodeSingularStringField(value: &self.details) }()
       case 13: try { try decoder.decodeSingularStringField(value: &self.detailsError) }()
+      case 14: try { try decoder.decodeSingularMessageField(value: &self._progress) }()
       case 40: try { try decoder.decodeSingularStringField(value: &self.tone) }()
       default: break
       }
@@ -13858,6 +13892,9 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
     if !self.detailsError.isEmpty {
       try visitor.visitSingularStringField(value: self.detailsError, fieldNumber: 13)
     }
+    try { if let v = self._progress {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
+    } }()
     if !self.tone.isEmpty {
       try visitor.visitSingularStringField(value: self.tone, fieldNumber: 40)
     }
@@ -13878,7 +13915,43 @@ nonisolated extension Muster_App_ChatBlock: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.parts != rhs.parts {return false}
     if lhs.details != rhs.details {return false}
     if lhs.detailsError != rhs.detailsError {return false}
+    if lhs._progress != rhs._progress {return false}
     if lhs.tone != rhs.tone {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_ChatTurnProgress: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ChatTurnProgress"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}started_unix\0\u{3}tokens_label\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.startedUnix) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.tokensLabel) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.startedUnix != 0 {
+      try visitor.visitSingularUInt64Field(value: self.startedUnix, fieldNumber: 1)
+    }
+    if !self.tokensLabel.isEmpty {
+      try visitor.visitSingularStringField(value: self.tokensLabel, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_ChatTurnProgress, rhs: Muster_App_ChatTurnProgress) -> Bool {
+    if lhs.startedUnix != rhs.startedUnix {return false}
+    if lhs.tokensLabel != rhs.tokensLabel {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
