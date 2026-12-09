@@ -408,6 +408,16 @@ async fn desk_requests_refused_from_a_member() {
         Op::RemoveMember(f.mac_c.to_hex()),
         Op::AcceptInvite(entry(f.mac_b, true, true, true)),
         Op::DeclineInvite(f.mac_b.to_hex()),
+        // Every S8 op is the local owner's too (ADR 0428).
+        Op::SetEnabled(false),
+        Op::Release(true),
+        Op::Resume(true),
+        Op::SetOptions(v1::DeskOptions {
+            follow_desk_locks: Some(false),
+            allow_relay: Some(true),
+        }),
+        Op::ApplyLayout(v1::DeskLayoutApply::default()),
+        Op::ResetDiagnostics(true),
     ] {
         assert!(
             matches!(

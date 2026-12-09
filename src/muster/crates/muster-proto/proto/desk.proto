@@ -1,0 +1,113 @@
+// Universal Control's daemon-to-daemon desk protocol, the PeerLink service
+// "desk.v1" between paired Macs (ADR 0428). Only musterd speaks it: the
+// shells never see these messages, so the app generators do not compile this
+// file. Design: docs/architecture/desk-and-displays.md §4. Framing, bounds
+// and the conversion to Rust are muster-desk's `wire` module.
+syntax = "proto3";
+package muster.desk.v1;
+
+// No frame names its sender: the sender is the authenticated connection peer (§4.8).
+message Frame {
+  oneof f {
+    Hello hello = 1;
+    Heartbeat heartbeat = 2;
+    Inventory inventory = 3;      // sender's own panels; authoritative about itself only
+    DeskDoc doc = 4;              // replicated LWW layout and run register; never an authorization input
+    Status status = 5;            // target → source: availability, occupancy, rights summary
+    Enter enter = 6;              // source → target
+    Admit admit = 7;              // target → source
+    Refuse refuse = 8;            // target → source
+    InputBatch input = 9;         // input stream only
+    ReleaseAll release_all = 10;  // source → target, control stream (R32)
+    Leave leave = 11;             // source → target
+    Revoke revoke = 12;           // target → source
+    LockRequest lock = 13;        // lock-together (§5.11)
+    Invite invite = 14;           // "add me", never a grant (§6.5)
+    ClipHeader clip_header = 15;  // clip stream only
+    ClipChunk clip_chunk = 16;    // clip stream only
+  }
+}
+
+enum Role { ROLE_UNKNOWN = 0; CONTROL = 1; INPUT = 2; CLIP = 3; }
+message Hello {
+  uint32 version = 1;             // 1
+  Role role = 2;
+  fixed64 link_nonce = 3;         // random per link; a new nonce from the same peer replaces its slot
+  uint64 inventory_rev = 4;
+  LayoutStamp layout = 5;
+  RunStamp run = 6;
+  uint64 features = 7;            // LOCK = 1 (S10), CLIP = 2 (S11), MOTION_DATAGRAM = 4 (S21); §4.1
+}
+// generation: the admission the source is sending under, 0 when Home or Entering (§4.6)
+message Heartbeat { uint64 seq = 1; uint64 echo = 2; uint32 rtt_us = 3; uint64 generation = 4; }
+
+message Rect  { double x = 1; double y = 2; double w = 3; double h = 4; }
+message Point { double x = 1; double y = 2; }
+message Panel { string uuid = 1; string name = 2; Rect local = 3; bool built_in = 4; }
+message Inventory { uint64 rev = 1; repeated Panel panels = 2; }            // ≤ 16 panels; rev only drops duplicates within a link (§4.6)
+
+// author: exactly DeviceId length; an unauthenticated tie-break, never an identity (§4.8).
+// lamport: < 2^62 or the frame is dropped; local stamps use checked_add (§5.10).
+message LayoutStamp { uint64 lamport = 1; bytes author = 2; }
+message Tile { bytes device = 1; string uuid = 2; Rect frame = 3; }         // frame in desk coordinates
+message AppliedTile { bytes device = 1; string uuid = 2; Rect frame = 3; Rect local = 4; } // remembered at Apply (§5.10)
+message RunStamp { uint64 lamport = 1; bytes author = 2; }
+message Run { RunStamp stamp = 1; bool active = 2; bytes epoch = 3; Reason reason = 4; }  // epoch = 16-byte UUID
+message DeskDoc {
+  LayoutStamp layout = 1; repeated Tile tiles = 2; Run run = 3;   // ≤ 64 tiles, ≤ 16 devices
+  repeated AppliedTile applied = 4;   // written only by Apply; ≤ 64; exempt from inventory and overlap checks (§5.10)
+}
+
+enum Availability { AVAILABILITY_UNKNOWN = 0; AVAILABLE = 1; POINTER_ONLY = 2; UNAVAILABLE = 3; }
+enum Reason {
+  REASON_NONE = 0; LOCKED = 1; ASLEEP = 2; SCREENS_ASLEEP = 3; NOT_ON_CONSOLE = 4; NO_DISPLAYS = 5;
+  COVERED = 6; LOCKED_USE = 7; BLACKOUT = 8; REMOTE_CONTROLLED = 9; ADAPTER_DOWN = 10; PREPARING = 11;
+  PAUSED = 12; STOPPED = 13; NOT_GRANTED = 14; RELAY_PATH = 15; NOT_MEMBER = 16; BUSY = 17;
+  STALE_GEOMETRY = 18; STALE_EPOCH = 19; RATE_LIMITED = 20; LOCAL_INPUT = 21; SILENCE = 22;
+  OVERLOADED = 23; GRANT_REVOKED = 24; RELEASED = 25; DISPLAY_CHANGED = 26; CHORD = 27;
+  SECURE_INPUT = 28; INTERRUPTED = 29; INCOMPATIBLE = 30;
+}
+enum Occupancy { FREE = 0; LOCAL_ACTIVE = 1; REMOTE = 2; }
+message Rights { bool input = 1; bool clipboard = 2; bool displays = 3; bool relay = 4; } // informational
+message Status {
+  Availability availability = 1; repeated Reason reasons = 2;
+  Occupancy occupancy = 3; Rights rights_for_you = 4; bool accepts_placement = 5;
+}
+
+message Enter {
+  uint64 request = 1; bytes epoch = 2; LayoutStamp layout = 3;
+  Point at = 4;                   // desk coordinates (R12)
+  bool pointer_only = 5;
+}
+message Admit  { uint64 request = 1; uint64 generation = 2; bool pointer_only = 3; }
+message Refuse { uint64 request = 1; Reason reason = 2; Occupancy occupancy = 3; }
+message Leave  { uint64 generation = 1; uint64 sequence = 2; Reason reason = 3; }
+message Revoke { uint64 generation = 1; Reason reason = 2; }
+message ReleaseAll { uint64 generation = 1; uint64 sequence = 2; Reason reason = 3; }
+
+// R14 event body; field shapes are fixed by input-spec §3.2–§3.4.
+message InputBatch { bytes epoch = 1; uint64 generation = 2; repeated Event events = 3; }
+message Event {
+  uint64 sequence = 1; uint64 t_source = 2;
+  oneof body {
+    Motion motion = 3; Button button = 4; Scroll scroll = 5; Key key = 6;
+    Locks lock = 7; Held held = 8;   // ReleaseAll travels as its own Frame (R32)
+  }
+}
+message Motion { Point at = 1; double dx = 2; double dy = 3; }
+message Button { uint32 button = 1; bool down = 2; Point at = 3; }      // 0..31 (R14)
+message Scroll {
+  Point at = 1; bool continuous = 2; double line_dx = 3; double line_dy = 4;
+  double px_dx = 5; double px_dy = 6; uint32 phase = 7; uint32 momentum = 8;
+}
+message Key {
+  uint32 page = 1; uint32 usage = 2; bool down = 3; bool repeat = 4;
+  uint32 mods = 5; Locks locks = 6; uint32 kbd_raw = 7; uint32 kbd_class = 8;
+}
+message Locks { bool caps = 1; }
+message Held {}
+
+message LockRequest { uint64 id = 1; }
+message Invite { uint64 id = 1; }
+message ClipHeader { uint64 id = 1; uint64 total_len = 2; uint32 item_count = 3; bytes epoch = 4; }  // ≤ 8 MiB, ≤ 32 items; epoch = sender's run epoch (§6.3)
+message ClipChunk { uint64 offset = 1; bytes data = 2; bool last = 3; }

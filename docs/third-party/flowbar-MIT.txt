@@ -91,6 +91,9 @@ Sources (paths below Flowbar's Sources/Flowbar/)
            implemented from that specification: adapter expectations,
            pointer-only motion from a locked source, link bounds, the
            acceptance window, lock detection, permission prompts
+  Universal/DeskWire.swift (DeskFramer)
+    S8   muster-desk wire.rs: length-prefixed frame reassembly from
+         fragments and coalesced reads, and the length bound
   Universal/UniversalController.swift (parts)
     S2-S4  escape reasons, interruptions, readiness and suspensions, as
            described in docs/DESK_INPUT_SPEC.md (R2)
