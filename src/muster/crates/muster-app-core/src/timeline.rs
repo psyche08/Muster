@@ -848,7 +848,14 @@ mod tests {
         let mut no_count = progress(90, 0);
         no_count.as_mut().unwrap().tokens_known = false;
         turn_progress(&mut unknown, &running("running", no_count), &messages);
-        assert_eq!(unknown[unknown.len() - 1].progress.as_ref().unwrap().tokens_label, "");
+        assert_eq!(
+            unknown[unknown.len() - 1]
+                .progress
+                .as_ref()
+                .unwrap()
+                .tokens_label,
+            ""
+        );
         // Waiting for approval keeps the clock on the work, not on "Needs you".
         let mut waiting = for_session(&messages, true, false);
         let session = running("waiting_approval", progress(90, 3_400));

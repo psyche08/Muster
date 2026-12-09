@@ -1062,7 +1062,10 @@ mod tests {
         let mut renderer = Renderer::default();
         let mut progress = |state: &State| {
             let bytes = renderer.prepare(state)?;
-            let chat = app::ViewModel::decode(bytes.as_slice()).unwrap().chat.unwrap();
+            let chat = app::ViewModel::decode(bytes.as_slice())
+                .unwrap()
+                .chat
+                .unwrap();
             Some(chat.timeline.last().unwrap().progress.clone())
         };
         assert_eq!(progress(&state), Some(None), "nothing known yet");

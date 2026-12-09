@@ -335,14 +335,19 @@ mod tests {
             json!({"itemId":"usage:t1","observedAt":2_000,"body":{"kind":"usage","output":50}}),
             json!({"itemId":"turn:t1","observedAt":3_000,"body":{"kind":"turn","state":"completed"}}),
         ];
-        assert!(progress(&finished).is_none(), "a closed turn is not running");
+        assert!(
+            progress(&finished).is_none(),
+            "a closed turn is not running"
+        );
         // Codex: the new turn's usage item, not the previous turn's.
         let mut codex = finished.clone();
         codex.push(json!({"itemId":"user:b","observedAt":60_000,"body":{"kind":"message","role":"user","blocks":[]}}));
         let waiting = progress(&codex).unwrap();
         assert_eq!(waiting.started_unix, 60);
         assert!(!waiting.tokens_known, "no response has reported usage yet");
-        codex.push(json!({"itemId":"usage:t2","observedAt":61_000,"body":{"kind":"usage","output":1234}}));
+        codex.push(
+            json!({"itemId":"usage:t2","observedAt":61_000,"body":{"kind":"usage","output":1234}}),
+        );
         let running = progress(&codex).unwrap();
         assert!(running.tokens_known);
         assert_eq!(running.output_tokens, 1234);
