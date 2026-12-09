@@ -1002,11 +1002,14 @@ mod tests {
         session.descendant_activity = "running".into();
         let children = render(&state);
         assert_eq!(children.last().unwrap().title, "Subagents working");
+        assert!(!children.last().unwrap().completed, "work in progress");
         assert_eq!(children[..children.len() - 1], running[..running.len() - 1]);
         state.chat.as_mut().unwrap().session.descendant_activity = "waiting_approval".into();
-        assert_eq!(
-            render(&state).last().unwrap().title,
-            "Subagents need attention"
+        let attention = render(&state);
+        assert_eq!(attention.last().unwrap().title, "Subagents need attention");
+        assert!(
+            attention.last().unwrap().completed,
+            "waiting on someone is not work in progress"
         );
         state
             .chat

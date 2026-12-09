@@ -838,12 +838,15 @@ export struct WorkingGroup {
   build() {
     Column({ space: 12 }) {
       Row({ space: 8 }) {
-        if (this.block.completed) {
-          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(14).fontColor([$r('sys.color.font_secondary')])
-        } else {
+        if (!this.block.completed) {
           LoadingProgress().width(16).height(16)
+        } else if (this.foldable()) {
+          // A finished turn; a complete bare marker waits on someone (ADR 0411).
+          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(14).fontColor([$r('sys.color.font_secondary')])
         }
-        Text(this.title()).fontSize(14).opacity(0.7).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        // Tabular digits keep the clock's width steady as it ticks.
+        Text(this.title()).fontSize(14).opacity(0.7).fontFeature('"tnum" on').maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         if (this.foldable()) {
           SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(12).rotate({ angle: this.expanded() ? -90 : 180 })
             .fontColor([$r('sys.color.font_secondary')])

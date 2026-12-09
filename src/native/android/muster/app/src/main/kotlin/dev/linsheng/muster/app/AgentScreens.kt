@@ -908,9 +908,10 @@ fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
     val title = rememberWorkingTitle(block)
     if (block.childrenCount == 0 && block.details.isEmpty()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Waiting on someone is a complete marker: no spinner.
+            if (!block.completed) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         return
     }
@@ -925,7 +926,8 @@ fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
         ) {
             if (block.completed) Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = secondary)
             else CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Chevron(expanded)
         }
         if (expanded) {
@@ -943,26 +945,23 @@ fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
     }
 }
 
-/** "45s", "1m 12s", "2h 5m": whole seconds since a running turn started (ADR 0411). */
+/** "0:45", "1:12", "1:02:03": a stopwatch of whole seconds since a running turn started (ADR 0411). */
 fun elapsedLabel(seconds: Long): String {
     val s = maxOf(0L, seconds)
-    return when {
-        s < 60 -> "${s}s"
-        s < 3600 -> "${s / 60}m ${s % 60}s"
-        else -> "${s / 3600}h ${s % 3600 / 60}m"
-    }
+    val (h, m, sec) = Triple(s / 3600, s % 3600 / 60, s % 60)
+    return if (h > 0) "%d:%02d:%02d".format(Locale.ROOT, h, m, sec) else "%d:%02d".format(Locale.ROOT, m, sec)
 }
 
 /**
- * "Working · 1m 12s · 3.4k tokens" (ADR 0411): Rust decides the start time and
+ * "Working · 3.4k tokens · 1:12" (ADR 0411): Rust decides the start time and
  * the token label, and leaves out what it does not know; only the clock is
- * computed here.
+ * computed here. Tabular digits keep the clock's width steady as it ticks.
  */
 fun workingTitle(block: ChatBlock, nowSeconds: Long): String {
     if (!block.hasProgress()) return block.title
     val started = block.progress.startedUnix
     val clock = if (started > 0) elapsedLabel(nowSeconds - started) else ""
-    return listOf(block.title, clock, block.progress.tokensLabel).filter { it.isNotEmpty() }.joinToString(" · ")
+    return listOf(block.title, block.progress.tokensLabel, clock).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
 /** The Working title, ticking once a second while the running turn has a clock. */

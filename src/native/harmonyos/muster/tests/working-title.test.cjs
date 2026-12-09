@@ -14,15 +14,15 @@ vm.runInNewContext(code, { exports: title });
 let count = 0;
 function test(name, run) { run(); count++; console.log(`ok ${count} - ${name}`); }
 
-test('elapsed time is compact and never negative', () => {
-  assert.deepEqual([-3, 0, 45, 72, 3599, 3600, 7510].map(title.elapsedLabel),
-    ['0s', '0s', '45s', '1m 12s', '59m 59s', '1h 0m', '2h 5m']);
+test('elapsed time is a stopwatch and never negative', () => {
+  assert.deepEqual([-3, 0, 45, 72, 3599, 3600, 7510, 36000].map(title.elapsedLabel),
+    ['0:00', '0:00', '0:45', '1:12', '59:59', '1:00:00', '2:05:10', '10:00:00']);
 });
 test('the title leaves out what Rust does not know', () => {
   const now = 1700000072;
   assert.equal(title.workingTitle('Working', 0, '', now), 'Working');
-  assert.equal(title.workingTitle('Working', 1700000000, '', now), 'Working · 1m 12s');
-  assert.equal(title.workingTitle('Working', 1700000000, '3.4k tokens', now), 'Working · 1m 12s · 3.4k tokens');
+  assert.equal(title.workingTitle('Working', 1700000000, '', now), 'Working · 1:12');
+  assert.equal(title.workingTitle('Working', 1700000000, '3.4k tokens', now), 'Working · 3.4k tokens · 1:12');
   assert.equal(title.workingTitle('Working', 0, '3.4k tokens', now), 'Working · 3.4k tokens');
 });
 console.log(`1..${count}`);

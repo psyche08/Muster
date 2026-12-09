@@ -6,20 +6,23 @@ import MusterCore
 @testable import MusterUI
 
 final class AgentRenderingTests: XCTestCase {
-    /// The clock and the Rust token label beside a running turn's title,
+    /// The Rust token label and the stopwatch beside a running turn's title,
     /// with nothing shown for what Rust left out (ADR 0411).
-    func testWorkingTitleShowsElapsedTimeAndTokens() {
-        XCTAssertEqual([-3, 0, 45, 72, 3599, 3600, 7_510].map { WorkingProgress.elapsed($0) },
-                       ["0s", "0s", "45s", "1m 12s", "59m 59s", "1h 0m", "2h 5m"])
+    func testWorkingTitleShowsTokensAndElapsedTime() {
+        XCTAssertEqual([-3, 0, 45, 72, 3599, 3600, 7_510, 36_000].map { TurnProgress.clock($0) },
+                       ["0:00", "0:00", "0:45", "1:12", "59:59", "1:00:00", "2:05:10", "10:00:00"])
         var block = Muster_App_ChatBlock(); block.kind = "working"; block.title = "Working"
         let now = Date(timeIntervalSince1970: 1_700_000_072)
-        XCTAssertEqual(WorkingProgress.title(block, now: now), "Working")
+        XCTAssertEqual(TurnProgress.title(block, now: now), "Working")
         block.progress.startedUnix = 1_700_000_000
-        XCTAssertEqual(WorkingProgress.title(block, now: now), "Working · 1m 12s")
+        XCTAssertEqual(TurnProgress.title(block, now: now), "Working · 1:12")
         block.progress.tokensLabel = "3.4k tokens"
-        XCTAssertEqual(WorkingProgress.title(block, now: now), "Working · 1m 12s · 3.4k tokens")
+        XCTAssertEqual(TurnProgress.title(block, now: now), "Working · 3.4k tokens · 1:12")
         block.progress.startedUnix = 0
-        XCTAssertEqual(WorkingProgress.title(block, now: now), "Working · 3.4k tokens")
+        XCTAssertEqual(TurnProgress.title(block, now: now), "Working · 3.4k tokens")
+        // A host clock ahead of this device starts the stopwatch now, not later.
+        block.progress.startedUnix = 1_700_000_100
+        XCTAssertEqual(TurnProgress.start(block.progress, now: now), now)
     }
 
     @MainActor

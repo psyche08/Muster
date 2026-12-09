@@ -27,16 +27,19 @@ internal sealed partial class TranscriptSteps
         || b.Kind == "activity" && b.ActivityRows.Count > 0;
     public bool HasStepsMenu => VisibleBlocks().Any(e => HasSteps(e.Block) || e.Block.Kind == "reasoning");
 
-    // A running turn's clock and Rust's token label beside its Working title
+    // Rust's token label and a running turn's clock beside its Working title
     // (ADR 0411). Rust leaves out what it does not know; only the clock is
     // computed here, the same way as the other shells.
+    // "0:45", "1:12", "1:02:03": a stopwatch of whole seconds.
     internal static string Elapsed(long seconds)
     {
         long s = Math.Max(0, seconds);
-        return s < 60 ? $"{s}s" : s < 3600 ? $"{s / 60}m {s % 60}s" : $"{s / 3600}h {s % 3600 / 60}m";
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        return s < 3600 ? string.Format(culture, "{0}:{1:00}", s / 60, s % 60)
+            : string.Format(culture, "{0}:{1:00}:{2:00}", s / 3600, s % 3600 / 60, s % 60);
     }
     internal static string WorkingTitle(ChatBlock b, long now) => b.Progress is not {} p ? b.Title
-        : string.Join(" · ", new[] { b.Title, p.StartedUnix > 0 ? Elapsed(now - (long)p.StartedUnix) : "", p.TokensLabel }
+        : string.Join(" · ", new[] { b.Title, p.TokensLabel, p.StartedUnix > 0 ? Elapsed(now - (long)p.StartedUnix) : "" }
             .Where(part => part.Length > 0));
     static long Now() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     // Progress is only ever on a top-level block.

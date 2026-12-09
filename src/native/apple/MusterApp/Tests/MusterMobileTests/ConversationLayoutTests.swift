@@ -107,7 +107,7 @@ final class ConversationLayoutTests: XCTestCase {
         var timed = collapsed
         timed.progress = .fixture { $0.startedUnix = UInt64(Date().timeIntervalSince1970) - 4000; $0.tokensLabel = "12.3k tokens" }
         let now = Date(timeIntervalSince1970: TimeInterval(timed.progress.startedUnix) + 72)
-        XCTAssertEqual(WorkingProgress.title(timed, now: now), "Working · 1m 12s · 12.3k tokens")
+        XCTAssertEqual(TurnProgress.title(timed, now: now), "Working · 12.3k tokens · 1:12")
         for width in [CGFloat(320), 370] {
             XCTAssertEqual(UIHostingController(rootView: WorkingGroup(block: timed)).sizeThatFits(in: CGSize(width: width, height: 900)).height,
                            closed.sizeThatFits(in: CGSize(width: width, height: 900)).height, accuracy: 1,

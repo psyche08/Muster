@@ -116,22 +116,22 @@ internal static class TranscriptStepsTests
         Console.WriteLine("Passed collapsed top-level and nested reasoning, menu expansion, refresh and session switch.");
     }
 
-    // A running turn's clock and Rust's token label beside its Working title (ADR 0411).
+    // Rust's token label and a running turn's clock beside its Working title (ADR 0411).
     static void WorkingProgress()
     {
         static void Check(bool yes, string name)
         {
             if (!yes) throw new InvalidOperationException(name);
         }
-        Check(string.Join(",", new long[] { -3, 0, 45, 72, 3599, 3600, 7510 }.Select(TranscriptSteps.Elapsed))
-            == "0s,0s,45s,1m 12s,59m 59s,1h 0m,2h 5m", "elapsed time");
+        Check(string.Join(",", new long[] { -3, 0, 45, 72, 3599, 3600, 7510, 36000 }.Select(TranscriptSteps.Elapsed))
+            == "0:00,0:00,0:45,1:12,59:59,1:00:00,2:05:10,10:00:00", "elapsed time");
         var work = new ChatBlock { Id = "work", Kind = "working", Title = "Working" };
         const long now = 1700000072;
         Check(TranscriptSteps.WorkingTitle(work, now) == "Working", "no progress");
         work.Progress = new() { StartedUnix = 1700000000 };
-        Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 1m 12s", "clock only");
+        Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 1:12", "clock only");
         work.Progress.TokensLabel = "3.4k tokens";
-        Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 1m 12s · 3.4k tokens", "clock and tokens");
+        Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 3.4k tokens · 1:12", "clock and tokens");
         work.Progress.StartedUnix = 0;
         Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 3.4k tokens", "tokens only");
         // The shown transcript carries the clock, and a tick re-renders only when it moved on.
@@ -139,7 +139,7 @@ internal static class TranscriptStepsTests
         var view = new ChatView { DeviceId = "host", Session = new() { Id = "session" }, MessageCount = 1, Timeline = { work } };
         var steps = new TranscriptSteps();
         steps.Display(view);
-        Check(steps.Lines().Single().StartsWith("Working · 1m 1"), "rendered clock");
+        Check(steps.Lines().Single().StartsWith("Working · 3.4k tokens · 1:1"), "rendered clock");
         Check(!steps.ClockTicked() || DateTimeOffset.UtcNow.ToUnixTimeSeconds() > (long)work.Progress.StartedUnix + 72,
             "a tick in the rendered second changes nothing");
         Thread.Sleep(1100);

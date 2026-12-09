@@ -236,6 +236,10 @@ fn window_blocks(
 /// separate live marker when the worker has not finished, or descendants are
 /// active, rather than reopening a completed reply or inventing tool messages.
 pub(crate) fn activity_indicator(out: &mut Vec<ChatBlock>, own: &str, descendants: &str) {
+    // Waiting on someone is not work in progress: that marker is complete,
+    // so no shell draws it with a spinner.
+    let waiting =
+        own == "waiting_approval" || own != "running" && descendants == "waiting_approval";
     let title = if own == "waiting_approval" {
         "Needs you"
     } else if own == "running" {
@@ -257,6 +261,7 @@ pub(crate) fn activity_indicator(out: &mut Vec<ChatBlock>, own: &str, descendant
         id: SESSION_ACTIVITY.into(),
         kind: "working".into(),
         title: title.into(),
+        completed: waiting,
         ..Default::default()
     });
 }
@@ -862,6 +867,12 @@ mod tests {
         activity_indicator(&mut waiting, &session.state, "");
         turn_progress(&mut waiting, &session, &messages);
         assert_eq!(shown(&waiting), [("working:activity:t1", Some(&expected))]);
+        let needs_you = waiting.last().unwrap();
+        assert_eq!(needs_you.id, SESSION_ACTIVITY);
+        assert!(
+            needs_you.completed,
+            "waiting on the user is not work in progress"
+        );
         // A session that is not running shows no progress, even a stale one.
         let mut idle = for_session(&messages, false, false);
         turn_progress(&mut idle, &running("idle", progress(90, 3_400)), &messages);
