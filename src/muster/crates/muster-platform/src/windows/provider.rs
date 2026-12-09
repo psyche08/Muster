@@ -62,6 +62,95 @@ fn windows() -> Vec<(u32, isize)> {
     }
     result
 }
+
+/// How long the hang probe waits for a window's message loop (ADR 0414).
+const HANG_PROBE_MS: u32 = 500;
+
+/// Whether the window's thread is not answering: a `WM_NULL` round trip
+/// that timed out, or a window Windows already marks hung (ADR 0414, after
+/// Orca's probe). Other failures, a closed window or UIPI refusing an
+/// elevated target, are not hangs.
+pub(super) fn hung(hwnd: isize) -> bool {
+    let window = hwnd as HWND;
+    let mut result = 0usize;
+    // SAFETY: a window handle and an out-pointer; WM_NULL carries no data.
+    let answered = unsafe {
+        SendMessageTimeoutW(
+            window,
+            WM_NULL,
+            0,
+            0,
+            SMTO_ABORTIFHUNG,
+            HANG_PROBE_MS,
+            &mut result,
+        )
+    } != 0;
+    // SAFETY: plain calls on a window handle.
+    !answered
+        && (unsafe { GetLastError() } == ERROR_TIMEOUT || unsafe { IsHungAppWindow(window) } != 0)
+}
+
+/// The process that owns the foreground window, if any.
+pub(super) fn foreground_pid() -> Option<u32> {
+    // SAFETY: plain calls; a null window yields no process.
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_null() {
+        return None;
+    }
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(window, &mut pid) };
+    (pid != 0).then_some(pid)
+}
+
+/// The mandatory integrity level of `pid` (its RID, such as 0x2000 for
+/// medium or 0x3000 for high), or `None` when it cannot be read.
+fn integrity(process: HANDLE) -> Option<u32> {
+    use windows_sys::Win32::Security::*;
+    // SAFETY: a process handle opened for limited query; the token and the
+    // buffer are released before returning.
+    unsafe {
+        let mut raw = std::ptr::null_mut();
+        if OpenProcessToken(process, TOKEN_QUERY, &mut raw) == 0 {
+            return None;
+        }
+        let token = OwnedHandle::from_raw_handle(raw);
+        let mut buffer = [0u64; 16];
+        let mut length = 0;
+        if GetTokenInformation(
+            token.as_raw_handle(),
+            TokenIntegrityLevel,
+            buffer.as_mut_ptr().cast(),
+            size_of_val(&buffer) as u32,
+            &mut length,
+        ) == 0
+        {
+            return None;
+        }
+        let label = &*(buffer.as_ptr() as *const TOKEN_MANDATORY_LABEL);
+        let sid = label.Label.Sid;
+        let count = *GetSidSubAuthorityCount(sid);
+        if count == 0 {
+            return None;
+        }
+        Some(*GetSidSubAuthority(sid, u32::from(count) - 1))
+    }
+}
+
+/// Whether `pid` runs at a higher integrity level than this daemon, so
+/// UIPI drops the input Muster would send it (ADR 0414). Unknown levels
+/// count as not elevated, as before.
+pub(crate) fn elevated(pid: u32) -> bool {
+    let Ok(target) = handle(pid) else {
+        return false;
+    };
+    // SAFETY: the pseudo-handle of this process needs no release.
+    let own = integrity(unsafe { GetCurrentProcess() });
+    matches!(
+        (integrity(target.as_raw_handle()), own),
+        (Some(target), Some(own)) if target > own
+    )
+}
+
 pub(super) fn window(pid: u32) -> Option<isize> {
     let list = windows();
     let mut matches = list.iter().filter(|(p, _)| *p == pid);

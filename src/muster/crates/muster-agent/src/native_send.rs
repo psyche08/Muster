@@ -245,6 +245,16 @@ pub fn echo_mismatch(value: Option<&str>, text: &str) -> &'static str {
     }
 }
 
+/// Whether the send-readiness Focus step may focus the composer (ADR
+/// 0414). Where focusing a control can bring the app to the front (UIA
+/// `SetFocus` on Windows), it runs only when the target is already in
+/// front or a console lease covers the operation. Otherwise the step is
+/// skipped, and readiness ends as "send button not ready" instead of
+/// taking the foreground from the person at the computer.
+pub fn may_focus(focus_takes_foreground: bool, target_in_front: bool, leased: bool) -> bool {
+    !focus_takes_foreground || target_in_front || leased
+}
+
 #[derive(Default)]
 pub struct DraftWait {
     ready_deadline: Option<Duration>,
@@ -1512,5 +1522,16 @@ mod ancestry_tests {
             |_, _| true,
             || true
         ));
+    }
+
+    #[test]
+    fn focus_never_takes_the_foreground_from_a_person_without_a_lease() {
+        use super::may_focus;
+        // macOS focuses through AX without activating the app.
+        assert!(may_focus(false, false, false));
+        // Windows' SetFocus may activate the window.
+        assert!(!may_focus(true, false, false));
+        assert!(may_focus(true, true, false));
+        assert!(may_focus(true, false, true));
     }
 }

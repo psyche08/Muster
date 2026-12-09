@@ -256,11 +256,20 @@ async fn switch_mode(app: ChatApp, guard: &Guard, root: &Element, chat: bool) ->
 }
 
 fn require_chat_process(app: ChatApp) -> Result<(u32, u64), Error> {
-    process(app).ok_or_else(|| {
+    let (pid, start) = process(app).ok_or_else(|| {
         Error::Unavailable(muster_core::apps::chat_window_unavailable(
             app.provider().as_str(),
         ))
-    })
+    })?;
+    // UIPI drops input to a process above this daemon's integrity level:
+    // a Definite refusal instead of presses that do nothing (ADR 0414).
+    if os::elevated(pid) {
+        return Err(Error::Unavailable(format!(
+            "{} runs as administrator; Muster cannot drive it",
+            app.name()
+        )));
+    }
+    Ok((pid, start))
 }
 
 /// Local diagnosis: switch `app` to Chat mode or back (`muster debug
@@ -1485,7 +1494,25 @@ impl ChatDriver {
                             "Local input changed before focus; not sent".into(),
                         ));
                     }
-                    let _ = elements[located.composer].set_bool("AXFocused", true);
+                    let in_front = os::in_front(self.pid);
+                    let leased = muster_agent::control_guard::current_check().is_some();
+                    if muster_agent::native_send::may_focus(
+                        os::FOCUS_TAKES_FOREGROUND,
+                        in_front,
+                        leased,
+                    ) {
+                        let _ = elements[located.composer].set_bool("AXFocused", true);
+                        log::info!(
+                            "chat send {}: focus took_foreground={}",
+                            self.app.name(),
+                            u8::from(!in_front && os::in_front(self.pid))
+                        );
+                    } else {
+                        log::info!(
+                            "chat send {}: focus skipped, the app is not in front and no lease covers it",
+                            self.app.name()
+                        );
+                    }
                     readiness.focus_completed(started.elapsed());
                 }
                 Readiness::Wait => {}
