@@ -72,6 +72,20 @@ impl DesktopTasks {
     pub(crate) async fn run<F: Future>(&self, task: F) -> F::Output {
         self.enter().await.run(task).await
     }
+
+    /// The turn at once, or `None` while another task holds it or waits for
+    /// it: background work that must never delay a person's operation.
+    pub(crate) fn try_enter(&self) -> Option<Turn> {
+        if self.has_waiters() {
+            return None;
+        }
+        let permit = self.queue.clone().try_lock_owned().ok()?;
+        Some(Turn {
+            started_at: std::time::Instant::now(),
+            permit: Arc::new(permit),
+            work: muster_agent::control_guard::current_work_queue(),
+        })
+    }
 }
 
 impl Turn {
@@ -87,6 +101,19 @@ impl Turn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn try_enter_never_waits_or_jumps_the_queue() {
+        let queue = DesktopTasks::default();
+        let held = queue.try_enter().expect("free turn");
+        assert!(queue.try_enter().is_none());
+        let mut waiter = Box::pin(queue.enter());
+        assert!(futures_util::poll!(&mut waiter).is_pending());
+        drop(held);
+        // A queued task goes first even though the turn is now free.
+        assert!(queue.try_enter().is_none());
+        drop(waiter.await);
+        assert!(queue.try_enter().is_some());
+    }
     #[tokio::test]
     async fn cancellation_drops_a_waiter_and_the_next_budget_starts_at_dequeue() {
         let queue = DesktopTasks::default();

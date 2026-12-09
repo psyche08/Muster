@@ -336,7 +336,7 @@ placeholder handling, and the scoped Queue control, including exclusion of
 the adjacent Markdown editor. These variants are not new live recordings
 and do not establish installed-daemon or real-send acceptance.
 
-### Composer suggestions (2026-10-17, updated 2026-12-09)
+### Composer suggestions (2026-10-17, updated 2026-12-09 for ADR 0413 and 0442)
 
 After a turn completes, the Codex desktop app (ChatGPT 26.1002, CLI
 0.163.0-alpha.10.2) can show a predicted next user message as the gray
@@ -374,7 +374,15 @@ App-server 0.174.0-alpha.17 forks a thread by id with `lastTurnId` and rejects
 an unknown turn id (`turn not found`). The fork is never persisted, and the
 source thread is not written.
 
-**Desktop Claude sessions.** The same trigger runs
+**Desktop Claude sessions.** On a Mac, musterd first reads Claude Desktop's
+own suggestion (ADR 0442), but only when the session is already on screen
+with an attached controller, its turn is idle, the Mac is unlocked, nobody
+has used the keyboard or pointer for 30 seconds, and no other desktop task or
+Locked Use transaction holds the app. After 3 seconds it runs the **Read
+suggestion** probe below (one application-directed Tab, read, restore the
+empty draft), and once more 5 seconds later if the app had none yet. It never
+navigates or unlocks, and the read consumes the app's ghost text for that
+turn. Otherwise, or when the read gives nothing, the same trigger runs
 `claude --print --safe-mode --no-session-persistence --resume <id>
 --fork-session --tools "" --strict-mcp-config --disable-slash-commands`
 with the prediction prompt, from the session's working directory. The fork is
@@ -477,6 +485,9 @@ returning the suggestion. It never sends Return or presses Send. An existing
 or unreadable native draft, changed session, local input or lost authorization
 stops the probe. The client exposes the result for explicit use and discards it
 after the session's turn changes; it does not generate a substitute suggestion.
+musterd also runs the same probe by itself for a watched Claude Desktop
+session's composer suggestion, only under the conditions of ADR 0442 (see
+"Composer suggestions").
 
 Claude may omit an older pending task proposal from the current accessibility
 tree. Before giving up on such a card, the adapter can use the verified
