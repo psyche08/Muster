@@ -505,8 +505,11 @@ pub(super) fn msg_op_done(
     device: String,
     locked_nonce: Option<Vec<u8>>,
     response_origin: Option<(String, String)>,
-    result: Result<v1::OpResult, Error>,
+    mut result: Result<v1::OpResult, Error>,
 ) {
+    if let Ok(r) = &mut result {
+        add_recovery_hint(r);
+    }
     // Capture presentation dismissal before terminal settlement clears its journal.
     let dismissed_notice = what == "send"
         && response_origin.as_ref().is_some_and(|(session, _)| {
@@ -912,6 +915,83 @@ fn native_create_unavailable(platform: &str) -> &'static str {
         muster_i18n::text(k::operations::NATIVE_CREATE_UPDATE_MAC)
     } else {
         muster_i18n::text(k::operations::NATIVE_CREATE_MAC_ONLY)
+    }
+}
+
+/// The host's message followed by what the person can do next, in this
+/// client's language, when the result carries a recovery key this client
+/// knows (ADR 0414 D5). Every place that shows the message then shows the
+/// hint too; an unknown or empty key leaves the message as it is.
+fn add_recovery_hint(result: &mut v1::OpResult) {
+    use muster_agent::ax_engine::failure::Recovery;
+    let Some(recovery) = Recovery::from_key(&result.recovery) else {
+        return;
+    };
+    let hint = match recovery {
+        Recovery::Retry => t!(recovery::RETRY),
+        Recovery::WaitForApp => t!(recovery::WAIT_FOR_APP),
+        Recovery::CheckAppBeforeRetry => t!(recovery::CHECK_APP_BEFORE_RETRY),
+        Recovery::UnlockMac => t!(recovery::UNLOCK_MAC),
+        Recovery::ToggleAccessibility => t!(recovery::TOGGLE_ACCESSIBILITY),
+        Recovery::ShowWindow => t!(recovery::SHOW_WINDOW),
+        Recovery::ShowWindowSpace => t!(recovery::SHOW_WINDOW_SPACE),
+        Recovery::LeaveInputIdle => t!(recovery::LEAVE_INPUT_IDLE),
+        Recovery::CheckAppView => t!(recovery::CHECK_APP_VIEW),
+    };
+    result.message = if result.message.is_empty() {
+        hint
+    } else {
+        t!(recovery::WITH_HINT, message = result.message, hint = hint)
+    };
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use muster_agent::ax_engine::failure::Recovery;
+
+    fn result(message: &str, recovery: &str) -> v1::OpResult {
+        v1::OpResult {
+            status: v1::op_result::Status::Unknown as i32,
+            message: message.into(),
+            recovery: recovery.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_known_recovery_key_adds_its_hint_after_the_host_message() {
+        let mut r = result("Stop was pressed", "check_app_before_retry");
+        add_recovery_hint(&mut r);
+        assert_eq!(
+            r.message,
+            t!(
+                recovery::WITH_HINT,
+                message = "Stop was pressed",
+                hint = t!(recovery::CHECK_APP_BEFORE_RETRY)
+            )
+        );
+        let mut bare = result("", "unlock_mac");
+        add_recovery_hint(&mut bare);
+        assert_eq!(bare.message, t!(recovery::UNLOCK_MAC));
+    }
+
+    #[test]
+    fn an_unknown_or_empty_key_leaves_the_message_alone() {
+        for key in ["", "a_key_from_a_newer_host"] {
+            let mut r = result("not sent", key);
+            add_recovery_hint(&mut r);
+            assert_eq!(r.message, "not sent");
+        }
+    }
+
+    #[test]
+    fn every_key_the_host_can_send_has_text() {
+        for recovery in Recovery::ALL {
+            let mut r = result("", recovery.key());
+            add_recovery_hint(&mut r);
+            assert!(!r.message.is_empty(), "{}", recovery.key());
+        }
     }
 }
 

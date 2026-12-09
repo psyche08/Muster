@@ -41,6 +41,9 @@ struct DeliveryState {
     operation: Option<String>,
     confirmation: Option<Confirmation>,
     receipt_budget: Option<std::time::Duration>,
+    /// The last Accessibility failure turned into an error, with that
+    /// error's message (ADR 0414 D5).
+    recovery: Option<(crate::ax_engine::failure::Recovery, String)>,
 }
 impl Delivery {
     /// True only when this operation provably submitted nothing.
@@ -65,6 +68,14 @@ impl Delivery {
     /// does not change submission authority, delivery evidence or lease duration.
     pub fn set_receipt_budget(&self, budget: std::time::Duration) {
         self.0.lock().unwrap().receipt_budget = Some(budget);
+    }
+    /// The recovery of the Accessibility failure that ended this operation
+    /// with `message`, if one did. A failure noted earlier and then
+    /// recovered from, or an error from elsewhere, does not match.
+    pub fn recovery_for(&self, message: &str) -> Option<crate::ax_engine::failure::Recovery> {
+        let state = self.0.lock().unwrap();
+        let (recovery, noted) = state.recovery.as_ref()?;
+        (!noted.is_empty() && message.contains(noted.as_str())).then_some(*recovery)
     }
     /// Names the ledger operation; never affects what was or was not sent.
     pub fn set_operation(&self, operation: &str) {
@@ -97,6 +108,13 @@ pub fn delivery_enter(tracked: bool) {
         let mut state = delivery.0.lock().unwrap();
         state.tracked = tracked && (state.tracked || !state.entered);
         state.entered = true;
+    });
+}
+/// An Accessibility failure became the error `message` (ADR 0414 D5). The
+/// last one noted wins; outside a delivery scope nothing is kept.
+pub fn note_recovery(recovery: crate::ax_engine::failure::Recovery, message: &str) {
+    let _ = DELIVERY.try_with(|delivery| {
+        delivery.0.lock().unwrap().recovery = Some((recovery, message.to_owned()));
     });
 }
 /// Call before the final live check and the press: once set, an abort can no
@@ -352,6 +370,35 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_accessibility_failure_names_its_recovery_only_for_its_own_error() {
+        use crate::ax_engine::failure::{AxFailure, Kind, Recovery, unknown_outcome};
+        let delivery = Delivery::default();
+        assert_eq!(delivery.recovery_for("anything"), None);
+        let error = delivery
+            .scope(async {
+                spawn_blocking(|| AxFailure::new(Kind::ScreenLocked, "s").into_error("locked"))
+                    .await
+                    .unwrap()
+            })
+            .await;
+        let message = error.to_string();
+        assert_eq!(delivery.recovery_for(&message), Some(Recovery::UnlockMac));
+        assert_eq!(
+            delivery.recovery_for(&format!("{message}; not sent")),
+            Some(Recovery::UnlockMac)
+        );
+        assert_eq!(delivery.recovery_for("an error from elsewhere"), None);
+        let _ = delivery.scope(async { unknown_outcome("no effect") }).await;
+        assert_eq!(
+            delivery.recovery_for("no effect"),
+            Some(Recovery::CheckAppBeforeRetry)
+        );
+        assert_eq!(delivery.recovery_for(&message), None);
+        // Outside a delivery scope nothing is kept and nothing fails.
+        let _ = AxFailure::new(Kind::NoWindows, "s").into_error("none");
+    }
     #[tokio::test]
     async fn quiet_admission_is_bounded_and_revocable_and_idle_is_immediate() {
         use std::sync::atomic::{AtomicBool, Ordering};

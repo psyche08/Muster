@@ -195,6 +195,13 @@ impl Recovery {
             Self::CheckAppView => "check_app_view",
         }
     }
+
+    /// The recovery a key names, as a client reads it from
+    /// `OpResult.recovery`; `None` for an empty or unknown key, which a
+    /// client from before that key ignores.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|recovery| recovery.key() == key)
+    }
 }
 
 /// `kAXErrorInvalidUIElement`: the element is gone.
@@ -323,8 +330,12 @@ impl AxFailure {
     /// The service error for this failure, with `message` for the client.
     /// The `Controller` trait and `Error` keep their shapes: the class and
     /// kind choose the variant.
+    ///
+    /// The failure's recovery is noted on the operation's delivery, so the
+    /// daemon can return its key with the result (ADR 0414 D5).
     pub fn into_error(self, message: impl Into<String>) -> Error {
         let message = message.into();
+        crate::control_guard::note_recovery(self.recovery(), &message);
         match (self.class, self.kind) {
             (Class::UnknownOutcome, _) => Error::UnknownOutcome(message),
             (_, Kind::NotFound) => Error::NotFound(message),
@@ -359,6 +370,16 @@ impl AxFailure {
         field("web_areas", context.web_areas.map(|n| n.to_string()));
         line
     }
+}
+
+/// An outcome a delivering press left undecided with no failure kind of
+/// its own: a Stop or approval that a settle saw no effect of, or a press
+/// error where the adapter cannot tell a refusal from an unanswered call
+/// (ADR 0414 D2). Its recovery is to check the app before trying again.
+pub fn unknown_outcome(message: impl Into<String>) -> Error {
+    let message = message.into();
+    crate::control_guard::note_recovery(Recovery::CheckAppBeforeRetry, &message);
+    Error::UnknownOutcome(message)
 }
 
 /// The first eight characters of a session id, as the adapter's other log

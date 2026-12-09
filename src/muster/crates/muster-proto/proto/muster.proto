@@ -69,6 +69,12 @@ message OpResult {
   // receipt: its token. The user may check the desktop app and release it
   // with AgentSendRequest.release_unconfirmed.
   string unconfirmed = 4;
+  // REJECTED or UNKNOWN by a desktop Accessibility failure: what the person
+  // can do next, as a stable key (ADR 0414 D5): retry, wait_for_app,
+  // check_app_before_retry, unlock_mac, toggle_accessibility, show_window,
+  // show_window_space, leave_input_idle or check_app_view. Clients render
+  // their own text for it and ignore a key they do not know. Empty otherwise.
+  string recovery = 5;
 }
 
 // ----------------------------------------------------------------- requests
