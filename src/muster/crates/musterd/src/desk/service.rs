@@ -192,6 +192,12 @@ impl DeskService {
             adverts.clone(),
         );
         let task = tokio::spawn(engine.run(rx, cancel.clone()));
+        // Sharing stays off while Flowbar's Universal Control is connected
+        // (ADR 0429); the guard ends with the service.
+        tokio::spawn(super::flowbar::guard(
+            Arc::downgrade(daemon),
+            cancel.clone(),
+        ));
         log::info!("desk service started ({kind})");
         Arc::new(DeskService {
             tx,
@@ -985,6 +991,9 @@ pub struct DeskSnapshot {
     pub peers: Vec<PeerView>,
     /// Inbound input streams waiting for their control slot.
     pub parked: usize,
+    /// The source Macs whose first admission of the day this Mac noticed
+    /// (ADR 0429), oldest first; only the macOS adapter shows the banner.
+    pub notices: Vec<DeviceId>,
 }
 
 impl Default for DeskSnapshot {
@@ -1001,6 +1010,7 @@ impl Default for DeskSnapshot {
             last_revoke: None,
             peers: Vec::new(),
             parked: 0,
+            notices: Vec::new(),
         }
     }
 }
@@ -1018,6 +1028,7 @@ pub(crate) struct EngineStatus {
     pub reasons: Vec<i32>,
     pub peers: Vec<v1::DeskPeerStatus>,
     pub doc: Option<v1::DeskDocSummary>,
+    pub permissions: Option<v1::DeskPermissions>,
     pub diagnostics: Option<v1::DeskDiagnostics>,
 }
 
@@ -1064,6 +1075,8 @@ pub(crate) enum Command {
     /// reported at its next display read.
     SetDisplays(Vec<FakeDisplay>, oneshot::Sender<()>),
     AdmitDelay(Duration, oneshot::Sender<()>),
+    /// Makes the visitor's last input older, as if it had been idle.
+    IdleVisitor(Duration, oneshot::Sender<()>),
 }
 
 /// Drives a running desk service from tests: the source side stands in for
@@ -1148,6 +1161,14 @@ impl DeskHandle {
     pub async fn delay_admits(&self, delay: Duration) {
         self.service
             .ask(|reply| Command::AdmitDelay(delay, reply))
+            .await;
+    }
+
+    /// The visitor's last input here is `by` older, as if the person had
+    /// left its pointer parked on this Mac that long (ADR 0429).
+    pub async fn idle_visitor(&self, by: Duration) {
+        self.service
+            .ask(|reply| Command::IdleVisitor(by, reply))
             .await;
     }
 

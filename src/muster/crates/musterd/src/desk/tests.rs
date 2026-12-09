@@ -418,6 +418,8 @@ async fn desk_requests_refused_from_a_member() {
         }),
         Op::ApplyLayout(v1::DeskLayoutApply::default()),
         Op::ResetDiagnostics(true),
+        // So is a permission prompt (ADR 0429).
+        Op::RequestPermission(1),
     ] {
         assert!(
             matches!(

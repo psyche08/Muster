@@ -59,7 +59,7 @@ muster-desk      → core, proto (Universal Control input model, engine, arrange
 muster-secure-surface → local (Windows view-only helper, ADR 0397)
 muster-platform  → proto, agent, store, core, monitors, desk, windows-tpm, linux-tpm
 muster-linux-tpm → core (the Linux TPM device key, ADR 0404)
-musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs, monitors, desk
+musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs, monitors, desk, i18n
 muster-acp       → agent, proto, rpc
 muster-cli       → core (desktop app names), proto, rpc, paths, browser, acp
 muster-vnet     → core, net, store (Windows network-only process)

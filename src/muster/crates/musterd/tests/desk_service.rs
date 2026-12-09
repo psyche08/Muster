@@ -35,7 +35,8 @@ use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
 use muster_proto::v1::{self, desk_request::Op, request::Req};
 use musterd::desk_testing::{
-    Crossing, DeskHandle, DeskSnapshot, Diagnostics, Direction, FakeAdapter, FakeDisplay, Injected,
+    Crossing, DeskHandle, DeskSnapshot, Diagnostics, Direction, FLOWBAR_BUNDLE_ID,
+    FLOWBAR_STOPPED_REASON, FakeAdapter, FakeDisplay, Injected, ProcessLister, RunningProcess,
     SourceView, UNBOUND_CODE, UNKNOWN_ROLE_CODE,
 };
 use musterd::{Daemon, DaemonConfig};
@@ -2265,4 +2266,333 @@ async fn adapter_failure_waits_for_the_owner() {
     .await;
     a.shutdown().await;
     b.shutdown().await;
+}
+
+// ---------------------------------------------------------------------------
+// Permissions, notices, updates and Flowbar (ADR 0429)
+// ---------------------------------------------------------------------------
+
+/// What an update lease on this Mac answers (ADR 0417): granted, or the
+/// error it was refused with.
+async fn lease(mac: &Mac, unattended: bool) -> Result<(), String> {
+    let client = muster_rpc::Client::new(muster_local::connect(&mac.socket_path()).await.unwrap());
+    let mut call = client
+        .start(Req::DesktopUpdateLease(v1::DesktopUpdateLeaseRequest {
+            unattended,
+        }))
+        .await
+        .unwrap();
+    let first = tokio::time::timeout(PATIENCE, call.events.recv())
+        .await
+        .expect("the lease answers");
+    match first {
+        Some(v1::event::Ev::DesktopUpdateReady(_)) => {
+            call.cancel().await;
+            let _ = call.finish().await;
+            Ok(())
+        }
+        Some(other) => panic!("unexpected lease event {other:?}"),
+        None => match call.finish().await {
+            Err(muster_rpc::Error::Remote {
+                code: v1::error::Code::Busy,
+                message,
+            }) => Err(message),
+            other => panic!("unexpected lease answer {other:?}"),
+        },
+    }
+}
+
+/// Waits until this Mac's unattended update waits for `reason`, or for
+/// nothing.
+async fn deferred(mac: &Mac, reason: Option<&str>) {
+    let started = Instant::now();
+    loop {
+        let got = lease(mac, true).await.err();
+        if got.as_deref() == reason {
+            return;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "{}: the update waits for {got:?}, not {reason:?}",
+            mac.name
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+const SHARED_WITH_A: &str = "busy: keyboard and mouse are being shared with Mac-A";
+const SHARED_WITH_B: &str = "busy: keyboard and mouse are being shared with Mac-B";
+
+/// While Mac-A's input is on Mac-B, an unattended update waits on both
+/// Macs, with a reason that names the other Mac (ADR 0429, extending ADR
+/// 0417's deferral set), and an attended update is still granted. Once
+/// Mac-A is home, neither waits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn update_deferred_while_sending_or_occupied() {
+    let (macs, a_desk, _b_desk, desk_view) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    deferred(a, None).await;
+    deferred(b, None).await;
+
+    a_desk.enter(b.id()).await.expect("admitted");
+    assert!(
+        a_desk
+            .send(vec![motion(center(&desk_view, b.id()), 1.0)])
+            .await
+    );
+    deferred(a, Some(SHARED_WITH_B)).await;
+    deferred(b, Some(SHARED_WITH_A)).await;
+    lease(a, false)
+        .await
+        .expect("an attended update is granted on Mac-A");
+    lease(b, false)
+        .await
+        .expect("an attended update is granted on Mac-B");
+
+    a_desk.leave().await;
+    deferred(a, None).await;
+    deferred(b, None).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A pointer parked on another Mac stops holding back that Mac's update
+/// after five minutes without input: heartbeats keep the admission, not
+/// the deferral (desk-and-displays §5.5, A16). The next input holds it
+/// again. Mac-A, whose input is still on Mac-B, waits all along.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parked_visitor_stops_deferring_after_idle() {
+    let (macs, a_desk, b_desk, desk_view) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let generation = a_desk.enter(b.id()).await.expect("admitted");
+    assert!(
+        a_desk
+            .send(vec![motion(center(&desk_view, b.id()), 1.0)])
+            .await
+    );
+    deferred(b, Some(SHARED_WITH_A)).await;
+
+    b_desk.idle_visitor(Duration::from_secs(5 * 60)).await;
+    deferred(b, None).await;
+    assert_eq!(
+        b_desk.snapshot().await.visitor,
+        Some((a.id(), generation)),
+        "the pointer is still parked on Mac-B"
+    );
+    deferred(a, Some(SHARED_WITH_B)).await;
+
+    assert!(
+        a_desk
+            .send(vec![motion(center(&desk_view, b.id()), -1.0)])
+            .await
+    );
+    deferred(b, Some(SHARED_WITH_A)).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Flowbar's running processes, as a test sets them.
+#[derive(Default)]
+struct Processes(std::sync::Mutex<Vec<RunningProcess>>);
+
+impl Processes {
+    fn set(&self, processes: &[&RunningProcess]) {
+        *self.0.lock().unwrap() = processes.iter().map(|p| (*p).clone()).collect();
+    }
+}
+
+impl ProcessLister for Processes {
+    fn named(&self, _: &str) -> Vec<RunningProcess> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+fn process(executable: &str, bundle_id: Option<&str>) -> RunningProcess {
+    RunningProcess {
+        executable: executable.into(),
+        bundle_id: bundle_id.map(str::to_string),
+    }
+}
+
+/// Flowbar's Universal Control and Muster's desk never run on one Mac (D2;
+/// desk-and-displays §14 item 16). While Flowbar's input helper runs,
+/// sharing that is on stops and this Mac's input comes home; turning
+/// sharing on and Resume are refused with "Disconnect Universal Control in
+/// Flowbar", never "quit Flowbar". Flowbar's main app, and a helper of that
+/// name in another bundle, change nothing, so after Disconnect in Flowbar,
+/// with Flowbar still running, sharing turns on again. No real process is
+/// looked at.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_input_helper_blocks_arm() {
+    let (macs, a_desk, _b_desk, _) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let processes = Arc::new(Processes::default());
+    a.set_desk_processes(processes.clone());
+    let flowbar = process(
+        "/Applications/Flowbar.app/Contents/MacOS/Flowbar",
+        Some(FLOWBAR_BUNDLE_ID),
+    );
+    let helper = process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    );
+    let elsewhere = process(
+        "/Applications/Other.app/Contents/MacOS/FlowbarInput",
+        Some("com.example.other"),
+    );
+    let refused = |answer: Result<v1::DeskStatus, String>| {
+        let error = answer.expect_err("refused");
+        assert!(
+            error.ends_with("Disconnect Universal Control in Flowbar"),
+            "{error}"
+        );
+        assert!(!error.to_lowercase().contains("quit"), "{error}");
+    };
+
+    // Flowbar runs with Universal Control disconnected: sharing arms.
+    processes.set(&[&flowbar, &elsewhere]);
+    owner(a, Op::SetEnabled(false)).await.unwrap();
+    owner(a, Op::SetEnabled(true))
+        .await
+        .expect("Flowbar's app alone does not block sharing");
+    a_desk.enter(b.id()).await.expect("admitted");
+
+    // Universal Control connects: sharing stops and Mac-A's input is home.
+    processes.set(&[&flowbar, &helper]);
+    until("Mac-A home", &a_desk, |s| s.source == SourceView::Home).await;
+    let stopped = status(a).await;
+    let policy = stopped.policy.unwrap();
+    assert!(!policy.enabled);
+    assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
+    assert_eq!(stopped.mode, v1::DeskMode::Interrupted as i32);
+
+    // Arming and Resume are refused; nothing is written.
+    refused(owner(a, Op::SetEnabled(true)).await);
+    refused(owner(a, Op::Resume(true)).await);
+    let kept = status(a).await.policy.unwrap();
+    assert!(!kept.enabled);
+    assert_eq!(kept.stopped_reason, FLOWBAR_STOPPED_REASON);
+
+    // Disconnect in Flowbar, which keeps running: sharing turns on again.
+    processes.set(&[&flowbar]);
+    let on = owner(a, Op::SetEnabled(true))
+        .await
+        .expect("sharing turns on after Disconnect");
+    let policy = on.policy.unwrap();
+    assert!(policy.enabled && policy.stopped_reason.is_empty());
+    a_desk.enter(b.id()).await.expect("admitted again");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// The Mac being driven notices each source Mac's first admission of the
+/// day once (menu-bar-ui §4.11), and a restarted desk does not repeat it:
+/// the day is kept in kv `desk.noticed`. Test adapters show no banner.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_admission_noticed_once_a_day() {
+    let (macs, a_desk, b_desk, _) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let on_b = |s: &DeskSnapshot| s.visitor.is_some_and(|(source, _)| source == a.id());
+    a_desk.enter(b.id()).await.expect("admitted");
+    let first = until("Mac-A on Mac-B", &b_desk, on_b).await;
+    assert_eq!(first.notices, [a.id()]);
+    a_desk.leave().await;
+    until("Mac-B free", &b_desk, |s| s.visitor.is_none()).await;
+    a_desk.enter(b.id()).await.expect("admitted again");
+    let again = until("Mac-A on Mac-B again", &b_desk, on_b).await;
+    assert_eq!(again.notices, [a.id()], "once a day");
+    a_desk.leave().await;
+
+    b.stop_desk().await;
+    let b_desk = desk(b, "B").await;
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    a_desk
+        .enter(b.id())
+        .await
+        .expect("admitted after the restart");
+    let restarted = until("Mac-A on the restarted Mac-B", &b_desk, on_b).await;
+    assert!(restarted.notices.is_empty(), "{:?}", restarted.notices);
+    a_desk.leave().await;
+
+    // Mac-A notices Mac-B's own first admission.
+    b_desk.enter(a.id()).await.expect("Mac-A admits Mac-B");
+    until("Mac-A noticed Mac-B", &a_desk, |s| s.notices == [b.id()]).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// The input permissions musterd reads for itself (R102-R105):
+/// `DeskStatus` carries them as read, with no restart needed while nothing
+/// changed since the adapter measured them; `DeviceState` shows Input
+/// Monitoring and Post Event on macOS. The owner's request answers with the
+/// values read again, an unknown permission is refused, and without a desk
+/// service there is nothing to read or ask.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn input_permissions_reported_and_requested() {
+    let macs = network(&[("Mac-A", "desktop")]).await;
+    let a = &macs[0];
+    share(a, true);
+    let _a_desk = threaded(a, one_display("A")).await;
+    ready(a).await;
+    let granted = v1::DeskAccess::Granted as i32;
+    let all_granted = v1::DeskPermissions {
+        accessibility: granted,
+        input_monitoring: granted,
+        listen_event: granted,
+        post_event: granted,
+        restart_required: false,
+    };
+    let started = Instant::now();
+    loop {
+        let read = status(a).await.permissions;
+        if read == Some(all_granted) {
+            break;
+        }
+        assert!(started.elapsed() < PATIENCE, "permissions {read:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let client = muster_rpc::Client::new(muster_local::connect(&a.socket_path()).await.unwrap());
+    let state = match client
+        .call(Req::DeviceInfo(v1::DeviceInfoRequest {}))
+        .await
+        .unwrap()
+    {
+        v1::response::Resp::DeviceInfo(info) => info.state.unwrap(),
+        other => panic!("{other:?}"),
+    };
+    let shown = if cfg!(target_os = "macos") {
+        "granted"
+    } else {
+        ""
+    };
+    assert_eq!(state.input_monitoring, shown);
+    assert_eq!(state.post_event, shown);
+
+    let asked = owner(a, Op::RequestPermission(1))
+        .await
+        .expect("Input Monitoring requested");
+    assert_eq!(asked.permissions, Some(all_granted));
+    let unknown = owner(a, Op::RequestPermission(9)).await.unwrap_err();
+    assert!(unknown.contains("Invalid"), "{unknown}");
+    let answer = client
+        .call(Req::DeviceRequestInputMonitoring(
+            v1::DeviceRequestInputMonitoringRequest {},
+        ))
+        .await;
+    if cfg!(target_os = "macos") {
+        match answer {
+            Ok(v1::response::Resp::DeviceInfo(info)) => {
+                assert_eq!(info.state.unwrap().input_monitoring, "granted")
+            }
+            other => panic!("{other:?}"),
+        }
+    } else {
+        assert!(answer.is_err());
+    }
+
+    a.stop_desk().await;
+    assert_eq!(status(a).await.permissions, None);
+    assert!(owner(a, Op::RequestPermission(1)).await.is_err());
+    a.shutdown().await;
 }

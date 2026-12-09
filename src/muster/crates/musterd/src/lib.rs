@@ -35,6 +35,10 @@ pub(crate) mod desk;
 pub mod desk_testing {
     pub use crate::desk::diagnostics::{Crossing, Diagnostics, Direction};
     pub use crate::desk::fake::{FakeAdapter, FakeDisplay, Injected};
+    pub use crate::desk::flowbar::{
+        BUNDLE_ID as FLOWBAR_BUNDLE_ID, INPUT_HELPER as FLOWBAR_INPUT_HELPER, ProcessLister,
+        RunningProcess, STOPPED_REASON as FLOWBAR_STOPPED_REASON,
+    };
     pub use crate::desk::held::FILE as HELD_FILE;
     pub use crate::desk::service::{
         CLOSE_CODE, DeskHandle, DeskSnapshot, PROTOCOL_CODE, PeerView, SourceView, UNBOUND_CODE,
@@ -1229,11 +1233,19 @@ impl Daemon {
 
     /// Work a daemon restart would interrupt, if any: the automatic updater
     /// waits for it to finish instead (ADR 0417). Console writes are drained
-    /// by the update lease itself.
+    /// by the update lease itself. Keyboard-and-mouse sharing extends the
+    /// set (ADR 0429): this Mac's input is on another Mac, or a visitor's
+    /// recent input is here.
     pub(crate) fn update_deferral(&self) -> Option<String> {
         #[cfg(any(windows, target_os = "macos"))]
         if self.desktop_occupancy.occupied() {
             return Some("a remote desktop session is open".into());
+        }
+        if let Some(peer) = self.desk.sharing_with() {
+            return Some(muster_i18n::t!(
+                desk::UPDATE_DEFERRED,
+                mac = desk::member_name(self, &peer)
+            ));
         }
         let turns = self.agent.as_ref().map_or(0, |a| a.cli_turns_running());
         (turns > 0).then(|| format!("{turns} CLI agent turn(s) running"))
@@ -1290,6 +1302,9 @@ impl Daemon {
                 }
             });
         }
+        // Only this daemon looks at the real processes for Flowbar's
+        // Universal Control helper.
+        self.desk.set_processes(desk::flowbar::libproc());
         desk::start_service(self, desk::adapter::Spec::Mac).await;
     }
 
@@ -1297,6 +1312,13 @@ impl Daemon {
     #[doc(hidden)]
     pub async fn stop_desk(&self) {
         desk::stop_service(self).await;
+    }
+
+    /// What the Flowbar guard lists running processes with (ADR 0429).
+    /// Tests only: no test daemon looks at the real processes.
+    #[doc(hidden)]
+    pub fn set_desk_processes(&self, lister: Arc<dyn desk_testing::ProcessLister>) {
+        self.desk.set_processes(lister);
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<()> {

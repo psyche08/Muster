@@ -9,15 +9,21 @@
 //! per-link measurements. [`adapter`] holds the input adapter (ADR 0429):
 //! on a macOS desktop the daemon runs the service with the macOS input
 //! adapter ([`mac`]), fed by the session signals ([`session`]) and keeping
-//! the crash record ([`held`]); tests run it with the [`fake`] adapter.
+//! the crash record ([`held`]); tests run it with the [`fake`] adapter. It
+//! also reports the input permissions, shows the first-admission notice
+//! ([`notice`]), holds unattended updates while this Mac shares
+//! ([`Desk::sharing_with`]) and keeps sharing off while Flowbar's Universal
+//! Control is connected ([`flowbar`]).
 
 pub(crate) mod adapter;
 pub(crate) mod diagnostics;
 pub(crate) mod engine;
 pub(crate) mod fake;
+pub(crate) mod flowbar;
 pub(crate) mod held;
 #[cfg(target_os = "macos")]
 pub(crate) mod mac;
+pub(crate) mod notice;
 pub(crate) mod policy;
 pub(crate) mod service;
 pub(crate) mod session;
@@ -29,6 +35,7 @@ use std::time::Duration;
 
 use muster_core::policy::{DeskGrant, DeskPolicy, DesktopPairing, TargetState};
 use muster_core::{DeviceId, DeviceKind};
+use muster_desk::shim::{Access, InputPermissions, PermissionRequest};
 use muster_proto::v1::{self, desk_request::Op};
 use muster_rpc::EventSink;
 
@@ -58,6 +65,20 @@ pub(crate) struct Desk {
     /// This Mac's session signals, which the signals thread writes and the
     /// macOS adapter's service reads (ADR 0429).
     feed: Arc<session::Feed>,
+    /// The Mac this Mac shares keyboard and mouse with now, as the desk
+    /// engine publishes it for the update deferral (ADR 0429).
+    sharing: Mutex<Option<DeviceId>>,
+    /// What the Flowbar guard lists processes with (ADR 0429).
+    processes: Mutex<Processes>,
+}
+
+/// The Flowbar guard's process lister; none by default.
+struct Processes(Arc<dyn flowbar::ProcessLister>);
+
+impl Default for Processes {
+    fn default() -> Processes {
+        Processes(Arc::new(flowbar::NoProcesses))
+    }
 }
 
 /// One desk write in progress. The kv writers in [`store`] take it, so
@@ -127,6 +148,67 @@ impl Desk {
     pub(crate) fn feed(&self) -> Arc<session::Feed> {
         self.feed.clone()
     }
+
+    /// The Mac this Mac shares keyboard and mouse with now (ADR 0429): the
+    /// Mac its own input is on, or the visitor here whose input was seen
+    /// in the last five minutes. While there is one, unattended updates
+    /// wait (extending ADR 0417's deferral set).
+    pub(crate) fn sharing_with(&self) -> Option<DeviceId> {
+        *self.sharing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn set_sharing(&self, peer: Option<DeviceId>) {
+        *self.sharing.lock().unwrap_or_else(PoisonError::into_inner) = peer;
+    }
+
+    pub(crate) fn processes(&self) -> Arc<dyn flowbar::ProcessLister> {
+        self.processes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .clone()
+    }
+
+    pub(crate) fn set_processes(&self, lister: Arc<dyn flowbar::ProcessLister>) {
+        self.processes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .0 = lister;
+    }
+
+    /// The input permissions as the running adapter last read them for
+    /// musterd itself (R102); `None` without a desk service.
+    pub(crate) fn permissions(&self) -> Option<InputPermissions> {
+        self.service()?.reach().permissions()
+    }
+}
+
+/// A permission as `DeviceState` shows it: "granted" or "missing" on macOS
+/// once the adapter read it, "" otherwise (ADR 0429).
+pub(crate) fn device_permission(
+    daemon: &Daemon,
+    access: fn(&InputPermissions) -> Access,
+) -> String {
+    if !cfg!(target_os = "macos") {
+        return String::new();
+    }
+    match daemon.desk.permissions().map(|p| access(&p)) {
+        None => String::new(),
+        Some(Access::Granted) => "granted".into(),
+        Some(Access::Denied | Access::NotDetermined) => "missing".into(),
+    }
+}
+
+/// The name a Mac has in this network, for display text.
+pub(crate) fn member_name(daemon: &Daemon, peer: &DeviceId) -> String {
+    daemon
+        .roster()
+        .read()
+        .unwrap()
+        .state()
+        .active(peer)
+        .map(|member| member.record.name.clone())
+        .unwrap_or_else(|| peer.short())
 }
 
 /// The will-sleep hook (ADR 0427, 0429): everything injected on this Mac is
@@ -166,6 +248,7 @@ pub(crate) async fn stop_service(daemon: &Daemon) {
         service.stopped().await;
     }
     daemon.desk.set_run_active(false);
+    daemon.desk.set_sharing(None);
 }
 
 /// Whether the privacy cover, Locked Use or the blackout is up. Any of them
@@ -266,6 +349,7 @@ pub(crate) async fn full_status(
             status.reasons = engine.reasons;
             status.peers = engine.peers;
             status.doc = engine.doc;
+            status.permissions = engine.permissions;
             status.diagnostics = engine.diagnostics;
         }
     }
@@ -304,8 +388,10 @@ pub(crate) async fn watch(daemon: &Daemon, events: &EventSink) -> Result<(), Err
 
 /// One of the local owner's requests other than `Watch`: the writes go
 /// through [`apply`]; Take Back, Resume, Apply and the diagnostics reset are
-/// the running engine's. An `AddMember` also sends the Mac an `Invite`
-/// (§6.5). A `false` release, resume or reset asks nothing.
+/// the running engine's, and a permission request the adapter's. An
+/// `AddMember` also sends the Mac an `Invite` (§6.5). A `false` release,
+/// resume or reset asks nothing. Turning sharing on and Resume are refused
+/// while Flowbar's Universal Control is connected ([`flowbar`]).
 pub(crate) async fn request(daemon: &Daemon, op: Op) -> Result<(), Error> {
     match op {
         Op::Release(false) | Op::Resume(false) | Op::ResetDiagnostics(false) => {}
@@ -315,7 +401,15 @@ pub(crate) async fn request(daemon: &Daemon, op: Op) -> Result<(), Error> {
                 .await
                 .ok_or_else(stopped)?;
         }
+        Op::SetEnabled(true) => {
+            flowbar::refuse_if_live(daemon).await?;
+            apply(daemon, Op::SetEnabled(true))?;
+        }
+        Op::RequestPermission(which) => {
+            request_permission(daemon, permission_request(which)?).await?;
+        }
         Op::Resume(true) => {
+            flowbar::refuse_if_live(daemon).await?;
             running(daemon)?
                 .ask(service::Command::Resume)
                 .await
@@ -372,6 +466,37 @@ fn running(daemon: &Daemon) -> Result<Arc<service::DeskService>, Error> {
     daemon.desk.service().ok_or_else(stopped)
 }
 
+/// The input-spec `mi_request` value of `DeskRequest.request_permission`.
+fn permission_request(which: u32) -> Result<PermissionRequest, Error> {
+    Ok(match which {
+        0 => PermissionRequest::Accessibility,
+        1 => PermissionRequest::InputMonitoring,
+        2 => PermissionRequest::ListenEvent,
+        3 => PermissionRequest::PostEvent,
+        _ => {
+            return Err(Error::Invalid(format!(
+                "no input permission numbered {which}"
+            )));
+        }
+    })
+}
+
+/// One prompt for one grant, asked by musterd for itself on the owner's
+/// explicit action (R79, R105), then the values re-read. The running
+/// adapter asks: on macOS its engine thread.
+pub(crate) async fn request_permission(
+    daemon: &Daemon,
+    which: PermissionRequest,
+) -> Result<InputPermissions, Error> {
+    let service = running(daemon)?;
+    let after = tokio::task::spawn_blocking(move || service.reach().request(which))
+        .await
+        .map_err(|error| Error::Unavailable(error.to_string()))??;
+    log::info!("desk: {which:?} requested");
+    let _ = daemon.changed.send(());
+    Ok(after)
+}
+
 fn stopped() -> Error {
     Error::Unavailable("the desk service is not running on this Mac".into())
 }
@@ -397,7 +522,11 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
     let kv = DeskStore::new(daemon.store());
     let edited = match op {
         Op::Watch(_) => return Err(Error::Invalid("watch is not a write".into())),
-        Op::Release(_) | Op::Resume(_) | Op::ApplyLayout(_) | Op::ResetDiagnostics(_) => {
+        Op::Release(_)
+        | Op::Resume(_)
+        | Op::ApplyLayout(_)
+        | Op::ResetDiagnostics(_)
+        | Op::RequestPermission(_) => {
             return Err(Error::Invalid(
                 "the desk engine answers this request".into(),
             ));

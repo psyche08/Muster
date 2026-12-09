@@ -24,6 +24,10 @@
 //!   adapter failure.
 //! - **Exit (R144).** An orderly stop joins the engine thread, which
 //!   destroys the handle (`muster_input_destroy`) before the daemon exits.
+//! - **Permissions (R102, R104, R105).** The engine thread reads the grants
+//!   for musterd itself when it prepares, every [`PERMISSIONS_EVERY`] and
+//!   after a request; the last read is kept for `DeviceState` and
+//!   `DeskStatus`. It never prompts by itself.
 //!
 //! The same wiring drives the fake adapter on an engine thread of the same
 //! kind ([`Spawner::Fake`]), so tests cover it without a tap, a posted
@@ -44,7 +48,9 @@ use muster_desk::policy::{
     Recovery, Report, TapRetry, TapRetryPlan,
 };
 use muster_desk::rate::{Enqueued, InboundQueue};
-use muster_desk::shim::{Shim, ShimError, ShimResult, TapLocation, TapOption, capture_mask};
+use muster_desk::shim::{
+    InputPermissions, Shim, ShimError, ShimResult, TapLocation, TapOption, capture_mask,
+};
 use muster_desk::source::{EscapeKind, Outgoing};
 use muster_desk::validate::{Gates, MAX_MESSAGE_BYTES};
 use muster_desk::{Panel, Refusal, ReleaseTrigger, TargetConfig, TargetEngine};
@@ -56,6 +62,10 @@ use tokio::sync::mpsc;
 use super::fake::{FakeAdapter, FakeDisplay, Injected};
 use super::held::HeldFile;
 use super::session::Feed;
+
+/// How often the engine thread reads the input permissions again (R105:
+/// at least every 5 s while Settings shows them).
+const PERMISSIONS_EVERY: Duration = Duration::from_secs(5);
 
 /// What a job may use on the engine thread.
 pub(crate) trait Side {
@@ -378,6 +388,10 @@ pub(crate) struct ThreadSide {
     feed: Arc<Feed>,
     /// What the engine thread was last told about the desk being active.
     active: Option<bool>,
+    /// The engine thread's last permission read, which `Reach` shares.
+    permissions: Arc<Mutex<Option<InputPermissions>>>,
+    /// When this side last queued a permission read.
+    permissions_read_ns: Option<u64>,
 }
 
 impl ThreadSide {
@@ -413,11 +427,33 @@ impl ThreadSide {
             inhibit,
             feed,
             active: None,
+            permissions: Arc::default(),
+            permissions_read_ns: None,
         }
     }
 
     pub(crate) fn advertises(&self) -> bool {
         self.advertises
+    }
+
+    /// The macOS input adapter, not the fake one on a thread of its kind.
+    pub(crate) fn is_mac(&self) -> bool {
+        matches!(*self.spawner, Spawner::Mac)
+    }
+
+    /// The slot `Reach` reads the last permission read from, and a request
+    /// writes.
+    pub(crate) fn permissions_slot(&self) -> Arc<Mutex<Option<InputPermissions>>> {
+        self.permissions.clone()
+    }
+
+    /// The last permission read, and whether musterd must restart before
+    /// it takes effect (R104).
+    pub(crate) fn permissions(&self) -> Option<(InputPermissions, bool)> {
+        let read = (*lock(&self.permissions))?;
+        let restart =
+            super::adapter::restart_required(&read, self.readiness.capabilities().as_ref());
+        Some((read, restart))
     }
 
     /// The slot the will-sleep hook and Locked Use read the runner from.
@@ -573,6 +609,20 @@ impl ThreadSide {
                 .is_ok()
         {
             self.active = Some(active);
+        }
+        let read_due = self
+            .permissions_read_ns
+            .is_none_or(|at| now_ns.saturating_sub(at) >= PERMISSIONS_EVERY.as_nanos() as u64);
+        if read_due {
+            let slot = self.permissions.clone();
+            let read: Job = Box::new(move |side| {
+                if let Ok(read) = side.parts().1.permissions() {
+                    *lock(&slot) = Some(read);
+                }
+            });
+            if runner.run(read).is_ok() {
+                self.permissions_read_ns = Some(now_ns);
+            }
         }
         let waiting: Vec<DeviceId> = self
             .inbound
@@ -737,12 +787,13 @@ impl ThreadSide {
     /// The first job of a start: crash recovery before anything is armed
     /// (R144), a recorded inhibit (R94), then readiness (R143).
     fn prepare(&mut self, runner: &dyn Runner) {
-        let (held, inhibit, tx, run, capture) = (
+        let (held, inhibit, tx, run, capture, slot) = (
             self.held.clone(),
             self.inhibit.clone(),
             self.tx.clone(),
             self.run,
             self.capture,
+            self.permissions.clone(),
         );
         let job: Job = Box::new(move |side| {
             let record = lock(&held).read();
@@ -756,6 +807,11 @@ impl ThreadSide {
                 })
             };
             let capabilities = side.prepare(capture);
+            // What the capabilities were measured under, for `DeviceState`
+            // and `DeskStatus` (R102).
+            if let Ok(read) = side.parts().1.permissions() {
+                *lock(&slot) = Some(read);
+            }
             let _ = tx.send(Message {
                 run,
                 kind: Kind::Prepared {

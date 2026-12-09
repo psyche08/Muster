@@ -26,6 +26,10 @@
 //! after a lost link a new `Enter` to the Mac it was on and to no other
 //! (§4.6 step 5).
 //!
+//! **Sharing (ADR 0429).** The engine publishes whom this Mac shares
+//! keyboard and mouse with, for the update deferral, and records each
+//! source Mac's first admission of the day for the notice.
+//!
 //! **Document.** The replica merges each `DeskDoc` from a Mac this Mac holds
 //! an entry for, publishes local writes (a re-arrange, an Apply, the chord,
 //! Resume) to every link, and is persisted in kv `desk.doc` with the other
@@ -48,6 +52,7 @@ use muster_desk::doc::{DocError, InventoryMerge, LayoutMerge, Stored};
 use muster_desk::event::{DeskBody, DeskEvent, DeskPoint, Epoch, SourceTime};
 use muster_desk::policy::Suspension;
 use muster_desk::run::{RunError, RunMerge, RunReason, Transition, mint_epoch};
+use muster_desk::shim::{Access, InputPermissions};
 use muster_desk::validate::Gates;
 use muster_desk::wire::{self, Features, Incoming, ProtocolErrors, Rights, StreamRole};
 use muster_desk::{
@@ -71,6 +76,11 @@ use super::session::Feed;
 use super::store::{DeskStore, Invite, StoredDoc};
 use crate::{Daemon, Error};
 
+/// A visitor whose input this Mac has not seen for this long no longer
+/// holds back an unattended update (desk-and-displays §5.5).
+const OCCUPANT_IDLE: Duration = Duration::from_secs(5 * 60);
+/// At most this many first-admission notices are kept for the snapshot.
+const NOTICES_KEPT: usize = 16;
 /// The engine's tick.
 const TICK: Duration = Duration::from_millis(50);
 /// Heartbeats while a stream is admitted or entering on the link, and
@@ -258,6 +268,15 @@ enum Source {
     },
 }
 
+/// When the visitor's input was last seen here (ADR 0429).
+struct VisitorInput {
+    source: DeviceId,
+    generation: u64,
+    seen: Instant,
+    /// How much older a test made it.
+    aged: Duration,
+}
+
 pub(crate) struct Engine {
     daemon: Weak<Daemon>,
     me: DeviceId,
@@ -295,6 +314,11 @@ pub(crate) struct Engine {
     enabled: bool,
     /// The last status published to `daemon.changed`, without RTTs.
     published: Option<EngineStatus>,
+    /// The admitted visitor's last input (ADR 0429).
+    visitor_input: Option<VisitorInput>,
+    /// The source Macs whose first admission of the day was noticed here,
+    /// oldest first.
+    notices: Vec<DeviceId>,
 }
 
 impl Engine {
@@ -381,6 +405,8 @@ impl Engine {
             invites: HashMap::new(),
             enabled,
             published: None,
+            visitor_input: None,
+            notices: Vec::new(),
         };
         engine.refresh_members(daemon);
         engine.publish_run();
@@ -441,6 +467,7 @@ impl Engine {
         if let Some(daemon) = self.daemon.upgrade() {
             self.persist(&daemon);
             daemon.desk.set_run_active(false);
+            daemon.desk.set_sharing(None);
         }
     }
 
@@ -1270,6 +1297,13 @@ impl Engine {
         match answer {
             Answer::Admit { generation, .. } => {
                 log::info!("desk: admitted {} (generation {generation})", peer.short());
+                self.visitor_input = Some(VisitorInput {
+                    source: peer,
+                    generation,
+                    seen: now,
+                    aged: Duration::ZERO,
+                });
+                self.first_admission(daemon, peer);
                 if self.admit_delay.is_zero() {
                     self.push(id, frame);
                 } else {
@@ -1286,6 +1320,15 @@ impl Engine {
     fn target_input(&mut self, daemon: &Arc<Daemon>, id: u64, peer: DeviceId, batch: wire::Batch) {
         let now_ns = self.now_ns();
         let fresh = self.seat.input(&peer, id, batch.generation, now_ns);
+        if fresh {
+            // Input, not the heartbeats that keep a parked pointer here.
+            self.visitor_input = Some(VisitorInput {
+                source: peer,
+                generation: batch.generation,
+                seen: Instant::now(),
+                aged: Duration::ZERO,
+            });
+        }
         let run_active = self.replica.run().active();
         let conditions = self.conditions(daemon, run_active);
         let granted = policy::grants(daemon, &peer, conditions.locked(), run_active);
@@ -1369,6 +1412,42 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// The first-admission notice (menu-bar-ui §4.11): once per source Mac
+    /// per local day; only the macOS input adapter's daemon shows it.
+    fn first_admission(&mut self, daemon: &Daemon, peer: DeviceId) {
+        if !super::notice::first_today(daemon, peer) {
+            return;
+        }
+        if self.notices.len() >= NOTICES_KEPT {
+            self.notices.remove(0);
+        }
+        self.notices.push(peer);
+        #[cfg(target_os = "macos")]
+        if self.adapter.shows_notices() {
+            super::notice::show(super::member_name(daemon, &peer));
+        }
+    }
+
+    /// The Mac this Mac shares keyboard and mouse with now (§5.5): the Mac
+    /// it sends to, or a visitor whose input was seen here in the last
+    /// [`OCCUPANT_IDLE`]. A visitor that holds a key or button is one of
+    /// them: its source sends `Held` at least every 250 ms while anything
+    /// is held, and this Mac releases what it holds after 1 s without
+    /// input (R120). A pointer parked here, kept only by heartbeats, is
+    /// not.
+    fn sharing_with(&self, now: Instant) -> Option<DeviceId> {
+        if let Source::Sending { target, .. } = self.source {
+            return Some(target);
+        }
+        let visitor = self.seat.visitor()?;
+        let input = self.visitor_input.as_ref()?;
+        let idle = now.saturating_duration_since(input.seen) + input.aged;
+        (input.source == visitor.source()
+            && input.generation == visitor.generation()
+            && idle < OCCUPANT_IDLE)
+            .then_some(input.source)
     }
 
     /// An admission ended: release what the visitor holds and tell it when
@@ -1883,6 +1962,7 @@ impl Engine {
         self.connect_due(daemon, now);
         self.resume_due(now, conditions.enabled);
         self.publish_run();
+        daemon.desk.set_sharing(self.sharing_with(Instant::now()));
         self.persist(daemon);
         self.publish_changes(daemon);
     }
@@ -2195,6 +2275,12 @@ impl Engine {
                 self.admit_delay = delay;
                 let _ = reply.send(());
             }
+            Command::IdleVisitor(by, reply) => {
+                if let Some(input) = self.visitor_input.as_mut() {
+                    input.aged += by;
+                }
+                let _ = reply.send(());
+            }
         }
     }
 
@@ -2395,11 +2481,14 @@ impl Engine {
         let run_active = self.replica.run().active();
         let conditions = self.conditions(daemon, run_active);
         let reasons = conditions.reasons();
+        // Sharing that stopped by itself, for repeated interruptions or
+        // Flowbar's Universal Control (ADR 0429), is INTERRUPTED; the
+        // reason is `stopped_reason`.
         let (enabled, interrupted, entries) = {
             let policy = daemon.policy().read().unwrap();
             (
                 policy.desk.enabled,
-                policy.desk.stopped_reason.as_deref() == Some("interrupted"),
+                policy.desk.stopped_reason.is_some(),
                 policy.desk.grants.keys().copied().collect::<BTreeSet<_>>(),
             )
         };
@@ -2534,6 +2623,10 @@ impl Engine {
                     .map(DeviceId::to_hex)
                     .collect(),
             }),
+            permissions: self
+                .adapter
+                .permissions()
+                .map(|(read, restart_required)| permissions(&read, restart_required)),
             diagnostics: with_diagnostics.then(|| {
                 self.diagnostics
                     .report(|peer| path(policy::path(daemon, peer)))
@@ -2583,6 +2676,7 @@ impl Engine {
             last_revoke: self.last_revoke,
             peers,
             parked: self.peers.values().map(|p| p.parked.len()).sum(),
+            notices: self.notices.clone(),
         }
     }
 }
@@ -2694,6 +2788,25 @@ fn restore(me: DeviceId, stored: &StoredDoc) -> Result<Replica, String> {
         },
     )
     .map_err(|e| e.to_string())
+}
+
+fn access(access: Access) -> v1::DeskAccess {
+    match access {
+        Access::Granted => v1::DeskAccess::Granted,
+        Access::Denied => v1::DeskAccess::Denied,
+        Access::NotDetermined => v1::DeskAccess::NotDetermined,
+    }
+}
+
+/// `DeskStatus.permissions` (R104).
+fn permissions(read: &InputPermissions, restart_required: bool) -> v1::DeskPermissions {
+    v1::DeskPermissions {
+        accessibility: access(read.accessibility) as i32,
+        input_monitoring: access(read.input_monitoring) as i32,
+        listen_event: access(read.listen_event) as i32,
+        post_event: access(read.post_event) as i32,
+        restart_required,
+    }
 }
 
 fn availability(availability: Availability) -> v1::DeskAvailability {

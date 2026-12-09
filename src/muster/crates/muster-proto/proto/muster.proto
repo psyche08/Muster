@@ -193,6 +193,9 @@ message Request {
     DeskRequest desk = 346;
     // Local owner only for now: this Mac's display brightness (ADR 0432).
     MonitorsRequest monitors = 347;
+    // Local owner only: the Input Monitoring prompt, asked by musterd for
+    // itself (ADR 0429). Answers DeviceInfo.
+    DeviceRequestInputMonitoringRequest device_request_input_monitoring = 348;
   }
 }
 
@@ -486,6 +489,9 @@ message DeviceInfo {
 message DeviceRequestAccessibilityRequest {}
 message DeviceRequestAutomationRequest {}
 message DeviceRequestScreenRecordingRequest {}
+// Input Monitoring for keyboard-and-mouse sharing (ADR 0429); the answer
+// comes back as DeviceState.input_monitoring.
+message DeviceRequestInputMonitoringRequest {}
 
 // A platform diagnostic for the desktop's own user (local socket only),
 // e.g. what = "ax-dump", arg = "Claude": the answer is DebugText.
@@ -536,6 +542,13 @@ message DeviceState {
   bool desktop_host_available = 20; // local package contains its host helper
   bool desktop_viewer_available = 21; // local package contains its native player
   DisplayBlackout blackout = 18; // present when this desktop offers the mode
+  // "" where the OS has no such permission or the desk input adapter has not
+  // read it yet; "granted" | "missing" on macOS, as musterd reads them for
+  // itself (ADR 0429; keyboard-and-mouse sharing): Input Monitoring
+  // (IOHIDCheckAccess, listen) and Post Event (CGPreflightPostEventAccess,
+  // what lets another Mac drive this one).
+  string input_monitoring = 22;
+  string post_event = 23;
 }
 
 message DisplayBlackout {
@@ -864,6 +877,12 @@ message DeskRequest {
     bool resume = 9;                 // after a stop: the desk runs again in a new epoch; needs sharing on
     DeskOptions set_options = 10;
     DeskLayoutApply apply_layout = 11;
+    // One prompt for one missing grant, asked by musterd for itself on an
+    // explicit owner action; never automatic (ADR 0429, input-spec R105).
+    // The input-spec mi_request value: 0 Accessibility, 1 Input Monitoring,
+    // 2 Listen Event, 3 Post Event. Answers DeskStatus with the values
+    // re-read.
+    uint32 request_permission = 14;
     bool reset_diagnostics = 15;     // starts a new diagnostics window
   }
 }
@@ -1110,9 +1129,31 @@ message DeskStatus {
   repeated DeskPeerStatus peers = 4;
   repeated DeskInvite invites = 5;      // pending, oldest first
   DeskDocSummary doc = 6;
+  DeskPermissions permissions = 7;      // absent while no input adapter has read them
   DeskDiagnostics diagnostics = 8;      // one-shot answers only, never on the watch stream
   map<string, uint32> color_slots = 9;  // device id -> identity colour slot
-  // Field 7 (permissions) belongs to a later desk slice (ADR 0429).
+}
+
+// A grant as macOS answers musterd's own preflight (input-spec R104 Access).
+enum DeskAccess {
+  DESK_ACCESS_UNKNOWN = 0;         // not read
+  DESK_ACCESS_GRANTED = 1;
+  DESK_ACCESS_DENIED = 2;
+  DESK_ACCESS_NOT_DETERMINED = 3;  // never asked
+}
+
+// This Mac's keyboard-and-mouse permissions as the input adapter reads them
+// for musterd itself (ADR 0429; input-spec R102-R105). Codes only.
+message DeskPermissions {
+  DeskAccess accessibility = 1;
+  DeskAccess input_monitoring = 2;
+  DeskAccess listen_event = 3;
+  DeskAccess post_event = 4;
+  // A grant reads as given but the adapter measured without it (a tap that
+  // failed, key bits cleared, or Post Event granted after the adapter
+  // started): macOS caches grants per process, so musterd must restart
+  // (R104; the ADR 0227 full restart).
+  bool restart_required = 5;
 }
 
 // --------------------------------------------------------------- monitors

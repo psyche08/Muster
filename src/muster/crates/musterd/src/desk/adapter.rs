@@ -10,8 +10,9 @@
 //!
 //! Either way the crash record `desk.held` follows what the target engine
 //! holds (R144), the will-sleep hook releases everything injected before
-//! the sleep is acknowledged, and Locked Use's inhibit fence (R94) is
-//! answered here.
+//! the sleep is acknowledged, Locked Use's inhibit fence (R94) is answered
+//! here, and the input permissions musterd reads for itself (R102) are
+//! read and requested here.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -22,15 +23,19 @@ use std::time::Instant;
 use muster_core::DeviceId;
 use muster_desk::doc::InventoryPanel;
 use muster_desk::event::{DeskEvent, DeskPoint, Epoch};
-use muster_desk::policy::{Availability, Inhibit, InhibitAck, ReadinessState, Suspension, recover};
+use muster_desk::policy::{
+    Availability, Inhibit, InhibitAck, InputCapabilities, ReadinessState, Suspension, recover,
+};
 #[cfg(target_os = "macos")]
-use muster_desk::shim::{Shim, ShimError};
+use muster_desk::shim::ShimError;
+use muster_desk::shim::{Access, InputPermissions, PermissionRequest, Shim};
 use muster_desk::validate::Gates;
 use muster_desk::{Panel, Refusal, ReleaseTrigger, TargetConfig, TargetEngine};
 
 use super::fake::{FakeAdapter, FakeDisplay, Injected};
 use super::held::HeldFile;
 use super::session::Feed;
+use crate::Error;
 
 #[cfg(target_os = "macos")]
 use super::mac::{self, Runner, Spawner, ThreadSide};
@@ -44,6 +49,25 @@ pub(crate) const RELEASE_BEFORE_SLEEP: Duration = Duration::from_millis(900);
 #[cfg(target_os = "macos")]
 pub(crate) const INHIBIT_TIMEOUT: Duration =
     Duration::from_nanos(muster_desk::policy::INHIBIT_ACK_TIMEOUT_NS);
+
+/// How long a permission request waits for the engine thread. The request
+/// functions answer at once, "no" while the person has not decided (R79).
+#[cfg(target_os = "macos")]
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Whether musterd must restart before a grant takes effect (R104): the
+/// adapter measured a failed tap or cleared key bits under a granted
+/// preflight, or it measured no injection and Post Event reads as granted
+/// now. macOS caches grants per process, so only a new process sees them.
+pub(crate) fn restart_required(
+    read: &InputPermissions,
+    measured: Option<&InputCapabilities>,
+) -> bool {
+    measured.is_some_and(|capabilities| {
+        capabilities.restart_required
+            || (!capabilities.inject && read.post_event == Access::Granted)
+    })
+}
 
 /// Which adapter a desk service runs with.
 pub(crate) enum Spec {
@@ -123,6 +147,7 @@ impl Adapter {
             route: Route::Thread {
                 runner: side.runner_slot(),
                 held: side.held(),
+                permissions: side.permissions_slot(),
             },
         };
         (Adapter::Thread(Box::new(side)), reach)
@@ -162,6 +187,32 @@ impl Adapter {
             Adapter::Fake(local) => lock(local).shim.readiness(),
             #[cfg(target_os = "macos")]
             Adapter::Thread(side) => side.readiness(),
+        }
+    }
+
+    /// The input permissions as last read for musterd itself, and whether
+    /// musterd must restart before they take effect (R104). The fake
+    /// adapter in the task is read now and measures nothing; an engine
+    /// thread reads them when it prepares, every 5 s, and after a request.
+    pub(crate) fn permissions(&self) -> Option<(InputPermissions, bool)> {
+        match self {
+            Adapter::Fake(local) => lock(local)
+                .shim
+                .permissions()
+                .ok()
+                .map(|read| (read, false)),
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.permissions(),
+        }
+    }
+
+    /// Whether this adapter shows the first-admission notice: only the
+    /// macOS input adapter does, so tests never open a banner.
+    pub(crate) fn shows_notices(&self) -> bool {
+        match self {
+            Adapter::Fake(_) => false,
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.is_mac(),
         }
     }
 
@@ -394,6 +445,8 @@ enum Route {
     Thread {
         runner: Arc<Mutex<Option<Arc<dyn Runner>>>>,
         held: Arc<Mutex<HeldFile>>,
+        /// The engine thread's last permission read.
+        permissions: Arc<Mutex<Option<InputPermissions>>>,
     },
 }
 
@@ -417,7 +470,7 @@ impl Reach {
                 held.observe(target);
             }
             #[cfg(target_os = "macos")]
-            Route::Thread { runner, held } => {
+            Route::Thread { runner, held, .. } => {
                 let Some(runner) = lock(runner).clone() else {
                     return;
                 };
@@ -456,7 +509,7 @@ impl Reach {
                 lock(&self.inhibit).apply(shim, target)
             }
             #[cfg(target_os = "macos")]
-            Route::Thread { runner, held } => {
+            Route::Thread { runner, held, .. } => {
                 let Some(runner) = lock(runner).clone() else {
                     return lock(&self.inhibit).record();
                 };
@@ -501,6 +554,56 @@ impl Reach {
                     INHIBIT_TIMEOUT,
                 )
                 .unwrap_or(false)
+            }
+        }
+    }
+}
+
+impl Reach {
+    /// The input permissions as last read for musterd itself (R102):
+    /// `DeviceState.input_monitoring` and `post_event`. The fake adapter in
+    /// the task is read now; an engine thread's last read is kept.
+    pub(crate) fn permissions(&self) -> Option<InputPermissions> {
+        match &self.route {
+            Route::Local(local) => lock(local).shim.permissions().ok(),
+            #[cfg(target_os = "macos")]
+            Route::Thread { permissions, .. } => *lock(permissions),
+        }
+    }
+
+    /// One prompt for one grant, then every value re-read (R79, R105). On
+    /// an engine thread it runs as a job, within [`REQUEST_TIMEOUT`]; the
+    /// caller is off the async runtime.
+    pub(crate) fn request(&self, which: PermissionRequest) -> Result<InputPermissions, Error> {
+        let refused =
+            |error| Error::Unavailable(format!("the permission was not requested: {error:?}"));
+        match &self.route {
+            Route::Local(local) => lock(local).shim.request(which).map_err(refused),
+            #[cfg(target_os = "macos")]
+            Route::Thread {
+                runner,
+                permissions,
+                ..
+            } => {
+                let runner = lock(runner)
+                    .clone()
+                    .ok_or_else(|| Error::Unavailable("the input adapter is not running".into()))?;
+                let slot = permissions.clone();
+                let after = mac::call(
+                    &*runner,
+                    move |side| {
+                        let after = side.parts().1.request(which);
+                        if let Ok(read) = after {
+                            *lock(&slot) = Some(read);
+                        }
+                        after
+                    },
+                    REQUEST_TIMEOUT,
+                )
+                .map_err(|error| {
+                    Error::Unavailable(format!("the input adapter did not answer: {error:?}"))
+                })?;
+                after.map_err(refused)
             }
         }
     }

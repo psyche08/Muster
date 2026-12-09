@@ -611,6 +611,9 @@ export namespace muster {
 
             /** Request monitors */
             monitors?: (muster.v1.IMonitorsRequest|null);
+
+            /** Request deviceRequestInputMonitoring */
+            deviceRequestInputMonitoring?: (muster.v1.IDeviceRequestInputMonitoringRequest|null);
         }
 
         /** Represents a Request. */
@@ -874,8 +877,11 @@ export namespace muster {
             /** Request monitors. */
             public monitors?: (muster.v1.IMonitorsRequest|null);
 
+            /** Request deviceRequestInputMonitoring. */
+            public deviceRequestInputMonitoring?: (muster.v1.IDeviceRequestInputMonitoringRequest|null);
+
             /** Request req. */
-            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors");
+            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring");
 
             /**
              * Creates a new Request instance using the specified properties.
@@ -3344,6 +3350,52 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a DeviceRequestInputMonitoringRequest. */
+        interface IDeviceRequestInputMonitoringRequest {
+        }
+
+        /** Represents a DeviceRequestInputMonitoringRequest. */
+        class DeviceRequestInputMonitoringRequest implements IDeviceRequestInputMonitoringRequest {
+
+            /**
+             * Constructs a new DeviceRequestInputMonitoringRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeviceRequestInputMonitoringRequest);
+
+            /**
+             * Creates a new DeviceRequestInputMonitoringRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeviceRequestInputMonitoringRequest instance
+             */
+            public static create(properties?: muster.v1.IDeviceRequestInputMonitoringRequest): muster.v1.DeviceRequestInputMonitoringRequest;
+
+            /**
+             * Encodes the specified DeviceRequestInputMonitoringRequest message. Does not implicitly {@link muster.v1.DeviceRequestInputMonitoringRequest.verify|verify} messages.
+             * @param message DeviceRequestInputMonitoringRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeviceRequestInputMonitoringRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeviceRequestInputMonitoringRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeviceRequestInputMonitoringRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeviceRequestInputMonitoringRequest;
+
+            /**
+             * Gets the default type url for DeviceRequestInputMonitoringRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of a DeviceDebugRequest. */
         interface IDeviceDebugRequest {
 
@@ -3571,6 +3623,12 @@ export namespace muster {
 
             /** DeviceState blackout */
             blackout?: (muster.v1.IDisplayBlackout|null);
+
+            /** DeviceState inputMonitoring */
+            inputMonitoring?: (string|null);
+
+            /** DeviceState postEvent */
+            postEvent?: (string|null);
         }
 
         /** Represents a DeviceState. */
@@ -3644,6 +3702,12 @@ export namespace muster {
 
             /** DeviceState blackout. */
             public blackout?: (muster.v1.IDisplayBlackout|null);
+
+            /** DeviceState inputMonitoring. */
+            public inputMonitoring: string;
+
+            /** DeviceState postEvent. */
+            public postEvent: string;
 
             /**
              * Creates a new DeviceState instance using the specified properties.
@@ -6618,6 +6682,9 @@ export namespace muster {
             /** DeskRequest applyLayout */
             applyLayout?: (muster.v1.IDeskLayoutApply|null);
 
+            /** DeskRequest requestPermission */
+            requestPermission?: (number|null);
+
             /** DeskRequest resetDiagnostics */
             resetDiagnostics?: (boolean|null);
         }
@@ -6664,11 +6731,14 @@ export namespace muster {
             /** DeskRequest applyLayout. */
             public applyLayout?: (muster.v1.IDeskLayoutApply|null);
 
+            /** DeskRequest requestPermission. */
+            public requestPermission?: (number|null);
+
             /** DeskRequest resetDiagnostics. */
             public resetDiagnostics?: (boolean|null);
 
             /** DeskRequest op. */
-            public op?: ("watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"resetDiagnostics");
+            public op?: ("watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"requestPermission"|"resetDiagnostics");
 
             /**
              * Creates a new DeskRequest instance using the specified properties.
@@ -7935,6 +8005,9 @@ export namespace muster {
             /** DeskStatus doc */
             doc?: (muster.v1.IDeskDocSummary|null);
 
+            /** DeskStatus permissions */
+            permissions?: (muster.v1.IDeskPermissions|null);
+
             /** DeskStatus diagnostics */
             diagnostics?: (muster.v1.IDeskDiagnostics|null);
 
@@ -7969,6 +8042,9 @@ export namespace muster {
             /** DeskStatus doc. */
             public doc?: (muster.v1.IDeskDocSummary|null);
 
+            /** DeskStatus permissions. */
+            public permissions?: (muster.v1.IDeskPermissions|null);
+
             /** DeskStatus diagnostics. */
             public diagnostics?: (muster.v1.IDeskDiagnostics|null);
 
@@ -8002,6 +8078,90 @@ export namespace muster {
 
             /**
              * Gets the default type url for DeskStatus
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** DeskAccess enum. */
+        enum DeskAccess {
+            DESK_ACCESS_UNKNOWN = 0,
+            DESK_ACCESS_GRANTED = 1,
+            DESK_ACCESS_DENIED = 2,
+            DESK_ACCESS_NOT_DETERMINED = 3
+        }
+
+        /** Properties of a DeskPermissions. */
+        interface IDeskPermissions {
+
+            /** DeskPermissions accessibility */
+            accessibility?: (muster.v1.DeskAccess|null);
+
+            /** DeskPermissions inputMonitoring */
+            inputMonitoring?: (muster.v1.DeskAccess|null);
+
+            /** DeskPermissions listenEvent */
+            listenEvent?: (muster.v1.DeskAccess|null);
+
+            /** DeskPermissions postEvent */
+            postEvent?: (muster.v1.DeskAccess|null);
+
+            /** DeskPermissions restartRequired */
+            restartRequired?: (boolean|null);
+        }
+
+        /** Represents a DeskPermissions. */
+        class DeskPermissions implements IDeskPermissions {
+
+            /**
+             * Constructs a new DeskPermissions.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeskPermissions);
+
+            /** DeskPermissions accessibility. */
+            public accessibility: muster.v1.DeskAccess;
+
+            /** DeskPermissions inputMonitoring. */
+            public inputMonitoring: muster.v1.DeskAccess;
+
+            /** DeskPermissions listenEvent. */
+            public listenEvent: muster.v1.DeskAccess;
+
+            /** DeskPermissions postEvent. */
+            public postEvent: muster.v1.DeskAccess;
+
+            /** DeskPermissions restartRequired. */
+            public restartRequired: boolean;
+
+            /**
+             * Creates a new DeskPermissions instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeskPermissions instance
+             */
+            public static create(properties?: muster.v1.IDeskPermissions): muster.v1.DeskPermissions;
+
+            /**
+             * Encodes the specified DeskPermissions message. Does not implicitly {@link muster.v1.DeskPermissions.verify|verify} messages.
+             * @param message DeskPermissions message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeskPermissions, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeskPermissions message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeskPermissions
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeskPermissions;
+
+            /**
+             * Gets the default type url for DeskPermissions
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
