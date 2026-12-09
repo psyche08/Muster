@@ -523,4 +523,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0406](0406-dismiss-the-setup-sheet-before-restarting.md) | Accepted; source tests recorded, signed installed acceptance pending | Dismiss the setup sheet before restarting the Mac app |
 | [0407](0407-product-version-1-6-1.md) | Accepted; released | Release 1.6.1 from main |
 | [0408](0408-windows-remote-stream-settings.md) | Accepted | Configure the embedded Windows Remote viewer |
-| [0412](0412-display-strings-in-english-and-chinese.md) | Accepted; slice 1 source and builds verified, device acceptance and slices 2–3 pending | Display strings in English and Simplified Chinese |
+| [0412](0412-display-strings-in-english-and-chinese.md) | Accepted; slice 1 implemented, app builds and device acceptance pending, slices 2–3 pending | Display strings in English and Simplified Chinese |

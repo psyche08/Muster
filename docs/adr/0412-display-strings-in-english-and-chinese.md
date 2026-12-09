@@ -53,10 +53,9 @@ Slices:
 
 ## Verification
 
-Planned for slice 1, recorded in the pull request:
+Run on m4mini before the branch was handed to the coordinating session for its serial merge-and-test pass:
 
-- `muster-i18n` unit tests: tag mapping, both locales present, named placeholders, literal braces.
-- Workspace `cargo fmt --check`, `scripts/check-layers.py`, `cargo clippy --workspace --tests`, and `cargo test --workspace` on m4mini: natively on macOS, and on Linux in the `muster-linux-build` container.
-- Swift: regenerated protobuf code; `swift test` for MusterCore against `libmuster_ffi`, including the config `locale` and tag-mapping tests; `xcodebuild` builds of MusterMac and MusteriOS (simulator) with the catalogs.
-- `scripts/check-i18n.py` and `scripts/check-public-content.py`.
-- Not covered: GitHub Actions (disabled on the repository); installed-device acceptance of the language picker and of each screen in both languages; slices 2 and 3.
+- Passed: `muster-i18n` unit tests (tag mapping, both locales present, named placeholders, literal braces) and every `muster-app-core` and `muster-ffi` unit and integration test; `scripts/check-layers.py`; `cargo clippy --workspace --tests` and `cargo clippy -p musterd -p muster-platform` on macOS; `scripts/check-i18n.py` (469 Rust and 856 Apple entries; also under Python 3.9); `scripts/check-public-content.py`; the generated Swift protobuf code matches the schema (protoc-gen-swift 1.38.1); `MusterUI` builds for macOS and for the iOS Simulator with the localization extraction on.
+- `cargo fmt --all --check` reports only three diffs that `main` already has.
+- Failed under a load average of 40 to 260, unconfirmed: in `cargo test --workspace`, three tests timed out waiting 5 s (`muster-agent` `claude_queue_is_visible_and_retires_when_provider_dequeues_it`, and two in `muster-app-core/tests/questions.rs` whose waits do not involve text); in `swift test`, 157 of 160 passed, and the failures were two AppKit scroll-layout tests in `MacConversationTests` and one in `MermaidRenderingTests`, none of which this change touches. They need a rerun on an idle machine.
+- Not yet run: the Linux container job; `scripts/build-ffi.sh` and the release Rust products; `xcodebuild` of the MusterMac and MusteriOS app targets with the String Catalogs; installed-device acceptance of the language picker and of each screen in both languages; GitHub Actions (disabled on the repository).
