@@ -31,7 +31,7 @@ struct FilesView: View {
                 .buttonStyle(.plain)
             }
         }
-        .navigationTitle(files.path.isEmpty ? "Files" : files.path)
+        .navigationTitle(files.path.isEmpty ? String(localized: "Files") : files.path)
     }
 
     private func parent(of path: String) -> String {
@@ -138,7 +138,7 @@ struct GitView: View {
                 }
             }
         }
-        .navigationTitle(git.diffCommit.isEmpty ? "Git log" : String(git.diffCommit.prefix(8)))
+        .navigationTitle(git.diffCommit.isEmpty ? String(localized: "Git log") : String(git.diffCommit.prefix(8)))
     }
 }
 #endif

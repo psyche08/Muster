@@ -72,6 +72,7 @@ public final class MusterRuntime {
     /// thread. `automatic` opts the managed shell into automatic preparation.
     public static func checkDesktop(socket: String, managed: Bool, automatic: Bool,
                                     action: @convention(c) (UInt32) -> Int32) throws -> DesktopStartup {
+        applyLaunchLocale()
         var error: UnsafeMutablePointer<CChar>?
         let result = socket.withCString { muster_desktop_check($0, managed ? 1 : 0, automatic ? 1 : 0, action, &error) }
         defer { muster_string_free(error) }
@@ -83,6 +84,7 @@ public final class MusterRuntime {
 
     public static func prepareDesktop(socket: String, managed: Bool,
                                       action: @convention(c) (UInt32) -> Int32) throws {
+        applyLaunchLocale()
         var error: UnsafeMutablePointer<CChar>?
         let result = socket.withCString { muster_desktop_prepare($0, managed ? 1 : 0, action, &error) }
         defer { muster_string_free(error) }
@@ -90,6 +92,13 @@ public final class MusterRuntime {
             throw MusterRuntimeError.create(error.map { String(cString: $0) } ?? "Desktop service preparation failed")
         }
     }
+
+    private static let launchLocale: Void = AppLanguage.launchTag.withCString { muster_set_locale($0) }
+
+    /// The startup checks run before a core exists: they report in the
+    /// language the app launched with (ADR 0412). Once only, so a later
+    /// check never undoes a language chosen in Settings meanwhile.
+    private static func applyLaunchLocale() { _ = launchLocale }
 
     /// Logging to stderr: 0 off, 1 error, 2 warn, 3 info, 4 debug.
     public static func initLogging(level: UInt32) {

@@ -81,9 +81,71 @@ internal static class TranscriptStepsTests
         Check(!steps.Lines().Contains("Read sample · completed"), "collapse Rust-default-expanded steps");
         ReasoningDisclosure();
         TurnSummaries();
+        WorkingProgress();
         CopyCodeBlocks();
         FileDiffs();
+        BlockKinds();
         Console.WriteLine("Passed native work disclosure, lazy loading, retry, context isolation and transcript notices.");
+    }
+
+    // Every block kind the core emits: muster-app-core render/block_kinds.rs
+    // (CHAT_BLOCK_KINDS and WORKING_CHILD_KINDS, ADR 0416).
+    static readonly string[] Kinds = ["message", "working", "activity", "reasoning", "diff", "notice", "summary",
+        "compact_context", "provider_card", "admitted_send"];
+    static readonly string[] ChildKinds = ["message", "reasoning", "activity", "notice"];
+
+    static void BlockKinds()
+    {
+        static void Check(bool yes, string name)
+        {
+            if (!yes) throw new InvalidOperationException(name);
+        }
+        string compacted = string.Join("\n", Enumerable.Repeat("Synthetic compacted context.", 600));
+        // Synthetic blocks shaped as the core emits each kind.
+        ChatBlock Block(string kind, string id) => kind switch
+        {
+            "message" => new() { Id = id, Kind = kind, Message = new() { Id = id, Role = "assistant", Text = $"Synthetic {id}" } },
+            "working" => new() { Id = id, Kind = kind, Title = "Worked", DefaultExpanded = true },
+            "activity" => new() { Id = id, Kind = kind, Title = "1 tool call", DefaultExpanded = true,
+                ActivityRows = { new ChatActivityRow { Id = $"{id}-row", Title = "Read sample", Status = "completed" } } },
+            "reasoning" => new() { Id = id, Kind = kind, Title = "Reasoning",
+                Message = new() { Id = id, Role = "assistant", Text = "Synthetic reasoning" } },
+            "diff" => new() { Id = id, Kind = kind, Title = "File changes", Message = new() { Id = id, Role = "tool", Text = "raw patch" },
+                Diffs = { new ChatDiffFile { Id = $"{id}:0", Path = "sample.txt", Added = 1 } } },
+            "notice" when id.StartsWith("child") => new() { Id = id, Kind = kind, Title = "1 earlier step not shown" },
+            "notice" => new() { Id = id, Kind = kind, Title = "Turn: failed", Message = new() { Id = id, Role = "system", Text = "Turn: failed" } },
+            "summary" => new() { Id = id, Kind = kind, Message = new() { Id = id, Role = "system" } },
+            "compact_context" => new() { Id = id, Kind = kind, Message = new() { Id = id, Role = "user", Text = compacted } },
+            "provider_card" => new() { Id = id, Kind = kind, Title = "Plan", Message = new() { Id = id, Role = "assistant", Text = "Synthetic plan" } },
+            "admitted_send" => new() { Id = id, Kind = kind, Title = "Sending", Message = new() { Id = id, Role = "user", Text = "Synthetic prompt" } },
+            _ => throw new InvalidOperationException($"No synthetic block for {kind}"),
+        };
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "kinds" }, MessageCount = 12 };
+        foreach (var kind in Kinds) view.Timeline.Add(Block(kind, kind));
+        foreach (var kind in ChildKinds) view.Timeline[1].Children.Add(Block(kind, $"child-{kind}"));
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        string[] expected = ["Assistant", "Synthetic message",
+            "Worked", "Assistant", "Synthetic child-message", "Reasoning", "1 tool call", "Read sample · completed", "1 earlier step not shown",
+            "1 tool call", "Read sample · completed",
+            "Reasoning",
+            "File changes", "sample.txt    +1 −0",
+            "Turn: failed",
+            "End time unavailable", "Token usage unavailable", "Cost unavailable",
+            "Context compacted",
+            "Plan", "Assistant", "Synthetic plan",
+            "Sending", "You", "Synthetic prompt"];
+        var lines = steps.Lines();
+        Check(lines.SequenceEqual(expected), "Every kind drawn on purpose: " + string.Join("|", lines));
+        using (var menu = steps.Menu(_ => throw new InvalidOperationException("Unexpected request"), () => {}))
+            menu.Items.Cast<ToolStripItem>().Single(item => item.Text!.Contains("Show compacted context")).PerformClick();
+        steps.Display(view.Clone());
+        lines = steps.Lines();
+        int label = lines.IndexOf("Context compacted");
+        Check(lines[label + 1] == compacted && !lines.Contains("system"), "Opened compacted context shows its text without a speaker");
+        using (var menu = steps.Menu(_ => throw new InvalidOperationException("Unexpected request"), () => {}))
+            Check(menu.Items.Cast<ToolStripItem>().Any(item => item.Text!.Contains("Hide compacted context")), "Compacted context folds again");
+        Console.WriteLine("Passed every core block kind, a folded compacted context and a notice without a repeated body.");
     }
 
     static void ReasoningDisclosure()
@@ -113,6 +175,38 @@ internal static class TranscriptStepsTests
         menu.Items[0].PerformClick();
         if (Shown("First body") || Shown("Second body")) throw new InvalidOperationException("Session-scoped reasoning");
         Console.WriteLine("Passed collapsed top-level and nested reasoning, menu expansion, refresh and session switch.");
+    }
+
+    // Rust's token label and a running turn's clock beside its Working title (ADR 0411).
+    static void WorkingProgress()
+    {
+        static void Check(bool yes, string name)
+        {
+            if (!yes) throw new InvalidOperationException(name);
+        }
+        Check(string.Join(",", new long[] { -3, 0, 45, 72, 3599, 3600, 7510, 36000 }.Select(TranscriptSteps.Elapsed))
+            == "0:00,0:00,0:45,1:12,59:59,1:00:00,2:05:10,10:00:00", "elapsed time");
+        var work = new ChatBlock { Id = "work", Kind = "working", Title = "Working" };
+        const long now = 1700000072;
+        Check(TranscriptSteps.WorkingTitle(work, now) == "Working", "no progress");
+        work.Progress = new() { StartedUnix = 1700000000 };
+        Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 1:12", "clock only");
+        work.Progress.TokensLabel = "3.4k tokens";
+        Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 3.4k tokens · 1:12", "clock and tokens");
+        work.Progress.StartedUnix = 0;
+        Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 3.4k tokens", "tokens only");
+        // The shown transcript carries the clock, and a tick re-renders only when it moved on.
+        work.Progress.StartedUnix = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 72;
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "session" }, MessageCount = 1, Timeline = { work } };
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        Check(steps.Lines().Single().StartsWith("Working · 3.4k tokens · 1:1"), "rendered clock");
+        Check(!steps.ClockTicked() || DateTimeOffset.UtcNow.ToUnixTimeSeconds() > (long)work.Progress.StartedUnix + 72,
+            "a tick in the rendered second changes nothing");
+        Thread.Sleep(1100);
+        Check(steps.ClockTicked(), "the next second ticks");
+        Check(!steps.ClockTicked(), "one render per second");
+        Console.WriteLine("Passed the running turn's clock and token label.");
     }
 
     static void TurnSummaries()

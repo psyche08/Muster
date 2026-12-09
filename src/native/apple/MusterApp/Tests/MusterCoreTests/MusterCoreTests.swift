@@ -141,6 +141,15 @@ final class MusterCoreTests: XCTestCase {
         phone.version = "1.0 (16)"
         let phoneJSON = try JSONSerialization.jsonObject(with: phone.json()) as? [String: Any]
         XCTAssertEqual(phoneJSON?["version"] as? String, "1.0 (16)")
+        // The display language Rust renders in: one the catalog has (ADR 0412).
+        XCTAssertTrue(["en", "zh-Hans"].contains(json?["locale"] as? String ?? ""))
+    }
+
+    func testLanguageTagsMapToTheCatalog() {
+        XCTAssertEqual(AppLanguage.catalogTag(for: "zh-Hans-CN"), "zh-Hans")
+        XCTAssertEqual(AppLanguage.catalogTag(for: "zh_CN"), "zh-Hans")
+        XCTAssertEqual(AppLanguage.catalogTag(for: "en-GB"), "en")
+        XCTAssertEqual(AppLanguage.catalogTag(for: "fr"), "en")
     }
 }
 

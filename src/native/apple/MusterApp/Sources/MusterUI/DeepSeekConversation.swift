@@ -5,6 +5,7 @@
 // only: titles, statuses, grouping and expansion defaults arrive from Shared
 // Rust exactly as the other styles receive them. See ADR 0106.
 #if canImport(SwiftUI)
+import MusterCore
 import SwiftUI
 
 enum DeepSeekChat {
@@ -27,9 +28,13 @@ enum DeepSeekChat {
 struct DeepSeekRowTitle: View {
     var systemImage: String?
     let title: String
+    /// A running turn's tokens and clock after the title (ADR 0411).
+    var progress: Muster_App_ChatTurnProgress? = nil
     var status = ""
     let expanded: Bool
     var running = false
+    /// False for a bare marker with nothing to open.
+    var disclosure = true
     @Environment(\.colorScheme) private var scheme
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: .deepseek) }
 
@@ -41,13 +46,16 @@ struct DeepSeekRowTitle: View {
                     .frame(width: DeepSeekChat.glyphBox, height: DeepSeekChat.glyphBox)
             }
             Text(title).lineLimit(1).truncationMode(.tail)
+            if let progress { TurnProgressLabel(progress: progress) }
             if running { ProgressView().controlSize(.mini).accessibilityLabel("Running") }
             // A completed row carries no mark; failure stays explicit.
             if status != "completed" { ToolStatus(status: status) }
-            Image(systemName: "chevron.down")
-                .chatFont(.micro.weight(.semibold))
-                .rotationEffect(.degrees(expanded ? 180 : 0))
-                .padding(.leading, 2)
+            if disclosure {
+                Image(systemName: "chevron.down")
+                    .chatFont(.micro.weight(.semibold))
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+                    .padding(.leading, 2)
+            }
             Spacer(minLength: 0)
         }
         .foregroundStyle(palette.secondary)

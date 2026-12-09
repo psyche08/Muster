@@ -8,6 +8,7 @@ use crate::Ctx;
 use crate::state::State;
 use muster_agent::route::Capability;
 use muster_agent::session_ref::Domain;
+use muster_i18n::{k, t};
 
 #[cfg(test)]
 pub fn view_model(state: &State) -> app::ViewModel {
@@ -41,11 +42,11 @@ fn shown_state(session: &muster_proto::v1::AgentSession) -> &str {
 /// Why the composer takes no new message, or empty when it does.
 fn composer_disabled_reason(state: &State, session: &muster_proto::v1::AgentSession) -> String {
     if muster_agent::side_chat::ended(session) {
-        "Side chat ended · Read only".into()
+        t!(render::SIDE_CHAT_ENDED_READ_ONLY)
     } else if session.archived {
-        "Archived · Read only".into()
+        t!(render::ARCHIVED_READ_ONLY)
     } else if session.read_only {
-        "Read only".into()
+        t!(render::READ_ONLY)
     } else {
         exited_on_older_host(state, session).unwrap_or_default()
     }
@@ -81,14 +82,11 @@ pub(crate) fn exited_on_older_host(
     {
         return None;
     }
-    let host = if session.device_name.is_empty() {
-        "the host"
+    Some(if session.device_name.is_empty() {
+        t!(render::EXITED_ON_OLDER_UNNAMED_HOST)
     } else {
-        &session.device_name
-    };
-    Some(format!(
-        "Not running · Update Muster on {host} to resume it"
-    ))
+        t!(render::EXITED_ON_OLDER_HOST, host = session.device_name)
+    })
 }
 
 /// A send this client made that the conversation does not account for yet,
@@ -99,18 +97,30 @@ fn admitted_block(send: &crate::state::AdmittedSend) -> app::ChatBlock {
         id: format!("admitted:{}", send.op_id),
         kind: "admitted_send".into(),
         title: if send.unknown {
-            "送达未确认，请勿重复发送".into()
+            t!(render::ADMITTED_UNKNOWN)
         } else if send.user_confirmed {
-            "已由你确认送达（非提供方回执），未重发".into()
+            t!(render::ADMITTED_USER_CONFIRMED)
         } else if !send.error.is_empty() {
-            format!("未发送：{}", send.error)
+            t!(render::ADMITTED_FAILED, error = send.error)
         } else if send.sending {
-            "发送中".into()
+            t!(render::ADMITTED_SENDING)
         } else if send.queued {
-            "已排队，本轮结束后发送".into()
+            t!(render::ADMITTED_QUEUED)
         } else {
-            "已提交，尚未出现在会话中".into()
+            t!(render::ADMITTED_SUBMITTED)
         },
+        tone: if send.unknown {
+            "attention"
+        } else if send.user_confirmed {
+            ""
+        } else if !send.error.is_empty() {
+            "failed"
+        } else if send.sending || send.queued {
+            ""
+        } else {
+            "attention"
+        }
+        .into(),
         message: Some(muster_proto::v1::AgentMessage {
             id: format!("admitted:{}", send.op_id),
             role: "user".into(),
@@ -122,6 +132,10 @@ fn admitted_block(send: &crate::state::AdmittedSend) -> app::ChatBlock {
         ..Default::default()
     }
 }
+
+/// Every block kind a timeline carries, the list each shell's tests mirror.
+#[cfg(test)]
+mod block_kinds;
 
 fn session_timeline(
     chat: &crate::state::Chat,
@@ -373,7 +387,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             message_count: chat.messages.len() as u32,
             content_revision: chat.content_revision,
             timeline: if content {
-                session_timeline(chat, crate::update::admitted::open(state))
+                let mut timeline = session_timeline(chat, crate::update::admitted::open(state));
+                crate::timeline::turn_progress(&mut timeline, &chat.session, &chat.messages);
+                timeline
             } else {
                 Vec::new()
             },
@@ -432,9 +448,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             },
             locked_use_status: if state.locked.is_some() {
                 if state.presence.is_some() {
-                    "Confirm this operation on your device"
+                    muster_i18n::text(k::render::LOCKED_USE_CONFIRM)
                 } else {
-                    "Mac operation in progress; waiting for confirmed relock"
+                    muster_i18n::text(k::render::LOCKED_USE_RELOCKING)
                 }
             } else {
                 ""
@@ -688,6 +704,8 @@ pub(crate) struct Renderer {
     content_key: Option<(u64, String, String, bool)>,
     timeline: Vec<app::ChatBlock>,
     trace: Vec<app::TraceSpan>,
+    /// The display locale the caches above were rendered in (ADR 0412).
+    locale: Option<muster_i18n::Locale>,
     #[cfg(test)]
     timeline_builds: usize,
 }
@@ -695,6 +713,13 @@ impl Renderer {
     fn prepare(&mut self, state: &State) -> Option<Vec<u8>> {
         if state.embedded && !state.foreground {
             return None;
+        }
+        let locale = muster_i18n::locale();
+        if self.locale != Some(locale) {
+            // Cached rows and timeline blocks carry text in the old language.
+            self.locale = Some(locale);
+            self.content_key = None;
+            self.catalog = CatalogCache::default();
         }
         let mut vm = project(state, false);
         let key = state.chat.as_ref().filter(|_| vm.chat.is_some()).map(|c| {
@@ -753,6 +778,15 @@ impl Renderer {
         if let Some(chat) = &mut vm.chat {
             chat.timeline = self.timeline.clone();
             chat.trace = self.trace.clone();
+            // Progress changes far more often than the content; it is set on
+            // the cached timeline, never rebuilt into it (ADR 0411).
+            if let Some(source) = &state.chat {
+                crate::timeline::turn_progress(
+                    &mut chat.timeline,
+                    &source.session,
+                    &source.messages,
+                );
+            }
         }
         let agents = vm.agents.as_mut().unwrap();
         (agents.sessions, agents.sections) = self.catalog.rows.as_ref().unwrap().clone();
@@ -845,9 +879,15 @@ mod tests {
         assert_eq!(order, ["d3", "d4", "d1", "d2"]);
         assert_eq!(picker.online, 3);
         assert!(!picker.overflow);
-        assert_eq!(picker.devices[0].detail, "This device · 1.5.0");
-        assert_eq!(picker.devices[1].detail, "Reconnecting · 1.5.0");
-        assert_eq!(picker.devices[3].detail, "Offline");
+        assert_eq!(
+            picker.devices[0].detail,
+            format!("{} · 1.5.0", t!(render::DEVICE_THIS))
+        );
+        assert_eq!(
+            picker.devices[1].detail,
+            format!("{} · 1.5.0", t!(render::DEVICE_RECONNECTING))
+        );
+        assert_eq!(picker.devices[3].detail, t!(render::DEVICE_OFFLINE));
         assert!(!picker.devices[3].online);
 
         let mut more = devices.clone();
@@ -910,7 +950,10 @@ mod tests {
         state.chat.as_mut().unwrap().session = side;
         let chat = view_model(&state).chat.unwrap();
         assert_eq!(chat.session.unwrap().state, "ended");
-        assert_eq!(chat.composer_disabled_reason, "Side chat ended · Read only");
+        assert_eq!(
+            chat.composer_disabled_reason,
+            t!(render::SIDE_CHAT_ENDED_READ_ONLY)
+        );
     }
 
     #[test]
@@ -988,21 +1031,30 @@ mod tests {
                 .timeline
         };
         let running = render(&state);
-        assert_eq!(running[0].title, "Worked");
+        assert_eq!(running[0].title, t!(timeline::WORKED));
         assert!(running[0].completed);
         assert_eq!(running[1].message.as_ref().unwrap().id, "reply");
-        assert_eq!(running.last().unwrap().title, "Working");
+        assert_eq!(running.last().unwrap().title, t!(timeline::WORKING));
         assert!(running.last().unwrap().children.is_empty());
         let session = &mut state.chat.as_mut().unwrap().session;
         session.state = "idle".into();
         session.descendant_activity = "running".into();
         let children = render(&state);
-        assert_eq!(children.last().unwrap().title, "Subagents working");
+        assert_eq!(
+            children.last().unwrap().title,
+            t!(timeline::SUBAGENTS_WORKING)
+        );
+        assert!(!children.last().unwrap().completed, "work in progress");
         assert_eq!(children[..children.len() - 1], running[..running.len() - 1]);
         state.chat.as_mut().unwrap().session.descendant_activity = "waiting_approval".into();
+        let attention = render(&state);
         assert_eq!(
-            render(&state).last().unwrap().title,
-            "Subagents need attention"
+            attention.last().unwrap().title,
+            t!(timeline::SUBAGENTS_NEED_ATTENTION)
+        );
+        assert!(
+            attention.last().unwrap().completed,
+            "waiting on someone is not work in progress"
         );
         state
             .chat
@@ -1024,15 +1076,58 @@ mod tests {
             1,
             "ongoing work groups need no duplicate marker"
         );
-        assert_eq!(live[0].title, "Working");
+        assert_eq!(live[0].title, t!(timeline::WORKING));
         let chat = state.chat.as_mut().unwrap();
         chat.messages.clear();
         chat.content_revision += 1;
         assert_eq!(
             render(&state)[0].title,
-            "Working",
+            t!(timeline::WORKING),
             "waiting for the first message is still active"
         );
+    }
+
+    /// A host's new token count re-renders the Working block's progress
+    /// without rebuilding the timeline (ADR 0411).
+    #[test]
+    fn turn_progress_updates_without_rebuilding_the_timeline() {
+        let mut state = State::new(false, None);
+        state.screen = app::Screen::Chat;
+        state.chat = Some(crate::state::Chat {
+            session: v1::AgentSession {
+                provider: "claude".into(),
+                state: "running".into(),
+                ..Default::default()
+            },
+            messages: vec![v1::AgentMessage {
+                id: "tool".into(),
+                role: "assistant".into(),
+                kind: "tool_call".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut renderer = Renderer::default();
+        let mut progress = |state: &State| {
+            let bytes = renderer.prepare(state)?;
+            let chat = app::ViewModel::decode(bytes.as_slice())
+                .unwrap()
+                .chat
+                .unwrap();
+            Some(chat.timeline.last().unwrap().progress.clone())
+        };
+        assert_eq!(progress(&state), Some(None), "nothing known yet");
+        for tokens in [900, 1_500] {
+            state.chat.as_mut().unwrap().session.turn_progress = Some(v1::TurnProgress {
+                started_unix: 1_700_000_000,
+                output_tokens: tokens,
+                tokens_known: true,
+            });
+            let shown = progress(&state).unwrap().unwrap();
+            assert_eq!(shown.started_unix, 1_700_000_000);
+            assert_eq!(shown.tokens_label, crate::timeline::tokens_label(tokens));
+        }
+        assert_eq!(renderer.timeline_builds, 1);
     }
 
     /// The 2026-10-04 iPhone heat finding: the daemon refreshes a member's
@@ -1508,7 +1603,10 @@ mod tests {
         assert_eq!(chat.queue.unwrap().messages.len(), 1);
         assert!(chat.can_interrupt && chat.can_choose_model && !chat.can_browse_files);
         assert_eq!(chat.provider_label, "ChatGPT");
-        assert_eq!(chat.composer_placeholder, "Ask ChatGPT");
+        assert_eq!(
+            chat.composer_placeholder,
+            t!(render::PLACEHOLDER_ASK_CHATGPT)
+        );
 
         let session = &mut state.chat.as_mut().unwrap().session;
         session.mode = String::new();
@@ -1519,12 +1617,15 @@ mod tests {
         let chat = view_model(&state).chat.unwrap();
         assert!(!chat.can_interrupt && chat.can_choose_model && chat.can_browse_files);
         assert_eq!(chat.provider_label, "Codex");
-        assert_eq!(chat.composer_placeholder, "Do anything");
+        assert_eq!(
+            chat.composer_placeholder,
+            t!(render::PLACEHOLDER_DO_ANYTHING)
+        );
         let session = &mut state.chat.as_mut().unwrap().session;
         session.message_count = 3;
         assert_eq!(
             view_model(&state).chat.unwrap().composer_placeholder,
-            "Work with Codex"
+            t!(render::PLACEHOLDER_WORK_WITH_CODEX)
         );
         let session = &mut state.chat.as_mut().unwrap().session;
         session.composer_suggestion = "Commit and install it".into();
@@ -1553,7 +1654,7 @@ mod tests {
         state.chat.as_mut().unwrap().session.read_only = true;
         assert_eq!(
             view_model(&state).chat.unwrap().composer_placeholder,
-            "Work with Codex"
+            t!(render::PLACEHOLDER_WORK_WITH_CODEX)
         );
         assert!(
             view_model(&state)
@@ -1568,7 +1669,7 @@ mod tests {
         session.provider = "claude".into();
         assert_eq!(
             view_model(&state).chat.unwrap().composer_placeholder,
-            "How can I help you today?"
+            t!(render::PLACEHOLDER_CLAUDE)
         );
         state.chat.as_mut().unwrap().session.provider = "codex".into();
 
@@ -1717,8 +1818,8 @@ mod tests {
                 message: message.into(),
             })
         };
-        assert_eq!(text("connecting", ""), "Connecting to the admin…");
-        assert_eq!(text("failed", ""), "Joining failed.");
+        assert_eq!(text("connecting", ""), t!(render::JOIN_CONNECTING));
+        assert_eq!(text("failed", ""), t!(render::JOIN_FAILED));
         assert_eq!(text("failed", "invite expired"), "invite expired");
         assert_eq!(text("idle", ""), "");
     }
@@ -1727,10 +1828,10 @@ mod tests {
 /// What the join screen says for its phase.
 fn join_text(join: &app::JoinView) -> String {
     match join.phase.as_str() {
-        "connecting" => "Connecting to the admin…",
-        "waiting_approval" => "Waiting for the admin to approve this device…",
-        "joined" => "Joined.",
-        "failed" if join.message.is_empty() => "Joining failed.",
+        "connecting" => muster_i18n::text(k::render::JOIN_CONNECTING),
+        "waiting_approval" => muster_i18n::text(k::render::JOIN_WAITING_APPROVAL),
+        "joined" => muster_i18n::text(k::render::JOIN_JOINED),
+        "failed" if join.message.is_empty() => muster_i18n::text(k::render::JOIN_FAILED),
         _ => return join.message.clone(),
     }
     .into()
@@ -1882,10 +1983,10 @@ fn provider_label(session: &muster_proto::v1::AgentSession) -> String {
 fn composer_placeholder(session: &muster_proto::v1::AgentSession, has_messages: bool) -> String {
     match (session.provider.as_str(), session.mode.as_str()) {
         (_, "cli" | "orca" | "cloud") => "",
-        ("codex", "chat") => "Ask ChatGPT",
-        ("codex", _) if has_messages => "Work with Codex",
-        ("codex", _) => "Do anything",
-        ("claude", _) => "How can I help you today?",
+        ("codex", "chat") => muster_i18n::text(k::render::PLACEHOLDER_ASK_CHATGPT),
+        ("codex", _) if has_messages => muster_i18n::text(k::render::PLACEHOLDER_WORK_WITH_CODEX),
+        ("codex", _) => muster_i18n::text(k::render::PLACEHOLDER_DO_ANYTHING),
+        ("claude", _) => muster_i18n::text(k::render::PLACEHOLDER_CLAUDE),
         _ => "",
     }
     .into()
@@ -1904,15 +2005,15 @@ fn device_picker(devices: &[muster_proto::v1::MemberView]) -> app::DevicePickerV
         .map(|m| {
             let online = m.is_self || !crate::state::member_offline(m);
             let status = if m.is_self {
-                "This device"
+                muster_i18n::text(k::render::DEVICE_THIS)
             } else if !online {
-                "Offline"
+                muster_i18n::text(k::render::DEVICE_OFFLINE)
             } else if m.presence == "reconnecting" {
-                "Reconnecting"
+                muster_i18n::text(k::render::DEVICE_RECONNECTING)
             } else if m.presence == "connecting" {
-                "Connecting"
+                muster_i18n::text(k::render::DEVICE_CONNECTING)
             } else {
-                "Online"
+                muster_i18n::text(k::render::DEVICE_ONLINE)
             };
             let detail = if m.version.is_empty() || !online {
                 status.to_owned()
@@ -2072,19 +2173,27 @@ fn desktop_setup(state: &State) -> app::DesktopSetupView {
         // page (ADR 0227).
         visible: !state.desktop_setup_dismissed
             && (device.accessibility == "missing" || state.desktop_accessibility_granted),
-        accessibility_ready, screen_recording_ready, plugin_ready, checking,
+        accessibility_ready,
+        screen_recording_ready,
+        plugin_ready,
+        checking,
         screen_recording_message: if screen_recording_ready {
-            "musterd 已获准读取窗口画面。"
+            muster_i18n::text(k::render::SCREEN_RECORDING_READY)
         } else {
-            "在系统设置 → 隐私与安全性 → 屏幕录制中启用 Muster；列表中的 musterd 属于同一项授权，一并启用。macOS 只把新授权交给新进程，所以启用后要用下方的「重启 Muster」才生效。原生发送失败时，Muster 才能看一眼应用窗口并说明原因。"
-        }.into(),
-        can_install: matches!(device.locked_use_setup.as_str(), "checking" | "needs_installation"),
+            muster_i18n::text(k::render::SCREEN_RECORDING_MISSING)
+        }
+        .into(),
+        can_install: matches!(
+            device.locked_use_setup.as_str(),
+            "checking" | "needs_installation"
+        ),
         plugin_message: match device.locked_use_setup.as_str() {
-            "ready" => "Locked Use 插件已由系统 helper 安装并验证。",
-            "checking" => "正在检查并安装 Locked Use 插件…",
-            "needs_installation" => "需要授权系统 helper 安装或验证 Locked Use 插件。在系统设置 → 通用 → 登录项与扩展中允许 Muster 后台运行，随后将自动安装，最多等待约一分钟。",
-            _ => "无法验证 Locked Use 插件。请将最新版 Muster 放入 /Applications 后重新启动。",
-        }.into(),
+            "ready" => muster_i18n::text(k::render::PLUGIN_READY),
+            "checking" => muster_i18n::text(k::render::PLUGIN_CHECKING),
+            "needs_installation" => muster_i18n::text(k::render::PLUGIN_NEEDS_INSTALLATION),
+            _ => muster_i18n::text(k::render::PLUGIN_UNVERIFIED),
+        }
+        .into(),
     }
 }
 
@@ -2122,16 +2231,21 @@ fn terminal_authorization(state: &State) -> Option<app::TerminalAuthorizationVie
         busy: state.busy > 0,
         message: if ghostty {
             match device.ghostty_automation.as_str() {
-                "granted" => "自动化权限已授权，可以列出 Ghostty 终端并输入；Mac 锁屏时，手机打开终端会在遮罩下临时解锁读屏。",
-                "not_running" => "请先启动 Ghostty，再点击授权。",
-                _ => "需要允许 Muster / musterd 自动化控制 Ghostty（列出终端、输入）。",
+                "granted" => muster_i18n::text(k::render::GHOSTTY_READY),
+                "not_running" => muster_i18n::text(k::render::GHOSTTY_NOT_RUNNING),
+                _ => muster_i18n::text(k::render::GHOSTTY_MISSING),
             }
-        } else { match device.iterm2_automation.as_str() {
-            "granted" if device.iterm2_api_available => "自动化权限已授权，iTerm2 API 可用。",
-            "granted" => "请启动 iTerm2，并在 Settings → General → Magic 中启用 Python API；首次连接时允许 Muster 访问。",
-            "not_running" => "请先启动 iTerm2，再点击授权。在 iTerm2 Settings → General → Magic 中启用 Python API。",
-            _ => "需要允许 Muster / musterd 自动化控制 iTerm2，并在 iTerm2 Settings → General → Magic 中启用 Python API。首次连接时还需允许 Muster 访问。",
-        } }.into(),
+        } else {
+            match device.iterm2_automation.as_str() {
+                "granted" if device.iterm2_api_available => {
+                    muster_i18n::text(k::render::ITERM_READY)
+                }
+                "granted" => muster_i18n::text(k::render::ITERM_API_MISSING),
+                "not_running" => muster_i18n::text(k::render::ITERM_NOT_RUNNING),
+                _ => muster_i18n::text(k::render::ITERM_MISSING),
+            }
+        }
+        .into(),
     })
 }
 
@@ -2309,7 +2423,10 @@ mod desktop_setup_tests {
         device(&mut state).screen_recording = "missing".into();
         let view = desktop_setup(&state);
         assert!(!view.visible && !view.screen_recording_ready && !view.ready);
-        assert!(view.screen_recording_message.contains("屏幕录制"));
+        assert_eq!(
+            view.screen_recording_message,
+            t!(render::SCREEN_RECORDING_MISSING)
+        );
         // The grant only reaches a new process, so the restart that makes it
         // take is offered straight away rather than waited for.
         assert!(view.restart_required);

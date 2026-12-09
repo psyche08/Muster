@@ -1,0 +1,17 @@
+# Effect results and lifecycle (update/shell.rs, ADR 0412).
+
+[not_an_invite]
+en = "That is not a Muster invite"
+zh-Hans = "这不是 Muster 邀请"
+
+[authentication_cancelled]
+en = "Authentication cancelled"
+zh-Hans = "身份验证已取消"
+
+[no_verified_update]
+en = "No verified update package"
+zh-Hans = "没有已验证的更新包"
+
+[browser_cancelled_in_background]
+en = "Browser authentication cancelled in background"
+zh-Hans = "应用转入后台，浏览器身份验证已取消"

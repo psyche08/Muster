@@ -1,6 +1,7 @@
 //! Explicit host-owned cover. Remote state below is display-only; the Mac
 //! validates a bound signature and each later operation's current grants.
 use super::*;
+use muster_i18n::{k, t};
 
 pub(crate) fn views(state: &State) -> Vec<app::DeviceLockedUseView> {
     state
@@ -32,7 +33,7 @@ pub(crate) fn views(state: &State) -> Vec<app::DeviceLockedUseView> {
                         })
                         .map(|m| m.name.as_str())
                         .filter(|name| !name.is_empty())
-                        .unwrap_or("另一台设备")
+                        .unwrap_or(muster_i18n::text(k::manual_locked_use::ANOTHER_DEVICE))
                 });
             Some(app::DeviceLockedUseView {
                 device_id: m.device_id.clone(),
@@ -43,22 +44,22 @@ pub(crate) fn views(state: &State) -> Vec<app::DeviceLockedUseView> {
                     && !busy
                     && device.is_some_and(|s| s.manual_locked_use_owner.is_empty() || own),
                 status: if let Some(owner) = foreign_owner {
-                    format!("Locked Use 由 {owner} 持有；请先在该设备结束，再从本设备开启")
+                    t!(manual_locked_use::HELD_BY, owner = owner)
                 } else {
                     if !m.connected {
-                        "设备离线"
+                        muster_i18n::text(k::common::DEVICE_OFFLINE)
                     } else if busy {
-                        "正在切换…"
+                        muster_i18n::text(k::manual_locked_use::SWITCHING)
                     } else if info.is_none() {
-                        "正在读取状态…"
+                        muster_i18n::text(k::common::LOADING_STATUS)
                     } else if !supported {
-                        "请更新 Mac 上的 Muster"
+                        muster_i18n::text(k::manual_locked_use::UPDATE_MAC)
                     } else if active {
-                        "遮罩下常驻 · 关闭或本地接管后锁屏"
+                        muster_i18n::text(k::manual_locked_use::ACTIVE)
                     } else if device.is_some_and(|s| !s.manual_locked_use_owner.is_empty()) {
-                        "正在开启或锁屏…"
+                        muster_i18n::text(k::manual_locked_use::STARTING)
                     } else {
-                        "独立于 Accessibility · 开启后保持遮罩"
+                        muster_i18n::text(k::manual_locked_use::IDLE)
                     }
                     .into()
                 },
@@ -127,10 +128,7 @@ pub(super) fn set(state: &mut State, ctx: &Ctx, r: app::SetDeviceLockedUse) {
         return;
     }
     if r.on && (state.presence.is_some() || state.locked.is_some() || !state.foreground) {
-        state.toast(
-            "Finish the current authentication and keep Muster in the foreground",
-            true,
-        );
+        state.toast(t!(manual_locked_use::FINISH_AUTHENTICATION), true);
         return;
     }
     let phone = state.embedded && state.self_info.as_ref().is_some_and(|i| i.kind == "phone");
@@ -286,7 +284,11 @@ mod tests {
         d.manual_locked_use_active = true;
         assert!(views(&s)[0].on);
         assert!(!views(&s)[0].enabled);
-        assert!(views(&s)[0].status.contains("另一台设备"));
+        assert!(
+            views(&s)[0]
+                .status
+                .contains(muster_i18n::text(k::manual_locked_use::ANOTHER_DEVICE))
+        );
         s.embedded = false;
         assert!(
             views(&s)[0].on,

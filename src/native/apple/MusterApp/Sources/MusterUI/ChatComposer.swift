@@ -198,7 +198,7 @@ struct ChatComposer: View {
                 // Nothing is sent on behalf of words that will not come.
                 VoiceSlot.release(voiceID, by: composerID)
                 voiceID = ""; sendAfterVoice = false
-                error = "The recording was discarded; try again."
+                error = String(localized: "The recording was discarded; try again.")
             case .arrived(let words):
                 let takes = VoiceSlot.take(voiceID, by: composerID)
                 voiceID = ""
@@ -245,7 +245,7 @@ struct ChatComposer: View {
                     do {
                         if let data = try await item.loadTransferable(type: Data.self) {
                             let type = item.supportedContentTypes.first(where: { $0.conforms(to: .image) }) ?? .image
-                            try add(data, name: "Photo.\(type.preferredFilenameExtension ?? "image")", type: type)
+                            try add(data, name: "Photo.\(type.preferredFilenameExtension ?? "image")", type: type) // i18n: file name
                         }
                     } catch { self.error = error.localizedDescription }
                 }
@@ -293,7 +293,7 @@ struct ChatComposer: View {
     private var options: Muster_V1_AgentChatOptions { chat.chatOptions }
     /// Rust names the model whenever it knows it, choosable or not.
     private var showsModel: Bool { chat.canChooseModel || !chat.currentModel.isEmpty }
-    private var modelName: String { chat.currentModel.isEmpty ? "Model" : chat.currentModel }
+    private var modelName: String { chat.currentModel.isEmpty ? String(localized: "Model") : chat.currentModel }
     /// The phone folds the effort into the model's menu and label.
     private var modelLabel: String {
         compact && !chat.currentEffort.isEmpty ? "\(modelName) · \(chat.currentEffort)" : modelName
@@ -343,17 +343,17 @@ struct ChatComposer: View {
         .fixedSize(horizontal: !compact, vertical: false)
         .disabled(!chat.modelEditable || busy)
         .accessibilityLabel("Model: \(modelLabel)")
-        .help(chat.modelEditable ? "Choose the model" : (options.note.isEmpty ? "Model" : options.note))
+        .help(chat.modelEditable ? String(localized: "Choose the model") : (options.note.isEmpty ? String(localized: "Model") : options.note))
     }
 
     @ViewBuilder private var effortMenu: some View {
         if !compact && !options.efforts.isEmpty {
             Menu { effortChoices } label: {
-                menuLabel(chat.currentEffort.isEmpty ? "Effort" : chat.currentEffort, editable: chat.modelEditable)
+                menuLabel(chat.currentEffort.isEmpty ? String(localized: "Effort") : chat.currentEffort, editable: chat.modelEditable)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .disabled(!chat.modelEditable || busy)
-            .accessibilityLabel("Effort: \(chat.currentEffort.isEmpty ? "default" : chat.currentEffort)")
+            .accessibilityLabel("Effort: \(chat.currentEffort.isEmpty ? String(localized: "default") : chat.currentEffort)")
             .help("Choose the reasoning effort")
         }
     }
@@ -424,7 +424,7 @@ struct ChatComposer: View {
         guard let data else { sendAfterVoice = false; return }
         guard data.count >= VoiceRecorder.shortest else {
             sendAfterVoice = false
-            error = "The recording was too short."
+            error = String(localized: "The recording was too short.")
             return
         }
         let id = UUID().uuidString
@@ -482,7 +482,7 @@ struct ChatComposer: View {
     /// suggests a next prompt, the core's hint is that suggestion (ADR 0413).
     private var placeholder: String {
         if !chat.composerPlaceholder.isEmpty { return chat.composerPlaceholder }
-        return compact && style == .codex ? "Follow up" : style.placeholder
+        return compact && style == .codex ? String(localized: "Follow up") : style.placeholder
     }
 
     /// The suggestion shows as ghost text in the empty composer.
@@ -537,7 +537,7 @@ struct ChatComposer: View {
                                 inAppKeyboard: !keyboardPrefs.systemKeyboard, compactKeyboard: layout.flex, autoFocus: layout.flex, focusRequest: keyboardFocusRequest, dock: keyboardDock,
                                 tab: { acceptSuggestion() }) { images in
                     for (index, data) in images.enumerated() {
-                        do { try add(data, name: "Pasted image \(index + 1).png", type: .png) }
+                        do { try add(data, name: "Pasted image \(index + 1).png", type: .png) } // i18n: file name
                         catch { self.error = error.localizedDescription }
                     }
                 }
@@ -615,7 +615,7 @@ struct ChatComposer: View {
         // Bound OS import memory using the core's advertised input limits.
         guard attachments.count < Int(chat.attachmentCountLimit),
               data.count + attachments.reduce(0, { $0 + $1.value.data.count }) <= Int(chat.attachmentBytesLimit) else {
-            throw CocoaError(.fileReadTooLarge, userInfo: [NSLocalizedDescriptionKey: "Up to \(chat.attachmentCountLimit) files, \(ByteCountFormatter.string(fromByteCount: Int64(chat.attachmentBytesLimit), countStyle: .file)) total."])
+            throw CocoaError(.fileReadTooLarge, userInfo: [NSLocalizedDescriptionKey: String(localized: "Up to \(chat.attachmentCountLimit) files, \(ByteCountFormatter.string(fromByteCount: Int64(chat.attachmentBytesLimit), countStyle: .file)) total.")])
         }
         let value = Muster_V1_AgentAttachment.with {
             $0.name = name; $0.mediaType = type.preferredMIMEType ?? "application/octet-stream"; $0.data = data
@@ -657,9 +657,9 @@ struct ChatComposer: View {
                             CGImageDestinationAddImageFromSource(destination, source, 0, nil)
                             guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileReadCorruptFile) }
                             data = png as Data
-                            try add(data, name: "Pasted image.png", type: .png)
+                            try add(data, name: "Pasted image.png", type: .png) // i18n: file name
                         } else {
-                            try add(data, name: "Pasted image.\(type.preferredFilenameExtension ?? "image")", type: type)
+                            try add(data, name: "Pasted image.\(type.preferredFilenameExtension ?? "image")", type: type) // i18n: file name
                         }
                     }
                 } catch { self.error = error.localizedDescription }
@@ -681,12 +681,12 @@ struct ChatComposer: View {
         // Read only on this explicit user action; normal Cmd-V uses onPasteCommand.
         guard let image = NSImage(pasteboard: .general), let tiff = image.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: tiff), let data = bitmap.representation(using: .png, properties: [:]) else {
-            error = "No image on the clipboard"; return
+            error = String(localized: "No image on the clipboard"); return
         }
         #else
-        guard let data = UIPasteboard.general.image?.pngData() else { error = "No image on the clipboard"; return }
+        guard let data = UIPasteboard.general.image?.pngData() else { error = String(localized: "No image on the clipboard"); return }
         #endif
-        do { try add(data, name: "Pasted image.png", type: .png) } catch { self.error = error.localizedDescription }
+        do { try add(data, name: "Pasted image.png", type: .png) } catch { self.error = error.localizedDescription } // i18n: file name
     }
 }
 
@@ -715,7 +715,7 @@ struct PasteTextEditor: UIViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.keyboardDismissMode = .interactive
-        view.accessibilityLabel = "Message"
+        view.accessibilityLabel = String(localized: "Message")
         return view
     }
     func updateUIView(_ view: PasteTextView, context: Context) {
@@ -729,7 +729,7 @@ struct PasteTextEditor: UIViewRepresentable {
         view.font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: fontSize))
         view.adjustsFontForContentSizeCategory = true
         view.textColor = .label
-        context.coordinator.keyboard.attach(to: view, systemKeyboard: !inAppKeyboard, enterLabel: "换行", compact: compactKeyboard,
+        context.coordinator.keyboard.attach(to: view, systemKeyboard: !inAppKeyboard, enterLabel: "换行", compact: compactKeyboard, // i18n: sentinel, never shown (MusterKeyboard.returnHint)
                                             submit: nil, multiline: true, changed: { [weak view, weak coordinator = context.coordinator] in
                                                 if let view { coordinator?.textViewDidChange(view) }
                                             }, dock: dock)

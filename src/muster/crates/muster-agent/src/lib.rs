@@ -21,6 +21,7 @@ pub mod claude_runtime;
 pub mod cli;
 pub mod cloud;
 pub mod codex;
+pub mod codex_global_state;
 mod codex_history;
 pub mod controller;
 pub mod deepseek;
@@ -104,6 +105,8 @@ struct Open {
     meta: model::SessionMeta,
     custom_title: bool,
     notice: String,
+    /// The viewer's running turn as of its last read (ADR 0411).
+    progress: Option<muster_proto::v1::TurnProgress>,
     messages: Vec<Message>,
     last_used: Instant,
     stat: (SystemTime, u64),

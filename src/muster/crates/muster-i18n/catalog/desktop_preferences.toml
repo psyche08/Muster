@@ -1,0 +1,5 @@
+# The remote desktop stream settings this device keeps.
+
+[unsupported_settings]
+en = "Unsupported desktop stream settings"
+zh-Hans = "不支持的桌面串流设置"

@@ -51,7 +51,7 @@ public enum DaemonAgent {
     /// any reason other than a missing job: that is not proof of absence.
     static func job(status: Int32, output: String, systemPath: String = systemPath) -> Job? {
         guard status == 0 else {
-            return output.contains("Could not find service") ? Job(state: .absent, origin: .none) : nil
+            return output.contains("Could not find service") ? Job(state: .absent, origin: .none) : nil // i18n: matched against launchctl output
         }
         let running = output.range(of: #"(?m)^\s*pid = [1-9][0-9]*\s*$"#, options: .regularExpression) != nil
         // The job's own path line comes first; nested blocks name theirs
@@ -148,10 +148,11 @@ public enum DaemonAgent {
         let plist = try String(contentsOf: Self.template, encoding: .utf8)
         let script = [
             "on run argv",
-            #"do shell script "/bin/sh -c " & quoted form of item 1 of argv & " muster-agent " & quoted form of item 2 of argv & " " & quoted form of item 3 of argv with prompt "Muster 要把后台服务 musterd 的登录代理写入 /Library/LaunchAgents。" with administrator privileges"#,
+            #"do shell script "/bin/sh -c " & quoted form of item 1 of argv & " muster-agent " & quoted form of item 2 of argv & " " & quoted form of item 3 of argv with prompt (item 4 of argv) with administrator privileges"#,
             "end run",
         ]
-        let result = try run("/usr/bin/osascript", script.flatMap { ["-e", $0] } + [writeAgent, plist, systemPath])
+        let prompt = String(localized: "Muster 要把后台服务 musterd 的登录代理写入 /Library/LaunchAgents。")
+        let result = try run("/usr/bin/osascript", script.flatMap { ["-e", $0] } + [writeAgent, plist, systemPath, prompt])
         guard result.status == 0 else {
             if result.output.contains("(-128)") { return 3 }
             NSLog("muster: desktop startup: install failed: %@", result.output)

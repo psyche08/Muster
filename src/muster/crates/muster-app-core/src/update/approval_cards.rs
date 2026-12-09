@@ -1,5 +1,6 @@
 //! Foreground, bounded reads of missing local Claude permission cards.
 use super::*;
+use muster_i18n::t;
 
 fn missing(chat: &Chat) -> bool {
     chat.session.provider == "claude"
@@ -126,10 +127,7 @@ pub(super) fn finished(
             log::info!("permission-card read for a running worker failed: {error}");
             return;
         }
-        state.toast(
-            format!("Could not read Claude's permission card: {error}"),
-            true,
-        );
+        state.toast(t!(approval_cards::UNREADABLE, error = error), true);
     }
 }
 

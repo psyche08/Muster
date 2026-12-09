@@ -16,7 +16,7 @@ struct PerformanceMonitorView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("监控", value: status?.recording == true ? "前台记录中" : "暂停或等待前台")
+                LabeledContent("监控", value: status?.recording == true ? String(localized: "前台记录中") : String(localized: "暂停或等待前台"))
                 Text("前台每 10 秒记录一次，后台暂停。高 CPU 时自动采集忙碌线程的调用栈，每分钟最多一次。日志跨重启保留，达到大小上限后自动覆盖最早的记录。")
                     .font(.footnote).foregroundStyle(.secondary)
                 if let status, let sampledAt = status.sampledAt {
@@ -37,7 +37,7 @@ struct PerformanceMonitorView: View {
                     preparing = true; error = nil; exportURL = nil
                     Task {
                         do { exportURL = try await PerformanceDiagnostics.shared.export() }
-                        catch { self.error = "暂时无法导出，请稍后重试。" }
+                        catch { self.error = String(localized: "暂时无法导出，请稍后重试。") }
                         preparing = false
                     }
                 }.disabled(preparing)
@@ -75,18 +75,18 @@ struct PerformanceMonitorView: View {
             do {
                 let url = try await PerformanceDiagnostics.shared.export()
                 core.uploadDiagnostics(device: device.deviceID, data: try Data(contentsOf: url))
-            } catch { self.error = "暂时无法读取日志，请稍后重试。" }
+            } catch { self.error = String(localized: "暂时无法读取日志，请稍后重试。") }
             uploading = false
         }
     }
 
     private func thermalLabel(_ value: Int) -> String {
         switch value {
-        case 0: "正常（nominal）"
-        case 1: "轻度压力（fair）"
-        case 2: "严重压力（serious）"
-        case 3: "临界压力（critical）"
-        default: "未知"
+        case 0: String(localized: "正常（nominal）")
+        case 1: String(localized: "轻度压力（fair）")
+        case 2: String(localized: "严重压力（serious）")
+        case 3: String(localized: "临界压力（critical）")
+        default: String(localized: "未知")
         }
     }
 }

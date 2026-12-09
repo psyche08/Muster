@@ -6,6 +6,25 @@ import MusterCore
 @testable import MusterUI
 
 final class AgentRenderingTests: XCTestCase {
+    /// The Rust token label and the stopwatch beside a running turn's title,
+    /// with nothing shown for what Rust left out (ADR 0411).
+    func testWorkingTitleShowsTokensAndElapsedTime() {
+        XCTAssertEqual([-3, 0, 45, 72, 3599, 3600, 7_510, 36_000].map { TurnProgress.clock($0) },
+                       ["0:00", "0:00", "0:45", "1:12", "59:59", "1:00:00", "2:05:10", "10:00:00"])
+        var block = Muster_App_ChatBlock(); block.kind = "working"; block.title = "Working"
+        let now = Date(timeIntervalSince1970: 1_700_000_072)
+        XCTAssertEqual(TurnProgress.title(block, now: now), "Working")
+        block.progress.startedUnix = 1_700_000_000
+        XCTAssertEqual(TurnProgress.title(block, now: now), "Working · 1:12")
+        block.progress.tokensLabel = "3.4k tokens"
+        XCTAssertEqual(TurnProgress.title(block, now: now), "Working · 3.4k tokens · 1:12")
+        block.progress.startedUnix = 0
+        XCTAssertEqual(TurnProgress.title(block, now: now), "Working · 3.4k tokens")
+        // A host clock ahead of this device starts the stopwatch now, not later.
+        block.progress.startedUnix = 1_700_000_100
+        XCTAssertEqual(TurnProgress.start(block.progress, now: now), now)
+    }
+
     @MainActor
     func testInlineCodexQuestionStartsWithItsOptionsExposed() throws {
         let q = Muster_V1_InteractionQuestion.with {

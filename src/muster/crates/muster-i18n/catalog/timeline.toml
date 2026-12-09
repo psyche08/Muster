@@ -1,0 +1,113 @@
+# Titles of the conversation timeline's blocks and activity rows
+# (muster-app-core timeline.rs, timeline/diff.rs; ADR 0412).
+
+[file_changes]
+en = "File changes"
+zh-Hans = "文件更改"
+
+[reasoning]
+en = "Reasoning"
+zh-Hans = "推理"
+
+# The live marker after the transcript while a turn is active.
+[needs_you]
+en = "Needs you"
+zh-Hans = "需要你处理"
+
+[working]
+en = "Working"
+zh-Hans = "工作中"
+
+[worked]
+en = "Worked"
+zh-Hans = "已完成工作"
+note = "Title of a completed turn's collapsed group of steps."
+
+# Beside a running turn's clock (ADR 0411). {count} is already compact:
+# "950", "3.4k", "1.2M".
+[turn_token]
+en = "{count} token"
+zh-Hans = "{count} 个 token"
+note = "{count} is 1."
+
+[turn_tokens]
+en = "{count} tokens"
+zh-Hans = "{count} 个 token"
+
+[subagents_working]
+en = "Subagents working"
+zh-Hans = "子智能体工作中"
+
+[subagents_need_attention]
+en = "Subagents need attention"
+zh-Hans = "子智能体需要你处理"
+
+[omitted_step]
+en = "{omitted} earlier step not shown"
+zh-Hans = "前面有 {omitted} 个步骤未显示"
+note = "{omitted} is 1."
+
+[omitted_steps]
+en = "{omitted} earlier steps not shown"
+zh-Hans = "前面有 {omitted} 个步骤未显示"
+note = "{omitted} is 2 or more."
+
+# An activity group's title: its counts joined with " · ".
+[tool_outputs]
+en = "{count} tool outputs"
+zh-Hans = "{count} 条工具输出"
+
+[file_read]
+en = "{count} file read"
+zh-Hans = "{count} 次文件读取"
+note = "{count} is 1."
+
+[file_reads]
+en = "{count} file reads"
+zh-Hans = "{count} 次文件读取"
+note = "{count} is 2 or more."
+
+[search]
+en = "{count} search"
+zh-Hans = "{count} 次搜索"
+note = "{count} is 1."
+
+[searches]
+en = "{count} searches"
+zh-Hans = "{count} 次搜索"
+note = "{count} is 2 or more."
+
+[command]
+en = "{count} command"
+zh-Hans = "{count} 条命令"
+note = "{count} is 1."
+
+[commands]
+en = "{count} commands"
+zh-Hans = "{count} 条命令"
+note = "{count} is 2 or more."
+
+[tool_call]
+en = "{count} tool call"
+zh-Hans = "{count} 次工具调用"
+note = "{count} is 1."
+
+[tool_calls]
+en = "{count} tool calls"
+zh-Hans = "{count} 次工具调用"
+note = "{count} is 2 or more."
+
+[tool]
+en = "Tool"
+zh-Hans = "工具"
+note = "Stands in for a tool call that names no tool."
+
+[tool_output]
+en = "{name} output"
+zh-Hans = "{name} 输出"
+note = "{name} is the tool's name, such as exec_command."
+
+[changes]
+en = "Changes"
+zh-Hans = "更改"
+note = "Stands in for the file name of a diff that names no file."

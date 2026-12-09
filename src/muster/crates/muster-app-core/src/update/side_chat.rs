@@ -1,6 +1,7 @@
 //! Open the host's returned child in the same timeline as a native sub-session.
 use super::*;
 use muster_agent::side_chat::{MAX_QUESTION, available, ended, is_child};
+use muster_i18n::t;
 use v1::agent_side_question_request::Action;
 
 /// The shell can confirm before it has rendered a navigation already applied by Rust.
@@ -40,14 +41,14 @@ pub(super) fn action(
         }
     };
     if !permitted {
-        state.toast("Side chat is unavailable for this session", true);
+        state.toast(t!(side_chat::UNAVAILABLE), true);
         return;
     }
     if chat.side_request.is_some() {
         return;
     }
     if question.len() > MAX_QUESTION || (action == Action::Ask && question.trim().is_empty()) {
-        state.toast("Enter a side question of up to 8 KiB", true);
+        state.toast(t!(side_chat::QUESTION_TOO_LONG), true);
         return;
     }
     let origin = chat.session.id.clone();
@@ -72,9 +73,7 @@ pub(super) fn action(
                 return Err(unexpected());
             };
             if !info.services.iter().any(|s| s == "agent.side_chat.v1") {
-                return Err(Error::Unavailable(
-                    "Update Muster on the host to use side chat".into(),
-                ));
+                return Err(Error::Unavailable(t!(side_chat::HOST_NEEDS_UPDATE)));
             }
             match unary(&client, Req::AgentSideQuestion(request)).await? {
                 Resp::AgentSideAnswer(reply) => reply
@@ -96,11 +95,7 @@ pub(super) fn action(
             }
         })
         .await
-        .unwrap_or_else(|_| {
-            Err(Error::Unavailable(
-                "Side chat status is unknown; refresh before retrying".into(),
-            ))
-        });
+        .unwrap_or_else(|_| Err(Error::Unavailable(t!(side_chat::STATUS_UNKNOWN))));
         Msg::SideAnswer {
             token,
             device,

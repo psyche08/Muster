@@ -53,7 +53,7 @@ struct OnboardingView: View {
             NavigationStack {
                 Form {
                     #if os(iOS)
-                    MusterTextField("Network name", text: $networkName)
+                    MusterTextField(String(localized: "Network name"), text: $networkName)
                     #else
                     TextField("Network name", text: $networkName)
                     #endif
@@ -418,9 +418,9 @@ struct DeviceView: View {
                         LabeledContent("Link", value: member.link)
                     }
                     // From the link heartbeat; empty until the device reports it.
-                    LabeledContent("Version", value: member.version.isEmpty ? "not reported" : member.version)
+                    LabeledContent("Version", value: member.version.isEmpty ? String(localized: "not reported") : member.version)
                     LabeledContent("Commit") {
-                        Text(member.commit.isEmpty ? "not reported" : member.commit).font(.system(.body, design: .monospaced))
+                        Text(member.commit.isEmpty ? String(localized: "not reported") : member.commit).font(.system(.body, design: .monospaced))
                     }
                 }
                 let lockedUse = vm.deviceLockedUse.first(where: { $0.deviceID == member.deviceID })
@@ -450,7 +450,7 @@ struct DeviceView: View {
                             Text(vm.deviceActions.desktopSessionText)
                             Button("Stop sharing") { core.stopSharingDesktop(with: member.deviceID) }
                         } else {
-                            LabeledContent("Effective access", value: member.desktopAccess == .mouse ? "View and control" : member.desktopAccess == .view ? "View only" : "Off")
+                            LabeledContent("Effective access", value: member.desktopAccess == .mouse ? String(localized: "View and control") : member.desktopAccess == .view ? String(localized: "View only") : String(localized: "Off"))
                             Text("Manage incoming desktop permissions in Settings → Access to this device.")
                         }
                     }
@@ -467,7 +467,7 @@ struct DeviceView: View {
                 }
                 if vm.deviceActions.hasPresenceEnrolled {
                     Section("Presence key") {
-                        LabeledContent("Enrollment", value: vm.deviceActions.presenceEnrolled ? "Enrolled" : "Available to enroll")
+                        LabeledContent("Enrollment", value: vm.deviceActions.presenceEnrolled ? String(localized: "Enrolled") : String(localized: "Available to enroll"))
                         Button("Enroll current key") { core.setMemberPresence(member.deviceID, revoke: false) }
                         Button("Enroll and grant locked control") {
                             core.setMemberPresence(member.deviceID, revoke: false, grantLockedControl: true)
@@ -495,7 +495,7 @@ struct DeviceView: View {
                 Button("Cancel", role: .cancel) {}
             }
             .sheet(isPresented: $editingScopes) {
-                AccessEditorSheet(title: "Access for \(member.name)", access: vm.deviceAccess, memberRole: member.role) { scopes, role, clearPorts in
+                AccessEditorSheet(title: String(localized: "Access for \(member.name)"), access: vm.deviceAccess, memberRole: member.role) { scopes, role, clearPorts in
                     core.setScopes(device: member.deviceID, scopes: scopes, role: role, clearSavedPortRules: clearPorts)
                 }
             }
@@ -523,8 +523,8 @@ struct SshSheet: View {
         NavigationStack {
             Form {
                 #if os(iOS)
-                MusterTextField("User", text: $user, monospace: true)
-                MusterTextField("Port", text: $port, monospace: true)
+                MusterTextField(String(localized: "User"), text: $user, monospace: true)
+                MusterTextField(String(localized: "Port"), text: $port, monospace: true)
                 #else
                 TextField("User", text: $user).autocorrectionDisabled()
                 TextField("Port", text: $port)
@@ -566,13 +566,25 @@ struct SettingsView: View {
     @State private var category: Category?
 
     private enum Category: String, CaseIterable {
-        case general = "General"
-        case members = "Member permissions"
-        case sharing = "Access to this device"
-        case network = "Network"
-        case device = "This device"
-        case integrations = "Integrations"
-        case fileProtection = "文件保护"
+        case general = "General" // i18n: identity; shown through title
+        case members = "Member permissions" // i18n: identity; shown through title
+        case sharing = "Access to this device" // i18n: identity; shown through title
+        case network = "Network" // i18n: identity; shown through title
+        case device = "This device" // i18n: identity; shown through title
+        case integrations = "Integrations" // i18n: identity; shown through title
+        case fileProtection = "文件保护" // i18n: identity; shown through title
+
+        var title: String {
+            switch self {
+            case .general: String(localized: "General")
+            case .members: String(localized: "Member permissions")
+            case .sharing: String(localized: "Access to this device")
+            case .network: String(localized: "Network")
+            case .device: String(localized: "This device")
+            case .integrations: String(localized: "Integrations")
+            case .fileProtection: String(localized: "文件保护")
+            }
+        }
 
         var icon: String {
             switch self {
@@ -609,7 +621,7 @@ struct SettingsView: View {
 
     private func categoryRow(_ group: Category) -> some View {
         Label {
-            Text(group.rawValue)
+            Text(group.title)
         } icon: {
             SettingsIcon(systemImage: group.icon, tint: group.tint)
         }
@@ -662,7 +674,7 @@ struct SettingsView: View {
             }
         }
         .groupedForm()
-        .navigationTitle(group.rawValue)
+        .navigationTitle(group.title)
     }
 
     @ViewBuilder
@@ -673,6 +685,7 @@ struct SettingsView: View {
         if vm.desktopUpdate.supported {
             SettingsUpdateSection(core: core, update: vm.desktopUpdate)
         }
+        LanguageSettings(core: core)
         Section {
             ConversationStylePicker()
             ConversationRenderingPicker()
@@ -913,18 +926,18 @@ struct SettingsView: View {
             }
             #if os(macOS)
             if !vm.embedded {
-                LabeledContent("Locked Use", value: vm.desktopSetup.pluginReady ? "已安装并验证" : "需要设置")
+                LabeledContent("Locked Use", value: vm.desktopSetup.pluginReady ? String(localized: "已安装并验证") : String(localized: "需要设置"))
                 if !vm.desktopSetup.ready {
                     Button("完成 Mac 授权与安装…") { core.desktopSetup(.show) }
                     Text(vm.desktopSetup.pluginMessage).font(.footnote).foregroundStyle(.secondary)
                 }
                 if vm.terminals.hasAuthorization {
                     LabeledContent(vm.terminals.authorization.app,
-                                   value: vm.terminals.authorization.ready ? "自动化已授权" : "在终端页面授权")
+                                   value: vm.terminals.authorization.ready ? String(localized: "自动化已授权") : String(localized: "在终端页面授权"))
                 }
             }
             #endif
-            LabeledContent("Screen", value: vm.self_p.state.locked ? "locked" : (vm.self_p.state.covered ? "covered" : "unlocked"))
+            LabeledContent("Screen", value: vm.self_p.state.locked ? String(localized: "locked") : (vm.self_p.state.covered ? String(localized: "covered") : String(localized: "unlocked")))
             #if os(macOS)
             if !vm.embedded {
                 Button(vm.self_p.state.covered ? "Uncover the screen…" : "Cover the screen (⌃⌥⌘L)") {
@@ -976,9 +989,9 @@ struct SettingsView: View {
             }
             #endif
         }
-        .navigationTitle(category?.rawValue ?? "Settings")
+        .navigationTitle(category?.title ?? String(localized: "Settings"))
         .sheet(item: $deciding) { join in
-            AccessEditorSheet(title: "Approve \(join.name)", access: vm.joinAccess) { scopes, _, _ in
+            AccessEditorSheet(title: String(localized: "Approve \(join.name)"), access: vm.joinAccess) { scopes, _, _ in
                 core.decideJoin(device: join.deviceID, approve: true, scopes: scopes)
             }
         }
@@ -1011,7 +1024,7 @@ struct DeviceControlTiles: View {
         HStack(alignment: .top, spacing: 8) {
             if let control = lockedUse {
                 DeviceControlTile(
-                    title: "Locked Use", systemImage: "lock.shield", status: control.status,
+                    title: String(localized: "Locked Use"), systemImage: "lock.shield", status: control.status,
                     on: control.on, enabled: control.enabled, busy: control.busy,
                     identifier: "device-locked-use-\(control.deviceID)",
                     set: { core.setDeviceLockedUse($0, device: control.deviceID) }
@@ -1019,7 +1032,7 @@ struct DeviceControlTiles: View {
             }
             if let control = mask {
                 DeviceControlTile(
-                    title: "强制遮罩", systemImage: "rectangle.inset.filled", status: control.status,
+                    title: String(localized: "强制遮罩"), systemImage: "rectangle.inset.filled", status: control.status,
                     on: control.on, enabled: control.enabled, busy: control.busy,
                     identifier: "device-blackout-\(control.deviceID)",
                     set: { core.setBlackout($0, device: control.deviceID) }

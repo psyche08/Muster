@@ -168,6 +168,9 @@ impl Source {
             entry.info.process_state = info.process_state;
             entry.info.last_turn_outcome = info.last_turn_outcome;
             entry.info.last_turn_unix = info.last_turn_unix;
+            if !matches!(entry.info.state.as_str(), "running" | "waiting_approval") {
+                entry.info.turn_progress = None;
+            }
             entry.info.composer_suggestion = info.composer_suggestion;
             entry.info.composer_suggestion_state = info.composer_suggestion_state;
             entry.info.read_only = false;
@@ -182,6 +185,7 @@ impl Source {
             entry.info.read_only = true;
             entry.info.state = "unknown".into();
             entry.info.process_state = "unknown".into();
+            entry.info.turn_progress = None;
             entry.info.transcript_notice =
                 "The CLI runtime is unavailable. Cached history is read-only.".into();
             let _ = self.events.send(Event::State(entry.info.clone()));
@@ -230,6 +234,8 @@ impl Source {
             }
         }
         .into();
+        next.info.turn_progress = render::progress(&items)
+            .filter(|_| matches!(next.info.state.as_str(), "running" | "waiting_approval"));
         // The CLI's suggestion follows a finished turn (ADR 0413).
         (
             next.info.composer_suggestion,

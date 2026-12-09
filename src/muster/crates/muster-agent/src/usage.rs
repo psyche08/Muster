@@ -1,7 +1,7 @@
 //! Turn accounting from provider records, with ccusage-compatible input/cache
 //! semantics. Prices are a dated offline snapshot, not the user's actual bill.
 use crate::model::{Message, MessageKind, Role, parse_ts};
-use muster_proto::v1::{CacheExpiry, TurnUsage};
+use muster_proto::v1::{CacheExpiry, TurnProgress, TurnUsage};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -19,6 +19,8 @@ pub struct Tracker {
     claude_turn_index: Option<u64>,
     retention: String,
     active: bool,
+    /// When the active turn started, from its first record; 0 when unknown.
+    started: u64,
     sequence: u64,
     changes: crate::changes::Changes,
     cwd: std::path::PathBuf,
@@ -153,7 +155,19 @@ impl Tracker {
         &self.turn_id
     }
 
-    fn start(&mut self) {
+    /// The active turn so far (ADR 0411): when it started and the output
+    /// tokens its requests have reported. A streamed request counts its
+    /// latest output once.
+    pub(crate) fn progress(&self) -> Option<TurnProgress> {
+        self.active.then(|| TurnProgress {
+            started_unix: self.started,
+            output_tokens: self.requests.values().map(|u| u.output_tokens).sum(),
+            tokens_known: !self.requests.is_empty(),
+        })
+    }
+
+    fn start(&mut self, ts: u64) {
+        self.started = ts;
         self.changes.reset();
         self.requests.clear();
         self.request_order.clear();
@@ -379,7 +393,7 @@ impl Tracker {
             Some("task_started") => {
                 let id = p["turn_id"].as_str().unwrap_or("");
                 if !self.active || id.is_empty() || id != self.turn_id {
-                    self.start();
+                    self.start(ts);
                     self.turn_id = id.into();
                 }
             }
@@ -489,7 +503,7 @@ impl Tracker {
                     } else {
                         None
                     };
-                    self.start();
+                    self.start(ts);
                     self.claude_turn_index = next_index;
                     if interrupted.is_some() {
                         return interrupted;
@@ -513,7 +527,7 @@ impl Tracker {
                 return None;
             }
             if !self.active {
-                self.start();
+                self.start(ts);
             }
             self.changes.claude(record);
             let usage = &message["usage"];
@@ -582,13 +596,13 @@ impl Tracker {
                 } else {
                     None
                 };
-                self.start();
+                self.start(ts);
                 self.changes.untracked();
                 interrupted
             }
             "assistant/message" => {
                 if !self.active {
-                    self.start();
+                    self.start(ts);
                     self.changes.untracked();
                 }
                 let message = &data["message"];
@@ -736,6 +750,30 @@ mod tests {
             t.claude(5, &json!({"type":"system","subtype":"turn_duration"}))
                 .is_none()
         );
+    }
+    #[test]
+    fn a_running_turn_reports_its_start_and_output_so_far() {
+        let mut t = Tracker::default();
+        assert!(t.progress().is_none());
+        t.claude(
+            0,
+            &json!({"type":"user","timestamp":"2026-10-01T06:00:00Z","message":{"content":"work"}}),
+        );
+        let started = t.progress().unwrap();
+        assert!(started.started_unix > 0 && !started.tokens_known);
+        // A streamed response repeats with growing output; it counts once.
+        let partial = json!({"type":"assistant","requestId":"r1","message":{"id":"m1","model":"claude-sonnet-4-6","stop_reason":null,"usage":{"input_tokens":20,"output_tokens":4}}});
+        let full = json!({"type":"assistant","requestId":"r1","message":{"id":"m1","model":"claude-sonnet-4-6","stop_reason":"tool_use","usage":{"input_tokens":20,"output_tokens":30}}});
+        t.claude(1, &partial);
+        t.claude(2, &full);
+        let next = json!({"type":"assistant","requestId":"r2","message":{"id":"m2","model":"claude-sonnet-4-6","stop_reason":"tool_use","usage":{"input_tokens":20,"output_tokens":12}}});
+        t.claude(3, &next);
+        let progress = t.progress().unwrap();
+        assert_eq!(progress.started_unix, started.started_unix);
+        assert!(progress.tokens_known);
+        assert_eq!(progress.output_tokens, 42);
+        t.claude(4, &json!({"type":"system","subtype":"turn_duration"}));
+        assert!(t.progress().is_none(), "a finished turn is not running");
     }
     #[test]
     fn claude_fast_and_missing_requests_are_not_silently_standard_or_complete() {

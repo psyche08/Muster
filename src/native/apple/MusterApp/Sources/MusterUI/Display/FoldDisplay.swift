@@ -49,10 +49,10 @@ final class FoldDisplay: ObservableObject {
 extension FlexPreference {
     var title: String {
         switch self {
-        case .automatic: "自动"
-        case .always: "上下布局"
-        case .side: "左右分栏"
-        case .disabled: "单页"
+        case .automatic: String(localized: "自动")
+        case .always: String(localized: "上下布局")
+        case .side: String(localized: "左右分栏")
+        case .disabled: String(localized: "单页")
         }
     }
 }

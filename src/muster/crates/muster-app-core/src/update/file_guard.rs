@@ -13,6 +13,7 @@ use muster_fileguard::{
     Allowed, ClientState, DroppedRule, ExtensionStatus, Field, Mode, Operation, READ_GUARDS, Rule,
     RuleError, RuleSet, Scope, SigningTeam,
 };
+use muster_i18n::{k, t};
 use muster_proto::app::file_guard_action::Action;
 use muster_proto::app::file_guard_effect::Action as EffectAction;
 use muster_proto::app::file_guard_facts::Outcome;
@@ -230,13 +231,11 @@ impl FileGuard {
                     Outcome::Failed
                 };
                 self.message = match (step, outcome) {
-                    (_, Outcome::Failed) => format!("系统拒绝了请求：{error}"),
-                    (Step::Activate, Outcome::NeedsApproval) => {
-                        "请在系统设置中允许 Muster 的文件保护扩展。".into()
-                    }
-                    (_, Outcome::AfterReboot) => "重启这台 Mac 后完成。".into(),
-                    (Step::Activate, _) => "扩展已安装。".into(),
-                    _ => "扩展已卸载。".into(),
+                    (_, Outcome::Failed) => t!(file_guard::REQUEST_REFUSED, error = error),
+                    (Step::Activate, Outcome::NeedsApproval) => t!(file_guard::ALLOW_IN_SETTINGS),
+                    (_, Outcome::AfterReboot) => t!(file_guard::AFTER_REBOOT),
+                    (Step::Activate, _) => t!(file_guard::INSTALLED),
+                    _ => t!(file_guard::UNINSTALLED),
                 };
                 self.outcome = Some((step, outcome, error));
                 self.request(Step::Status, Vec::new())
@@ -244,12 +243,12 @@ impl FileGuard {
             Step::Apply => {
                 if result.ok && facts.applied {
                     self.dirty = false;
-                    self.message = "规则已应用。".into();
+                    self.message = t!(file_guard::RULES_APPLIED);
                 } else {
-                    self.message = format!(
-                        "扩展没有接受规则：{}",
-                        if error.is_empty() {
-                            "没有回答"
+                    self.message = t!(
+                        file_guard::RULES_REFUSED,
+                        error = if error.is_empty() {
+                            muster_i18n::text(k::file_guard::NO_ANSWER)
                         } else {
                             &error
                         }
@@ -373,22 +372,22 @@ impl FileGuard {
     /// The state, its one-line status and what to do next.
     fn phase(&self) -> (Phase, String, String) {
         let Some(facts) = &self.facts else {
-            return (Phase::Checking, "正在检查…".into(), String::new());
+            return (Phase::Checking, t!(file_guard::CHECKING), String::new());
         };
         // An extension installed by another build keeps enforcing its rules
         // after this one replaced the app; it is shown as it is.
         if !facts.embedded && !facts.reachable {
             return (
                 Phase::Unavailable,
-                "这个 Muster 版本不含文件保护扩展".into(),
-                "文件保护需要带 Endpoint Security 授权签名的构建（MUSTER_FILEGUARD=YES，见 ADR 0378）。".into(),
+                t!(file_guard::UNAVAILABLE),
+                t!(file_guard::UNAVAILABLE_DETAIL),
             );
         }
         if let Some((_, Outcome::AfterReboot, _)) = &self.outcome {
             return (
                 Phase::RebootRequired,
-                "需要重启".into(),
-                "重启这台 Mac 后，扩展的安装或卸载才会完成。".into(),
+                t!(file_guard::REBOOT_REQUIRED),
+                t!(file_guard::REBOOT_REQUIRED_DETAIL),
             );
         }
         let enabled = self.enabled_version().is_some();
@@ -396,42 +395,42 @@ impl FileGuard {
             if facts.installed.iter().any(|i| i.awaiting_approval) {
                 return (
                     Phase::AwaitingApproval,
-                    "等待你在系统设置中允许".into(),
+                    t!(file_guard::AWAITING_APPROVAL),
                     if facts.os_major >= 15 {
-                        "打开 系统设置 › 通用 › 登录项与扩展 › 端点安全扩展，允许 Muster。".into()
+                        t!(file_guard::AWAITING_APPROVAL_LOGIN_ITEMS)
                     } else {
-                        "打开 系统设置 › 隐私与安全性，在“已阻止系统软件”处允许 Muster。".into()
+                        t!(file_guard::AWAITING_APPROVAL_SECURITY)
                     },
                 );
             }
             if facts.installed.iter().any(|i| i.uninstalling) {
                 return (
                     Phase::Uninstalling,
-                    "正在卸载".into(),
-                    "系统可能要求重启后才能完成卸载。".into(),
+                    t!(file_guard::UNINSTALLING),
+                    t!(file_guard::UNINSTALLING_DETAIL),
                 );
             }
             if let Some((Step::Activate, Outcome::Failed, error)) = &self.outcome {
-                return (Phase::Error, "安装失败".into(), error.clone());
+                return (Phase::Error, t!(file_guard::INSTALL_FAILED), error.clone());
             }
             let detail = if facts.properties_known || facts.error.is_empty() {
-                "安装后，系统会请你在系统设置中允许扩展，并为它打开“完全磁盘访问权限”。".into()
+                t!(file_guard::NOT_INSTALLED_DETAIL)
             } else {
                 facts.error.clone()
             };
-            return (Phase::NotInstalled, "未安装".into(), detail);
+            return (Phase::NotInstalled, t!(file_guard::NOT_INSTALLED), detail);
         }
         if !facts.reachable {
             return (
                 Phase::Error,
-                "扩展已启用，但没有回应".into(),
-                "它可能仍在启动；如果一直如此，请卸载后重新安装。".into(),
+                t!(file_guard::NOT_RESPONDING),
+                t!(file_guard::NOT_RESPONDING_DETAIL),
             );
         }
         let Some(status) = &self.status else {
             return (
                 Phase::Error,
-                "无法读取扩展状态".into(),
+                t!(file_guard::STATUS_UNREADABLE),
                 self.status_error.clone(),
             );
         };
@@ -440,10 +439,7 @@ impl FileGuard {
             ClientState::Running => {
                 let mut notes = Vec::new();
                 if !status.load_error.is_empty() {
-                    notes.push(format!(
-                        "已保存的规则无法读取，目前不保护任何文件：{}",
-                        status.load_error
-                    ));
+                    notes.push(t!(file_guard::RULES_UNREADABLE, error = status.load_error));
                 }
                 // The notices name paths and processes: only for the account
                 // that manages the rules (the extension leaves them out for
@@ -452,58 +448,56 @@ impl FileGuard {
                     notes.push(dropped_notice(&status.dropped_rules));
                 }
                 if !facts.embedded {
-                    notes.push("这个 Muster 版本不含文件保护扩展；正在运行的扩展由另一个构建安装，仍按这些规则执行。可以在这里修改或清空规则；要卸载扩展，请安装带文件保护的 Muster，或在 系统设置 › 通用 › 登录项与扩展 中关闭它。".into());
+                    notes.push(t!(file_guard::ANOTHER_BUILD));
                 }
                 if !status.editable {
                     notes.push(match status.owner {
-                        Some(uid) => format!(
-                            "这些规则由本机另一个账户（uid {uid}）管理，这里只能查看。"
-                        ),
-                        None => "只有管理员账户可以设置文件保护规则，这里只能查看。".into(),
+                        Some(uid) => t!(file_guard::OWNER_ACCOUNT, uid = uid),
+                        None => t!(file_guard::ADMIN_ONLY),
                     });
                 }
                 if status.editable && !status.roots_notice.is_empty() {
                     notes.push(format!("{}。", status.roots_notice));
                 }
                 if status.cache_pending {
-                    notes.push("新规则已生效，但系统暂时拒绝清除旧的判定缓存，扩展正在重试；在此之前，按旧规则缓存的允许结果可能仍然有效。".into());
+                    notes.push(t!(file_guard::CACHE_PENDING));
                 }
                 if self
                     .enabled_version()
                     .is_some_and(|v| v != facts.bundle_version)
                 {
-                    notes.push("已启用的扩展与这个 Muster 版本不同，请点“更新扩展”。".into());
+                    notes.push(t!(file_guard::VERSION_DIFFERS));
                 }
-                let detail = notes.join("");
+                let detail = sentences(&notes);
                 (
                     Phase::Active,
                     if rules == 0 {
-                        "已启用，尚无规则".into()
+                        t!(file_guard::ACTIVE_NO_RULES)
                     } else {
-                        format!("已启用，{rules} 条规则")
+                        t!(file_guard::ACTIVE_RULES, rules = rules)
                     },
                     detail,
                 )
             }
             ClientState::NotPermitted => (
                 Phase::NeedsFullDiskAccess,
-                "需要“完全磁盘访问权限”".into(),
-                "在 系统设置 › 隐私与安全性 › 完全磁盘访问权限 中打开 Muster 文件保护（dev.linsheng.muster.fileguard）。".into(),
+                t!(file_guard::NEEDS_FULL_DISK_ACCESS),
+                t!(file_guard::NEEDS_FULL_DISK_ACCESS_DETAIL),
             ),
             ClientState::NotEntitled => (
                 Phase::Error,
-                "扩展缺少 Endpoint Security 授权".into(),
-                "这个构建的签名不含 com.apple.developer.endpoint-security.client，见 ADR 0378。".into(),
+                t!(file_guard::NOT_ENTITLED),
+                t!(file_guard::NOT_ENTITLED_DETAIL),
             ),
             ClientState::NotPrivileged => (
                 Phase::Error,
-                "扩展没有以 root 运行".into(),
+                t!(file_guard::NOT_ROOT),
                 status.client_detail.clone(),
             ),
-            ClientState::Starting => (Phase::Error, "扩展正在启动".into(), String::new()),
+            ClientState::Starting => (Phase::Error, t!(file_guard::STARTING), String::new()),
             ClientState::Failed => (
                 Phase::Error,
-                "扩展无法连接 Endpoint Security".into(),
+                t!(file_guard::CLIENT_FAILED),
                 status.client_detail.clone(),
             ),
         }
@@ -513,8 +507,8 @@ impl FileGuard {
         let (phase, status, detail) = self.phase();
         let installed_version = self.enabled_version();
         let settings_label = match phase {
-            Phase::AwaitingApproval => "打开系统设置",
-            Phase::NeedsFullDiskAccess => "打开完全磁盘访问设置",
+            Phase::AwaitingApproval => muster_i18n::text(k::file_guard::OPEN_SETTINGS),
+            Phase::NeedsFullDiskAccess => muster_i18n::text(k::file_guard::OPEN_FULL_DISK_ACCESS),
             _ => "",
         };
         let (editor, editor_error, editor_field) = match &self.editor {
@@ -541,9 +535,9 @@ impl FileGuard {
             busy: self.busy.is_some(),
             can_install: self.can_install(),
             install_label: if installed_version.is_some() {
-                "更新扩展".into()
+                t!(file_guard::UPDATE_EXTENSION)
             } else {
-                "安装扩展".into()
+                t!(file_guard::INSTALL_EXTENSION)
             },
             can_uninstall: self.can_uninstall(),
             settings_label: settings_label.into(),
@@ -586,110 +580,113 @@ impl FileGuard {
     }
 }
 
-/// How to write exceptions, and what they trust.
-const ALLOWED_HINT: &str = "每行一项：team:团队ID、signing:团队ID:签名标识、signing:platform:签名标识（Apple 系统程序）、path:/可执行文件路径、cdhash:40位十六进制。团队、签名标识和 cdhash 只认启用了强化运行时、要求库验证且不允许调试的程序（Apple 系统程序除外）；关闭了库验证（disable-library-validation）或允许调试（get-task-allow）的程序只能按路径例外。例外信任程序替别的进程做的一切：开着 RunAsNode 的 Electron 应用（如 VS Code，可经 ELECTRON_RUN_AS_NODE、NODE_OPTIONS 或 --inspect 运行任意代码）、脚本解释器和可被脚本驱动的应用，任何进程都能借它们读取或改动受保护的文件。「允许 Apple 系统程序」同样放行 cat、cp、mv、rm、sh、zsh、osascript 等命令行工具：任何进程运行它们就能读取或改动受保护的文件，只在任何 Apple 程序都可以做这条规则阻止的操作时打开。";
+/// Runs whole sentences together as the display language writes them:
+/// Chinese without a space between them, English with one.
+fn sentences<S: std::borrow::Borrow<str>>(parts: &[S]) -> String {
+    parts.join(match muster_i18n::locale() {
+        muster_i18n::Locale::ZhHans => "",
+        muster_i18n::Locale::En => " ",
+    })
+}
 
-/// What a block rule that protects reading also blocks, and why
-/// (`muster_fileguard::READ_GUARDS`). A nullfs mount is read-only, so
-/// nothing is moved into the mount itself: the guards keep a protected file
-/// from being moved or linked into a folder that a mount shows elsewhere,
-/// and such a folder from being moved into the protected tree.
-const READ_GUARDS_HINT: &str = "阻止读取的规则同时阻止三项操作：新建、重命名或移动、硬链接（保存时自动打开）。否则可以把这里的文件移进或链接到一个正被装载到别处显示的文件夹（例如已被隔离启动的应用的原文件夹），或把这样的文件夹移进这里，再从装载点读取。";
-
-/// Why a block rule that protects reading files on the startup disk needs
-/// the backup programs exempt (it refuses mounting the disk's snapshots),
-/// what not to do instead, and what exempting a mounter exposes: what it
-/// mounts is not followed.
-const SNAPSHOT_HINT: &str = "这条规则阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照。要让 Time Machine 继续备份，请在例外里加入 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper；不要为此打开「允许 Apple 系统程序」，那样任何进程运行 cat、cp 等命令行工具就能读取这里的文件。其他装载快照来备份的程序，需要为它自己装载快照的辅助程序加例外；不要例外 /sbin/mount_apfs 这样的通用装载工具，否则任何 root 进程都能随时把快照装载到任意位置，再从那里读取这里的文件。注意：例外的程序装载的快照或 nullfs 宗卷，在卸载之前会把这里的文件显示在没有规则监视的路径下。Time Machine 不只在备份时装载本地快照，浏览备份时也会装载；它把快照装载在需要“完全磁盘访问权限”才能进入的位置，装载期间有这项权限的进程可以经快照读取这里的文件。例外 Launch Services（signing:platform:com.apple.lsd）暴露得更多：应用包里含有这里文件的应用被隔离启动（App Translocation）时，装载点在启动这个应用的用户自己的临时目录下，装载期间这个用户的任何进程以及 root 不需要完全磁盘访问权限就能经它读取这些文件；任何进程都能打开这里已被隔离的应用，或给应用加上 com.apple.quarantine 属性再打开它，来触发隔离启动。阻止修改扩展属性只能阻止给这里面的应用加隔离属性；应用包含这里的文件时，给应用包本身加属性不受规则约束。";
-
-/// What the page says when a saved rule stops Time Machine.
-const SAVED_SNAPSHOT_WARNING: &str = "这条规则会让 Time Machine 停止备份：它阻止读取启动磁盘上的文件，也就阻止装载启动磁盘的快照，而例外里没有 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper。要继续备份，请加上这两项例外，不要为此打开「允许 Apple 系统程序」；其他装载快照来备份的程序，需要为它自己装载快照的辅助程序加例外，不要例外 /sbin/mount_apfs 这样的通用装载工具。加上例外后，Time Machine 装载本地快照期间（备份或浏览备份时），有“完全磁盘访问权限”的进程可以经快照读取这里的文件。";
-
-/// What the page says when a saved block rule that protects reading allows
-/// Apple's programs.
-const SAVED_PLATFORM_READ_WARNING: &str = "这条规则阻止读取，却打开了「允许 Apple 系统程序」：任何进程运行 cat、cp 等 Apple 命令行工具就能读取这里的文件，读取保护基本不起作用。如果是为了让 Time Machine 继续备份，请关闭它，改为在例外里加入 signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper。";
-
-/// What the page says when saving turned on what blocking reading needs
-/// (`muster_fileguard::READ_GUARDS`).
-const SAVED_GUARDS_NOTE: &str =
-    "阻止读取的规则必须同时阻止新建、重命名或移动、硬链接三项操作，已为这条规则一并打开。";
+/// Separates the items of a list in the display language.
+fn list_separator() -> &'static str {
+    match muster_i18n::locale() {
+        muster_i18n::Locale::ZhHans => "、",
+        muster_i18n::Locale::En => ", ",
+    }
+}
 
 /// What the page says once `rule` is saved from what the owner typed:
 /// what saving turned on, and what the rule stops or exposes.
 fn saved_message(typed: &app::FileGuardRuleView, rule: &Rule) -> String {
     let blocks_reading = rule.mode == Mode::Block && rule.operations.contains(&Operation::Read);
     let mut parts = Vec::new();
+    // Saving turned on what blocking reading needs
+    // (`muster_fileguard::READ_GUARDS`).
     if blocks_reading
         && READ_GUARDS
             .iter()
             .any(|guard| !typed.operations.iter().any(|key| key == guard.key()))
     {
-        parts.push(SAVED_GUARDS_NOTE);
+        parts.push(muster_i18n::text(k::file_guard::SAVED_GUARDS_NOTE));
     }
+    // The saved rule stops Time Machine.
     if stops_time_machine(rule) {
-        parts.push(SAVED_SNAPSHOT_WARNING);
+        parts.push(muster_i18n::text(k::file_guard::SAVED_SNAPSHOT_WARNING));
     }
+    // A saved block rule that protects reading allows Apple's programs.
     if blocks_reading && rule.allow_platform_binaries {
-        parts.push(SAVED_PLATFORM_READ_WARNING);
+        parts.push(muster_i18n::text(
+            k::file_guard::SAVED_PLATFORM_READ_WARNING,
+        ));
     }
     if parts.is_empty() {
         String::new()
     } else {
-        format!("已保存。{}", parts.concat())
+        parts.insert(0, muster_i18n::text(k::file_guard::SAVED));
+        sentences(&parts)
     }
 }
 
 /// The stored rules the extension left out, with what each was, so that
 /// the owner can make it again.
 fn dropped_notice(dropped: &[DroppedRule]) -> String {
-    let mut notice = format!(
-        "保存的规则中有 {} 条这个版本不再接受，已移除，下次应用后不再保存；如需保留，请按原设置修改后重新添加。",
-        dropped.len()
-    );
+    let mut notice = vec![t!(file_guard::DROPPED_NOTICE, count = dropped.len())];
     for rule in dropped {
         let (id, path) = (rule.text("id"), rule.text("path"));
         let settings = match serde_json::from_value::<Rule>(rule.rule.clone()) {
             Ok(stored) => {
                 let scope = match stored.scope {
-                    Scope::Subtree => "整个目录",
-                    Scope::Exact => "仅此路径",
+                    Scope::Subtree => muster_i18n::text(k::file_guard::SCOPE_SUBTREE),
+                    Scope::Exact => muster_i18n::text(k::file_guard::SCOPE_EXACT),
                 };
                 let mode = match stored.mode {
-                    Mode::Block => "阻止",
-                    Mode::Audit => "仅记录",
+                    Mode::Block => muster_i18n::text(k::file_guard::MODE_BLOCK),
+                    Mode::Audit => muster_i18n::text(k::file_guard::MODE_AUDIT),
                 };
                 let operations = stored
                     .operations
                     .iter()
                     .map(|op| label(*op))
                     .collect::<Vec<_>>()
-                    .join("、");
+                    .join(list_separator());
                 let mut allowed: Vec<String> =
                     stored.allowed.iter().map(ToString::to_string).collect();
                 if stored.allow_platform_binaries {
-                    allowed.push("允许 Apple 系统程序".into());
+                    allowed.push(t!(file_guard::ALLOW_PLATFORM));
                 }
                 let allowed = if allowed.is_empty() {
-                    "无".into()
+                    t!(file_guard::NONE)
                 } else {
-                    allowed.join("、")
+                    allowed.join(list_separator())
                 };
                 let note = if stored.note.is_empty() {
-                    "无"
+                    muster_i18n::text(k::file_guard::NONE)
                 } else {
                     stored.note.as_str()
                 };
-                format!("{scope} · {mode} · 操作：{operations} · 例外：{allowed} · 备注：{note}")
+                t!(
+                    file_guard::DROPPED_SETTINGS,
+                    scope = scope,
+                    mode = mode,
+                    operations = operations,
+                    allowed = allowed,
+                    note = note
+                )
             }
             // A rule this build cannot read at all: as it was stored.
             Err(_) => serde_json::to_string(&rule.rule).unwrap_or_default(),
         };
-        notice.push_str(&format!(
-            "规则 {id}（{path}）：{}。原设置：{settings}。",
-            rule.reason
+        notice.push(t!(
+            file_guard::DROPPED_RULE,
+            id = id,
+            path = path,
+            reason = rule.reason,
+            settings = settings
         ));
     }
-    notice
+    sentences(&notice)
 }
 
 /// Whether `rule` refuses Time Machine the snapshots of the startup disk: a
@@ -712,12 +709,28 @@ fn stops_time_machine(rule: &Rule) -> bool {
 fn allowed_hint(rule: Option<&app::FileGuardRuleView>) -> String {
     let blocks_reading = rule
         .filter(|rule| !rule.audit && rule.operations.iter().any(|op| op == Operation::Read.key()));
+    // How to write exceptions, and what they trust.
+    let allowed = muster_i18n::text(k::file_guard::ALLOWED_HINT);
+    // What a block rule that protects reading also blocks, and why
+    // (`muster_fileguard::READ_GUARDS`). A nullfs mount is read-only, so
+    // nothing is moved into the mount itself: the guards keep a protected file
+    // from being moved or linked into a folder that a mount shows elsewhere,
+    // and such a folder from being moved into the protected tree.
+    let read_guards = muster_i18n::text(k::file_guard::READ_GUARDS_HINT);
     match blocks_reading {
-        None => ALLOWED_HINT.into(),
+        None => allowed.into(),
         Some(rule) if muster_fileguard::within(&rule.path, "/Volumes") => {
-            format!("{ALLOWED_HINT}{READ_GUARDS_HINT}")
+            sentences(&[allowed, read_guards])
         }
-        Some(_) => format!("{ALLOWED_HINT}{READ_GUARDS_HINT}{SNAPSHOT_HINT}"),
+        // Why a block rule that protects reading files on the startup disk
+        // needs the backup programs exempt (it refuses mounting the disk's
+        // snapshots), what not to do instead, and what exempting a mounter
+        // exposes: what it mounts is not followed.
+        Some(_) => sentences(&[
+            allowed,
+            read_guards,
+            muster_i18n::text(k::file_guard::SNAPSHOT_HINT),
+        ]),
     }
 }
 
@@ -733,49 +746,50 @@ fn field_key(field: Field) -> &'static str {
 
 fn label(op: Operation) -> &'static str {
     match op {
-        Operation::Read => "读取",
-        Operation::Write => "写入",
-        Operation::Truncate => "截断",
-        Operation::Create => "新建",
-        Operation::Delete => "删除",
-        Operation::Rename => "重命名或移动",
-        Operation::Link => "硬链接",
-        Operation::Clone => "克隆或复制",
-        Operation::Exchange => "交换内容",
-        Operation::Extattr => "扩展属性",
-        Operation::Acl => "访问控制列表",
-        Operation::Mode => "权限",
-        Operation::Owner => "所有者",
-        Operation::Flags => "文件标志",
-        Operation::Mount => "挂载宗卷",
-        Operation::Chroot => "更改根目录",
+        Operation::Read => muster_i18n::text(k::file_guard::OP_READ),
+        Operation::Write => muster_i18n::text(k::file_guard::OP_WRITE),
+        Operation::Truncate => muster_i18n::text(k::file_guard::OP_TRUNCATE),
+        Operation::Create => muster_i18n::text(k::file_guard::OP_CREATE),
+        Operation::Delete => muster_i18n::text(k::file_guard::OP_DELETE),
+        Operation::Rename => muster_i18n::text(k::file_guard::OP_RENAME),
+        Operation::Link => muster_i18n::text(k::file_guard::OP_LINK),
+        Operation::Clone => muster_i18n::text(k::file_guard::OP_CLONE),
+        Operation::Exchange => muster_i18n::text(k::file_guard::OP_EXCHANGE),
+        Operation::Extattr => muster_i18n::text(k::file_guard::OP_EXTATTR),
+        Operation::Acl => muster_i18n::text(k::file_guard::OP_ACL),
+        Operation::Mode => muster_i18n::text(k::file_guard::OP_MODE),
+        Operation::Owner => muster_i18n::text(k::file_guard::OP_OWNER),
+        Operation::Flags => muster_i18n::text(k::file_guard::OP_FLAGS),
+        Operation::Mount => muster_i18n::text(k::file_guard::OP_MOUNT),
+        Operation::Chroot => muster_i18n::text(k::file_guard::OP_CHROOT),
     }
 }
 
 fn rule_view(rule: &Rule) -> app::FileGuardRuleView {
     let scope = match rule.scope {
-        Scope::Subtree => "整个目录",
-        Scope::Exact => "仅此路径",
+        Scope::Subtree => muster_i18n::text(k::file_guard::SCOPE_SUBTREE),
+        Scope::Exact => muster_i18n::text(k::file_guard::SCOPE_EXACT),
     };
     let mode = match rule.mode {
-        Mode::Block => "阻止",
-        Mode::Audit => "仅记录",
+        Mode::Block => muster_i18n::text(k::file_guard::MODE_BLOCK),
+        Mode::Audit => muster_i18n::text(k::file_guard::MODE_AUDIT),
     };
     let operations = if rule.operations.len() == Operation::ALL.len() - 1
         && !rule.operations.contains(&Operation::Read)
     {
-        "所有修改".to_string()
+        t!(file_guard::ALL_CHANGES)
     } else {
         rule.operations
             .iter()
             .map(|op| label(*op))
             .collect::<Vec<_>>()
-            .join("、")
+            .join(list_separator())
     };
     let exceptions = rule.allowed.len() + usize::from(rule.allow_platform_binaries);
     let mut summary = format!("{scope} · {mode} · {operations}");
     if exceptions > 0 {
-        summary.push_str(&format!(" · {exceptions} 项例外"));
+        let exceptions = t!(file_guard::EXCEPTIONS, count = exceptions);
+        summary.push_str(&format!(" · {exceptions}"));
     }
     app::FileGuardRuleView {
         id: rule.id.clone(),
@@ -813,7 +827,7 @@ fn to_rule(
     for key in &typed.operations {
         operations.push(Operation::from_key(key).ok_or_else(|| RuleError {
             field: Field::Operations,
-            message: format!("未知操作 {key}"),
+            message: t!(file_guard::UNKNOWN_OPERATION, key = key),
         })?);
     }
     let mut allowed = Vec::new();
@@ -857,30 +871,22 @@ fn to_rule(
         })
     };
     if resolved.dangling {
-        return refuse(format!(
-            "{} 是一个指向不存在位置（或无法跟随）的符号链接：内核报告的是它指向的路径，请直接填写那个路径",
-            rule.path
-        ));
+        return refuse(t!(file_guard::DANGLING_LINK, path = rule.path));
     }
     if !resolved.parent_exists {
-        return refuse(format!(
-            "{} 所在的文件夹还不存在：请先创建它，只有最后一级可以尚不存在",
-            rule.path
-        ));
+        return refuse(t!(file_guard::MISSING_FOLDER, path = rule.path));
     }
     if rule.mode == Mode::Block && !resolved.startup_volume {
-        return refuse(format!(
-            "{} 不在启动磁盘上：把宗卷卸载后装载到别处就能绕过阻止规则；请改为仅记录",
-            rule.path
-        ));
+        return refuse(t!(file_guard::NOT_STARTUP_DISK, path = rule.path));
     }
     if rule.mode == Mode::Block
         && rule.scope == Scope::Subtree
         && let Some(mount) = resolved.volumes_inside.first()
     {
-        return refuse(format!(
-            "{mount} 挂载着另一个宗卷：把它卸载后装载到别处就能绕过 {} 的阻止规则；请先推出它，或改为仅记录",
-            rule.path
+        return refuse(t!(
+            file_guard::VOLUME_INSIDE,
+            mount = mount,
+            path = rule.path
         ));
     }
     Ok(rule)
@@ -1048,10 +1054,10 @@ fn mount_points() -> Vec<String> {
 fn ago(now_ms: u64, then_ms: u64) -> String {
     let seconds = now_ms.saturating_sub(then_ms) / 1000;
     match seconds {
-        0..60 => "刚刚".into(),
-        60..3600 => format!("{} 分钟前", seconds / 60),
-        3600..86_400 => format!("{} 小时前", seconds / 3600),
-        _ => format!("{} 天前", seconds / 86_400),
+        0..60 => t!(file_guard::JUST_NOW),
+        60..3600 => t!(file_guard::MINUTES_AGO, minutes = seconds / 60),
+        3600..86_400 => t!(file_guard::HOURS_AGO, hours = seconds / 3600),
+        _ => t!(file_guard::DAYS_AGO, days = seconds / 86_400),
     }
 }
 
@@ -1127,6 +1133,7 @@ pub(crate) fn view(state: &State) -> Option<app::FileGuardView> {
 mod tests {
     use super::*;
     use app::file_guard_facts::Installed;
+    use muster_i18n::Key;
 
     fn act(action: Action) -> app::FileGuardAction {
         app::FileGuardAction {
@@ -1237,7 +1244,7 @@ mod tests {
         let view = guard.view(0);
         assert_eq!(view.state, Phase::NotInstalled as i32);
         assert!(view.can_install && !view.can_uninstall);
-        assert_eq!(view.install_label, "安装扩展");
+        assert_eq!(view.install_label, t!(file_guard::INSTALL_EXTENSION));
 
         assert_eq!(
             guard.intent(&act(Action::Install), &same),
@@ -1269,7 +1276,7 @@ mod tests {
         );
         let view = guard.view(0);
         assert_eq!(view.state, Phase::AwaitingApproval as i32);
-        assert_eq!(view.settings_label, "打开系统设置");
+        assert_eq!(view.settings_label, t!(file_guard::OPEN_SETTINGS));
         assert!(view.can_uninstall);
         assert!(guard.wants_poll());
         assert_eq!(
@@ -1304,14 +1311,22 @@ mod tests {
         );
         let view = guard.view(0);
         assert_eq!(view.state, Phase::Active as i32);
-        assert_eq!(view.status, "已启用，1 条规则");
+        assert_eq!(view.status, t!(file_guard::ACTIVE_RULES, rules = 1));
         assert!(view.can_edit && !view.can_install && view.can_uninstall);
         assert!(!guard.wants_poll());
         assert_eq!(view.rules.len(), 1);
         assert_eq!(view.rules[0].allowed, ["team:ABCDE12345"]);
         assert_eq!(
             view.rules[0].summary,
-            "整个目录 · 阻止 · 写入、删除 · 1 项例外"
+            format!(
+                "{} · {} · {}{}{} · {}",
+                t!(file_guard::SCOPE_SUBTREE),
+                t!(file_guard::MODE_BLOCK),
+                t!(file_guard::OP_WRITE),
+                list_separator(),
+                t!(file_guard::OP_DELETE),
+                t!(file_guard::EXCEPTIONS, count = 1)
+            )
         );
     }
 
@@ -1323,8 +1338,8 @@ mod tests {
         let view = guard.view(0);
         assert_eq!(view.state, Phase::Active as i32);
         assert!(view.can_install);
-        assert_eq!(view.install_label, "更新扩展");
-        assert!(view.detail.contains("更新扩展"));
+        assert_eq!(view.install_label, t!(file_guard::UPDATE_EXTENSION));
+        assert!(view.detail.contains(&t!(file_guard::VERSION_DIFFERS)));
     }
 
     #[test]
@@ -1371,7 +1386,7 @@ mod tests {
     fn the_exceptions_hint_warns_when_a_rule_stops_snapshot_backups() {
         let warns = |hint: &str| {
             hint.contains(
-                "signing:platform:com.apple.backupd 和 signing:platform:com.apple.backupd-helper",
+                "signing:platform:com.apple.backupd and signing:platform:com.apple.backupd-helper",
             )
         };
         let mut stored = stored_rule();
@@ -1390,30 +1405,42 @@ mod tests {
             &same,
         );
         let hint = guard.view(0).allowed_hint;
-        assert!(hint.starts_with("每行一项"), "{hint}");
+        assert!(
+            hint.starts_with(muster_i18n::text(k::file_guard::ALLOWED_HINT)),
+            "{hint}"
+        );
         assert!(warns(&hint), "{hint}");
         // Not by allowing every Apple program, which reads for anyone.
         assert!(
-            hint.contains("不要为此打开「允许 Apple 系统程序」"),
+            hint.contains("don't turn on “Allow Apple system programs” for this"),
             "{hint}"
         );
         // Other backup programs need their own helper that mounts the
         // snapshot, not a general-purpose mounter.
-        assert!(hint.contains("它自己装载快照的辅助程序"), "{hint}");
-        assert!(hint.contains("不要例外 /sbin/mount_apfs"), "{hint}");
+        assert!(
+            hint.contains("their own helper that mounts the snapshot"),
+            "{hint}"
+        );
+        assert!(
+            hint.contains("don't exempt a general-purpose mounter such as /sbin/mount_apfs"),
+            "{hint}"
+        );
         assert!(!hint.contains("path:/sbin/mount_apfs"), "{hint}");
         // What exempting a program that mounts snapshots, or translocates
         // apps, exposes: what it mounts is not followed.
-        assert!(hint.contains("没有规则监视的路径"), "{hint}");
-        assert!(hint.contains("完全磁盘访问权限"), "{hint}");
-        assert!(hint.contains("浏览备份"), "{hint}");
+        assert!(hint.contains("a path no rule watches"), "{hint}");
+        assert!(hint.contains("Full Disk Access"), "{hint}");
+        assert!(hint.contains("browse backups"), "{hint}");
         assert!(hint.contains("com.apple.lsd"), "{hint}");
-        assert!(hint.contains("自己的临时目录"), "{hint}");
+        assert!(hint.contains("own temporary folder"), "{hint}");
         assert!(hint.contains("com.apple.quarantine"), "{hint}");
         // Allowing Apple's programs lets anyone read, not only write.
-        assert!(hint.contains("读取或改动受保护的文件"), "{hint}");
+        assert!(hint.contains("read or change protected files"), "{hint}");
         // And what blocking reading guards too.
-        assert!(hint.contains(READ_GUARDS_HINT), "{hint}");
+        assert!(
+            hint.contains(muster_i18n::text(k::file_guard::READ_GUARDS_HINT)),
+            "{hint}"
+        );
         // Only a block rule that protects reading on the startup disk.
         let rule = |path: &str, audit: bool, operation: &str| app::FileGuardRuleView {
             path: path.into(),
@@ -1438,13 +1465,16 @@ mod tests {
         // Blocking reading on another volume still guards moves into mounts.
         assert_eq!(
             allowed_hint(Some(&rule("/Volumes/Archive/Reports", false, "read"))),
-            format!("{ALLOWED_HINT}{READ_GUARDS_HINT}")
+            sentences(&[
+                muster_i18n::text(k::file_guard::ALLOWED_HINT),
+                muster_i18n::text(k::file_guard::READ_GUARDS_HINT),
+            ])
         );
         for plain in [
             rule("/Users/example/Secret", true, "read"),
             rule("/Users/example/Secret", false, "write"),
         ] {
-            assert_eq!(allowed_hint(Some(&plain)), ALLOWED_HINT);
+            assert_eq!(allowed_hint(Some(&plain)), t!(file_guard::ALLOWED_HINT));
         }
     }
 
@@ -1529,7 +1559,7 @@ mod tests {
             Some(Request::Effect(Step::Status, Vec::new()))
         );
         assert!(!guard.view(0).dirty);
-        assert_eq!(guard.view(0).message, "规则已应用。");
+        assert_eq!(guard.view(0).message, t!(file_guard::RULES_APPLIED));
     }
 
     #[test]
@@ -1592,10 +1622,16 @@ mod tests {
         let view = refreshed(facts).view(1_000_000 + 180_000);
         assert_eq!(view.events.len(), 2);
         assert!(view.events[0].denied);
-        assert_eq!(view.events[0].time, "1 分钟前");
+        assert_eq!(
+            view.events[0].time,
+            t!(file_guard::MINUTES_AGO, minutes = 1)
+        );
         assert_eq!(view.events[0].process, "/bin/rm (com.apple.rm)");
-        assert_eq!(view.events[0].operation, "删除");
-        assert_eq!(view.events[1].time, "3 分钟前");
+        assert_eq!(view.events[0].operation, t!(file_guard::OP_DELETE));
+        assert_eq!(
+            view.events[1].time,
+            t!(file_guard::MINUTES_AGO, minutes = 3)
+        );
     }
 
     #[test]
@@ -1685,10 +1721,9 @@ mod tests {
         guard.intent(&save(&typed), &dangling);
         let view = guard.view(0);
         assert_eq!(view.editor_field, "path");
-        assert!(
-            view.editor_error.contains("符号链接"),
-            "{}",
-            view.editor_error
+        assert_eq!(
+            view.editor_error,
+            t!(file_guard::DANGLING_LINK, path = "/Users/example/Vault")
         );
 
         let mounted = |p: &str| Resolved {
@@ -1727,8 +1762,8 @@ mod tests {
                 .iter()
                 .all(|op| op.key != "mount" && op.key != "chroot")
         );
-        assert_eq!(label(Operation::Mount), "挂载宗卷");
-        assert_eq!(label(Operation::Chroot), "更改根目录");
+        assert_eq!(label(Operation::Mount), t!(file_guard::OP_MOUNT));
+        assert_eq!(label(Operation::Chroot), t!(file_guard::OP_CHROOT));
     }
 
     #[test]
@@ -1751,10 +1786,12 @@ mod tests {
         guard.intent(&save(&typed), &missing);
         let view = guard.view(0);
         assert_eq!(view.editor_field, "path");
-        assert!(
-            view.editor_error.contains("还不存在"),
-            "{}",
-            view.editor_error
+        assert_eq!(
+            view.editor_error,
+            t!(
+                file_guard::MISSING_FOLDER,
+                path = "/Users/example/Vault/Keys"
+            )
         );
 
         let removable = |p: &str| Resolved {
@@ -1762,7 +1799,13 @@ mod tests {
             ..same(p)
         };
         guard.intent(&save(&typed), &removable);
-        assert!(guard.view(0).editor_error.contains("启动磁盘"));
+        assert_eq!(
+            guard.view(0).editor_error,
+            t!(
+                file_guard::NOT_STARTUP_DISK,
+                path = "/Users/example/Vault/Keys"
+            )
+        );
         // Recording only is still useful there.
         typed.audit = true;
         guard.intent(&save(&typed), &removable);
@@ -1785,7 +1828,12 @@ mod tests {
         assert_eq!(view.state, Phase::Active as i32);
         assert_eq!(view.rules.len(), 1);
         assert!(!view.can_edit && !view.can_apply);
-        assert!(view.detail.contains("uid 502"), "{}", view.detail);
+        assert!(
+            view.detail
+                .contains(&t!(file_guard::OWNER_ACCOUNT, uid = 502)),
+            "{}",
+            view.detail
+        );
         assert_eq!(guard.intent(&act(Action::Edit), &same), None);
         assert!(guard.view(0).editor.is_none());
 
@@ -1793,7 +1841,11 @@ mod tests {
             status.editable = false;
         });
         let view = refreshed(nobody).view(0);
-        assert!(view.detail.contains("管理员"), "{}", view.detail);
+        assert!(
+            view.detail.contains(&t!(file_guard::ADMIN_ONLY)),
+            "{}",
+            view.detail
+        );
     }
 
     #[test]
@@ -1856,12 +1908,33 @@ mod tests {
         );
         let view = refreshed(facts.clone()).view(0);
         assert_eq!(view.state, Phase::Active as i32);
+        let settings = t!(
+            file_guard::DROPPED_SETTINGS,
+            scope = t!(file_guard::SCOPE_SUBTREE),
+            mode = t!(file_guard::MODE_BLOCK),
+            operations =
+                [t!(file_guard::OP_WRITE), t!(file_guard::OP_DELETE)].join(list_separator()),
+            allowed =
+                ["team:ABCDE12345".into(), t!(file_guard::ALLOW_PLATFORM)].join(list_separator()),
+            note = "shared drafts"
+        );
         for part in [
-            "有 2 条这个版本不再接受，已移除，下次应用后不再保存".to_string(),
-            format!("规则 r2（{shared}）：{shared} 直接位于 /Users 下。"),
-            "整个目录 · 阻止 · 操作：写入、删除 · 例外：team:ABCDE12345、允许 Apple 系统程序 · 备注：shared drafts。".into(),
+            t!(file_guard::DROPPED_NOTICE, count = 2),
+            t!(
+                file_guard::DROPPED_RULE,
+                id = "r2",
+                path = shared,
+                reason = dropped[0].reason,
+                settings = settings
+            ),
             // One this build cannot read at all is shown as it was stored.
-            r#"规则 r3（/Users/example/Notes）：unknown variant。原设置：{"#.into(),
+            t!(
+                file_guard::DROPPED_RULE,
+                id = "r3",
+                path = "/Users/example/Notes",
+                reason = "unknown variant",
+                settings = serde_json::to_string(&dropped[1].rule).unwrap()
+            ),
             r#""operations":["format"]"#.into(),
         ] {
             assert!(view.detail.contains(&part), "{part}: {}", view.detail);
@@ -1908,16 +1981,30 @@ mod tests {
             view.message
         };
         let warning = save(&mut guard, &|_| {});
+        let saved = |notes: &[Key]| {
+            let mut parts = vec![muster_i18n::text(k::file_guard::SAVED)];
+            parts.extend(notes.iter().map(|note| muster_i18n::text(*note)));
+            sentences(&parts)
+        };
         assert_eq!(
             warning,
-            format!("已保存。{SAVED_GUARDS_NOTE}{SAVED_SNAPSHOT_WARNING}")
+            saved(&[
+                k::file_guard::SAVED_GUARDS_NOTE,
+                k::file_guard::SAVED_SNAPSHOT_WARNING
+            ])
         );
-        assert!(warning.contains("Time Machine 停止备份"), "{warning}");
+        assert!(warning.contains("stops Time Machine backups"), "{warning}");
         // Not by allowing Apple's programs or a general-purpose mounter.
-        assert!(warning.contains("不要为此打开"), "{warning}");
-        assert!(warning.contains("不要例外 /sbin/mount_apfs"), "{warning}");
+        assert!(
+            warning.contains("don't turn on “Allow Apple system programs” for this"),
+            "{warning}"
+        );
+        assert!(
+            warning.contains("don't exempt a general-purpose mounter such as /sbin/mount_apfs"),
+            "{warning}"
+        );
         // And what the exception would expose.
-        assert!(warning.contains("完全磁盘访问权限"), "{warning}");
+        assert!(warning.contains("Full Disk Access"), "{warning}");
         // Only one of Time Machine's programs is not enough.
         let one = save(&mut guard, &|typed| {
             typed.allowed = vec!["signing:platform:com.apple.backupd".into()];
@@ -1926,13 +2013,16 @@ mod tests {
         let backupd =
             "signing:platform:com.apple.backupd\nsigning:platform:com.apple.backupd-helper";
         let exempt = save(&mut guard, &|typed| typed.allowed = vec![backupd.into()]);
-        assert_eq!(exempt, format!("已保存。{SAVED_GUARDS_NOTE}"));
+        assert_eq!(exempt, saved(&[k::file_guard::SAVED_GUARDS_NOTE]));
         // Allowing Apple's programs keeps Time Machine going and lets every
         // process read.
         let platform = save(&mut guard, &|typed| typed.allow_platform_binaries = true);
         assert_eq!(
             platform,
-            format!("已保存。{SAVED_GUARDS_NOTE}{SAVED_PLATFORM_READ_WARNING}")
+            saved(&[
+                k::file_guard::SAVED_GUARDS_NOTE,
+                k::file_guard::SAVED_PLATFORM_READ_WARNING
+            ])
         );
         let guarded = |typed: &mut app::FileGuardRuleView| {
             typed.operations = ["read", "create", "rename", "link"]
@@ -1944,7 +2034,7 @@ mod tests {
                 guarded(typed);
                 typed.allow_platform_binaries = true;
             }),
-            format!("已保存。{SAVED_PLATFORM_READ_WARNING}")
+            saved(&[k::file_guard::SAVED_PLATFORM_READ_WARNING])
         );
         for quiet in [
             save(&mut guard, &|typed| {
@@ -1969,7 +2059,11 @@ mod tests {
             |status| status.cache_pending = true,
         );
         let view = refreshed(facts).view(0);
-        assert!(view.detail.contains("缓存"), "{}", view.detail);
+        assert!(
+            view.detail.contains(&t!(file_guard::CACHE_PENDING)),
+            "{}",
+            view.detail
+        );
         assert!(view.can_edit);
     }
 
@@ -1984,7 +2078,11 @@ mod tests {
         let view = guard.view(0);
         assert_eq!(view.state, Phase::Active as i32);
         assert_eq!(view.rules.len(), 1);
-        assert!(view.detail.contains("另一个构建"), "{}", view.detail);
+        assert!(
+            view.detail.contains(&t!(file_guard::ANOTHER_BUILD)),
+            "{}",
+            view.detail
+        );
         assert!(!view.can_install && !view.can_uninstall);
         assert!(view.can_edit);
         // Clearing its rules is the way out from this build.

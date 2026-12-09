@@ -15,8 +15,10 @@ private let editSymbols = [
     "down": "arrowtriangle.down.fill", "right": "arrowtriangle.right.fill",
 ]
 private let editNames = [
-    "copy": "Copy", "paste": "Paste", "home": "Home", "end": "End", "pageup": "Page up", "pagedown": "Page down",
-    "left": "Left arrow", "up": "Up arrow", "down": "Down arrow", "right": "Right arrow",
+    "copy": String(localized: "Copy"), "paste": String(localized: "Paste"), "home": String(localized: "Home"), "end": String(localized: "End"),
+    "pageup": String(localized: "Page up"), "pagedown": String(localized: "Page down"),
+    "left": String(localized: "Left arrow"), "up": String(localized: "Up arrow"),
+    "down": String(localized: "Down arrow"), "right": String(localized: "Right arrow"),
 ]
 /// Edit-row keys that repeat while held.
 private let repeatingEdits: Set<String> = ["left", "up", "down", "right", "pageup", "pagedown"]
@@ -33,7 +35,7 @@ private struct Held {
 struct MusterKeyboard: View {
     let target: KeyboardTarget
     /// What Enter does in this field, shown on the key.
-    var enterLabel = "换行"
+    var enterLabel = "换行" // i18n: sentinel, never shown (returnHint)
     /// Shorter keys, so the keyboard and its field fit below a half-fold crease.
     var compact = false
     var allowsHiding = true
@@ -52,7 +54,7 @@ struct MusterKeyboard: View {
     @State private var lastTap: [String: Date] = [:]
     @State private var punctuation = ChinesePunctuation()
 
-    init(target: KeyboardTarget, enterLabel: String = "换行", compact: Bool = false, allowsHiding: Bool = true) {
+    init(target: KeyboardTarget, enterLabel: String = "换行", compact: Bool = false, allowsHiding: Bool = true) { // i18n: sentinel, never shown (returnHint)
         self.target = target
         self.enterLabel = enterLabel
         self.compact = compact
@@ -380,7 +382,7 @@ struct MusterKeyboard: View {
     private func lit(_ key: MacKey) -> Bool { key.id == "return" || level(key.id) > 0 }
 
     /// Return shows what Enter does when it is more than a new line (send, done).
-    private var returnHint: String { enterLabel == "换行" || enterLabel == "回车" ? "" : enterLabel }
+    private var returnHint: String { enterLabel == "换行" || enterLabel == "回车" ? "" : enterLabel } // i18n: sentinels, never shown
 
     private func toggleLanguage() {
         if let composer = Pinyin.composer, composer.active {
@@ -492,7 +494,7 @@ struct MusterKeyboard: View {
         .padding(.horizontal, wide ? 6 : 1).padding(.vertical, compact ? 2 : 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: key.end ? .bottomTrailing : .bottomLeading)
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(.primary, lineWidth: level(key.id) == 2 ? 2 : 0))
-        .accessibilityLabel(key.id == "caps" ? (capsLock ? "Caps lock on" : "Caps lock") : (level(key.id) == 2 ? "\(key.id) locked" : key.id))
+        .accessibilityLabel(key.id == "caps" ? (capsLock ? String(localized: "Caps lock on") : String(localized: "Caps lock")) : (level(key.id) == 2 ? String(localized: "\(key.id) locked") : key.id))
         return Group {
             if key.id == "delete" {
                 RepeatKey(action: { macAction(key.id) }) { cap }.background(fill, in: RoundedRectangle(cornerRadius: 6))
@@ -509,7 +511,7 @@ struct MusterKeyboard: View {
 
     private func narrowLegend(_ key: MacKey) -> String {
         switch key.id {
-        case "caps": return chinese ? "中" : "⇪"
+        case "caps": return chinese ? String(localized: "中") : "⇪"
         case "tab": return "⇥"
         case "delete": return "⌫"
         case "return": return "↵"
@@ -518,7 +520,7 @@ struct MusterKeyboard: View {
         case "option": return "⌥"
         case "command": return "⌘"
         case "fn": return "fn"
-        case "space": return chinese ? "拼音" : "space"
+        case "space": return chinese ? String(localized: "拼音") : "space"
         default: return key.bottom
         }
     }

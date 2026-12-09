@@ -495,3 +495,79 @@ fn handoff_card_requires_a_successful_tool_result() {
         .unwrap();
     assert!(body.contains("Continue review") && body.contains("Verify samples"));
 }
+
+#[test]
+fn claude_code_tasks_are_one_plan_card() {
+    let mut reader = crate::jsonl::Reader::new(
+        crate::claude::PROVIDER,
+        crate::claude::records(),
+        &crate::claude::HOOKS,
+        crate::model::SessionMeta::default(),
+    );
+    let done = |id: &str, metadata: Value| {
+        let mut record = result(id, "ok", false);
+        record["toolUseResult"] = metadata;
+        record
+    };
+    let update = |task: &str, status: &str| json!({"taskId":task,"status":status});
+    let updated = |task: &str| json!({"success":true,"taskId":task,"updatedFields":["status"]});
+    let (messages, _) = reader.read(&[
+        (
+            1,
+            call(
+                "c1",
+                TASK_CREATE,
+                json!({"subject":"Write the parser","description":"Parse empty files","activeForm":"Writing the parser"}),
+            ),
+        ),
+        (
+            2,
+            done("c1", json!({"task":{"id":"1","subject":"Write the parser"}})),
+        ),
+        (3, call("c2", TASK_CREATE, json!({"subject":"Run the tests"}))),
+        (
+            4,
+            done("c2", json!({"task":{"id":"2","subject":"Run the tests"}})),
+        ),
+        (5, call("u1", TASK_UPDATE, update("1", "in_progress"))),
+        (6, done("u1", updated("1"))),
+        (7, call("u2", TASK_UPDATE, update("1", "completed"))),
+        (8, done("u2", updated("1"))),
+        (9, call("u3", TASK_UPDATE, update("2", "in_progress"))),
+        (10, done("u3", updated("2"))),
+        // A failed update changes nothing and stays an ordinary tool row.
+        (11, call("u4", TASK_UPDATE, update("2", "completed"))),
+        (
+            12,
+            done(
+                "u4",
+                json!({"success":false,"taskId":"2","updatedFields":[],"error":"Task not found"}),
+            ),
+        ),
+    ]);
+    let cards: Vec<_> = messages
+        .iter()
+        .filter(|m| m.kind == crate::model::MessageKind::ProviderCard)
+        .collect();
+    assert_eq!(cards.len(), 5);
+    assert!(cards.iter().all(|m| m.tool_name == PLAN));
+    assert_eq!(cards[0].text, "- ○ Write the parser");
+    assert_eq!(cards[4].text, "- ✓ Write the parser\n- ◉ Run the tests");
+    assert_eq!(title(&cards[4].tool_name), "计划");
+    // The turn shows one plan card; the task calls it stands for are hidden.
+    let classes = muster_proto::outline::classify(&messages, false);
+    let visible: Vec<_> = messages
+        .iter()
+        .zip(&classes)
+        .filter(|(_, class)| **class != muster_proto::outline::Class::Hidden)
+        .map(|(m, _)| (m.kind, m.tool_call_id.as_str()))
+        .collect();
+    assert_eq!(
+        visible,
+        [
+            (crate::model::MessageKind::ProviderCard, "u3"),
+            (crate::model::MessageKind::ToolCall, "u4"),
+            (crate::model::MessageKind::ToolResult, "u4"),
+        ]
+    );
+}

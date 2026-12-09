@@ -11,10 +11,14 @@ pub enum ComposerButton {
 }
 
 impl ComposerButton {
+    /// A submit reported disabled cannot act. Codex keeps a disabled Send
+    /// beside a working composer's Steer, and may keep it beside Stop; it
+    /// must not hide the one live control. An unknown state stays ambiguous.
     pub fn from_scoped(submits: &[Option<bool>], stops: &[Option<bool>]) -> Self {
-        match (submits, stops) {
-            ([Some(true)], []) => Self::Submit,
-            ([], [Some(true)]) => Self::Stop,
+        let mut live = submits.iter().filter(|state| **state != Some(false));
+        match (live.next(), live.next(), stops) {
+            (Some(Some(true)), None, []) => Self::Submit,
+            (None, None, [Some(true)]) => Self::Stop,
             _ => Self::Other,
         }
     }
@@ -1219,6 +1223,41 @@ mod tests {
         }
         let other = crate::profile::app("catdesk").unwrap();
         assert!(WorkingQueuePress::observed(other, Stop, Submit).is_none());
+    }
+
+    #[test]
+    fn a_disabled_send_beside_steer_or_stop_does_not_hide_the_live_control() {
+        use ComposerButton::{Other, Stop, Submit};
+        let (on, off) = (Some(true), Some(false));
+        // Codex while working: disabled Send beside enabled Steer.
+        assert_eq!(ComposerButton::from_scoped(&[off, on], &[]), Submit);
+        assert_eq!(ComposerButton::from_scoped(&[on, off], &[]), Submit);
+        // An empty working composer may keep the disabled Send beside Stop.
+        assert_eq!(ComposerButton::from_scoped(&[off], &[on]), Stop);
+        assert_eq!(ComposerButton::from_scoped(&[off, off], &[on]), Stop);
+        // Unknown, live or missing controls stay ambiguous.
+        for (submits, stops) in [
+            (&[None, on][..], &[][..]),
+            (&[on, on], &[]),
+            (&[off], &[]),
+            (&[off, off], &[]),
+            (&[None], &[on]),
+            (&[off, on], &[on]),
+            (&[off], &[None]),
+            (&[off], &[on, on]),
+        ] {
+            assert_eq!(ComposerButton::from_scoped(submits, stops), Other);
+        }
+        for provider in ["codex", "claude"] {
+            let profile = crate::profile::app(provider).unwrap();
+            let before_draft = ComposerButton::from_scoped(&[off], &[on]);
+            let before_press = ComposerButton::from_scoped(&[off, on], &[]);
+            let press = WorkingQueuePress::observed(profile, before_draft, before_press).unwrap();
+            assert!(press.accepted(ComposerButton::from_scoped(&[off], &[on]), Some("")));
+            // A draft still in place, or Steer still live, is not acceptance.
+            assert!(!press.accepted(ComposerButton::from_scoped(&[off], &[on]), Some("x")));
+            assert!(!press.accepted(ComposerButton::from_scoped(&[off, on], &[]), Some("")));
+        }
     }
 
     #[test]

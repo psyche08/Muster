@@ -12,7 +12,7 @@ final class NetworkActivation {
     static func start(address: String, port: UInt32, timeoutMS: UInt32,
                       completion: @escaping (Bool, String) -> Void) {
         guard let number = UInt16(exactly: port), let endpointPort = NWEndpoint.Port(rawValue: number) else {
-            completion(false, "Invalid activation port")
+            completion(false, "Invalid activation port") // i18n: log (Rust only logs it)
             return
         }
         let activation = NetworkActivation(address: address, port: endpointPort, completion: completion)
@@ -25,7 +25,7 @@ final class NetworkActivation {
             }
         }
         activation.queue.asyncAfter(deadline: .now() + .milliseconds(Int(timeoutMS))) {
-            activation.finish(false, "OS network activation timed out")
+            activation.finish(false, "OS network activation timed out") // i18n: log (Rust only logs it)
         }
         activation.connection.start(queue: activation.queue)
     }

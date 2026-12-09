@@ -338,7 +338,9 @@ fn desktop_check_reports_what_to_show_and_never_acts() {
         unsafe { CStr::from_ptr(error) }
             .to_str()
             .unwrap()
-            .contains("管理员密码")
+            .contains(muster_i18n::text(
+                muster_i18n::k::ffi::ADMIN_PASSWORD_CANCELLED
+            ))
     );
     unsafe { muster_string_free(error) };
     // A daemon run by hand: no callbacks at all.

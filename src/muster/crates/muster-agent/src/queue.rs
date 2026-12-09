@@ -6,7 +6,6 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
-    time::SystemTime,
 };
 
 pub const KIND: &str = "queued_message";
@@ -108,10 +107,12 @@ impl QueuedMessage {
     }
 }
 
+/// The global state key of the app's local follow-up queue.
+const QUEUE_KEY: &str = "queued-follow-ups";
+
 type CachedQueueState = (
     PathBuf,
-    SystemTime,
-    u64,
+    crate::codex_global_state::Stamp,
     HashMap<String, Vec<QueuedMessage>>,
 );
 #[derive(Default)]
@@ -121,27 +122,27 @@ pub struct Reader {
 }
 
 impl Reader {
+    /// The local follow-up queues in the app's global state, by session
+    /// (`codex_global_state`: its SQLite store, else its older JSON).
     pub fn read(&mut self, home: &Path) -> Result<&HashMap<String, Vec<QueuedMessage>>, Error> {
-        let path = home.join(".codex-global-state.json");
-        let meta = std::fs::metadata(&path)
-            .map_err(|_| Error::Unavailable("Cannot read the native message queue".into()))?;
-        let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        if meta.len() > 16 * 1024 * 1024 {
+        use crate::codex_global_state::{Key, Scope};
+        let stamp = crate::codex_global_state::stamp(home);
+        if stamp.is_empty() {
             return Err(Error::Unavailable(
-                "Native queue state exceeds the read limit".into(),
+                "Cannot read the native message queue".into(),
             ));
         }
         if !self
             .cached
             .as_ref()
-            .is_some_and(|(p, t, n, _)| *p == path && *t == modified && *n == meta.len())
+            .is_some_and(|(h, s, _)| h == home && *s == stamp)
         {
-            let bytes = std::fs::read(&path)
-                .map_err(|_| Error::Unavailable("Cannot read the native message queue".into()))?;
-            let queues = parse(&bytes)?;
-            self.cached = Some((path, modified, meta.len(), queues));
+            let state =
+                crate::codex_global_state::read(home, Scope::Global, &[Key::Exact(QUEUE_KEY)])?;
+            let queues = parse(state.get(QUEUE_KEY))?;
+            self.cached = Some((home.to_owned(), stamp, queues));
         }
-        Ok(&self.cached.as_ref().unwrap().3)
+        Ok(&self.cached.as_ref().unwrap().2)
     }
 }
 
@@ -297,7 +298,7 @@ pub fn read_session(
     home: &Path,
     session: &str,
 ) -> Result<Vec<QueuedMessage>, Error> {
-    let mut result = if home.join(".codex-global-state.json").exists() {
+    let mut result = if crate::codex_global_state::exists(home) {
         reader.read(home)?.get(session).cloned().unwrap_or_default()
     } else {
         Vec::new()
@@ -430,10 +431,10 @@ impl Admission {
     }
 }
 
-fn parse(bytes: &[u8]) -> Result<HashMap<String, Vec<QueuedMessage>>, Error> {
+/// The app's `queued-follow-ups` value, by session.
+fn parse(raw: Option<&Value>) -> Result<HashMap<String, Vec<QueuedMessage>>, Error> {
     let invalid = || Error::Unavailable("Native message queue format is unavailable".into());
-    let state: Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
-    let Some(raw) = state.get("queued-follow-ups") else {
+    let Some(raw) = raw else {
         return Ok(HashMap::new());
     };
     let queues = raw.as_object().ok_or_else(invalid)?;
@@ -583,7 +584,11 @@ pub fn display_matches(provider: Option<Provider>, submitted: &str, preview: &st
         return false;
     }
     let links = crate::receipt::unwrap_url_links(preview);
-    matches(&links) || matches(&crate::codex::display_prompt(&links))
+    let plain = crate::codex::composer_plain(preview);
+    matches(&links)
+        || matches(&crate::codex::display_prompt(&links))
+        || matches(&plain)
+        || matches(&crate::receipt::unwrap_url_links(&plain))
 }
 
 pub fn normalize(text: &str) -> String {
@@ -593,8 +598,18 @@ pub fn normalize(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::codex_global_state::fixture::Backend;
     fn item(id: &str, text: &str) -> Value {
         serde_json::json!({"id":id,"text":text,"context":{"prompt":text}})
+    }
+    /// The local queues a home with `state` in `backend`'s format has.
+    fn queues(
+        backend: Backend,
+        state: &Value,
+    ) -> Result<HashMap<String, Vec<QueuedMessage>>, Error> {
+        let dir = tempfile::tempdir().unwrap();
+        backend.write(dir.path(), state);
+        Reader::default().read(dir.path()).cloned()
     }
     #[test]
     fn formatted_queue_admission_preserves_identity_uniqueness_and_full_text() {
@@ -648,7 +663,9 @@ mod tests {
 
     #[test]
     fn formatted_local_and_server_queue_items_confirm_without_a_transcript() {
-        for server in [false, true] {
+        // No local store: the server queue.
+        for local in [None, Some(Backend::Json), Some(Backend::Sqlite)] {
+            let server = local.is_none();
             let dir = tempfile::tempdir().unwrap();
             let db = if server {
                 let db = rusqlite::Connection::open(dir.path().join("queue_1.sqlite")).unwrap();
@@ -677,13 +694,9 @@ mod tests {
                     [payload.to_string()],
                 )
                 .unwrap();
-            } else {
+            } else if let Some(backend) = local {
                 let state = serde_json::json!({"queued-follow-ups":{"s":[item("new",text)]}});
-                std::fs::write(
-                    dir.path().join(".codex-global-state.json"),
-                    state.to_string(),
-                )
-                .unwrap();
+                backend.write(dir.path(), &state);
             }
             assert!(admission.confirmed());
             let before_existing =
@@ -695,18 +708,57 @@ mod tests {
         }
     }
 
+    /// A prompt queued while a turn runs keeps the composer's Markdown
+    /// escapes in the server queue; only the new item for this thread with
+    /// the same decoded text confirms.
     #[test]
-    fn migration_of_an_existing_local_item_is_not_a_new_receipt() {
-        for client_key in ["clientUserMessageId", "client_user_message_id"] {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join(".codex-global-state.json");
-            let text = "Read https://example.com/plan";
-            std::fs::write(
-                &path,
-                serde_json::json!({"queued-follow-ups":{"s":[item("old-client",text)]}})
-                    .to_string(),
+    fn an_escaped_server_queue_item_confirms_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = rusqlite::Connection::open(dir.path().join("queue_1.sqlite")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE queued_items (id TEXT, thread_id TEXT, payload_json TEXT, queue_order INTEGER, created_at_ms INTEGER);").unwrap();
+        let home = dir.path().to_owned();
+        let reader = std::sync::Mutex::new(Reader::default());
+        let source: Source =
+            Arc::new(move || read_session(&mut reader.lock().unwrap(), &home, "s"));
+        let text = "Check `ls -la`\n\n- then report";
+        let admission = Admission::new(source.clone(), "codex", text).unwrap();
+        let insert = |id: &str, thread: &str, text: &str| {
+            let payload = serde_json::json!({"input":[{"type":"text","text":text}]}).to_string();
+            db.execute(
+                "INSERT INTO queued_items VALUES (?1,?2,?3,0,0)",
+                [id, thread, payload.as_str()],
             )
             .unwrap();
+        };
+        let encoded = "Check \\`ls -la\\`\\\n\\\n\\- then report";
+        insert("other", "t", encoded);
+        assert!(!admission.confirmed(), "another thread cannot confirm");
+        insert("partial", "s", "Check \\`ls -la\\`");
+        assert!(!admission.confirmed(), "a different prompt cannot confirm");
+        insert("new", "s", encoded);
+        assert!(admission.confirmed());
+        let claude = Admission::new(source.clone(), "claude", text).unwrap();
+        insert("again", "s", encoded);
+        assert!(!claude.confirmed(), "Claude text is compared exactly");
+        let baseline = Admission::new(source, "codex", text).unwrap();
+        assert!(
+            !baseline.confirmed(),
+            "already queued is not newly accepted"
+        );
+    }
+
+    #[test]
+    fn migration_of_an_existing_local_item_is_not_a_new_receipt() {
+        for (client_key, backend) in ["clientUserMessageId", "client_user_message_id"]
+            .into_iter()
+            .flat_map(|key| Backend::ALL.map(|backend| (key, backend)))
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let text = "Read https://example.com/plan";
+            backend.write(
+                dir.path(),
+                &serde_json::json!({"queued-follow-ups":{"s":[item("old-client",text)]}}),
+            );
             let db = rusqlite::Connection::open(dir.path().join("queue_1.sqlite")).unwrap();
             db.execute_batch("CREATE TABLE queued_items (id TEXT, thread_id TEXT, payload_json TEXT, queue_order INTEGER, created_at_ms INTEGER);").unwrap();
             let home = dir.path().to_owned();
@@ -727,7 +779,7 @@ mod tests {
                 1,
                 "local/server views of one item are deduplicated"
             );
-            std::fs::write(&path, r#"{"queued-follow-ups":{}}"#).unwrap();
+            backend.write(dir.path(), &serde_json::json!({"queued-follow-ups":{}}));
             assert!(
                 !admission.confirmed(),
                 "an old local item migrated, nothing new was accepted"
@@ -1016,42 +1068,84 @@ mod tests {
     }
     #[test]
     fn scope_order_and_revisions_bind_the_action() {
-        let state = serde_json::json!({"queued-follow-ups":{"a":[item("1","first"),item("2","second")],"b":[item("1","first")]}});
-        let queue = parse(&serde_json::to_vec(&state).unwrap()).unwrap();
-        assert_eq!(
-            queue["a"]
-                .iter()
-                .map(|m| m.text.as_str())
-                .collect::<Vec<_>>(),
-            ["first", "second"]
-        );
-        assert_ne!(queue["a"][0].id, queue["b"][0].id);
-        let mut changed = state.clone();
-        changed["queued-follow-ups"]["a"][0]["context"]["fileAttachments"] =
-            serde_json::json!([{"path":"new"}]);
-        let edited = parse(&serde_json::to_vec(&changed).unwrap()).unwrap();
-        assert!(selected(&edited["a"], &queue["a"][0].id, Action::SendNow).is_err());
-        assert_eq!(queue["a"][0].interaction("a").options, [SEND_NOW, DELETE]);
+        for backend in Backend::ALL {
+            let state = serde_json::json!({"queued-follow-ups":{"a":[item("1","first"),item("2","second")],"b":[item("1","first")]}});
+            let queue = queues(backend, &state).unwrap();
+            assert_eq!(
+                queue["a"]
+                    .iter()
+                    .map(|m| m.text.as_str())
+                    .collect::<Vec<_>>(),
+                ["first", "second"]
+            );
+            assert_ne!(queue["a"][0].id, queue["b"][0].id);
+            let mut changed = state.clone();
+            changed["queued-follow-ups"]["a"][0]["context"]["fileAttachments"] =
+                serde_json::json!([{"path":"new"}]);
+            let edited = queues(backend, &changed).unwrap();
+            assert!(selected(&edited["a"], &queue["a"][0].id, Action::SendNow).is_err());
+            assert_eq!(queue["a"][0].interaction("a").options, [SEND_NOW, DELETE]);
+        }
     }
     #[test]
     fn unknown_sending_foreign_host_and_duplicates_do_not_replay() {
-        for status in ["sending", "pending", "outcome-unknown", "future"] {
-            let mut entry = item("1", "hello");
-            entry["submission"] = serde_json::json!({"hostId":"local","status":status});
-            let q = parse(
-                &serde_json::to_vec(&serde_json::json!({"queued-follow-ups":{"s":[entry]}}))
-                    .unwrap(),
-            )
-            .unwrap();
+        for backend in Backend::ALL {
+            for status in ["sending", "pending", "outcome-unknown", "future"] {
+                let mut entry = item("1", "hello");
+                entry["submission"] = serde_json::json!({"hostId":"local","status":status});
+                let q = queues(
+                    backend,
+                    &serde_json::json!({"queued-follow-ups":{"s":[entry]}}),
+                )
+                .unwrap();
+                assert!(selected(&q["s"], &q["s"][0].id, Action::SendNow).is_err());
+                assert!(selected(&q["s"], &q["s"][0].id, Action::Delete).is_err());
+            }
+            let mut foreign = item("3", "remote");
+            foreign["submission"] = serde_json::json!({"hostId":"remote"});
+            let q = queues(backend, &serde_json::json!({"queued-follow-ups":{"s":[item("1","same"),item("2","same"),foreign]}})).unwrap();
+            assert_eq!(q["s"].len(), 2);
             assert!(selected(&q["s"], &q["s"][0].id, Action::SendNow).is_err());
             assert!(selected(&q["s"], &q["s"][0].id, Action::Delete).is_err());
+            assert!(
+                queues(
+                    backend,
+                    &serde_json::json!({"queued-follow-ups":{"s":[{}]}})
+                )
+                .is_err()
+            );
         }
-        let mut foreign = item("3", "remote");
-        foreign["submission"] = serde_json::json!({"hostId":"remote"});
-        let q = parse(&serde_json::to_vec(&serde_json::json!({"queued-follow-ups":{"s":[item("1","same"),item("2","same"),foreign]}})).unwrap()).unwrap();
-        assert_eq!(q["s"].len(), 2);
-        assert!(selected(&q["s"], &q["s"][0].id, Action::SendNow).is_err());
-        assert!(selected(&q["s"], &q["s"][0].id, Action::Delete).is_err());
-        assert!(parse(br#"{"queued-follow-ups":{"s":[{}]}}"#).is_err());
+    }
+    #[test]
+    fn the_sqlite_store_replaces_the_stale_json_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        Backend::Json.write(
+            dir.path(),
+            &serde_json::json!({"queued-follow-ups":{"s":[item("old","stale")]}}),
+        );
+        let mut reader = Reader::default();
+        assert_eq!(
+            read_session(&mut reader, dir.path(), "s").unwrap()[0].text,
+            "stale"
+        );
+        crate::codex_global_state::fixture::write_sqlite(
+            dir.path(),
+            &serde_json::json!({"queued-follow-ups":{"s":[item("new","current")]}}),
+        );
+        let queue = read_session(&mut reader, dir.path(), "s").unwrap();
+        assert_eq!(
+            queue.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+            ["current"]
+        );
+        // Emptied in the store: the JSON's old item does not come back.
+        crate::codex_global_state::fixture::write_sqlite(
+            dir.path(),
+            &serde_json::json!({"queued-follow-ups":{}}),
+        );
+        assert!(
+            read_session(&mut reader, dir.path(), "s")
+                .unwrap()
+                .is_empty()
+        );
     }
 }

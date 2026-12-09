@@ -72,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -105,6 +106,7 @@ import com.google.protobuf.ByteString
 import dev.linsheng.muster.app.input.MusterTextField
 import dev.linsheng.muster.core.MusterCore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import muster.app.ChatBlock
@@ -441,15 +443,20 @@ fun ChatScreen(core: MusterCore, vm: ViewModel) {
 
 @Composable
 private fun BlockView(block: ChatBlock, core: MusterCore) {
-    when (block.kind) {
-        "working" -> WorkingGroup(block, core)
-        "activity" -> ActivityGroup(block)
-        "compact_context" -> CompactContext(block.message, core)
-        "summary" -> Column(Modifier.fillMaxWidth()) {
+    when (blockPresentation(block.kind)) {
+        BlockPresentation.WORKING -> WorkingGroup(block, core)
+        BlockPresentation.ACTIVITY -> ActivityGroup(block)
+        BlockPresentation.REASONING -> ReasoningRow(block, core)
+        BlockPresentation.DIFF -> DiffFiles(block, core)
+        BlockPresentation.NOTICE -> SessionNotice(block)
+        BlockPresentation.COMPACT_CONTEXT -> CompactContext(block.message, core)
+        BlockPresentation.PROVIDER_CARD -> ProviderCard(block, core)
+        BlockPresentation.ADMITTED_SEND -> AdmittedSendRow(block, core)
+        BlockPresentation.SUMMARY -> Column(Modifier.fillMaxWidth()) {
             TurnChanges(block.message) { path -> core.openChange(block.message.id, path) }
             TurnFooter(block.message)
         }
-        else -> MessageBubble(block.message, core, block.partsList)
+        BlockPresentation.MESSAGE -> MessageBubble(block.message, core, block.partsList)
     }
 }
 
@@ -917,7 +924,7 @@ fun InteractionCard(
 }
 
 @Composable
-private fun Chevron(expanded: Boolean) {
+internal fun Chevron(expanded: Boolean) {
     Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp),
         tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -925,10 +932,13 @@ private fun Chevron(expanded: Boolean) {
 /** A turn's working phase: commentary and tool groups, folded once the turn completes. */
 @Composable
 fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
+    val title = rememberWorkingTitle(block)
     if (block.childrenCount == 0 && block.details.isEmpty()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(block.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Waiting on someone is a complete marker: no spinner.
+            if (!block.completed) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         return
     }
@@ -943,15 +953,17 @@ fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
         ) {
             if (block.completed) Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = secondary)
             else CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(block.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Chevron(expanded)
         }
         if (expanded) {
             block.childrenList.forEach { child ->
                 key(child.id) {
-                    when (child.kind) {
-                        "activity" -> ActivityGroup(child)
-                        "notice" -> Text(child.title, style = MaterialTheme.typography.bodySmall, color = secondary)
+                    when (workingChildPresentation(child.kind)) {
+                        BlockPresentation.ACTIVITY -> ActivityGroup(child)
+                        BlockPresentation.REASONING -> ReasoningRow(child, core)
+                        BlockPresentation.NOTICE -> Text(child.title, style = MaterialTheme.typography.bodySmall, color = secondary)
                         else -> MessageBubble(child.message, core, child.partsList)
                     }
                 }
@@ -959,6 +971,39 @@ fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
             WorkDetails(block, core)
         }
     }
+}
+
+/** "0:45", "1:12", "1:02:03": a stopwatch of whole seconds since a running turn started (ADR 0411). */
+fun elapsedLabel(seconds: Long): String {
+    val s = maxOf(0L, seconds)
+    val (h, m, sec) = Triple(s / 3600, s % 3600 / 60, s % 60)
+    return if (h > 0) "%d:%02d:%02d".format(Locale.ROOT, h, m, sec) else "%d:%02d".format(Locale.ROOT, m, sec)
+}
+
+/**
+ * "Working · 3.4k tokens · 1:12" (ADR 0411): Rust decides the start time and
+ * the token label, and leaves out what it does not know; only the clock is
+ * computed here. Tabular digits keep the clock's width steady as it ticks.
+ */
+fun workingTitle(block: ChatBlock, nowSeconds: Long): String {
+    if (!block.hasProgress()) return block.title
+    val started = block.progress.startedUnix
+    val clock = if (started > 0) elapsedLabel(nowSeconds - started) else ""
+    return listOf(block.title, block.progress.tokensLabel, clock).filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
+/** The Working title, ticking once a second while the running turn has a clock. */
+@Composable
+private fun rememberWorkingTitle(block: ChatBlock): String {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    val ticking = block.hasProgress() && block.progress.startedUnix > 0
+    LaunchedEffect(block.id, ticking) {
+        while (ticking) {
+            now = System.currentTimeMillis() / 1000
+            delay(1000 - System.currentTimeMillis() % 1000)
+        }
+    }
+    return workingTitle(block, now)
 }
 
 /**

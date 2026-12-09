@@ -88,7 +88,7 @@ struct SessionTraceScreen: View {
 
     private var toolbar: some View {
         HStack(spacing: 4) {
-            TraceToolbarButton(title: "Duration: \(mode.label)",
+            TraceToolbarButton(title: String(localized: "Duration: \(mode.label)"),
                                systemImage: mode == .sequence ? "arrow.left.and.right" : "clock",
                                palette: palette) {
                 mode = mode.toggled
@@ -96,10 +96,10 @@ struct SessionTraceScreen: View {
             .help("Switch the time overview between equal-width events and their recorded times")
             .accessibilityIdentifier("trace-duration-mode")
 
-            TraceToolbarButton(title: "Expand all", palette: palette) {
+            TraceToolbarButton(title: String(localized: "Expand all"), palette: palette) {
                 collapsedTurns.removeAll()
             }
-            TraceToolbarButton(title: "Collapse all", palette: palette) {
+            TraceToolbarButton(title: String(localized: "Collapse all"), palette: palette) {
                 collapsedTurns = Set(ledger.turns.map(\.id))
             }
             Spacer(minLength: 8)
@@ -350,8 +350,8 @@ private struct TraceLedgerList: View {
     }
 
     private var emptyMessage: String {
-        if !trimmedQuery.isEmpty { return "No matching events" }
-        return loading ? "Loading trace…" : "No execution events yet"
+        if !trimmedQuery.isEmpty { return String(localized: "No matching events") }
+        return loading ? String(localized: "Loading trace…") : String(localized: "No execution events yet")
     }
 
     private func turnSection(_ turn: TraceTurn) -> some View {
@@ -487,11 +487,11 @@ private struct TraceInspectorContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            infoRow("Status", value: record.status.isEmpty ? "unknown" : record.status,
+            infoRow(String(localized: "Status"), value: record.status.isEmpty ? String(localized: "unknown") : record.status,
                     valueColor: statusColor)
-            infoRow("Started", value: record.startTimeText.isEmpty ? "Unavailable" : record.startTimeText,
+            infoRow(String(localized: "Started"), value: record.startTimeText.isEmpty ? String(localized: "Unavailable") : record.startTimeText,
                     valueColor: palette.labelPrimary)
-            infoRow("Duration", value: record.durationText ?? "Unavailable",
+            infoRow(String(localized: "Duration"), value: record.durationText ?? String(localized: "Unavailable"),
                     valueColor: palette.labelPrimary)
             if record.detail.isEmpty {
                 Text("No detail recorded")
@@ -567,7 +567,7 @@ private struct TraceInspectorPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 TraceKindTag(record: record, palette: palette)
-                Text(record.title.isEmpty ? "Event" : record.title)
+                Text(record.title.isEmpty ? String(localized: "Event") : record.title)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(palette.labelPrimary)
                     .lineLimit(1)
@@ -615,7 +615,7 @@ private struct TraceInspectorSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(palette.bgBase)
-            .navigationTitle(record.title.isEmpty ? "Event" : record.title)
+            .navigationTitle(record.title.isEmpty ? String(localized: "Event") : record.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

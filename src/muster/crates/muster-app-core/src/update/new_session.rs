@@ -5,6 +5,7 @@
 //! shell keeps only what is typed; the choices, places, model suggestions
 //! and folder listing are this module's.
 use super::*;
+use muster_i18n::t;
 use std::collections::HashMap;
 
 /// What the form remembers between renders.
@@ -54,7 +55,7 @@ fn app_label(provider: &str) -> String {
         "codex" => "Codex",
         other => other,
     };
-    format!("{name} app")
+    t!(new_session::APP_LABEL, name = name)
 }
 
 /// Every device a session can be created on, this one first, each with the
@@ -154,7 +155,7 @@ fn places(state: &State, device: &str) -> Vec<app::NewSessionPlace> {
             kind: "recent".into(),
             name: folder_name(&s.cwd),
             path: s.cwd.clone(),
-            detail: "Recent".into(),
+            detail: t!(new_session::RECENT),
         });
     }
     for p in state.new_session.places.get(device).into_iter().flatten() {
@@ -163,8 +164,8 @@ fn places(state: &State, device: &str) -> Vec<app::NewSessionPlace> {
             name: p.name.clone(),
             path: p.path.clone(),
             detail: match (p.provider.as_str(), p.kind.as_str()) {
-                ("codex", "project") => "Codex project".into(),
-                ("claude", "environment") => "Claude environment".into(),
+                ("codex", "project") => t!(new_session::CODEX_PROJECT),
+                ("claude", "environment") => t!(new_session::CLAUDE_ENVIRONMENT),
                 (provider, kind) => format!("{provider} {kind}"),
             },
         });
@@ -361,7 +362,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, c: app::NewSessionCreate) {
         .and_then(|d| d.providers.iter().find(|p| p.id == c.provider))
         .cloned()
     else {
-        state.toast("Choose a device and a provider it offers", true);
+        state.toast(t!(new_session::CHOOSE_DEVICE_PROVIDER), true);
         return;
     };
     state.new_session.device_id = c.device_id.clone();

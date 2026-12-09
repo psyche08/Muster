@@ -1,4 +1,5 @@
 use super::*;
+use muster_i18n::t;
 
 /// Voice input's settings (ADR 0377). They live with the runtime this shell
 /// talks to: musterd on a desktop, the embedded core on a phone. The API key
@@ -7,7 +8,7 @@ pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::VoiceInputReque
     if state.voice_input.busy {
         // A refresh while a save or test runs is simply skipped.
         if request.action != v1::voice_input_request::Action::Get as i32 {
-            state.toast("正在处理上一个请求，请稍候", true);
+            state.toast(t!(voice::BUSY), true);
         }
         return;
     }
@@ -55,19 +56,19 @@ pub(super) fn transcribe(state: &mut State, ctx: &Ctx, t: app::VoiceTranscribe) 
     if !on {
         chat.voice = app::ComposerVoiceView {
             transcript_id: t.id,
-            error: "Turn voice input on in Settings first".into(),
+            error: t!(voice::TURN_ON_FIRST),
             ..Default::default()
         };
         return;
     }
     if chat.voice.transcribing {
-        chat.voice.error = "Still transcribing the last recording".into();
+        chat.voice.error = t!(voice::STILL_TRANSCRIBING);
         return;
     }
     if t.audio.is_empty() || t.audio.len() > muster_agent::voice::MAX_AUDIO {
         chat.voice = app::ComposerVoiceView {
             transcript_id: t.id,
-            error: "The recording is empty or too long".into(),
+            error: t!(voice::RECORDING_EMPTY_OR_LONG),
             ..Default::default()
         };
         return;
@@ -113,7 +114,7 @@ pub(super) fn apply_transcript(
     }
     chat.voice.transcribing = false;
     match result {
-        Ok(text) if text.is_empty() => chat.voice.error = "No speech was recognized".into(),
+        Ok(text) if text.is_empty() => chat.voice.error = t!(voice::NO_SPEECH),
         Ok(text) => {
             chat.voice.text = text;
             chat.voice.error.clear();

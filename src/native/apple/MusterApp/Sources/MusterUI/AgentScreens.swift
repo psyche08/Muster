@@ -103,7 +103,7 @@ private struct CatalogSessionGroup: View {
                     Text("\(section.count)").chatFont(.caption).foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).textCase(nil).disabled(searching)
-            .accessibilityLabel("\(section.title), \(section.count) sessions, \(section.expanded ? "expanded" : "collapsed")")
+            .accessibilityLabel("\(section.title), \(section.count) sessions, \(section.expanded ? String(localized: "expanded") : String(localized: "collapsed"))")
 
         }
     }
@@ -141,7 +141,7 @@ struct CatalogSessionRow: View, Equatable {
             if row.canOrganize || row.canArchive { organizationActions }
             if !row.session.parentSessionID.isEmpty {
                 Button { core.openAgent(row.session.parentSessionID, device: row.session.deviceID) } label: {
-                    Label(row.session.parentTitle.isEmpty ? "Parent conversation" : row.session.parentTitle, systemImage: "arrow.turn.up.left")
+                    Label(row.session.parentTitle.isEmpty ? String(localized: "Parent conversation") : row.session.parentTitle, systemImage: "arrow.turn.up.left")
                 }
             }
         }
@@ -193,7 +193,7 @@ struct DeviceTabs: View {
                 HStack(spacing: 8) {
                     // With many devices and one chosen, "All devices" shrinks to its
                     // icon so the chosen device and the list button both fit.
-                    chip("All devices", id: "*", symbol: "square.grid.2x2", online: nil,
+                    chip(String(localized: "All devices"), id: "*", symbol: "square.grid.2x2", online: nil,
                          compact: picker.overflow && current != nil)
                     if picker.overflow {
                         if let current { device(current) }
@@ -279,7 +279,7 @@ struct DevicePickerList: View {
         NavigationStack {
             List {
                 if query.isEmpty {
-                    row(name: "All devices", detail: "Sessions from every device", id: "*", symbol: "square.grid.2x2", online: nil)
+                    row(name: String(localized: "All devices"), detail: String(localized: "Sessions from every device"), id: "*", symbol: "square.grid.2x2", online: nil)
                 }
                 let online = matches.filter(\.online), offline = matches.filter { !$0.online }
                 if !online.isEmpty {
@@ -354,8 +354,14 @@ struct TurnFooter: View {
             }
             Text(tokens).lineLimit(1).minimumScaleFactor(0.8)
             if usage.costKnown {
-                Text("\(usage.costSource == "recorded" ? "Recorded" : "Estimated") $\(usage.costUsd, specifier: "%.5f") USD")
-                    .help("API-equivalent cost; not subscription billing. Pricing snapshot: \(usage.pricingDate)")
+                Group {
+                    if usage.costSource == "recorded" {
+                        Text("Recorded $\(usage.costUsd, specifier: "%.5f") USD")
+                    } else {
+                        Text("Estimated $\(usage.costUsd, specifier: "%.5f") USD")
+                    }
+                }
+                .help("API-equivalent cost; not subscription billing. Pricing snapshot: \(usage.pricingDate)")
             } else { Text("Cost unavailable") }
         }
         .chatFont(.caption).monospacedDigit().foregroundStyle(.secondary)
@@ -365,13 +371,15 @@ struct TurnFooter: View {
 
     /// Input, output and cache hit for the whole turn.
     private var tokens: String {
-        let counts = "input \(usage.inputTokens.formatted()) · Output \(usage.outputTokens.formatted())"
+        let counts = String(localized: "input \(usage.inputTokens.formatted()) · Output \(usage.outputTokens.formatted())")
         if usage.tokensKnown {
-            return "Turn \(counts) · Cache hit " + (usage.cacheHitKnown
-                ? String(format: "%.1f%%", usage.cacheHitPercent) : "unavailable")
+            let hit = String(format: "%.1f%%", usage.cacheHitPercent)
+            return usage.cacheHitKnown
+                ? String(localized: "Turn \(counts) · Cache hit \(hit)")
+                : String(localized: "Turn \(counts) · Cache hit unavailable")
         }
-        if usage.requestCount > 0 { return "Partial turn \(counts) · Cache hit unavailable" }
-        return "Token usage unavailable"
+        if usage.requestCount > 0 { return String(localized: "Partial turn \(counts) · Cache hit unavailable") }
+        return String(localized: "Token usage unavailable")
     }
 }
 
@@ -520,7 +528,7 @@ struct ChatView: View {
             return .handled
         })
         #if os(iOS)
-        .navigationTitle(chat.session.title.isEmpty ? "Chat" : chat.session.title)
+        .navigationTitle(chat.session.title.isEmpty ? String(localized: "Chat") : chat.session.title)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .onChange(of: "\(chat.deviceID):\(chat.session.id)") { _, _ in atLatest = true; contentTab = "Conversation" }
@@ -566,7 +574,7 @@ struct ChatView: View {
     private var chromeModel: SessionChromeModel {
         var value = SessionChromeModel()
         value.title = chat.session.title.isEmpty ? chat.session.id : chat.session.title
-        value.parentTitle = chat.session.parentSessionID.isEmpty ? "" : (chat.session.parentTitle.isEmpty ? "Parent session" : chat.session.parentTitle)
+        value.parentTitle = chat.session.parentSessionID.isEmpty ? "" : (chat.session.parentTitle.isEmpty ? String(localized: "Parent session") : chat.session.parentTitle)
         value.providerLabel = chat.providerLabel
         value.deviceName = chat.session.deviceName
         value.state = chat.session.state
@@ -666,7 +674,7 @@ struct ChatView: View {
                 Label(chat.loadError, systemImage: "wifi.exclamationmark").chatFont(.secondary).foregroundStyle(.secondary)
             }
             if !chat.loading && chat.messageCount == 0 && chat.loadError.isEmpty {
-                Text(chat.session.transcriptNotice.isEmpty ? "No messages yet" : chat.session.transcriptNotice)
+                Text(chat.session.transcriptNotice.isEmpty ? String(localized: "No messages yet") : chat.session.transcriptNotice)
                     .foregroundStyle(.secondary)
             }
             if chat.hasNewer_p {
@@ -827,8 +835,8 @@ struct AdmittedSendRow: View, Equatable {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.conversationStyle) private var style
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
-    private var failed: Bool { block.title.hasPrefix("未发送") }
-    private var attention: Bool { failed || block.title.contains("未确认") || block.title.contains("尚未") }
+    private var failed: Bool { block.tone == "failed" }
+    private var attention: Bool { failed || block.tone == "attention" }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
@@ -865,12 +873,20 @@ struct WorkingGroup: View {
     var body: some View {
         Group {
             if block.children.isEmpty && block.details.isEmpty {
-                if style == .deepseek {
-                    DeepSeekRowTitle(title: block.title, expanded: false, running: !block.completed)
-                } else {
-                    Label(block.title, systemImage: "circle.dotted")
+                // A bare marker: nothing to disclose (ADR 0411).
+                Group {
+                    if style == .deepseek {
+                        DeepSeekRowTitle(title: block.title, progress: turnProgress, expanded: false,
+                                         running: !block.completed, disclosure: false)
+                    } else {
+                        Label {
+                            HStack(spacing: 0) { Text(block.title).lineLimit(1); progressLabel }
+                        } icon: { Image(systemName: "circle.dotted") }
                         .foregroundStyle(.secondary)
+                    }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(TurnProgress.title(block, now: Date()))
             } else if style == .deepseek {
                 deepseekGroup
             } else {
@@ -885,10 +901,10 @@ struct WorkingGroup: View {
     private var deepseekGroup: some View {
         VStack(alignment: .leading, spacing: DeepSeekChat.titleGap) {
             Button { expansion.wrappedValue.toggle() } label: {
-                DeepSeekRowTitle(title: block.title, expanded: expanded, running: !block.completed)
+                DeepSeekRowTitle(title: block.title, progress: turnProgress, expanded: expanded, running: !block.completed)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(block.title)
+            .accessibilityLabel(TurnProgress.title(block, now: Date()))
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
                 VStack(alignment: .leading, spacing: DeepSeekChat.rowGap) { rows }
@@ -903,13 +919,14 @@ struct WorkingGroup: View {
             Button { expansion.wrappedValue.toggle() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: block.completed ? "checkmark.circle" : "circle.dotted")
-                    Text(block.title)
+                    Text(block.title).lineLimit(1)
+                    progressLabel
                     Spacer(minLength: 0)
                     Image(systemName: expanded ? "chevron.down" : "chevron.right").chatFont(.caption)
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
-            .accessibilityLabel(block.title)
+            .accessibilityLabel(TurnProgress.title(block, now: Date()))
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
                 VStack(alignment: .leading, spacing: 12) { rows }
@@ -917,6 +934,11 @@ struct WorkingGroup: View {
         }
         .chatFont(.toolRow)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var turnProgress: Muster_App_ChatTurnProgress? { block.hasProgress ? block.progress : nil }
+    @ViewBuilder private var progressLabel: some View {
+        if let turnProgress { TurnProgressLabel(progress: turnProgress) }
     }
 
     @ViewBuilder private var rows: some View {
@@ -974,7 +996,7 @@ struct ActivityGroup: View, Equatable {
     private var deepseekBody: some View {
         VStack(alignment: .leading, spacing: DeepSeekChat.rowGap) {
             Button { withAnimation(.easeInOut(duration: 0.18)) { expansion.wrappedValue.toggle() } } label: {
-                DeepSeekRowTitle(systemImage: "terminal", title: block.title.isEmpty ? "Tool activity" : block.title,
+                DeepSeekRowTitle(systemImage: "terminal", title: block.title.isEmpty ? String(localized: "Tool activity") : block.title,
                                  expanded: expansion.wrappedValue)
             }
             .buttonStyle(.plain)
@@ -995,7 +1017,7 @@ struct ActivityGroup: View, Equatable {
             Button { withAnimation(.easeInOut(duration: 0.18)) { expansion.wrappedValue.toggle() } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "terminal").frame(width: 20)
-                    Text(block.title.isEmpty ? "Tool activity" : block.title).lineLimit(2)
+                    Text(block.title.isEmpty ? String(localized: "Tool activity") : block.title).lineLimit(2)
                     Spacer(minLength: 0)
                     Image(systemName: expansion.wrappedValue ? "chevron.down" : "chevron.right").chatFont(.caption)
                 }.contentShape(Rectangle()).padding(.vertical, 4)
@@ -1043,7 +1065,7 @@ struct ToolActivityRow: View {
             if expansion.wrappedValue {
                 DeepSeekRowBody {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(row.category == "shell" ? "Shell" : row.toolName)
+                        Text(row.category == "shell" ? String(localized: "Shell") : row.toolName)
                             .chatFont(.caption)
                         DeepSeekBoundedText(text: row.detail, maxHeight: DeepSeekChat.bodyMaxHeight / 2)
                         if !row.output.isEmpty {
@@ -1073,7 +1095,7 @@ struct ToolActivityRow: View {
             .accessibilityValue(expansion.wrappedValue ? "Expanded" : "Collapsed")
             if expansion.wrappedValue {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(row.category == "shell" ? "Shell" : row.toolName)
+                    Text(row.category == "shell" ? String(localized: "Shell") : row.toolName)
                         .foregroundStyle(.secondary)
                     ScrollView(.vertical) {
                         Text(row.detail).chatFont(.code)
@@ -1224,7 +1246,7 @@ private struct RelatedSessionView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                if sessions.isEmpty { Text("No \(title.lowercased())").foregroundStyle(.secondary).padding() }
+                if sessions.isEmpty { Text(title == "Subagents" ? String(localized: "No subagents") : String(localized: "No sessions")).foregroundStyle(.secondary).padding() }
                 ForEach(sessions, id: \.id) { session in
                     Button { core.openAgent(session.id, device: device) } label: {
                         VStack(alignment: .leading, spacing: 6) {

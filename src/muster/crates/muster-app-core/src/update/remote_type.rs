@@ -8,6 +8,7 @@
 //! overflows ends the session.
 
 use super::*;
+use muster_i18n::t;
 use muster_proto::app::remote_type::Input as Typed;
 use muster_proto::v1::desktop_keyboard::{Input, Stroke};
 use muster_proto::v1::desktop_session_request::Action;
@@ -19,7 +20,9 @@ const TEXT_LIMIT: usize = 512;
 /// time; a single burst never exceeds that.
 const BURST_LIMIT: usize = 24;
 /// Shown instead of typing when one intent does not fit the input queue.
-const TOO_LONG: &str = "一次输入的内容过长，请分段发送";
+fn too_long() -> String {
+    t!(remote_type::TOO_LONG)
+}
 
 const VK_TAB: u32 = 0x09;
 const VK_RETURN: u32 = 0x0D;
@@ -69,7 +72,7 @@ pub(super) fn intent(state: &mut State, request: app::RemoteType) {
         return;
     };
     if inputs.len() > queue.capacity().min(BURST_LIMIT) {
-        state.toast(TOO_LONG, true);
+        state.toast(too_long(), true);
         return;
     }
     for input in inputs {
@@ -82,7 +85,7 @@ pub(super) fn intent(state: &mut State, request: app::RemoteType) {
         if queue.try_send(action).is_err() {
             state.desktop_session = None;
             log::warn!("Desktop viewer input queue could not accept typed keys");
-            state.toast("Desktop input queue full. Reconnect to continue.", true);
+            state.toast(t!(desktop_session::QUEUE_FULL), true);
             return;
         }
     }
@@ -554,13 +557,13 @@ mod tests {
         let lines = ["line"; 9].join("\n");
         intent(&mut state, request(Typed::Paste(lines)));
         assert!(queued(&mut rx).is_empty());
-        assert_eq!(state.toasts.last().unwrap().text, TOO_LONG);
+        assert_eq!(state.toasts.last().unwrap().text, too_long());
         assert!(state.desktop_session.is_some());
         // A queue that is still draining has less room.
         let (mut state, mut rx) = typing_state(3);
         intent(&mut state, request(Typed::Text("A".into())));
         assert!(queued(&mut rx).is_empty());
-        assert_eq!(state.toasts.last().unwrap().text, TOO_LONG);
+        assert_eq!(state.toasts.last().unwrap().text, too_long());
         intent(&mut state, request(Typed::Text("a".into())));
         assert_eq!(queued(&mut rx), text("a"));
         assert!(state.desktop_session.is_some());

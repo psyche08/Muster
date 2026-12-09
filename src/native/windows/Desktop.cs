@@ -313,6 +313,11 @@ internal sealed class Desktop : Form
                 return;
             if (Interlocked.Exchange(ref pending, null) is {} v)
                 Render(v);
+            // A running turn's clock ticks between view models (ADR 0411),
+            // never under a reader's selection, which a render would drop.
+            else if (current is { Screen: Page.Chat } && (history.Visible ? history.SelectionLength : output.SelectionLength) == 0
+                && transcript.ClockTicked())
+                Render(current);
             jump.UpdateAvailability();
             while (effects.TryDequeue(out var item))
                 EffectReceived(item.Item1, item.Item2);

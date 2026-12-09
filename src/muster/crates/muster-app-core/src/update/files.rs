@@ -1,6 +1,7 @@
 //! A session's files and git history.
 
 use super::*;
+use muster_i18n::{k, t, text};
 
 pub(super) fn open_files(state: &mut State, ctx: &Ctx, path: String) {
     let Some((device, session)) = chat_target(state) else {
@@ -51,7 +52,7 @@ pub(super) fn session_file_link(cwd: &str, link: &str) -> Result<String, &'stati
     if link.starts_with("muster-delivered:") {
         return muster_agent::claude_cards::delivered_key(link)
             .map(|_| link.to_owned())
-            .ok_or("Invalid delivered file link");
+            .ok_or(text(k::files::INVALID_DELIVERED_LINK));
     }
     // The session can live on a different OS. Work with its path components
     // without converting through the viewing machine's filesystem.
@@ -70,7 +71,7 @@ pub(super) fn session_file_link(cwd: &str, link: &str) -> Result<String, &'stati
     let directory = if let Some(unc) = unc {
         let (host, rest) = unc
             .split_once(['/', '\\'])
-            .ok_or("Session directory is unavailable")?;
+            .ok_or(text(k::files::DIRECTORY_UNAVAILABLE))?;
         if host.is_empty()
             || rest
                 .split(['/', '\\'])
@@ -78,17 +79,17 @@ pub(super) fn session_file_link(cwd: &str, link: &str) -> Result<String, &'stati
                 .unwrap_or_default()
                 .is_empty()
         {
-            return Err("Session directory is unavailable");
+            return Err(text(k::files::DIRECTORY_UNAVAILABLE));
         }
         base.set_host(Some(host))
-            .map_err(|_| "Invalid session host")?;
+            .map_err(|_| text(k::files::INVALID_HOST))?;
         rest.replace('\\', "/")
     } else if windows {
         cwd.replace('\\', "/")
     } else if cwd.starts_with('/') {
         cwd.to_owned()
     } else {
-        return Err("Session directory is unavailable");
+        return Err(text(k::files::DIRECTORY_UNAVAILABLE));
     };
     let mut root = Vec::new();
     for part in directory.split('/') {
@@ -96,7 +97,7 @@ pub(super) fn session_file_link(cwd: &str, link: &str) -> Result<String, &'stati
             "" | "." => {}
             ".." => {
                 if root.len() <= usize::from(windows) {
-                    return Err("Invalid session directory");
+                    return Err(text(k::files::INVALID_DIRECTORY));
                 }
                 root.pop();
             }
@@ -113,18 +114,18 @@ pub(super) fn session_file_link(cwd: &str, link: &str) -> Result<String, &'stati
     } else {
         base.join(link)
     }
-    .map_err(|_| "Invalid file link")?;
+    .map_err(|_| text(k::files::INVALID_LINK))?;
     if url.scheme() != "file" || url.host_str() != base.host_str() {
-        return Err("Unsupported file link");
+        return Err(text(k::files::UNSUPPORTED_LINK));
     }
     let parts: Vec<_> = url
         .path_segments()
-        .ok_or("Invalid file link")?
+        .ok_or(text(k::files::INVALID_LINK))?
         .filter(|part| !part.is_empty())
         .map(|part| {
             percent_encoding::percent_decode_str(part)
                 .decode_utf8()
-                .map_err(|_| "Invalid file link")
+                .map_err(|_| text(k::files::INVALID_LINK))
         })
         .collect::<Result<_, _>>()?;
     if parts.len() < root.len()
@@ -136,16 +137,16 @@ pub(super) fn session_file_link(cwd: &str, link: &str) -> Result<String, &'stati
             }
         })
     {
-        return Err("File is outside the session directory");
+        return Err(text(k::files::OUTSIDE_DIRECTORY));
     }
     let rel = &parts[root.len()..];
     if rel.is_empty() {
-        return Err("Select a file to preview");
+        return Err(text(k::files::SELECT_FILE));
     }
     if rel.iter().any(|p| {
         p == "." || p == ".." || p.contains(['/', '\0']) || (windows && p.contains(['\\', ':']))
     }) {
-        return Err("Invalid file link");
+        return Err(text(k::files::INVALID_LINK));
     }
     Ok(rel.join("/"))
 }
@@ -161,7 +162,7 @@ pub(super) fn open_change(state: &mut State, request: app::OpenChange) {
         .and_then(|m| m.usage.as_ref())
         .and_then(|u| u.changes.iter().find(|c| c.path == request.path))
     else {
-        state.toast("This recorded change is no longer loaded", true);
+        state.toast(t!(files::CHANGE_NOT_LOADED), true);
         return;
     };
     state.file = Some(app::FileView {
@@ -173,7 +174,7 @@ pub(super) fn open_change(state: &mut State, request: app::OpenChange) {
         is_diff: true,
         current_path: change.open_path.clone(),
         error: if change.diff.is_empty() {
-            "The provider did not record a diff for this edit.".into()
+            t!(files::NO_DIFF)
         } else {
             String::new()
         },

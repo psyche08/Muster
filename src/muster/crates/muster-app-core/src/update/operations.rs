@@ -1,6 +1,7 @@
 //! Remote operations that need a presence proof or Locked Use.
 
 use super::*;
+use muster_i18n::{k, t};
 
 /// Desktop loading needs the same signed Locked Use continuation as send,
 /// but returns a typed catalog/session/options response after confirmed relock.
@@ -19,11 +20,11 @@ pub(super) async fn protected_chat_call(
         request,
         reply,
     }))
-    .map_err(|_| Error::Unavailable("Chat loading stopped".into()))?;
+    .map_err(|_| Error::Unavailable(t!(operations::CHAT_LOADING_STOPPED)))?;
     tokio::time::timeout(Duration::from_secs(120), result)
         .await
-        .map_err(|_| Error::Unavailable("Chat loading timed out".into()))?
-        .map_err(|_| Error::Unavailable("Chat loading cancelled".into()))?
+        .map_err(|_| Error::Unavailable(t!(operations::CHAT_LOADING_TIMED_OUT)))?
+        .map_err(|_| Error::Unavailable(t!(operations::CHAT_LOADING_CANCELLED)))?
 }
 
 fn fail_chat_call(state: &mut State, origin: &Option<(String, String)>, why: &str) {
@@ -119,19 +120,14 @@ pub(super) fn op_request_from(
                         .iter()
                         .any(|s| s == "agent.approvals.locked.v1")
                 {
-                    return Err(Error::Unavailable(
-                        "Update Muster on the target Mac to read permission cards while locked"
-                            .into(),
-                    ));
+                    return Err(Error::Unavailable(t!(operations::UPDATE_FOR_LOCKED_CARDS)));
                 }
                 if !info
                     .services
                     .iter()
                     .any(|s| s == "agent.chat.locked.v1" || s == "agent.chat.interactive.v1")
                 {
-                    return Err(Error::Unavailable(
-                        "Update Muster on the target desktop to enable chat control".into(),
-                    ));
+                    return Err(Error::Unavailable(t!(operations::UPDATE_FOR_CHAT_CONTROL)));
                 }
             }
             if matches!(&req, Req::AgentNativeCreate(_)) {
@@ -165,9 +161,7 @@ pub(super) fn op_request_from(
                     return Err(unexpected());
                 };
                 if !info.services.iter().any(|s| s == "agent.attachments") {
-                    return Err(Error::Invalid(
-                        "Update Muster on the target Mac before sending attachments".into(),
-                    ));
+                    return Err(Error::Invalid(t!(operations::UPDATE_FOR_ATTACHMENTS)));
                 }
             }
             if matches!(&req, Req::AgentRespond(r) if !r.answers.is_empty()) {
@@ -182,9 +176,7 @@ pub(super) fn op_request_from(
                     return Err(unexpected());
                 };
                 if !info.services.iter().any(|s| s == "agent.questions.v1") {
-                    return Err(Error::Invalid(
-                        "Update Muster on the target Mac to answer question cards".into(),
-                    ));
+                    return Err(Error::Invalid(t!(operations::UPDATE_FOR_QUESTION_CARDS)));
                 }
             }
             let mut response = diagnostic
@@ -208,12 +200,10 @@ pub(super) fn op_request_from(
                 // A terminal's input outside its terminal session: the Mac
                 // locked again (the terminal reopens one).
                 let mut operation = muster_proto::locked_use::operation(&req).ok_or_else(|| {
-                    Error::Unavailable("The Mac is locked: open the terminal again".into())
+                    Error::Unavailable(t!(operations::MAC_LOCKED_REOPEN_TERMINAL))
                 })?;
                 if muster_core::apps::app(&provider).is_none() {
-                    return Err(Error::Invalid(
-                        "Cannot determine this operation's provider for Locked Use".into(),
-                    ));
+                    return Err(Error::Invalid(t!(operations::UNKNOWN_PROVIDER)));
                 }
                 // A read-only inspection reserves no provider queue: its lease
                 // is scoped to the session's provider, and the target refuses
@@ -292,7 +282,7 @@ pub(super) fn op_request_from(
                         Ok(Resp::OpResult(r))
                     }
                     Ok(Resp::OpResult(r)) => Err(Error::Unavailable(if r.message.is_empty() {
-                        "Chat operation did not complete".into()
+                        t!(operations::CHAT_OPERATION_INCOMPLETE)
                     } else {
                         r.message
                     })),
@@ -335,7 +325,7 @@ pub(super) fn op_request_from(
                 {
                     v1::OpResult {
                         status: v1::op_result::Status::Unknown as i32,
-                        message: format!("Submission acknowledgement unavailable: {error}"),
+                        message: t!(operations::ACKNOWLEDGEMENT_UNAVAILABLE, error = error),
                         ..Default::default()
                     }
                 }
@@ -401,10 +391,7 @@ pub(super) fn sent(state: &mut State, ctx: &Ctx, device: &str, landed: &str) {
             .unwrap_or(&tag)
             .to_owned();
         if let Some(app) = dc::app_of(landed).filter(|_| dc::is_new_session(landed)) {
-            let text = format!(
-                "Sent. The conversation appears in the chat list once {} names it",
-                app.name()
-            );
+            let text = t!(operations::SENT_NEW_CHAT, app = app.name());
             state.toast(text, false);
         }
         return;
@@ -425,9 +412,9 @@ pub(super) fn sent(state: &mut State, ctx: &Ctx, device: &str, landed: &str) {
 pub(super) fn cancel_locked(state: &mut State, ctx: &Ctx, reason: CancelReason) {
     state.chat_call_epoch += 1;
     for (_, reply) in state.chat_calls.drain() {
-        let _ = reply.send(Err(Error::Unavailable(format!(
-            "Chat loading cancelled: {}",
-            reason.as_str()
+        let _ = reply.send(Err(Error::Unavailable(t!(
+            operations::CHAT_LOADING_CANCELLED_BECAUSE,
+            reason = reason.as_str()
         ))));
     }
     let Some((device, nonce)) = state.locked.take() else {
@@ -455,16 +442,16 @@ pub(super) fn cancel_locked(state: &mut State, ctx: &Ctx, reason: CancelReason) 
                 ctx,
                 &p.device,
                 &p.response_origin,
-                &Err(Error::Unavailable(
-                    "Authentication cancelled before dispatch".into(),
-                )),
+                &Err(Error::Unavailable(t!(
+                    operations::AUTHENTICATION_CANCELLED_BEFORE_DISPATCH
+                ))),
             );
         }
     }
     if let Some(chat) = state.chat.as_mut() {
         chat.sending = false;
         chat.responding_interaction.clear();
-        chat.response_error = "Authentication or Locked Use cancelled; your answer was kept".into();
+        chat.response_error = t!(operations::ANSWER_KEPT);
     }
     cancel_challenge(state, ctx, device, nonce, reason);
     super::send_recovery::restore(state, ctx);
@@ -496,7 +483,7 @@ pub(super) fn cancel_challenge(
             .await?;
             Ok(v1::OpResult {
                 status: v1::op_result::Status::Rejected as i32,
-                message: "Locked Use cancelled".into(),
+                message: t!(operations::LOCKED_USE_CANCELLED),
                 ..Default::default()
             })
         }
@@ -549,7 +536,7 @@ pub(super) fn msg_op_done(
             Ok(None) => {}
             Err(error) => {
                 draft_saved = false;
-                state.toast(format!("消息已发送，草稿清理暂未写入磁盘：{error}"), true);
+                state.toast(t!(operations::DRAFT_CLEANUP_NOT_SAVED, error = error), true);
             }
         }
         if draft_saved {
@@ -586,8 +573,8 @@ pub(super) fn msg_op_done(
         state.manual_busy.remove(&device);
         match result {
             Ok(r) if r.status == v1::op_result::Status::Applied as i32 => {}
-            Ok(r) => state.toast(format!("Locked Use: {}", r.message), true),
-            Err(e) => state.toast(format!("Locked Use: {e}"), true),
+            Ok(r) => state.toast(t!(operations::LOCKED_USE_FAILED, error = r.message), true),
+            Err(e) => state.toast(t!(operations::LOCKED_USE_FAILED, error = e), true),
         }
         return;
     }
@@ -691,7 +678,7 @@ pub(super) fn msg_op_done(
                 v1::op_result::Status::Rejected => {}
                 v1::op_result::Status::Unknown => state.toast(
                     if r.message.is_empty() {
-                        format!("{what}: outcome unknown, check before retrying")
+                        t!(operations::OUTCOME_UNKNOWN, what = what)
                     } else {
                         format!("{what}: {}", r.message)
                     },
@@ -709,7 +696,7 @@ pub(super) fn msg_op_done(
         {
             // Another Mac shows the same conversation: continue there.
             let session = state.chat.as_ref().expect("checked").session.clone();
-            state.toast(format!("{why}; picking another Mac"), false);
+            state.toast(t!(operations::PICKING_ANOTHER_MAC, why = why), false);
             repick_chat_host(
                 state,
                 ctx,
@@ -758,12 +745,16 @@ pub(super) fn msg_presence_needed(
         {
             cancel_challenge(state, ctx, device, c.nonce().to_vec(), CancelReason::User);
         }
-        fail_chat_call(state, &response_origin, "Chat loading cancelled");
+        fail_chat_call(
+            state,
+            &response_origin,
+            &t!(operations::CHAT_LOADING_CANCELLED),
+        );
         return;
     }
     if what == "browser" && (state.presence.is_some() || !state.foreground) {
         state.browser.busy = false;
-        state.browser.result = "Authentication request cancelled".into();
+        state.browser.result = t!(operations::AUTHENTICATION_REQUEST_CANCELLED);
         return;
     }
     let locked = if let Req::LockedUseExecute(r) = &*request {
@@ -774,7 +765,7 @@ pub(super) fn msg_presence_needed(
                     state.manual_busy.remove(&device);
                 }
                 if what == "chat" {
-                    fail_chat_call(state, &response_origin, "Invalid Locked Use challenge");
+                    fail_chat_call(state, &response_origin, &t!(operations::INVALID_CHALLENGE));
                 }
                 if what == "terminal_result" {
                     super::code_runs::cancelled(state, &device);
@@ -799,11 +790,7 @@ pub(super) fn msg_presence_needed(
                 CancelReason::Background
             };
             if what == "chat" {
-                fail_chat_call(
-                    state,
-                    &response_origin,
-                    "Another authorization is active or the app is in the background",
-                );
+                fail_chat_call(state, &response_origin, &t!(operations::AUTHORIZATION_BUSY));
             }
             if what == "terminal_result" {
                 super::code_runs::cancelled(state, &device);
@@ -885,19 +872,17 @@ pub(super) fn msg_presence_needed(
     }
     let action_id = format!("{what}-{call_id}");
     let reason = if what == "manual" {
-        "Keep this Mac available under a privacy cover until you end Locked Use from this device, then lock it"
+        muster_i18n::text(k::operations::REASON_MANUAL)
     } else if state.locked.is_some() {
-        "Temporarily unlock the Mac under a privacy cover for this provider's queued operations from this device, then lock it when the queue finishes"
+        muster_i18n::text(k::operations::REASON_QUEUE)
     } else {
         match what {
-            "browser" => {
-                "Authorize this browser operation on the selected device. Its screen stays locked."
-            }
-            "policy" => "Change the device's policy",
-            "remove" => "Remove a device",
-            "scopes" => "Change a device's permissions",
-            "decide" => "Approve a device",
-            _ => "Administer the network",
+            "browser" => muster_i18n::text(k::operations::REASON_BROWSER),
+            "policy" => muster_i18n::text(k::operations::REASON_POLICY),
+            "remove" => muster_i18n::text(k::operations::REASON_REMOVE),
+            "scopes" => muster_i18n::text(k::operations::REASON_SCOPES),
+            "decide" => muster_i18n::text(k::operations::REASON_DECIDE),
+            _ => muster_i18n::text(k::operations::REASON_ADMIN),
         }
     };
     let effect_id = effect(
@@ -924,9 +909,9 @@ pub(super) fn msg_presence_needed(
 /// hosts (ADR 0150, ADR 0384). An empty platform is an older Mac's.
 fn native_create_unavailable(platform: &str) -> &'static str {
     if matches!(platform, "" | "macos") {
-        "Update Muster on this Mac to create desktop sessions from here"
+        muster_i18n::text(k::operations::NATIVE_CREATE_UPDATE_MAC)
     } else {
-        "Desktop sessions can be created only on Mac hosts"
+        muster_i18n::text(k::operations::NATIVE_CREATE_MAC_ONLY)
     }
 }
 
@@ -934,12 +919,13 @@ fn native_create_unavailable(platform: &str) -> &'static str {
 mod native_create_tests {
     #[test]
     fn only_a_mac_is_told_to_update_for_desktop_session_creation() {
-        assert!(super::native_create_unavailable("macos").starts_with("Update Muster on this Mac"));
-        assert!(super::native_create_unavailable("").starts_with("Update Muster on this Mac"));
+        let update = muster_i18n::text(muster_i18n::k::operations::NATIVE_CREATE_UPDATE_MAC);
+        assert_eq!(super::native_create_unavailable("macos"), update);
+        assert_eq!(super::native_create_unavailable(""), update);
         for platform in ["windows", "linux"] {
             assert_eq!(
                 super::native_create_unavailable(platform),
-                "Desktop sessions can be created only on Mac hosts"
+                muster_i18n::text(muster_i18n::k::operations::NATIVE_CREATE_MAC_ONLY)
             );
         }
     }

@@ -1,6 +1,7 @@
 //! Durable investigation and dismissal of an original send; no send dispatch here.
 use super::*;
 use crate::state::Watch;
+use muster_i18n::t;
 
 fn key(state: &State, device: &str, session: &str) -> String {
     cache_key(state, "pending-send-v1", device, session)
@@ -31,10 +32,10 @@ pub(super) fn is_dismissed(
 /// with the request so the next normal send replaces both in one durable write.
 fn dismiss(state: &mut State, ctx: &Ctx, token: &str) -> Result<(), Error> {
     let Some(chat) = &state.chat else {
-        return Err(Error::Invalid("No conversation".into()));
+        return Err(Error::Invalid(t!(send::NO_CONVERSATION)));
     };
     if chat.sending || chat.unconfirmed.as_ref().map(|u| u.token.as_str()) != Some(token) {
-        return Err(Error::Invalid("发送提示已更新，请使用当前提示".into()));
+        return Err(Error::Invalid(t!(send::NOTICE_CHANGED)));
     }
     let notice_op = super::admitted::op_of(&chat.pending_draft_id).to_owned();
     let key = key(state, &chat.device, &chat.session.id);
@@ -45,7 +46,7 @@ fn dismiss(state: &mut State, ctx: &Ctx, token: &str) -> Result<(), Error> {
     pending.dismissed_token = token.to_owned();
     ctx.cache
         .put_durable(key, &pending)
-        .map_err(|e| Error::Unavailable(format!("无法关闭发送提示：{e}")))?;
+        .map_err(|e| Error::Unavailable(t!(send::DISMISS_FAILED, error = e)))?;
     state.chat.as_mut().expect("checked").unconfirmed = None;
     super::admitted::dismiss(state, token);
     if notice_op != token {
@@ -65,7 +66,7 @@ pub(super) fn release_for_send(
         return Ok(String::new());
     };
     if chat.sending {
-        return Err(Error::Busy("消息正在发送".into()));
+        return Err(Error::Busy(t!(send::SENDING)));
     }
     let dismissed = dismissed_token(state, ctx, &chat.device, &chat.session.id);
     if explicit.is_empty() {
@@ -74,7 +75,7 @@ pub(super) fn release_for_send(
     if chat.unconfirmed.as_ref().map(|u| u.token.as_str()) == Some(explicit) {
         dismiss(state, ctx, explicit)?;
     } else if dismissed != explicit {
-        return Err(Error::Invalid("发送提示已更新，请使用当前提示".into()));
+        return Err(Error::Invalid(t!(send::NOTICE_CHANGED)));
     }
     Ok(explicit.to_owned())
 }
@@ -91,9 +92,7 @@ pub(super) fn prepare(
         let original = previous.request.as_ref().expect("loaded");
         if request.release_unconfirmed != original.op_id {
             restore(state, ctx);
-            return Err(Error::Busy(
-                "上一条消息仍在确认中，请先检查结果；不会自动重发".into(),
-            ));
+            return Err(Error::Busy(t!(send::PREVIOUS_UNCONFIRMED)));
         }
     }
     let pending = app::PendingAgentSend {
@@ -108,7 +107,7 @@ pub(super) fn prepare(
     };
     ctx.cache
         .put_durable(key.clone(), &pending)
-        .map_err(|e| Error::Unavailable(format!("无法保存待确认消息，尚未发送：{e}")))?;
+        .map_err(|e| Error::Unavailable(t!(send::SAVE_FAILED, error = e)))?;
     state.send_recoveries.remove(&key);
     Ok(())
 }
@@ -128,9 +127,7 @@ pub(super) fn not_dispatched(
         ctx,
         device,
         origin,
-        &Err(Error::Unavailable(
-            "Authorization ended before dispatch".into(),
-        )),
+        &Err(Error::Unavailable(t!(send::AUTHORIZATION_ENDED))),
     );
     if let Some(chat) = state.chat.as_mut().filter(|c| {
         c.device == device
@@ -173,7 +170,7 @@ pub(super) fn outcome(
             .cache
             .put_durable(key.clone(), &app::PendingAgentSend::default())
         {
-            state.toast(format!("发送结果已收到，本地恢复记录清理失败：{e}"), true);
+            state.toast(t!(send::RECORD_CLEANUP_FAILED, error = e), true);
         }
         state.send_recoveries.remove(&key);
     } else {
@@ -204,9 +201,7 @@ pub(super) fn restore(state: &mut State, ctx: &Ctx) {
         } else {
             Some(app::UnconfirmedSend {
                 token: request.op_id.clone(),
-                message:
-                    "消息结果待确认，正在只读查询；不会自动重发。若长期未确认，请先检查桌面会话。"
-                        .into(),
+                message: t!(send::CHECKING_CHECK_DESKTOP),
             })
         };
         if let Some(chat) = &mut state.chat {
@@ -256,7 +251,7 @@ fn start(
                     return Err(unexpected());
                 };
                 if !info.services.iter().any(|s| s == "agent.send.status.v1") {
-                    return Err(Error::Invalid("目标 Mac 需更新后才能查询发送结果".into()));
+                    return Err(Error::Invalid(t!(send::UPDATE_FOR_STATUS)));
                 }
                 let Resp::OpResult(result) =
                     unary(&client, Req::AgentSendStatus(request.clone())).await?
@@ -267,7 +262,7 @@ fn start(
             };
             let result = tokio::select! {
                 _ = cancel.cancelled() => return,
-                result = tokio::time::timeout(Duration::from_secs(8), query) => result.unwrap_or_else(|_| Err(Error::Unavailable("发送结果查询超时".into()))),
+                result = tokio::time::timeout(Duration::from_secs(8), query) => result.unwrap_or_else(|_| Err(Error::Unavailable(t!(send::STATUS_TIMED_OUT)))),
             };
             let terminal = matches!(&result, Ok(r) if matches!(v1::op_result::Status::try_from(r.status), Ok(v1::op_result::Status::UserConfirmed | v1::op_result::Status::Applied | v1::op_result::Status::Rejected)));
             let stopped = matches!(&result, Err(Error::Unauthorized(_) | Error::Invalid(_)));
@@ -311,10 +306,7 @@ pub(super) fn resolve(state: &mut State, ctx: &Ctx, action: app::ResolveAgentSen
     let Some(pending) =
         load(ctx, &key).filter(|p| p.request.as_ref().is_some_and(|r| r.op_id == action.token))
     else {
-        state.toast(
-            "本客户端没有原始发送记录，无法安全确认；请使用发送消息的设备",
-            true,
-        );
+        state.toast(t!(send::NO_ORIGINAL_RECORD), true);
         return;
     };
     state.send_recoveries.remove(&key);
@@ -333,9 +325,7 @@ pub(super) fn resolve(state: &mut State, ctx: &Ctx, action: app::ResolveAgentSen
                 return Err(unexpected());
             };
             if !info.services.iter().any(|s| s == "agent.send.confirm.v1") {
-                return Err(Error::Invalid(
-                    "目标 Mac 需更新后才能手动确认；消息未重发".into(),
-                ));
+                return Err(Error::Invalid(t!(send::UPDATE_FOR_CONFIRM)));
             }
             let Resp::OpResult(result) = unary(
                 &client,
@@ -349,11 +339,7 @@ pub(super) fn resolve(state: &mut State, ctx: &Ctx, action: app::ResolveAgentSen
         };
         let result = tokio::time::timeout(Duration::from_secs(8), query)
             .await
-            .unwrap_or_else(|_| {
-                Err(Error::Unavailable(
-                    "确认结果未知，请重新核对；不会重发".into(),
-                ))
-            });
+            .unwrap_or_else(|_| Err(Error::Unavailable(t!(send::CONFIRM_UNKNOWN))));
         Msg::SendRecovered {
             device,
             key,
@@ -399,7 +385,7 @@ pub(super) fn recovered(
         {
             if r.status == v1::op_result::Status::UserConfirmed as i32 {
                 super::admitted::user_confirmed(state, &device, &request.session, &request.op_id);
-                state.toast("已记录你的送达确认，没有重发消息", false);
+                state.toast(t!(send::DELIVERY_RECORDED), false);
             }
             if let Some(draft) = &pending.draft {
                 state
@@ -427,8 +413,8 @@ pub(super) fn recovered(
                 chat.unconfirmed = Some(app::UnconfirmedSend {
                     token: request.op_id.clone(),
                     message: match &result {
-                        Err(e) => format!("消息结果待确认：{e}。不会自动重发。"),
-                        _ => "消息结果待确认，正在只读查询；不会自动重发。".into(),
+                        Err(e) => t!(send::UNCONFIRMED_WITH, error = e),
+                        _ => t!(send::CHECKING),
                     },
                 });
             }

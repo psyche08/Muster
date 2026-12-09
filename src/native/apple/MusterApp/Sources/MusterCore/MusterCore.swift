@@ -350,6 +350,8 @@ public final class MusterCore: MusterShell {
     }
 
     public func desktopUpdate(_ action: Muster_App_DesktopUpdateAction.Action) { send(.desktopUpdateAction(.with { $0.action = action })) }
+    /// The display language changed: "en" or "zh-Hans" (ADR 0412).
+    public func setLocale(_ tag: String) { send(.setLocale(tag)) }
     public func desktopSetup(_ action: Muster_App_DesktopSetupAction.Action) { send(.desktopSetupAction(.with { $0.action = action })) }
     public func setDeviceLockedUse(_ on: Bool, device: String) {
         send(.setDeviceLockedUse(Muster_App_SetDeviceLockedUse.with { $0.on = on; $0.deviceID = device }))

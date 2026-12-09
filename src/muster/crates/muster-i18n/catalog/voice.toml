@@ -1,0 +1,21 @@
+# Voice input (update/voice.rs, ADR 0377, ADR 0412).
+
+[busy]
+en = "Still working on the last request; please wait"
+zh-Hans = "正在处理上一个请求，请稍候"
+
+[turn_on_first]
+en = "Turn voice input on in Settings first"
+zh-Hans = "请先在设置中打开语音输入"
+
+[still_transcribing]
+en = "Still transcribing the last recording"
+zh-Hans = "仍在转写上一段录音"
+
+[recording_empty_or_long]
+en = "The recording is empty or too long"
+zh-Hans = "录音为空或过长"
+
+[no_speech]
+en = "No speech was recognized"
+zh-Hans = "未识别到语音"

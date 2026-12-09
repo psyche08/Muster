@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use muster_app_core::{AppConfig, AppCore, Mode, Shell};
+use muster_i18n::t;
 
 mod log_file;
 
@@ -126,6 +127,9 @@ struct ConfigJson {
     allow_loopback: bool,
     #[serde(default)]
     version: String,
+    /// The display language the shell resolved (ADR 0412); absent = English.
+    #[serde(default)]
+    locale: Option<String>,
 }
 
 fn default_mode() -> String {
@@ -199,6 +203,9 @@ pub unsafe extern "C" fn muster_core_new(
             return std::ptr::null_mut();
         }
     };
+    if let Some(tag) = &config.locale {
+        muster_i18n::set_locale(muster_i18n::Locale::from_tag(tag));
+    }
     // SAFETY: platform is valid per the contract; we copy the struct.
     let platform = unsafe { std::ptr::read(platform) };
     let shell = Arc::new(CShell {
@@ -346,6 +353,18 @@ pub extern "C" fn muster_log_init_file(level: u32) {
     }
 }
 
+/// # Safety
+/// `tag` is NULL or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_set_locale(tag: *const c_char) {
+    if tag.is_null() {
+        return;
+    }
+    // SAFETY: per the function contract.
+    let tag = unsafe { CStr::from_ptr(tag) }.to_string_lossy();
+    muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag));
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn muster_version() -> *const c_char {
     static VERSION: &CStr = c"0.1.0";
@@ -407,15 +426,15 @@ fn desktop_service(
         match (a, code) {
             (ServiceAction::Inspect, code) if code >= 0 => Ok(code as u32),
             (_, 0) => Ok(0),
-            (_, 1) => Err(muster_app_core::Error::Unavailable(
-                "Allow the musterd background service in System Settings > General > Login Items & Extensions, then try again"
-                    .into(),
-            )),
-            (_, 3) => Err(muster_app_core::Error::Unavailable(
-                "安装 musterd 登录代理需要管理员密码，已取消。".into(),
-            )),
-            (_, code) => Err(muster_app_core::Error::Unavailable(format!(
-                "Native service preparation failed ({code}); see desktop startup logs"
+            (_, 1) => Err(muster_app_core::Error::Unavailable(t!(
+                ffi::ALLOW_BACKGROUND_SERVICE
+            ))),
+            (_, 3) => Err(muster_app_core::Error::Unavailable(t!(
+                ffi::ADMIN_PASSWORD_CANCELLED
+            ))),
+            (_, code) => Err(muster_app_core::Error::Unavailable(t!(
+                ffi::PREPARATION_FAILED,
+                code = code
             ))),
         }
     }

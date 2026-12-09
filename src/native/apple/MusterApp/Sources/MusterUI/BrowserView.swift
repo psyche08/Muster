@@ -16,7 +16,7 @@ struct BrowserView: View {
                 Label(browser.status.connected ? "Connected" : "Setup needed",
                       systemImage: browser.status.connected ? "checkmark.circle.fill" : "puzzlepiece.extension")
                     .foregroundStyle(browser.status.connected ? .green : .secondary)
-                Text(browser.status.message.isEmpty ? "Checking the target device…" : browser.status.message)
+                Text(browser.status.message.isEmpty ? String(localized: "Checking the target device…") : browser.status.message)
                 if browser.local {
                     Button("1. Set up native host") { core.browserSetup(install: true) }
                     #if os(macOS)

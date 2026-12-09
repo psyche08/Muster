@@ -77,13 +77,10 @@ pub fn list(path: &str, home: Option<&Path>) -> Result<v1::DirectoryList, String
     })
 }
 
-/// Codex projects with one local root, from the app's
-/// `.codex-global-state.json` (`local-projects`, as in ADR 0066/0297).
-pub fn codex_projects(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
-    let Ok(state) = serde_json::from_slice::<serde_json::Value>(bytes) else {
-        return Vec::new();
-    };
-    let Some(projects) = state["local-projects"].as_object() else {
+/// Codex projects with one local root, from the app's global state
+/// (`local-projects`, as in ADR 0066/0297; read by `codex_global_state`).
+pub fn codex_projects(projects: &serde_json::Value) -> Vec<v1::DirectoryPlace> {
+    let Some(projects) = projects.as_object() else {
         return Vec::new();
     };
     let mut places: Vec<_> = projects
@@ -149,10 +146,10 @@ pub fn claude_environments(bytes: &[u8]) -> Vec<v1::DirectoryPlace> {
 /// The device's projects and environments, from the apps' own state files.
 pub fn known() -> Vec<v1::DirectoryPlace> {
     let mut places = Vec::new();
-    if let Some(bytes) = crate::codex::home()
-        .and_then(|home| std::fs::read(home.join(".codex-global-state.json")).ok())
+    if let Some(projects) = crate::codex::home()
+        .and_then(|home| crate::codex_global_state::global(&home, "local-projects"))
     {
-        places.extend(codex_projects(&bytes));
+        places.extend(codex_projects(&projects));
     }
     #[cfg(target_os = "macos")]
     if let Some(bytes) = std::env::var_os("HOME").and_then(|home| {
@@ -209,23 +206,29 @@ mod tests {
 
     #[test]
     fn codex_projects_need_one_absolute_root() {
-        let state = br#"{"local-projects":{
+        let state = serde_json::json!({"local-projects":{
             "1":{"name":"Work","rootPaths":["/srv/work"]},
             "2":{"name":"Two","rootPaths":["/a","/b"]},
             "3":{"name":"rel","rootPaths":["x"]},
-            "4":{"name":"alpha","rootPaths":["/srv/alpha"]}}}"#;
-        let places = codex_projects(state);
-        let names: Vec<_> = places
-            .iter()
-            .map(|p| (p.name.as_str(), p.path.as_str()))
-            .collect();
-        assert_eq!(names, [("alpha", "/srv/alpha"), ("Work", "/srv/work")]);
-        assert!(
-            places
+            "4":{"name":"alpha","rootPaths":["/srv/alpha"]}}});
+        for backend in crate::codex_global_state::fixture::Backend::ALL {
+            let home = tempfile::tempdir().unwrap();
+            backend.write(home.path(), &state);
+            let projects =
+                crate::codex_global_state::global(home.path(), "local-projects").unwrap();
+            let places = codex_projects(&projects);
+            let names: Vec<_> = places
                 .iter()
-                .all(|p| p.kind == "project" && p.provider == "codex")
-        );
-        assert!(codex_projects(b"not json").is_empty());
+                .map(|p| (p.name.as_str(), p.path.as_str()))
+                .collect();
+            assert_eq!(names, [("alpha", "/srv/alpha"), ("Work", "/srv/work")]);
+            assert!(
+                places
+                    .iter()
+                    .all(|p| p.kind == "project" && p.provider == "codex")
+            );
+        }
+        assert!(codex_projects(&serde_json::json!("not projects")).is_empty());
     }
 
     #[test]

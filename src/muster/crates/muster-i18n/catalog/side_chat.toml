@@ -1,0 +1,18 @@
+# Side chats: asking, creating and ending one (muster-app-core
+# update/side_chat.rs; ADR 0412).
+
+[unavailable]
+en = "Side chat is unavailable for this session"
+zh-Hans = "此会话无法使用旁聊"
+
+[question_too_long]
+en = "Enter a side question of up to 8 KiB"
+zh-Hans = "请输入不超过 8 KiB 的旁聊问题"
+
+[host_needs_update]
+en = "Update Muster on the host to use side chat"
+zh-Hans = "在主机上更新 Muster 后才能使用旁聊"
+
+[status_unknown]
+en = "Side chat status is unknown; refresh before retrying"
+zh-Hans = "旁聊状态未知；请刷新后再重试"
