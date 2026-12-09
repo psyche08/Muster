@@ -1010,6 +1010,15 @@ public nonisolated struct Muster_V1_Request: Sendable {
     set {req = .reportSubmit(newValue)}
   }
 
+  /// Local owner only: keyboard-and-mouse sharing between Macs (ADR 0426).
+  public var desk: Muster_V1_DeskRequest {
+    get {
+      if case .desk(let v)? = req {return v}
+      return Muster_V1_DeskRequest()
+    }
+    set {req = .desk(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Req: Equatable, Sendable {
@@ -1119,6 +1128,8 @@ public nonisolated struct Muster_V1_Request: Sendable {
     /// report about them (ADR 0391).
     case reportPrepare(Muster_V1_ReportPrepareRequest)
     case reportSubmit(Muster_V1_ReportSubmitRequest)
+    /// Local owner only: keyboard-and-mouse sharing between Macs (ADR 0426).
+    case desk(Muster_V1_DeskRequest)
 
   }
 
@@ -1661,6 +1672,14 @@ public nonisolated struct Muster_V1_Response: Sendable {
     set {resp = .agentDispatch(newValue)}
   }
 
+  public var desk: Muster_V1_DeskStatus {
+    get {
+      if case .desk(let v)? = resp {return v}
+      return Muster_V1_DeskStatus()
+    }
+    set {resp = .desk(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Resp: Equatable, Sendable {
@@ -1702,6 +1721,7 @@ public nonisolated struct Muster_V1_Response: Sendable {
     case reportFiled(Muster_V1_ReportFiled)
     case agentScheduler(Muster_V1_AgentSchedulerStatus)
     case agentDispatch(Muster_V1_AgentDispatchStatus)
+    case desk(Muster_V1_DeskStatus)
 
   }
 
@@ -1823,6 +1843,15 @@ public nonisolated struct Muster_V1_Event: Sendable {
     set {ev = .rpcTiming(newValue)}
   }
 
+  /// DeskRequest.watch: on every change, then Ack on cancel
+  public var desk: Muster_V1_DeskStatus {
+    get {
+      if case .desk(let v)? = ev {return v}
+      return Muster_V1_DeskStatus()
+    }
+    set {ev = .desk(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Ev: Equatable, Sendable {
@@ -1843,6 +1872,8 @@ public nonisolated struct Muster_V1_Event: Sendable {
     case forwardOpened(Muster_V1_ForwardOpened)
     /// Optional read-only diagnostics; never a business event.
     case rpcTiming(Muster_V1_RpcTiming)
+    /// DeskRequest.watch: on every change, then Ack on cancel
+    case desk(Muster_V1_DeskStatus)
 
   }
 
@@ -3674,6 +3705,17 @@ public nonisolated struct Muster_V1_Policy: @unchecked Sendable {
   /// Clears the value of `serviceGrants`. Subsequent reads from it will return its default value.
   public mutating func clearServiceGrants() {_uniqueStorage()._serviceGrants = nil}
 
+  /// Read-only here: written only through DeskRequest. PolicySetRequest
+  /// ignores it and keeps the stored one (ADR 0426).
+  public var desk: Muster_V1_DeskPolicy {
+    get {_storage._desk ?? Muster_V1_DeskPolicy()}
+    set {_uniqueStorage()._desk = newValue}
+  }
+  /// Returns true if `desk` has been explicitly set.
+  public var hasDesk: Bool {_storage._desk != nil}
+  /// Clears the value of `desk`. Subsequent reads from it will return its default value.
+  public mutating func clearDesk() {_uniqueStorage()._desk = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3806,6 +3848,188 @@ public nonisolated struct Muster_V1_PolicySetRequest: Sendable {
   public init() {}
 
   fileprivate var _policy: Muster_V1_Policy? = nil
+}
+
+/// Keyboard-and-mouse sharing between Macs (ADR 0426). Each Mac decides who
+/// may come in, one Mac at a time: its own entries, never a roster scope, and
+/// never replicated. Codes and values only, never display text.
+public nonisolated struct Muster_V1_DeskPolicy: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// "Share keyboard and mouse on this Mac"; starts off
+  public var enabled: Bool = false
+
+  public var followDeskLocks: Bool = false
+
+  public var allowRelay: Bool = false
+
+  /// the sender's master switch; never widens a grant
+  public var sendClipboard: Bool = false
+
+  public var grants: [Muster_V1_DeskGrant] = []
+
+  /// "" unless sharing stopped by itself
+  public var stoppedReason: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// What `device_id` may do on this Mac. The daemon binds each entry to the
+/// member's current pairing when it stores it; the binding never leaves the
+/// device. A new entry's suggested rights are input on, clipboard and
+/// displays off.
+public nonisolated struct Muster_V1_DeskGrant: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var deviceID: String = String()
+
+  /// keyboard and mouse; while this Mac is locked, pointer placement only
+  public var input: Bool = false
+
+  public var clipboard: Bool = false
+
+  /// brightness and dimming of this Mac's displays
+  public var displays: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// A Mac that asked to be let in. Pending until this Mac's owner accepts or
+/// declines it, at most one per Mac, gone after 24 hours. Never a grant.
+public nonisolated struct Muster_V1_DeskInvite: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var deviceID: String = String()
+
+  public var receivedUnixMs: UInt64 = 0
+
+  public var expiresUnixMs: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Every operation is the local owner's. Each answers DeskStatus, except
+/// `watch: true`, which streams DeskStatus on Event.desk until cancelled and
+/// then answers Ack. Fields 2 and 8 onwards belong to later desk slices.
+public nonisolated struct Muster_V1_DeskRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var op: Muster_V1_DeskRequest.OneOf_Op? = nil
+
+  /// false answers the status once
+  public var watch: Bool {
+    get {
+      if case .watch(let v)? = op {return v}
+      return false
+    }
+    set {op = .watch(newValue)}
+  }
+
+  /// stores this Mac's entry; replaces an existing one
+  public var addMember: Muster_V1_DeskGrant {
+    get {
+      if case .addMember(let v)? = op {return v}
+      return Muster_V1_DeskGrant()
+    }
+    set {op = .addMember(newValue)}
+  }
+
+  /// an existing entry's rights; its pairing is kept
+  public var setRights: Muster_V1_DeskGrant {
+    get {
+      if case .setRights(let v)? = op {return v}
+      return Muster_V1_DeskGrant()
+    }
+    set {op = .setRights(newValue)}
+  }
+
+  /// device id
+  public var removeMember: String {
+    get {
+      if case .removeMember(let v)? = op {return v}
+      return String()
+    }
+    set {op = .removeMember(newValue)}
+  }
+
+  /// grants the inviting Mac only
+  public var acceptInvite: Muster_V1_DeskGrant {
+    get {
+      if case .acceptInvite(let v)? = op {return v}
+      return Muster_V1_DeskGrant()
+    }
+    set {op = .acceptInvite(newValue)}
+  }
+
+  /// device id
+  public var declineInvite: String {
+    get {
+      if case .declineInvite(let v)? = op {return v}
+      return String()
+    }
+    set {op = .declineInvite(newValue)}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum OneOf_Op: Equatable, Sendable {
+    /// false answers the status once
+    case watch(Bool)
+    /// stores this Mac's entry; replaces an existing one
+    case addMember(Muster_V1_DeskGrant)
+    /// an existing entry's rights; its pairing is kept
+    case setRights(Muster_V1_DeskGrant)
+    /// device id
+    case removeMember(String)
+    /// grants the inviting Mac only
+    case acceptInvite(Muster_V1_DeskGrant)
+    /// device id
+    case declineInvite(String)
+
+  }
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_DeskStatus: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var policy: Muster_V1_DeskPolicy {
+    get {_policy ?? Muster_V1_DeskPolicy()}
+    set {_policy = newValue}
+  }
+  /// Returns true if `policy` has been explicitly set.
+  public var hasPolicy: Bool {self._policy != nil}
+  /// Clears the value of `policy`. Subsequent reads from it will return its default value.
+  public mutating func clearPolicy() {self._policy = nil}
+
+  /// pending, oldest first
+  public var invites: [Muster_V1_DeskInvite] = []
+
+  /// device id -> identity colour slot
+  public var colorSlots: Dictionary<String,UInt32> = [:]
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _policy: Muster_V1_DeskPolicy? = nil
 }
 
 /// A loopback port on THIS machine standing for `port` on `device`'s loopback,
@@ -7744,7 +7968,7 @@ nonisolated extension Muster_V1_OpResult.Status: SwiftProtobuf._ProtoNameProvidi
 
 nonisolated extension Muster_V1_Request: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Request"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{a}device_info\0\u{3}device_watch\0\u{3}device_set_relay\0\u{3}device_request_accessibility\0\u{3}device_debug\0\u{3}device_set_cover\0\u{3}locked_use_prepare\0\u{3}locked_use_execute\0\u{3}locked_use_cancel\0\u{3}device_request_automation\0\u{3}network_status\0\u{3}network_create\0\u{3}network_invite\0\u{3}network_join\0\u{3}network_pending\0\u{3}network_decide\0\u{3}network_remove\0\u{3}network_set_scopes\0\u{3}policy_get\0\u{3}policy_set\0\u{3}terminal_sessions\0\u{3}terminal_attach\0\u{3}terminal_input\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}terminal_close\0\u{3}terminal_history\0\u{3}agent_terminal\0\u{3}terminal_run\0\u{3}terminal_runs\0\u{3}agent_list\0\u{3}agent_watch\0\u{3}agent_messages\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_files\0\u{3}agent_file\0\u{3}agent_git\0\u{3}browser_call\0\u{3}browser_setup\0\u{3}agent_chats\0\u{3}agent_chat_open\0\u{3}agent_chat_options\0\u{3}agent_chat_set_options\0\u{3}network_readdress\0\u{3}desktop_update_lease\0\u{3}agent_inspect\0\u{3}diagnostics_upload\0\u{3}locked_use_renew\0\u{3}locked_use_extend\0\u{3}network_refresh\0\u{3}orca_create\0\u{3}agent_complete\0\u{3}device_presence\0\u{3}network_presence\0\u{3}device_install_presence\0\u{3}agent_send_status\0\u{3}forward_open\0\u{1}multica\0\u{3}multica_browse\0\u{3}agent_native_create\0\u{3}agent_confirm_delivered\0\u{1}vision\0\u{3}agent_organize\0\u{3}agent_scheduler\0\u{3}device_request_screen_recording\0\u{3}multica_service\0\u{3}multica_mutation\0\u{3}device_set_blackout\0\u{3}agent_dispatch\0\u{4}E\u{1}network_rename\0\u{3}agent_side_question\0\u{3}network_retry_vnet\0\u{3}desktop_session\0\u{3}network_set_access_mode\0\u{4}z\u{2}voice_input\0\u{1}transcribe\0\u{3}authorize_login_key\0\u{3}directory_list\0\u{3}report_prepare\0\u{3}report_submit\0\u{b}agent_create\0\u{c}.\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{a}device_info\0\u{3}device_watch\0\u{3}device_set_relay\0\u{3}device_request_accessibility\0\u{3}device_debug\0\u{3}device_set_cover\0\u{3}locked_use_prepare\0\u{3}locked_use_execute\0\u{3}locked_use_cancel\0\u{3}device_request_automation\0\u{3}network_status\0\u{3}network_create\0\u{3}network_invite\0\u{3}network_join\0\u{3}network_pending\0\u{3}network_decide\0\u{3}network_remove\0\u{3}network_set_scopes\0\u{3}policy_get\0\u{3}policy_set\0\u{3}terminal_sessions\0\u{3}terminal_attach\0\u{3}terminal_input\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}terminal_close\0\u{3}terminal_history\0\u{3}agent_terminal\0\u{3}terminal_run\0\u{3}terminal_runs\0\u{3}agent_list\0\u{3}agent_watch\0\u{3}agent_messages\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_files\0\u{3}agent_file\0\u{3}agent_git\0\u{3}browser_call\0\u{3}browser_setup\0\u{3}agent_chats\0\u{3}agent_chat_open\0\u{3}agent_chat_options\0\u{3}agent_chat_set_options\0\u{3}network_readdress\0\u{3}desktop_update_lease\0\u{3}agent_inspect\0\u{3}diagnostics_upload\0\u{3}locked_use_renew\0\u{3}locked_use_extend\0\u{3}network_refresh\0\u{3}orca_create\0\u{3}agent_complete\0\u{3}device_presence\0\u{3}network_presence\0\u{3}device_install_presence\0\u{3}agent_send_status\0\u{3}forward_open\0\u{1}multica\0\u{3}multica_browse\0\u{3}agent_native_create\0\u{3}agent_confirm_delivered\0\u{1}vision\0\u{3}agent_organize\0\u{3}agent_scheduler\0\u{3}device_request_screen_recording\0\u{3}multica_service\0\u{3}multica_mutation\0\u{3}device_set_blackout\0\u{3}agent_dispatch\0\u{4}E\u{1}network_rename\0\u{3}agent_side_question\0\u{3}network_retry_vnet\0\u{3}desktop_session\0\u{3}network_set_access_mode\0\u{4}z\u{2}voice_input\0\u{1}transcribe\0\u{3}authorize_login_key\0\u{3}directory_list\0\u{3}report_prepare\0\u{3}report_submit\0\u{1}desk\0\u{b}agent_create\0\u{c}.\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8818,6 +9042,19 @@ nonisolated extension Muster_V1_Request: SwiftProtobuf.Message, SwiftProtobuf._M
           self.req = .reportSubmit(v)
         }
       }()
+      case 346: try {
+        var v: Muster_V1_DeskRequest?
+        var hadOneofValue = false
+        if let current = self.req {
+          hadOneofValue = true
+          if case .desk(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.req = .desk(v)
+        }
+      }()
       default: break
       }
     }
@@ -9156,6 +9393,10 @@ nonisolated extension Muster_V1_Request: SwiftProtobuf.Message, SwiftProtobuf._M
     case .reportSubmit?: try {
       guard case .reportSubmit(let v)? = self.req else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 345)
+    }()
+    case .desk?: try {
+      guard case .desk(let v)? = self.req else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 346)
     }()
     case nil: break
     }
@@ -9601,7 +9842,7 @@ nonisolated extension Muster_V1_ReportFiled: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_V1_Response: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Response"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}error\0\u{1}ack\0\u{3}op_result\0\u{4}\u{7}device_info\0\u{4}\u{4}debug_text\0\u{4}\u{2}locked_use_challenge\0\u{4}\u{4}network_status\0\u{4}\u{2}invite_text\0\u{4}\u{2}pending_joins\0\u{2}\u{4}policy\0\u{4}\u{2}terminal_sessions\0\u{4}\u{3}terminal_session\0\u{4}\u{3}terminal_lines\0\u{4}\u{2}terminal_runs\0\u{4}\u{2}agent_sessions\0\u{4}\u{2}agent_messages\0\u{4}\u{4}agent_session\0\u{3}file_list\0\u{3}file_content\0\u{3}git_log\0\u{4}\u{2}browser_status\0\u{3}agent_chats\0\u{4}\u{2}agent_chat_options\0\u{3}diagnostics_saved\0\u{3}agent_completion\0\u{4}\u{9}presence_info\0\u{2}\u{5}multica\0\u{3}multica_page\0\u{2}\u{3}vision\0\u{4}\u{2}agent_scheduler\0\u{4}\u{2}multica_service\0\u{4}\u{3}agent_dispatch\0\u{4}F\u{1}agent_side_answer\0\u{4}}\u{2}voice_input\0\u{1}transcript\0\u{3}directory_list\0\u{3}report_prepared\0\u{3}report_filed\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}error\0\u{1}ack\0\u{3}op_result\0\u{4}\u{7}device_info\0\u{4}\u{4}debug_text\0\u{4}\u{2}locked_use_challenge\0\u{4}\u{4}network_status\0\u{4}\u{2}invite_text\0\u{4}\u{2}pending_joins\0\u{2}\u{4}policy\0\u{4}\u{2}terminal_sessions\0\u{4}\u{3}terminal_session\0\u{4}\u{3}terminal_lines\0\u{4}\u{2}terminal_runs\0\u{4}\u{2}agent_sessions\0\u{4}\u{2}agent_messages\0\u{4}\u{4}agent_session\0\u{3}file_list\0\u{3}file_content\0\u{3}git_log\0\u{4}\u{2}browser_status\0\u{3}agent_chats\0\u{4}\u{2}agent_chat_options\0\u{3}diagnostics_saved\0\u{3}agent_completion\0\u{4}\u{9}presence_info\0\u{2}\u{5}multica\0\u{3}multica_page\0\u{2}\u{3}vision\0\u{4}\u{2}agent_scheduler\0\u{4}\u{2}multica_service\0\u{4}\u{3}agent_dispatch\0\u{4}F\u{1}agent_side_answer\0\u{4}}\u{2}voice_input\0\u{1}transcript\0\u{3}directory_list\0\u{3}report_prepared\0\u{3}report_filed\0\u{2}\u{2}desk\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10103,6 +10344,19 @@ nonisolated extension Muster_V1_Response: SwiftProtobuf.Message, SwiftProtobuf._
           self.resp = .reportFiled(v)
         }
       }()
+      case 346: try {
+        var v: Muster_V1_DeskStatus?
+        var hadOneofValue = false
+        if let current = self.resp {
+          hadOneofValue = true
+          if case .desk(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.resp = .desk(v)
+        }
+      }()
       default: break
       }
     }
@@ -10266,6 +10520,10 @@ nonisolated extension Muster_V1_Response: SwiftProtobuf.Message, SwiftProtobuf._
       guard case .reportFiled(let v)? = self.resp else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 344)
     }()
+    case .desk?: try {
+      guard case .desk(let v)? = self.resp else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 346)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -10280,7 +10538,7 @@ nonisolated extension Muster_V1_Response: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Muster_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Event"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{a}device_state\0\u{4}\u{a}network_status\0\u{4}\u{3}join_progress\0\u{2}\u{5}policy\0\u{4}\u{2}terminal_sessions\0\u{3}terminal_frame\0\u{4}\u{a}agent_event\0\u{4}\u{10}desktop_update_ready\0\u{4}\u{b}forward_opened\0\u{3}rpc_timing\0\u{4}T\u{1}desktop_session\0\u{3}desktop_frame\0\u{3}desktop_video\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{a}device_state\0\u{4}\u{a}network_status\0\u{4}\u{3}join_progress\0\u{2}\u{5}policy\0\u{4}\u{2}terminal_sessions\0\u{3}terminal_frame\0\u{4}\u{a}agent_event\0\u{4}\u{10}desktop_update_ready\0\u{4}\u{b}forward_opened\0\u{3}rpc_timing\0\u{4}T\u{1}desktop_session\0\u{3}desktop_frame\0\u{3}desktop_video\0\u{2}\u{7f}\u{2}desk\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10447,6 +10705,19 @@ nonisolated extension Muster_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
           self.ev = .desktopVideo(v)
         }
       }()
+      case 346: try {
+        var v: Muster_V1_DeskStatus?
+        var hadOneofValue = false
+        if let current = self.ev {
+          hadOneofValue = true
+          if case .desk(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.ev = .desk(v)
+        }
+      }()
       default: break
       }
     }
@@ -10509,6 +10780,10 @@ nonisolated extension Muster_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
     case .desktopVideo?: try {
       guard case .desktopVideo(let v)? = self.ev else { preconditionFailure() }
       try visitor.visitSingularBytesField(value: v, fieldNumber: 155)
+    }()
+    case .desk?: try {
+      guard case .desk(let v)? = self.ev else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 346)
     }()
     case nil: break
     }
@@ -13414,7 +13689,7 @@ nonisolated extension Muster_V1_PolicyGetRequest: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Policy"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}open_ports\0\u{3}allow_locked_control\0\u{3}ax_allowlist\0\u{3}offer_agent\0\u{3}offer_terminal\0\u{3}offer_tasks\0\u{3}web_window\0\u{3}offer_network\0\u{3}service_grants\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}open_ports\0\u{3}allow_locked_control\0\u{3}ax_allowlist\0\u{3}offer_agent\0\u{3}offer_terminal\0\u{3}offer_tasks\0\u{3}web_window\0\u{3}offer_network\0\u{3}service_grants\0\u{1}desk\0")
 
   fileprivate class _StorageClass {
     var _openPorts: [String] = []
@@ -13426,6 +13701,7 @@ nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _webWindow: Muster_V1_WebWindow? = nil
     var _offerNetwork: Bool? = nil
     var _serviceGrants: Muster_V1_ServiceGrants? = nil
+    var _desk: Muster_V1_DeskPolicy? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -13445,6 +13721,7 @@ nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._Me
       _webWindow = source._webWindow
       _offerNetwork = source._offerNetwork
       _serviceGrants = source._serviceGrants
+      _desk = source._desk
     }
   }
 
@@ -13472,6 +13749,7 @@ nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 7: try { try decoder.decodeSingularMessageField(value: &_storage._webWindow) }()
         case 8: try { try decoder.decodeSingularBoolField(value: &_storage._offerNetwork) }()
         case 9: try { try decoder.decodeSingularMessageField(value: &_storage._serviceGrants) }()
+        case 10: try { try decoder.decodeSingularMessageField(value: &_storage._desk) }()
         default: break
         }
       }
@@ -13511,6 +13789,9 @@ nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._Me
       try { if let v = _storage._serviceGrants {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
       } }()
+      try { if let v = _storage._desk {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -13529,6 +13810,7 @@ nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._webWindow != rhs_storage._webWindow {return false}
         if _storage._offerNetwork != rhs_storage._offerNetwork {return false}
         if _storage._serviceGrants != rhs_storage._serviceGrants {return false}
+        if _storage._desk != rhs_storage._desk {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -13726,6 +14008,310 @@ nonisolated extension Muster_V1_PolicySetRequest: SwiftProtobuf.Message, SwiftPr
 
   public static func ==(lhs: Muster_V1_PolicySetRequest, rhs: Muster_V1_PolicySetRequest) -> Bool {
     if lhs._policy != rhs._policy {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskPolicy"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{3}send_clipboard\0\u{1}grants\0\u{3}stopped_reason\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.followDeskLocks) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.allowRelay) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.sendClipboard) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.grants) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.stoppedReason) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.enabled != false {
+      try visitor.visitSingularBoolField(value: self.enabled, fieldNumber: 1)
+    }
+    if self.followDeskLocks != false {
+      try visitor.visitSingularBoolField(value: self.followDeskLocks, fieldNumber: 2)
+    }
+    if self.allowRelay != false {
+      try visitor.visitSingularBoolField(value: self.allowRelay, fieldNumber: 3)
+    }
+    if self.sendClipboard != false {
+      try visitor.visitSingularBoolField(value: self.sendClipboard, fieldNumber: 4)
+    }
+    if !self.grants.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.grants, fieldNumber: 5)
+    }
+    if !self.stoppedReason.isEmpty {
+      try visitor.visitSingularStringField(value: self.stoppedReason, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskPolicy, rhs: Muster_V1_DeskPolicy) -> Bool {
+    if lhs.enabled != rhs.enabled {return false}
+    if lhs.followDeskLocks != rhs.followDeskLocks {return false}
+    if lhs.allowRelay != rhs.allowRelay {return false}
+    if lhs.sendClipboard != rhs.sendClipboard {return false}
+    if lhs.grants != rhs.grants {return false}
+    if lhs.stoppedReason != rhs.stoppedReason {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskGrant: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskGrant"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}input\0\u{1}clipboard\0\u{1}displays\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.input) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.clipboard) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.displays) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.deviceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
+    }
+    if self.input != false {
+      try visitor.visitSingularBoolField(value: self.input, fieldNumber: 2)
+    }
+    if self.clipboard != false {
+      try visitor.visitSingularBoolField(value: self.clipboard, fieldNumber: 3)
+    }
+    if self.displays != false {
+      try visitor.visitSingularBoolField(value: self.displays, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskGrant, rhs: Muster_V1_DeskGrant) -> Bool {
+    if lhs.deviceID != rhs.deviceID {return false}
+    if lhs.input != rhs.input {return false}
+    if lhs.clipboard != rhs.clipboard {return false}
+    if lhs.displays != rhs.displays {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskInvite: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskInvite"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{3}received_unix_ms\0\u{3}expires_unix_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.receivedUnixMs) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.expiresUnixMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.deviceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
+    }
+    if self.receivedUnixMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.receivedUnixMs, fieldNumber: 2)
+    }
+    if self.expiresUnixMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.expiresUnixMs, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskInvite, rhs: Muster_V1_DeskInvite) -> Bool {
+    if lhs.deviceID != rhs.deviceID {return false}
+    if lhs.receivedUnixMs != rhs.receivedUnixMs {return false}
+    if lhs.expiresUnixMs != rhs.expiresUnixMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{4}\u{2}add_member\0\u{3}set_rights\0\u{3}remove_member\0\u{3}accept_invite\0\u{3}decline_invite\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .watch(v)
+        }
+      }()
+      case 3: try {
+        var v: Muster_V1_DeskGrant?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .addMember(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .addMember(v)
+        }
+      }()
+      case 4: try {
+        var v: Muster_V1_DeskGrant?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .setRights(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .setRights(v)
+        }
+      }()
+      case 5: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .removeMember(v)
+        }
+      }()
+      case 6: try {
+        var v: Muster_V1_DeskGrant?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .acceptInvite(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .acceptInvite(v)
+        }
+      }()
+      case 7: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .declineInvite(v)
+        }
+      }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    switch self.op {
+    case .watch?: try {
+      guard case .watch(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 1)
+    }()
+    case .addMember?: try {
+      guard case .addMember(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
+    case .setRights?: try {
+      guard case .setRights(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
+    case .removeMember?: try {
+      guard case .removeMember(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    }()
+    case .acceptInvite?: try {
+      guard case .acceptInvite(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    }()
+    case .declineInvite?: try {
+      guard case .declineInvite(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 7)
+    }()
+    case nil: break
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskRequest, rhs: Muster_V1_DeskRequest) -> Bool {
+    if lhs.op != rhs.op {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskStatus"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{2}\u{4}invites\0\u{4}\u{4}color_slots\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._policy) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.invites) }()
+      case 9: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufUInt32>.self, value: &self.colorSlots) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._policy {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    if !self.invites.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.invites, fieldNumber: 5)
+    }
+    if !self.colorSlots.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufUInt32>.self, value: self.colorSlots, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskStatus, rhs: Muster_V1_DeskStatus) -> Bool {
+    if lhs._policy != rhs._policy {return false}
+    if lhs.invites != rhs.invites {return false}
+    if lhs.colorSlots != rhs.colorSlots {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

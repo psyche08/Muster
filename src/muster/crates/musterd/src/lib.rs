@@ -28,6 +28,7 @@ pub mod vision;
 pub mod voice;
 pub mod web;
 
+pub(crate) mod desk;
 mod desktop_session;
 #[cfg(windows)]
 pub use desktop_session::console_worker::run_console_worker;
@@ -262,6 +263,8 @@ pub struct Daemon {
     #[cfg(target_os = "macos")]
     desktop_idle: desktop_session::host::IdleHost,
     desktop_permissions: desktop_session::permissions::Permissions,
+    /// Keyboard-and-mouse sharing: the desk lease generation (ADR 0426).
+    desk: desk::Desk,
     #[cfg(any(windows, target_os = "macos"))]
     desktop_occupancy: Arc<desktop_session::occupancy::Occupancy>,
     #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
@@ -552,6 +555,7 @@ impl Daemon {
             #[cfg(target_os = "macos")]
             desktop_idle: Default::default(),
             desktop_permissions: Default::default(),
+            desk: Default::default(),
             #[cfg(any(windows, target_os = "macos"))]
             desktop_occupancy: Default::default(),
             #[cfg(any(target_vendor = "apple", target_env = "ohos"))]

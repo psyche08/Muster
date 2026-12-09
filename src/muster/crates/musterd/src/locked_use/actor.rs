@@ -860,7 +860,7 @@ pub(super) fn start_action(
                 &peer,
                 &muster_core::Permission::LockedControl,
                 &checked_daemon.policy().read().unwrap(),
-                &muster_core::TargetState { locked: true },
+                &crate::desk::target(&checked_daemon, true),
             )
             .is_allow()
             && crate::handler::locked_operation_permission(&checked_daemon, &checked_request)
@@ -870,7 +870,7 @@ pub(super) fn start_action(
                         &peer,
                         &permission,
                         &checked_daemon.policy().read().unwrap(),
-                        &muster_core::TargetState { locked: true },
+                        &crate::desk::target(&checked_daemon, true),
                     ) == muster_core::Decision::Allow
                 })
     });

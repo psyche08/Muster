@@ -50,6 +50,11 @@ impl Blackout {
         Ok(())
     }
 
+    /// Whether the owner asked for the blackout, whatever the panel reports.
+    pub fn enabled(&self) -> bool {
+        *self.desired.lock().unwrap().borrow()
+    }
+
     pub fn view(&self) -> DisplayBlackout {
         let enabled = *self.desired.lock().unwrap().borrow();
         let observation = self.observed.lock().unwrap();

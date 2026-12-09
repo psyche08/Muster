@@ -879,6 +879,7 @@ impl Daemon {
             web_window: policy.web_window.as_ref().map(|window| v1::WebWindow {
                 origin: window.origin.clone(),
             }),
+            desk: Some(crate::desk::view(&policy.desk)),
         }
     }
 
@@ -955,6 +956,10 @@ impl Daemon {
                 .transpose()?,
             offer_multica: current.offer_multica,
             multica_workspaces: current.multica_workspaces.clone(),
+            // Desk grants are written only through DeskRequest (ADR 0426): a
+            // whole-policy save, whatever its copy says, keeps the stored ones
+            // and leaves the desk lease generation alone.
+            desk: current.desk.clone(),
         };
         self.store().set_policy(&policy)?;
         if desktop_changed {
