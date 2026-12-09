@@ -30,6 +30,7 @@ members = [
     "crates/muster-fileguard",
     "crates/muster-fileguard-ffi",
     "crates/muster-monitors",
+    "crates/muster-desk",
 ]
 
 [workspace.package]

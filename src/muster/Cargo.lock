@@ -2342,6 +2342,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-desk"
+version = "0.1.0"
+dependencies = [
+ "muster-core",
+ "proptest",
+]
+
+[[package]]
 name = "muster-ffi"
 version = "0.1.0"
 dependencies = [
