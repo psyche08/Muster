@@ -2438,6 +2438,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-monitors"
+version = "0.1.0"
+dependencies = [
+ "muster-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "muster-net"
 version = "0.1.0"
 dependencies = [

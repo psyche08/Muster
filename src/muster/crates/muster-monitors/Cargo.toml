@@ -1,0 +1,16 @@
+[package]
+name = "muster-monitors"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Display brightness rules (ADR 0421): control order and verification, the DDC breaker and VCP framing, quiet rules, the restore record, disconnect bookkeeping and typed outcomes; no I/O"
+
+[dependencies]
+muster-core = { path = "../muster-core" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
