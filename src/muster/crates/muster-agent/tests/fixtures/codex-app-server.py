@@ -35,8 +35,15 @@ for line in sys.stdin:
     elif method == "thread/fork":
         assert params["threadId"] == "source-thread"
         if "threadSource" in params:
-            assert params["path"] == "/tmp/rollout.jsonl"
+            # The fork stops at the turn the suggestion follows; a paginated
+            # thread is forked by id, never by its history database.
+            assert params["lastTurnId"]
+            if params["lastTurnId"] == "paginated":
+                assert "path" not in params
+            else:
+                assert params["path"] == "/tmp/rollout.jsonl"
         else:
+            assert "lastTurnId" not in params
             assert "path" not in params
             assert params["developerInstructions"]
         assert params["ephemeral"] is True and params["permissions"] == ":read-only"

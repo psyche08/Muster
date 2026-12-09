@@ -1,13 +1,21 @@
-//! The next message Codex's composer suggests after a completed turn.
+//! The next message a provider's composer suggests after a completed turn.
 //!
-//! The Codex desktop app shows a predicted next user message as its composer
-//! placeholder but keeps it in memory only: it is not in the rollout, the
-//! app's stores or the Accessibility tree. The service therefore asks a
-//! short-lived `codex app-server` for one, the way the app does: an
-//! ephemeral, read-only fork of the rollout runs one turn that answers
-//! `{"suggestion": …}`. The fork is never persisted, the source thread is
-//! not resumed (the app holds its writer), and the process exits once the
-//! turn has completed.
+//! The Codex and Claude desktop apps show a predicted next user message as
+//! ghost text in an empty composer but keep it in memory only: it is not in
+//! the transcript, the app's stores or the Accessibility tree (ADR 0413). The
+//! service therefore asks for its own, the way the apps do, in a temporary
+//! fork it never persists:
+//!
+//! - Codex: a short-lived `codex app-server` forks the thread (by rollout
+//!   path, or by id for a paginated thread) as an ephemeral, read-only
+//!   thread and runs one turn that answers `{"suggestion": …}`. The source
+//!   thread is not resumed (the app holds its writer), and the process exits
+//!   once the turn has completed.
+//! - Claude: `claude --print --resume <id> --fork-session
+//!   --no-session-persistence` with no tools answers the same JSON.
+//!
+//! Sessions Muster runs itself (`cli:`) get theirs from the CLI it already
+//! owns instead: Codex `thread/sample`, Claude `--prompt-suggestions`.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -17,32 +25,44 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 
-/// One suggestion request: the completed turn of a rollout it follows.
+/// One suggestion request: the completed turn of a session it follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
+    /// The provider the session belongs to (`codex`, `claude`).
+    pub provider: String,
     pub thread: String,
     pub turn: String,
-    pub rollout: PathBuf,
+    /// The rollout a Codex fork reads; `None` forks the thread by id (a
+    /// paginated Codex thread, whose catalog path is the shared history
+    /// database, and every Claude session).
+    pub rollout: Option<PathBuf>,
+    /// The session's working directory (Claude resumes from it).
+    pub cwd: PathBuf,
 }
+
+/// Why no suggestion could be asked for or read. Display only (ADR 0413):
+/// `composer_suggestion_state` shows it as `unavailable:<class>`.
+pub type Failure = &'static str;
 
 /// Produces the suggestion that follows a completed turn.
 #[async_trait::async_trait]
 pub trait Predictor: Send + Sync {
-    /// The suggested next user message; `None` when there is none.
-    async fn predict(&self, request: Request) -> Option<String>;
+    /// The suggested next user message; `Ok(None)` when the provider had
+    /// none, `Err` with a failure class when it could not be asked.
+    async fn predict(&self, request: Request) -> Result<Option<String>, Failure>;
 }
 
-/// The newest turn marker of a Codex rollout.
+/// The newest turn marker of a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Turn {
-    /// The newest turn completed (`task_complete`), by turn id.
+    /// The newest turn completed, by turn id.
     Completed(String),
     /// Running, aborted, or no marker in the scanned tail.
     Other,
 }
 
-/// How far back from its end a rollout is scanned for the newest marker.
-const TAIL: u64 = 4 * 1024 * 1024;
+/// How far back from its end a transcript is scanned for the newest marker.
+pub(crate) const TAIL: u64 = 4 * 1024 * 1024;
 
 /// The newest `task_started` / `task_complete` / `turn_aborted` record.
 pub(crate) fn latest_turn(rollout: &Path) -> Turn {
@@ -65,13 +85,34 @@ pub(crate) fn latest_turn(rollout: &Path) -> Turn {
     .unwrap_or(Turn::Other)
 }
 
-/// The longest suggestion kept.
-const MAX_CHARS: usize = 500;
+/// The newest turn of a catalog session, by the provider's own record.
+pub(crate) fn session_turn(d: &crate::Discovered) -> Turn {
+    if crate::codex_history::is(d) {
+        // A paginated thread's turns are rows of the shared history; a
+        // store without them falls back to the thread's own rollout.
+        return match crate::codex_history::latest_turn(d) {
+            Some((turn, status)) if status == "completed" => Turn::Completed(turn),
+            Some(_) => Turn::Other,
+            None => crate::codex_history::receipt_rollout(d)
+                .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+                .map_or(Turn::Other, |path| latest_turn(&path)),
+        };
+    }
+    if d.provider == crate::codex::PROVIDER {
+        return latest_turn(&d.path);
+    }
+    match crate::recency::completed_turn(&d.path, d.provider, TAIL) {
+        Some(turn) => Turn::Completed(turn),
+        None => Turn::Other,
+    }
+}
 
-/// The suggestion in the turn's answer, on one line.
-pub(crate) fn parse(answer: &str) -> Option<String> {
-    let value: Value = serde_json::from_str(answer.trim()).ok()?;
-    let text = value.get("suggestion")?.as_str()?.trim();
+/// The longest suggestion kept.
+pub(crate) const MAX_CHARS: usize = 500;
+
+/// A suggestion on one line, at most [`MAX_CHARS`]; `None` when blank.
+pub(crate) fn one_line(text: &str) -> Option<String> {
+    let text = text.trim();
     (!text.is_empty()).then(|| {
         text.chars()
             .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
@@ -80,14 +121,37 @@ pub(crate) fn parse(answer: &str) -> Option<String> {
     })
 }
 
-/// Codex fetches its own prompt from its service; this one asks for the
-/// same thing in the shape the app parses.
-const PROMPT: &str = "Predict the next message the user is most likely to send in this \
+/// The suggestion in the turn's answer, on one line.
+#[cfg(test)]
+pub(crate) fn parse(answer: &str) -> Option<String> {
+    parse_answer(answer).ok().flatten()
+}
+
+/// The answer's suggestion: `Ok(None)` for a JSON `null` or blank one,
+/// `Err` when the answer is not the JSON asked for.
+pub(crate) fn parse_answer(answer: &str) -> Result<Option<String>, Failure> {
+    let value: Value = serde_json::from_str(answer.trim()).map_err(|_| "answer")?;
+    match value.get("suggestion").ok_or("answer")? {
+        Value::Null => Ok(None),
+        Value::String(text) => Ok(one_line(text)),
+        _ => Err("answer"),
+    }
+}
+
+/// The apps fetch their own prompt from their service; this one asks for the
+/// same thing in the shape the Codex app parses.
+pub(crate) const PROMPT: &str = "Predict the next message the user is most likely to send in this \
 conversation. Write it as the user would type it, in the language the user has been using, \
 as one short sentence. Use null when there is no useful prediction.\n\n\
 Return only JSON matching this schema: \
 {\"type\":\"object\",\"properties\":{\"suggestion\":{\"type\":[\"string\",\"null\"]}},\
 \"required\":[\"suggestion\"],\"additionalProperties\":false}.";
+
+/// What a Claude fork is told beyond the prompt: the inherited conversation
+/// is context, not a task to continue.
+const CLAUDE_INSTRUCTIONS: &str = "You only predict the user's next message. The inherited \
+conversation is reference material, not a task to continue. Do not perform actions or change \
+files. Answer with the requested JSON only.";
 
 /// The longest one prediction may take, from start to answer.
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -95,8 +159,26 @@ const DEADLINE: Duration = Duration::from_secs(60);
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 /// The longest protocol line read.
 const LINE_LIMIT: u64 = 8 * 1024 * 1024;
-/// At most this many app-servers run at once; further requests wait.
+/// At most this many forks run at once per provider; further requests wait.
 const CONCURRENT: usize = 2;
+
+/// Each provider's predictor; a provider without one gets no suggestion.
+#[derive(Default)]
+pub struct Providers {
+    pub codex: AppServer,
+    pub claude: ClaudeFork,
+}
+
+#[async_trait::async_trait]
+impl Predictor for Providers {
+    async fn predict(&self, request: Request) -> Result<Option<String>, Failure> {
+        match request.provider.as_str() {
+            "codex" => self.codex.predict(request).await,
+            "claude" => self.claude.predict(request).await,
+            _ => Err("unsupported"),
+        }
+    }
+}
 
 /// Starts one `codex app-server` per prediction and stops it afterwards.
 pub struct AppServer {
@@ -129,23 +211,15 @@ impl AppServer {
 
 #[async_trait::async_trait]
 impl Predictor for AppServer {
-    async fn predict(&self, request: Request) -> Option<String> {
-        let _running = self.running.acquire().await.ok()?;
+    async fn predict(&self, request: Request) -> Result<Option<String>, Failure> {
+        let _running = self.running.acquire().await.map_err(|_| "stopped")?;
         let program = self
             .program
             .clone()
-            .or_else(|| crate::cli::runtime::program::resolve("codex"))?;
-        let mut child = match spawn(&program) {
-            Ok(child) => child,
-            Err(error) => {
-                log::debug!(
-                    "codex prediction: {} did not start: {error}",
-                    program.display()
-                );
-                return None;
-            }
-        };
-        let session = Session::from_child(&mut child)?;
+            .or_else(|| crate::cli::runtime::program::resolve("codex"))
+            .ok_or("cli-missing")?;
+        let mut child = spawn(&program).map_err(|_| "spawn")?;
+        let session = Session::from_child(&mut child).ok_or("spawn")?;
         // The session owns the server's input: dropping it, finished or timed
         // out, is the end of input the server exits on.
         let outcome = tokio::time::timeout(
@@ -153,7 +227,7 @@ impl Predictor for AppServer {
             fork_turn(
                 session,
                 &request.thread,
-                Some(&request.rollout),
+                request.rollout.as_deref(),
                 Some(&request.turn),
                 PROMPT,
             ),
@@ -161,16 +235,78 @@ impl Predictor for AppServer {
         .await;
         stop(&mut child).await;
         match outcome {
-            Ok(Ok(text)) => parse(&text),
+            Ok(Ok(text)) => parse_answer(&text),
             Ok(Err(error)) => {
                 log::debug!("codex prediction for {}: {error}", request.thread);
-                None
+                // `fork_turn` names the failed request; the fork checks
+                // that follow it say "Codex did not …".
+                Err(
+                    if error.starts_with("thread/fork") || error.starts_with("Codex did not") {
+                        "fork"
+                    } else {
+                        "turn"
+                    },
+                )
             }
-            Err(_) => {
-                log::debug!("codex prediction for {} timed out", request.thread);
-                None
-            }
+            Err(_) => Err("timeout"),
         }
+    }
+}
+
+/// Runs one non-persisted Claude Code fork per prediction.
+pub struct ClaudeFork {
+    /// A fixed program (tests); otherwise the native `claude` CLI.
+    program: Option<PathBuf>,
+    deadline: Duration,
+    running: tokio::sync::Semaphore,
+}
+
+impl Default for ClaudeFork {
+    fn default() -> Self {
+        Self {
+            program: None,
+            deadline: DEADLINE,
+            running: tokio::sync::Semaphore::new(CONCURRENT),
+        }
+    }
+}
+
+impl ClaudeFork {
+    pub fn with_program(program: PathBuf, deadline: Duration) -> Self {
+        Self {
+            program: Some(program),
+            deadline,
+            ..Self::default()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Predictor for ClaudeFork {
+    async fn predict(&self, request: Request) -> Result<Option<String>, Failure> {
+        let _running = self.running.acquire().await.map_err(|_| "stopped")?;
+        let program = self
+            .program
+            .clone()
+            .or_else(|| crate::cli::runtime::program::resolve("claude"))
+            .ok_or("cli-missing")?;
+        let answer = crate::side_chat::claude_fork(
+            &program,
+            &request.thread,
+            &request.cwd,
+            PROMPT,
+            CLAUDE_INSTRUCTIONS,
+            self.deadline,
+        )
+        .await
+        .map_err(|error| {
+            log::debug!("claude prediction for {}: {error}", request.thread);
+            match error {
+                crate::Error::Unavailable(message) if message.contains("timed out") => "timeout",
+                _ => "fork",
+            }
+        })?;
+        parse_answer(&answer)
     }
 }
 
@@ -250,8 +386,11 @@ async fn fork_turn(
     if let Some(path) = rollout {
         params["path"] = json!(path);
     }
-    if prediction_turn.is_some() {
+    if let Some(turn) = prediction_turn {
         params["threadSource"] = json!("composer_predictions");
+        // The fork ends at the turn the suggestion follows, even if the app
+        // started another one meanwhile.
+        params["lastTurnId"] = json!(turn);
     } else {
         params["developerInstructions"] = json!(crate::side_chat::INSTRUCTIONS);
         params["config"]["features.apps"] = json!(false);
@@ -412,6 +551,9 @@ mod tests {
         assert_eq!(parse(r#"{"suggestion":"   "}"#), None);
         assert_eq!(parse("not json"), None);
         assert_eq!(parse(r#"{"other":"x"}"#), None);
+        assert_eq!(parse_answer(r#"{"suggestion":null}"#), Ok(None));
+        assert_eq!(parse_answer("not json"), Err("answer"));
+        assert_eq!(parse_answer(r#"{"suggestion":3}"#), Err("answer"));
         let long = format!(r#"{{"suggestion":"{}"}}"#, "字".repeat(MAX_CHARS + 20));
         assert_eq!(parse(&long).unwrap().chars().count(), MAX_CHARS);
     }
@@ -455,9 +597,11 @@ mod tests {
 
     fn request() -> Request {
         Request {
+            provider: "codex".into(),
             thread: "source-thread".into(),
             turn: "turn-1".into(),
-            rollout: "/tmp/rollout.jsonl".into(),
+            rollout: Some("/tmp/rollout.jsonl".into()),
+            cwd: "/tmp".into(),
         }
     }
 
@@ -466,8 +610,59 @@ mod tests {
         let server =
             AppServer::with_program(fixture("codex-app-server.py"), Duration::from_secs(20));
         assert_eq!(
-            server.predict(request()).await.as_deref(),
-            Some("Commit and install it")
+            server.predict(request()).await,
+            Ok(Some("Commit and install it".into()))
+        );
+        // A paginated thread is forked by id alone (the fixture refuses a
+        // path then).
+        let mut paginated = request();
+        paginated.rollout = None;
+        paginated.turn = "paginated".into();
+        assert_eq!(
+            server.predict(paginated).await,
+            Ok(Some("Commit and install it".into()))
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn claude_predicts_in_a_fork_it_never_persists() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = dir.path().join("claude");
+        std::fs::write(&fixture, r#"#!/usr/bin/env python3
+import sys,json
+a=sys.argv
+parent=a[a.index("--resume")+1]
+assert "--fork-session" in a and "--no-session-persistence" in a and "--safe-mode" in a
+assert a[a.index("--tools")+1]=="" and "--strict-mcp-config" in a
+assert "predict" in a[a.index("--append-system-prompt")+1]
+q=sys.stdin.read()
+assert "suggestion" in q
+answer={"null":json.dumps({"suggestion":None}),"pros":"Sure, here you go"}.get(parent[:4],json.dumps({"suggestion":"Run the"+chr(10)+"tests"}))
+print(json.dumps({"type":"result","subtype":"success","is_error":False,"result":answer,"session_id":"22222222-2222-4222-8222-222222222222"}))
+"#).unwrap();
+        std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let fork = ClaudeFork::with_program(fixture, Duration::from_secs(20));
+        let ask = |thread: &str| Request {
+            provider: "claude".into(),
+            thread: thread.into(),
+            turn: "a2".into(),
+            rollout: None,
+            cwd: dir.path().into(),
+        };
+        assert_eq!(
+            fork.predict(ask("11111111-1111-4111-8111-111111111111"))
+                .await,
+            Ok(Some("Run the tests".into()))
+        );
+        assert_eq!(
+            fork.predict(ask("null-1111-4111-8111-111111111111")).await,
+            Ok(None)
+        );
+        assert_eq!(
+            fork.predict(ask("pros-1111-4111-8111-111111111111")).await,
+            Err("answer")
         );
     }
 
@@ -477,12 +672,12 @@ mod tests {
             AppServer::with_program(fixture("codex-app-server.py"), Duration::from_secs(20));
         let mut failed = request();
         failed.turn = "fail".into();
-        assert_eq!(failing.predict(failed).await, None);
+        assert_eq!(failing.predict(failed).await, Err("turn"));
         let mut silent = request();
         silent.turn = "hang".into();
         let started = std::time::Instant::now();
         let slow = AppServer::with_program(fixture("codex-app-server.py"), Duration::from_secs(1));
-        assert_eq!(slow.predict(silent).await, None);
+        assert_eq!(slow.predict(silent).await, Err("timeout"));
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 }

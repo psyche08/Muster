@@ -62,6 +62,9 @@ internal sealed class Desktop : Form
     readonly ConcurrentQueue<(ulong, Effect)> effects = new();
     readonly Core core;
     readonly List<(Button Button, bool NeedsText)> composerButtons = new();
+    // The predicted next prompt the placeholder shows; Tab in an empty composer accepts it (ADR 0413).
+    string composerSuggestion = "";
+    bool CanAcceptSuggestion => input.TextLength == 0 && composerSuggestion.Length > 0;
     void UpdateComposerButtons()
     {
         foreach (var (button, needsText) in composerButtons)
@@ -260,8 +263,21 @@ internal sealed class Desktop : Form
             if (input.CanImport && e.Data != null)
                 Import(() => input.ImportData(e.Data));
         };
+        input.PreviewKeyDown += (_, e) =>
+        {
+            if (e.KeyData == Keys.Tab && CanAcceptSuggestion)
+                e.IsInputKey = true;
+        };
         input.KeyDown += (_, e) =>
         {
+            if (e.KeyData == Keys.Tab && CanAcceptSuggestion)
+            {
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+                input.Text = composerSuggestion;
+                input.SelectionStart = input.TextLength;
+                return;
+            }
             if (input.CanImport && e.KeyData == (Keys.Control | Keys.V))
                 Import(() => {
                     if (Clipboard.GetDataObject() is {} data && ChatInput.CanImportData(data))
@@ -604,6 +620,7 @@ internal sealed class Desktop : Form
         var styles = new List<TranscriptStyle>();
         void Row(string name, Intent intent) => rows.Add(new(name, intent));
         composerButtons.Clear();
+        composerSuggestion = "";
         int actionIndex = 0;
         void AddAction(string label, Action invoke)
         {
@@ -1059,11 +1076,11 @@ internal sealed class Desktop : Form
                 }
                 if (chatView.CanComplete && !busy)
                     ComposerButton("Read suggestion", false, () => Send(new() { ComposerComplete = new() }));
-                if (chatView.ComposerSuggestion.Length > 0)
+                // The placeholder already shows the suggestion; Tab or this button accepts it.
+                if (chatView.ComposerSuggestion.Length > 0 && !busy)
                 {
-                    lines.Add(chatView.ComposerSuggestion);
-                    if (!busy)
-                        ComposerButton("Use suggestion", false, () => input.Text = chatView.ComposerSuggestion);
+                    composerSuggestion = chatView.ComposerSuggestion;
+                    ComposerButton("Use suggestion (Tab)", false, () => input.Text = chatView.ComposerSuggestion);
                 }
                 lines.Add(chatView.CompletionError);
                 foreach (var i in chatView.Interactions)

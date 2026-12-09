@@ -7545,6 +7545,9 @@ export namespace muster {
 
             /** AgentSession turnProgress */
             turnProgress?: (muster.v1.ITurnProgress|null);
+
+            /** AgentSession composerSuggestionState */
+            composerSuggestionState?: (string|null);
         }
 
         /** Represents an AgentSession. */
@@ -7648,6 +7651,9 @@ export namespace muster {
 
             /** AgentSession turnProgress. */
             public turnProgress?: (muster.v1.ITurnProgress|null);
+
+            /** AgentSession composerSuggestionState. */
+            public composerSuggestionState: string;
 
             /**
              * Creates a new AgentSession instance using the specified properties.

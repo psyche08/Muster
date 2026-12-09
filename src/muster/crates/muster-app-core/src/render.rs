@@ -340,6 +340,22 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                         })
                 })
                 .partition(|i| i.kind == muster_agent::queue::KIND);
+        // The provider's next-prompt suggestion, or the one read from the
+        // desktop composer on request; never for a read-only session or a
+        // running turn.
+        // A suggestion follows a finished turn: never while one runs, even
+        // before the daemon's next snapshot drops it (ADR 0413).
+        let suggestion = if chat.session.read_only
+            || matches!(chat.session.state.as_str(), "running" | "waiting_approval")
+        {
+            String::new()
+        } else {
+            chat.completion
+                .as_ref()
+                .filter(|(turn, _)| *turn == chat.content_revision)
+                .map(|(_, text)| text.clone())
+                .unwrap_or_else(|| chat.session.composer_suggestion.clone())
+        };
         vm.chat = Some(app::ChatView {
             device_id: chat.device.clone(),
             session: Some({
@@ -458,21 +474,16 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 && !chat.session.cwd.is_empty()
                 && offers(state, &chat.session, Capability::Files),
             provider_label: provider_label(&chat.session),
-            composer_suggestion: if chat.session.read_only {
-                String::new()
+            // The empty composer shows it as ghost text (ADR 0413).
+            composer_placeholder: if suggestion.is_empty() {
+                composer_placeholder(
+                    &chat.session,
+                    chat.session.message_count > 0 || !chat.messages.is_empty(),
+                )
             } else {
-                chat.completion
-                    .as_ref()
-                    .filter(|(turn, _)| {
-                        *turn == chat.content_revision
-                            && !matches!(
-                                chat.session.state.as_str(),
-                                "running" | "waiting_approval"
-                            )
-                    })
-                    .map(|(_, text)| text.clone())
-                    .unwrap_or_else(|| chat.session.composer_suggestion.clone())
+                suggestion.clone()
             },
+            composer_suggestion: suggestion,
             // An older host refuses a side chat on an exited parent.
             can_create_side_chat: muster_agent::side_chat::available(&chat.session)
                 && disabled.is_empty()
@@ -513,10 +524,6 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 .unwrap_or_default(),
             completing: chat.completing,
             completion_error: chat.completion_error.clone(),
-            composer_placeholder: composer_placeholder(
-                &chat.session,
-                chat.session.message_count > 0 || !chat.messages.is_empty(),
-            ),
         });
     }
     // Frames stream at up to 60 Hz: only the terminal's own screen shows them.
@@ -1582,11 +1589,29 @@ mod tests {
             view_model(&state).chat.unwrap().composer_suggestion,
             "Commit and install it"
         );
+        // The suggestion is the empty composer's ghost text (ADR 0413).
+        assert_eq!(
+            view_model(&state).chat.unwrap().composer_placeholder,
+            "Commit and install it"
+        );
+        // Never while a turn runs: the app's own hint comes back.
+        state.chat.as_mut().unwrap().session.state = "running".into();
+        let chat = view_model(&state).chat.unwrap();
+        assert!(chat.composer_suggestion.is_empty());
+        assert_eq!(chat.composer_placeholder, "Work with Codex");
+        state.chat.as_mut().unwrap().session.state = "idle".into();
+        // A CLI session has no hint of its own but shows the CLI's.
+        state.chat.as_mut().unwrap().session.mode = "cli".into();
+        assert_eq!(
+            view_model(&state).chat.unwrap().composer_placeholder,
+            "Commit and install it"
+        );
+        state.chat.as_mut().unwrap().session.mode = String::new();
+        state.chat.as_mut().unwrap().session.read_only = true;
         assert_eq!(
             view_model(&state).chat.unwrap().composer_placeholder,
             "Work with Codex"
         );
-        state.chat.as_mut().unwrap().session.read_only = true;
         assert!(
             view_model(&state)
                 .chat

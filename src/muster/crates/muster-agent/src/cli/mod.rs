@@ -118,6 +118,17 @@ impl Source {
             .map(|e| e.pending.clone())
             .unwrap_or_default()
     }
+    /// The sessions clients watch, by key: only these get the CLI's
+    /// suggestions (ADR 0413).
+    pub fn watch(&self, keys: &[String]) {
+        let remotes = {
+            let entries = self.entries.lock().unwrap();
+            keys.iter()
+                .filter_map(|key| entries.get(key).map(|e| e.remote.clone()))
+                .collect()
+        };
+        self.runtime.watch(remotes);
+    }
     fn entry(&self, id: &str) -> Result<Entry, Error> {
         self.entries
             .lock()
@@ -160,6 +171,8 @@ impl Source {
             if !matches!(entry.info.state.as_str(), "running" | "waiting_approval") {
                 entry.info.turn_progress = None;
             }
+            entry.info.composer_suggestion = info.composer_suggestion;
+            entry.info.composer_suggestion_state = info.composer_suggestion_state;
             entry.info.read_only = false;
             entry.info.transcript_notice.clear();
         }
@@ -223,6 +236,15 @@ impl Source {
         .into();
         next.info.turn_progress = render::progress(&items)
             .filter(|_| matches!(next.info.state.as_str(), "running" | "waiting_approval"));
+        // The CLI's suggestion follows a finished turn (ADR 0413).
+        (
+            next.info.composer_suggestion,
+            next.info.composer_suggestion_state,
+        ) = if next.info.state == "idle" {
+            self.runtime.suggestion(&next.remote)
+        } else {
+            Default::default()
+        };
         let old_messages = entry.messages;
         let old_pending = entry.pending;
         self.entries.lock().unwrap().insert(id.into(), next.clone());

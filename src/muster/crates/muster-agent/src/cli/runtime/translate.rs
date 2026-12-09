@@ -75,7 +75,7 @@ fn codex(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error> {
         return rt.item(&s.id, &key, body);
     }
     match method {
-        "turn/started" => rt.update(&s.id, |s| { s.turn = p["turn"]["id"].as_str().unwrap_or_default().into(); s.state = "running".into(); }),
+        "turn/started" => rt.update(&s.id, |s| { s.turn = p["turn"]["id"].as_str().unwrap_or_default().into(); s.state = "running".into(); s.clear_suggestion(); }),
         "turn/completed" => {
             rt.update(&s.id, |s| { s.state = match p["turn"]["status"].as_str() { Some("completed")=>"completed", Some("interrupted")=>"interrupted", _=>"unverifiable" }.into(); s.turn.clear(); })?;
             rt.cancel_prompts(&s.id)?;
@@ -85,7 +85,12 @@ fn codex(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error> {
             if let Some(usage) = rt.item_body(&s.id, &format!("usage:{turn}"))? {
                 body["usage"] = usage;
             }
-            rt.item(&s.id,&format!("turn:{turn}"),body)
+            rt.item(&s.id,&format!("turn:{turn}"),body)?;
+            // The next prompt the composer suggests (ADR 0413).
+            if p["turn"]["status"] == "completed" {
+                rt.want_sample(&s.id, p["turn"]["id"].as_str().unwrap_or_default());
+            }
+            Ok(())
         }
         "thread/tokenUsage/updated" => codex_usage(rt, s, p),
         "serverRequest/resolved" => {
@@ -174,6 +179,11 @@ fn codex_usage(rt: &NativeRuntime, s: &Session, p: &Value) -> Result<(), Error> 
         return Ok(());
     }
     rt.update(&s.id, |s| s.usage_total = Some(total))?;
+    // A composer sample between turns is Muster's request, not the user's
+    // turn (ADR 0413): its total is noted, never added.
+    if s.sampling && s.turn.is_empty() {
+        return Ok(());
+    }
     let count = |field: &str| last[field].as_u64().unwrap_or(0);
     let key = format!("usage:{turn}");
     let mut body = rt
@@ -505,6 +515,19 @@ fn claude(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error> {
             }
             rt.item(&s.id, &key, body)
         }
+        // Claude Code's suggested next prompt after a turn (ADR 0413); a
+        // turn that already started makes it stale.
+        Some("prompt_suggestion") => {
+            let text = f["suggestion"]
+                .as_str()
+                .and_then(crate::prediction::one_line);
+            rt.update(&s.id, |s| {
+                if s.state != "running" {
+                    s.suggestion_state = if text.is_some() { "ready" } else { "empty" }.into();
+                    s.suggestion = text.unwrap_or_default();
+                }
+            })
+        }
         Some("control_cancel_request") => {
             let key = format!(
                 "prompt:{}:{}",
@@ -656,6 +679,73 @@ mod tests {
     fn price(model: &str, counts: [u64; 4], hour: u64) -> f64 {
         crate::usage::request_cost(model, "", counts, hour).unwrap()
     }
+    /// ADR 0413: usage a composer sample reports between turns is noted,
+    /// so a later repeat is not a new request, but never added to a turn.
+    #[test]
+    fn a_composer_sample_is_not_the_users_turn() {
+        let (_journal, _cwd, rt, id) = session("codex");
+        rt.update(&id, |s| {
+            s.provider_id = "thread-1".into();
+            s.usage_model = "gpt-5.5".into();
+        })
+        .unwrap();
+        let usage = |turn: &str, total: u64, input: u64, output: u64| {
+            json!({"method":"thread/tokenUsage/updated","params":{"threadId":"thread-1","turnId":turn,
+                "tokenUsage":{"total":{"totalTokens":total},
+                "last":{"inputTokens":input,"outputTokens":output,"totalTokens":input + output}}}})
+        };
+        let done = |turn: &str| json!({"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":turn,"status":"completed"}}});
+        send(&rt, &id, usage("t1", 1_000, 900, 100));
+        send(&rt, &id, done("t1"));
+        rt.update(&id, |s| s.sampling = true).unwrap();
+        send(&rt, &id, usage("t1", 3_000, 1_900, 100));
+        rt.update(&id, |s| s.sampling = false).unwrap();
+        send(&rt, &id, usage("t2", 3_000, 1_900, 100));
+        send(&rt, &id, usage("t2", 3_500, 400, 100));
+        send(&rt, &id, done("t2"));
+        let footers = footers(&rt, &id);
+        assert_eq!(tokens(&footers[0]), (900, 0, 0, 100, 1));
+        assert_eq!(tokens(&footers[1]), (400, 0, 0, 100, 1));
+        assert_eq!(
+            rt.item_body(&id, "usage:t1").unwrap().unwrap()["requests"],
+            1
+        );
+    }
+
+    /// ADR 0413: Claude Code's suggestion follows a finished turn; one that
+    /// arrives while a turn runs is stale, and a send clears it.
+    #[test]
+    fn claude_prompt_suggestions_follow_a_finished_turn() {
+        let (_journal, _cwd, rt, id) = session("claude");
+        rt.update(&id, |s| {
+            s.generation = "live".into();
+            s.state = "running".into();
+        })
+        .unwrap();
+        let suggestion =
+            |text: &str| json!({"type":"prompt_suggestion","suggestion":text,"uuid":"s"});
+        send(&rt, &id, suggestion("stale"));
+        assert_eq!(rt.suggestion(&id), Default::default());
+        send(
+            &rt,
+            &id,
+            json!({"type":"result","subtype":"success","is_error":false,"uuid":"r1"}),
+        );
+        send(&rt, &id, suggestion("  Run the\ntests "));
+        assert_eq!(
+            rt.suggestion(&id),
+            ("Run the tests".to_owned(), "ready".to_owned())
+        );
+        rt.update(&id, |s| s.state = "running".into()).unwrap();
+        assert_eq!(rt.suggestion(&id), Default::default());
+        rt.update(&id, |s| {
+            s.state = "completed".into();
+            s.clear_suggestion();
+        })
+        .unwrap();
+        assert_eq!(rt.suggestion(&id), Default::default());
+    }
+
     #[test]
     fn codex_turn_usage_counts_and_prices_each_request_once() {
         let (_journal, _cwd, rt, id) = session("codex");

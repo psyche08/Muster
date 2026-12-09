@@ -406,6 +406,16 @@ export struct ChatComposer {
   }
 
   private busy(): boolean { return this.chat.sending === true || this.importing; }
+
+  /** The suggestion shows as ghost text in the empty composer (ADR 0413). */
+  private suggesting(): boolean { return this.text === '' && (this.chat.composerSuggestion ?? '') !== ''; }
+
+  /** Copies the suggestion into the draft; false when there was none to take. */
+  private acceptSuggestion(): boolean {
+    if (!this.suggesting() || this.busy()) return false;
+    this.typed(this.chat.composerSuggestion ?? '');
+    return true;
+  }
   private empty(): boolean { return this.text.trim() === '' && this.attachments.length === 0; }
   /** Rust sets the limit to zero where attachments are not offered (desktop chats). */
   private acceptsAttachments(): boolean { return (this.chat.attachmentCountLimit ?? 0) > 0; }
@@ -487,17 +497,6 @@ export struct ChatComposer {
       if (this.chat.unconfirmed) {
         this.unconfirmedCard(this.chat.unconfirmed ?? pb.app.UnconfirmedSend.create())
       }
-      if (this.text === '' && (this.chat.composerSuggestion ?? '') !== '') {
-        Button() {
-          Row({ space: 12 }) {
-            Text(this.chat.composerSuggestion ?? '').layoutWeight(1).textAlign(TextAlign.Start)
-            Text('Use').fontWeight(FontWeight.Medium)
-          }.width('100%').padding(12)
-        }
-        .width('100%').type(ButtonType.Normal).borderRadius(16).enabled(!this.busy())
-        .backgroundColor($r('app.color.composer')).fontColor($r('sys.color.font_primary'))
-        .onClick((): void => { this.typed(this.chat.composerSuggestion ?? ''); })
-      }
       Column({ space: 8 }) {
         if (this.attachments.length > 0) {
           Scroll() {
@@ -509,10 +508,23 @@ export struct ChatComposer {
           }
           .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
         }
-        MusterTextArea({ text: this.text, placeholder: this.chat.composerPlaceholder || 'Follow up', transparent: true, editable: !this.busy(),
-          autoFocus: this.stacked, compactKeyboard: this.stacked,
-          onChange: (v: string): void => { this.typed(v); } })
-          .width('100%').padding({ left: 4, right: 4, top: 6, bottom: 6 })
+        // The provider's suggested next prompt is the empty field's ghost
+        // text (the core's placeholder); Tab or Use takes it (ADR 0413).
+        Row({ space: 4 }) {
+          MusterTextArea({ text: this.text, placeholder: this.chat.composerPlaceholder || 'Follow up', transparent: true, editable: !this.busy(),
+            autoFocus: this.stacked, compactKeyboard: this.stacked,
+            onChange: (v: string): void => { this.typed(v); },
+            onTab: (): boolean => this.acceptSuggestion() })
+            .layoutWeight(1).padding({ left: 4, right: 4, top: 6, bottom: 6 })
+          if (this.suggesting()) {
+            Button('Use', { type: ButtonType.Capsule })
+              .height(32).fontSize(13).enabled(!this.busy())
+              .backgroundColor(Color.Transparent).fontColor($r('sys.color.font_secondary'))
+              .accessibilityText('Use suggestion')
+              .onClick((): void => { this.acceptSuggestion(); })
+          }
+        }
+        .width('100%').alignItems(VerticalAlign.Top)
         Row({ space: 8 }) {
           if (this.acceptsAttachments()) {
             Button({ type: ButtonType.Circle }) {

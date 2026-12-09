@@ -19209,6 +19209,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [lastTurnOutcome] AgentSession lastTurnOutcome
              * @property {number|Long|null} [lastTurnUnix] AgentSession lastTurnUnix
              * @property {muster.v1.ITurnProgress|null} [turnProgress] AgentSession turnProgress
+             * @property {string|null} [composerSuggestionState] AgentSession composerSuggestionState
              */
 
             /**
@@ -19477,6 +19478,14 @@ export const muster = $root.muster = (() => {
             AgentSession.prototype.turnProgress = null;
 
             /**
+             * AgentSession composerSuggestionState.
+             * @member {string} composerSuggestionState
+             * @memberof muster.v1.AgentSession
+             * @instance
+             */
+            AgentSession.prototype.composerSuggestionState = "";
+
+            /**
              * Creates a new AgentSession instance using the specified properties.
              * @function create
              * @memberof muster.v1.AgentSession
@@ -19568,6 +19577,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 30, wireType 0 =*/240).uint64(message.lastTurnUnix);
                 if (message.turnProgress != null && Object.hasOwnProperty.call(message, "turnProgress"))
                     $root.muster.v1.TurnProgress.encode(message.turnProgress, writer.uint32(/* id 31, wireType 2 =*/250).fork(), q + 1).ldelim();
+                if (message.composerSuggestionState != null && Object.hasOwnProperty.call(message, "composerSuggestionState"))
+                    writer.uint32(/* id 32, wireType 2 =*/258).string(message.composerSuggestionState);
                 return writer;
             };
 
@@ -19731,6 +19742,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 31: {
                             message.turnProgress = $root.muster.v1.TurnProgress.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 32: {
+                            message.composerSuggestionState = reader.string();
                             break;
                         }
                     default:

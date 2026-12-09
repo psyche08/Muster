@@ -954,8 +954,9 @@ message AgentSession {
   repeated AgentSession subagents = 15; // direct children only; never recursive
   bool read_only = 16; // subagent transcripts cannot be controlled independently
   string transcript_notice = 17; // Rust-owned explanation when local transcript content is unavailable
-  // Codex: the next message the provider suggests after the newest completed
-  // turn, shown as the composer placeholder; empty when there is none.
+  // The next message the provider suggests after the newest completed turn
+  // (Codex and Claude, desktop and CLI), shown as ghost text in the empty
+  // composer; empty when there is none (ADR 0413).
   string composer_suggestion = 18;
   // Display-only activity of provider-declared descendants: running |
   // waiting_approval | empty (no verified active descendant). Never input authority.
@@ -981,6 +982,10 @@ message AgentSession {
   // The running turn so far (ADR 0411), as the host observed it. Absent when
   // no turn is running or the host cannot tell. Display only.
   TurnProgress turn_progress = 31;
+  // Display-only diagnosis of composer_suggestion (ADR 0413): empty (not
+  // asked: unwatched, running, or unsupported) | pending | ready | empty
+  // (the provider had none) | unavailable:<class>. Never input authority.
+  string composer_suggestion_state = 32;
 }
 
 // What a running turn has done so far (ADR 0411). Shells never read it:

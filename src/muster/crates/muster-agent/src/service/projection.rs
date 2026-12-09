@@ -192,6 +192,11 @@ impl AgentService {
             ProcessState::Ended => SessionState::Ended,
             ProcessState::Unknown => SessionState::Unknown,
         };
+        // A suggestion follows a finished turn, never a running one.
+        let prediction = inner
+            .predictions
+            .get(id)
+            .filter(|_| !matches!(state, SessionState::Running | SessionState::WaitingApproval));
         let mut meta = open
             .map(|o| o.meta.clone())
             .unwrap_or_else(|| d.meta.clone());
@@ -235,12 +240,11 @@ impl AgentService {
                 .and_then(|o| o.progress.clone())
                 .filter(|_| matches!(state, SessionState::Running | SessionState::WaitingApproval)),
             // A suggestion follows a finished turn, never a running one.
-            composer_suggestion: inner
-                .predictions
-                .get(id)
-                .and_then(|p| p.text.clone())
-                .filter(|_| !matches!(state, SessionState::Running | SessionState::WaitingApproval))
-                .unwrap_or_default(),
+            composer_suggestion: prediction
+                .and_then(|p| p.text())
+                .unwrap_or_default()
+                .to_owned(),
+            composer_suggestion_state: prediction.map(|p| p.state()).unwrap_or_default(),
             parent_session_id: d
                 .parent_id
                 .as_ref()

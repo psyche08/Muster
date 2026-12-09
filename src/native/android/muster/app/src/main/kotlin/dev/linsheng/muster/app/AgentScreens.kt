@@ -85,9 +85,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -615,12 +622,6 @@ fun ChatComposer(
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (chat.hasUnconfirmed()) UnconfirmedCard(chat.unconfirmed, enabled = !empty && !busy) { send(it) }
-        if (text.isEmpty() && chat.composerSuggestion.isNotEmpty()) {
-            TextButton(onClick = { text = chat.composerSuggestion; draftRevision = UUID.randomUUID().toString() }, enabled = !busy) {
-                Text(chat.composerSuggestion, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Start)
-                Text("Use", Modifier.padding(start = 12.dp))
-            }
-        }
         Surface(
             Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
@@ -636,23 +637,44 @@ fun ChatComposer(
                         }
                     }
                 }
-                // Top and bottom: the keyboard is up from the start, below the crease.
-                MusterTextField(
-                    text = text,
-                    onChange = { text = it; draftRevision = UUID.randomUUID().toString() },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = chat.composerPlaceholder.ifEmpty { "Follow up" },
-                    enabled = !busy,
-                    outlined = false,
-                    maxLines = 8,
-                    autoFocus = stacked,
-                    compactKeyboard = stacked,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
-                    ),
-                )
+                // The provider's suggested next prompt is the empty field's
+                // ghost text (the core's placeholder); Tab or Use takes it (ADR 0413).
+                val suggesting = text.isEmpty() && chat.composerSuggestion.isNotEmpty()
+                val acceptSuggestion = {
+                    val accepted = suggesting && !busy
+                    if (accepted) {
+                        text = chat.composerSuggestion
+                        draftRevision = UUID.randomUUID().toString()
+                    }
+                    accepted
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    // Top and bottom: the keyboard is up from the start, below the crease.
+                    MusterTextField(
+                        text = text,
+                        onChange = { text = it; draftRevision = UUID.randomUUID().toString() },
+                        modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
+                            event.key == Key.Tab && event.type == KeyEventType.KeyDown && acceptSuggestion()
+                        },
+                        placeholder = chat.composerPlaceholder.ifEmpty { "Follow up" },
+                        enabled = !busy,
+                        outlined = false,
+                        maxLines = 8,
+                        autoFocus = stacked,
+                        compactKeyboard = stacked,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                        ),
+                    )
+                    if (suggesting) {
+                        TextButton(
+                            onClick = { acceptSuggestion() }, enabled = !busy,
+                            modifier = Modifier.semantics { contentDescription = "Use suggestion" },
+                        ) { Text("Use") }
+                    }
+                }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (acceptsAttachments) {

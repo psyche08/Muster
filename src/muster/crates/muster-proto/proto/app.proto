@@ -1065,9 +1065,11 @@ message ChatView {
   // The last send was refused: an earlier one has no provider receipt yet.
   UnconfirmedSend unconfirmed = 28;
   uint64 content_revision = 29; // changes even when an existing message grows
-  // Empty-composer hint, never user input.
+  // Empty-composer hint, never user input. It is the suggestion when there
+  // is one (ghost text, ADR 0413), otherwise the app's own hint.
   string composer_placeholder = 30;
-  // Explicit suggestion the user may choose to copy into their editable draft.
+  // The suggestion the user may accept into their editable draft (Tab, or
+  // the composer's accept control); empty when there is none.
   string composer_suggestion = 31;
   bool can_create_side_chat = 42;
   bool can_end_side_chat = 43;

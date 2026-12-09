@@ -24,6 +24,8 @@ export struct MusterTextArea {
   @Param compactKeyboard: boolean = false;
   @Event onChange: (text: string) => void = (): void => {};
   @Event onSubmit: () => void = (): void => {};
+  /** A hardware Tab: true when the owner used it, e.g. to take a suggestion (ADR 0413). */
+  @Event onTab: () => boolean = (): boolean => false;
   private controller: TextAreaController = new TextAreaController();
   private editor: FieldEditor | null = null;
   private readonly fieldId: string = `muster-text-area-${nextField++}`;
@@ -50,6 +52,10 @@ export struct MusterTextArea {
     return (this.editor as FieldEditor).target();
   }
 
+  private tabbed(event: KeyEvent): boolean {
+    return event.keyCode === KeyCode.KEYCODE_TAB && event.type === KeyType.Down && this.onTab();
+  }
+
   build() {
     if (keyboardPrefs.systemKeyboard) {
       TextArea({ placeholder: this.placeholder, text: this.text, controller: this.controller })
@@ -57,6 +63,7 @@ export struct MusterTextArea {
         .constraintSize({ minHeight: this.minHeight, maxHeight: this.maxHeight }).width('100%')
         .backgroundColor(this.transparent ? Color.Transparent : undefined).enabled(this.editable)
         .id(this.fieldId)
+        .onKeyPreIme((event: KeyEvent): boolean => this.tabbed(event))
         .onChange((value: string): void => { this.onChange(value); })
     } else {
       TextArea({ placeholder: this.placeholder, text: this.text, controller: this.controller })
@@ -65,6 +72,7 @@ export struct MusterTextArea {
         .backgroundColor(this.transparent ? Color.Transparent : undefined).enabled(this.editable)
         .customKeyboard(this.keyboard(), { supportAvoidance: true })
         .id(this.fieldId)
+        .onKeyPreIme((event: KeyEvent): boolean => this.tabbed(event))
         .onChange((value: string): void => { this.onChange(value); })
         .onTextSelectionChange((start: number, end: number): void => { this.editor?.select(start, end); })
     }

@@ -128,7 +128,8 @@ final class ConversationLayoutTests: XCTestCase {
             }
         }
         vm.chat.composerSuggestion = "继续检查发送失败，并保留现有草稿。"
-        vm.chat.composerPlaceholder = "Work with Codex"
+        // The core shows the suggestion as the empty composer's ghost text (ADR 0413).
+        vm.chat.composerPlaceholder = vm.chat.composerSuggestion
         vm.chat.providerLabel = "Codex"
         for scheme in [ColorScheme.light, .dark] {
             let content = NavigationStack {

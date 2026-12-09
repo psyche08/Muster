@@ -4637,13 +4637,15 @@ public nonisolated struct Muster_App_ChatView: @unchecked Sendable {
     set {_uniqueStorage()._contentRevision = newValue}
   }
 
-  /// Empty-composer hint, never user input.
+  /// Empty-composer hint, never user input. It is the suggestion when there
+  /// is one (ghost text, ADR 0413), otherwise the app's own hint.
   public var composerPlaceholder: String {
     get {_storage._composerPlaceholder}
     set {_uniqueStorage()._composerPlaceholder = newValue}
   }
 
-  /// Explicit suggestion the user may choose to copy into their editable draft.
+  /// The suggestion the user may accept into their editable draft (Tab, or
+  /// the composer's accept control); empty when there is none.
   public var composerSuggestion: String {
     get {_storage._composerSuggestion}
     set {_uniqueStorage()._composerSuggestion = newValue}

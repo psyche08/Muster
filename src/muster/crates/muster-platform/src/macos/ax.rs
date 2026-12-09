@@ -92,10 +92,23 @@ pub const MAX_NODES: usize = 4096;
 pub const MAX_CHILDREN: usize = 4096;
 pub const WALK_BUDGET: Duration = Duration::from_secs(2);
 const TIMEOUT: f32 = 0.25;
+/// The messaging timeout of a delivering call: a press, or a value or
+/// focus write (ADR 0414). Electron answers on its main thread, which is
+/// busiest exactly when Stop is pressed; a longer wait turns more
+/// "unanswered, may have happened" outcomes into answers. Reads keep
+/// [`TIMEOUT`].
+pub const DELIVERY_TIMEOUT: Duration = Duration::from_millis(1500);
 
 pub fn trusted() -> bool {
     // SAFETY: plain C call.
     unsafe { AXIsProcessTrusted() }
+}
+
+/// [`trusted`], read again for a short while when it says no: a fresh
+/// process can see a transient denial before TCC answers (ADR 0414).
+/// Blocking; a trusted process returns at once.
+pub fn trusted_settled() -> bool {
+    muster_agent::ax_engine::trust::settled(trusted, std::thread::sleep)
 }
 
 /// Asks for Accessibility with the system prompt (once per denial; the user
@@ -106,6 +119,37 @@ pub fn request_trust() -> bool {
     let options = CFDictionary::from_CFType_pairs(&[(key, CFBoolean::true_value())]);
     // SAFETY: a valid dictionary reference for the duration of the call.
     unsafe { AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef()) }
+}
+
+/// The result of a delivering press and how long it took.
+#[derive(Clone, Copy, Debug)]
+pub struct Pressed {
+    pub status: Result<(), AXError>,
+    pub elapsed: Duration,
+}
+
+impl Pressed {
+    /// The failure this press met, if any, classified in Shared Rust: an
+    /// error the app may have acted on is an unknown outcome.
+    pub fn failure(
+        self,
+        stage: &'static str,
+    ) -> Option<muster_agent::ax_engine::failure::AxFailure> {
+        let code = self.status.err()?;
+        muster_agent::ax_engine::failure::classify_status(
+            stage,
+            code,
+            self.elapsed,
+            DELIVERY_TIMEOUT,
+            true,
+        )
+    }
+
+    /// Trace fields: the status and the milliseconds it took.
+    pub fn fields(&self) -> String {
+        let code = self.status.err().unwrap_or(0);
+        format!("press_status={code} press_ms={}", self.elapsed.as_millis())
+    }
 }
 
 /// One accessibility element (a retained CF object).
@@ -612,6 +656,18 @@ impl Element {
         // SAFETY: valid element.
         let status = unsafe { AXUIElementPerformAction(self.raw(), action.as_concrete_TypeRef()) };
         if status == 0 { Ok(()) } else { Err(status) }
+    }
+
+    /// A delivering press under [`DELIVERY_TIMEOUT`], with how long the app
+    /// took to answer, so a failure can be classified (ADR 0414). The
+    /// proxy's read timeout is restored afterwards.
+    pub fn press_timed(&self) -> Pressed {
+        self.set_timeout(DELIVERY_TIMEOUT.as_secs_f32());
+        let started = Instant::now();
+        let status = self.press();
+        let elapsed = started.elapsed();
+        self.set_timeout(TIMEOUT);
+        Pressed { status, elapsed }
     }
 
     /// Read-only renderer query. Chromium serves ordinary AX attribute reads
