@@ -81,6 +81,7 @@ internal static class TranscriptStepsTests
         Check(!steps.Lines().Contains("Read sample · completed"), "collapse Rust-default-expanded steps");
         ReasoningDisclosure();
         TurnSummaries();
+        WorkingProgress();
         CopyCodeBlocks();
         FileDiffs();
         Console.WriteLine("Passed native work disclosure, lazy loading, retry, context isolation and transcript notices.");
@@ -113,6 +114,38 @@ internal static class TranscriptStepsTests
         menu.Items[0].PerformClick();
         if (Shown("First body") || Shown("Second body")) throw new InvalidOperationException("Session-scoped reasoning");
         Console.WriteLine("Passed collapsed top-level and nested reasoning, menu expansion, refresh and session switch.");
+    }
+
+    // Rust's token label and a running turn's clock beside its Working title (ADR 0411).
+    static void WorkingProgress()
+    {
+        static void Check(bool yes, string name)
+        {
+            if (!yes) throw new InvalidOperationException(name);
+        }
+        Check(string.Join(",", new long[] { -3, 0, 45, 72, 3599, 3600, 7510, 36000 }.Select(TranscriptSteps.Elapsed))
+            == "0:00,0:00,0:45,1:12,59:59,1:00:00,2:05:10,10:00:00", "elapsed time");
+        var work = new ChatBlock { Id = "work", Kind = "working", Title = "Working" };
+        const long now = 1700000072;
+        Check(TranscriptSteps.WorkingTitle(work, now) == "Working", "no progress");
+        work.Progress = new() { StartedUnix = 1700000000 };
+        Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 1:12", "clock only");
+        work.Progress.TokensLabel = "3.4k tokens";
+        Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 3.4k tokens · 1:12", "clock and tokens");
+        work.Progress.StartedUnix = 0;
+        Check(TranscriptSteps.WorkingTitle(work, now) == "Working · 3.4k tokens", "tokens only");
+        // The shown transcript carries the clock, and a tick re-renders only when it moved on.
+        work.Progress.StartedUnix = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 72;
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "session" }, MessageCount = 1, Timeline = { work } };
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        Check(steps.Lines().Single().StartsWith("Working · 3.4k tokens · 1:1"), "rendered clock");
+        Check(!steps.ClockTicked() || DateTimeOffset.UtcNow.ToUnixTimeSeconds() > (long)work.Progress.StartedUnix + 72,
+            "a tick in the rendered second changes nothing");
+        Thread.Sleep(1100);
+        Check(steps.ClockTicked(), "the next second ticks");
+        Check(!steps.ClockTicked(), "one render per second");
+        Console.WriteLine("Passed the running turn's clock and token label.");
     }
 
     static void TurnSummaries()

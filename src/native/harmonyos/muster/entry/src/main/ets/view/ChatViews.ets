@@ -15,6 +15,7 @@ import { ErrorLine, bytesText, capitalized } from './Workspace';
 import { TerminalView } from './TerminalViews';
 import { ChatMarkdown } from './Markdown';
 import { VoiceSetupSheet } from './VoiceSettings';
+import { workingTitle } from './WorkingTitle';
 
 /** Voice settings before the core has read them. */
 const NO_VOICE_STATUS: pb.v1.IVoiceInputStatus = pb.v1.VoiceInputStatus.create();
@@ -808,6 +809,25 @@ export struct WorkingGroup {
   @Param core: MusterCore | null = null;
   /** The reader's choice; until then the core's default_expanded applies. */
   @Local toggled: boolean | null = null;
+  /** Now, in whole seconds, for a running turn's clock (ADR 0411). */
+  @Local now: number = Math.floor(Date.now() / 1000);
+  private clock: number = -1;
+
+  aboutToAppear(): void {
+    // Only a running turn's block ticks; a finished one never gains a clock.
+    if (!this.block.completed) {
+      this.clock = setInterval((): void => {
+        if (uint64(this.block.progress?.startedUnix) > 0) { this.now = Math.floor(Date.now() / 1000); }
+      }, 1000);
+    }
+  }
+  aboutToDisappear(): void { if (this.clock >= 0) { clearInterval(this.clock); } }
+  /** Rust's start time and token label beside the title; the clock ticks here. */
+  private title(): string {
+    const progress = this.block.progress;
+    return progress ? workingTitle(this.block.title ?? '', uint64(progress.startedUnix), progress.tokensLabel ?? '', this.now)
+      : (this.block.title ?? '');
+  }
 
   private expanded(): boolean { return this.toggled ?? (this.block.defaultExpanded === true); }
   /** Steps exist to show: loaded children, or a collapsed turn's work (ADR 0160). */
@@ -818,12 +838,15 @@ export struct WorkingGroup {
   build() {
     Column({ space: 12 }) {
       Row({ space: 8 }) {
-        if (this.block.completed) {
-          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(14).fontColor([$r('sys.color.font_secondary')])
-        } else {
+        if (!this.block.completed) {
           LoadingProgress().width(16).height(16)
+        } else if (this.foldable()) {
+          // A finished turn; a complete bare marker waits on someone (ADR 0411).
+          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(14).fontColor([$r('sys.color.font_secondary')])
         }
-        Text(this.block.title ?? '').fontSize(14).opacity(0.7).maxLines(1).layoutWeight(1)
+        // Tabular digits keep the clock's width steady as it ticks.
+        Text(this.title()).fontSize(14).opacity(0.7).fontFeature('"tnum" on').maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         if (this.foldable()) {
           SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(12).rotate({ angle: this.expanded() ? -90 : 180 })
             .fontColor([$r('sys.color.font_secondary')])
@@ -831,7 +854,7 @@ export struct WorkingGroup {
       }
       .width('100%').padding({ top: 4, bottom: 4 })
       .accessibilityText(this.foldable()
-        ? `${this.block.title}, ${this.expanded() ? 'expanded' : 'collapsed'}` : (this.block.title ?? ''))
+        ? `${this.title()}, ${this.expanded() ? 'expanded' : 'collapsed'}` : this.title())
       .onClick((): void => {
         if (this.foldable()) { this.toggled = !this.expanded(); }
       })

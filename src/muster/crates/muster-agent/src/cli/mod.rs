@@ -157,6 +157,9 @@ impl Source {
             entry.info.process_state = info.process_state;
             entry.info.last_turn_outcome = info.last_turn_outcome;
             entry.info.last_turn_unix = info.last_turn_unix;
+            if !matches!(entry.info.state.as_str(), "running" | "waiting_approval") {
+                entry.info.turn_progress = None;
+            }
             entry.info.read_only = false;
             entry.info.transcript_notice.clear();
         }
@@ -169,6 +172,7 @@ impl Source {
             entry.info.read_only = true;
             entry.info.state = "unknown".into();
             entry.info.process_state = "unknown".into();
+            entry.info.turn_progress = None;
             entry.info.transcript_notice =
                 "The CLI runtime is unavailable. Cached history is read-only.".into();
             let _ = self.events.send(Event::State(entry.info.clone()));
@@ -217,6 +221,8 @@ impl Source {
             }
         }
         .into();
+        next.info.turn_progress = render::progress(&items)
+            .filter(|_| matches!(next.info.state.as_str(), "running" | "waiting_approval"));
         let old_messages = entry.messages;
         let old_pending = entry.pending;
         self.entries.lock().unwrap().insert(id.into(), next.clone());

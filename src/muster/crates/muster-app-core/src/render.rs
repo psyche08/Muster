@@ -357,7 +357,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             message_count: chat.messages.len() as u32,
             content_revision: chat.content_revision,
             timeline: if content {
-                session_timeline(chat, crate::update::admitted::open(state))
+                let mut timeline = session_timeline(chat, crate::update::admitted::open(state));
+                crate::timeline::turn_progress(&mut timeline, &chat.session, &chat.messages);
+                timeline
             } else {
                 Vec::new()
             },
@@ -746,6 +748,15 @@ impl Renderer {
         if let Some(chat) = &mut vm.chat {
             chat.timeline = self.timeline.clone();
             chat.trace = self.trace.clone();
+            // Progress changes far more often than the content; it is set on
+            // the cached timeline, never rebuilt into it (ADR 0411).
+            if let Some(source) = &state.chat {
+                crate::timeline::turn_progress(
+                    &mut chat.timeline,
+                    &source.session,
+                    &source.messages,
+                );
+            }
         }
         let agents = vm.agents.as_mut().unwrap();
         (agents.sessions, agents.sections) = self.catalog.rows.as_ref().unwrap().clone();
@@ -991,11 +1002,14 @@ mod tests {
         session.descendant_activity = "running".into();
         let children = render(&state);
         assert_eq!(children.last().unwrap().title, "Subagents working");
+        assert!(!children.last().unwrap().completed, "work in progress");
         assert_eq!(children[..children.len() - 1], running[..running.len() - 1]);
         state.chat.as_mut().unwrap().session.descendant_activity = "waiting_approval".into();
-        assert_eq!(
-            render(&state).last().unwrap().title,
-            "Subagents need attention"
+        let attention = render(&state);
+        assert_eq!(attention.last().unwrap().title, "Subagents need attention");
+        assert!(
+            attention.last().unwrap().completed,
+            "waiting on someone is not work in progress"
         );
         state
             .chat
@@ -1026,6 +1040,49 @@ mod tests {
             "Working",
             "waiting for the first message is still active"
         );
+    }
+
+    /// A host's new token count re-renders the Working block's progress
+    /// without rebuilding the timeline (ADR 0411).
+    #[test]
+    fn turn_progress_updates_without_rebuilding_the_timeline() {
+        let mut state = State::new(false, None);
+        state.screen = app::Screen::Chat;
+        state.chat = Some(crate::state::Chat {
+            session: v1::AgentSession {
+                provider: "claude".into(),
+                state: "running".into(),
+                ..Default::default()
+            },
+            messages: vec![v1::AgentMessage {
+                id: "tool".into(),
+                role: "assistant".into(),
+                kind: "tool_call".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut renderer = Renderer::default();
+        let mut progress = |state: &State| {
+            let bytes = renderer.prepare(state)?;
+            let chat = app::ViewModel::decode(bytes.as_slice())
+                .unwrap()
+                .chat
+                .unwrap();
+            Some(chat.timeline.last().unwrap().progress.clone())
+        };
+        assert_eq!(progress(&state), Some(None), "nothing known yet");
+        for tokens in [900, 1_500] {
+            state.chat.as_mut().unwrap().session.turn_progress = Some(v1::TurnProgress {
+                started_unix: 1_700_000_000,
+                output_tokens: tokens,
+                tokens_known: true,
+            });
+            let shown = progress(&state).unwrap().unwrap();
+            assert_eq!(shown.started_unix, 1_700_000_000);
+            assert_eq!(shown.tokens_label, crate::timeline::tokens_label(tokens));
+        }
+        assert_eq!(renderer.timeline_builds, 1);
     }
 
     /// The 2026-10-04 iPhone heat finding: the daemon refreshes a member's

@@ -301,6 +301,10 @@ final class RecycledConversationTests: XCTestCase {
         var work = Muster_App_ChatBlock(); work.id = "work"; work.kind = "working"
         work.title = "Working"; work.defaultExpanded = true
         work.children = [value.timeline[0]]
+        // A running turn's title ticks every second (ADR 0411); its measured
+        // height must not change while it does.
+        work.progress.startedUnix = UInt64(Date().timeIntervalSince1970) - 59
+        work.progress.tokensLabel = "3.4k tokens"
         value.timeline[0] = work
         update(controller, value); let window = try show(controller); defer { window.isHidden = true }
         let expanded = measure(controller, 1)
@@ -308,6 +312,8 @@ final class RecycledConversationTests: XCTestCase {
         controller.disclosures.choice(["work", "working", "work"]).override = false
         settle(); let collapsed = measure(controller, 1)
         XCTAssertGreaterThan(expanded, collapsed + 40)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+        XCTAssertEqual(measure(controller, 1), collapsed, accuracy: 1, "The ticking clock keeps the row's height")
         readAt(controller, index: 130)
         // Scrolled far away: UIKit either discards the row's hosting cell or
         // keeps it hidden. Either way it no longer renders the choice.

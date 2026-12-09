@@ -1135,6 +1135,17 @@ message ChatBlock {
   // details are unloaded or failed asks with AgentLoadWork (ADR 0160).
   string details = 12;
   string details_error = 13;
+  // working only (ADR 0411): the live Working block of a running turn. Absent
+  // on every other block.
+  ChatTurnProgress progress = 14;
+}
+
+// A running turn's clock and tokens, decided by Shared Rust (ADR 0411). The
+// shell shows the block's title, then the elapsed time it ticks from
+// started_unix, then tokens_label, joined with " · ".
+message ChatTurnProgress {
+  uint64 started_unix = 1; // 0: no clock
+  string tokens_label = 2; // e.g. "3.4k tokens"; empty when the count is unknown
 }
 
 // Read-only transcript presentation, prepared by Shared Rust. These labels do

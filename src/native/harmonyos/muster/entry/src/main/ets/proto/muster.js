@@ -19208,6 +19208,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [musterArchivable] AgentSession musterArchivable
              * @property {string|null} [lastTurnOutcome] AgentSession lastTurnOutcome
              * @property {number|Long|null} [lastTurnUnix] AgentSession lastTurnUnix
+             * @property {muster.v1.ITurnProgress|null} [turnProgress] AgentSession turnProgress
              */
 
             /**
@@ -19468,6 +19469,14 @@ export const muster = $root.muster = (() => {
             AgentSession.prototype.lastTurnUnix = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
 
             /**
+             * AgentSession turnProgress.
+             * @member {muster.v1.ITurnProgress|null|undefined} turnProgress
+             * @memberof muster.v1.AgentSession
+             * @instance
+             */
+            AgentSession.prototype.turnProgress = null;
+
+            /**
              * Creates a new AgentSession instance using the specified properties.
              * @function create
              * @memberof muster.v1.AgentSession
@@ -19557,6 +19566,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 29, wireType 2 =*/234).string(message.lastTurnOutcome);
                 if (message.lastTurnUnix != null && Object.hasOwnProperty.call(message, "lastTurnUnix"))
                     writer.uint32(/* id 30, wireType 0 =*/240).uint64(message.lastTurnUnix);
+                if (message.turnProgress != null && Object.hasOwnProperty.call(message, "turnProgress"))
+                    $root.muster.v1.TurnProgress.encode(message.turnProgress, writer.uint32(/* id 31, wireType 2 =*/250).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -19718,6 +19729,10 @@ export const muster = $root.muster = (() => {
                             message.lastTurnUnix = reader.uint64();
                             break;
                         }
+                    case 31: {
+                            message.turnProgress = $root.muster.v1.TurnProgress.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -19747,6 +19762,170 @@ export const muster = $root.muster = (() => {
             };
 
             return AgentSession;
+        })();
+
+        v1.TurnProgress = (function() {
+
+            /**
+             * Properties of a TurnProgress.
+             * @memberof muster.v1
+             * @interface ITurnProgress
+             * @property {number|Long|null} [startedUnix] TurnProgress startedUnix
+             * @property {number|Long|null} [outputTokens] TurnProgress outputTokens
+             * @property {boolean|null} [tokensKnown] TurnProgress tokensKnown
+             */
+
+            /**
+             * Constructs a new TurnProgress.
+             * @memberof muster.v1
+             * @classdesc Represents a TurnProgress.
+             * @implements ITurnProgress
+             * @constructor
+             * @param {muster.v1.ITurnProgress=} [properties] Properties to set
+             */
+            function TurnProgress(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * TurnProgress startedUnix.
+             * @member {number|Long} startedUnix
+             * @memberof muster.v1.TurnProgress
+             * @instance
+             */
+            TurnProgress.prototype.startedUnix = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * TurnProgress outputTokens.
+             * @member {number|Long} outputTokens
+             * @memberof muster.v1.TurnProgress
+             * @instance
+             */
+            TurnProgress.prototype.outputTokens = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * TurnProgress tokensKnown.
+             * @member {boolean} tokensKnown
+             * @memberof muster.v1.TurnProgress
+             * @instance
+             */
+            TurnProgress.prototype.tokensKnown = false;
+
+            /**
+             * Creates a new TurnProgress instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.TurnProgress
+             * @static
+             * @param {muster.v1.ITurnProgress=} [properties] Properties to set
+             * @returns {muster.v1.TurnProgress} TurnProgress instance
+             */
+            TurnProgress.create = function create(properties) {
+                return new TurnProgress(properties);
+            };
+
+            /**
+             * Encodes the specified TurnProgress message. Does not implicitly {@link muster.v1.TurnProgress.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.TurnProgress
+             * @static
+             * @param {muster.v1.ITurnProgress} message TurnProgress message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            TurnProgress.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.startedUnix != null && Object.hasOwnProperty.call(message, "startedUnix"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint64(message.startedUnix);
+                if (message.outputTokens != null && Object.hasOwnProperty.call(message, "outputTokens"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint64(message.outputTokens);
+                if (message.tokensKnown != null && Object.hasOwnProperty.call(message, "tokensKnown"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.tokensKnown);
+                return writer;
+            };
+
+            /**
+             * Decodes a TurnProgress message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.TurnProgress
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.TurnProgress} TurnProgress
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            TurnProgress.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.TurnProgress();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.startedUnix = reader.uint64();
+                            break;
+                        }
+                    case 2: {
+                            message.outputTokens = reader.uint64();
+                            break;
+                        }
+                    case 3: {
+                            message.tokensKnown = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for TurnProgress
+             * @function getTypeUrl
+             * @memberof muster.v1.TurnProgress
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            TurnProgress.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.TurnProgress";
+            };
+
+            return TurnProgress;
         })();
 
         v1.AgentSection = (function() {
@@ -63917,6 +64096,7 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.app.IMessagePart>|null} [parts] ChatBlock parts
              * @property {string|null} [details] ChatBlock details
              * @property {string|null} [detailsError] ChatBlock detailsError
+             * @property {muster.app.IChatTurnProgress|null} [progress] ChatBlock progress
              */
 
             /**
@@ -64044,6 +64224,14 @@ export const muster = $root.muster = (() => {
             ChatBlock.prototype.detailsError = "";
 
             /**
+             * ChatBlock progress.
+             * @member {muster.app.IChatTurnProgress|null|undefined} progress
+             * @memberof muster.app.ChatBlock
+             * @instance
+             */
+            ChatBlock.prototype.progress = null;
+
+            /**
              * Creates a new ChatBlock instance using the specified properties.
              * @function create
              * @memberof muster.app.ChatBlock
@@ -64102,6 +64290,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 12, wireType 2 =*/98).string(message.details);
                 if (message.detailsError != null && Object.hasOwnProperty.call(message, "detailsError"))
                     writer.uint32(/* id 13, wireType 2 =*/106).string(message.detailsError);
+                if (message.progress != null && Object.hasOwnProperty.call(message, "progress"))
+                    $root.muster.app.ChatTurnProgress.encode(message.progress, writer.uint32(/* id 14, wireType 2 =*/114).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -64201,6 +64391,10 @@ export const muster = $root.muster = (() => {
                             message.detailsError = reader.string();
                             break;
                         }
+                    case 14: {
+                            message.progress = $root.muster.app.ChatTurnProgress.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -64230,6 +64424,155 @@ export const muster = $root.muster = (() => {
             };
 
             return ChatBlock;
+        })();
+
+        app.ChatTurnProgress = (function() {
+
+            /**
+             * Properties of a ChatTurnProgress.
+             * @memberof muster.app
+             * @interface IChatTurnProgress
+             * @property {number|Long|null} [startedUnix] ChatTurnProgress startedUnix
+             * @property {string|null} [tokensLabel] ChatTurnProgress tokensLabel
+             */
+
+            /**
+             * Constructs a new ChatTurnProgress.
+             * @memberof muster.app
+             * @classdesc Represents a ChatTurnProgress.
+             * @implements IChatTurnProgress
+             * @constructor
+             * @param {muster.app.IChatTurnProgress=} [properties] Properties to set
+             */
+            function ChatTurnProgress(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * ChatTurnProgress startedUnix.
+             * @member {number|Long} startedUnix
+             * @memberof muster.app.ChatTurnProgress
+             * @instance
+             */
+            ChatTurnProgress.prototype.startedUnix = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * ChatTurnProgress tokensLabel.
+             * @member {string} tokensLabel
+             * @memberof muster.app.ChatTurnProgress
+             * @instance
+             */
+            ChatTurnProgress.prototype.tokensLabel = "";
+
+            /**
+             * Creates a new ChatTurnProgress instance using the specified properties.
+             * @function create
+             * @memberof muster.app.ChatTurnProgress
+             * @static
+             * @param {muster.app.IChatTurnProgress=} [properties] Properties to set
+             * @returns {muster.app.ChatTurnProgress} ChatTurnProgress instance
+             */
+            ChatTurnProgress.create = function create(properties) {
+                return new ChatTurnProgress(properties);
+            };
+
+            /**
+             * Encodes the specified ChatTurnProgress message. Does not implicitly {@link muster.app.ChatTurnProgress.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.ChatTurnProgress
+             * @static
+             * @param {muster.app.IChatTurnProgress} message ChatTurnProgress message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            ChatTurnProgress.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.startedUnix != null && Object.hasOwnProperty.call(message, "startedUnix"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint64(message.startedUnix);
+                if (message.tokensLabel != null && Object.hasOwnProperty.call(message, "tokensLabel"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.tokensLabel);
+                return writer;
+            };
+
+            /**
+             * Decodes a ChatTurnProgress message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.ChatTurnProgress
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.ChatTurnProgress} ChatTurnProgress
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            ChatTurnProgress.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.ChatTurnProgress();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.startedUnix = reader.uint64();
+                            break;
+                        }
+                    case 2: {
+                            message.tokensLabel = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for ChatTurnProgress
+             * @function getTypeUrl
+             * @memberof muster.app.ChatTurnProgress
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            ChatTurnProgress.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.ChatTurnProgress";
+            };
+
+            return ChatTurnProgress;
         })();
 
         app.ChatActivityRow = (function() {

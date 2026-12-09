@@ -62,6 +62,10 @@ pub trait Viewer: Send {
         false
     }
     fn state(&self) -> SessionState;
+    /// The running turn so far, where the source records its usage (ADR 0411).
+    fn progress(&self) -> Option<muster_proto::v1::TurnProgress> {
+        None
+    }
     fn transcript_notice(&self) -> &str {
         ""
     }

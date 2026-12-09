@@ -230,6 +230,10 @@ impl AgentService {
                 .map(|p| Self::title_locked(inner, p).to_owned())
                 .unwrap_or_default(),
             transcript_notice: open.map(|o| o.notice.clone()).unwrap_or_default(),
+            // Only a turn the session is running has progress to show.
+            turn_progress: open
+                .and_then(|o| o.progress.clone())
+                .filter(|_| matches!(state, SessionState::Running | SessionState::WaitingApproval)),
             // A suggestion follows a finished turn, never a running one.
             composer_suggestion: inner
                 .predictions

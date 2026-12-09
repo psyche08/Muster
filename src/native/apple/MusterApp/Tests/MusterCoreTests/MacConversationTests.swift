@@ -356,6 +356,9 @@ final class MacConversationTests: XCTestCase {
         let c = MacConversationController(); var value = chat(0..<150)
         var work = Muster_App_ChatBlock(); work.id = "work"; work.kind = "working"
         work.title = "Working"; work.defaultExpanded = true; work.children = [value.timeline[0]]
+        // A running turn's title ticks every second (ADR 0411).
+        work.progress.startedUnix = UInt64(Date().timeIntervalSince1970) - 59
+        work.progress.tokensLabel = "3.4k tokens"
         value.timeline[0] = work
         update(c, value); let window = show(c); defer { window.close() }
         func read(_ index: Int) {
@@ -368,6 +371,8 @@ final class MacConversationTests: XCTestCase {
         c.disclosures.choice(["work", "working", "work"]).override = false
         settle(); let collapsed = height(1)
         XCTAssertGreaterThan(expanded, collapsed + 30)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.2)); settle()
+        XCTAssertEqual(height(1), collapsed, accuracy: 1, "The ticking clock keeps the row's height")
         read(130); XCTAssertFalse(c.collection.indexPathsForVisibleItems().contains(IndexPath(item: 1, section: 0)))
         value.timeline[0].children[0].message.text += " Streaming update."
         update(c, value); read(1)
