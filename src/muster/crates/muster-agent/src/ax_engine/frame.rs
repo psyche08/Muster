@@ -4,8 +4,9 @@
 //! a locked screen, a failed read of the window list, an app with no
 //! window, an app whose windows are all minimized, and an app showing only
 //! dialogs. They differ in whether waiting helps and in what the user can
-//! do, so the frame names which one it is.
-use crate::ax_engine::failure::{AxFailure, Kind};
+//! do, so the frame names which one it is. ADR 0414 adds two more: a
+//! stale Accessibility grant, and windows that are only off screen.
+use crate::ax_engine::failure::{API_DISABLED, AxFailure, Kind};
 
 /// The AX statuses that mean "this attribute has nothing to report", as
 /// opposed to a failed read.
@@ -23,6 +24,12 @@ pub struct Windows {
     pub eligible: usize,
     /// Of the eligible ones, those that are minimized.
     pub minimized: usize,
+    /// The process's ordinary (layer 0) windows the window server shows
+    /// on screen now, whatever Accessibility lists. Counts only.
+    pub on_screen: usize,
+    /// Its ordinary windows the window server holds off screen: on
+    /// another Space, in full screen elsewhere, or ordered out.
+    pub off_screen: usize,
 }
 
 /// Why no window of the app can be used, or that one can.
@@ -30,9 +37,16 @@ pub struct Windows {
 pub enum FrameState {
     /// The screen is locked: Electron apps expose no windows then.
     ScreenLocked,
+    /// The system refused the read with `kAXErrorAPIDisabled` while the
+    /// daemon reads as trusted: its grant is stale.
+    AccessibilityStale,
     /// The window list could not be read. Not the same as an empty list.
     WindowsUnreadable(i32),
     NoWindows,
+    /// Accessibility lists no window while the window server holds the
+    /// app's windows off screen and none on screen: they are on another
+    /// Space or in full screen. Accessibility leaves such windows out.
+    OnOtherSpace,
     /// Only dialogs or floating panels are open.
     NoSessionWindow,
     /// Every window that could show a session is minimized.
@@ -48,13 +62,20 @@ impl FrameState {
         if screen_locked {
             return Self::ScreenLocked;
         }
+        if windows.read_error == Some(API_DISABLED) {
+            return Self::AccessibilityStale;
+        }
         if let Some(code) = windows.read_error
             && !NO_VALUE.contains(&code)
         {
             return Self::WindowsUnreadable(code);
         }
         if windows.listed == 0 {
-            Self::NoWindows
+            if windows.off_screen > 0 && windows.on_screen == 0 {
+                Self::OnOtherSpace
+            } else {
+                Self::NoWindows
+            }
         } else if windows.eligible == 0 {
             Self::NoSessionWindow
         } else if windows.minimized >= windows.eligible && !minimized_usable {
@@ -67,8 +88,10 @@ impl FrameState {
     pub fn name(self) -> &'static str {
         match self {
             Self::ScreenLocked => "screen_locked",
+            Self::AccessibilityStale => "accessibility_stale",
             Self::WindowsUnreadable(_) => "windows_unreadable",
             Self::NoWindows => "no_windows",
+            Self::OnOtherSpace => "on_other_space",
             Self::NoSessionWindow => "no_session_window",
             Self::OnlyMinimized => "only_minimized",
             Self::Ready => "ready",
@@ -82,6 +105,10 @@ impl FrameState {
         let stage = "frame";
         match self {
             Self::ScreenLocked => AxFailure::new(Kind::ScreenLocked, stage),
+            Self::AccessibilityStale => {
+                AxFailure::new(Kind::PermissionMissing, stage).with_code(API_DISABLED)
+            }
+            Self::OnOtherSpace => AxFailure::new(Kind::OtherSpace, stage),
             Self::WindowsUnreadable(code) => AxFailure::new(Kind::NodeRead, stage).with_code(code),
             // `Ready` with no window chosen: the list changed under the
             // choice. Reading again can settle it.
@@ -97,6 +124,8 @@ impl FrameState {
     pub fn message(self) -> String {
         let reason = match self {
             Self::ScreenLocked => "the screen is locked".to_owned(),
+            Self::AccessibilityStale => "Accessibility for Muster is stale; turn it off and on in System Settings".to_owned(),
+            Self::OnOtherSpace => "the app's windows are on another Space or in full screen; show one on this Space once".to_owned(),
             Self::WindowsUnreadable(code) => {
                 format!("the app did not answer for its windows, status {code}")
             }
@@ -117,10 +146,10 @@ mod tests {
 
     fn windows(listed: usize, eligible: usize, minimized: usize) -> Windows {
         Windows {
-            read_error: None,
             listed,
             eligible,
             minimized,
+            ..Default::default()
         }
     }
 
@@ -169,8 +198,10 @@ mod tests {
     fn every_state_keeps_the_sentence_and_the_error_variant_clients_know() {
         for state in [
             FrameState::ScreenLocked,
+            FrameState::AccessibilityStale,
             FrameState::WindowsUnreadable(-25204),
             FrameState::NoWindows,
+            FrameState::OnOtherSpace,
             FrameState::NoSessionWindow,
             FrameState::OnlyMinimized,
             FrameState::Ready,
@@ -187,5 +218,60 @@ mod tests {
         }
         assert_eq!(FrameState::NoWindows.failure().class, Class::Definite);
         assert_eq!(FrameState::ScreenLocked.failure().kind, Kind::ScreenLocked);
+    }
+
+    #[test]
+    fn a_disabled_api_is_a_stale_grant_not_a_read_to_repeat() {
+        let state = FrameState::of(
+            false,
+            &Windows {
+                read_error: Some(API_DISABLED),
+                ..Default::default()
+            },
+            false,
+        );
+        assert_eq!(state, FrameState::AccessibilityStale);
+        let failure = state.failure();
+        assert_eq!(
+            (failure.class, failure.kind, failure.code),
+            (Class::Definite, Kind::PermissionMissing, Some(API_DISABLED))
+        );
+        assert!(!failure.repeatable(1));
+        // The lock still explains it first.
+        assert_eq!(
+            FrameState::of(
+                true,
+                &Windows {
+                    read_error: Some(API_DISABLED),
+                    ..Default::default()
+                },
+                false
+            ),
+            FrameState::ScreenLocked
+        );
+    }
+
+    #[test]
+    fn windows_only_off_screen_are_on_another_space() {
+        let facts = |listed, on_screen, off_screen| Windows {
+            listed,
+            eligible: listed,
+            on_screen,
+            off_screen,
+            ..Default::default()
+        };
+        let of = |w: Windows| FrameState::of(false, &w, false);
+        assert_eq!(of(facts(0, 0, 1)), FrameState::OnOtherSpace);
+        // A window on screen that Accessibility does not list is another
+        // problem, not a Space.
+        assert_eq!(of(facts(0, 1, 1)), FrameState::NoWindows);
+        assert_eq!(of(facts(0, 0, 0)), FrameState::NoWindows);
+        // Listed windows decide as before, whatever the window server holds.
+        assert_eq!(of(facts(1, 0, 3)), FrameState::Ready);
+        let failure = FrameState::OnOtherSpace.failure();
+        assert_eq!(
+            (failure.class, failure.kind),
+            (Class::Definite, Kind::OtherSpace)
+        );
     }
 }

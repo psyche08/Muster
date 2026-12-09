@@ -44,8 +44,13 @@ pub const SCAN_RETRY_PAUSE: Duration = Duration::from_millis(100);
 /// time budget are not transient, and repeating them only spends the
 /// operation's time. Walking is read-only, so a repeat costs time, never
 /// safety.
+///
+/// A read the system refused with `kAXErrorAPIDisabled` (-25211) is not
+/// transient either: the daemon's Accessibility grant is stale, and only
+/// the person can renew it (ADR 0414).
 pub fn repeat_scan(stop: ScanStop, attempts: usize) -> bool {
-    attempts < SCAN_ATTEMPTS && matches!(stop, ScanStop::NodeRead(_))
+    attempts < SCAN_ATTEMPTS
+        && matches!(stop, ScanStop::NodeRead(code) if code != Some(crate::ax_engine::failure::API_DISABLED))
 }
 
 /// Whether a session scan descends into a web area whose own key `resolves`
@@ -79,6 +84,26 @@ pub struct ViewPlace {
     pub window_rank: Option<usize>,
     /// The view's window is minimized.
     pub minimized: bool,
+}
+
+/// The app's windows for a choice: those `AXWindows` listed, then its
+/// focused and its main window where the list left them out, once each.
+/// The list omits a window on another Space until something has read it,
+/// while the app still names it as focused or main (ADR 0414, after
+/// Orca's window inventory). `is_window` keeps out anything else.
+pub fn merge_windows<W: PartialEq + Clone>(
+    listed: Vec<W>,
+    focused: Option<&W>,
+    main: Option<&W>,
+    is_window: impl Fn(&W) -> bool,
+) -> Vec<W> {
+    let mut windows = listed;
+    for window in focused.into_iter().chain(main) {
+        if !windows.contains(window) && is_window(window) {
+            windows.push(window.clone());
+        }
+    }
+    windows
 }
 
 /// Choose one provider window from AX order before looking for a session.
@@ -364,6 +389,24 @@ mod tests {
         assert_eq!(choose(Some(2), Some(3), &[1, 3]), Some(3));
         assert_eq!(choose(Some(9), None, &[2, 3]), Some(2));
         assert_eq!(choose(Some(2), Some(3), &[]), None);
+    }
+
+    #[test]
+    fn the_focused_and_main_windows_count_where_the_list_leaves_them_out() {
+        let any = |_: &i32| true;
+        assert_eq!(
+            merge_windows(vec![1, 2], Some(&3), Some(&2), any),
+            vec![1, 2, 3]
+        );
+        assert_eq!(merge_windows(vec![], Some(&3), Some(&3), any), vec![3]);
+        assert_eq!(merge_windows(vec![], None, Some(&4), any), vec![4]);
+        assert_eq!(
+            merge_windows(vec![], Some(&5), None, |w| *w != 5),
+            Vec::<i32>::new()
+        );
+        // A window only the app names is then chosen as before.
+        let windows = merge_windows(vec![], Some(&3), None, any);
+        assert_eq!(preferred_window(&windows, Some(&3), None, any), Some(&3));
     }
 
     #[test]
