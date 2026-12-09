@@ -532,3 +532,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0415](0415-cli-stream-format-compatibility.md) | Accepted; source tests on the build Mac, Linux checks and installed acceptance pending | Read every frame current Claude Code and Codex CLIs send |
 | [0416](0416-history-and-desktop-format-compatibility.md) | Accepted; source tests on the build Mac per half, combined build, Linux, Android, Windows tests and installed acceptance pending | Read every record current Claude Code and Codex stores keep |
 | [0417](0417-hourly-desktop-updates-and-phone-update-reminder.md) | Accepted; source and unit tests verified, installed-device acceptance pending | Hourly desktop updates that wait only for work in progress, and a daily phone update reminder |
+| [0418](0418-plain-windows-folder-paths.md) | Accepted; source tests on the build Mac, Windows tests and installed acceptance pending | Write Windows folders without the verbatim prefix |

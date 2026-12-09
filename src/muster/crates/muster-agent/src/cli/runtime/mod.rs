@@ -380,7 +380,7 @@ impl NativeRuntime {
                 "Choose an existing absolute directory on the target device".into(),
             ));
         }
-        let requested = std::fs::canonicalize(path)
+        let requested = crate::local_path::canonicalize(path)
             .map_err(|_| unavailable("Directory unavailable"))?
             .to_str()
             .ok_or_else(|| Error::Invalid("Directory must be UTF-8".into()))?
@@ -486,7 +486,9 @@ impl NativeRuntime {
                 && s.worktree == wanted.worktree
                 && s.catboss_model == wanted.catboss_model
         });
-        if dir == wanted.directory && provider == wanted.agent && same_session {
+        // A create recorded before ADR 0418 kept the verbatim spelling.
+        let same_dir = crate::local_path::plain_text(&dir) == wanted.directory;
+        if same_dir && provider == wanted.agent && same_session {
             Ok(Some(id))
         } else {
             Err(Error::Conflict("Creation operation was reused".into()))
@@ -1125,7 +1127,8 @@ impl NativeRuntime {
                     AgentSession {
                         id: self.key(s),
                         title,
-                        cwd: s.cwd.clone(),
+                        // Sessions created before ADR 0418 kept the verbatim spelling.
+                        cwd: crate::local_path::plain_text(&s.cwd),
                         updated_unix: evidence.map_or(s.created_at, |e| e.updated) / 1000,
                         last_turn_outcome: outcome.to_owned(),
                         last_turn_unix: evidence
