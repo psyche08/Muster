@@ -158,8 +158,10 @@ handled defensively.
 - Field names were checked against `codex app-server generate-json-schema`
   (0.174.0) and a recorded `claude -p --output-format stream-json --verbose
   --include-partial-messages` run (2.1.339, synthetic prompt, not committed).
-- Builds and tests ran on the build Mac (macOS) and in the Linux build
-  container; GitHub Actions is disabled for this repository, so no GitHub CI
-  ran. Results are recorded in the pull request.
+- Formatting, `clippy -D warnings` and `cargo test -p muster-agent` ran
+  on the build Mac (macOS). The Linux build container did not start there
+  (its container service needs a GUI login session), so the Linux checks
+  are pending. GitHub Actions is disabled for this repository, so no GitHub
+  CI ran. Results are recorded in the pull request.
 - Not verified: installed-app and paired-device rendering, a live Codex
   elicitation or async-question turn, and a live Claude subagent run.
