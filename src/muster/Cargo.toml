@@ -29,6 +29,7 @@ members = [
     "crates/muster-secure-surface",
     "crates/muster-fileguard",
     "crates/muster-fileguard-ffi",
+    "crates/muster-monitors",
 ]
 
 [workspace.package]
