@@ -29,6 +29,12 @@
 //! Macs' inventories, so a restarted daemon starts from the last document
 //! (§5.9, §9). `Invite`s go out after an Add and are kept pending here,
 //! granting nothing (§6.5).
+//!
+//! **Clipboard.** [`Clipboard`] (ADR 0431) runs the pasteboard helper and
+//! the clip streams; the engine gives it each peer's [`Route`] (the
+//! sender's gate) and [`FenceFacts`] (the receiver's), ends every transfer
+//! when the run stops or changes epoch, and binds clip streams to their
+//! control link as it binds input streams.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
@@ -39,6 +45,7 @@ use muster_desk::admission::{
     Answer, Availability, EndCause, Ended, Enter, Facts, LocalUse, Occupancy, Path, Reason, Screen,
     Seat, SeatStatus,
 };
+use muster_desk::clipboard::{SendGate, helper_wanted};
 use muster_desk::doc::{DocError, InventoryMerge, LayoutMerge, Stored};
 use muster_desk::event::{DeskBody, DeskEvent, DeskPoint, Epoch, SourceTime};
 use muster_desk::policy::ReadinessState;
@@ -56,6 +63,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
+use super::clip::{ClipEvent, Clipboard, FenceFacts, Launcher, Route};
 use super::diagnostics::{self, Crossing, Diagnostics, Direction};
 use super::fake::{FakeAdapter, FakeDisplay};
 use super::policy;
@@ -115,6 +123,8 @@ struct Link {
     peer: DeviceId,
     dir: Dir,
     nonce: u64,
+    /// What the peer declared in its `Hello` on this link (§4.1).
+    features: Features,
     control: Arc<Outbox>,
     tasks: Vec<AbortHandle>,
     /// The bound input stream of an inbound link: its reader, and its send
@@ -134,6 +144,8 @@ struct Link {
 
 struct Parked {
     nonce: u64,
+    /// `Input` or `Clip`.
+    role: StreamRole,
     stream: Stream,
     until: Instant,
 }
@@ -289,6 +301,8 @@ pub(crate) struct Engine {
     enabled: bool,
     /// The last status published to `daemon.changed`, without RTTs.
     published: Option<EngineStatus>,
+    /// Clipboard sharing (ADR 0431).
+    clip: Clipboard,
 }
 
 impl Engine {
@@ -297,8 +311,10 @@ impl Engine {
         adapter: FakeAdapter,
         tx: mpsc::Sender<Event>,
         adverts: Arc<Adverts>,
+        launcher: Option<Arc<dyn Launcher>>,
     ) -> Engine {
         let me = daemon.device_id();
+        let clip = Clipboard::new(launcher, tx.clone());
         let inventory = Inventory {
             rev: next_inventory_rev(daemon),
             panels: adapter.inventory_panels(),
@@ -374,6 +390,7 @@ impl Engine {
             invites: HashMap::new(),
             enabled,
             published: None,
+            clip,
         };
         engine.refresh_members(daemon);
         engine.publish_run();
@@ -400,6 +417,8 @@ impl Engine {
             }
         }
         self.shutdown();
+        // "Pause Sharing and Quit" too ends the pasteboard helper.
+        self.clip.shutdown().await;
     }
 
     fn now_ns(&self) -> u64 {
@@ -407,6 +426,7 @@ impl Engine {
     }
 
     fn shutdown(&mut self) {
+        self.clip.abort_all();
         if let Some(ended) = self.seat.revoke(Reason::Stopped) {
             self.ended(ended);
         }
@@ -473,6 +493,7 @@ impl Engine {
                 // A closed input stream reopens the whole link (§4.2).
                 self.close_link(link, CLOSE_CODE, &format!("its {role:?} stream ended"))
             }
+            Event::Clip(event) => self.clip_event(daemon, event),
             Event::Command(command) => self.command(daemon, command),
         }
     }
@@ -489,13 +510,21 @@ impl Engine {
             inventory_rev: self.inventory.rev,
             layout: self.replica.layout_stamp(),
             run: self.replica.run().run().stamp,
-            features: Features::NONE,
+            features: self.clip.features(),
         }
     }
 
-    fn new_link(&mut self, peer: DeviceId, dir: Dir, nonce: u64, send: quinn::SendStream) -> u64 {
+    fn new_link(
+        &mut self,
+        peer: DeviceId,
+        dir: Dir,
+        theirs: &wire::Hello,
+        send: quinn::SendStream,
+    ) -> u64 {
         self.next_link += 1;
         let id = self.next_link;
+        // Either side's control frames go before input and clips (§4.2).
+        let _ = send.set_priority(service::CONTROL_PRIORITY);
         let control = Arc::new(Outbox::default());
         let writer = tokio::spawn(service::write_control(
             control.clone(),
@@ -509,7 +538,8 @@ impl Engine {
             Link {
                 peer,
                 dir,
-                nonce,
+                nonce: theirs.link_nonce,
+                features: theirs.features,
                 control,
                 tasks: vec![writer.abort_handle()],
                 input_in: None,
@@ -572,7 +602,7 @@ impl Engine {
             self.close_link(old, CLOSE_CODE, "replaced by a new link");
         }
         let Stream { send, recv, reader } = stream;
-        let id = self.new_link(peer, Dir::In, hello.link_nonce, send);
+        let id = self.new_link(peer, Dir::In, &hello, send);
         self.peers.entry(peer).or_default().inbound = Some(id);
         // The reply goes out only now that the slot is registered (§4.2).
         let reply = self.hello(StreamRole::Control, hello.link_nonce);
@@ -591,17 +621,20 @@ impl Engine {
             None => Vec::new(),
         };
         for parked in parked {
-            self.bind_input(id, parked.stream);
+            self.bind_stream(id, parked.role, parked.stream);
         }
         log::info!("desk: {} linked to this Mac", peer.short());
     }
 
-    /// An input (or clip) stream from `peer`.
+    /// An input or clip stream from `peer`.
     fn inbound_input(&mut self, peer: DeviceId, hello: wire::Hello, stream: Stream) {
         if hello.role == StreamRole::Clip {
-            // This Mac declares no CLIP feature in this slice.
-            stream.reset(UNBOUND_CODE);
-            return;
+            self.clip.stream_opened();
+            if !self.clip.features().has(Features::CLIP) {
+                // A clip stream to a Mac that never declared CLIP (§4.1).
+                stream.reset(UNBOUND_CODE);
+                return;
+            }
         }
         let state = self.peers.entry(peer).or_default();
         let slot = state.inbound.filter(|id| {
@@ -610,7 +643,7 @@ impl Engine {
                 .is_some_and(|l| l.nonce == hello.link_nonce)
         });
         if let Some(id) = slot {
-            self.bind_input(id, stream);
+            self.bind_stream(id, hello.role, stream);
             return;
         }
         if state.retired.contains(&hello.link_nonce) {
@@ -624,9 +657,29 @@ impl Engine {
         }
         state.parked.push(Parked {
             nonce: hello.link_nonce,
+            role: hello.role,
             stream,
             until: Instant::now() + PARK,
         });
+    }
+
+    fn bind_stream(&mut self, id: u64, role: StreamRole, stream: Stream) {
+        match role {
+            StreamRole::Clip => self.bind_clip(id, stream),
+            _ => self.bind_input(id, stream),
+        }
+    }
+
+    /// A clip stream for inbound link `id`. Only a peer that declared CLIP
+    /// on that link sends one (§4.1).
+    fn bind_clip(&mut self, id: u64, stream: Stream) {
+        match self.links.get(&id) {
+            Some(link) if link.features.has(Features::CLIP) => {
+                let peer = link.peer;
+                self.clip.bind(id, peer, stream);
+            }
+            _ => stream.reset(UNBOUND_CODE),
+        }
     }
 
     fn bind_input(&mut self, id: u64, stream: Stream) {
@@ -664,7 +717,7 @@ impl Engine {
         state.attempts = 0;
         state.incompatible_until = None;
         let Stream { send, recv, reader } = stream;
-        let id = self.new_link(peer, Dir::Out, hello.link_nonce, send);
+        let id = self.new_link(peer, Dir::Out, &hello, send);
         self.peers.entry(peer).or_default().outbound = Some(id);
         self.after_hello(id, &hello);
         self.send_invite(peer);
@@ -737,6 +790,8 @@ impl Engine {
             link.peer.short()
         );
         link.control.close(code);
+        // No transfer survives its link (§6.7).
+        self.clip.abort_link(id);
         // The writer finishes what is queued, unless the link was aborted;
         // the rest stops now.
         for task in link.tasks.iter().skip(1) {
@@ -1128,6 +1183,9 @@ impl Engine {
                 .history_all(now_ns, v1::DeskHistoryKind::Resume, Reason::None);
         }
         if transition.ends_streams() {
+            // The chord, a received stop and a new epoch end every transfer
+            // both ways at once; the helper ends at the next tick (§5.9).
+            self.clip.abort_all();
             if let Some(ended) = self.seat.revoke(reason) {
                 self.ended(ended);
             }
@@ -1421,7 +1479,7 @@ impl Engine {
             let granted = policy::grants(daemon, &peer, locked, run_active);
             let rights = Rights {
                 input: granted.input,
-                clipboard: false,
+                clipboard: policy::clipboard(daemon, &peer, locked, run_active),
                 displays: false,
                 relay: allow_relay,
             };
@@ -1838,6 +1896,7 @@ impl Engine {
                 .history_all(now_ns, v1::DeskHistoryKind::Pause, Reason::Paused);
         }
         self.enabled = conditions.enabled;
+        self.clip_tick(daemon, conditions.locked(), now);
 
         // The source: the `Enter` timeout (treated as a `Refuse`, §4.6),
         // silence, Pause.
@@ -2179,6 +2238,10 @@ impl Engine {
                 self.admit_delay = delay;
                 let _ = reply.send(());
             }
+            Command::ClipChunkDelay(delay, reply) => {
+                self.clip.set_chunk_delay(delay);
+                let _ = reply.send(());
+            }
         }
     }
 
@@ -2513,6 +2576,8 @@ impl Engine {
                     status: state.status.as_ref().map(|s| s.reasons.clone()),
                     inventory_rev: self.replica.cached_inventory(id).map(|i| i.rev),
                     turns: state.applying.turns,
+                    clip: outbound.is_some_and(|l| l.features.has(Features::CLIP)),
+                    inbound_nonce: inbound.map(|l| l.nonce),
                 }
             })
             .collect();
@@ -2529,6 +2594,136 @@ impl Engine {
             last_revoke: self.last_revoke,
             peers,
             parked: self.peers.values().map(|p| p.parked.len()).sum(),
+            clip: self.clip.view(),
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Clipboard (ADR 0431)
+    // -----------------------------------------------------------------------
+
+    fn clip_event(&mut self, daemon: &Arc<Daemon>, event: ClipEvent) {
+        let now = Instant::now();
+        match event {
+            ClipEvent::Frame { stream, frame } => {
+                let Some(peer) = self.clip.stream_peer(stream) else {
+                    return;
+                };
+                let facts = self.fence_facts(daemon, &peer, self.locked(daemon));
+                if let Some((link, error)) = self.clip.frame(stream, frame, &facts) {
+                    self.protocol_error(link, &error);
+                }
+            }
+            ClipEvent::Failed { stream, error } => {
+                if let Some(link) = self.clip.failed(stream, &error) {
+                    self.protocol_error(link, &error);
+                }
+            }
+            ClipEvent::Ended { stream } => self.clip.ended(stream),
+            ClipEvent::Sent { peer, id, outcome } => {
+                let routes = self.clip_routes(daemon, self.locked(daemon));
+                let epoch = self.replica.run().epoch();
+                self.clip
+                    .sent(peer, id, outcome, routes.get(&peer), epoch, &daemon.node());
+            }
+            event => {
+                if let Some(copied) = self.clip.event(event, now) {
+                    let routes = self.clip_routes(daemon, self.locked(daemon));
+                    let epoch = self.replica.run().epoch();
+                    self.clip.offer(copied, &routes, epoch, &daemon.node());
+                }
+            }
+        }
+    }
+
+    fn locked(&self, daemon: &Arc<Daemon>) -> bool {
+        policy::conditions(daemon, self.readiness(), self.replica.run().active()).locked()
+    }
+
+    /// The helper runs only while this Mac takes part and some grant has
+    /// `clipboard` (desk-and-displays §3); a pause, a stop or the last
+    /// clipboard right gone ends it and every transfer. Each transfer's
+    /// gate is checked again (§6.3, §6.7).
+    fn clip_tick(&mut self, daemon: &Arc<Daemon>, locked: bool, now: Instant) {
+        let run_active = self.replica.run().active();
+        let wanted = {
+            let policy = daemon.policy().read().unwrap();
+            let desk = &policy.desk;
+            helper_wanted(
+                desk.enabled,
+                run_active,
+                desk.stopped_reason.is_some(),
+                desk.grants.values().any(|grant| grant.clipboard),
+            )
+        };
+        self.clip.want(wanted, now);
+        if !wanted || !self.clip.busy() {
+            return;
+        }
+        let routes = self.clip_routes(daemon, locked);
+        self.clip.recheck_sending(&routes);
+        let facts: HashMap<DeviceId, FenceFacts> = self
+            .clip
+            .receiving_peers()
+            .into_iter()
+            .map(|peer| (peer, self.fence_facts(daemon, &peer, locked)))
+            .collect();
+        self.clip.recheck_receiving(&facts, now);
+    }
+
+    /// The sender's half of the gate for each peer this Mac has a link to
+    /// (§6.3): this Mac takes part and is neither locked nor covered, its
+    /// grant for the peer has `clipboard`, its `send_clipboard` is on, and
+    /// the peer declared CLIP and last said it is `AVAILABLE`.
+    fn clip_routes(&self, daemon: &Arc<Daemon>, locked: bool) -> HashMap<DeviceId, Route> {
+        let run_active = self.replica.run().active();
+        let covered = super::covered(daemon);
+        let (enabled, stopped, send_clipboard) = {
+            let policy = daemon.policy().read().unwrap();
+            (
+                policy.desk.enabled,
+                policy.desk.stopped_reason.is_some(),
+                policy.desk.send_clipboard,
+            )
+        };
+        let mut routes = HashMap::new();
+        for (peer, state) in &self.peers {
+            let Some((id, link)) = state
+                .outbound
+                .and_then(|id| self.links.get(&id).map(|link| (id, link)))
+            else {
+                continue;
+            };
+            let gate = SendGate {
+                enabled,
+                run_active,
+                stopped,
+                locked,
+                covered,
+                send_clipboard,
+                granted: policy::clipboard(daemon, peer, locked, run_active),
+                peer_features: link.features,
+                peer: state.status.as_ref(),
+            };
+            routes.insert(
+                *peer,
+                Route {
+                    link: id,
+                    hello: self.hello(StreamRole::Clip, link.nonce),
+                    allowed: gate.allows(),
+                },
+            );
+        }
+        routes
+    }
+
+    /// The receiver's half of the gate for `peer` (§6.3).
+    fn fence_facts(&self, daemon: &Arc<Daemon>, peer: &DeviceId, locked: bool) -> FenceFacts {
+        let run = *self.replica.run().run();
+        FenceFacts {
+            authorized: policy::clipboard(daemon, peer, locked, run.active),
+            run,
+            peer: self.peers.get(peer).and_then(|state| state.status.clone()),
         }
     }
 }

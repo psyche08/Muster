@@ -8,9 +8,15 @@
 //! `Status{UNAVAILABLE, [ADAPTER_DOWN]}` and every `Enter` is refused. No
 //! shipped build starts the desk service in this slice, and `desk.v1` is
 //! advertised only while a ready fake adapter runs.
+//!
+//! [`FakePasteboard`] stands in for the pasteboard helper the same way
+//! (ADR 0431): a board in memory, watched by the real watcher.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
+use async_trait::async_trait;
+use muster_desk::clipboard::{self, Board, Clip, Item, Watcher};
 use muster_desk::doc::InventoryPanel;
 use muster_desk::event::{Button, Delta, LocalPoint};
 use muster_desk::geometry::Rect;
@@ -21,6 +27,9 @@ use muster_desk::shim::{
     TapOption,
 };
 use muster_desk::validate::ShimRecord;
+use tokio::sync::mpsc;
+
+use super::clip::{Launcher, Notice, Pasteboard, Started};
 
 /// One display the fake adapter reports, in this Mac's local coordinates.
 #[derive(Clone, Debug, PartialEq)]
@@ -352,6 +361,230 @@ impl Shim for FakeAdapter {
     }
     fn request(&mut self, _: PermissionRequest) -> ShimResult<InputPermissions> {
         self.permissions()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The fake pasteboard
+// ---------------------------------------------------------------------------
+
+/// How often the stand-in helper polls its board.
+const BOARD_POLL: Duration = Duration::from_millis(25);
+
+/// A pasteboard in memory behind a stand-in for `muster-panel
+/// --desk-pasteboard` (ADR 0431). The stand-in runs the real watcher of
+/// `muster_desk::clipboard`, so a copy is reported once, concealed and
+/// remote copies never, and a clip from another Mac is written with the
+/// remote marker. Clones share the board.
+#[derive(Clone, Default)]
+pub struct FakePasteboard {
+    shared: Arc<Mutex<FakeBoard>>,
+}
+
+#[derive(Default)]
+struct FakeBoard {
+    contents: Contents,
+    /// The running stand-in's session and its watcher.
+    helper: Option<(u64, Watcher)>,
+    launches: u64,
+    copied: u64,
+    applied: u64,
+}
+
+#[derive(Default)]
+struct Contents {
+    change: i64,
+    items: Vec<Item>,
+}
+
+impl Board for Contents {
+    fn change_count(&mut self) -> i64 {
+        self.change
+    }
+
+    fn types(&mut self) -> Vec<String> {
+        let mut types: Vec<String> = Vec::new();
+        for item in &self.items {
+            for representation in &item.representations {
+                if !types.contains(&representation.uti) {
+                    types.push(representation.uti.clone());
+                }
+            }
+        }
+        types
+    }
+
+    fn item_count(&mut self) -> usize {
+        self.items.len()
+    }
+
+    fn item_types(&mut self, item: usize) -> Vec<String> {
+        self.items.get(item).map_or_else(Vec::new, |item| {
+            item.representations
+                .iter()
+                .map(|representation| representation.uti.clone())
+                .collect()
+        })
+    }
+
+    fn data(&mut self, item: usize, uti: &str) -> Option<Vec<u8>> {
+        self.items.get(item)?.get(uti).map(<[u8]>::to_vec)
+    }
+
+    fn write(&mut self, items: &[Item]) -> bool {
+        self.items = items.to_vec();
+        self.change += 1;
+        true
+    }
+}
+
+impl FakePasteboard {
+    pub fn new() -> FakePasteboard {
+        FakePasteboard::default()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, FakeBoard> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The person copies `items` on this Mac.
+    pub fn copy_items(&self, items: Vec<Item>) {
+        let mut board = self.lock();
+        board.contents.items = items;
+        board.contents.change += 1;
+    }
+
+    /// The person copies `text` on this Mac.
+    pub fn copy_text(&self, text: &str) {
+        self.copy_items(Clip::text(text).items);
+    }
+
+    /// The text on the board.
+    pub fn text(&self) -> Option<String> {
+        let board = self.lock();
+        let data = board.contents.items.first()?.get(clipboard::STRING)?;
+        String::from_utf8(data.to_vec()).ok()
+    }
+
+    /// The board holds a clip another Mac sent.
+    pub fn remote(&self) -> bool {
+        self.lock()
+            .contents
+            .items
+            .iter()
+            .any(|item| item.get(clipboard::REMOTE_MARKER).is_some())
+    }
+
+    /// The stand-in helper runs.
+    pub fn running(&self) -> bool {
+        self.lock().helper.is_some()
+    }
+
+    /// Times the helper was started.
+    pub fn launches(&self) -> u64 {
+        self.lock().launches
+    }
+
+    /// Copies the helper reported, and clips from other Macs it wrote.
+    pub fn copied(&self) -> u64 {
+        self.lock().copied
+    }
+
+    pub fn applied(&self) -> u64 {
+        self.lock().applied
+    }
+
+    pub(crate) fn launcher(&self) -> Arc<dyn Launcher> {
+        Arc::new(self.clone())
+    }
+}
+
+#[async_trait]
+impl Launcher for FakePasteboard {
+    async fn launch(&self) -> Result<Started, String> {
+        let session = {
+            let mut board = self.lock();
+            board.launches += 1;
+            let session = board.launches;
+            let change = board.contents.change;
+            board.helper = Some((session, Watcher::new(change)));
+            session
+        };
+        let (notices, receiver) = mpsc::channel(8);
+        let shared = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(BOARD_POLL).await;
+                let copied = {
+                    let mut board = shared.lock();
+                    let FakeBoard {
+                        contents,
+                        helper,
+                        copied,
+                        ..
+                    } = &mut *board;
+                    let Some((_, watcher)) = helper.as_mut().filter(|(s, _)| *s == session) else {
+                        break;
+                    };
+                    let clip = watcher.poll(contents);
+                    if clip.is_some() {
+                        *copied += 1;
+                    }
+                    clip
+                };
+                if let Some(clip) = copied {
+                    if notices.send(Notice::Copied(clip)).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = notices.send(Notice::Exited).await;
+        });
+        let helper = FakeHelper {
+            board: self.clone(),
+            session,
+        };
+        Ok((Arc::new(helper), receiver))
+    }
+}
+
+/// One session of the stand-in helper.
+struct FakeHelper {
+    board: FakePasteboard,
+    session: u64,
+}
+
+#[async_trait]
+impl Pasteboard for FakeHelper {
+    async fn apply(&self, clip: &Clip) -> Result<bool, String> {
+        let mut board = self.board.lock();
+        let FakeBoard {
+            contents,
+            helper,
+            applied,
+            ..
+        } = &mut *board;
+        match helper.as_mut().filter(|(s, _)| *s == self.session) {
+            Some((_, watcher)) => {
+                let ok = watcher.apply(contents, clip);
+                if ok {
+                    *applied += 1;
+                }
+                Ok(ok)
+            }
+            None => Err("the pasteboard helper is gone".into()),
+        }
+    }
+
+    async fn stop(&self) {
+        let mut board = self.board.lock();
+        if board
+            .helper
+            .as_ref()
+            .is_some_and(|(s, _)| *s == self.session)
+        {
+            board.helper = None;
+        }
     }
 }
 

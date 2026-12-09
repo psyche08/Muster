@@ -17233,6 +17233,7 @@ export const muster = $root.muster = (() => {
              * @interface IDeskOptions
              * @property {boolean|null} [followDeskLocks] DeskOptions followDeskLocks
              * @property {boolean|null} [allowRelay] DeskOptions allowRelay
+             * @property {boolean|null} [sendClipboard] DeskOptions sendClipboard
              */
 
             /**
@@ -17266,6 +17267,14 @@ export const muster = $root.muster = (() => {
              */
             DeskOptions.prototype.allowRelay = null;
 
+            /**
+             * DeskOptions sendClipboard.
+             * @member {boolean|null|undefined} sendClipboard
+             * @memberof muster.v1.DeskOptions
+             * @instance
+             */
+            DeskOptions.prototype.sendClipboard = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
@@ -17278,6 +17287,12 @@ export const muster = $root.muster = (() => {
             // Virtual OneOf for proto3 optional field
             Object.defineProperty(DeskOptions.prototype, "_allowRelay", {
                 get: $util.oneOfGetter($oneOfFields = ["allowRelay"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(DeskOptions.prototype, "_sendClipboard", {
+                get: $util.oneOfGetter($oneOfFields = ["sendClipboard"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -17313,6 +17328,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 1, wireType 0 =*/8).bool(message.followDeskLocks);
                 if (message.allowRelay != null && Object.hasOwnProperty.call(message, "allowRelay"))
                     writer.uint32(/* id 2, wireType 0 =*/16).bool(message.allowRelay);
+                if (message.sendClipboard != null && Object.hasOwnProperty.call(message, "sendClipboard"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.sendClipboard);
                 return writer;
             };
 
@@ -17356,6 +17373,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.allowRelay = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.sendClipboard = reader.bool();
                             break;
                         }
                     default:

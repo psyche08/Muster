@@ -126,7 +126,8 @@ Tests (paths below Flowbar's Tests/FlowbarTests/)
 
   UniversalControlTests.swift   S2, S3, S6, S8, S10, S11 (muster-desk
                                 clipboard/tests.rs, muster-platform
-                                tests/pasteboard.rs), S13
+                                tests/pasteboard.rs, musterd
+                                tests/desk_service.rs), S13
   DeskArrangerTests.swift       S5
   DisplayControllerTests.swift  S1, S12 (muster-platform
                                 tests/monitors_helper.rs)
