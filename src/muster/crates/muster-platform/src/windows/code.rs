@@ -831,6 +831,11 @@ pub fn attach_code(session: String, source: receipt::Source) -> Result<Arc<dyn C
     let [(pid, start)] = windows[..] else {
         return Err(Stage::Process.fail(format!("{} verified top-level windows", windows.len())));
     };
+    // UIPI drops input to a process above this daemon's integrity level:
+    // a Definite refusal instead of presses that do nothing (ADR 0414).
+    if provider::elevated(pid) {
+        return Err(Stage::Process.fail("the app runs as administrator"));
+    }
     Ok(Arc::new(Code {
         process: ProcessIdentity { pid, start },
         session,

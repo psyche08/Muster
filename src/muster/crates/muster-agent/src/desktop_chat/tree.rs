@@ -89,3 +89,47 @@ impl AxTree {
             .collect::<String>()
     }
 }
+
+/// The state of a disclosure control, as the platform reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Disclosure {
+    Collapsed,
+    Expanded,
+    /// Some children shown: Windows' `PartiallyExpanded`.
+    Partial,
+    /// Nothing to disclose.
+    Leaf,
+}
+
+/// The state a press moves a disclosure to: it toggles, as `AXPress` does
+/// on macOS, and a leaf has nothing to toggle (ADR 0414). Windows used to
+/// expand whatever the state, so pressing an open disclosure did nothing.
+pub fn toggle_disclosure(state: Disclosure) -> Option<Disclosure> {
+    match state {
+        Disclosure::Collapsed | Disclosure::Partial => Some(Disclosure::Expanded),
+        Disclosure::Expanded => Some(Disclosure::Collapsed),
+        Disclosure::Leaf => None,
+    }
+}
+
+#[cfg(test)]
+mod disclosure_tests {
+    use super::*;
+
+    #[test]
+    fn a_press_toggles_a_disclosure_and_leaves_a_leaf_alone() {
+        assert_eq!(
+            toggle_disclosure(Disclosure::Collapsed),
+            Some(Disclosure::Expanded)
+        );
+        assert_eq!(
+            toggle_disclosure(Disclosure::Partial),
+            Some(Disclosure::Expanded)
+        );
+        assert_eq!(
+            toggle_disclosure(Disclosure::Expanded),
+            Some(Disclosure::Collapsed)
+        );
+        assert_eq!(toggle_disclosure(Disclosure::Leaf), None);
+    }
+}
