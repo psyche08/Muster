@@ -44,8 +44,22 @@ Two constraints shape where the observer runs:
 
 `muster-platform::macos::session_signals` runs one thread of its own,
 `muster-session-signals`, with a `CFRunLoop`. Nothing runs on musterd's main
-thread. The module compiles only on macOS (`macos/` is
-`#[cfg(target_os = "macos")]`); no other platform changes.
+thread. The code is in two modules:
+
+- `muster-platform::session_signals` is not gated to any platform and needs
+  no operating system: `Signal`, `Observed` (one reading), the edges between
+  two readings, what each power message means and how it is acknowledged,
+  and the will-sleep hooks. Its tests run on every host, the Linux job
+  included. Only macOS has an adapter so far, so on other systems its
+  crate-private parts serve only those tests; `lib.rs` allows dead code there
+  (`#[cfg_attr(not(target_os = "macos"), allow(dead_code))]`).
+- `muster-platform::macos::session_signals` compiles only on macOS (`macos/`
+  is `#[cfg(target_os = "macos")]`): the thread, its run loop, and the
+  IOKit, libnotify and Core Graphics calls. It re-exports `Signal`,
+  `Observed`, `WillSleepHook` and `WILL_SLEEP_BOUND`, so callers name one
+  module.
+
+No other platform behaves differently.
 
 ### Sources on that run loop
 
@@ -108,10 +122,13 @@ thread. The module compiles only on macOS (`macos/` is
 - `stop()` is idempotent and joins the thread; dropping the handle stops it.
   Teardown runs in reverse order on the signals thread: timer, notifications,
   nudge source, power port.
-- The system side is a private `Os` trait (register and deregister power,
-  watch and unwatch the session, read). `MacOs` is the real one; tests inject
-  a scripted one. The power acknowledgement is a function the power handler
-  is given, so tests see exactly which messages are acknowledged.
+- The system side is a private `Os` trait in the macOS module (register and
+  deregister power, watch and unwatch the session, read). `MacOs` is the real
+  one; tests inject a scripted one, so the run-loop tests drive transitions
+  without real power or session changes. They need a `CFRunLoop`, so they
+  run on macOS only.
+- The power acknowledgement is a function the OS-free power handler is
+  given, so tests on any host see exactly which messages are acknowledged.
 - Every C callback catches panics, so a panic in a sink or hook is logged and
   never unwinds into Core Foundation or IOKit.
 
@@ -159,6 +176,15 @@ No new user-visible text, protocol messages or proto field numbers.
 - A missed or late wake leaves a consumer's view stale until the next poll.
 - musterd's macOS tests that start a listening Desktop daemon now also start
   this thread with a real power registration; it stops with the daemon.
+- Before this change the musterd process read display state
+  (`CGMainDisplayID`, `CGDisplayCopyDisplayMode`) only for a Remote session;
+  the Locked Use cover's display reads run in the panel helper process, and
+  only during Locked Use. Every listening Desktop musterd on macOS, and every
+  macOS test that starts one, now calls `CGGetOnlineDisplayList` and
+  `CGDisplayIsAsleep` four times a second, whether or not anyone is
+  connected. A failed display-list read counts as "not asleep"; how these
+  calls behave in a process without a GUI session is not verified (see
+  Verification).
 - musterd logs through `env_logger` to `~/Library/Logs/Muster/musterd.log`
   (the LaunchAgent passes `--log`), not to the unified log, so device checks
   read that file.
@@ -167,18 +193,23 @@ No new user-visible text, protocol messages or proto field numbers.
 
 ### Run by the slice author (2026-12-09, this Mac, serial under the build lock)
 
+These are the runs after the review fixes (the OS-free split and the
+corrected claims below).
+
 - `cargo clean -p muster-core -p muster-proto -p muster-platform -p musterd`,
-  then `cargo check -p muster-platform -p musterd --tests`: clean. (A check
-  before cleaning `muster-core` failed with `TargetState`/`LocalPolicy`
-  field errors from another worktree's `muster-core` build in the shared
-  target directory, not from this change.)
-- `cargo clippy -p muster-platform -p musterd --tests`: no warning in the
-  changed files. Warnings already on `origin/main` remain in
-  `muster-agent/src/service/projection.rs`, `musterd/src/build_info.rs`,
-  `musterd/src/desktop_session/host.rs`, `musterd/src/service_access.rs`,
-  `musterd/src/desktop_tasks.rs` and `musterd/tests/access.rs`.
-- `cargo test -p muster-platform --lib session_signals`: 8 passed, five runs
-  in a row:
+  then `cargo check -p muster-platform -p musterd --tests`: clean. (Cleaning
+  `muster-core` and `muster-proto` too is deliberate: in the first round a
+  check failed with `TargetState`/`LocalPolicy` field errors from another
+  worktree's `muster-core` build in the shared target directory, not from
+  this change.)
+- `cargo clippy -p muster-platform -p musterd --tests` and `cargo clippy -p
+  muster-platform`: no warning in the changed files. Warnings already on
+  `origin/main` remain in `muster-agent/src/service/projection.rs`,
+  `musterd/src/build_info.rs`, `musterd/src/desktop_session/host.rs`,
+  `musterd/src/service_access.rs`, `musterd/src/desktop_tasks.rs` and
+  `musterd/tests/access.rs`.
+- `cargo test -p muster-platform --lib session_signals`: 9 passed, five runs
+  in a row. The OS-free tests, in `session_signals::tests`:
   - `maps_every_notification`: the IOKit values, which messages report which
     signal, and that only `kIOMessageCanSystemSleep` and
     `kIOMessageSystemWillSleep` are acknowledged (unknown messages, will
@@ -189,6 +220,10 @@ No new user-visible text, protocol messages or proto field numbers.
     bound; removed hooks do not run; idle sleep never waits for hooks.
   - `edges_report_each_change_once_after_the_baseline`, and an unreadable
     session reads locked.
+
+  The macOS adapter's tests, in `macos::session_signals::tests`:
+  - `observed_maps_the_session_dictionary`: a session dictionary reading maps
+    field by field, and an unreadable one reads locked.
   - `registers_once_and_stops`: one power registration and one session watch;
     stop releases them once, in reverse order; no poll after stop; a second
     stop and the drop release nothing again; dropping a running handle stops
@@ -201,9 +236,17 @@ No new user-visible text, protocol messages or proto field numbers.
   - `session_notification_polls_at_once`: with an hour-long timer, a nudge
     alone reports the console edge; a nudge after stop is harmless.
   - `real_registrations_start_and_stop`: the real IOKit, notify and Core
-    Graphics registrations are made and released; needs no GUI session.
-- `rustfmt` on the new file; `cargo fmt -p muster-platform -p musterd
-  --check` reports only files this change does not touch.
+    Graphics registrations are made and released, and a reading is taken.
+    It ran inside a GUI login session, and its assertion (a reading exists)
+    holds whether or not the session could be read, so it says nothing about
+    a process without a GUI session.
+- No Linux host or container was used. As evidence for the non-macOS build,
+  `session_signals.rs` alone was compiled with `rustc --edition 2024` against
+  `log`, as a non-macOS host sees it: as a library with the `allow(dead_code)`
+  and `-D warnings`, clean; without the allowance, only dead-code warnings
+  for the crate-private items the macOS adapter uses; as a test harness with
+  `-D warnings` and no allowance, clean, and its three tests passed.
+- `cargo fmt -p muster-platform --check`: clean.
 - `scripts/check-adr.sh origin/main`, `python3 scripts/check-public-content.py`,
   `python3 scripts/check-i18n.py`, `src/muster/scripts/check-layers.py`:
   pass.
@@ -215,8 +258,24 @@ No new user-visible text, protocol messages or proto field numbers.
   `cargo clippy --workspace --tests` and `cargo clippy -p musterd
   -p muster-platform`, with `RUSTFLAGS='-D warnings'`.
 - R: `cargo test -p muster-platform -p musterd`, then `cargo build
-  --workspace && cargo test --workspace --no-fail-fast` on macOS.
-- L+apple: the Linux job and `scripts/check-apple.sh`.
+  --workspace && cargo test --workspace --no-fail-fast` on macOS. The six
+  adapter tests run only here; that includes `registers_once_and_stops`,
+  which the plan does not mark as macOS-only, because it starts the
+  run-loop thread.
+- L+apple: the Linux job and `scripts/check-apple.sh`. The Linux job is the
+  first real non-macOS build of `session_signals.rs` (its lib build under
+  `-D warnings` relies on the `allow(dead_code)`), and it runs the three
+  OS-free tests.
+
+### Not verified, and not shown by the tests
+
+- How the Core Graphics reads (`CGSessionCopyCurrentDictionary`,
+  `CGGetOnlineDisplayList`, `CGDisplayIsAsleep`) and the notify
+  registrations behave in a process without a GUI session (an SSH login, a
+  LaunchDaemon-like context): whether they fail, what they read and what
+  they log. Every run above was inside a GUI login session. The code counts
+  a failed display-list read as "not asleep" and an unreadable session as
+  locked, but no run without a GUI session has shown which case occurs.
 
 ### Device acceptance (owner, signed build on Mac-A): pending
 

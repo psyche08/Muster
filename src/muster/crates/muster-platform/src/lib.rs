@@ -10,6 +10,11 @@ pub mod locked_use;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod native_chat;
 pub mod probe;
+// The OS-free part of the session signals (ADR 0427). Only macOS has an
+// adapter so far; elsewhere its crate-private parts serve only its tests,
+// which run on every host.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub mod session_signals;
 pub mod signer;
 #[cfg(windows)]
 mod windows;
