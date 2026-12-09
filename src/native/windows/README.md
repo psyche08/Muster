@@ -201,4 +201,4 @@ The MSI installs files under the protected x64 Program Files directory at Muster
 
     src\native\windows\installer\Install-MsiChannel.ps1 -Msi D:\release\Muster-1.6.5-x64.msi
 
-The script removes service registrations a portable installation made, installs the MSI for the enrolled account (`-Account`, by default the account the portable MusterNetwork service runs for) and registers the console worker task. Afterwards Muster checks for signed patches every hour and installs them from the standard account without UAC.
+The script removes service registrations a portable installation made, installs the MSI for the enrolled account (`-Account`, by default the account the portable MusterNetwork service runs for), gives MusterStream its service SID, registers the console worker task and restarts MusterStream. Afterwards Muster checks for signed patches every hour and installs them from the standard account without UAC.
