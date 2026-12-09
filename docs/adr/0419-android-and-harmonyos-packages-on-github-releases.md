@@ -83,12 +83,18 @@ Android and HarmonyOS version names to it).
   - The release keystore must be created and kept by the owner. Losing it
     means every phone must uninstall before the next release.
 - HarmonyOS:
-  - Consumer phones cannot install a downloaded HAP.
-  - The HAP the current automatic debug signature produces names the phones
-    in its profile and expires after 14 days.
-  - The release page therefore serves people who install with `hdc` or
-    DevEco onto a phone in that profile.
-  - Wider installation needs AppGallery or an enterprise profile, which is
+  - The published HAP is signed with the owner's own Huawei release
+    certificate and a release profile for `dev.linsheng.muster` whose
+    distribution type is `internaltesting` and which lists device IDs. The
+    signing material stays on the release Mac, outside the repository. This
+    is not DevEco's automatic debug signature, so the 14-day debug profile
+    does not apply.
+  - Only the devices that profile lists can install the HAP. `hdc install`
+    works for them.
+  - Whether a listed phone can install a HAP downloaded from the release
+    page without `hdc` is unverified. Until it is, the release page serves
+    people who install with `hdc` or DevEco onto a listed phone.
+  - Phones the profile does not list need AppGallery distribution, which is
     out of scope here.
 - A release published without a phone package still lets phones find the
   newest earlier release that has one.
@@ -118,9 +124,14 @@ Android and HarmonyOS version names to it).
 - **Gradle.** `./gradlew :app:signingReport` shows no release signing
   config without `MUSTER_ANDROID_SIGNING`. With a stand-in properties file
   it shows the `release` config. `assembleRelease` was not built.
+- **HarmonyOS signing.** The integration session reported that on 2026-12-09
+  a HAP signed with the owner's release certificate and `internaltesting`
+  profile installed with `hdc` and launched on the owner's HarmonyOS phone.
+  That was a build installed directly, not a package published on a release.
 - **Pending:**
   - creating the Android release key;
   - the first `--publish` with a product release;
   - Android installation from the release page;
-  - HarmonyOS installation with `hdc`;
+  - HarmonyOS installation of a published HAP, with `hdc` and from the
+    release page without it;
   - the dialog on both phones when a newer release carries their package.
