@@ -23,6 +23,13 @@ decides anything; it signs when asked.
   and has ColorSync put every table back. Public CoreGraphics only; nothing
   is sent to the display. Rust decides which display is blackened and when
   (`muster-platform/src/macos/cover.rs`).
+- `Display/Monitors.m`: the display calls of the monitors helper,
+  `muster-panel --monitors` (ADR 0432), made by
+  `muster-platform/src/macos/monitors_helper.rs`: display enumeration with
+  NSScreen names, the reconfiguration callback, DisplayServices levels,
+  gamma tables, and DDC/CI over IOAVService I2C (on the helper's one DDC
+  worker thread). Private symbols are looked up at run time. Rust decides
+  every level, frame, deadline and verification.
 - `Notice/Notice.m`: the top-right notice panel that
   `muster-platform/src/macos/notice.rs` shows in its helper process
   (`muster-panel --muster-notice`, from the bundle's `Contents/Helpers`:

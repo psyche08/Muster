@@ -7,6 +7,9 @@
 //! wait for the P0 device checks in docs/P0-validation.md.
 
 pub mod locked_use;
+// The monitors helper's protocol (ADR 0432): OS-free, so it is checked on
+// every host; the helper and its client are macOS-only.
+pub mod monitors_wire;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod native_chat;
 pub mod probe;
