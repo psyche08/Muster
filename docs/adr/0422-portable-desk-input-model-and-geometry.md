@@ -131,6 +131,8 @@ whose numbered decisions are unrelated.
 This slice adds `docs/third-party/flowbar-MIT.txt`, the MIT notice R4 and
 owner decision 7 require for logic ported from Flowbar: the standard MIT text
 with Flowbar's copyright line, in the layout of `docs/third-party/orca-MIT.txt`.
+ADR 0421 adds the same file with the same licence text followed by the list of
+Flowbar files that Muster ports; where both land, that fuller copy is kept.
 
 No protobuf schema changes; no field numbers are used. No user-visible text
 is added (errors are typed; a later UI slice maps them to catalog keys).
@@ -222,7 +224,7 @@ is added (errors are typed; a later UI slice maps them to catalog keys).
 - `cargo fmt --all --check` (three failures already on `main` are not from
   this slice).
 - The combined branch with the sibling slices: one
-  `docs/third-party/flowbar-MIT.txt` (identical if a sibling adds it too), one
+  `docs/third-party/flowbar-MIT.txt` (ADR 0421's fuller copy wins), one
   `docs/DESK_INPUT_SPEC.md` with Appendix B, ADR index order with
   0418–0421, and `MODULES.md` merges.
 
