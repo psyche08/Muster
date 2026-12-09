@@ -2494,6 +2494,7 @@ dependencies = [
  "log",
  "muster-agent",
  "muster-core",
+ "muster-desk",
  "muster-linux-tpm",
  "muster-paths",
  "muster-proto",

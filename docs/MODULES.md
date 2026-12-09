@@ -55,7 +55,7 @@ muster-agent     → proto, core                muster-terminal → proto, core
 muster-browser   → paths                      muster-web   → (none)
 muster-desk      → core (Universal Control input model and desk geometry, ADR 0422)
 muster-secure-surface → local (Windows view-only helper, ADR 0397)
-muster-platform  → proto, agent, store, core, windows-tpm, linux-tpm
+muster-platform  → proto, agent, store, core, desk, windows-tpm, linux-tpm
 muster-linux-tpm → core (the Linux TPM device key, ADR 0404)
 musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs
 muster-acp       → agent, proto, rpc

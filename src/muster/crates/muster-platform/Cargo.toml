@@ -32,6 +32,8 @@ muster-proto = { path = "../muster-proto" }
 muster-agent = { path = "../muster-agent" }
 muster-store = { path = "../muster-store" }
 muster-core = { path = "../muster-core" }
+# The desk engine the macOS input adapter serves (ADR 0424).
+muster-desk = { path = "../muster-desk" }
 anyhow.workspace = true
 tokio.workspace = true
 async-trait = "0.1"

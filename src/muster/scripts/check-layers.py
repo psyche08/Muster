@@ -54,7 +54,7 @@ ALLOWED = {
     # macOS shim and its adapter live in muster-platform.
     "muster-desk": {"muster-core"},
     # OS adapters: what only the operating system provides, behind traits.
-    "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core"},
+    "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core", "muster-desk"},
     # Composition: the daemon and its command line.
     "muster-secure-surface": {"muster-local"},
     "musterd": {
