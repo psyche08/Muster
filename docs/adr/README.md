@@ -523,3 +523,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0406](0406-dismiss-the-setup-sheet-before-restarting.md) | Accepted; source tests recorded, signed installed acceptance pending | Dismiss the setup sheet before restarting the Mac app |
 | [0407](0407-product-version-1-6-1.md) | Accepted; released | Release 1.6.1 from main |
 | [0408](0408-windows-remote-stream-settings.md) | Accepted | Configure the embedded Windows Remote viewer |
+| [0415](0415-cli-stream-format-compatibility.md) | Accepted; source tests on the build Mac and Linux container, installed acceptance pending | Read every frame current Claude Code and Codex CLIs send |

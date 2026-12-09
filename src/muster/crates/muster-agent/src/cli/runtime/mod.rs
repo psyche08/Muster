@@ -69,6 +69,16 @@ struct Session {
     model: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     effort: String,
+    /// Claude: the content blocks recent messages have shown, by message
+    /// id. Claude Code sends one `assistant` frame per block, so a block's
+    /// API index is the count of blocks its message showed before it
+    /// (ADR 0415). The most recent few messages only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    claude_blocks: Vec<(String, usize)>,
+    /// The journal item of a provider retry notice still open; its turn's
+    /// end clears it (ADR 0415).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    retry: String,
 }
 /// What a create may ask for beyond its directory and agent; see
 /// `OrcaCreateRequest` fields 5-7. The default is a session in the named
@@ -393,6 +403,8 @@ impl NativeRuntime {
             usage_total: None,
             model: options.model.clone(),
             effort: String::new(),
+            claude_blocks: Vec::new(),
+            retry: String::new(),
         };
         let tx = store.db.transaction().map_err(db_error)?;
         tx.execute(
@@ -1314,6 +1326,9 @@ impl NativeRuntime {
             _ => return Err(Error::Invalid("Reply does not match this prompt".into())),
         };
         let mut body = item["body"].clone();
+        if body["async"] == true {
+            return self.answer_async(id, &item, reply).await;
+        }
         let s = self.session(id)?;
         if body["resolution"]["state"] != "pending" || body["generation"] != s.generation {
             return Err(Error::Conflict(
@@ -1350,10 +1365,37 @@ impl NativeRuntime {
         process.write(result).await.map_err(|_| unknown())?;
         Ok(())
     }
-    fn event(&self, id: &str, generation: &str, frame: &Value) -> Result<(), Error> {
+    /// Answers questions an agent asked without waiting (`delivery:
+    /// async`): the answer is the next message of the conversation, so it
+    /// needs no waiting child, only an idle session (ADR 0415).
+    async fn answer_async(
+        &self,
+        id: &str,
+        item: &Value,
+        reply: PromptReply<'_>,
+    ) -> Result<(), Error> {
+        let item_id = string(item, "itemId")?;
+        let mut body = item["body"].clone();
+        let later = self.items(id)?.iter().any(|i| {
+            i["sequence"].as_i64() > item["sequence"].as_i64()
+                && i["itemId"].as_str().is_some_and(|k| k.starts_with("user:"))
+        });
+        if body["resolution"]["state"] != "open" || later {
+            return Err(Error::Conflict("Questions were already answered".into()));
+        }
+        let text = translate::async_answer(&body, reply)?;
+        self.send(id, &format!("answer:{}", hex::encode(&item_id)), &text)
+            .await?;
+        body["resolution"]["state"] = json!("resolved");
+        self.item(id, &item_id, body)
+    }
+    /// Journals one provider frame. `Some` is a reply the child needs at
+    /// once: an answer to a request Muster cannot put to the person
+    /// (ADR 0415).
+    fn event(&self, id: &str, generation: &str, frame: &Value) -> Result<Option<Value>, Error> {
         let s = self.session(id)?;
         if s.generation != generation {
-            return Ok(());
+            return Ok(None);
         }
         translate::event(self, &s, frame)
     }

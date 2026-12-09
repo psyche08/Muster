@@ -15,7 +15,11 @@ pub(super) fn project(
 ) -> Result<(Vec<AgentMessage>, Vec<PendingInteraction>), Error> {
     let mut messages = Vec::new();
     let mut pending = Vec::new();
-    for item in items {
+    // Questions asked without waiting stay open until the next message.
+    let last_sent = items
+        .iter()
+        .rposition(|i| i["itemId"].as_str().is_some_and(|k| k.starts_with("user:")));
+    for (position, item) in items.iter().enumerate() {
         let key = string(item, "itemId")?;
         let body = &item["body"];
         let mut summary = None;
@@ -48,13 +52,18 @@ pub(super) fn project(
                     part.id = format!("{}:{index}", hex::encode(&key));
                     match block["type"].as_str() {
                         Some("text") => {
-                            part.text = block["text"].as_str().unwrap_or_default().into()
+                            let text = block["text"].as_str().unwrap_or_default();
+                            // An answer to async questions reads as its answers.
+                            part.text = (role == "user")
+                                .then(|| crate::questions::reply_text(text))
+                                .flatten()
+                                .unwrap_or_else(|| text.into());
                         }
                         Some("tool-call") => {
                             part.kind = "tool_call".into();
                             part.tool_name = block["name"].as_str().unwrap_or("tool").into();
                             part.tool_call_id = block["id"].as_str().unwrap_or(&key).into();
-                            part.text = block["input"].to_string();
+                            part.text = input_text(&block["input"]);
                         }
                         Some("tool-result") => {
                             part.kind = "tool_result".into();
@@ -92,7 +101,7 @@ pub(super) fn project(
                 row.kind = "tool_call".into();
                 row.tool_name = body["name"].as_str().unwrap_or("tool").into();
                 row.tool_call_id = body["callId"].as_str().unwrap_or(&key).into();
-                row.text = body["input"].to_string();
+                row.text = input_text(&body["input"]);
                 row.tool_status = tool_status(&body["state"]).into();
                 messages.push(row.clone());
                 if body["output"].is_object()
@@ -122,6 +131,15 @@ pub(super) fn project(
                 if row.text.is_empty() {
                     row.text = body["path"].as_str().unwrap_or_default().into();
                 }
+            }
+            // Async questions the next message answered or passed by: the
+            // agent's message already says what it asked.
+            Some("question")
+                if body["async"] == true
+                    && (body["resolution"]["state"] != "open"
+                        || last_sent.is_some_and(|sent| sent > position)) =>
+            {
+                continue;
             }
             Some("approval" | "question") => {
                 row.text = [
@@ -170,7 +188,7 @@ pub(super) fn project(
                         });
                     }
                 } else if body["kind"] == "question"
-                    && body["resolution"]["state"] == "pending"
+                    && (body["resolution"]["state"] == "pending" || body["async"] == true)
                     && body["questions"].is_array()
                 {
                     let questions = body["questions"]
@@ -216,7 +234,23 @@ pub(super) fn project(
                     );
                 }
             }
-            Some("status") => row.text = body["text"].as_str().unwrap_or_default().into(),
+            Some("status") => {
+                row.text = body["text"].as_str().unwrap_or_default().into();
+                // A notice its turn ended, such as a retry that recovered.
+                if row.text.is_empty() {
+                    continue;
+                }
+            }
+            // A Codex turn's plan, as Claude Desktop's plan card shows one.
+            Some("plan") => {
+                row.role = "assistant".into();
+                row.kind = "provider_card".into();
+                row.tool_name = crate::claude_cards::PLAN.into();
+                row.text = plan_text(&body["steps"]);
+                if row.text.is_empty() {
+                    continue;
+                }
+            }
             Some("turn") => {
                 row.kind = "turn_status".into();
                 row.text = format!("Turn: {}", body["state"].as_str().unwrap_or("unknown"));
@@ -230,7 +264,7 @@ pub(super) fn project(
             Some("usage") => continue,
             _ => row.text = "[Unsupported CLI journal item]".into(),
         }
-        if let Some(agent) = item["agentId"].as_str() {
+        if let Some(agent) = body["agentId"].as_str().or(item["agentId"].as_str()) {
             row.text = format!("[Subagent {agent}]\n{}", row.text);
         }
         messages.push(row);
@@ -261,6 +295,42 @@ fn turn_summary(key: &str, usage: &Value, ts_unix: u64) -> Option<AgentMessage> 
         )),
         ..Default::default()
     })
+}
+/// A tool call's input as a row shows it: a string as it is, anything
+/// else as JSON.
+fn input_text(input: &Value) -> String {
+    input
+        .as_str()
+        .map_or_else(|| input.to_string(), str::to_owned)
+}
+/// Plan steps as a plan card lists them: `- ✓ done`, `- ◉ doing`,
+/// `- ○ to do`.
+fn plan_text(steps: &Value) -> String {
+    let escape = |s: &str| {
+        s.replace('\\', "\\\\")
+            .replace('[', "\\[")
+            .replace(']', "\\]")
+            .replace('*', "\\*")
+            .replace('`', "\\`")
+            .replace('<', "&lt;")
+    };
+    steps
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|step| {
+            let text = step["step"].as_str()?.trim();
+            (!text.is_empty()).then(|| {
+                let mark = match step["status"].as_str() {
+                    Some("completed") => "✓",
+                    Some("inProgress" | "in_progress") => "◉",
+                    _ => "○",
+                };
+                format!("- {mark} {}", escape(text))
+            })
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 fn bounded(value: &Value) -> String {
     let mut text = value["head"].as_str().unwrap_or_default().to_string();

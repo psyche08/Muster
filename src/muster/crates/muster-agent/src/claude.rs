@@ -1304,14 +1304,73 @@ fn strip_ansi(text: &str) -> String {
 /// The notice a `system` record stands for, compactly: an API error and the
 /// retry it caused, the errors of the hooks that ran when a turn stopped
 /// (none: nothing to show), a refusal that made Claude Code retry with
-/// another model.
+/// another model, a compaction and its token counts, an informational
+/// line. Transcripts name fields in camelCase; `--output-format
+/// stream-json` frames name the same ones in snake_case (ADR 0415).
 pub(crate) fn system_notice(record: &Value) -> Option<String> {
     if record["type"] != "system" {
         return None;
     }
     let line =
         |text: &str| crate::text::clip(&text.split_whitespace().collect::<Vec<_>>().join(" "), 300);
+    let tokens = |n: u64| {
+        if n >= 1000 {
+            format!("{}k", (n + 500) / 1000)
+        } else {
+            n.to_string()
+        }
+    };
     match record["subtype"].as_str()? {
+        "compact_boundary" => {
+            let meta = if record["compact_metadata"].is_object() {
+                &record["compact_metadata"]
+            } else {
+                &record["compactMetadata"]
+            };
+            let count = |snake: &str, camel: &str| meta[snake].as_u64().or(meta[camel].as_u64());
+            let mut detail = Vec::new();
+            if let Some(trigger) = meta["trigger"].as_str().map(line).filter(|s| !s.is_empty()) {
+                detail.push(trigger);
+            }
+            match (
+                count("pre_tokens", "preTokens"),
+                count("post_tokens", "postTokens"),
+            ) {
+                (Some(pre), Some(post)) => {
+                    detail.push(format!("{} → {} tokens", tokens(pre), tokens(post)))
+                }
+                (Some(pre), None) => detail.push(format!("{} tokens before", tokens(pre))),
+                _ => {}
+            }
+            Some(if detail.is_empty() {
+                "Context compacted".into()
+            } else {
+                format!("Context compacted ({})", detail.join(", "))
+            })
+        }
+        // A stream-json retry notice: the attempt, the limit and the error
+        // that caused it, which may be only an HTTP status.
+        "api_retry" => {
+            let head = match (record["attempt"].as_u64(), record["max_retries"].as_u64()) {
+                (Some(attempt), Some(max)) => format!("API error, retry {attempt}/{max}"),
+                _ => "API error, retrying".to_string(),
+            };
+            let error = &record["error"];
+            let detail = error["message"]
+                .as_str()
+                .or_else(|| error.as_str())
+                .map(line)
+                .filter(|s| !s.is_empty())
+                .or_else(|| record["error_status"].as_u64().map(|s| format!("HTTP {s}")));
+            Some(match detail {
+                Some(detail) => format!("{head}: {detail}"),
+                None => head,
+            })
+        }
+        "informational" => record["content"]
+            .as_str()
+            .map(line)
+            .filter(|s| !s.is_empty()),
         "api_error" => {
             let error = &record["error"];
             let detail = error["formatted"]
@@ -1917,6 +1976,9 @@ mod record_gap_tests {
                 "originalModel":"model-large","fallbackModel":"model-small","content":"retrying"}),
             json!({"type":"system","subtype":"api_error","isSidechain":true,"error":{"message":"hidden"}}),
             json!({"type":"system","subtype":"turn_duration","durationMs":5}),
+            json!({"type":"system","subtype":"compact_boundary","content":"Conversation compacted",
+                "compactMetadata":{"trigger":"auto","preTokens":151_234,"postTokens":9_800,"durationMs":40}}),
+            json!({"type":"system","subtype":"informational","level":"notice","content":"Session  resumed\nafter  a pause"}),
         ]);
         let notices: Vec<_> = viewer
             .poll()
@@ -1936,8 +1998,27 @@ mod record_gap_tests {
                 "API error: Overloaded",
                 "Stop hook errors (2): check.sh failed: exit 1",
                 "Model refusal fallback: model-large → model-small",
+                "Context compacted (auto, 151k → 10k tokens)",
+                "Session resumed after a pause",
             ]
         );
+        // The same notices as `--output-format stream-json` frames name them.
+        for (frame, shown) in [
+            (
+                json!({"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":800}}),
+                "Context compacted (manual, 800 tokens before)",
+            ),
+            (
+                json!({"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":529,"error":"overloaded_error"}),
+                "API error, retry 1/10: overloaded_error",
+            ),
+            (
+                json!({"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"error_status":500}),
+                "API error, retry 3/10: HTTP 500",
+            ),
+        ] {
+            assert_eq!(system_notice(&frame).as_deref(), Some(shown));
+        }
     }
 
     #[test]
