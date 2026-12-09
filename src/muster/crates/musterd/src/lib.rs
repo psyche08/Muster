@@ -10,6 +10,7 @@ mod blackout;
 pub mod browser;
 pub mod build_info;
 pub mod cloud_http;
+mod composer_suggestion;
 #[cfg(target_os = "macos")]
 pub mod ghostty;
 pub mod handler;
@@ -485,7 +486,16 @@ impl Daemon {
         )
         .await?;
         let (changed, _) = broadcast::channel(64);
+        // Claude Desktop's own suggestion is read before the fork (ADR 0442);
+        // the reader needs the daemon, which exists only after the service.
+        let mut desktop_first = None;
         let agent = config.agent.clone().map(|mut agent| {
+            if let Some(fallback) = agent.predictor.take() {
+                let first = Arc::new(composer_suggestion::DesktopFirst::new(fallback));
+                agent.predictor =
+                    Some(first.clone() as Arc<dyn muster_agent::prediction::Predictor>);
+                desktop_first = Some(first);
+            }
             agent.side_chat_db = Some(config.dir.join("side-chats.sqlite"));
             agent.history_cache = Some(config.dir.join("history-index"));
             agent.muster_archive = Some(config.dir.join("session-archive.json"));
@@ -605,6 +615,11 @@ impl Daemon {
             desktop_tasks: Default::default(),
             agent_operations: crate::agent_bridge::ProviderQueues::default(),
         });
+        if let Some(first) = &desktop_first {
+            first.attach(Arc::new(composer_suggestion::DaemonRead(Arc::downgrade(
+                &daemon,
+            ))));
+        }
         if daemon.config.listen && cfg!(target_os = "macos") {
             // No bridge listener exists yet, so launchers from a previous bridge
             // process cannot belong to an active turn.
