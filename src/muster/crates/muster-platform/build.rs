@@ -38,6 +38,7 @@ fn main() {
         ("Notice/Notice.m", "notice.o"),
         ("Vision/Vision.m", "vision.o"),
         ("Process/AppHost.m", "apphost.o"),
+        ("Input/DeskInput.m", "desk_input.o"),
     ] {
         let shim = sources.join(source);
         println!("cargo:rerun-if-changed={}", shim.display());
@@ -79,6 +80,7 @@ fn main() {
         "ScreenCaptureKit",
         "ImageIO",
         "CoreGraphics",
+        "Carbon",
     ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
