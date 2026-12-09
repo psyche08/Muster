@@ -94,6 +94,15 @@ advertises `agent.cli.options.v1`.
   rows. SQLite has one owner. Exclusive journal ownership and per-child
   generation checks reject stale callbacks after restart. No persisted
   PID is used to find or signal a process.
+- Every child after the first continues the provider's conversation
+  (ADR 0410). Muster names a Claude conversation with `--session-id` before
+  its first child starts and journals that UUID, so later children start with
+  `--resume <uuid>`, which keeps the ID. A Codex thread is resumed with
+  `thread/resume` and `excludeTurns`, because Muster reads its own journal.
+  When the CLI no longer has the conversation, for example after Claude Code
+  deleted an old transcript, a session that never got an answer starts again
+  under the same name. A session with answers refuses the send and says why.
+  It never continues silently in a new conversation.
 - The UI receives Muster messages and question/approval cards, never provider
   JSON used to infer authority. Revisions update existing rows; Markdown,
   reasoning, tool calls/results, diffs and turn outcomes use typed Rust projections.
@@ -120,7 +129,9 @@ subprocess fixture, including ambiguous delivery, persistence and expired prompt
 
 The ignored `installed_native_cli_handshakes_without_inference` test runs real
 native CLI startup/initialization with isolated `CODEX_HOME` and
-`CLAUDE_CONFIG_DIR`; it does not make model requests. A successful handshake,
+`CLAUDE_CONFIG_DIR`; it does not make model requests. The ignored
+`installed_claude_resume_refusal_is_recognized_without_inference` test checks
+the installed Claude Code's refusal of a missing `--resume` the same way. A successful handshake,
 source tests and an Apple UI build do not establish signed distribution,
 installation, or phone-to-host inference end-to-end acceptance.
 
