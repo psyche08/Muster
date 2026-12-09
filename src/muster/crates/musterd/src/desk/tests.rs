@@ -308,17 +308,17 @@ async fn set_policy_preserves_desk() {
     else {
         panic!("expected the policy");
     };
-    assert_eq!(saved.desk, Some(view(&kept)));
+    assert_eq!(saved.desk, Some(Box::new(view(&kept))));
 
     saved.allow_locked_control = true;
     let mut dropped = saved.clone();
     dropped.desk = None;
     let mut forged = saved.clone();
-    forged.desk = Some(v1::DeskPolicy {
+    forged.desk = Some(Box::new(v1::DeskPolicy {
         enabled: true,
         grants: vec![entry(f.mac_c, true, true, true)],
         ..Default::default()
-    });
+    }));
     for policy in [dropped, forged] {
         let Resp::Policy(answer) = local
             .call(Req::PolicySet(v1::PolicySetRequest {
@@ -329,7 +329,7 @@ async fn set_policy_preserves_desk() {
         else {
             panic!("expected the policy");
         };
-        assert_eq!(answer.desk, Some(view(&kept)));
+        assert_eq!(answer.desk, Some(Box::new(view(&kept))));
         assert_eq!(desk(daemon), kept);
         assert_eq!(daemon.store().policy().unwrap().desk, kept);
         assert_eq!(daemon.desk.generation(), generation);
@@ -432,7 +432,7 @@ async fn desk_policy_shown_to_the_local_owner_only() {
     let f = fixture().await;
     let daemon = &f.daemon;
     apply(daemon, Op::AddMember(entry(f.mac_c, true, false, true))).unwrap();
-    let shown = Some(view(&desk(daemon)));
+    let shown = Some(Box::new(view(&desk(daemon))));
     assert_eq!(daemon.policy_view_for(Principal::Local).desk, shown);
     let remote = daemon.policy_view_for(Principal::Remote(f.mac_b));
     assert_eq!(remote.desk, None);

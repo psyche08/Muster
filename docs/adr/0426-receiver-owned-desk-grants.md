@@ -108,6 +108,9 @@ adapter arrive in later slices.
   (`DeskStatus`); `Event.desk = 346` streams `DeskStatus` while
   `DeskRequest.watch` is `true`, on every change and when an invite expires,
   and the call ends with `Ack` on cancel. Every operation is `LocalOnly`.
+  `muster-proto/build.rs` boxes `Policy.desk`, so the desk policy does not
+  size every `Req` through `PolicySet` (inline, it grew the oneof to 288 bytes
+  and tripped clippy's `large_enum_variant` on `musterd`'s Locked Use queue).
   Operations in this slice:
   - `watch` (`false` answers once);
   - `add_member`: the peer must be another active desktop of this network;
