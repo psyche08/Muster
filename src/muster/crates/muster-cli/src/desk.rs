@@ -390,7 +390,6 @@ mod tests {
         }
     }
 
-    /// What `muster desk layout` prints, `--apply` reads back unchanged.
     /// `options --send-clipboard` sets the sender's switch alone (ADR 0431).
     #[test]
     fn desk_options_send_clipboard_alone() {
@@ -413,6 +412,7 @@ mod tests {
         assert!(desk(&["options", "--send-clipboard", "maybe"]).is_err());
     }
 
+    /// What `muster desk layout` prints, `--apply` reads back unchanged.
     #[test]
     fn printed_layout_applies_as_is() {
         let layout = v1::DeskLayoutApply {

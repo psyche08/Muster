@@ -32,9 +32,10 @@
 //!
 //! **Clipboard.** [`Clipboard`] (ADR 0431) runs the pasteboard helper and
 //! the clip streams; the engine gives it each peer's [`Route`] (the
-//! sender's gate) and [`FenceFacts`] (the receiver's), ends every transfer
-//! when the run stops or changes epoch, and binds clip streams to their
-//! control link as it binds input streams.
+//! sender's gate) and [`FenceFacts`] (the receiver's), lets the helper read
+//! copies only while some route allows one, ends every transfer when the
+//! run stops or changes epoch, and binds clip streams to their control link
+//! as it binds input streams.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
@@ -417,7 +418,8 @@ impl Engine {
             }
         }
         self.shutdown();
-        // "Pause Sharing and Quit" too ends the pasteboard helper.
+        // The desk service or musterd stops: the pasteboard helper ends
+        // before the engine does.
         self.clip.shutdown().await;
     }
 
@@ -2642,8 +2644,9 @@ impl Engine {
 
     /// The helper runs only while this Mac takes part and some grant has
     /// `clipboard` (desk-and-displays §3); a pause, a stop or the last
-    /// clipboard right gone ends it and every transfer. Each transfer's
-    /// gate is checked again (§6.3, §6.7).
+    /// clipboard right gone ends it and every transfer. It reads a copy
+    /// only while some peer could take it now (§6.3). Each transfer's gate
+    /// is checked again (§6.3, §6.7).
     fn clip_tick(&mut self, daemon: &Arc<Daemon>, locked: bool, now: Instant) {
         let run_active = self.replica.run().active();
         let wanted = {
@@ -2657,10 +2660,17 @@ impl Engine {
             )
         };
         self.clip.want(wanted, now);
-        if !wanted || !self.clip.busy() {
+        if !wanted || !self.clip.features().has(Features::CLIP) {
             return;
         }
         let routes = self.clip_routes(daemon, locked);
+        // With "Send this Mac's clipboard" off, this Mac locked or covered,
+        // or no peer available, no copy could be sent: none is read.
+        self.clip
+            .set_reading(routes.values().any(|route| route.allowed));
+        if !self.clip.busy() {
+            return;
+        }
         self.clip.recheck_sending(&routes);
         let facts: HashMap<DeviceId, FenceFacts> = self
             .clip

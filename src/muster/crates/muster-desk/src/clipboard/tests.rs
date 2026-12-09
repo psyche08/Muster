@@ -275,6 +275,55 @@ fn representations_kept_remote_write_not_echoed() {
     assert_eq!(read(&mut board).content, Content::Unsupported);
 }
 
+/// While nothing this Mac copies could be sent, the watcher never reads
+/// the board, and a copy made then is not sent once reading is back on
+/// (§6.3, ADR 0431).
+#[test]
+fn not_reading_reads_nothing_and_sends_nothing_later() {
+    let mut board = FakeBoard::default();
+    let mut watcher = Watcher::new(board.change_count());
+    assert!(watcher.reading());
+    board.copy(&[&[(STRING, b"first")]]);
+    assert_eq!(watcher.poll(&mut board), Some(Clip::text("first")));
+    let reads = board.reads;
+
+    // Off: copies are followed by change count alone.
+    watcher.set_reading(false);
+    assert!(!watcher.reading());
+    board.copy(&[&[(STRING, b"while off")]]);
+    assert_eq!(watcher.poll(&mut board), None);
+    board.copy(&[&[(PNG, b"\x89PNG")]]);
+    assert_eq!(watcher.poll(&mut board), None);
+    // A clip from another Mac is still written, and is still no copy.
+    assert!(watcher.apply(&mut board, &Clip::text("from Mac-B")));
+    assert_eq!(watcher.poll(&mut board), None);
+    board.copy(&[&[(STRING, b"just before")]]);
+    assert_eq!(board.reads, reads);
+
+    // Back on: the first poll takes the board as seen.
+    watcher.set_reading(true);
+    assert!(!watcher.reading());
+    assert_eq!(watcher.poll(&mut board), None);
+    assert!(watcher.reading());
+    assert_eq!(board.reads, reads);
+    assert_eq!(watcher.copied(), 1);
+
+    // The next copy is sent, even one equal to the last copy sent: the
+    // board held other things in between.
+    board.copy(&[&[(STRING, b"first")]]);
+    assert_eq!(watcher.poll(&mut board), Some(Clip::text("first")));
+    assert_eq!(watcher.copied(), 2);
+
+    // Off and on again between two polls: the copy in between is not sent.
+    watcher.set_reading(false);
+    board.copy(&[&[(STRING, b"between")]]);
+    watcher.set_reading(true);
+    assert_eq!(watcher.poll(&mut board), None);
+    board.copy(&[&[(STRING, b"after")]]);
+    assert_eq!(watcher.poll(&mut board), Some(Clip::text("after")));
+    assert_eq!(watcher.copied(), 3);
+}
+
 #[test]
 fn chunking_rejects_missing_and_unsupported() {
     let value = Clip::text(&"a".repeat(100_000));

@@ -78,6 +78,18 @@ mod pasteboard {
         assert!(wait.is_err(), "expected no notice, got {wait:?}");
     }
 
+    /// The client reports the next copy.
+    async fn reading(client: &PasteboardClient) {
+        let wait = async {
+            while !client.reading().await {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(3), wait)
+            .await
+            .expect("the client reads");
+    }
+
     #[test]
     fn native_board_reads_and_writes_items() {
         let mut private = Private::new("native");
@@ -127,6 +139,15 @@ mod pasteboard {
             .await
             .expect("the pasteboard helper starts");
         let board = &mut private.board;
+
+        // Reading starts off: a copy is not reported, not even once reading
+        // is turned on (ADR 0431).
+        assert!(board.write(&[item(&[(STRING, b"before reading")])]));
+        quiet(&mut notices).await;
+        client.set_reading(true);
+        reading(&client).await;
+        quiet(&mut notices).await;
+        assert_eq!(client.counts().await, (0, 0));
 
         // A copy, written as an app writes it: every supported
         // representation of every item arrives, other types do not.

@@ -374,8 +374,10 @@ const BOARD_POLL: Duration = Duration::from_millis(25);
 /// A pasteboard in memory behind a stand-in for `muster-panel
 /// --desk-pasteboard` (ADR 0431). The stand-in runs the real watcher of
 /// `muster_desk::clipboard`, so a copy is reported once, concealed and
-/// remote copies never, and a clip from another Mac is written with the
-/// remote marker. Clones share the board.
+/// remote copies never, a clip from another Mac is written with the
+/// remote marker, and the board is read only while musterd lets the
+/// helper read; like the real client, it starts not reading. Clones share
+/// the board.
 #[derive(Clone, Default)]
 pub struct FakePasteboard {
     shared: Arc<Mutex<FakeBoard>>,
@@ -395,6 +397,8 @@ struct FakeBoard {
 struct Contents {
     change: i64,
     items: Vec<Item>,
+    /// Times a watcher read the board's contents.
+    reads: u64,
 }
 
 impl Board for Contents {
@@ -415,6 +419,8 @@ impl Board for Contents {
     }
 
     fn item_count(&mut self) -> usize {
+        // Every read of the contents starts here.
+        self.reads += 1;
         self.items.len()
     }
 
@@ -480,6 +486,20 @@ impl FakePasteboard {
         self.lock().helper.is_some()
     }
 
+    /// The stand-in helper reports the next copy: musterd turned reading
+    /// on, and the board was polled since.
+    pub fn reading(&self) -> bool {
+        self.lock()
+            .helper
+            .as_ref()
+            .is_some_and(|(_, watcher)| watcher.reading())
+    }
+
+    /// Times the board's contents were read.
+    pub fn reads(&self) -> u64 {
+        self.lock().contents.reads
+    }
+
     /// Times the helper was started.
     pub fn launches(&self) -> u64 {
         self.lock().launches
@@ -507,7 +527,9 @@ impl Launcher for FakePasteboard {
             board.launches += 1;
             let session = board.launches;
             let change = board.contents.change;
-            board.helper = Some((session, Watcher::new(change)));
+            let mut watcher = Watcher::new(change);
+            watcher.set_reading(false);
+            board.helper = Some((session, watcher));
             session
         };
         let (notices, receiver) = mpsc::channel(8);
@@ -556,6 +578,13 @@ struct FakeHelper {
 
 #[async_trait]
 impl Pasteboard for FakeHelper {
+    fn set_reading(&self, reading: bool) {
+        let mut board = self.board.lock();
+        if let Some((_, watcher)) = board.helper.as_mut().filter(|(s, _)| *s == self.session) {
+            watcher.set_reading(reading);
+        }
+    }
+
     async fn apply(&self, clip: &Clip) -> Result<bool, String> {
         let mut board = self.board.lock();
         let FakeBoard {

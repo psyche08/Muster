@@ -2019,17 +2019,35 @@ async fn clip_desk(mac: &Mac, name: &str, board: &FakePasteboard) -> DeskHandle 
     mac.start_desk_with_pasteboard(adapter, board.clone()).await
 }
 
-/// This Mac's pasteboard helper runs, and each of `peers` declared CLIP
-/// on this Mac's link to it and last said it is available.
-async fn clip_ready(what: &str, desk: &DeskHandle, peers: &[DeviceId]) -> DeskSnapshot {
-    until(what, desk, |s| {
+/// This Mac's pasteboard helper runs, each of `peers` declared CLIP on
+/// this Mac's link to it and last said it is available, and the helper
+/// reports the next copy made on `board`.
+async fn clip_ready(
+    what: &str,
+    desk: &DeskHandle,
+    board: &FakePasteboard,
+    peers: &[DeviceId],
+) -> DeskSnapshot {
+    let snapshot = until(what, desk, |s| {
         s.clip.helper
+            && s.clip.reading
             && peers.iter().all(|peer| {
                 s.peer(peer)
                     .is_some_and(|p| p.clip && p.status.as_ref().is_some_and(Vec::is_empty))
             })
     })
-    .await
+    .await;
+    wait(what, || board.reading()).await;
+    snapshot
+}
+
+/// This Mac's owner turns "Send this Mac's clipboard" on or off.
+async fn send_clipboard(mac: &Mac, on: bool) {
+    let options = v1::DeskOptions {
+        send_clipboard: Some(on),
+        ..Default::default()
+    };
+    owner(mac, Op::SetOptions(options)).await.unwrap();
 }
 
 /// Text of exactly `MAX_DATA` bytes, the most a desk sends.
@@ -2114,8 +2132,8 @@ async fn clipboard_three_nodes_8mib_no_echo_input_unaffected() {
     }
     let pairs: Vec<(&DeskHandle, DeviceId)> = desks.iter().zip(ids.iter().copied()).collect();
     converge("three Macs", &pairs, |s| s.panels.len() == 3).await;
-    for (desk, me) in &pairs {
-        clip_ready("clipboard sharing", desk, &others(*me)).await;
+    for ((desk, me), board) in pairs.iter().zip(&boards) {
+        clip_ready("clipboard sharing", desk, board, &others(*me)).await;
     }
 
     // Mac-A's keyboard is on Mac-B while the clips move.
@@ -2202,8 +2220,8 @@ async fn clipboard_stops_on_pause_and_chord() {
     let a_desk = clip_desk(a, "A", &board_a).await;
     let b_desk = clip_desk(b, "B", &board_b).await;
     paired(&a_desk, a.id(), &b_desk, b.id()).await;
-    clip_ready("Mac-A sharing its clipboard", &a_desk, &[b.id()]).await;
-    clip_ready("Mac-B sharing its clipboard", &b_desk, &[a.id()]).await;
+    clip_ready("Mac-A sharing its clipboard", &a_desk, &board_a, &[b.id()]).await;
+    clip_ready("Mac-B sharing its clipboard", &b_desk, &board_b, &[a.id()]).await;
 
     // Both ways while both share.
     board_a.copy_text("from Mac-A");
@@ -2247,9 +2265,15 @@ async fn clipboard_stops_on_pause_and_chord() {
     a_desk.delay_clip_chunks(Duration::ZERO).await;
     assert_ne!(board_b.text().as_deref(), Some(large.as_str()));
 
-    // Nothing goes either way while Mac-A is paused.
+    // Nothing goes either way while Mac-A is paused. Mac-B, whose only
+    // peer is paused, does not even read its own copies.
+    until("Mac-B not reading", &b_desk, |s| {
+        s.clip.helper && !s.clip.reading
+    })
+    .await;
     let received_b = b_desk.snapshot().await.clip.received;
     let applied_a = board_a.applied();
+    let reads_b = board_b.reads();
     board_a.copy_text("copied on paused Mac-A");
     board_b.copy_text("copied on Mac-B while Mac-A is paused");
     tokio::time::sleep(Duration::from_millis(600)).await;
@@ -2258,20 +2282,28 @@ async fn clipboard_stops_on_pause_and_chord() {
         Some("copied on Mac-B while Mac-A is paused")
     );
     assert_eq!(b_desk.snapshot().await.clip.received, received_b);
+    assert_eq!(board_b.reads(), reads_b);
     assert_eq!(board_a.text().as_deref(), Some("copied on paused Mac-A"));
     assert_eq!(board_a.applied(), applied_a);
 
     // Sharing again starts a new helper; a copy made while paused stays
-    // where it was, and new copies flow.
+    // where it was, on either Mac, and new copies flow.
     share(a, true);
-    clip_ready("Mac-A sharing again", &a_desk, &[b.id()]).await;
-    clip_ready("Mac-B sees Mac-A sharing again", &b_desk, &[a.id()]).await;
+    clip_ready("Mac-A sharing again", &a_desk, &board_a, &[b.id()]).await;
+    clip_ready(
+        "Mac-B sees Mac-A sharing again",
+        &b_desk,
+        &board_b,
+        &[a.id()],
+    )
+    .await;
     assert_eq!(board_a.launches(), 2);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
         board_b.text().as_deref(),
         Some("copied on Mac-B while Mac-A is paused")
     );
+    assert_eq!(board_a.text().as_deref(), Some("copied on paused Mac-A"));
     board_a.copy_text("after the pause");
     wait("Mac-A's copy after the pause on Mac-B", || {
         board_b.text().as_deref() == Some("after the pause")
@@ -2340,8 +2372,8 @@ async fn clipboard_stops_on_pause_and_chord() {
     // Resume: a new epoch. A clip of the old epoch is refused at its
     // header; one of the new epoch is taken.
     assert!(a_desk.resume().await);
-    let resumed = clip_ready("Mac-A running again", &a_desk, &[b.id()]).await;
-    clip_ready("Mac-B running again", &b_desk, &[a.id()]).await;
+    let resumed = clip_ready("Mac-A running again", &a_desk, &board_a, &[b.id()]).await;
+    clip_ready("Mac-B running again", &b_desk, &board_b, &[a.id()]).await;
     assert!(resumed.run_active && resumed.epoch != old_epoch);
     let nonce = resumed
         .peer(&b.id())
@@ -2377,6 +2409,67 @@ async fn clipboard_stops_on_pause_and_chord() {
     b.shutdown().await;
 }
 
+/// With "Send this Mac's clipboard" off, Mac-A's helper runs to receive
+/// Mac-B's clips but never reads Mac-A's own board, so the person's copies
+/// are not fetched for nothing; a copy made then is not sent once the
+/// switch is back on (§6.3).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn clipboard_not_read_while_sending_is_off() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share_clipboard(a, &[b.id()]).await;
+    share_clipboard(b, &[a.id()]).await;
+    send_clipboard(a, false).await;
+    let (board_a, board_b) = (FakePasteboard::new(), FakePasteboard::new());
+    let a_desk = clip_desk(a, "A", &board_a).await;
+    let b_desk = clip_desk(b, "B", &board_b).await;
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    clip_ready("Mac-B sharing its clipboard", &b_desk, &board_b, &[a.id()]).await;
+    let a_view = until("Mac-A's helper, Mac-B available", &a_desk, |s| {
+        s.clip.helper
+            && s.peer(&b.id())
+                .is_some_and(|p| p.clip && p.status.as_ref().is_some_and(Vec::is_empty))
+    })
+    .await;
+    assert!(!a_view.clip.reading, "{a_view:#?}");
+    assert!(board_a.running() && !board_a.reading());
+
+    // Mac-A's copy is neither read nor sent.
+    board_a.copy_text("copied while sending is off");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(board_a.reads(), 0);
+    assert_eq!(board_a.copied(), 0);
+    assert_eq!(b_desk.snapshot().await.clip.streams_in, 0);
+
+    // Mac-A still receives, and applying reads nothing either.
+    board_b.copy_text("from Mac-B");
+    wait("Mac-B's copy on Mac-A", || {
+        board_a.text().as_deref() == Some("from Mac-B")
+    })
+    .await;
+    board_a.copy_text("copied again while sending is off");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(board_a.reads(), 0);
+
+    // The switch back on: the copy made while it was off stays on Mac-A,
+    // and the next one is sent.
+    send_clipboard(a, true).await;
+    clip_ready("Mac-A sending again", &a_desk, &board_a, &[b.id()]).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(board_b.text().as_deref(), Some("from Mac-B"));
+    assert_eq!(board_a.copied(), 0);
+    board_a.copy_text("after the switch");
+    wait("Mac-A's copy on Mac-B", || {
+        board_b.text().as_deref() == Some("after the switch")
+    })
+    .await;
+    assert!(board_a.reads() > 0);
+    let a_view = a_desk.snapshot().await;
+    assert_eq!(a_view.clip.delivered.get(&b.id()), Some(&1), "{a_view:#?}");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
 /// A Mac that does not declare CLIP never gets a clip stream (§4.1).
 /// Mac-B runs its desk without a pasteboard: Mac-A sends its copy to Mac-C
 /// only, and a clip stream opened to Mac-B anyway is reset unbound.
@@ -2402,8 +2495,8 @@ async fn no_clip_stream_without_feature_bit() {
         |s| s.panels.len() == 3,
     )
     .await;
-    clip_ready("Mac-A to Mac-C", &a_desk, &[c.id()]).await;
-    clip_ready("Mac-C to Mac-A", &c_desk, &[a.id()]).await;
+    clip_ready("Mac-A to Mac-C", &a_desk, &board_a, &[c.id()]).await;
+    clip_ready("Mac-C to Mac-A", &c_desk, &board_c, &[a.id()]).await;
     let a_view = until("Mac-B available to Mac-A", &a_desk, |s| {
         s.peer(&b.id())
             .is_some_and(|p| p.status.as_ref().is_some_and(Vec::is_empty))

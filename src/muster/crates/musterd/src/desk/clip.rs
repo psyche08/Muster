@@ -15,6 +15,10 @@
 //! the interruption stop, the last clipboard right gone), every transfer
 //! is aborted both ways, partial assemblies are dropped, and the helper
 //! ends. A helper that exits by itself is started again with a backoff.
+//! The helper reads a changed board only while some peer's [`Route`]
+//! allows a copy now; otherwise (sending off, this Mac locked or covered,
+//! no peer available) it follows the change count alone, and a copy made
+//! meanwhile is never sent.
 //!
 //! **Sending** (X to Y, on X's link to Y). A copy the helper reports goes
 //! to each peer whose [`Route`] allows it now (`SendGate`): this Mac takes
@@ -82,8 +86,6 @@ const IDLE: Duration = Duration::from_secs(10);
 /// How long a sender waits, after its last chunk, for the receiver to end
 /// its half of the stream.
 const DELIVERY: Duration = Duration::from_secs(10);
-/// Notices waiting for the engine from one helper.
-const NOTICES: usize = 8;
 
 // ---------------------------------------------------------------------------
 // The helper as the engine sees it
@@ -102,6 +104,10 @@ pub(crate) enum Notice {
 /// A running pasteboard helper.
 #[async_trait]
 pub(crate) trait Pasteboard: Send + Sync {
+    /// Whether the helper reads a changed board; it starts off. While it is
+    /// off it follows the change count alone, and a copy made then is never
+    /// reported (`muster_desk::clipboard::Watcher::set_reading`).
+    fn set_reading(&self, reading: bool);
     /// Writes a clip from another Mac, with the remote marker. False if the
     /// board refused it.
     async fn apply(&self, clip: &Clip) -> Result<bool, String>;
@@ -132,7 +138,10 @@ pub(crate) mod panel {
     use muster_platform::macos::pasteboard_client::{Notice as ClientNotice, PasteboardClient};
     use tokio::sync::mpsc;
 
-    use super::{Launcher, NOTICES, Notice, Pasteboard, Started};
+    use super::{Launcher, Notice, Pasteboard, Started};
+
+    /// Notices waiting for the engine from one helper.
+    const NOTICES: usize = 8;
 
     pub(crate) struct PanelLauncher;
 
@@ -173,6 +182,9 @@ pub(crate) mod panel {
 
     #[async_trait]
     impl Pasteboard for Helper {
+        fn set_reading(&self, reading: bool) {
+            self.0.set_reading(reading);
+        }
         async fn apply(&self, clip: &Clip) -> Result<bool, String> {
             self.0.apply(clip).await.map_err(|error| error.to_string())
         }
@@ -266,6 +278,9 @@ impl FenceFacts {
 pub struct ClipView {
     /// The pasteboard helper runs.
     pub helper: bool,
+    /// The helper is told to read changed boards: some peer could take a
+    /// copy now.
+    pub reading: bool,
     /// Transfers in flight from this Mac, and copies waiting behind them.
     pub sending: usize,
     pub pending: usize,
@@ -408,6 +423,8 @@ pub(crate) struct Clipboard {
     launcher: Option<Arc<dyn Launcher>>,
     tx: mpsc::Sender<Event>,
     helper: Helper,
+    /// Whether the helper reads a changed board (§6.3).
+    reading: bool,
     attempts: u32,
     next_session: u64,
     lanes: HashMap<DeviceId, Lane<Transfer>>,
@@ -427,6 +444,7 @@ impl Clipboard {
             launcher,
             tx,
             helper: Helper::Off { retry: None },
+            reading: false,
             attempts: 0,
             next_session: 0,
             lanes: HashMap::new(),
@@ -461,6 +479,20 @@ impl Clipboard {
         self.chunk_delay = delay;
     }
 
+    /// Whether the helper reads a changed board: only while some peer's
+    /// route allows a copy now (§6.3). Otherwise the person's copies are
+    /// not read for nothing; the helper follows the change count alone,
+    /// and a copy made meanwhile is never sent.
+    pub(crate) fn set_reading(&mut self, reading: bool) {
+        if reading == self.reading {
+            return;
+        }
+        self.reading = reading;
+        if let Helper::Running { pasteboard, .. } = &self.helper {
+            pasteboard.set_reading(reading);
+        }
+    }
+
     // -----------------------------------------------------------------------
     // The helper
     // -----------------------------------------------------------------------
@@ -470,6 +502,7 @@ impl Clipboard {
     pub(crate) fn want(&mut self, wanted: bool, now: Instant) {
         if !wanted {
             self.abort_all();
+            self.reading = false;
             if !matches!(self.helper, Helper::Off { .. }) {
                 log::info!("desk: clipboard sharing stops; the pasteboard helper ends");
             }
@@ -566,6 +599,7 @@ impl Clipboard {
                 match result {
                     Ok((pasteboard, notices)) if starting => {
                         self.attempts = 0;
+                        pasteboard.set_reading(self.reading);
                         let applier = Arc::new(Applier::default());
                         let forward = tokio::spawn(forward(session, notices, self.tx.clone()));
                         let apply = tokio::spawn(apply(
@@ -943,8 +977,9 @@ impl Clipboard {
         }
     }
 
-    /// The desk service stops ("Pause Sharing and Quit"): every transfer
-    /// ends, and the helper is gone when this returns.
+    /// The desk service or musterd stops: every transfer ends, and the
+    /// helper is gone when this returns. ("Pause Sharing and Quit" is a
+    /// Pause, and ends the helper through [`Clipboard::want`].)
     pub(crate) async fn shutdown(&mut self) {
         self.abort_all();
         if let Some(pasteboard) = self.stop_helper() {
@@ -955,6 +990,7 @@ impl Clipboard {
     pub(crate) fn view(&self) -> ClipView {
         ClipView {
             helper: self.running(),
+            reading: self.running() && self.reading,
             sending: self
                 .lanes
                 .values()

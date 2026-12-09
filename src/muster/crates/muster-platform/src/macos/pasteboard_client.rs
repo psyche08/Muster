@@ -11,7 +11,11 @@
 //! guarantees:
 //!
 //! - it asks for the change count every [`POLL_INTERVAL`] and reads the
-//!   board only when it changed; a new copy arrives as [`Notice::Copied`];
+//!   board only when it changed and reading is on; a new copy arrives as
+//!   [`Notice::Copied`]. Reading starts off, and musterd turns it on with
+//!   [`PasteboardClient::set_reading`] only while a copy could be sent
+//!   (desk-and-displays §6.3). While it is off the board is never read, and
+//!   a copy made then is never reported later;
 //! - a clip written with [`PasteboardClient::apply`] carries the remote
 //!   marker, and the change count after the write is taken as seen, so it is
 //!   never reported as a copy;
@@ -31,6 +35,7 @@
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use muster_desk::clipboard::{Clip, ClipError, Watcher};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
@@ -136,6 +141,8 @@ struct Inner {
     /// and the watcher sees every write before the next read.
     pipe: Mutex<Pipe>,
     notices: mpsc::Sender<Notice>,
+    /// Whether a changed board is read; the poller hands it to the watcher.
+    reading: AtomicBool,
 }
 
 struct Pipe {
@@ -197,17 +204,21 @@ impl PasteboardClient {
                 return Err(error);
             }
         };
+        // What is on the board when the helper starts is no copy, and
+        // nothing is read until musterd turns reading on.
+        let mut watcher = Watcher::new(change);
+        watcher.set_reading(false);
         let inner = Arc::new(Inner {
             child: Mutex::new(child),
             pipe: Mutex::new(Pipe {
                 stdin: Some(stdin),
                 replies,
-                // What is on the board when the helper starts is no copy.
-                watcher: Watcher::new(change),
+                watcher,
                 next_id: 0,
                 broken: false,
             }),
             notices,
+            reading: AtomicBool::new(false),
         });
         let poller = tokio::spawn(poll(Arc::clone(&inner)));
         Ok((
@@ -222,6 +233,19 @@ impl PasteboardClient {
 
     pub fn ready(&self) -> Ready {
         self.ready
+    }
+
+    /// Turns reading on or off; it starts off. While it is off the helper
+    /// is asked for the change count alone, and a copy made then is never
+    /// reported, not even once reading is back on.
+    pub fn set_reading(&self, reading: bool) {
+        self.inner.reading.store(reading, Ordering::Relaxed);
+    }
+
+    /// Whether a copy made now would be reported: reading is on, and the
+    /// board was polled since it turned on.
+    pub async fn reading(&self) -> bool {
+        self.inner.pipe.lock().await.watcher.reading()
     }
 
     /// Writes a clip received from another Mac to the board, with the
@@ -334,8 +358,8 @@ impl Inner {
     }
 }
 
-/// Polls the change count and reads the board when it changed, until the
-/// helper is gone or nobody listens.
+/// Polls the change count and reads the board when it changed and reading
+/// is on, until the helper is gone or nobody listens.
 async fn poll(inner: Arc<Inner>) {
     let mut tick = tokio::time::interval(POLL_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -364,6 +388,8 @@ async fn poll_once(inner: &Inner, pipe: &mut Pipe) -> Result<Option<Clip>, CallE
         Reply::Count { change, .. } => change,
         other => return Err(unexpected(&other)),
     };
+    pipe.watcher
+        .set_reading(inner.reading.load(Ordering::Relaxed));
     if !pipe.watcher.changed(change) {
         return Ok(None);
     }

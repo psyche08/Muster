@@ -48,6 +48,10 @@ The slice landed in two commits. This record covers both:
   sent. Otherwise every supported representation of each item is kept in
   the board's order. A board that changed while it was read waits for the
   next poll, and the same copy is sent once.
+- **Reading** (`Watcher::set_reading`). While reading is off, the watcher
+  follows the change count alone: a changed board is taken as seen and
+  never read. The first poll after reading turns back on takes the board
+  as seen too, so a copy made while it was off is never sent later.
 - **No echo.** A received clip is written with the remote marker on every
   item, and the watcher takes the change count after its own write as
   seen. A remote write is never a copy, so it is never sent on.
@@ -76,7 +80,8 @@ pass clips to each other in the same encoding.
   `pasteboard_wire`: length-prefixed frames, a `Ready` announcement with
   the protocol version first, and stdin's end stops it.
 - **The client** (`macos::pasteboard_client`) polls the change count
-  every 150 ms and reads the board only when it changed. It gives every
+  every 150 ms and reads the board only when it changed and reading is on.
+  Reading starts off; musterd turns it on (`set_reading`). It gives every
   call 2 s (§10, a stalled owner): past that the helper is killed and
   every later call fails. `Ready` must come within 5 s. A stopping helper
   has 500 ms before it is killed, and dropping the client kills it.
@@ -102,11 +107,20 @@ peer's `Route` is the sender's gate; its `FenceFacts` are the receiver's.
   - the helper is stopped.
 
   That covers Pause, the interruption stop and the last clipboard right
-  removed. The chord, a received `run.active = false` and a new epoch also
-  abort every transfer at once, in `run_changed`. "Pause Sharing and
-  Quit" stops the service, which aborts everything and waits for the
-  helper to end. A helper that exits by itself is started again after
-  1, 2, 4 … 32 s.
+  removed. "Pause Sharing and Quit" is a Pause (`SetEnabled{false}`,
+  menu-bar-ui §4.12): the helper ends and transfers abort on that path,
+  and then the app quits while musterd keeps running. The chord, a
+  received `run.active = false` and a new epoch also abort every transfer
+  at once, in `run_changed`. Separately, when the desk service or musterd
+  stops, the engine aborts everything and waits for the helper to end. A
+  helper that exits by itself is started again after 1, 2, 4 … 32 s.
+- **Reading only when a copy can go somewhere** (§6.3, §14 item 5). Every
+  tick also tells the helper whether to read: only while some peer's
+  `Route` allows a copy now. With "Send this Mac's clipboard" off, this
+  Mac locked or covered, or no peer available, the helper follows the
+  change count alone and never reads the board. A Mac that only receives
+  therefore reads none of its own copies, and a copy made while reading
+  was off is not sent once it is back on.
 - **Sending** (X to Y, on X's link to Y). A copy the helper reports goes to
   each peer whose `SendGate` allows it now: X takes part and is neither
   locked nor covered, X's grant for Y has `clipboard` (`authorize(Y,
@@ -161,7 +175,8 @@ peer's `Route` is the sender's gate; its `FenceFacts` are the receiver's.
   shipped build starts the desk service until S9 wires the macOS adapter,
   so it is not called yet.
 - **Tests.** `FakePasteboard` is a board in memory behind a stand-in
-  helper that runs the real `Watcher`, and
+  helper that runs the real `Watcher`, starts not reading like the real
+  client, and counts reads of its contents.
   `Daemon::start_desk_with_pasteboard` starts the service with it.
   `Daemon::start_desk` starts without one, and that Mac declares no
   `CLIP`. `DeskSnapshot.clip` (`ClipView`) and
@@ -192,6 +207,11 @@ peer's `Route` is the sender's gate; its `FenceFacts` are the receiver's.
 - **Stream priorities.** §4.2's priorities were not applied by S8 (every
   stream used quinn's default). This slice applies them, since its
   guarantee that input is unaffected depends on them.
+- **No read without a route.** The design gates what a sender exports
+  and runs the helper while any pair has clipboard rights. This slice
+  also keeps the helper from reading the board while no copy could be
+  sent, so a receive-only Mac does not fetch the person's copies for
+  nothing, and does not risk a pasteboard privacy prompt for them.
 
 ### Proto numbers
 
@@ -234,6 +254,8 @@ exist only on this branch.
   once on Pause, the chord or a stop.
 - The helper runs only while some pair has clipboard rights and this Mac
   takes part. With no clipboard grant, no process touches the pasteboard.
+  While no copy could be sent (sending off, locked, covered, no peer
+  available), the helper reads only the change count.
 - `DeskStatus` gains no clipboard state. The menu bar's projection of the
   switch is S16 and S18.
 - No display text is added: musterd's log lines are English diagnostics,
@@ -312,6 +334,59 @@ of commit 2 and cover both commits.
   `scripts/check-i18n.py` and `src/muster/scripts/check-layers.py` (29
   crates follow the layer map): pass.
 
+### Review round (2026-12-10, macOS build Mac)
+
+Two reviews found four issues, and all four are fixed:
+
+- `NOTICES` in `clip.rs` was a top-level constant used only by the
+  macOS-only `panel` module, so non-macOS builds would warn that it is
+  unused, and `-D warnings` would fail. It now lives in `panel`.
+- The helper read every copy while nothing could be sent. Reading is now
+  gated, as described in section 4 ("Reading only when a copy can go
+  somewhere").
+- This record and two code comments said "Pause Sharing and Quit" stops
+  the desk service. They now describe it as a Pause, and the service-stop
+  path as a stop of the service or musterd.
+- A test's doc comment in `muster-cli` had moved onto the new test; it is
+  back on `printed_layout_applies_as_is`.
+
+Each run below followed `cargo clean -p muster-proto -p muster-desk
+-p muster-platform -p musterd -p muster-cli` in the same build lock.
+
+- `cargo check -p muster-desk -p muster-platform -p musterd -p muster-cli
+  --tests`: pass, no warnings.
+- `cargo clippy` on the same crates with `--tests`: no warnings in any
+  changed file. The warnings listed above for untouched files are
+  unchanged.
+- `rustfmt --edition 2024` on the changed Rust files.
+- `cargo test -p muster-desk`: 174 pass, including the new
+  `clipboard::not_reading_reads_nothing_and_sends_nothing_later`.
+- `cargo test -p muster-platform --lib -- pasteboard`: 6 pass.
+  `cargo test -p muster-platform --test pasteboard`: 2 pass.
+  `private_board_round_trip` now also checks that a copy made before
+  reading is turned on is never reported.
+- `cargo test -p musterd --test desk_service` (the whole file): 29 pass.
+  These include the new `clipboard_not_read_while_sending_is_off`, which
+  checks that with "Send this Mac's clipboard" off, Mac-A receives Mac-B's
+  clips but never reads its own board. `clipboard_stops_on_pause_and_chord`
+  now also checks that Mac-B does not read its board while its only peer
+  is paused. Then the four clipboard tests ran twice more by name: pass.
+- `cargo test -p musterd --lib` by name (`desk::clip`,
+  `send_clipboard_option_written_alone`,
+  `desk_requests_refused_from_a_member`): 4 pass.
+- `cargo test -p muster-cli --bin muster` by name
+  (`desk_options_send_clipboard_alone`, `printed_layout_applies_as_is`,
+  `desk_commands_parse_and_reset_needs_json`): 3 pass.
+- `xcrun clang -fsyntax-only` on `Pasteboard.m`: no diagnostics. Both
+  `gen-protos.sh` scripts: no diff. `swift build --target MusterCore`:
+  pass.
+- `check-adr.sh origin/main`, `check-public-content.py`, `check-i18n.py`
+  and `check-layers.py`: pass.
+
+No non-macOS target was built. This Mac has no Linux target installed, so
+the `NOTICES` fix rests on reading the code. The coordinator's L block
+confirms it.
+
 ### Coordinator checks still to run
 
 - C;
@@ -319,7 +394,8 @@ of commit 2 and cover both commits.
   existing `desk_service` test included);
 - G;
 - X+ios;
-- L+apple+swift.
+- L+apple+swift (L builds musterd for Linux with `-D warnings`; this
+  record's own checks never built a non-macOS target).
 
 ### Only devices can show (A14 and this slice's own)
 
@@ -328,13 +404,18 @@ of commit 2 and cover both commits.
   sent. Record any pasteboard privacy prompt and the identity it names.
 - **After Pause.** Pause sharing on Mac-A, then copy on Mac-A: nothing
   arrives on Mac-B.
-- Both need S9, which starts the service with the real adapter and the
-  `PanelLauncher`.
+- **Sending off.** Turn "Send this Mac's clipboard" off on Mac-A, then copy
+  on Mac-A: nothing arrives on Mac-B, and macOS raises no pasteboard
+  prompt for the copy. Mac-B's copies still arrive on Mac-A.
+- All three need S9, which starts the service with the real adapter and
+  the `PanelLauncher`.
 
 ### Unverified
 
 - Pasteboard privacy prompts on macOS 26 and later for a background helper
-  spawned by musterd, and which identity they name (§14 item 5).
+  spawned by musterd, and which identity they name (§14 item 5). Also
+  whether polling the change count alone, while reading is off, ever
+  raises one.
 - The concealed types real password managers put on the pasteboard. The
   tests use the nspasteboard.org markers.
 - `PanelLauncher` itself: no test starts the bundle's helper through the

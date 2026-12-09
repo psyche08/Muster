@@ -25,7 +25,8 @@
 //! is never read further and never sent. Otherwise every supported
 //! representation of each item is kept, in the board's order. A copy that
 //! changed while it was read waits for the next poll, and the same copy is
-//! sent once.
+//! sent once. While nothing this Mac copies could be sent, the board is not
+//! read at all, and a copy made meanwhile is never sent later.
 //!
 //! **No echo.** A clip received from another Mac is written with
 //! [`REMOTE_MARKER`] on every item ([`marked`]), and the watcher takes the
@@ -486,29 +487,66 @@ pub fn marked(clip: &Clip) -> Vec<Item> {
 /// (Flowbar `DeskPasteboard`). The caller polls the board's change count
 /// and reads the board when [`Watcher::changed`] says so, or uses
 /// [`Watcher::poll`] and [`Watcher::apply`] on a board in this process.
+///
+/// **Reading** ([`Watcher::set_reading`], §6.3). While nothing this Mac
+/// copies could be sent (its owner turned "Send this Mac's clipboard" off,
+/// it is locked or covered, or no peer takes a clip now), the caller turns
+/// reading off. The watcher then follows the change count alone: a changed
+/// board is taken as seen and never read, so the person's copies are not
+/// fetched for nothing. When reading turns back on, the first poll takes
+/// the board as seen too, so a copy made while reading was off is never
+/// sent later.
 #[derive(Clone, Debug)]
 pub struct Watcher {
     observed: i64,
     last: Option<Clip>,
+    reading: bool,
+    /// Reading turned back on, and the board was not polled since.
+    resumed: bool,
     copied: u64,
     applied: u64,
 }
 
 impl Watcher {
     /// Starts at the board's current change count: what is on the board
-    /// already is not a copy.
+    /// already is not a copy. Reading is on.
     pub fn new(change: i64) -> Watcher {
         Watcher {
             observed: change,
             last: None,
+            reading: true,
+            resumed: false,
             copied: 0,
             applied: 0,
         }
     }
 
-    /// Whether the board changed since it was last seen: read it.
-    pub fn changed(&self, change: i64) -> bool {
-        change != self.observed
+    /// Turns reading on or off.
+    pub fn set_reading(&mut self, reading: bool) {
+        self.resumed |= reading && !self.reading;
+        self.reading = reading;
+    }
+
+    /// Whether a copy made now would be read: reading is on, and the board
+    /// was polled since it turned on.
+    pub fn reading(&self) -> bool {
+        self.reading && !self.resumed
+    }
+
+    /// Whether the board changed since it was last seen: read it. A change
+    /// while reading is off, or the first poll's after it turned back on,
+    /// is taken as seen instead, and what was on the board is forgotten.
+    pub fn changed(&mut self, change: i64) -> bool {
+        let resumed = std::mem::take(&mut self.resumed);
+        if change == self.observed {
+            return false;
+        }
+        if !self.reading || resumed {
+            self.observed = change;
+            self.last = None;
+            return false;
+        }
+        true
     }
 
     /// A reading of the board: the clip to send, if it is a new copy.
@@ -539,7 +577,7 @@ impl Watcher {
         self.observed = change;
     }
 
-    /// Reads `board` if it changed.
+    /// Reads `board` if it changed and reading is on.
     pub fn poll(&mut self, board: &mut impl Board) -> Option<Clip> {
         if !self.changed(board.change_count()) {
             return None;
