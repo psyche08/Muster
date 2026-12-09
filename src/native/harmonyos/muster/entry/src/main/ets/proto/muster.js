@@ -5402,6 +5402,7 @@ export const muster = $root.muster = (() => {
              * Properties of a DesktopUpdateLeaseRequest.
              * @memberof muster.v1
              * @interface IDesktopUpdateLeaseRequest
+             * @property {boolean|null} [unattended] DesktopUpdateLeaseRequest unattended
              */
 
             /**
@@ -5418,6 +5419,14 @@ export const muster = $root.muster = (() => {
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
                             this[keys[i]] = properties[keys[i]];
             }
+
+            /**
+             * DesktopUpdateLeaseRequest unattended.
+             * @member {boolean} unattended
+             * @memberof muster.v1.DesktopUpdateLeaseRequest
+             * @instance
+             */
+            DesktopUpdateLeaseRequest.prototype.unattended = false;
 
             /**
              * Creates a new DesktopUpdateLeaseRequest instance using the specified properties.
@@ -5447,6 +5456,8 @@ export const muster = $root.muster = (() => {
                     q = 0;
                 if (q > $util.recursionLimit)
                     throw Error("max depth exceeded");
+                if (message.unattended != null && Object.hasOwnProperty.call(message, "unattended"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.unattended);
                 return writer;
             };
 
@@ -5484,6 +5495,10 @@ export const muster = $root.muster = (() => {
                     if (tag === error)
                         break;
                     switch (tag >>> 3) {
+                    case 1: {
+                            message.unattended = reader.bool();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -39348,6 +39363,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.IAgentLoadWork|null} [agentLoadWork] Intent agentLoadWork
              * @property {muster.app.IFileGuardAction|null} [fileGuard] Intent fileGuard
              * @property {string|null} [setLocale] Intent setLocale
+             * @property {muster.app.IAppUpdateAction|null} [appUpdateAction] Intent appUpdateAction
              */
 
             /**
@@ -40061,17 +40077,25 @@ export const muster = $root.muster = (() => {
              */
             Intent.prototype.setLocale = null;
 
+            /**
+             * Intent appUpdateAction.
+             * @member {muster.app.IAppUpdateAction|null|undefined} appUpdateAction
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.appUpdateAction = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Intent it.
-             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|undefined} it
+             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|undefined} it
              * @memberof muster.app.Intent
              * @instance
              */
             Object.defineProperty(Intent.prototype, "it", {
-                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "vision", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale"]),
+                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "vision", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -40277,6 +40301,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.ReportAction.encode(message.report, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
                 if (message.setLocale != null && Object.hasOwnProperty.call(message, "setLocale"))
                     writer.uint32(/* id 360, wireType 2 =*/2882).string(message.setLocale);
+                if (message.appUpdateAction != null && Object.hasOwnProperty.call(message, "appUpdateAction"))
+                    $root.muster.app.AppUpdateAction.encode(message.appUpdateAction, writer.uint32(/* id 417, wireType 2 =*/3338).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -40660,6 +40686,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 360: {
                             message.setLocale = reader.string();
+                            break;
+                        }
+                    case 417: {
+                            message.appUpdateAction = $root.muster.app.AppUpdateAction.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -41606,6 +41636,333 @@ export const muster = $root.muster = (() => {
             };
 
             return DesktopUpdateView;
+        })();
+
+        app.AppUpdatePrompt = (function() {
+
+            /**
+             * Properties of an AppUpdatePrompt.
+             * @memberof muster.app
+             * @interface IAppUpdatePrompt
+             * @property {string|null} [title] AppUpdatePrompt title
+             * @property {string|null} [message] AppUpdatePrompt message
+             * @property {string|null} [openLabel] AppUpdatePrompt openLabel
+             * @property {string|null} [laterLabel] AppUpdatePrompt laterLabel
+             */
+
+            /**
+             * Constructs a new AppUpdatePrompt.
+             * @memberof muster.app
+             * @classdesc Represents an AppUpdatePrompt.
+             * @implements IAppUpdatePrompt
+             * @constructor
+             * @param {muster.app.IAppUpdatePrompt=} [properties] Properties to set
+             */
+            function AppUpdatePrompt(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AppUpdatePrompt title.
+             * @member {string} title
+             * @memberof muster.app.AppUpdatePrompt
+             * @instance
+             */
+            AppUpdatePrompt.prototype.title = "";
+
+            /**
+             * AppUpdatePrompt message.
+             * @member {string} message
+             * @memberof muster.app.AppUpdatePrompt
+             * @instance
+             */
+            AppUpdatePrompt.prototype.message = "";
+
+            /**
+             * AppUpdatePrompt openLabel.
+             * @member {string} openLabel
+             * @memberof muster.app.AppUpdatePrompt
+             * @instance
+             */
+            AppUpdatePrompt.prototype.openLabel = "";
+
+            /**
+             * AppUpdatePrompt laterLabel.
+             * @member {string} laterLabel
+             * @memberof muster.app.AppUpdatePrompt
+             * @instance
+             */
+            AppUpdatePrompt.prototype.laterLabel = "";
+
+            /**
+             * Creates a new AppUpdatePrompt instance using the specified properties.
+             * @function create
+             * @memberof muster.app.AppUpdatePrompt
+             * @static
+             * @param {muster.app.IAppUpdatePrompt=} [properties] Properties to set
+             * @returns {muster.app.AppUpdatePrompt} AppUpdatePrompt instance
+             */
+            AppUpdatePrompt.create = function create(properties) {
+                return new AppUpdatePrompt(properties);
+            };
+
+            /**
+             * Encodes the specified AppUpdatePrompt message. Does not implicitly {@link muster.app.AppUpdatePrompt.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.AppUpdatePrompt
+             * @static
+             * @param {muster.app.IAppUpdatePrompt} message AppUpdatePrompt message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AppUpdatePrompt.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.title != null && Object.hasOwnProperty.call(message, "title"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.title);
+                if (message.message != null && Object.hasOwnProperty.call(message, "message"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.message);
+                if (message.openLabel != null && Object.hasOwnProperty.call(message, "openLabel"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.openLabel);
+                if (message.laterLabel != null && Object.hasOwnProperty.call(message, "laterLabel"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.laterLabel);
+                return writer;
+            };
+
+            /**
+             * Decodes an AppUpdatePrompt message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.AppUpdatePrompt
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.AppUpdatePrompt} AppUpdatePrompt
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AppUpdatePrompt.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.AppUpdatePrompt();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.title = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.message = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.openLabel = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.laterLabel = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AppUpdatePrompt
+             * @function getTypeUrl
+             * @memberof muster.app.AppUpdatePrompt
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AppUpdatePrompt.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.AppUpdatePrompt";
+            };
+
+            return AppUpdatePrompt;
+        })();
+
+        app.AppUpdateAction = (function() {
+
+            /**
+             * Properties of an AppUpdateAction.
+             * @memberof muster.app
+             * @interface IAppUpdateAction
+             * @property {muster.app.AppUpdateAction.Action|null} [action] AppUpdateAction action
+             */
+
+            /**
+             * Constructs a new AppUpdateAction.
+             * @memberof muster.app
+             * @classdesc Represents an AppUpdateAction.
+             * @implements IAppUpdateAction
+             * @constructor
+             * @param {muster.app.IAppUpdateAction=} [properties] Properties to set
+             */
+            function AppUpdateAction(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AppUpdateAction action.
+             * @member {muster.app.AppUpdateAction.Action} action
+             * @memberof muster.app.AppUpdateAction
+             * @instance
+             */
+            AppUpdateAction.prototype.action = 0;
+
+            /**
+             * Creates a new AppUpdateAction instance using the specified properties.
+             * @function create
+             * @memberof muster.app.AppUpdateAction
+             * @static
+             * @param {muster.app.IAppUpdateAction=} [properties] Properties to set
+             * @returns {muster.app.AppUpdateAction} AppUpdateAction instance
+             */
+            AppUpdateAction.create = function create(properties) {
+                return new AppUpdateAction(properties);
+            };
+
+            /**
+             * Encodes the specified AppUpdateAction message. Does not implicitly {@link muster.app.AppUpdateAction.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.AppUpdateAction
+             * @static
+             * @param {muster.app.IAppUpdateAction} message AppUpdateAction message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AppUpdateAction.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.action != null && Object.hasOwnProperty.call(message, "action"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.action);
+                return writer;
+            };
+
+            /**
+             * Decodes an AppUpdateAction message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.AppUpdateAction
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.AppUpdateAction} AppUpdateAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AppUpdateAction.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.AppUpdateAction();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.action = reader.int32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AppUpdateAction
+             * @function getTypeUrl
+             * @memberof muster.app.AppUpdateAction
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AppUpdateAction.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.AppUpdateAction";
+            };
+
+            /**
+             * Action enum.
+             * @name muster.app.AppUpdateAction.Action
+             * @enum {number}
+             * @property {number} LATER=0 LATER value
+             * @property {number} OPEN=1 OPEN value
+             */
+            AppUpdateAction.Action = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "LATER"] = 0;
+                values[valuesById[1] = "OPEN"] = 1;
+                return values;
+            })();
+
+            return AppUpdateAction;
         })();
 
         app.DesktopSetupAction = (function() {
@@ -59418,6 +59775,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.ISessionLoadMarker|null} [sessionLoad] ViewModel sessionLoad
              * @property {muster.app.IFileGuardView|null} [fileGuard] ViewModel fileGuard
              * @property {muster.app.IReportView|null} [report] ViewModel report
+             * @property {muster.app.IAppUpdatePrompt|null} [appUpdate] ViewModel appUpdate
              */
 
             /**
@@ -59810,6 +60168,14 @@ export const muster = $root.muster = (() => {
             ViewModel.prototype.report = null;
 
             /**
+             * ViewModel appUpdate.
+             * @member {muster.app.IAppUpdatePrompt|null|undefined} appUpdate
+             * @memberof muster.app.ViewModel
+             * @instance
+             */
+            ViewModel.prototype.appUpdate = null;
+
+            /**
              * Creates a new ViewModel instance using the specified properties.
              * @function create
              * @memberof muster.app.ViewModel
@@ -59938,6 +60304,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.DevicePickerView.encode(message.devicePicker, writer.uint32(/* id 341, wireType 2 =*/2730).fork(), q + 1).ldelim();
                 if (message.report != null && Object.hasOwnProperty.call(message, "report"))
                     $root.muster.app.ReportView.encode(message.report, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
+                if (message.appUpdate != null && Object.hasOwnProperty.call(message, "appUpdate"))
+                    $root.muster.app.AppUpdatePrompt.encode(message.appUpdate, writer.uint32(/* id 417, wireType 2 =*/3338).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -60180,6 +60548,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 346: {
                             message.report = $root.muster.app.ReportView.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 417: {
+                            message.appUpdate = $root.muster.app.AppUpdatePrompt.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:

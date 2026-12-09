@@ -2109,6 +2109,9 @@ export namespace muster {
 
         /** Properties of a DesktopUpdateLeaseRequest. */
         interface IDesktopUpdateLeaseRequest {
+
+            /** DesktopUpdateLeaseRequest unattended */
+            unattended?: (boolean|null);
         }
 
         /** Represents a DesktopUpdateLeaseRequest. */
@@ -2119,6 +2122,9 @@ export namespace muster {
              * @param [properties] Properties to set
              */
             constructor(properties?: muster.v1.IDesktopUpdateLeaseRequest);
+
+            /** DesktopUpdateLeaseRequest unattended. */
+            public unattended: boolean;
 
             /**
              * Creates a new DesktopUpdateLeaseRequest instance using the specified properties.
@@ -15546,6 +15552,9 @@ export namespace muster {
 
             /** Intent setLocale */
             setLocale?: (string|null);
+
+            /** Intent appUpdateAction */
+            appUpdateAction?: (muster.app.IAppUpdateAction|null);
         }
 
         /** Represents an Intent. */
@@ -15818,8 +15827,11 @@ export namespace muster {
             /** Intent setLocale. */
             public setLocale?: (string|null);
 
+            /** Intent appUpdateAction. */
+            public appUpdateAction?: (muster.app.IAppUpdateAction|null);
+
             /** Intent it. */
-            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale");
+            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction");
 
             /**
              * Creates a new Intent instance using the specified properties.
@@ -16214,6 +16226,137 @@ export namespace muster {
              * @returns The default type url
              */
             public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of an AppUpdatePrompt. */
+        interface IAppUpdatePrompt {
+
+            /** AppUpdatePrompt title */
+            title?: (string|null);
+
+            /** AppUpdatePrompt message */
+            message?: (string|null);
+
+            /** AppUpdatePrompt openLabel */
+            openLabel?: (string|null);
+
+            /** AppUpdatePrompt laterLabel */
+            laterLabel?: (string|null);
+        }
+
+        /** Represents an AppUpdatePrompt. */
+        class AppUpdatePrompt implements IAppUpdatePrompt {
+
+            /**
+             * Constructs a new AppUpdatePrompt.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IAppUpdatePrompt);
+
+            /** AppUpdatePrompt title. */
+            public title: string;
+
+            /** AppUpdatePrompt message. */
+            public message: string;
+
+            /** AppUpdatePrompt openLabel. */
+            public openLabel: string;
+
+            /** AppUpdatePrompt laterLabel. */
+            public laterLabel: string;
+
+            /**
+             * Creates a new AppUpdatePrompt instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns AppUpdatePrompt instance
+             */
+            public static create(properties?: muster.app.IAppUpdatePrompt): muster.app.AppUpdatePrompt;
+
+            /**
+             * Encodes the specified AppUpdatePrompt message. Does not implicitly {@link muster.app.AppUpdatePrompt.verify|verify} messages.
+             * @param message AppUpdatePrompt message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IAppUpdatePrompt, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an AppUpdatePrompt message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns AppUpdatePrompt
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.AppUpdatePrompt;
+
+            /**
+             * Gets the default type url for AppUpdatePrompt
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of an AppUpdateAction. */
+        interface IAppUpdateAction {
+
+            /** AppUpdateAction action */
+            action?: (muster.app.AppUpdateAction.Action|null);
+        }
+
+        /** Represents an AppUpdateAction. */
+        class AppUpdateAction implements IAppUpdateAction {
+
+            /**
+             * Constructs a new AppUpdateAction.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IAppUpdateAction);
+
+            /** AppUpdateAction action. */
+            public action: muster.app.AppUpdateAction.Action;
+
+            /**
+             * Creates a new AppUpdateAction instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns AppUpdateAction instance
+             */
+            public static create(properties?: muster.app.IAppUpdateAction): muster.app.AppUpdateAction;
+
+            /**
+             * Encodes the specified AppUpdateAction message. Does not implicitly {@link muster.app.AppUpdateAction.verify|verify} messages.
+             * @param message AppUpdateAction message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IAppUpdateAction, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an AppUpdateAction message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns AppUpdateAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.AppUpdateAction;
+
+            /**
+             * Gets the default type url for AppUpdateAction
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace AppUpdateAction {
+
+            /** Action enum. */
+            enum Action {
+                LATER = 0,
+                OPEN = 1
+            }
         }
 
         /** Properties of a DesktopSetupAction. */
@@ -23271,6 +23414,9 @@ export namespace muster {
 
             /** ViewModel report */
             report?: (muster.app.IReportView|null);
+
+            /** ViewModel appUpdate */
+            appUpdate?: (muster.app.IAppUpdatePrompt|null);
         }
 
         /** Represents a ViewModel. */
@@ -23419,6 +23565,9 @@ export namespace muster {
 
             /** ViewModel report. */
             public report?: (muster.app.IReportView|null);
+
+            /** ViewModel appUpdate. */
+            public appUpdate?: (muster.app.IAppUpdatePrompt|null);
 
             /**
              * Creates a new ViewModel instance using the specified properties.

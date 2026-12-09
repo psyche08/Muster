@@ -11636,6 +11636,22 @@
         }
       }
     },
+    "更新已就绪，当前工作结束后自动安装并重启" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The update is ready and installs, restarting Muster, when the current work finishes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新已就绪，当前工作结束后自动安装并重启"
+          }
+        }
+      }
+    },
     "更新时间" : {
       "localizations" : {
         "en" : {
@@ -12068,18 +12084,18 @@
         }
       }
     },
-    "每 6 小时检查一次签名更新并自动下载；这台 Mac 15 分钟无人操作、没有发送、终端连接或 Locked Use 时自动安装并重启 Muster，锁屏时也会进行。" : {
+    "每小时检查一次签名更新，有更新就下载，并在没有进行中的工作（发送、终端连接、Locked Use、CLI 回合、远程桌面）时立即安装并重启 Muster，锁屏时也会进行。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Checks for signed updates every 6 hours and downloads them automatically. Muster installs them and restarts once this Mac has been idle for 15 minutes with no sends, terminal connections, or Locked Use, even while the screen is locked."
+            "value" : "Checks for signed updates every hour and downloads any it finds. Muster installs them and restarts as soon as no work is in progress (sends, terminal connections, Locked Use, CLI turns, remote desktop), even while the screen is locked."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每 6 小时检查一次签名更新并自动下载；这台 Mac 15 分钟无人操作、没有发送、终端连接或 Locked Use 时自动安装并重启 Muster，锁屏时也会进行。"
+            "value" : "每小时检查一次签名更新，有更新就下载，并在没有进行中的工作（发送、终端连接、Locked Use、CLI 回合、远程桌面）时立即安装并重启 Muster，锁屏时也会进行。"
           }
         }
       }

@@ -223,6 +223,8 @@ export class MusterCore {
   openTerminal(session: string, device: string = ''): void { this.send({ openTerminal: { session: session, deviceId: device } }); }
   terminalKey(key: string): void { this.send({ terminalKey: { key: key } }); }
   terminalText(text: string): void { this.send({ terminalText: { text: text } }); }
+  /** The answer to the phone update reminder (ADR 0417). */
+  appUpdate(action: pb.app.AppUpdateAction.Action): void { this.send({ appUpdateAction: { action: action } }); }
   codeAction(action: pb.app.CodeAction.Action, id: string = ''): void { this.send({ codeAction: { action: action, id: id, autoReturn: true } }); }
   sessionTerminal(action: pb.app.SessionTerminalAction.Action): void { this.send({ sessionTerminalAction: { action: action } }); }
   terminalCreate(profile: string = ''): void { this.send({ terminalCreate: { profile: profile } }); }

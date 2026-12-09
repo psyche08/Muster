@@ -470,11 +470,15 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
             .await
     ));
 
-    assert!(unauthorized(
-        &remote
-            .call(Req::DesktopUpdateLease(v1::DesktopUpdateLeaseRequest {}))
-            .await
-    ));
+    for unattended in [false, true] {
+        assert!(unauthorized(
+            &remote
+                .call(Req::DesktopUpdateLease(v1::DesktopUpdateLeaseRequest {
+                    unattended
+                }))
+                .await
+        ));
+    }
 
     for action in [
         v1::desktop_session_request::Action::ShareView(v1::Ack {}),

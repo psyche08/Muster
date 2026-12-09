@@ -25,6 +25,29 @@ struct Index {
   @Local settingsGroup: SettingsGroup = SettingsGroup.Index;
   @Local chatOptions: boolean = false;
   @Local subagents: boolean = false;
+  /** The update reminder already on screen, so a new frame does not open it twice. */
+  private appUpdateShown: boolean = false;
+
+  // The phone update reminder (ADR 0417): Rust decides when it shows and what
+  // it says; "Update" has Rust open the download page.
+  @Monitor('model.vm')
+  appUpdateChanged(): void {
+    const prompt = this.model.vm.appUpdate;
+    if (!prompt) {
+      this.appUpdateShown = false;
+      return;
+    }
+    if (this.appUpdateShown) return;
+    this.appUpdateShown = true;
+    this.getUIContext().showAlertDialog({
+      title: prompt.title ?? '',
+      message: prompt.message ?? '',
+      autoCancel: false,
+      primaryButton: { value: prompt.laterLabel ?? '', action: (): void => { this.model.core?.appUpdate(pb.app.AppUpdateAction.Action.LATER); } },
+      secondaryButton: { value: prompt.openLabel ?? '', action: (): void => { this.model.core?.appUpdate(pb.app.AppUpdateAction.Action.OPEN); } },
+      cancel: (): void => { this.model.core?.appUpdate(pb.app.AppUpdateAction.Action.LATER); },
+    });
+  }
 
   private layout(): WorkspaceLayout {
     // The in-app keyboard is not the system IME, so the OS does not report its height.

@@ -1411,7 +1411,16 @@ async fn dispatch(
                 Resp::Ack(v1::Ack {})
             }
         }
-        Req::DesktopUpdateLease(_) => daemon.locked_use.update_lease(events).await?,
+        Req::DesktopUpdateLease(r) => {
+            // The automatic updater never interrupts work in progress; it
+            // asks again a minute later (ADR 0417).
+            if r.unattended
+                && let Some(reason) = daemon.update_deferral()
+            {
+                return Err(Error::Busy(reason));
+            }
+            daemon.locked_use.update_lease(events).await?
+        }
         Req::LockedUsePrepare(r) => {
             let Principal::Remote(peer) = ctx.principal else {
                 return Err(Error::Unauthorized(

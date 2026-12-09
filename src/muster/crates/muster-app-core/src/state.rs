@@ -517,6 +517,8 @@ pub struct State {
     pub next_op: u64,
     pub device_watch: Option<Watch>,
     pub desktop_preferences: crate::desktop_preferences::Preferences,
+    /// The phone update reminder (ADR 0417); inert on desktops.
+    pub app_update: crate::app_update::Reminder,
     pub remote_selected: String,
     pub desktop_session: Option<DesktopSession>,
     pub foreground: bool,
@@ -661,6 +663,7 @@ impl State {
             next_op: 1,
             device_watch: None,
             desktop_preferences: Default::default(),
+            app_update: Default::default(),
             remote_selected: String::new(),
             desktop_session: None,
             foreground: true,

@@ -52,6 +52,7 @@ import muster.app.setRelay
 import muster.app.setScopes
 import muster.app.showInvite
 import muster.app.codeAction
+import muster.app.appUpdateAction
 import muster.app.sessionTerminalAction
 import muster.app.terminalCreate
 import muster.app.terminalKey
@@ -323,6 +324,8 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
     fun terminalText(text: String) = send(intent { terminalText = terminalText { this.text = text } })
     /** Clipboard text for the terminal; the core types it while `TerminalView.canPaste` holds. */
     fun terminalPaste(text: String) = send(intent { terminalPaste = terminalPaste { this.text = text } })
+    /** The answer to the phone update reminder (ADR 0417): `AppUpdateAction.Action` values. */
+    fun appUpdate(action: Int) = send(intent { appUpdateAction = appUpdateAction { actionValue = action } })
     fun codeAction(action: Int, id: String = "") = send(intent { codeAction = codeAction { actionValue = action; this.id = id; autoReturn = true } })
     fun sessionTerminal(action: Int) = send(intent { sessionTerminalAction = sessionTerminalAction { actionValue = action } })
     fun terminalCreate(profile: String = "") = send(intent { terminalCreate = terminalCreate { this.profile = profile } })

@@ -222,6 +222,8 @@ pub fn lifecycle(state: &mut State, ctx: &Ctx, event: app::Lifecycle) {
             reconnect(state, ctx);
             terminals::foreground_terminal(state, ctx);
             super::send_recovery::restore(state, ctx);
+            // Phones stay in memory for days between launches (ADR 0417).
+            super::app_update::launch(state, ctx);
         }
         app::Lifecycle::Background => {
             state.foreground = false;
