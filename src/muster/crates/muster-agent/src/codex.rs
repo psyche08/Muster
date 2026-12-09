@@ -50,7 +50,9 @@ impl crate::provider::AppDriver for Driver {
         config.codex_home.as_ref().is_some_and(|home| {
             store_changed(changes, home, "state_5.sqlite")
                 || changes.touches(&home.join("session_index.jsonl"))
-                || changes.touches(&home.join(".codex-global-state.json"))
+                || crate::codex_global_state::files(home)
+                    .iter()
+                    .any(|path| changes.touches(path))
         })
     }
 
