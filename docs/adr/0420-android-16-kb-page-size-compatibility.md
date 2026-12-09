@@ -1,4 +1,4 @@
-# ADR 0420: Android 16 KB page-size compatibility
+# ADR 0420: Android 16 KB page-size compatibility and arm64-only packages
 
 - Date: 2026-12-09
 - Status: Accepted; build, alignment and Pixel launch verified, 16 KB-kernel boot and release build pending
@@ -38,6 +38,11 @@ What the APK pulled from the phone contained:
 So only the JNI library was really unaligned. Whether the graphics-path entry
 was a real failure could only be settled on the device.
 
+The same APK also carried native code for ABIs no supported phone uses:
+an x86_64 `libmuster_jni.so` (about 330 MB, only for x86_64 emulators) and
+graphics-path for `armeabi-v7a`, `x86` and `x86_64`. The owner then asked to
+publish arm64 only. The HarmonyOS shell already ships `arm64-v8a` only.
+
 ## Decision
 
 1. `core/build.gradle.kts` pins `ndkVersion = "30.0.16248370"` (NDK r30), and
@@ -55,9 +60,15 @@ was a real failure could only be settled on the device.
 4. The Compose BOM stays at `2024.12.01`. Its graphics-path 1.0.1 is 16 KB
    aligned, and the phone accepts it once `libmuster_jni.so` is fixed (see
    Verification). `app/build.gradle.kts` records why it was not bumped.
-5. Invariant: every `.so` in the APK has LOAD `Align` `0x4000` or larger, and
-   every stored `.so` sits at a 16 KB zip offset. The README describes the
-   check.
+5. The APK ships `arm64-v8a` only. `core/build.gradle.kts` builds the JNI
+   library for `arm64-v8a` alone, `app/build.gradle.kts` sets the same
+   `ndk.abiFilters` so the other ABIs that dependencies bring are not
+   packaged, and `scripts/build-ffi.sh` builds only `aarch64-linux-android`.
+   `CMakeLists.txt` keeps its ABI-to-triple table, so a developer can still
+   widen the filters locally for another ABI.
+6. Invariant: every `.so` in the APK is under `lib/arm64-v8a/`, has LOAD
+   `Align` `0x4000` or larger, and sits at a 16 KB zip offset. The README
+   describes the check.
 
 ## Alternatives
 
@@ -78,6 +89,12 @@ was a real failure could only be settled on the device.
 - **Package native libraries compressed (`useLegacyPackaging`).** Avoids zip
   alignment but not ELF alignment, and makes the 300 MB+ libraries extract at
   install time. Not needed.
+- **Keep x86_64 for emulators.** Emulators on Apple silicon run arm64 system
+  images, so x86_64 only served Intel hosts and roughly doubled the native
+  payload. Dropped at the owner's request.
+- **ABI splits or an App Bundle.** They would keep every ABI without
+  growing each download, but releases publish one APK per version, and no
+  shipped phone needs another ABI.
 
 ## Consequences
 
@@ -87,6 +104,10 @@ was a real failure could only be settled on the device.
   by version. NDK 27.2 is no longer used by this project.
 - graphics-path stays at 1.0.1 until the toolchain moves to AGP 9.1 and
   compileSdk 37; at that point the BOM can follow.
+- The app no longer installs on x86_64 or 32-bit-only devices, or on x86_64
+  emulators; use an arm64 device or an arm64 emulator image. The APK and
+  `build-ffi.sh` drop the x86_64 core build, about half the native payload
+  and build time.
 
 ## Verification
 
@@ -116,6 +137,17 @@ cargo-ndk 4.1.2 and NDK r30 `30.0.16248370`, builds serialised by
   `MainActivity` resumed and showed the session list. The graphics-path
   library in both APKs is byte-identical (same MD5), so its "Unknown error"
   came only from the failing JNI library in the same check.
+- **arm64-only build.** The bullets above were run with both ABIs still
+  enabled. After decision 5, `scripts/build-ffi.sh` built only
+  `aarch64-linux-android`, and `./gradlew --no-daemon -q clean
+  :app:assembleDebug :app:testDebugUnitTest` passed (6 suites, 46 tests, no
+  failures or skips). The debug APK (408 MB, down from 738 MB) holds only
+  `lib/arm64-v8a/libmuster_jni.so` and
+  `lib/arm64-v8a/libandroidx.graphics.path.so`. Both have every LOAD
+  `Align` `0x4000`, and `zipalign -c -P 16 -v 4` passes. On the Pixel,
+  `adb install -r` and launching showed no dialog and no
+  `PageSizeMismatchDialog` line, and `MainActivity` resumed showing the
+  session list. `dumpsys package` reports `primaryCpuAbi=arm64-v8a`.
 - **Not verified.** Booting the phone with the 16 KB-page kernel (developer
-  option) and running the app on it; a release build; the x86_64 library on
-  a 16 KB emulator; Linux and Windows builds of the Android shell.
+  option) and running the app on it; a release build; Linux and Windows
+  builds of the Android shell.
