@@ -96,7 +96,7 @@ impl DesktopRead for DaemonRead {
         let Some(daemon) = self.0.upgrade() else {
             return Err("stopped");
         };
-        platform_read(&daemon, request).await
+        platform_read(daemon, request.thread.clone()).await
     }
 }
 
@@ -105,7 +105,7 @@ use macos::read as platform_read;
 
 /// Only macOS reads a desktop app's composer through Accessibility.
 #[cfg(not(target_os = "macos"))]
-async fn platform_read(_: &Arc<Daemon>, _: &Request) -> Result<String, Skip> {
+async fn platform_read(_: Arc<Daemon>, _: String) -> Result<String, Skip> {
     Err("platform")
 }
 
@@ -178,28 +178,27 @@ mod macos {
         }
     }
 
-    pub(super) async fn read(daemon: &Arc<Daemon>, request: &Request) -> Result<String, Skip> {
+    pub(super) async fn read(daemon: Arc<Daemon>, id: String) -> Result<String, Skip> {
         let Some(agent) = daemon.agent().cloned() else {
             return Err("agent-off");
         };
-        let id = request.thread.as_str();
-        gate(&facts(daemon, &agent, id))?;
+        gate(&facts(&daemon, &agent, &id))?;
         tokio::time::sleep(SETTLE).await;
-        match once(daemon, &agent, id).await {
+        match once(daemon.clone(), agent.clone(), id.clone()).await {
             Err("none") => {}
             other => return other,
         }
         tokio::time::sleep(RETRY).await;
-        once(daemon, &agent, id).await
+        once(daemon, agent, id).await
     }
 
     /// One probe, only when nothing else holds the desktop.
     async fn once(
-        daemon: &Arc<Daemon>,
-        agent: &Arc<AgentService>,
-        id: &str,
+        daemon: Arc<Daemon>,
+        agent: Arc<AgentService>,
+        id: String,
     ) -> Result<String, Skip> {
-        gate(&facts(daemon, agent, id))?;
+        gate(&facts(&daemon, &agent, &id))?;
         // A person's queued or running operation goes first; so does a
         // Locked Use transaction, which owns the console.
         let Some(turn) = daemon.desktop_tasks.try_enter() else {
@@ -212,32 +211,39 @@ mod macos {
         let check = Arc::new(move || {
             !checked.platform().locked() && checked.platform().accessibility() == Some(true)
         });
-        let probe = async {
-            let _app = match crate::agent_bridge::hold_session(daemon, agent, id, "suggest").await {
-                Ok(guard) => guard,
-                Err(_) => return Err("busy"),
-            };
-            // Only the session already on screen: never navigate for this.
-            let visible = {
-                let agent = agent.clone();
-                let id = id.to_owned();
-                muster_agent::control_guard::spawn_blocking(move || agent.native_surface_ready(&id))
-                    .await
-            };
-            if !matches!(visible, Ok(Ok(true))) {
-                return Err("not-visible");
-            }
-            if let Err(skip) = gate(&facts(daemon, agent, id)) {
-                return Err(skip);
-            }
-            match agent.complete(id).await {
-                Ok(text) if !text.trim().is_empty() => Ok(text),
-                Ok(_) => Err("none"),
-                Err(_) => Err("probe"),
-            }
+        // Held, not entered with `Turn::run`: that generic wrapper makes the
+        // probe's future fail the `Send` check of the `async_trait` reader,
+        // and nothing in the probe takes the turn again.
+        let _turn = turn;
+        muster_agent::control_guard::scope(check, probe(daemon, agent, id)).await
+    }
+
+    /// The probe itself, under the caller's turn and console checks.
+    async fn probe(
+        daemon: Arc<Daemon>,
+        agent: Arc<AgentService>,
+        id: String,
+    ) -> Result<String, Skip> {
+        let _app = match crate::agent_bridge::hold_session(&daemon, &agent, &id, "suggest").await {
+            Ok(guard) => guard,
+            Err(_) => return Err("busy"),
         };
-        turn.run(muster_agent::control_guard::scope(check, probe))
-            .await
+        // Only the session already on screen: never navigate for this.
+        let visible = {
+            let agent = agent.clone();
+            let id = id.clone();
+            muster_agent::control_guard::spawn_blocking(move || agent.native_surface_ready(&id))
+                .await
+        };
+        if !matches!(visible, Ok(Ok(true))) {
+            return Err("not-visible");
+        }
+        gate(&facts(&daemon, &agent, &id))?;
+        match agent.complete(&id).await {
+            Ok(text) if !text.trim().is_empty() => Ok(text),
+            Ok(_) => Err("none"),
+            Err(_) => Err("probe"),
+        }
     }
 }
 

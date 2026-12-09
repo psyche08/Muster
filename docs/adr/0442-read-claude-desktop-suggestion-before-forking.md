@@ -98,18 +98,28 @@ desktop app" at info level, or the skip word at debug level, never the text.
 
 ## Verification
 
-Source and unit tests (written; build and test runs are done by the
-coordinating session, not in this change):
+Source and unit tests (macOS, this session's checkout):
 
-- `musterd::composer_suggestion`: Claude uses the desktop text without forking
+- `cargo clippy -p musterd --tests`: compiles; no warnings in the changed
+  files. The first version did not compile on macOS: entering the desktop
+  task turn with the generic `Turn::run` made the probe's future fail the
+  `Send` check of the `async_trait` reader. The reader now holds the turn as
+  a guard; nothing in the probe takes the turn again.
+- `cargo test -p musterd --lib -- composer_suggestion desktop_tasks`: 8 passed.
+  `musterd::composer_suggestion`: Claude uses the desktop text without forking
   and normalizes it to one line; a skipped, empty or blank read falls back to
   the fork; Codex and an unattached reader go straight to the fork; the gate
   refuses a non-desktop session, missing Accessibility, a locked Mac, no
-  controller, a busy turn and recent local input.
-- `musterd::desktop_tasks`: `try_enter` never waits and never jumps a queued
-  task.
+  controller, a busy turn and recent local input. `musterd::desktop_tasks`:
+  `try_enter` never waits and never jumps a queued task.
+- The coordinating session's integration run of the first version: Linux
+  `cargo clippy -p musterd -p muster-agent --tests` compiled with one dead-code
+  warning (`try_enter` on Linux, now gated to macOS and tests), Linux
+  `cargo test -p musterd -p muster-agent` passed apart from three tests that
+  need `git` in the container, and macOS `cargo test -p muster-agent
+  prediction` passed.
 
-Not verified: any build or test run of this change, an installed daemon on a
+Not verified: the integration rerun of this version, an installed daemon on a
 Mac with a real Claude Desktop session, and in particular whether Claude
 Desktop's Tab accepts a nonempty suggestion (earlier device checks saw only
 empty suggestions, recorded in
