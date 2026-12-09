@@ -10,18 +10,26 @@
 //! applied layer) and the run register ([`crate::run`]), each
 //! last-writer-wins on its own [`Stamp`] `(lamport, author)`.
 //!
+//! **Members and entries.** The members are the roster's desk candidates:
+//! only their tiles may appear, and only their inventories are kept. The
+//! entries are the members this Mac's owner added, its own half of each
+//! pair. A member is *accountable* in a layout if this Mac holds an entry
+//! for it or the layout places it; another candidate that happens to be
+//! connected (it added this Mac, say) neither has to appear nor is added.
+//!
 //! **Inventory authority.** Each Mac is authoritative about its own displays
 //! only: it sends an [`Inventory`] on every link, and a receiver keeps the
 //! most recent one each device sent on its current link. A received layout
-//! is adopted only if it validates and every tile of a connected, synced
-//! member matches that member's own inventory (same displays, same sizes),
-//! so a member can move other Macs' displays but never add, drop or resize
-//! one. A connected member whose inventory has not arrived on the current
-//! link yet is not synced: its tiles are not checked and not shown. The
-//! persisted inventory of a disconnected member is used only for that
-//! member's own tiles. Tiles of devices that are not desk members are
-//! dropped from the effective topology. The layout never authorizes
-//! anything.
+//! is adopted only if it validates and every accountable member that is
+//! connected and synced has exactly its own displays on it (same displays,
+//! same sizes). So a member can move other Macs' displays but never add or
+//! resize one, and it can leave out a connected Mac's displays only all
+//! together and only where nobody added that Mac. A connected member whose
+//! inventory has not arrived on the current link yet is not synced: its
+//! tiles are not checked and not shown. The persisted inventory of a
+//! disconnected member is used only for that member's own tiles. Tiles of
+//! devices that are not desk members are dropped from the effective
+//! topology. The layout never authorizes anything.
 //!
 //! **The applied layer** remembers every tile of an Apply with its native
 //! rectangle, including displays that later go away. Only
@@ -30,12 +38,17 @@
 //! from the inventory and overlap checks but keeps the bounds, the 64-tile
 //! cap and the member filter, so it cannot change another Mac's live tiles.
 //!
-//! **Convergence.** A Mac whose own displays are misrepresented by the
-//! layout it holds, or whose displays changed, re-arranges with
-//! `arrange(peers, remembered: [applied, tiles])` and publishes the result
-//! one lamport above everything it has seen. The arranger is deterministic
-//! and idempotent, so concurrent re-arranges converge, and a display that is
-//! unplugged and plugged back in returns to where it was applied.
+//! **Convergence.** A Mac re-arranges and publishes one lamport above
+//! everything it has seen when its own displays changed since it last wrote
+//! the layout, when the layout it holds misrepresents them, or when it
+//! refused a newer layout because a connected Mac's displays are not on it
+//! as that Mac sent them. In the last case nobody else may be able to
+//! correct the layout, so this Mac does, starting from the refused layout:
+//! it is the newest, and it keeps what its writer knew of the Macs this Mac
+//! cannot see. A re-arrange is `arrange(peers, remembered: [applied,
+//! tiles])`. The arranger is deterministic and idempotent, so concurrent
+//! re-arranges converge, and a display that is unplugged and plugged back in
+//! returns to where it was applied.
 //!
 //! **Bounds.** Stamps have `lamport < 2^62` and an author exactly a
 //! `DeviceId` long; local stamps use `checked_add` and are never written at
@@ -56,7 +69,7 @@ use crate::event::Epoch;
 use crate::geometry::{
     GeometryError, MAX_PANEL_ID, MAX_PANELS, MAX_PANELS_PER_DEVICE, Panel, Rect, Topology,
 };
-use crate::run::{Run, RunError, RunMerge, RunRegister};
+use crate::run::{Delivery, Run, RunError, RunMerge, RunRegister};
 
 /// Lamport values of every stamp stay below this; a received stamp at or
 /// above it is a protocol error.
@@ -405,6 +418,18 @@ enum Displays<'a> {
     NotMember,
 }
 
+/// What the store keeps of a [`Replica`] across daemon restarts
+/// ([`Replica::stored`], [`Replica::restore`]). The inventories of other
+/// Macs are kept apart ([`Replica::cached_inventory`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stored {
+    pub doc: DeskDoc,
+    /// [`Replica::own_basis`].
+    pub own_basis: Option<Inventory>,
+    /// [`RunRegister::delivered_by`].
+    pub run_delivery: Delivery,
+}
+
 /// This Mac's replica of the desk document, with the inventories and
 /// membership it is checked against.
 #[derive(Clone, Debug)]
@@ -419,14 +444,19 @@ pub struct Replica {
     /// The desk members other than this Mac: the roster's desk candidates,
     /// whose tiles may appear on the desk.
     members: BTreeSet<DeviceId>,
+    /// The members this Mac holds an entry for.
+    entries: BTreeSet<DeviceId>,
     peers: BTreeMap<DeviceId, Known>,
     own: Option<Inventory>,
     /// The own inventory this Mac's tiles were last laid out against: a
     /// tile carries no native rectangle, so re-arranging after a native
-    /// change must remember the one the tiles were placed with.
-    laid_out_against: Option<Inventory>,
-    /// This Mac's displays changed since it last wrote the layout.
-    own_changed: bool,
+    /// change must remember the one the tiles were placed with. A
+    /// re-arrange is due while it differs from `own`.
+    own_basis: Option<Inventory>,
+    /// The newest received layout that was newer than the held one but
+    /// refused because it misrepresents a connected member's displays.
+    /// While it is set, this Mac re-arranges from it.
+    refused: Option<DeskDoc>,
 }
 
 impl Replica {
@@ -440,26 +470,48 @@ impl Replica {
             run: RunRegister::new(),
             highest: 0,
             members: BTreeSet::new(),
+            entries: BTreeSet::new(),
             peers: BTreeMap::new(),
             own: None,
-            laid_out_against: None,
-            own_changed: false,
+            own_basis: None,
+            refused: None,
         }
     }
 
-    /// The document as the store last held it.
-    pub fn restore(this: DeviceId, doc: DeskDoc) -> Result<Replica, DocError> {
+    /// The replica as the store last held it. A document, basis or run
+    /// value outside its bounds is refused. Without a stored basis, the
+    /// first own inventory is taken as the one the tiles were laid out
+    /// against.
+    pub fn restore(this: DeviceId, stored: Stored) -> Result<Replica, DocError> {
+        let Stored {
+            doc,
+            own_basis,
+            run_delivery,
+        } = stored;
         doc.check_bounds()?;
         if !doc.tiles.is_empty() {
             validate_tiles(&doc.tiles).map_err(DocError::Invalid)?;
         }
+        if let Some(basis) = &own_basis {
+            basis.validate(&this)?;
+        }
         let mut replica = Replica::new(this);
-        replica.run = RunRegister::restore(doc.run)?;
+        replica.run = RunRegister::restore(doc.run, run_delivery)?;
         replica.highest = doc.layout.lamport;
         replica.layout = doc.layout;
         replica.tiles = doc.tiles;
         replica.applied = doc.applied;
+        replica.own_basis = own_basis;
         Ok(replica)
+    }
+
+    /// What to persist, after every change of [`Replica::doc`].
+    pub fn stored(&self) -> Stored {
+        Stored {
+            doc: self.doc(),
+            own_basis: self.own_basis.clone(),
+            run_delivery: self.run.delivered_by(),
+        }
     }
 
     pub fn this(&self) -> DeviceId {
@@ -489,21 +541,36 @@ impl Replica {
         &self.members
     }
 
-    /// The desk members other than this Mac (the roster's desk candidates).
+    /// The desk members other than this Mac: the roster's desk candidates,
+    /// whose tiles may appear and whose inventories are kept.
     pub fn set_members(&mut self, members: impl IntoIterator<Item = DeviceId>) {
         self.members = members.into_iter().filter(|d| *d != self.this).collect();
+    }
+
+    pub fn entries(&self) -> &BTreeSet<DeviceId> {
+        &self.entries
+    }
+
+    /// The Macs this Mac's owner added to the desk (this Mac's half of each
+    /// pair). While connected and synced, their displays must be on every
+    /// layout this Mac adopts or writes, and a re-arrange places them. Only
+    /// those that are also members count.
+    pub fn set_entries(&mut self, entries: impl IntoIterator<Item = DeviceId>) {
+        self.entries = entries.into_iter().filter(|d| *d != self.this).collect();
+    }
+
+    /// The own inventory this Mac's tiles were last laid out against, to
+    /// persist with the document ([`Replica::stored`]).
+    pub fn own_basis(&self) -> Option<&Inventory> {
+        self.own_basis.as_ref()
     }
 
     /// This Mac's own displays changed (or are first known).
     pub fn set_own_inventory(&mut self, inventory: Inventory) -> Result<(), DocError> {
         inventory.validate(&self.this)?;
-        if let Some(old) = &self.own {
-            if old.panels != inventory.panels {
-                self.own_changed = true;
-            }
-        }
-        if self.laid_out_against.is_none() {
-            self.laid_out_against = Some(inventory.clone());
+        if self.own_basis.is_none() {
+            // Nothing records what the tiles were laid out against.
+            self.own_basis = Some(inventory.clone());
         }
         self.own = Some(inventory);
         Ok(())
@@ -584,7 +651,9 @@ impl Replica {
     /// Merges a document from `peer`, the authenticated connection peer
     /// (already gated by the caller as a candidate with an entry here).
     /// A frame outside the bounds is an error and changes nothing; otherwise
-    /// the run and layout registers merge independently.
+    /// the run and layout registers merge independently. A newer layout
+    /// refused because it misrepresents a connected member makes a
+    /// re-arrange due ([`Replica::rearrange_due`]).
     pub fn receive(&mut self, peer: DeviceId, doc: DeskDoc) -> Result<Received, DocError> {
         if !self.members.contains(&peer) {
             return Err(DocError::NotMember(peer));
@@ -592,10 +661,29 @@ impl Replica {
         doc.check_bounds()?;
         let run = self.run.merge(peer, doc.run)?;
         let layout = self.merge_layout(&doc);
-        if layout == LayoutMerge::Adopted {
-            self.layout = doc.layout;
-            self.tiles = doc.tiles;
-            self.applied = doc.applied;
+        match layout {
+            LayoutMerge::Adopted => {
+                self.layout = doc.layout;
+                self.tiles = doc.tiles;
+                self.applied = doc.applied;
+                if self
+                    .refused
+                    .as_ref()
+                    .is_some_and(|refused| refused.layout <= self.layout)
+                {
+                    self.refused = None;
+                }
+            }
+            LayoutMerge::Rejected(Rejection::Misrepresents(_)) => {
+                if self
+                    .refused
+                    .as_ref()
+                    .is_none_or(|refused| refused.layout < doc.layout)
+                {
+                    self.refused = Some(doc);
+                }
+            }
+            LayoutMerge::Older | LayoutMerge::Same | LayoutMerge::Rejected(_) => {}
         }
         Ok(Received { layout, run })
     }
@@ -610,11 +698,10 @@ impl Replica {
         if let Err(error) = validate_tiles(&doc.tiles) {
             return LayoutMerge::Rejected(Rejection::Invalid(error));
         }
-        for device in &self.members {
-            if let Displays::Live(inventory) = self.displays(device) {
-                let tiles: Vec<&Tile> = doc.tiles.iter().filter(|t| t.device == *device).collect();
-                if !matches(&tiles, inventory) {
-                    return LayoutMerge::Rejected(Rejection::Misrepresents(*device));
+        for device in self.accountable(&doc.tiles) {
+            if let Displays::Live(inventory) = self.displays(&device) {
+                if !matches(&tiles_in(&doc.tiles, &device), inventory) {
+                    return LayoutMerge::Rejected(Rejection::Misrepresents(device));
                 }
             }
         }
@@ -622,25 +709,37 @@ impl Replica {
     }
 
     /// Whether this Mac must re-arrange and publish: its own displays
-    /// changed since it last wrote the layout, or the layout it holds
-    /// misrepresents them.
+    /// changed since it last wrote the layout, the layout it holds
+    /// misrepresents them, or it refused a newer layout that misrepresents
+    /// a connected member (nobody else may correct that one).
     pub fn rearrange_due(&self) -> bool {
         let Some(own) = &self.own else {
             return false;
         };
-        self.own_changed || !matches(&self.tiles_of(&self.this), own)
+        self.refused.is_some()
+            || self
+                .own_basis
+                .as_ref()
+                .is_some_and(|basis| basis.panels != own.panels)
+            || !matches(&tiles_in(&self.tiles, &self.this), own)
     }
 
     /// An automatic re-arrange: `arrange(peers, remembered: [applied,
-    /// tiles])` over this Mac's own displays, every synced member's live
-    /// displays and the current tiles of every other member, published one
-    /// lamport above everything seen. The applied layer is copied
-    /// unchanged.
+    /// tiles])` over this Mac's own displays, the live displays of every
+    /// accountable synced member and the current tiles of every other
+    /// accountable member, published one lamport above everything seen. The
+    /// tiles and the applied layer come from the refused layout if there is
+    /// one (it is newer), otherwise from the held one; the applied layer is
+    /// copied unchanged.
     pub fn rearrange(&mut self) -> Result<DeskDoc, DocError> {
         if self.own.is_none() {
             return Err(DocError::NoInventory(self.this));
         }
-        let mut devices = self.members.clone();
+        let (base_tiles, base_applied) = match &self.refused {
+            Some(refused) => (&refused.tiles, &refused.applied),
+            None => (&self.tiles, &self.applied),
+        };
+        let mut devices = self.accountable(base_tiles);
         devices.insert(self.this);
         let mut peers = Vec::new();
         for device in &devices {
@@ -652,8 +751,8 @@ impl Replica {
                     .collect(),
                 // Without a live inventory, keep the tiles the layout has:
                 // the arranger never drops or resizes another Mac's displays.
-                Displays::Cached(cache) => self.tile_panels(device, cache),
-                Displays::Unsynced => self.tile_panels(device, None),
+                Displays::Cached(cache) => tile_panels(device, cache, base_tiles),
+                Displays::Unsynced => tile_panels(device, None, base_tiles),
                 Displays::Unknown | Displays::NotMember => continue,
             };
             if !panels.is_empty() {
@@ -663,8 +762,8 @@ impl Replica {
                 });
             }
         }
-        let applied = self.applied_panels();
-        let remembered = self.remembered_tiles();
+        let applied = self.applied_panels(base_applied);
+        let remembered = self.remembered_tiles(base_tiles);
         let arranged = arrange::arrange(&peers, &[&applied, &remembered]);
         let tiles = arranged
             .panels
@@ -675,15 +774,21 @@ impl Replica {
                 frame: p.frame,
             })
             .collect();
-        self.write_layout(tiles, self.applied.clone())
+        let applied = base_applied.clone();
+        self.write_layout(tiles, applied)
     }
 
     /// Apply from the arrangement editor: `draft` becomes the layout, and
     /// the applied layer of every Mac in it is replaced by its draft tiles
-    /// with their native rectangles; other Macs' applied tiles stay. Each
-    /// Mac's draft tiles must be exactly its displays: this Mac's and a
-    /// synced member's live ones, or a disconnected member's as the layout
-    /// (or else its cached inventory) has them.
+    /// with their native rectangles; other Macs' applied tiles stay.
+    ///
+    /// The draft is the whole layout, held to the rule peers apply: it
+    /// places every display this Mac knows live and must show (its own and
+    /// every connected entry's), and each Mac in it with exactly its
+    /// displays: this Mac's and a synced member's live ones, or a
+    /// disconnected member's as the layout (or else its cached inventory)
+    /// has them. An entry that is connected but not synced yet cannot be
+    /// placed, so the Apply waits for it (`NotSynced`).
     pub fn apply_layout(&mut self, draft: &[Tile]) -> Result<DeskDoc, DocError> {
         validate_tiles(draft).map_err(DocError::Invalid)?;
         let devices: BTreeSet<DeviceId> = draft.iter().map(|t| t.device).collect();
@@ -696,7 +801,7 @@ impl Replica {
                     .map(|p| (p.uuid.clone(), p.local))
                     .collect(),
                 Displays::Cached(cache) => {
-                    let tiles = self.tile_panels(device, cache);
+                    let tiles = tile_panels(device, cache, &self.tiles);
                     if !tiles.is_empty() {
                         tiles
                             .iter()
@@ -733,6 +838,26 @@ impl Replica {
                     frame: tile.frame,
                     local: *local,
                 });
+            }
+        }
+        // Nothing this Mac must show may be left out (Flowbar refuses an
+        // Apply whose display list changed).
+        let required = std::iter::once(self.this).chain(
+            self.entries
+                .iter()
+                .copied()
+                .filter(|d| self.members.contains(d)),
+        );
+        for device in required {
+            if devices.contains(&device) {
+                continue;
+            }
+            match self.displays(&device) {
+                Displays::Live(inventory) if !inventory.panels.is_empty() => {
+                    return Err(DocError::Misrepresents(device));
+                }
+                Displays::Unsynced => return Err(DocError::NotSynced(device)),
+                _ => {}
             }
         }
         let mut applied: Vec<AppliedTile> = self
@@ -772,7 +897,7 @@ impl Replica {
         for device in &devices {
             match self.displays(device) {
                 Displays::Live(inventory) => {
-                    for tile in self.tiles_of(device) {
+                    for tile in tiles_in(&self.tiles, device) {
                         if let Some(p) = inventory.panel(&tile.uuid) {
                             if same_size(&p.local, &tile.frame) {
                                 panels
@@ -781,7 +906,7 @@ impl Replica {
                         }
                     }
                 }
-                Displays::Cached(cache) => panels.extend(self.tile_panels(device, cache)),
+                Displays::Cached(cache) => panels.extend(tile_panels(device, cache, &self.tiles)),
                 Displays::Unsynced | Displays::Unknown | Displays::NotMember => {}
             }
         }
@@ -799,6 +924,18 @@ impl Replica {
 
     fn is_member(&self, device: &DeviceId) -> bool {
         *device == self.this || self.members.contains(device)
+    }
+
+    /// The members other than this Mac whose live displays a layout with
+    /// `tiles` must show exactly: those this Mac holds an entry for and
+    /// those the layout places.
+    fn accountable(&self, tiles: &[Tile]) -> BTreeSet<DeviceId> {
+        self.entries
+            .iter()
+            .copied()
+            .chain(tiles.iter().map(|t| t.device))
+            .filter(|d| *d != self.this && self.members.contains(d))
+            .collect()
     }
 
     fn displays(&self, device: &DeviceId) -> Displays<'_> {
@@ -824,56 +961,36 @@ impl Replica {
         }
     }
 
-    fn tiles_of(&self, device: &DeviceId) -> Vec<&Tile> {
-        self.tiles.iter().filter(|t| t.device == *device).collect()
-    }
-
-    /// A device's tiles as desk panels, for a device without a live
-    /// inventory. The native rectangles come from `cache` when it matches
-    /// every tile; otherwise each tile's desk frame stands in for it (all or
-    /// nothing, so they never overlap).
-    fn tile_panels(&self, device: &DeviceId, cache: Option<&Inventory>) -> Vec<Panel> {
-        let tiles = self.tiles_of(device);
-        let cache = cache.filter(|c| matches(&tiles, c));
-        tiles
-            .iter()
-            .map(|tile| match cache.and_then(|c| c.panel(&tile.uuid)) {
-                Some(p) => panel(device, &tile.uuid, &p.name, p.local, tile.frame),
-                None => panel(device, &tile.uuid, "", tile.frame, tile.frame),
-            })
-            .collect()
-    }
-
-    /// The applied layer as remembered panels, members only.
-    fn applied_panels(&self) -> Vec<Panel> {
-        self.applied
+    /// An applied layer as remembered panels, members only.
+    fn applied_panels(&self, applied: &[AppliedTile]) -> Vec<Panel> {
+        applied
             .iter()
             .filter(|a| self.is_member(&a.device))
             .map(|a| panel(&a.device, &a.uuid, "", a.local, a.frame))
             .collect()
     }
 
-    /// The current tiles as remembered panels, members only, each with the
+    /// Layout tiles as remembered panels, members only, each with the
     /// native rectangle it was laid out against.
-    fn remembered_tiles(&self) -> Vec<Panel> {
-        let devices: BTreeSet<DeviceId> = self.tiles.iter().map(|t| t.device).collect();
+    fn remembered_tiles(&self, tiles: &[Tile]) -> Vec<Panel> {
+        let devices: BTreeSet<DeviceId> = tiles.iter().map(|t| t.device).collect();
         let mut out = Vec::new();
         for device in &devices {
             match self.displays(device) {
                 Displays::Live(inventory) => {
                     let basis = if *device == self.this {
-                        self.laid_out_against.as_ref().unwrap_or(inventory)
+                        self.own_basis.as_ref().unwrap_or(inventory)
                     } else {
                         inventory
                     };
-                    for tile in self.tiles_of(device) {
+                    for tile in tiles_in(tiles, device) {
                         if let Some(p) = basis.panel(&tile.uuid) {
                             out.push(panel(device, &tile.uuid, "", p.local, tile.frame));
                         }
                     }
                 }
-                Displays::Cached(cache) => out.extend(self.tile_panels(device, cache)),
-                Displays::Unsynced => out.extend(self.tile_panels(device, None)),
+                Displays::Cached(cache) => out.extend(tile_panels(device, cache, tiles)),
+                Displays::Unsynced => out.extend(tile_panels(device, None, tiles)),
                 Displays::Unknown | Displays::NotMember => {}
             }
         }
@@ -900,10 +1017,30 @@ impl Replica {
         self.layout = candidate.layout;
         self.tiles = candidate.tiles;
         self.applied = candidate.applied;
-        self.laid_out_against = self.own.clone();
-        self.own_changed = false;
+        self.own_basis = self.own.clone();
+        self.refused = None;
         Ok(self.doc())
     }
+}
+
+fn tiles_in<'t>(tiles: &'t [Tile], device: &DeviceId) -> Vec<&'t Tile> {
+    tiles.iter().filter(|t| t.device == *device).collect()
+}
+
+/// A device's `tiles` as desk panels, for a device without a live
+/// inventory. The native rectangles come from `cache` when it matches every
+/// tile; otherwise each tile's desk frame stands in for it (all or nothing,
+/// so they never overlap).
+fn tile_panels(device: &DeviceId, cache: Option<&Inventory>, tiles: &[Tile]) -> Vec<Panel> {
+    let tiles = tiles_in(tiles, device);
+    let cache = cache.filter(|c| matches(&tiles, c));
+    tiles
+        .iter()
+        .map(|tile| match cache.and_then(|c| c.panel(&tile.uuid)) {
+            Some(p) => panel(device, &tile.uuid, &p.name, p.local, tile.frame),
+            None => panel(device, &tile.uuid, "", tile.frame, tile.frame),
+        })
+        .collect()
 }
 
 fn valid_uuid(uuid: &str) -> bool {
@@ -957,7 +1094,7 @@ fn validate_tiles(tiles: &[Tile]) -> Result<(), GeometryError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::run::{RunReason, mint_epoch};
+    use crate::run::{RunReason, Transition, mint_epoch};
 
     // Mac-A (this Mac unless a test says otherwise), Mac-B, Mac-C, and Mac-D,
     // which is not a desk member.
@@ -999,25 +1136,38 @@ mod tests {
         }
     }
 
-    /// Mac `this` with members `members`, all connected on link 1 and synced
-    /// with one 100-point display each (`a1`, `b1`, `c1`).
-    fn connected(this: DeviceId, members: &[DeviceId]) -> Replica {
+    /// Mac `this` with desk members `members` and entries `entries`, linked
+    /// on link 1 to `linked` and synced with them. Every Mac has one
+    /// 100-point display (`a1`, `b1`, ...).
+    fn replica(
+        this: DeviceId,
+        members: &[DeviceId],
+        entries: &[DeviceId],
+        linked: &[DeviceId],
+    ) -> Replica {
         let mut replica = Replica::new(this);
         replica.set_members(members.iter().copied());
+        replica.set_entries(entries.iter().copied());
         replica
             .set_own_inventory(inventory(1, &[display(&name(this), 0.0, 100.0)]))
             .unwrap();
-        for &member in members.iter().filter(|m| **m != this) {
-            replica.link_up(member, 1);
+        for &peer in linked.iter().filter(|m| **m != this) {
+            replica.link_up(peer, 1);
             replica
-                .receive_inventory(
-                    member,
-                    1,
-                    inventory(1, &[display(&name(member), 0.0, 100.0)]),
-                )
+                .receive_inventory(peer, 1, inventory(1, &[display(&name(peer), 0.0, 100.0)]))
                 .unwrap();
         }
         replica
+    }
+
+    /// Mac `this` paired with every one of `members`, all connected and
+    /// synced.
+    fn connected(this: DeviceId, members: &[DeviceId]) -> Replica {
+        replica(this, members, members, members)
+    }
+
+    fn frame(doc: &DeskDoc, uuid: &str) -> Rect {
+        doc.tiles.iter().find(|t| t.uuid == uuid).unwrap().frame
     }
 
     fn name(device: DeviceId) -> String {
@@ -1070,6 +1220,10 @@ mod tests {
             5,
             "rejected layouts change nothing"
         );
+        assert!(
+            a.rearrange_due(),
+            "a refused newer layout is for this Mac to correct"
+        );
 
         // An overlapping layout is refused by validation.
         let overlapping = vec![tile(A, "a1", 0.0, 100.0), tile(B, "b1", 50.0, 100.0)];
@@ -1088,6 +1242,7 @@ mod tests {
             a.receive(B, layout(B, 10, moved)).unwrap().layout,
             LayoutMerge::Adopted
         );
+        assert!(!a.rearrange_due(), "a newer adopted layout supersedes it");
         let topology = a.topology();
         assert_eq!(
             ids(&topology),
@@ -1344,6 +1499,7 @@ mod tests {
     fn owner_restart_with_lower_rev_replaces_cache() {
         let mut a = Replica::new(A);
         a.set_members([B]);
+        a.set_entries([B]);
         a.set_own_inventory(inventory(1, &[display("a1", 0.0, 100.0)]))
             .unwrap();
         // The persisted cache from an earlier run: rev 10, b1 100 wide.
@@ -1441,8 +1597,6 @@ mod tests {
         assert!(a.rearrange_due());
         let back = a.rearrange().unwrap();
         assert_eq!(back.applied, applied);
-        let frame =
-            |doc: &DeskDoc, uuid: &str| doc.tiles.iter().find(|t| t.uuid == uuid).unwrap().frame;
         assert_eq!(frame(&back, "a2"), Rect::new(200.0, 0.0, 100.0, 100.0));
         assert_eq!(frame(&back, "a1"), Rect::new(0.0, 0.0, 100.0, 100.0));
         assert_eq!(frame(&back, "b1"), Rect::new(100.0, 0.0, 100.0, 100.0));
@@ -1475,6 +1629,7 @@ mod tests {
         a.link_down(C, 1);
         a.set_own_inventory(inventory(2, &[display("a1", 0.0, 100.0)]))
             .unwrap();
+        assert!(!a.rearrange_due(), "the same displays need nothing");
         a.set_own_inventory(inventory(3, &[display("a1", 50.0, 100.0)]))
             .unwrap();
         assert!(a.rearrange_due(), "a native change re-arranges");
@@ -1487,26 +1642,409 @@ mod tests {
             tile(C, "c1", 250.0, 100.0),
         ];
         assert_eq!(a.apply_layout(&resized), Err(DocError::Misrepresents(B)));
+        // So is a draft that leaves out a display this Mac knows live:
+        // Mac-B, connected and synced, or this Mac itself. Peers would
+        // refuse that layout.
+        let without_b = vec![tile(C, "c1", 0.0, 100.0), tile(A, "a1", 100.0, 100.0)];
+        assert_eq!(a.apply_layout(&without_b), Err(DocError::Misrepresents(B)));
+        let without_a = vec![tile(B, "b1", 0.0, 100.0), tile(C, "c1", 100.0, 100.0)];
+        assert_eq!(a.apply_layout(&without_a), Err(DocError::Misrepresents(A)));
+        // And while a connected entry has not sent its displays on its new
+        // link, the Apply waits for it.
+        a.link_up(B, 2);
+        let second = vec![
+            tile(C, "c1", 0.0, 100.0),
+            tile(A, "a1", 100.0, 100.0),
+            tile(B, "b1", 200.0, 100.0),
+        ];
+        assert_eq!(a.apply_layout(&without_b), Err(DocError::NotSynced(B)));
+        assert_eq!(a.apply_layout(&second), Err(DocError::NotSynced(B)));
         assert_eq!(a.doc().applied, applied);
 
-        // Apply replaces the applied tiles of the Macs in the draft only:
-        // here Mac-A and Mac-C (disconnected, placed from the layout); Mac-B
-        // keeps its applied tile.
-        let second = vec![tile(C, "c1", 0.0, 100.0), tile(A, "a1", 100.0, 100.0)];
+        // Apply replaces the applied tiles of every Mac in the draft, with
+        // the native rectangle at the time: here all three, Mac-C placed
+        // from the layout while it is disconnected.
+        a.receive_inventory(B, 2, inventory(6, &[display("b1", 0.0, 100.0)]))
+            .unwrap();
         let doc = a.apply_layout(&second).unwrap();
         assert_eq!(doc.tiles, second);
-        let find = |device: DeviceId| doc.applied.iter().find(|t| t.device == device).unwrap();
-        assert_eq!(find(A).frame.x, 100.0);
-        assert_eq!(find(A).local.x, 50.0, "the native rectangle at Apply");
-        assert_eq!(find(C).frame.x, 0.0);
-        assert_eq!(*find(B), applied[1]);
+        let find = |doc: &DeskDoc, device: DeviceId| {
+            doc.applied
+                .iter()
+                .find(|t| t.device == device)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(find(&doc, A).frame.x, 100.0);
+        assert_eq!(find(&doc, A).local.x, 50.0, "the native rectangle at Apply");
+        assert_eq!(find(&doc, B).frame.x, 200.0);
+        assert_eq!(find(&doc, C).frame.x, 0.0);
         assert_eq!(doc.applied.len(), 3);
+        let b_applied = find(&doc, B);
+
+        // Mac-B loses its only display: it stays connected with none, and
+        // the re-arranged layout has no tile of it. An Apply now has no
+        // Mac-B display to place, and Mac-B keeps its applied tile, because
+        // it was not in this Apply.
+        a.receive_inventory(B, 2, inventory(7, &[])).unwrap();
+        a.set_own_inventory(inventory(4, &[display("a1", 0.0, 100.0)]))
+            .unwrap();
+        let without = a.rearrange().unwrap();
+        assert!(without.tiles.iter().all(|t| t.device != B));
+        let third = vec![tile(A, "a1", 0.0, 100.0), tile(C, "c1", 100.0, 100.0)];
+        let doc = a.apply_layout(&third).unwrap();
+        assert_eq!(find(&doc, B), b_applied);
+        assert_eq!(find(&doc, C).frame.x, 100.0);
+        // When the display comes back, a re-arrange returns it to its
+        // applied place.
+        a.receive_inventory(B, 2, inventory(8, &[display("b1", 0.0, 100.0)]))
+            .unwrap();
+        let back = a.rearrange().unwrap();
+        assert_eq!(frame(&back, "b1"), b_applied.frame);
 
         // A Mac that is no longer a member loses its applied tiles at the
         // next Apply (the member filter), and cannot be placed.
         a.set_members([C]);
-        assert_eq!(a.apply_layout(&first), Err(DocError::NotMember(B)));
-        let third = a.apply_layout(&second).unwrap();
-        assert!(third.applied.iter().all(|t| t.device != B));
+        assert_eq!(a.apply_layout(&second), Err(DocError::NotMember(B)));
+        let last = a.apply_layout(&third).unwrap();
+        assert!(last.applied.iter().all(|t| t.device != B));
+    }
+
+    #[test]
+    fn candidate_without_entry_is_not_required() {
+        // On Mac-A, Mac-C is a connected candidate (it added Mac-A) that
+        // Mac-A's owner never added; Mac-B is Mac-A's entry.
+        let mut a = replica(A, &[B, C], &[B], &[B, C]);
+        let ab = vec![tile(A, "a1", 0.0, 100.0), tile(B, "b1", 100.0, 100.0)];
+        assert_eq!(
+            a.receive(B, layout(B, 1, ab.clone())).unwrap().layout,
+            LayoutMerge::Adopted,
+            "Mac-C's live displays need not be on the layout"
+        );
+        assert!(!a.rearrange_due());
+        // A re-arrange does not add Mac-C.
+        a.set_own_inventory(inventory(2, &[display("a1", 0.0, 120.0)]))
+            .unwrap();
+        let mine = a.rearrange().unwrap();
+        assert!(mine.tiles.iter().all(|t| t.device != C));
+        // But Mac-B's displays must be there: a layout without them is
+        // refused, because Mac-A holds an entry for Mac-B.
+        let only_a = vec![tile(A, "a1", 0.0, 120.0)];
+        assert_eq!(
+            a.receive(B, layout(B, 3, only_a)).unwrap().layout,
+            LayoutMerge::Rejected(Rejection::Misrepresents(B))
+        );
+
+        // Once a layout places Mac-C, its displays are checked like any
+        // connected Mac's, and a re-arrange keeps them.
+        let wrong_c = vec![
+            tile(A, "a1", 0.0, 120.0),
+            tile(B, "b1", 120.0, 100.0),
+            tile(C, "c1", 220.0, 150.0),
+        ];
+        assert_eq!(
+            a.receive(B, layout(B, 4, wrong_c)).unwrap().layout,
+            LayoutMerge::Rejected(Rejection::Misrepresents(C))
+        );
+        let with_c = vec![
+            tile(A, "a1", 0.0, 120.0),
+            tile(B, "b1", 120.0, 100.0),
+            tile(C, "c1", 220.0, 100.0),
+        ];
+        assert_eq!(
+            a.receive(B, layout(B, 5, with_c)).unwrap().layout,
+            LayoutMerge::Adopted
+        );
+        assert!(ids(&a.topology()).contains(&id(C, "c1")));
+        a.set_own_inventory(inventory(3, &[display("a1", 0.0, 100.0)]))
+            .unwrap();
+        let kept = a.rearrange().unwrap();
+        assert!(kept.tiles.iter().any(|t| t.device == C));
+    }
+
+    #[test]
+    fn refused_layout_is_rewritten_on_a_chain() {
+        // Mac-A and Mac-C are each paired with Mac-B only, and not with
+        // each other.
+        let all = [A, B, C];
+        let mut a = replica(A, &all, &[B], &[B]);
+        let mut b = replica(B, &all, &[A, C], &[A, C]);
+        let mut c = replica(C, &all, &[B], &[B]);
+        let start = b.rearrange().unwrap();
+        assert_eq!(start.tiles.len(), 3, "Mac-B places both of its entries");
+        for replica in [&mut a, &mut c] {
+            assert_eq!(
+                replica.receive(B, start.clone()).unwrap().layout,
+                LayoutMerge::Adopted
+            );
+            assert!(!replica.rearrange_due());
+        }
+
+        // Mac-A and Mac-C change displays at the same time. Each writes a
+        // layout with the other's stale tiles, which it cannot know better.
+        let wide_a = inventory(2, &[display("a1", 0.0, 150.0)]);
+        let wide_c = inventory(2, &[display("c1", 0.0, 120.0)]);
+        a.set_own_inventory(wide_a.clone()).unwrap();
+        c.set_own_inventory(wide_c.clone()).unwrap();
+        let from_a = a.rearrange().unwrap();
+        let from_c = c.rearrange().unwrap();
+
+        // Mac-B holds both new inventories and refuses both layouts, so it
+        // re-arranges: nobody else can correct them.
+        b.receive_inventory(A, 1, wide_a).unwrap();
+        b.receive_inventory(C, 1, wide_c).unwrap();
+        assert_eq!(
+            b.receive(A, from_a).unwrap().layout,
+            LayoutMerge::Rejected(Rejection::Misrepresents(C))
+        );
+        assert_eq!(
+            b.receive(C, from_c).unwrap().layout,
+            LayoutMerge::Rejected(Rejection::Misrepresents(A))
+        );
+        assert!(b.rearrange_due());
+        let from_b = b.rearrange().unwrap();
+        assert_eq!(from_b.layout.lamport, 3);
+        assert!(!b.rearrange_due());
+        for replica in [&mut a, &mut c] {
+            assert_eq!(
+                replica.receive(B, from_b.clone()).unwrap().layout,
+                LayoutMerge::Adopted
+            );
+            assert!(!replica.rearrange_due());
+        }
+
+        // Every replica holds the same layout, with both new displays.
+        assert_eq!(a.doc(), from_b);
+        assert_eq!(c.doc(), from_b);
+        assert_eq!(frame(&from_b, "a1").width, 150.0);
+        assert_eq!(frame(&from_b, "c1").width, 120.0);
+        assert_eq!(ids(&b.topology()).len(), 3);
+    }
+
+    #[test]
+    fn rewrite_starts_from_the_refused_layout() {
+        // Mac-A is paired with Mac-B and Mac-C, Mac-B also with Mac-E; no
+        // other pairs. Mac-A sees Mac-C live and Mac-E only through the
+        // layout; Mac-B sees Mac-E live and Mac-C only through the layout.
+        const E: DeviceId = DeviceId([5; 32]);
+        let all = [A, B, C, E];
+        let mut a = replica(A, &all, &[B, C], &[B, C]);
+        let mut b = replica(B, &all, &[A, E], &[A, E]);
+        let mut c = replica(C, &all, &[A], &[A]);
+        let mut e = replica(E, &all, &[B], &[B]);
+
+        // Mac-A places itself and its entries; Mac-B refuses that layout
+        // because its entry Mac-E is missing, and adds Mac-E from it.
+        let first = a.rearrange().unwrap();
+        assert_eq!(
+            b.receive(A, first).unwrap().layout,
+            LayoutMerge::Rejected(Rejection::Misrepresents(E))
+        );
+        let start = b.rearrange().unwrap();
+        assert_eq!(start.tiles.len(), 4);
+        for (replica, peer) in [(&mut a, B), (&mut c, A), (&mut e, B)] {
+            assert_eq!(
+                replica.receive(peer, start.clone()).unwrap().layout,
+                LayoutMerge::Adopted
+            );
+            assert!(!replica.rearrange_due());
+        }
+
+        // Mac-C and Mac-E change displays at the same time.
+        let wide_c = inventory(2, &[display("c1", 0.0, 150.0)]);
+        let wide_e = inventory(2, &[display("e1", 0.0, 120.0)]);
+        c.set_own_inventory(wide_c.clone()).unwrap();
+        e.set_own_inventory(wide_e.clone()).unwrap();
+        let from_c = c.rearrange().unwrap();
+        let from_e = e.rearrange().unwrap();
+        a.receive_inventory(C, 1, wide_c).unwrap();
+        b.receive_inventory(E, 1, wide_e).unwrap();
+        assert_eq!(
+            a.receive(C, from_c.clone()).unwrap().layout,
+            LayoutMerge::Adopted
+        );
+        assert_eq!(
+            b.receive(E, from_e.clone()).unwrap().layout,
+            LayoutMerge::Adopted
+        );
+
+        // Each relays what it adopted. Mac-E's layout is the newer one, and
+        // Mac-A refuses it: its Mac-C tile is stale.
+        assert_eq!(b.receive(A, from_c).unwrap().layout, LayoutMerge::Older);
+        assert_eq!(
+            a.receive(B, from_e).unwrap().layout,
+            LayoutMerge::Rejected(Rejection::Misrepresents(C))
+        );
+        // Mac-A re-arranges from the refused layout, which has Mac-E's new
+        // display. Starting from its own held layout instead would write
+        // Mac-E's stale tile, Mac-B would refuse that and write Mac-C's
+        // stale tile back, and so on for ever.
+        assert!(a.rearrange_due());
+        let fixed = a.rearrange().unwrap();
+        assert_eq!(frame(&fixed, "c1").width, 150.0);
+        assert_eq!(frame(&fixed, "e1").width, 120.0);
+        for (replica, peer) in [(&mut b, A), (&mut c, A), (&mut e, B)] {
+            assert_eq!(
+                replica.receive(peer, fixed.clone()).unwrap().layout,
+                LayoutMerge::Adopted
+            );
+            assert!(!replica.rearrange_due());
+        }
+        for replica in [&a, &b, &c, &e] {
+            assert_eq!(replica.doc(), fixed);
+        }
+    }
+
+    #[test]
+    fn doc_bounds_drop_the_whole_frame() {
+        let mut a = connected(A, &[B]);
+        // Each frame also carries a newer run value, a stop: the whole
+        // frame is dropped, so the desk keeps running.
+        let stop = Run {
+            stamp: Stamp {
+                lamport: 1,
+                author: B,
+            },
+            active: false,
+            epoch: Epoch([0; 16]),
+            reason: RunReason::Chord,
+        };
+        let row = |devices: &[DeviceId], per_device: usize| -> Vec<Tile> {
+            devices
+                .iter()
+                .flat_map(|d| (0..per_device).map(move |i| (*d, i)))
+                .enumerate()
+                .map(|(n, (d, i))| tile(d, &format!("d{i}"), 10.0 * n as f64, 10.0))
+                .collect()
+        };
+        let many: Vec<DeviceId> = (1..=17u8).map(|i| DeviceId([i; 32])).collect();
+        let applied_of = |devices: &[DeviceId]| -> Vec<AppliedTile> {
+            devices
+                .iter()
+                .map(|d| AppliedTile {
+                    device: *d,
+                    uuid: "d0".into(),
+                    frame: Rect::new(0.0, 0.0, 10.0, 10.0),
+                    local: Rect::new(0.0, 0.0, 10.0, 10.0),
+                })
+                .collect()
+        };
+
+        // At the limits the bounds hold: 64 tiles of 16 Macs.
+        let mut full = layout(B, 9, row(&many[..16], 4));
+        full.applied = applied_of(&many[..16]);
+        assert_eq!(full.tiles.len(), MAX_TILES);
+        assert_eq!(full.check_bounds(), Ok(()));
+
+        // One more tile, a 17th Mac in the tiles or in the applied layer:
+        // each frame is dropped whole, its stop included.
+        let mut too_many_tiles = full.clone();
+        too_many_tiles.tiles.push(tile(B, "extra", 1000.0, 10.0));
+        let too_many_macs = layout(B, 9, row(&many, 1));
+        let mut too_many_applied_macs = layout(B, 9, row(&many[..1], 1));
+        too_many_applied_macs.applied = applied_of(&many);
+        for (mut frame, error) in [
+            (too_many_tiles, DocError::TooManyTiles(MAX_TILES + 1)),
+            (too_many_macs, DocError::TooManyDevices(MAX_DEVICES + 1)),
+            (
+                too_many_applied_macs,
+                DocError::TooManyDevices(MAX_DEVICES + 1),
+            ),
+        ] {
+            frame.run = stop;
+            assert_eq!(a.receive(B, frame), Err(error));
+        }
+        assert_eq!(a.doc(), DeskDoc::default());
+        assert!(a.run().active(), "the dropped stops did nothing");
+        assert_eq!(a.run().highest_seen(), 0);
+
+        // In bounds, the stop is adopted even though the layout is not, and
+        // only that layout's lamport is seen: the dropped frames' 9 is not.
+        let mut in_bounds = layout(B, 5, Vec::new());
+        in_bounds.run = stop;
+        let received = a.receive(B, in_bounds).unwrap();
+        assert_eq!(
+            received.run,
+            RunMerge::Adopted(Transition {
+                was_active: true,
+                active: false,
+                epoch_changed: false,
+            })
+        );
+        assert!(matches!(
+            received.layout,
+            LayoutMerge::Rejected(Rejection::Invalid(_))
+        ));
+        assert_eq!(a.layout_stamp(), Stamp::ZERO);
+        assert_eq!(a.rearrange().unwrap().layout.lamport, 6);
+    }
+
+    #[test]
+    fn restore_round_trip() {
+        let mut a = connected(A, &[B]);
+        let draft = vec![tile(A, "a1", 0.0, 100.0), tile(B, "b1", 100.0, 100.0)];
+        a.apply_layout(&draft).unwrap();
+        // Mac-B's chord stops the desk, then Mac-A's musterd restarts.
+        let mut b = connected(B, &[A]);
+        let stop = b.chord().unwrap();
+        a.receive(B, stop).unwrap();
+        let stored = a.stored();
+        assert_eq!(stored.run_delivery, Delivery::Peer(B));
+        assert_eq!(stored.own_basis.as_ref(), a.own_basis());
+
+        let mut restored = Replica::restore(A, stored.clone()).unwrap();
+        assert_eq!(restored.doc(), a.doc());
+        assert_eq!(restored.stored(), stored);
+        assert_eq!(restored.run().delivered_by(), Delivery::Peer(B));
+        assert_eq!(restored.run().highest_seen(), 1);
+        assert!(!restored.run().active());
+        // Mac-A's native arrangement changed while musterd was down.
+        restored.set_members([B]);
+        restored.set_entries([B]);
+        restored
+            .set_own_inventory(inventory(9, &[display("a1", 30.0, 100.0)]))
+            .unwrap();
+        assert!(
+            restored.rearrange_due(),
+            "a native change made while stopped is followed after a restart"
+        );
+        let next = restored.rearrange().unwrap();
+        assert_eq!(next.layout.lamport, a.layout_stamp().lamport + 1);
+
+        // Without a stored basis, the first own inventory is taken as the
+        // basis; an unchanged one needs no re-arrange.
+        let mut no_basis = Replica::restore(
+            A,
+            Stored {
+                own_basis: None,
+                ..stored.clone()
+            },
+        )
+        .unwrap();
+        no_basis.set_members([B]);
+        no_basis
+            .set_own_inventory(inventory(9, &[display("a1", 0.0, 100.0)]))
+            .unwrap();
+        assert!(!no_basis.rearrange_due());
+
+        // A stored document outside its bounds or invalid is refused.
+        let mut overlapping = stored.clone();
+        overlapping.doc.tiles[1].frame.x = 50.0;
+        assert_eq!(
+            Replica::restore(A, overlapping).unwrap_err(),
+            DocError::Invalid(GeometryError::Overlap(0, 1))
+        );
+        let mut over = stored.clone();
+        over.doc.layout.lamport = LAMPORT_CEILING;
+        assert_eq!(
+            Replica::restore(A, over).unwrap_err(),
+            DocError::Stamp(StampError::AboveCeiling(LAMPORT_CEILING))
+        );
+        let mut bad_basis = stored;
+        bad_basis.own_basis = Some(inventory(1, &[display("", 0.0, 100.0)]));
+        assert!(matches!(
+            Replica::restore(A, bad_basis),
+            Err(DocError::InvalidInventory(_))
+        ));
     }
 }

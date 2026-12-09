@@ -23,10 +23,11 @@
 //!
 //! A run value is accepted only inside a `DeskDoc` from a connection peer
 //! that is a desk candidate holding an entry on this Mac; that gate is the
-//! daemon's. The register remembers which connection peer delivered the
-//! value it holds: a stop is shown as delivered by that peer, "via" it when
+//! daemon's. The register remembers who delivered the value it holds
+//! ([`Delivery`]): a stop is shown as delivered by that peer, "via" it when
 //! the stamp's author differs, because the author is an unauthenticated
-//! tie-break.
+//! tie-break. A value restored without that record is never shown as this
+//! Mac's.
 
 use std::fmt;
 
@@ -77,6 +78,18 @@ pub fn mint_epoch(random: [u8; 16]) -> Epoch {
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     Epoch(bytes)
+}
+
+/// Who handed this Mac the run value it holds, for "stopped by" and "via".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Delivery {
+    /// The initial value, or a value this Mac wrote.
+    Here,
+    /// The connection peer that delivered it.
+    Peer(DeviceId),
+    /// Restored from a store that did not keep who delivered it. Shown
+    /// without a Mac, never as this Mac, whoever the stamp names.
+    Unknown,
 }
 
 /// Why a local run write was refused.
@@ -152,9 +165,8 @@ pub struct RunRegister {
     run: Run,
     /// The highest lamport seen in any bounded run stamp, local or received.
     highest: u64,
-    /// The connection peer that delivered the held value; `None` when it
-    /// was written here or never written.
-    delivered_by: Option<DeviceId>,
+    /// Who delivered the held value.
+    delivered_by: Delivery,
 }
 
 impl Default for RunRegister {
@@ -168,17 +180,19 @@ impl RunRegister {
         RunRegister {
             run: Run::INITIAL,
             highest: 0,
-            delivered_by: None,
+            delivered_by: Delivery::Here,
         }
     }
 
-    /// The register as the store last held it.
-    pub fn restore(run: Run) -> Result<RunRegister, StampError> {
+    /// The register as the store last held it, with who delivered the
+    /// value as [`RunRegister::delivered_by`] reported it then
+    /// ([`Delivery::Unknown`] if the store did not keep it).
+    pub fn restore(run: Run, delivered_by: Delivery) -> Result<RunRegister, StampError> {
         run.stamp.check()?;
         Ok(RunRegister {
             run,
             highest: run.stamp.lamport,
-            delivered_by: None,
+            delivered_by,
         })
     }
 
@@ -198,10 +212,9 @@ impl RunRegister {
         self.highest
     }
 
-    /// The connection peer that delivered the held value, `None` when this
-    /// Mac wrote it. The UI attributes a stop to this peer, never to the
-    /// stamp's author alone.
-    pub fn delivered_by(&self) -> Option<DeviceId> {
+    /// Who delivered the held value. The UI attributes a stop to this
+    /// peer, never to the stamp's author alone.
+    pub fn delivered_by(&self) -> Delivery {
         self.delivered_by
     }
 
@@ -263,7 +276,7 @@ impl RunRegister {
                     epoch_changed: incoming.epoch != self.run.epoch,
                 };
                 self.run = incoming;
-                self.delivered_by = Some(peer);
+                self.delivered_by = Delivery::Peer(peer);
                 RunMerge::Adopted(transition)
             }
         })
@@ -272,7 +285,7 @@ impl RunRegister {
     fn write(&mut self, run: Run) {
         self.highest = self.highest.max(run.stamp.lamport);
         self.run = run;
-        self.delivered_by = None;
+        self.delivered_by = Delivery::Here;
     }
 }
 
@@ -315,7 +328,7 @@ mod tests {
         );
         assert!(!on_a.active());
         assert!(!on_a.admits(before), "nothing is admitted while stopped");
-        assert_eq!(on_a.delivered_by(), None);
+        assert_eq!(on_a.delivered_by(), Delivery::Here);
 
         // Every member that receives the stop stops too, and attributes it
         // to the connection peer that delivered it.
@@ -327,12 +340,12 @@ mod tests {
         assert!(transition.stopped() && transition.ends_streams());
         assert!(!transition.epoch_changed);
         assert!(!on_b.active());
-        assert_eq!(on_b.delivered_by(), Some(A));
+        assert_eq!(on_b.delivered_by(), Delivery::Peer(A));
         // Relayed through Mac-B, Mac-C shows it as delivered by Mac-B
         // ("via"), the author being only a tie-break.
         let mut on_c = RunRegister::new();
         on_c.merge(B, *on_b.run()).unwrap();
-        assert_eq!(on_c.delivered_by(), Some(B));
+        assert_eq!(on_c.delivered_by(), Delivery::Peer(B));
         assert_eq!(on_c.run().stamp.author, A);
         assert_eq!(on_c.merge(B, stop).unwrap(), RunMerge::Same);
 
@@ -451,6 +464,53 @@ mod tests {
             Err(RunError::Stamp(StampError::CeilingReached))
         );
         assert_eq!(register.chord(A), Err(StampError::CeilingReached));
+    }
+
+    #[test]
+    fn restore_keeps_who_delivered_the_value() {
+        // Mac-B's chord reaches Mac-A through Mac-C; then Mac-A restarts.
+        let mut on_b = RunRegister::new();
+        let stop = on_b.chord(B).unwrap();
+        let mut on_a = RunRegister::new();
+        on_a.merge(C, stop).unwrap();
+        let restored = RunRegister::restore(*on_a.run(), on_a.delivered_by()).unwrap();
+        assert_eq!(restored, on_a);
+        assert_eq!(restored.delivered_by(), Delivery::Peer(C));
+        assert_eq!(restored.highest_seen(), 1);
+
+        // A store that did not keep the deliverer restores it as unknown,
+        // not as written here, even when the stamp names this Mac: the
+        // author is only a tie-break.
+        let named_a = Run {
+            stamp: Stamp {
+                lamport: 4,
+                author: A,
+            },
+            ..stop
+        };
+        let unknown = RunRegister::restore(named_a, Delivery::Unknown).unwrap();
+        assert_eq!(unknown.delivered_by(), Delivery::Unknown);
+        assert!(!unknown.active());
+
+        // A write after the restart goes above the restored stamp and is
+        // this Mac's own.
+        let mut resumed = unknown;
+        let run = resumed.resume(A, mint_epoch([6; 16])).unwrap();
+        assert_eq!(run.stamp.lamport, 5);
+        assert_eq!(resumed.delivered_by(), Delivery::Here);
+
+        // A stored stamp outside the bounds is refused.
+        let over = Run {
+            stamp: Stamp {
+                lamport: LAMPORT_CEILING,
+                author: B,
+            },
+            ..stop
+        };
+        assert_eq!(
+            RunRegister::restore(over, Delivery::Peer(B)),
+            Err(StampError::AboveCeiling(LAMPORT_CEILING))
+        );
     }
 
     #[test]

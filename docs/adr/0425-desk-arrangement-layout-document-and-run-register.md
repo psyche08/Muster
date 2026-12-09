@@ -50,9 +50,10 @@ Add three open modules to `src/muster/crates/muster-desk`, exported from
   port gives the same layouts. The nine Flowbar tests are ported one-to-one
   with the Macs renamed Mac-A, Mac-B and Mac-C.
 - `doc` — `DeskDoc` (layout stamp, tiles, applied layer, run value),
-  `Stamp`, `Inventory`, and `Replica`, this Mac's copy with the inventories
-  and membership it is checked against.
-- `run` — `Run`, `RunRegister`, `mint_epoch`.
+  `Stamp`, `Inventory`, `Replica`, this Mac's copy with the inventories
+  and membership it is checked against, and `Stored`, what the store keeps
+  of a replica across restarts.
+- `run` — `Run`, `RunRegister`, `Delivery`, `mint_epoch`.
 
 Rules, as the design states them:
 
@@ -66,13 +67,14 @@ Rules, as the design states them:
   whole without raising the highest seen value. The author is a tie-break,
   never an identity.
 - **Inventory authority.** A received layout is adopted only if it is newer,
-  passes `geometry` validation (tiles as panels) and, for every connected
+  passes `geometry` validation (tiles as panels) and, for every accountable
   member whose inventory arrived on the current link, has exactly that
-  member's displays (same UUIDs, same sizes). Tiles of non-members are
-  dropped from the effective topology. The most recent inventory a device
-  sent on its current link replaces the cache whatever its `rev`; within a
-  link a `rev` not above the last one is a duplicate; an inventory from
-  another link is ignored.
+  member's displays (same UUIDs, same sizes). A member is accountable if
+  this Mac holds an entry for it or the layout places it (decision 2). Tiles
+  of non-members are dropped from the effective topology. The most recent
+  inventory a device sent on its current link replaces the cache whatever
+  its `rev`; within a link a `rev` not above the last one is a duplicate; an
+  inventory from another link is ignored.
 - **Applied layer.** Only `apply_layout` replaces it, and only for the Macs
   in the draft, each with its native rectangle at the time (Flowbar
   `applyLayout`, MIT). Automatic re-arranges copy it unchanged. It is exempt
@@ -80,13 +82,15 @@ Rules, as the design states them:
   applied tiles of non-members are ignored when used and dropped at the next
   Apply.
 - **Re-arrange.** `rearrange` calls `arrange(peers, remembered: [applied,
-  tiles])` and publishes one lamport above everything seen.
+  tiles])` and publishes one lamport above everything seen. It is due when
+  this Mac's own displays changed or are misrepresented (decision 3), or
+  when this Mac refused a newer layout (decision 9).
 - **Run register.** The chord writes `active = false`, reason `Chord`, and
   keeps the epoch. Resume writes `active = true` in a new epoch above the
   highest lamport seen, so a stale or hostile stop never outranks it. Adopting
   a value reports whether streams end (stop or new epoch); `admits(epoch)`
-  answers the `STALE_EPOCH` check. The register remembers the connection
-  peer that delivered its value, for "stopped by" and "via" attribution.
+  answers the `STALE_EPOCH` check. The register remembers who delivered
+  its value (`Delivery`), for "stopped by" and "via" attribution.
 
 Points the design left open, decided here:
 
@@ -95,18 +99,30 @@ Points the design left open, decided here:
    run value needs only the gate and the bounds (architecture §5.9), so a
    stop is never held back by a layout that does not match a member's
    displays yet.
-2. **Membership.** `Replica::set_members` takes the roster's desk
-   candidates: whose tiles may appear (a Mac reachable only through another
-   one still shows). The per-frame gate (a candidate holding an entry here)
-   stays the caller's (S8); `receive` also refuses a sender that is not a
-   member.
+2. **Members and entries are two sets.** `Replica::set_members` takes the
+   roster's desk candidates: whose tiles may appear (a Mac reachable only
+   through another one still shows) and whose inventories are kept.
+   `Replica::set_entries` takes the candidates this Mac's owner added, this
+   Mac's half of each pair. Only *accountable* members, those this Mac holds
+   an entry for plus those the layout in question places, must appear with
+   their live displays in a layout this Mac adopts, and only they are placed
+   by a re-arrange. A candidate that is merely connected (it added this Mac,
+   or this Mac declined its invite) neither blocks a layout nor is added to
+   the desk (D5: Macs are added one by one). Once a layout places it, its
+   tiles are checked like any connected Mac's, and re-arranges keep it. The
+   per-frame gate (a candidate holding an entry here) stays the caller's
+   (S8); `receive` also refuses a sender that is not a member.
 3. **This Mac's own tiles** are exempt from the authority check: a newer
    layout that misrepresents this Mac is adopted, and `rearrange_due()`
-   then asks the daemon to re-arrange. A re-arrange is also due when this
-   Mac's own inventory changed in any field (native origins included) since
-   it last wrote the layout. Because a tile carries no native rectangle, the
-   replica keeps the own inventory its tiles were laid out against and
+   then asks the daemon to re-arrange. A re-arrange is also due while this
+   Mac's own inventory differs in any field (native origins included) from
+   the one it last wrote the layout against. Because a tile carries no
+   native rectangle, the replica keeps that inventory, the *own basis*, and
    remembers its tiles with it, as Flowbar remembered its previous topology.
+   The basis is part of what the store keeps (`Replica::stored`, restored by
+   `Replica::restore`), so a native change made while musterd was down is
+   still followed after a restart. A replica restored without a basis takes
+   its first own inventory as the basis.
 4. **A connected member that has not sent its inventory on the current link
    yet** is neither checked nor shown in the effective topology; Apply refuses
    to place it (`NotSynced`).
@@ -117,21 +133,43 @@ Points the design left open, decided here:
    re-arrange never drops or resizes a display of a Mac whose live inventory
    this Mac does not have, which another member would refuse. The effective
    topology shows a disconnected member's tiles the same way (offline tiles).
-6. **Apply** takes the whole layout. Each Mac in it must be placed with
-   exactly its displays: this Mac's and synced members' live ones, a
-   disconnected member's as the layout has them (or, when it has none, its
-   cached inventory). More than 64 applied tiles after the Apply are
-   refused. An empty arrangement is never written.
+6. **Apply** takes the whole layout and meets the check peers apply. The
+   draft must place every display this Mac knows live and must show: its
+   own and those of every connected, synced entry; a draft that leaves one
+   out is refused with `Misrepresents`, as Flowbar refuses an Apply whose
+   display list changed. While an entry is connected but not synced yet, the
+   Apply is refused with `NotSynced`, because its displays cannot be placed.
+   Each Mac in the draft must be placed with exactly its displays: this
+   Mac's and synced members' live ones, a disconnected member's as the
+   layout has them (or, when it has none, its cached inventory). A Mac with
+   no displays at the time is not in the draft and keeps its applied tiles,
+   so its display returns to its applied place. More than 64 applied tiles
+   after the Apply are refused. An empty arrangement is never written.
 7. **Run register details.** The value nobody has written is running, in the
    nil epoch, with the zero stamp. Resume is refused while running and with
    the current or nil epoch. The epoch comes from the caller's randomness
    through `mint_epoch` (a version 4 UUID, never nil), keeping the crate free
    of OS calls. A chord at the ceiling is refused like any write; the chord's
    local half (ending streams, revoking visitors) never depends on it. Reason
-   codes this version does not write are kept as `RunReason::Other`.
+   codes this version does not write are kept as `RunReason::Other`. Who
+   delivered the value is a `Delivery`: `Here` (the initial value or this
+   Mac's write), `Peer(device)`, or `Unknown`, which a restore uses when the
+   store did not keep it. `Unknown` is never shown as this Mac, whatever the
+   stamp's author, because the author is unauthenticated.
 8. **Arranger test 9** tests `arrange::seam` and cross-checks it with
    `Topology::moved`: the geometry has no separate adjacency function, and the
    test only reads `geometry`.
+9. **A refused newer layout is this Mac's to correct.** When this Mac
+   refuses a newer layout because an accountable member's live displays are
+   not on it, nobody else may correct it: on a chain Mac-A, Mac-B, Mac-C
+   where only Mac-B sees both ends live, two concurrent changes at the ends
+   would otherwise leave three different layouts. So the replica keeps the
+   newest such layout and `rearrange_due()` holds until this Mac writes or
+   adopts a layout at least as new. The re-arrange starts from the refused
+   layout, not the held one: it is newer, and it carries what its writer saw
+   live of Macs this Mac only knows from the layout. Every such rewrite then
+   adds what the rewriting Mac sees live, and the replicas converge. A layout
+   refused as invalid makes nothing due.
 
 No protobuf schema changes; no field numbers are used. No user-visible text
 is added: errors are typed and their `Display` is diagnostic.
@@ -158,20 +196,45 @@ slice's modules or tests use `sim`.
   changed native arrangement (a new main display) with unchanged sizes would
   never be followed, unlike Flowbar. Any change of the own inventory makes a
   re-arrange due (decision 3).
+- **Every connected candidate accountable:** one Mac adding this one without
+  being added back would freeze this Mac's layout, and this Mac's next
+  re-arrange would put that Mac on everyone's desk. Entries and placed Macs
+  only (decision 2).
+- **Re-arranging whenever the held layout misrepresents any connected Mac:**
+  every neighbour of a Mac whose displays change would race that Mac's own
+  re-arrange, without the native basis only the owner has. Only a refused
+  newer layout makes a neighbour write (decision 9).
+- **Correcting a refused layout from the held one:** with two Macs that each
+  see a different end of the desk live, each would write the other's stale
+  tiles back, for ever. The rewrite starts from the refused layout
+  (decision 9).
 - **Random epochs inside the crate:** would need OS randomness in a crate
   that has none; the caller passes random bytes to `mint_epoch`.
 
 ## Consequences
 
 - S8 (`desk.v1`) converts frames with `Stamp::from_wire`, gates each frame,
-  calls `Replica::receive`/`receive_inventory`/`link_up`/`link_down`,
+  keeps `set_members` (roster candidates) and `set_entries` (this Mac's desk
+  entries) current, calls `Replica::receive`/`receive_inventory`/`link_up`/
+  `link_down`, re-arranges whenever `rearrange_due()` holds after an event,
   publishes what `rearrange`, `apply_layout`, `chord` and `resume` return,
-  persists `doc()` and `cached_inventory()` in kv, pins `layout_stamp()` at
-  `Enter`, and routes with `topology()` and `disconnected()`.
-- S8 should answer a received document that comes back `Older` or
-  `Rejected` with this Mac's own document. Otherwise a sender whose stamp is
-  higher but whose tiles of a third Mac are stale is never shown that Mac's
-  live arrangement, and the two Macs stay apart until the next `Hello`.
+  and sends every layout it writes or adopts to its connected peers. It
+  persists `stored()` (the document, the own basis and the run register's
+  `Delivery`) after every change and `cached_inventory()` per Mac in kv,
+  restores with `Replica::restore`, pins `layout_stamp()` at `Enter`, and
+  routes with `topology()` and `disconnected()`.
+- S8 should answer a received document whose layout comes back `Older` with
+  this Mac's own document, so a sender that missed a newer layout catches
+  up before the next `Hello`. A `Rejected(Misrepresents)` needs no answer:
+  this Mac re-arranges from it and publishes above it (decision 9). A
+  `Rejected(Invalid)` must not be answered with this Mac's document: the
+  sender would answer with its own again, for ever.
+- A Mac that leaves the desk graph while it stays a roster candidate keeps
+  its tiles: re-arranges keep every Mac a layout places. Removing its tiles
+  when the last entry for it goes is left to the entry-removal path in S8: a
+  layout written without that Mac is adopted by every Mac that holds no
+  entry for it, and a Mac that still holds one and sees it live refuses that
+  layout and puts it back (decision 9), as it should.
 - A member can still publish a misleading arrangement of other Macs'
   displays, or a high lamport: authors are unauthenticated (architecture §14
   item 21). A lamport just below `2^62` leaves no room for later writes;
@@ -218,6 +281,38 @@ lock, because other worktrees share the target directory.
 - `scripts/check-adr.sh origin/main`, `python3 scripts/check-public-content.py`,
   `python3 scripts/check-i18n.py`, `python3 src/muster/scripts/check-layers.py`
   (28 crates follow the layer map): pass.
+
+### Review fixes — 2026-12-09 (build Mac, serial under the build lock)
+
+Two reviews found: every connected candidate was accountable (decision 2
+now separates entries); a refused newer layout was never corrected, so a
+chain desk could diverge (decision 9); Apply accepted a draft without a live
+member (decision 6); a restored run value was reported as this Mac's
+(decision 7, `Delivery`); the own basis did not survive a restart
+(decision 3, `Stored`); no test covered the document bounds or a restore;
+and the crate doc in `lib.rs`, which clean-room authors read, described the
+open modules (now one line).
+
+- `cargo check -p muster-desk --tests`, `cargo clippy -p muster-desk --tests
+  -- -D warnings`: clean, first run.
+- `cargo test -p muster-desk`: 63 passed, first run. New or rewritten tests:
+  `doc::candidate_without_entry_is_not_required`,
+  `doc::refused_layout_is_rewritten_on_a_chain` (three replicas, Mac-A and
+  Mac-C changing displays at once, all converge),
+  `doc::rewrite_starts_from_the_refused_layout` (four replicas),
+  `doc::doc_bounds_drop_the_whole_frame` (64 tiles of 16 Macs pass; 65
+  tiles, 17 Macs in the tiles and 17 in the applied layer each drop the
+  frame, its stop included, and raise nothing),
+  `doc::restore_round_trip`, `run::restore_keeps_who_delivered_the_value`,
+  and `doc::only_apply_replaces_applied` (a draft without a synced member or
+  without this Mac is refused; an unsynced entry makes Apply wait; a Mac
+  with no displays keeps its applied tile and its display returns there).
+- Mutation check: undoing each fix in turn (every candidate accountable; no
+  re-arrange after a refusal; rewriting from the held layout; no Apply
+  completeness check) makes the matching test above fail; restored after.
+- `cargo fmt -p muster-desk`, `scripts/check-adr.sh origin/main`,
+  `python3 scripts/check-public-content.py`, `python3 scripts/check-i18n.py`,
+  `python3 src/muster/scripts/check-layers.py`: pass.
 
 ### Coordinator checks still to run
 
