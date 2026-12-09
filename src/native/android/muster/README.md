@@ -20,13 +20,20 @@ app/src/main/kotlin/.../app/    MusterModel.kt (effects), MainActivity.kt (promp
 
 ```sh
 cargo install cargo-ndk
-export ANDROID_NDK_HOME=$HOME/Library/Android/sdk/ndk/27.2.12479018
+export ANDROID_NDK_HOME=$HOME/Library/Android/sdk/ndk/30.0.16248370
 scripts/build-ffi.sh          # libmuster_ffi.a for arm64-v8a and x86_64
 ./gradlew :app:installDebug
 ```
 
 The Gradle protobuf plugin runs protoc; CMake links the JNI library
 against the archive by ABI (`core/src/main/cpp/CMakeLists.txt`).
+
+Every native library must load on 16 KB-page devices (ADR 0420): NDK r30
+and `-Wl,-z,max-page-size=16384` give `libmuster_jni.so` 16 KB LOAD
+segments. Check a build with
+`zipalign -c -P 16 -v 4 app/build/outputs/apk/debug/app-debug.apk`
+(build-tools 35 or later) and `llvm-readelf -lW` on each `lib/*/*.so`
+(every LOAD `Align` is `0x4000`).
 
 ## Release on GitHub
 
