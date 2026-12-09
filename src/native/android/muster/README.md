@@ -50,7 +50,7 @@ export MUSTER_ANDROID_SIGNING=~/.config/muster-release/android-signing.propertie
 ```
 
 The properties file names `storeFile`, `storePassword`, `keyAlias` and
-`keyPassword` (mode 0600). A phone with a debug build installed must uninstall
+`keyPassword` (mode 0600); a relative `storeFile` is found beside it. A phone with a debug build installed must uninstall
 it once before the first release APK installs, since the signatures differ.
 
 ## Pieces

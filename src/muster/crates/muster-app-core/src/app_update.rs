@@ -26,15 +26,20 @@ const IOS_VERSION_PATH: &str = "/muster/ios/version.json";
 const IOS_PAGE: &str = "https://linsheng.dev:8443/muster/ios/";
 const GITHUB_API_HOST: &str = "api.github.com";
 const GITHUB_REPO: &str = "psyche08/Muster";
-/// The newest releases are enough: the reminder only wants the latest one
-/// carrying this platform's package.
-const RELEASES_PATH: &str = "/repos/psyche08/Muster/releases?per_page=10";
+const RELEASES_PATH: &str = "/repos/psyche08/Muster/releases";
+/// GitHub lists releases newest first, ten to a page here. The reminder reads
+/// pages until one carries this platform's package, so a run of Mac-only
+/// releases does not hide an older phone package, within
+/// `MAX_RELEASE_PAGES` requests and `MAX_RELEASE_LIST` bytes in all.
+const RELEASES_PER_PAGE: usize = 10;
+const MAX_RELEASE_PAGES: usize = 5;
+const NO_PACKAGE: &str = "no release carries this platform's package";
 /// Launches and returns to the foreground within this time reuse the last
 /// answer instead of asking the server again.
 pub(crate) const CHECK_EVERY: Duration = Duration::from_secs(3600);
 const MAX_VERSION_FILE: usize = 4096;
 /// Ten releases measured 50 KiB in December 2026.
-const MAX_RELEASE_LIST: usize = 512 * 1024;
+const MAX_RELEASE_LIST: usize = 1024 * 1024;
 const RECORD: &str = "app-update.json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,9 +189,17 @@ pub fn parse_release(bytes: &[u8]) -> Result<Release, String> {
 }
 
 /// The newest published GitHub release, tagged `v<x.y.z>`, whose assets
-/// include this platform's package, from the repository's release list.
-/// Drafts, prereleases and packages still uploading do not count.
+/// include this platform's package, from one page of the repository's
+/// release list. Drafts, prereleases and packages still uploading do not
+/// count.
 pub fn parse_github(bytes: &[u8], platform: Platform) -> Result<Release, String> {
+    github_page(bytes, platform)?
+        .0
+        .ok_or_else(|| NO_PACKAGE.into())
+}
+
+/// `parse_github`'s answer for one page, and how many releases it listed.
+fn github_page(bytes: &[u8], platform: Platform) -> Result<(Option<Release>, usize), String> {
     if bytes.len() > MAX_RELEASE_LIST {
         return Err("release list too large".into());
     }
@@ -216,12 +229,36 @@ pub fn parse_github(bytes: &[u8], platform: Platform) -> Result<Release, String>
             newest = Some((number, version));
         }
     }
-    let (_, version) = newest.ok_or("no release carries this platform's package")?;
-    Ok(Release {
+    let release = newest.map(|(_, version)| Release {
         version: version.into(),
         build: None,
         page: format!("https://github.com/{GITHUB_REPO}/releases/tag/v{version}"),
-    })
+    });
+    Ok((release, releases.len()))
+}
+
+/// Reads release pages, newest first, until one carries this platform's
+/// package. `fetch_page(page, budget)` returns a page of at most `budget`
+/// bytes. Stops at the last page, after `MAX_RELEASE_PAGES` pages, or once
+/// `MAX_RELEASE_LIST` bytes have been read.
+async fn newest_on_github<F, Fut>(platform: Platform, mut fetch_page: F) -> Result<Release, String>
+where
+    F: FnMut(usize, usize) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<u8>, String>>,
+{
+    let mut budget = MAX_RELEASE_LIST;
+    for page in 1..=MAX_RELEASE_PAGES {
+        let data = fetch_page(page, budget).await?;
+        budget = budget.saturating_sub(data.len());
+        let (found, listed) = github_page(&data, platform)?;
+        if let Some(release) = found {
+            return Ok(release);
+        }
+        if listed < RELEASES_PER_PAGE || budget == 0 {
+            break;
+        }
+    }
+    Err(NO_PACKAGE.into())
 }
 
 /// What persists between launches: the local day a reminder was last shown
@@ -404,8 +441,11 @@ pub async fn fetch(platform: Platform) -> Result<Release, String> {
             parse_release(&data)
         }
         Platform::Android | Platform::HarmonyOs => {
-            let data = get(GITHUB_API_HOST, 443, RELEASES_PATH, MAX_RELEASE_LIST).await?;
-            parse_github(&data, platform)
+            newest_on_github(platform, |page, budget| {
+                let path = format!("{RELEASES_PATH}?per_page={RELEASES_PER_PAGE}&page={page}");
+                async move { get(GITHUB_API_HOST, 443, &path, budget).await }
+            })
+            .await
         }
     }
 }
@@ -635,6 +675,66 @@ mod tests {
             .is_err()
         );
         assert!(parse_github(&vec![b' '; MAX_RELEASE_LIST + 1], Platform::Android).is_err());
+    }
+
+    #[tokio::test]
+    async fn pages_past_releases_without_the_package() {
+        let mac_only = |from: usize, count: usize| -> Vec<u8> {
+            let tags: Vec<_> = (from..from + count).map(|n| format!("v1.9.{n}")).collect();
+            let list: Vec<Fixture> = tags
+                .iter()
+                .map(|tag| (tag.as_str(), false, false, &[][..]))
+                .collect();
+            github(&list)
+        };
+        let android = github(&[(
+            "v1.5.0",
+            false,
+            false,
+            &[("Muster-1.5.0-android.apk", "uploaded")],
+        )]);
+        let requests = std::cell::RefCell::new(Vec::new());
+        // Two full pages of Mac-only hotfixes, then the phone package.
+        let found = newest_on_github(Platform::Android, |page, budget| {
+            requests.borrow_mut().push((page, budget));
+            let data = match page {
+                1 => mac_only(20, RELEASES_PER_PAGE),
+                2 => mac_only(10, RELEASES_PER_PAGE),
+                _ => android.clone(),
+            };
+            async move { Ok(data) }
+        })
+        .await;
+        assert_eq!(found.unwrap().version, "1.5.0");
+        let requests = requests.into_inner();
+        assert_eq!(requests.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(requests[0].1, MAX_RELEASE_LIST);
+        assert!(requests[2].1 < requests[1].1, "pages share one byte budget");
+
+        // A short page is the last one.
+        let mut pages = 0;
+        let last = newest_on_github(Platform::Android, |_, _| {
+            pages += 1;
+            let data = mac_only(0, 3);
+            async move { Ok(data) }
+        })
+        .await;
+        assert_eq!(last, Err(NO_PACKAGE.into()));
+        assert_eq!(pages, 1);
+
+        // Never more than the page limit, and a failed page is the answer.
+        let mut pages = 0;
+        let capped = newest_on_github(Platform::Android, |_, _| {
+            pages += 1;
+            let data = mac_only(0, RELEASES_PER_PAGE);
+            async move { Ok(data) }
+        })
+        .await;
+        assert_eq!(capped, Err(NO_PACKAGE.into()));
+        assert_eq!(pages, MAX_RELEASE_PAGES);
+        let failed =
+            newest_on_github(Platform::Android, |_, _| async { Err("403".to_string()) }).await;
+        assert_eq!(failed, Err("403".into()));
     }
 
     #[test]
