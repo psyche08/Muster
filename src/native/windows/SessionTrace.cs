@@ -4,10 +4,10 @@ namespace Muster.Windows;
 
 internal sealed class SessionTrace : UserControl
 {
-    readonly TextBox search = new() { Name = "TraceSearch", AccessibleName = "Search trace", PlaceholderText = "Search trace" };
-    readonly Button mode = new() { AutoSize = true, Text = "Duration: Equal width" };
-    readonly TreeView ledger = new() { Name = "TraceLedger", AccessibleName = "Trace records", Dock = DockStyle.Fill, HideSelection = false };
-    readonly TextBox details = new() { Name = "TraceDetails", AccessibleName = "Trace details", Dock = DockStyle.Fill,
+    readonly TextBox search = new() { Name = "TraceSearch", AccessibleName = L.T("trace_search"), PlaceholderText = L.T("trace_search") };
+    readonly Button mode = new() { Name = "TraceDurationMode", AutoSize = true, Text = L.T("trace_duration_equal") };
+    readonly TreeView ledger = new() { Name = "TraceLedger", AccessibleName = L.T("trace_records"), Dock = DockStyle.Fill, HideSelection = false };
+    readonly TextBox details = new() { Name = "TraceDetails", AccessibleName = L.T("trace_details"), Dock = DockStyle.Fill,
         Multiline = true, ReadOnly = true, WordWrap = true, ScrollBars = ScrollBars.Vertical };
     readonly Label state = new() { AutoSize = true, Dock = DockStyle.Top };
     readonly TraceOverview overview = new() { Dock = DockStyle.Top };
@@ -19,15 +19,15 @@ internal sealed class SessionTrace : UserControl
     public SessionTrace()
     {
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-        var expand = new Button { AutoSize = true, Text = "Expand all" };
-        var collapse = new Button { AutoSize = true, Text = "Collapse all" };
+        var expand = new Button { Name = "TraceExpandAll", AutoSize = true, Text = L.T("trace_expand_all") };
+        var collapse = new Button { Name = "TraceCollapseAll", AutoSize = true, Text = L.T("trace_collapse_all") };
         toolbar.Controls.AddRange([mode, expand, collapse, search]);
         expand.Click += (_, _) => ledger.ExpandAll();
         collapse.Click += (_, _) => ledger.CollapseAll();
         mode.Click += (_, _) =>
         {
             timed = !timed;
-            mode.Text = timed ? "Duration: Recorded time" : "Duration: Equal width";
+            mode.Text = timed ? L.T("trace_duration_recorded") : L.T("trace_duration_equal");
             overview.Display(current?.Trace, timed);
         };
         search.TextChanged += (_, _) => Rebuild();
@@ -68,7 +68,7 @@ internal sealed class SessionTrace : UserControl
             ledger.Nodes.Clear();
             search.Clear();
             timed = false;
-            mode.Text = "Duration: Equal width";
+            mode.Text = L.T("trace_duration_equal");
         }
         if (redraw)
         {
@@ -89,14 +89,15 @@ internal sealed class SessionTrace : UserControl
             TreeNode? group = null;
             TreeNode? restore = null;
             int turn = 0;
-            string key = "before", label = "Before first turn";
+            string key = "before", label = L.T("trace_before_first_turn");
             foreach (var record in current?.Trace.AsEnumerable() ?? [])
             {
-                if (record.Kind == "turn" && record.Title == "User message")
+                // TraceSpan has no id for a turn's opening message; Rust keeps this title a protocol literal for it.
+                if (record.Kind == "turn" && record.Title == "User message") // i18n: protocol literal from muster-app-core trace.rs
                 {
                     group = null;
                     key = "turn/" + record.Id;
-                    label = $"Turn {++turn}";
+                    label = L.F("trace_turn", ++turn);
                 }
                 if (query.Length > 0 && !new[] { record.Title, record.Kind, record.Status, record.Detail }
                     .Any(s => s.Contains(query, StringComparison.OrdinalIgnoreCase))) continue;
@@ -113,8 +114,8 @@ internal sealed class SessionTrace : UserControl
         Inspect();
         state.Text = current?.LoadError is { Length: > 0 } error ? error
             : ledger.Nodes.Count > 0 ? ""
-            : current?.Loading == true ? "Loading trace…"
-            : query.Length > 0 ? "No matching records" : "No trace records in the loaded history";
+            : current?.Loading == true ? L.T("trace_loading")
+            : (query.Length > 0 ? L.T("trace_no_matches") : L.T("trace_none"));
         state.Visible = state.Text.Length > 0;
     }
 
@@ -123,12 +124,12 @@ internal sealed class SessionTrace : UserControl
         var span = ledger.SelectedNode?.Tag as TraceSpan;
         overview.SelectRecord(span?.Id);
         string text = span == null ? "" : string.Join(Environment.NewLine,
-            span.Title, $"Kind: {span.Kind}", $"Status: {span.Status}", $"Started: {Time(span.StartedUnix)}",
-            $"Ended: {Time(span.EndedUnix)}", $"Duration: {(span.DurationKnown ? $"{span.DurationSeconds} s" : "Unknown")}",
+            span.Title, L.F("trace_kind", span.Kind), L.F("trace_status", span.Status), L.F("trace_started", Time(span.StartedUnix)),
+            L.F("trace_ended", Time(span.EndedUnix)), L.F("trace_duration", span.DurationKnown ? L.F("trace_seconds", span.DurationSeconds) : L.T("common_unknown")),
             "", span.Detail.ReplaceLineEndings(Environment.NewLine));
         if (details.Text != text) details.Text = text;
     }
 
     static string Time(ulong seconds) => seconds is > 0 and <= 253402300799
-        ? DateTimeOffset.FromUnixTimeSeconds((long)seconds).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz") : "Unknown";
+        ? DateTimeOffset.FromUnixTimeSeconds((long)seconds).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz") : L.T("common_unknown");
 }

@@ -257,6 +257,13 @@ public nonisolated struct Muster_V1_OpResult: Sendable {
   /// with AgentSendRequest.release_unconfirmed.
   public var unconfirmed: String = String()
 
+  /// REJECTED or UNKNOWN by a desktop Accessibility failure: what the person
+  /// can do next, as a stable key (ADR 0414 D5): retry, wait_for_app,
+  /// check_app_before_retry, unlock_mac, toggle_accessibility, show_window,
+  /// show_window_space, leave_input_idle or check_app_view. Clients render
+  /// their own text for it and ignore a key they do not know. Empty otherwise.
+  public var recovery: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Status: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -1927,6 +1934,11 @@ public nonisolated struct Muster_V1_DesktopUpdateLeaseRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  /// The automatic updater asks (ADR 0417): refuse with BUSY, leaving the
+  /// daemon running, while work is in progress here (a CLI agent turn, a
+  /// remote desktop). The Settings button leaves it false.
+  public var unattended: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -7678,7 +7690,7 @@ nonisolated extension Muster_V1_Ack: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension Muster_V1_OpResult: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".OpResult"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}status\0\u{1}message\0\u{3}result_id\0\u{1}unconfirmed\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}status\0\u{1}message\0\u{3}result_id\0\u{1}unconfirmed\0\u{1}recovery\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7690,6 +7702,7 @@ nonisolated extension Muster_V1_OpResult: SwiftProtobuf.Message, SwiftProtobuf._
       case 2: try { try decoder.decodeSingularStringField(value: &self.message) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.resultID) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.unconfirmed) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.recovery) }()
       default: break
       }
     }
@@ -7708,6 +7721,9 @@ nonisolated extension Muster_V1_OpResult: SwiftProtobuf.Message, SwiftProtobuf._
     if !self.unconfirmed.isEmpty {
       try visitor.visitSingularStringField(value: self.unconfirmed, fieldNumber: 4)
     }
+    if !self.recovery.isEmpty {
+      try visitor.visitSingularStringField(value: self.recovery, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -7716,6 +7732,7 @@ nonisolated extension Muster_V1_OpResult: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.message != rhs.message {return false}
     if lhs.resultID != rhs.resultID {return false}
     if lhs.unconfirmed != rhs.unconfirmed {return false}
+    if lhs.recovery != rhs.recovery {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -10575,18 +10592,29 @@ nonisolated extension Muster_V1_DeviceInfoRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Muster_V1_DesktopUpdateLeaseRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DesktopUpdateLeaseRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}unattended\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    // Load everything into unknown fields
-    while try decoder.nextFieldNumber() != nil {}
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.unattended) }()
+      default: break
+      }
+    }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.unattended != false {
+      try visitor.visitSingularBoolField(value: self.unattended, fieldNumber: 1)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_DesktopUpdateLeaseRequest, rhs: Muster_V1_DesktopUpdateLeaseRequest) -> Bool {
+    if lhs.unattended != rhs.unattended {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

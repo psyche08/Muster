@@ -28,8 +28,7 @@ internal static class BrowserPanelTests
         Button Button(string label) => buttons.Single(button => button.Text == label);
         var request = (TextBox)panel.Controls.Find("BrowserRequest", true).Single();
         var result = (TextBox)panel.Controls.Find("BrowserResult", true).Single();
-        var path = panel.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<TextBox>()
-            .Single(box => box.AccessibleName == "Extension folder");
+        var path = (TextBox)panel.Controls.Find("BrowserExtensionFolder", true).Single();
         var sent = new List<Intent>();
         panel.Intent += sent.Add;
         var local = new BrowserView { Device = "host-a", Local = true, Draft = "{\"op\":\"tabs\"}",

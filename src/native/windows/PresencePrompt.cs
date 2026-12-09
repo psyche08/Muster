@@ -13,7 +13,7 @@ internal static class PresencePrompt
 
     internal static async Task<byte[]> RequestAsync(Form owner, string reason, byte[]? challenge)
     {
-        if (pending) throw new OperationCanceledException("Another presence request is already open.");
+        if (pending) throw new OperationCanceledException(L.T("presence_request_open"));
         pending = true;
         using var expiry = new CancellationTokenSource(Limit);
         var elapsed = Stopwatch.StartNew();
@@ -22,15 +22,15 @@ internal static class PresencePrompt
         try
         {
             if (!Confirm(owner, reason, Limit - elapsed.Elapsed, expiry.Token))
-                throw new OperationCanceledException("Presence request cancelled.");
+                throw new OperationCanceledException(L.T("presence_request_cancelled"));
             expiry.Token.ThrowIfCancellationRequested();
 
             var start = new ProcessStartInfo(Environment.ProcessPath!) {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
-            start.ArgumentList.Add("--presence-operation");
-            using var worker = Process.Start(start) ?? throw new InvalidOperationException("Could not start Windows key confirmation.");
+            start.ArgumentList.Add("--presence-operation"); // i18n: CLI argument
+            using var worker = Process.Start(start) ?? throw new InvalidOperationException(L.T("presence_worker_start_failed"));
             try
             {
                 var output = worker.StandardOutput.ReadToEndAsync();
@@ -53,7 +53,7 @@ internal static class PresencePrompt
         }
         catch (OperationCanceledException) when (expiry.IsCancellationRequested || elapsed.Elapsed >= Limit)
         {
-            throw new OperationCanceledException("Presence request expired or its owner closed.");
+            throw new OperationCanceledException(L.T("presence_request_expired"));
         }
         finally { owner.FormClosed -= OwnerClosed; pending = false; }
     }
@@ -61,23 +61,23 @@ internal static class PresencePrompt
     internal static bool Confirm(Form owner, string reason, TimeSpan timeout, CancellationToken cancellation)
     {
         var elapsed = Stopwatch.StartNew();
-        using var prompt = new Form { Text = "Muster presence", StartPosition = FormStartPosition.Manual,
+        using var prompt = new Form { Text = L.T("presence_title"), StartPosition = FormStartPosition.Manual,
             FormBorderStyle = FormBorderStyle.FixedDialog, ShowInTaskbar = false, MaximizeBox = false,
             MinimizeBox = false, ClientSize = new Size(390, 175), AutoScaleMode = AutoScaleMode.Dpi };
-        var body = new Label { Text = reason + "\n\nWindows Security will verify the protection for this device’s Muster key.",
+        var body = new Label { Text = reason + "\n\n" + L.T("presence_windows_security"),
             Dock = DockStyle.Fill, Padding = new Padding(12), UseMnemonic = false, AutoEllipsis = true };
         var remain = new Label { Dock = DockStyle.Bottom, Height = 24, Padding = new Padding(12, 0, 0, 0) };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, FlowDirection = FlowDirection.RightToLeft };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+        var cancel = new Button { Text = L.T("common_cancel"), DialogResult = DialogResult.Cancel, AutoSize = true };
         buttons.Controls.Add(cancel);
-        buttons.Controls.Add(new Button { Text = "Continue", DialogResult = DialogResult.OK, AutoSize = true });
+        buttons.Controls.Add(new Button { Text = L.T("common_continue"), DialogResult = DialogResult.OK, AutoSize = true });
         prompt.Controls.Add(body); prompt.Controls.Add(remain); prompt.Controls.Add(buttons);
         prompt.CancelButton = cancel; prompt.AcceptButton = cancel; prompt.ActiveControl = cancel;
         using var timer = new System.Windows.Forms.Timer { Interval = 200 };
         void Tick()
         {
             var left = timeout - elapsed.Elapsed;
-            remain.Text = $"Cancels in {Math.Max(0, (int)Math.Ceiling(left.TotalSeconds))} seconds";
+            remain.Text = L.F("presence_cancels_in", Math.Max(0, (int)Math.Ceiling(left.TotalSeconds)));
             if (left <= TimeSpan.Zero || cancellation.IsCancellationRequested) prompt.DialogResult = DialogResult.Cancel;
         }
         prompt.Load += (_, _) => {

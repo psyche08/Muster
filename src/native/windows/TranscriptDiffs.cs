@@ -17,7 +17,7 @@ internal sealed partial class TranscriptSteps
             string sign = line.Kind switch { "add" => "+", "delete" => "−", _ => " " };
             yield return $"{oldLine,5} {newLine,5}  {sign} {line.Text}";
         }
-        if (file.Truncated) yield return "Preview shortened · Copy includes the full supplied diff";
+        if (file.Truncated) yield return L.T("diff_preview_shortened");
     }
 
     IEnumerable<ChatDiffFile> VisibleDiffs() =>
@@ -27,7 +27,7 @@ internal sealed partial class TranscriptSteps
 
     public ContextMenuStrip DiffMenu(Action<string> copy, Action redraw)
     {
-        var menu = new ContextMenuStrip { AccessibleName = "File diffs" };
+        var menu = new ContextMenuStrip { AccessibleName = L.T("chat_file_diffs") };
         var origin = scope;
         foreach (var file in VisibleDiffs())
         {
@@ -38,13 +38,13 @@ internal sealed partial class TranscriptSteps
 
             var group = new ToolStripMenuItem(DiffLabel(file).Replace("&", "&&"));
             menu.Items.Add(group);
-            group.DropDownItems.Add(expanded ? "Hide diff" : "Show diff", null, (_, _) =>
+            group.DropDownItems.Add(expanded ? L.T("diff_hide") : L.T("diff_show"), null, (_, _) =>
             {
                 if (!Current() || expandedDiffs.Contains(key) != expanded) return;
                 if (expanded) expandedDiffs.Remove(key); else expandedDiffs.Add(key);
                 redraw();
             });
-            var copyItem = group.DropDownItems.Add("Copy diff", null, (_, _) =>
+            var copyItem = group.DropDownItems.Add(L.T("chat_copy_diff"), null, (_, _) =>
             {
                 if (Current() && file.Patch.Length > 0) copy(file.Patch);
             });

@@ -11,6 +11,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { ChinesePunctuation, EDIT_ROW, FUNCTION_ROW, KeyKind, MAC_ROWS, MacKey } from './MacLayout';
 import { Candidate, PinyinComposer, PinyinDict } from './PinyinEngine';
 import { charLeft, charRight, lineDown, lineEnd, lineStart, lineUp, wordLeft, wordRight } from './TextEdits';
+import { plain } from '../core/Strings';
 
 /**
  * Keyboard choices shared by every field: the system IME instead, the same
@@ -88,6 +89,9 @@ export enum Edit {
   Left, Right, Up, Down, WordLeft, WordRight, LineStart, LineEnd, Start, End,
   DeleteForward, DeleteWordBack, DeleteToLineStart, DeleteToLineEnd, SelectAll, Copy, Cut, Tab,
 }
+
+/** What Enter does in a field, which names the key: a new line, a raw Return (terminal, Remote), or done. */
+export enum EnterAction { NewLine, Return, Done }
 
 /** What a key does to the field it is bound to. */
 export interface KeyboardTarget {
@@ -292,11 +296,11 @@ class NamedKey {
 
 /** The terminal strip: what the terminal's own key bar had, then the function keys. */
 const TERMINAL_KEYS: NamedKey[] = [
-  new NamedKey('esc', 'escape'), new NamedKey('tab', 'tab'), new NamedKey('←', 'left'), new NamedKey('↓', 'down'),
-  new NamedKey('↑', 'up'), new NamedKey('→', 'right'), new NamedKey('home', 'home'), new NamedKey('end', 'end'),
-  new NamedKey('pgup', 'pageup'), new NamedKey('pgdn', 'pagedown'),
+  new NamedKey('esc', 'escape'), new NamedKey('tab', 'tab'), new NamedKey('←', 'left'), new NamedKey('↓', 'down'), // i18n: key caps
+  new NamedKey('↑', 'up'), new NamedKey('→', 'right'), new NamedKey('home', 'home'), new NamedKey('end', 'end'), // i18n: key caps
+  new NamedKey('pgup', 'pageup'), new NamedKey('pgdn', 'pagedown'), // i18n: key caps
 ].concat(FUNCTION_KEYS.map((label: string): NamedKey => new NamedKey(label, label.toLowerCase())));
-const CLIPBOARD_KEYS: NamedKey[] = [new NamedKey('copy', 'copy'), new NamedKey('paste', 'paste')];
+const CLIPBOARD_KEYS: NamedKey[] = [new NamedKey('copy', 'copy'), new NamedKey('paste', 'paste')]; // i18n: names; the strip shows keyboard_copy_cap / keyboard_paste_cap
 const ZH_NUMBER_SYMBOLS: string[][] = [['-', '/', '：', '；', '（', '）', '¥', '@', '“', '”'], ['。', '，', '、', '？', '！', '.', '‘', '’']];
 const EN_NUMBER_SYMBOLS: string[][] = [['-', '/', ':', ';', '(', ')', '$', '&', '@', '"'], ['.', ',', '?', '!', "'", '%', '*', '#']];
 const ZH_MORE_SYMBOLS: string[][] = [['【', '】', '{', '}', '#', '%', '^', '*', '+', '='], ['—', '…', '《', '》', '~', '·', '|', '\\']];
@@ -313,9 +317,16 @@ const FN_ARROWS: Map<string, string> = new Map<string, string>([
 const EDIT_ARROWS: Map<string, number> = new Map<string, number>([
   ['left', 0], ['up', 90], ['right', 180], ['down', 270],
 ]);
-const EDIT_NAMES: Map<string, string> = new Map<string, string>([
-  ['copy', 'Copy'], ['paste', 'Paste'], ['home', 'Home'], ['end', 'End'], ['pageup', 'Page up'], ['pagedown', 'Page down'],
-  ['left', 'Left arrow'], ['up', 'Up arrow'], ['down', 'Down arrow'], ['right', 'Right arrow'],
+const EDIT_NAMES: Map<string, Resource> = new Map<string, Resource>([
+  ['copy', $r('app.string.common_copy')], ['paste', $r('app.string.common_paste')],
+  ['home', $r('app.string.keyboard_home_a11y')], ['end', $r('app.string.keyboard_end_a11y')],
+  ['pageup', $r('app.string.keyboard_page_up_a11y')], ['pagedown', $r('app.string.keyboard_page_down_a11y')],
+  ['left', $r('app.string.keyboard_left_a11y')], ['up', $r('app.string.keyboard_up_a11y')],
+  ['down', $r('app.string.keyboard_down_a11y')], ['right', $r('app.string.keyboard_right_a11y')],
+]);
+/** The clipboard keys' caps, in the display language; the other caps are a keyboard's legends. */
+const CLIPBOARD_CAPS: Map<string, Resource> = new Map<string, Resource>([
+  ['copy', $r('app.string.keyboard_copy_cap')], ['paste', $r('app.string.keyboard_paste_cap')],
 ]);
 /** Edit-row keys that repeat while held. */
 const REPEATING_EDITS: Set<string> = new Set<string>(['left', 'up', 'down', 'right', 'pageup', 'pagedown']);
@@ -347,7 +358,7 @@ function caps(labels: string[]): KeyCap[] {
 export struct MusterKeyboard {
   @Param @Require target: KeyboardTarget;
   /** What Enter does in this field, shown on the key. */
-  @Param enterLabel: string = '换行';
+  @Param enterAction: EnterAction = EnterAction.NewLine;
   /** Shorter keys, so the keyboard and its field fit below a half-fold crease. */
   @Param compact: boolean = false;
   @Local page: Page = Page.Letters;
@@ -729,8 +740,13 @@ export struct MusterKeyboard {
 
   private lit(key: MacKey): boolean { return key.id === 'return' || this.level(key.id) > 0; }
 
-  /** Return shows what Enter does when it is more than a new line (send, done). */
-  private returnHint(): string { return this.enterLabel === '换行' || this.enterLabel === '回车' ? '' : this.enterLabel; }
+  private enterLabel(): Resource {
+    if (this.enterAction === EnterAction.Done) return $r('app.string.keyboard_enter_done');
+    return this.enterAction === EnterAction.Return ? $r('app.string.keyboard_enter_return') : $r('app.string.keyboard_enter_newline');
+  }
+
+  /** Return shows what Enter does when it is more than a new line (done). */
+  private returnHint(): ResourceStr { return this.enterAction === EnterAction.Done ? this.enterLabel() : ''; }
 
   private gap(): number { return this.compact ? 4 : 5; }
 
@@ -891,7 +907,7 @@ export struct MusterKeyboard {
         if (key.id === 'caps') {
           Circle().width(5).height(5).fill(this.capsLock ? '#34C759' : '#40808080')
           Blank()
-          Text(this.chinese() ? '中' : '英').fontSize(10).fontColor($r('sys.color.font_secondary'))
+          Text(this.chinese() ? '中' : '英').fontSize(10).fontColor($r('sys.color.font_secondary')) // i18n: input mode
         } else if (key.id === 'return') {
           Text(this.returnHint()).fontSize(10).fontColor(Color.White)
         } else if (key.top !== '') {
@@ -914,8 +930,9 @@ export struct MusterKeyboard {
     .backgroundColor(this.lit(key) ? $r('app.color.accent') :
       (key.id === 'space' ? $r('sys.color.comp_background_primary') : $r('sys.color.comp_background_tertiary')))
     .border({ width: this.level(key.id) === 2 ? 2 : 0, color: $r('sys.color.font_primary') })
-    .accessibilityText(key.id === 'caps' ? (this.capsLock ? 'Caps lock on' : 'Caps lock') :
-      (this.level(key.id) === 2 ? `${key.id} locked` : key.id))
+    .accessibilityText(plain(key.id === 'caps' ?
+      (this.capsLock ? $r('app.string.keyboard_caps_lock_on') : $r('app.string.keyboard_caps_lock')) :
+      (this.level(key.id) === 2 ? $r('app.string.keyboard_key_locked', key.id) : key.id))) // i18n: key ids name a MacBook's keys
     .stateStyles({ pressed: { .opacity(0.7) } })
     .onClick((): void => { this.macPress(key); })
     .gesture(LongPressGesture({ repeat: key.id === 'delete', duration: 400 })
@@ -945,12 +962,13 @@ export struct MusterKeyboard {
         SymbolGlyph($r('sys.symbol.arrowtriangle_left_fill')).fontSize(this.compact ? 9 : 11)
           .fontColor([$r('sys.color.font_primary')]).rotate({ angle: EDIT_ARROWS.get(key.id) ?? 0 })
       } else {
-        Text(key.bottom).fontSize(this.compact ? 10 : 11).maxLines(1).fontColor($r('sys.color.font_primary'))
+        Text(CLIPBOARD_CAPS.get(key.id) ?? key.bottom).fontSize(this.compact ? 10 : 11).maxLines(1)
+          .fontColor($r('sys.color.font_primary'))
       }
     }
     .width('100%').height('100%').borderRadius(5).backgroundColor($r('sys.color.comp_background_tertiary'))
     .enabled(this.editEnabled(key.id)).opacity(this.editEnabled(key.id) ? 1 : 0.4)
-    .accessibilityText(EDIT_NAMES.get(key.id) ?? key.id)
+    .accessibilityText(plain(EDIT_NAMES.get(key.id) ?? key.id))
     .stateStyles({ pressed: { .opacity(0.7) } })
     .onClick((): void => { this.editAction(key.id); })
     .gesture(LongPressGesture({ repeat: REPEATING_EDITS.has(key.id), duration: 400 })
@@ -980,10 +998,11 @@ export struct MusterKeyboard {
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1)
       } else {
-        Text(this.chinese() ? '拼音' : (keyboardPrefs.chinese ? '词库加载中…' : 'English'))
+        // The input mode's own name, as a keyboard's language key shows it.
+        Text(this.chinese() ? '拼音' : (keyboardPrefs.chinese ? $r('app.string.keyboard_dictionary_loading') : 'English')) // i18n: input mode names
           .fontSize(13).fontColor($r('sys.color.font_secondary')).padding({ left: 8 })
         if (this.wide) {
-          Text('caps lock：轻点切换中/英，按住锁定大写').fontSize(11).fontColor($r('sys.color.font_tertiary'))
+          Text($r('app.string.keyboard_caps_hint')).fontSize(11).fontColor($r('sys.color.font_tertiary'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).padding({ left: 8 })
         }
         Blank()
@@ -991,7 +1010,7 @@ export struct MusterKeyboard {
           SymbolGlyph($r('sys.symbol.keyboard_chevron_compact_up')).fontSize(20).rotate({ angle: 180 })
             .fontColor([$r('sys.color.font_secondary')])
         }
-        .width(40).height(34).backgroundColor(Color.Transparent).accessibilityText('Hide keyboard')
+        .width(40).height(34).backgroundColor(Color.Transparent).accessibilityText($r('app.string.keyboard_hide'))
         .onClick((): void => { this.target.hide(); })
       }
     }
@@ -1008,7 +1027,7 @@ export struct MusterKeyboard {
     Scroll() {
       Row({ space: 4 }) {
         ForEach(this.stripKeys(), (key: NamedKey): void => {
-          Text(key.label)
+          Text(CLIPBOARD_CAPS.get(key.name) ?? key.label)
             .fontSize(12).textAlign(TextAlign.Center).height(this.compact ? 28 : 32).borderRadius(6)
             .constraintSize({ minWidth: 44 }).padding({ left: 6, right: 6 })
             .fontColor($r('sys.color.font_primary')).backgroundColor($r('sys.color.comp_background_tertiary'))
@@ -1049,7 +1068,7 @@ export struct MusterKeyboard {
     }
     .width('100%')
     Row({ space: this.compact ? 4 : 5 }) {
-      Text(this.page === Page.Numbers ? '#+=' : '符')
+      Text(this.page === Page.Numbers ? '#+=' : $r('app.string.keyboard_symbols_cap')) // i18n: key cap
         .fontSize(16).textAlign(TextAlign.Center).layoutWeight(1.45).height(this.keyHeight()).borderRadius(8)
         .fontColor($r('sys.color.font_primary')).backgroundColor($r('sys.color.comp_background_tertiary'))
         .stateStyles({ pressed: { .opacity(0.7) } })
@@ -1085,7 +1104,7 @@ export struct MusterKeyboard {
 
   @Builder
   spaceKey() {
-    Text(this.chinese() ? '拼音' : 'space')
+    Text(this.chinese() ? '拼音' : $r('app.string.keyboard_space_cap')) // i18n: the input mode's name
       .fontSize(15).textAlign(TextAlign.Center).layoutWeight(this.raw() ? 3 : 4).height(this.keyHeight()).borderRadius(8)
       .fontColor($r('sys.color.font_secondary')).backgroundColor($r('sys.color.comp_background_primary'))
       .shadow({ radius: 1, color: '#33000000', offsetY: 1 })
@@ -1100,7 +1119,7 @@ export struct MusterKeyboard {
         .fontColor([this.shift === 2 ? $r('app.color.accent') : $r('sys.color.font_primary')])
     }
     .layoutWeight(1.45).height(this.keyHeight()).borderRadius(8).backgroundColor($r('sys.color.comp_background_tertiary'))
-    .accessibilityText(this.shift === 2 ? 'Caps lock' : 'Shift')
+    .accessibilityText(plain(this.shift === 2 ? $r('app.string.keyboard_caps_lock') : 'Shift')) // i18n: key name
     .stateStyles({ pressed: { .opacity(0.7) } })
     .onClick((): void => { this.toggleShift(); })
   }
@@ -1113,17 +1132,17 @@ export struct MusterKeyboard {
       .fontColor((name === 'ctrl' ? this.ctrl : this.alt) > 0 ? Color.White : $r('sys.color.font_primary'))
       .backgroundColor((name === 'ctrl' ? this.ctrl : this.alt) > 0 ? $r('app.color.accent') : $r('sys.color.comp_background_tertiary'))
       .border({ width: (name === 'ctrl' ? this.ctrl : this.alt) === 2 ? 2 : 0, color: $r('sys.color.font_primary') })
-      .accessibilityText((name === 'ctrl' ? this.ctrl : this.alt) === 2 ? `${name} locked` : name)
+      .accessibilityText(plain((name === 'ctrl' ? this.ctrl : this.alt) === 2 ? $r('app.string.keyboard_key_locked', name) : name))
       .stateStyles({ pressed: { .opacity(0.7) } })
       .onClick((): void => { if (name === 'ctrl') this.toggleCtrl(); else this.toggleAlt(); })
   }
 
   @Builder
   pageKey() {
-    Text(this.page === Page.Letters ? '符' : 'ABC')
+    Text(this.page === Page.Letters ? $r('app.string.keyboard_symbols_cap') : 'ABC') // i18n: key cap
       .fontSize(16).textAlign(TextAlign.Center).layoutWeight(1.2).height(this.keyHeight()).borderRadius(8)
       .fontColor($r('sys.color.font_primary')).backgroundColor($r('sys.color.comp_background_tertiary'))
-      .accessibilityText(this.page === Page.Letters ? 'Symbols' : 'Letters')
+      .accessibilityText(this.page === Page.Letters ? $r('app.string.keyboard_symbols') : $r('app.string.keyboard_letters'))
       .stateStyles({ pressed: { .opacity(0.7) } })
       .onClick((): void => { this.page = this.page === Page.Letters ? Page.Numbers : Page.Letters; })
   }
@@ -1132,15 +1151,15 @@ export struct MusterKeyboard {
   @Builder
   languageKey() {
     Text() {
-      Span('中').fontColor(keyboardPrefs.chinese ? $r('sys.color.font_primary') : $r('sys.color.font_tertiary'))
+      Span('中').fontColor(keyboardPrefs.chinese ? $r('sys.color.font_primary') : $r('sys.color.font_tertiary')) // i18n: input mode
         .fontWeight(keyboardPrefs.chinese ? FontWeight.Bold : FontWeight.Normal)
-      Span('/').fontColor($r('sys.color.font_tertiary'))
-      Span('英').fontColor(keyboardPrefs.chinese ? $r('sys.color.font_tertiary') : $r('sys.color.font_primary'))
+      Span('/').fontColor($r('sys.color.font_tertiary')) // i18n: separator
+      Span('英').fontColor(keyboardPrefs.chinese ? $r('sys.color.font_tertiary') : $r('sys.color.font_primary')) // i18n: input mode
         .fontWeight(keyboardPrefs.chinese ? FontWeight.Normal : FontWeight.Bold)
     }
     .fontSize(16).textAlign(TextAlign.Center).layoutWeight(1.2).height(this.keyHeight()).borderRadius(8)
     .backgroundColor($r('sys.color.comp_background_tertiary'))
-    .accessibilityText(keyboardPrefs.chinese ? 'Chinese, switch to English' : 'English, switch to Chinese')
+    .accessibilityText(keyboardPrefs.chinese ? $r('app.string.keyboard_chinese_a11y') : $r('app.string.keyboard_english_a11y'))
     .stateStyles({ pressed: { .opacity(0.7) } })
     .onClick((): void => { this.toggleLanguage(); })
   }
@@ -1157,7 +1176,7 @@ export struct MusterKeyboard {
 
   @Builder
   enterKey() {
-    Text(this.enterLabel)
+    Text(this.enterLabel())
       .fontSize(16).textAlign(TextAlign.Center).layoutWeight(1.6).height(this.keyHeight()).borderRadius(8)
       .fontColor(Color.White).backgroundColor($r('app.color.accent'))
       .stateStyles({ pressed: { .opacity(0.7) } })
@@ -1170,7 +1189,7 @@ export struct MusterKeyboard {
       SymbolGlyph($r('sys.symbol.delete_left')).fontSize(22).fontColor([$r('sys.color.font_primary')])
     }
     .layoutWeight(1.45).height(this.keyHeight()).borderRadius(8).backgroundColor($r('sys.color.comp_background_tertiary'))
-    .accessibilityText('Delete')
+    .accessibilityText($r('app.string.common_delete'))
     .stateStyles({ pressed: { .opacity(0.7) } })
     .onClick((): void => { this.backspace(); })
     .gesture(LongPressGesture({ repeat: true, duration: 350 }).onAction((): void => { this.backspace(); }))

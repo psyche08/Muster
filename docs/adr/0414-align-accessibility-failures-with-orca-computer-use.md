@@ -1,7 +1,7 @@
 # ADR 0414: Align Accessibility failure handling with Orca's computer use
 
 - Date: 2026-12-09
-- Status: Accepted; slice 1 (macOS failure classes, settle, trust, frames) and slice 2 (Windows UIA bounds, foreground, disclosure, elevated targets) implemented with source tests, installed-device acceptance pending; the recovery-key transport pending
+- Status: Accepted; slice 1 (macOS failure classes, settle, trust, frames) and slice 2 (Windows UIA bounds, foreground, disclosure, elevated targets) and slice 3 (recovery-key transport) implemented with source tests, installed-device acceptance pending
 - Related: [ADR 0343](0343-snapshot-first-accessibility-engine.md) (D5, D7), [ADR 0017](0017-claude-question-submit-activation.md), [ADR 0098](0098-focused-question-field-deletion.md), [ADR 0115](0115-target-scoped-local-input.md), [ADR 0131](0131-a-locked-screen-explains-the-missing-windows.md), [ADR 0351](0351-covered-lease-skips-foreground-admission.md), [ADR 0412](0412-display-strings-in-english-and-chinese.md) (slice 3)
 - Renumbered from 0401, which `main` had already used
 
@@ -202,7 +202,7 @@ The remote-token lookup of other-Space windows (private API) and
 `_AXUIElementGetWindow` window ids are not adopted. They would need their own
 ADR.
 
-### D5. Failures carry a stable recovery key (vocabulary in slice 1, transport later)
+### D5. Failures carry a stable recovery key (vocabulary in slice 1, transport in slice 3)
 
 `Recovery` is a fixed vocabulary with stable keys: `retry`, `wait_for_app`,
 `check_app_before_retry`, `unlock_mac`, `toggle_accessibility`,
@@ -219,6 +219,30 @@ client. The client renders it through `muster-i18n` (ADR 0412 slice 3), not
 through a catalog of this ADR, so the Mac's language never reaches the phone.
 That slice regenerates the Swift and HarmonyOS protobuf bindings. Clients
 branch on the key, never on the message.
+
+Slice 3 carries the key this way:
+
+- **Noted where the error is made.** `AxFailure::into_error` notes the
+  failure's recovery and the error's message on the operation's
+  `control_guard::Delivery` (the last one noted wins; outside a delivery
+  scope nothing is kept). `failure::unknown_outcome` does the same with
+  `check_app_before_retry` for undecided outcomes that have no kind of their
+  own: a Stop or approval a settle saw no effect of (D2), a chat-mode Stop
+  press error, and a question answer that failed after a write.
+- **Taken only for its own error.** After `ledgered` settles a tracked
+  operation (send, respond, interrupt) as `REJECTED` or `UNKNOWN`, it sets
+  `OpResult.recovery` (field 5) only when the result's message contains the
+  noted error's message. A failure the operation recovered from, or an error
+  from elsewhere, adds no key. The ledger line logs `recovery=<key>`. A
+  duplicate replay of an earlier result carries none, because the ledger
+  stores no key.
+- **Rendered by the client.** `muster-app-core` maps the key through
+  `Recovery::from_key` to the `recovery` domain of the `muster-i18n` catalog
+  and appends the hint to the host's message (`{message} — {hint}`) before
+  any view sees the result. Toasts, the answer card's error and the send
+  row's error all show it, with no shell change. An empty or unknown key
+  leaves the message as it is, so an older client ignores a newer key and a
+  newer client shows nothing extra for an older host.
 
 ### D6. Delivering steps record whether they brought the target forward (slice 1)
 
@@ -366,8 +390,10 @@ policy. That route is admitted only after the HID counter measurement above.
 - An app whose windows are all on another Space is named as such. One that
   keeps an ordered-out window after closing its last one is named the same
   way (D4).
-- Every `ax_failure` line gains `recovery=`. Clients get the key once the
-  transport slice lands.
+- Every `ax_failure` line gains `recovery=`. Since slice 3, a rejected or
+  unknown send, answer or Stop also tells the person what to do next, in the
+  client's language. The host's own message stays in the host's language
+  until ADR 0412 slice 3 keys it too.
 - Manual prerequisites: none for slice 1 beyond the device checks below.
 
 ## Verification
@@ -440,4 +466,29 @@ this branch:
 - The target started as administrator: attach fails with "runs as
   administrator".
 
-The recovery-key transport records its own verification when it lands.
+Slice 3 (recovery-key transport), source and tests, run on the M1 Max
+under the shared build lock (narrow checks only; the coordinating session
+runs the full builds and tests after its serial merge):
+
+- `muster-agent`: `control_guard` and `ax_engine::failure` tests, including
+  a failure noted on a blocking worker, matched only by its own error, and
+  replaced by a later one.
+- `musterd` `interrupt_settle_tests`: an errored Stop after delivery returns
+  `UNKNOWN` with `check_app_before_retry`, a vanished element `REJECTED`
+  with `retry`, and another error or an applied result no key.
+- `muster-app-core` `recovery_tests`: a known key appends its hint, an
+  unknown or empty key changes nothing, and every key the host can send has
+  text. `muster-i18n` tests (the catalog builds with the `recovery` domain).
+- `cargo clippy -p muster-agent -p muster-app-core -p musterd -p
+  muster-platform --tests`: nothing in the changed files. `rustfmt --check`
+  on the changed files.
+- `scripts/check-i18n.py` (481 Rust entries), `scripts/check-public-content.py`
+  and `scripts/check-adr.sh origin/main`.
+- The Swift (`protoc-gen-swift` 1.38.1) and HarmonyOS (`protobufjs-cli`
+  1.3.3) bindings were regenerated with their scripts; before the schema
+  change both scripts reproduced the checked-in files byte for byte.
+
+Not run for slice 3: the full workspace tests, Linux, the Apple and
+HarmonyOS builds, and installed-device acceptance (an AX-05 Stop that
+reports `UNKNOWN`, and a locked-screen attach, should show the hint in the
+phone's language).

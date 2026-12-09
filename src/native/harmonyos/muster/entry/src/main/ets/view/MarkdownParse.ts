@@ -87,7 +87,8 @@ export function parseMarkdown(text: string): MdBlock[] {
   return blocks;
 }
 
-export function parseInline(text: string): MdSpan[] {
+/** Inline spans; `imageLabel` (display text the caller resolves) names an image link without alt text. */
+export function parseInline(text: string, imageLabel: string): MdSpan[] {
   const spans: MdSpan[] = [];
   let last = 0;
   INLINE.lastIndex = 0;
@@ -109,7 +110,7 @@ export function parseInline(text: string): MdSpan[] {
     } else {
       const link = LINK.exec(token);
       span.kind = 'link';
-      span.text = link !== null && link[1] !== '' ? link[1] : (token.startsWith('!') ? 'Image' : token);
+      span.text = link !== null && link[1] !== '' ? link[1] : (token.startsWith('!') ? imageLabel : token);
       span.url = link !== null ? link[2] : '';
     }
     spans.push(span);

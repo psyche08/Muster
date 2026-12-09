@@ -37,6 +37,10 @@ try {
     if ($daemon.Count -ne 1) { throw 'Missing daemon build artifact' }
     $bin = Split-Path $daemon[0].executable
     dotnet publish "$project\Muster.csproj" -c Release -r win-x64 "-p:Version=$Version" -o "$work\gui"
+    # Only Muster.exe ships, so its Chinese strings must be inside the single-file bundle.
+    if (Test-Path -LiteralPath "$work\gui\zh-Hans\Muster.resources.dll") {
+        throw 'zh-Hans\Muster.resources.dll was left beside Muster.exe instead of bundled'
+    }
     Copy-Item -LiteralPath "$work\gui\Muster.exe" -Destination $stage
     foreach ($file in 'muster-tun.exe','musterd.exe','muster-stream-worker.exe','muster-secure-surface.exe','muster-vnet.exe','muster_ffi.dll','muster-browser-host.exe') {
         Copy-Item -LiteralPath "$bin\$file" -Destination $stage

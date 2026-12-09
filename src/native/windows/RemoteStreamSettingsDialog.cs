@@ -11,12 +11,12 @@ internal sealed class RemoteStreamSettingsDialog : Form
 
     readonly DesktopStreamSettings original;
     readonly ComboBox edge, fps, bitrate, quality;
-    readonly CheckBox cursor = new() { Text = "Show host cursor", AutoSize = true };
+    readonly CheckBox cursor = new() { Text = L.T("stream_show_cursor"), AutoSize = true };
 
     internal RemoteStreamSettingsDialog(DesktopStreamSettings profile)
     {
         original = profile.Clone();
-        Text = "Stream settings";
+        Text = L.T("stream_settings");
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = MaximizeBox = ShowInTaskbar = false;
@@ -27,15 +27,15 @@ internal sealed class RemoteStreamSettingsDialog : Form
             ColumnCount = 2, Padding = new Padding(12) };
         Controls.Add(table);
 
-        edge = Picker("Longest edge", profile.LongEdge, [640, 1280, 1920, 2560], n => $"{n} px");
-        fps = Picker("Frame rate limit", profile.Fps, [5, 10, 15, 30, 60], n => $"{n} fps");
-        bitrate = Picker("Bitrate limit", profile.BitrateKbps, [0, 1000, 3000, 5000, 10000, 20000, 50000],
-            n => n == 0 ? "Automatic" : $"{n / 1000} Mbps");
-        quality = Picker("Stream quality", profile.JpegQuality, [45, 65, 85], n => $"{n}%");
+        edge = Picker(L.T("stream_longest_edge"), profile.LongEdge, [640, 1280, 1920, 2560], n => $"{n} px"); // i18n: unit symbol
+        fps = Picker(L.T("stream_frame_rate"), profile.Fps, [5, 10, 15, 30, 60], n => $"{n} fps"); // i18n: unit symbol
+        bitrate = Picker(L.T("stream_bitrate"), profile.BitrateKbps, [0, 1000, 3000, 5000, 10000, 20000, 50000],
+            n => n == 0 ? L.T("stream_automatic") : $"{n / 1000} Mbps"); // i18n: unit symbol
+        quality = Picker(L.T("stream_quality"), profile.JpegQuality, [45, 65, 85], n => $"{n}%");
         cursor.Checked = profile.ShowCursor;
         table.Controls.Add(cursor, 1, table.RowCount++);
-        var save = new Button { Text = "Save", AutoSize = true, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var save = new Button { Text = L.T("common_save"), AutoSize = true, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = L.T("common_cancel"), AutoSize = true, DialogResult = DialogResult.Cancel };
         foreach (var button in new[] { save, cancel }) WorkspaceStyle.StyleButton(button);
         var buttons = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right };
         buttons.Controls.AddRange([save, cancel]);

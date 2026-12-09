@@ -130,6 +130,11 @@ struct ConfigJson {
     /// The display language the shell resolved (ADR 0412); absent = English.
     #[serde(default)]
     locale: Option<String>,
+    /// Where a phone app was installed from, as the OS reports it:
+    /// `"testflight"` turns the update reminder off (ADR 0417); anything
+    /// else, or absent, is the download page or a development build.
+    #[serde(default)]
+    install_source: String,
 }
 
 fn default_mode() -> String {
@@ -179,6 +184,7 @@ pub unsafe extern "C" fn muster_core_new(
             return std::ptr::null_mut();
         }
     };
+    muster_app_core::app_update::configure(&config.version, &config.install_source);
     let mode = match config.mode.as_str() {
         "socket" => Mode::Socket {
             path: config

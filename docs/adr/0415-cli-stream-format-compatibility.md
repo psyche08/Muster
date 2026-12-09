@@ -163,5 +163,14 @@ handled defensively.
   (its container service needs a GUI login session), so the Linux checks
   are pending. GitHub Actions is disabled for this repository, so no GitHub
   CI ran. Results are recorded in the pull request.
+- Windows follow-up: on Windows the session directory is canonical
+  (`\\?\D:\…`) while Codex reports changed paths without that prefix and
+  sometimes joined with `/`, so a file change showed its full path and
+  `codex_tool_outputs_and_file_changes_are_readable` failed there.
+  `codex_history::file_change` now compares paths as Windows does
+  (verbatim prefix, separators and letter case ignored) and keeps the
+  separators the path was written with in what it shows;
+  `changed_paths_are_shown_under_the_session_directory` covers the
+  normalization on every platform.
 - Not verified: installed-app and paired-device rendering, a live Codex
   elicitation or async-question turn, and a live Claude subagent run.

@@ -211,7 +211,7 @@ pub(super) fn desktop_update_intent(
                 state.desktop_update.error = t!(network::FINISH_BEFORE_UPDATE);
                 return;
             }
-            begin_update_install(state, ctx);
+            begin_update_install(state, ctx, false);
         }
         Ok(Action::AutoOn) if !state.desktop_update.automatic => {
             state.desktop_update.automatic = true;
@@ -232,14 +232,14 @@ pub(super) fn desktop_update_intent(
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn begin_update_install(state: &mut State, ctx: &Ctx) {
+fn begin_update_install(state: &mut State, ctx: &Ctx, unattended: bool) {
     state.desktop_update.error.clear();
     state.desktop_update.status = "waiting".into();
     state.desktop_update.can_check = false;
     state.desktop_update.can_install = false;
     let client = ctx.backend.local();
     spawn(ctx, async move {
-        Msg::UpdateLease(crate::desktop_update::Lease::acquire(client).await)
+        Msg::UpdateLease(crate::desktop_update::Lease::acquire(client, unattended).await)
     });
 }
 
@@ -266,7 +266,6 @@ fn advance_auto_update(state: &mut State, ctx: &Ctx) {
         can_download: state.desktop_update.can_download && state.update_candidate.is_some(),
         can_install: state.desktop_update.can_install && state.update_prepared.is_some(),
         quiet: state.can_update_unattended(),
-        idle: auto::user_idle(),
     };
     match auto::step(&state.auto_update, now, &seen) {
         auto::Step::Check => {
@@ -277,7 +276,14 @@ fn advance_auto_update(state: &mut State, ctx: &Ctx) {
         auto::Step::Download => desktop_update_intent(state, ctx, action(Action::Download)),
         auto::Step::Install => {
             log::info!("installing the downloaded update unattended");
-            begin_update_install(state, ctx);
+            begin_update_install(state, ctx, true);
+        }
+        // Downloaded, but a send, terminal, Locked Use or the cover is
+        // active here: install once it ends.
+        auto::Step::Wait
+            if seen.can_install && !seen.quiet && !state.auto_update.install_failed =>
+        {
+            state.desktop_update.status = "deferred".into();
         }
         auto::Step::Wait => {}
     }
@@ -942,8 +948,9 @@ pub(super) fn msg_update_downloaded(
 pub(super) fn msg_update_lease(
     state: &mut State,
     ctx: &Ctx,
-    result: Result<crate::desktop_update::Lease, String>,
+    result: Result<crate::desktop_update::Lease, crate::desktop_update::LeaseError>,
 ) {
+    use crate::desktop_update::LeaseError;
     match result {
         Ok(lease) => {
             state.update_lease = Some(lease);
@@ -955,7 +962,15 @@ pub(super) fn msg_update_lease(
                 app::effect::Ef::PrepareDesktopUpdate(app::PrepareDesktopUpdate {}),
             );
         }
-        Err(error) => {
+        // Work is in progress on this Mac: keep the downloaded update and
+        // try again on the next tick, without an error (ADR 0417).
+        Err(LeaseError::Busy(reason)) => {
+            log::info!("unattended update deferred: {reason}");
+            state.desktop_update.status = "deferred".into();
+            state.desktop_update.can_check = true;
+            state.desktop_update.can_install = state.update_prepared.is_some();
+        }
+        Err(LeaseError::Failed(error)) => {
             state.desktop_update.status = "ready".into();
             state.desktop_update.error = error;
             state.desktop_update.can_check = true;

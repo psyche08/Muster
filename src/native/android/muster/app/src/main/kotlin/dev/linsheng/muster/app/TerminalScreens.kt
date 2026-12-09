@@ -62,11 +62,13 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.linsheng.muster.app.input.EnterKey
 import dev.linsheng.muster.app.input.KeyboardHost
 import dev.linsheng.muster.app.input.KeyboardPrefs
 import dev.linsheng.muster.app.input.KeyboardTarget
@@ -91,10 +93,10 @@ fun TerminalsScreen(core: MusterCore, vm: ViewModel) {
         Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             DeviceTabs(vm, terminals.deviceId, select = { core.openTerminals(it) }, details = { core.selectDevice(it) }, modifier = Modifier.weight(1f))
             if (terminals.canCreate) {
-                IconButton(onClick = { core.terminalCreate() }) { Icon(Icons.Default.Add, "New window") }
+                IconButton(onClick = { core.terminalCreate() }) { Icon(Icons.Default.Add, stringResource(R.string.terminal_new_window)) }
             }
             if (terminals.sshAvailable) {
-                IconButton(onClick = { ssh = true }) { Icon(Icons.Default.Lock, "SSH") }
+                IconButton(onClick = { ssh = true }) { Icon(Icons.Default.Lock, "SSH") } // i18n: protocol name
             }
         }
         PullToRefreshBox(isRefreshing = false, onRefresh = { core.openTerminals(terminals.deviceId) }, modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -105,7 +107,7 @@ fun TerminalsScreen(core: MusterCore, vm: ViewModel) {
                         if (terminals.loading) {
                             CircularProgressIndicator(Modifier.padding(24.dp))
                         } else {
-                            Text("Terminal sessions on the selected devices show up here.", Modifier.padding(24.dp),
+                            Text(stringResource(R.string.terminal_list_empty), Modifier.padding(24.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -156,7 +158,7 @@ fun TerminalScreen(core: MusterCore, vm: ViewModel) {
         )
     }
     LaunchedEffect(systemKeyboard, keyboardHidden, layout.flex, target) {
-        if (!systemKeyboard && !keyboardHidden) KeyboardHost.show(target, "回车", layout.flex) else KeyboardHost.hide(target)
+        if (!systemKeyboard && !keyboardHidden) KeyboardHost.show(target, EnterKey.RETURN, layout.flex) else KeyboardHost.hide(target)
     }
     DisposableEffect(target) { onDispose { KeyboardHost.hide(target) } }
     Column(Modifier.fillMaxSize().background(Color.Black)) {
@@ -168,11 +170,11 @@ fun TerminalScreen(core: MusterCore, vm: ViewModel) {
         if (systemKeyboard) {
             TerminalInput(core)
         } else if (keyboardHidden) {
-            Text("Tap the terminal to type", Modifier.padding(8.dp, 4.dp), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+            Text(stringResource(R.string.terminal_tap_to_type), Modifier.padding(8.dp, 4.dp), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
         }
         if (terminal.ended || terminal.status.isNotEmpty()) {
             Text(
-                if (terminal.ended) "Ended · ${terminal.status}" else terminal.status,
+                if (terminal.ended) stringResource(R.string.terminal_ended, terminal.status) else terminal.status,
                 Modifier.padding(8.dp, 4.dp), color = if (terminal.ended) Color(0xffffb74d) else Color.LightGray,
                 style = MaterialTheme.typography.labelSmall,
             )
@@ -193,13 +195,14 @@ private fun KeyBar(core: MusterCore, canPaste: Boolean, showsKeys: Boolean) {
         ) {
             Icon(Icons.Default.ContentPaste, null, Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Paste", fontSize = 12.sp)
+            Text(stringResource(R.string.common_paste), fontSize = 12.sp)
         }
         if (showsKeys) {
+            // Key caps, as a keyboard names them.
             listOf(
-                "esc" to TerminalKeys.ESCAPE, "tab" to TerminalKeys.TAB, "^C" to "ctrl-c", "^D" to "ctrl-d", "^Z" to "ctrl-z", "^L" to "ctrl-l",
+                "esc" to TerminalKeys.ESCAPE, "tab" to TerminalKeys.TAB, "^C" to "ctrl-c", "^D" to "ctrl-d", "^Z" to "ctrl-z", "^L" to "ctrl-l", // i18n: key caps
                 "←" to TerminalKeys.LEFT, "↓" to TerminalKeys.DOWN, "↑" to TerminalKeys.UP, "→" to TerminalKeys.RIGHT,
-                "home" to TerminalKeys.HOME, "end" to TerminalKeys.END, "pgup" to TerminalKeys.PAGE_UP, "pgdn" to TerminalKeys.PAGE_DOWN,
+                "home" to TerminalKeys.HOME, "end" to TerminalKeys.END, "pgup" to TerminalKeys.PAGE_UP, "pgdn" to TerminalKeys.PAGE_DOWN, // i18n: key caps
             ).forEach { (label, key) ->
                 OutlinedButton(onClick = { core.terminalKey(key) }, Modifier.padding(horizontal = 2.dp)) { Text(label, fontSize = 12.sp) }
             }
@@ -244,7 +247,7 @@ private fun TerminalInput(core: MusterCore) {
             if (special != null) { core.terminalKey(special); true } else false
         },
         singleLine = true,
-        placeholder = { Text("type here") },
+        placeholder = { Text(stringResource(R.string.terminal_type_here)) },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { core.terminalKey(TerminalKeys.ENTER) }),
         colors = TextFieldDefaults.colors(),

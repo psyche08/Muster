@@ -5,6 +5,7 @@
 // answers each one with a new view model; this form keeps only the text
 // being typed.
 import { MusterCore } from '../core/MusterCore';
+import { str } from '../core/Strings';
 import { MusterTextArea, MusterTextInput } from '../input/KeyboardFields';
 import { muster as pb } from '../proto/muster';
 import { ErrorLine } from './Workspace';
@@ -37,7 +38,7 @@ export struct NewSessionForm {
     return this.providers().find((p: pb.app.INewSessionProvider): boolean => p.id === this.form().provider);
   }
   private isCli(): boolean { return this.provider()?.kind === 'cli'; }
-  private deviceName(): string { return this.device()?.name || 'the device'; }
+  private deviceName(): string { return this.device()?.name || str($r('app.string.new_session_the_device')); }
   private browser(): pb.app.INewSessionBrowser { return this.form().browser ?? pb.app.NewSessionBrowser.create(); }
 
   private ready(): boolean {
@@ -83,7 +84,7 @@ export struct NewSessionForm {
   }
 
   private modelMenu(): MenuElement[] {
-    const items: MenuElement[] = [{ value: 'Provider default', action: (): void => { this.model = ''; } }];
+    const items: MenuElement[] = [{ value: $r('app.string.new_session_provider_default'), action: (): void => { this.model = ''; } }];
     for (const name of this.form().models ?? []) {
       items.push({ value: name, action: (): void => { this.model = name; } });
     }
@@ -91,12 +92,12 @@ export struct NewSessionForm {
   }
 
   @Builder
-  fieldLabel(label: string) {
+  fieldLabel(label: ResourceStr) {
     Text(label).fontSize(14).fontWeight(FontWeight.Medium)
   }
 
   @Builder
-  footnote(text: string) {
+  footnote(text: ResourceStr) {
     Text(text).fontSize(12).fontColor($r('sys.color.font_secondary'))
   }
 
@@ -115,37 +116,38 @@ export struct NewSessionForm {
   fields() {
     Scroll() {
       Column({ space: 18 }) {
-        Text('New session').fontSize(25).fontWeight(FontWeight.Bold)
+        Text($r('app.string.agents_new_session')).fontSize(25).fontWeight(FontWeight.Bold)
         Column({ space: 8 }) {
-          this.fieldLabel('Device')
+          this.fieldLabel($r('app.string.new_session_device'))
           Select(this.devices().map((d: pb.app.INewSessionDevice): SelectOption =>
-            ({ value: d.isSelf ? `${d.name} (this device)` : (d.name || d.deviceId || '') })))
+            ({ value: d.isSelf ? $r('app.string.new_session_this_device', d.name ?? '') : (d.name || d.deviceId || '') })))
             .selected(Math.max(0, this.devices().findIndex((d: pb.app.INewSessionDevice): boolean => d.deviceId === this.form().deviceId)))
-            .value(this.device() === undefined ? 'Select device' :
-              (this.device()?.isSelf ? `${this.device()?.name} (this device)` : (this.device()?.name ?? '')))
-            .width('100%').height(44).borderRadius(10).accessibilityDescription('Device')
+            .value(this.device() === undefined ? $r('app.string.new_session_select_device') :
+              (this.device()?.isSelf ? $r('app.string.new_session_this_device', this.device()?.name ?? '') : (this.device()?.name ?? '')))
+            .width('100%').height(44).borderRadius(10).accessibilityDescription($r('app.string.new_session_device'))
             .onSelect((index: number): void => {
               this.core.send({ newSessionSelect: { deviceId: this.devices()[index]?.deviceId ?? '' } });
             })
         }.width('100%').alignItems(HorizontalAlign.Start)
         Column({ space: 8 }) {
-          this.fieldLabel('Provider')
+          this.fieldLabel($r('app.string.new_session_provider'))
           Select(this.providers().map((p: pb.app.INewSessionProvider): SelectOption => ({ value: p.label || p.id || '' })))
             .selected(Math.max(0, this.providers().findIndex((p: pb.app.INewSessionProvider): boolean => p.id === this.form().provider)))
-            .value(this.provider()?.label || 'Select provider')
-            .width('100%').height(44).borderRadius(10).accessibilityDescription('Provider')
+            .value(this.provider()?.label || $r('app.string.new_session_select_provider'))
+            .width('100%').height(44).borderRadius(10).accessibilityDescription($r('app.string.new_session_provider'))
             .onSelect((index: number): void => {
               this.core.send({ newSessionSelect: { deviceId: this.form().deviceId ?? '',
                 provider: this.providers()[index]?.id ?? '' } });
             })
         }.width('100%').alignItems(HorizontalAlign.Start)
         Column({ space: 8 }) {
-          this.fieldLabel('Folder')
-          MusterTextInput({ text: this.directory, placeholder: `Absolute folder on ${this.deviceName()}`, monospace: true,
+          this.fieldLabel($r('app.string.new_session_folder'))
+          MusterTextInput({ text: this.directory, placeholder: $r('app.string.new_session_folder_placeholder', this.deviceName()),
+            monospace: true,
             onChange: (value: string): void => { this.directory = value; } })
           if (this.form().canBrowse) {
             Button({ type: ButtonType.Normal }) {
-              Text(`Browse folders on ${this.deviceName()}`).fontSize(14).fontColor($r('app.color.accent'))
+              Text($r('app.string.new_session_browse', this.deviceName())).fontSize(14).fontColor($r('app.color.accent'))
             }
             .height(36).padding({ left: 4, right: 4 }).backgroundColor(Color.Transparent)
             .onClick((): void => { this.openBrowser(); })
@@ -153,17 +155,18 @@ export struct NewSessionForm {
         }.width('100%').alignItems(HorizontalAlign.Start)
         if ((this.form().places ?? []).length > 0) {
           Column({ space: 4 }) {
-            this.fieldLabel('Recent, projects and environments')
+            this.fieldLabel($r('app.string.new_session_places'))
             ForEach(this.form().places ?? [], (place: pb.app.INewSessionPlace): void => {
               this.placeRow(place)
             }, (place: pb.app.INewSessionPlace, index: number): string => `${index}-${place.kind}-${place.path}`)
           }.width('100%').alignItems(HorizontalAlign.Start)
         }
         Column({ space: 8 }) {
-          this.fieldLabel('Model')
+          this.fieldLabel($r('app.string.chat_options_model'))
           Row({ space: 8 }) {
             Column() {
-              MusterTextInput({ text: this.model, placeholder: this.catboss ? 'CatBoss model ID' : 'Model (provider default)',
+              MusterTextInput({ text: this.model,
+                placeholder: this.catboss ? $r('app.string.new_session_catboss_model') : $r('app.string.new_session_model_placeholder'),
                 onChange: (value: string): void => { this.model = value; } })
             }.layoutWeight(1)
             if ((this.form().models ?? []).length > 0 && !this.catboss) {
@@ -171,32 +174,30 @@ export struct NewSessionForm {
                 SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(16).fontColor([$r('sys.color.font_primary')])
               }
               .width(44).height(44).padding(0).borderRadius(10).backgroundColor($r('sys.color.comp_background_tertiary'))
-              .accessibilityText('Choose a model').bindMenu(this.modelMenu())
+              .accessibilityText($r('app.string.new_session_choose_model')).bindMenu(this.modelMenu())
             }
           }.width('100%')
           if (this.isCli()) {
             Row() {
-              Text('Use the CatBoss gateway').fontSize(14).layoutWeight(1)
+              Text($r('app.string.new_session_use_catboss')).fontSize(14).layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.catboss })
                 .onChange((on: boolean): void => { this.catboss = on; })
             }.width('100%')
           }
-          this.footnote(this.catboss
-            ? 'The session runs through the CatBoss gateway on that device with this model.'
-            : 'Leave empty for the provider\'s own default. The list shows models this provider offered before.')
+          this.footnote(this.catboss ? $r('app.string.new_session_catboss_note') : $r('app.string.new_session_model_note'))
         }.width('100%').alignItems(HorizontalAlign.Start)
         if (this.provider()?.needsPrompt === true) {
           Column({ space: 8 }) {
-            this.fieldLabel('First message')
-            MusterTextArea({ text: this.prompt, placeholder: 'Message to start the session', minHeight: 100,
+            this.fieldLabel($r('app.string.new_session_first_message'))
+            MusterTextArea({ text: this.prompt, placeholder: $r('app.string.new_session_first_message_placeholder'), minHeight: 100,
               onChange: (value: string): void => { this.prompt = value; } })
-            this.footnote('Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.')
+            this.footnote($r('app.string.new_session_first_message_note'))
           }.width('100%').alignItems(HorizontalAlign.Start)
         }
         Row({ space: 12 }) {
-          Button('Cancel').height(44).buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('sys.color.font_secondary'))
+          Button($r('app.string.common_cancel')).height(44).buttonStyle(ButtonStyleMode.TEXTUAL).fontColor($r('sys.color.font_secondary'))
             .onClick((): void => this.close())
-          Button(this.form().creating ? 'Creating…' : 'Create').height(44).borderRadius(10)
+          Button(this.form().creating ? $r('app.string.common_creating') : $r('app.string.common_create')).height(44).borderRadius(10)
             .backgroundColor($r('sys.color.font_primary')).fontColor($r('sys.color.font_on_primary'))
             .enabled(this.ready()).opacity(this.ready() ? 1 : 0.4)
             .onClick((): void => this.create())
@@ -227,7 +228,7 @@ export struct NewSessionForm {
       }
     }
     .width('100%').padding({ top: 8, bottom: 8 })
-    .accessibilityText(`${place.name ?? ''}, ${place.detail ?? ''}`)
+    .accessibilityText(place.name ?? '').accessibilityDescription(place.detail ?? '')
     .accessibilitySelected(this.directory === (place.path ?? ''))
     .onClick((): void => { this.directory = place.path ?? ''; })
   }
@@ -240,9 +241,9 @@ export struct NewSessionForm {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(20).fontColor([$r('sys.color.font_primary')])
         }
-        .width(40).height(40).backgroundColor(Color.Transparent).accessibilityText('Back to the form')
+        .width(40).height(40).backgroundColor(Color.Transparent).accessibilityText($r('app.string.new_session_back_to_form'))
         .onClick((): void => { this.browsing = false; })
-        Text((this.browser().path ?? '') === '' ? 'Folders' : folderName(this.browser().path ?? ''))
+        Text((this.browser().path ?? '') === '' ? $r('app.string.new_session_folders') : folderName(this.browser().path ?? ''))
           .fontSize(20).fontWeight(FontWeight.Bold).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
       }
@@ -255,7 +256,7 @@ export struct NewSessionForm {
           ListItem() {
             Row({ space: 10 }) {
               SymbolGlyph($r('sys.symbol.arrow_up')).fontSize(16).fontColor([$r('app.color.accent')])
-              Text(`Up to ${folderName(this.browser().parent ?? '')}`).fontSize(15).fontColor($r('app.color.accent'))
+              Text($r('app.string.new_session_up_to', folderName(this.browser().parent ?? ''))).fontSize(15).fontColor($r('app.color.accent'))
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             }
             .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -267,7 +268,7 @@ export struct NewSessionForm {
             Row({ space: 10 }) {
               Text(entry.name ?? '').fontSize(15).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
               if (entry.repository) {
-                Text('git').fontSize(11).fontFamily('monospace').padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                Text('git').fontSize(11).fontFamily('monospace').padding({ left: 5, right: 5, top: 1, bottom: 1 }) // i18n: product name
                   .borderRadius(8).backgroundColor($r('sys.color.comp_background_tertiary'))
               }
               Blank()
@@ -279,14 +280,14 @@ export struct NewSessionForm {
         }, (entry: pb.v1.IDirectoryEntry): string => entry.path ?? entry.name ?? '')
         if (this.browser().truncated) {
           ListItem() {
-            Text('Only the first 500 folders are shown; type the path to go further.').fontSize(12)
+            Text($r('app.string.new_session_truncated')).fontSize(12)
               .fontColor($r('sys.color.font_secondary')).padding(16)
           }
         }
         if ((this.browser().entries ?? []).length === 0 && this.browser().loading !== true &&
           (this.browser().error ?? '') === '' && (this.browser().path ?? '') !== '') {
           ListItem() {
-            Text('No sub-folders').fontSize(14).fontColor($r('sys.color.font_secondary')).padding(16)
+            Text($r('app.string.new_session_no_subfolders')).fontSize(14).fontColor($r('sys.color.font_secondary')).padding(16)
           }
         }
         if (this.browser().loading === true && (this.browser().entries ?? []).length === 0) {
@@ -301,13 +302,13 @@ export struct NewSessionForm {
         Row({ space: 12 }) {
           if ((this.browser().home ?? '') !== '' && this.browser().home !== this.browser().path) {
             Button({ type: ButtonType.Normal }) {
-              Text('Home').fontSize(14).fontColor($r('sys.color.font_primary'))
+              Text($r('app.string.new_session_home')).fontSize(14).fontColor($r('sys.color.font_primary'))
             }
             .height(40).padding({ left: 12, right: 12 }).borderRadius(10).backgroundColor($r('sys.color.comp_background_tertiary'))
             .onClick((): void => { this.browse(''); })
           }
           Blank()
-          Button('Use this folder').height(40).borderRadius(10)
+          Button($r('app.string.new_session_use_folder')).height(40).borderRadius(10)
             .backgroundColor($r('sys.color.font_primary')).fontColor($r('sys.color.font_on_primary'))
             .enabled((this.browser().path ?? '') !== '' && this.browser().loading !== true)
             .opacity((this.browser().path ?? '') !== '' && this.browser().loading !== true ? 1 : 0.4)

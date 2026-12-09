@@ -1,0 +1,46 @@
+# What the person can do after a desktop Accessibility failure. The host
+# sends a stable key in OpResult.recovery; the client shows this text after
+# the host's message (update/operations.rs, ADR 0414 D5, ADR 0412 slice 3).
+# The keys match muster_agent::ax_engine::failure::Recovery::key().
+
+[with_hint]
+en = "{message} — {hint}"
+zh-Hans = "{message} — {hint}"
+same = true
+note = "{message} is the host's own text, usually English; {hint} is one of the entries below."
+
+[retry]
+en = "Nothing was changed. Try again."
+zh-Hans = "没有做任何改动，请重试。"
+
+[wait_for_app]
+en = "The app is busy or not responding. Wait, then try again."
+zh-Hans = "应用正忙或没有响应，请稍候再试。"
+
+[check_app_before_retry]
+en = "This may already have happened. Check the desktop app before trying again."
+zh-Hans = "此操作可能已经生效，请先在桌面应用中查看，再决定是否重试。"
+
+[unlock_mac]
+en = "Unlock the Mac, then try again."
+zh-Hans = "请先解锁 Mac，再重试。"
+
+[toggle_accessibility]
+en = "Turn Muster off and on in System Settings › Privacy & Security › Accessibility."
+zh-Hans = "请在“系统设置 › 隐私与安全性 › 辅助功能”中将 Muster 关闭后再打开。"
+
+[show_window]
+en = "Open a window of the app, then try again."
+zh-Hans = "请先打开该应用的窗口，再重试。"
+
+[show_window_space]
+en = "Show the app's window on the current desktop Space, or leave full screen, then try again."
+zh-Hans = "请将该应用的窗口移到当前桌面空间（或退出全屏），再重试。"
+
+[leave_input_idle]
+en = "Someone is using the app on the Mac. Try again when it is idle."
+zh-Hans = "有人正在 Mac 上使用该应用，请等它空闲后再试。"
+
+[check_app_view]
+en = "Open the conversation in the desktop app and check it."
+zh-Hans = "请在桌面应用中打开该对话查看。"

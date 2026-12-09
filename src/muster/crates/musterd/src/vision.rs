@@ -384,6 +384,7 @@ mod tests {
             message: message.into(),
             result_id: String::new(),
             unconfirmed: unconfirmed.into(),
+            recovery: String::new(),
         })
     }
 

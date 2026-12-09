@@ -28,10 +28,12 @@ but stopped iTerm2 remains a distinct observation.
 - Settings → Muster Updates: check, download, install and restart explicitly,
   or leave **Automatic updates** on (the default; ADR 0088). The shell stores
   only that choice and sends it to Shared Rust, which then checks two minutes
-  after launch and every six hours, downloads an available update at once, and
-  installs it through the same lease when nobody has used this Mac's keyboard
-  or pointer for 15 minutes and no send, terminal, Locked Use or privacy cover
-  is active. A locked screen does not block it. An unattended install that
+  after launch and every hour, downloads an available update at once, and
+  installs it through the same lease as soon as no work is in progress
+  (ADR 0417): no send, terminal, Locked Use or privacy cover in the app, and
+  no CLI agent turn or remote desktop session in musterd, which refuses the
+  unattended lease with `BUSY` until they end. A deferred update is retried
+  every minute. A locked screen does not block it. An unattended install that
   fails after stopping the service waits for the next check.
 - Fixed source: `https://linsheng.dev:8443/muster/desktop/`.
 - Separate `osx-arm64`, `osx-x64`, `win-arm64`, `win-x64` channels.
@@ -62,6 +64,25 @@ but stopped iTerm2 remains a distinct observation.
 - macOS stops its user launchd service before bundle replacement; on failure
   it restores the service. Velopack waits for the UI to exit, replaces the
   bundle and relaunches. Startup re-registers musterd when necessary.
+
+## Phone update reminder (ADR 0417)
+
+Phones do not update themselves. At launch and on return to the foreground
+(at most once an hour) the app reads
+`https://linsheng.dev:8443/muster/<ios|android|harmonyos>/version.json`:
+
+```json
+{"build": 190, "version": "1.6.2"}
+```
+
+`build` is the iOS `CFBundleVersion` or the Android/HarmonyOS `versionCode`;
+`version` is display only. When `build` is greater than the installed app's,
+the app shows a dialog at most once per local calendar day; **Update** opens
+the directory's page (`index.html`). TestFlight installations never remind.
+`package-ota.py` writes `ios/version.json` from the packaged `Info.plist`;
+publish it with the manifest and page. Android and HarmonyOS have no page yet:
+publishing one means placing the installable package, an `index.html` and
+`version.json` under `${MUSTER_RELEASE_ROOT}/android/` or `harmonyos/`.
 
 ## Multica container: install, version and manual upgrade
 

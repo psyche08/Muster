@@ -12,13 +12,13 @@ internal sealed class AgentSidebar : UserControl
         public bool Matches(Entry? other) => other != null && Section == other.Section && Action.Equals(other.Action);
     }
 
-    readonly TextBox query = new() { Name = "AgentSearch", AccessibleName = "Search sessions",
-        PlaceholderText = "Search sessions", Dock = DockStyle.Top };
+    readonly TextBox query = new() { Name = "AgentSearch", AccessibleName = L.T("agent_search_sessions"),
+        PlaceholderText = L.T("agent_search_sessions"), Dock = DockStyle.Top };
     readonly FlowLayoutPanel buttons = new() { AutoSize = true, Dock = DockStyle.Top };
-    readonly TextBox status = new() { Name = "AgentCatalogStatus", AccessibleName = "Catalog status",
+    readonly TextBox status = new() { Name = "AgentCatalogStatus", AccessibleName = L.T("agent_catalog_status"),
         Dock = DockStyle.Top, Multiline = true, ReadOnly = true, WordWrap = true,
         ScrollBars = ScrollBars.Vertical, Visible = false };
-    readonly ListBox list = new() { Name = "AgentSessions", AccessibleName = "Agent sessions",
+    readonly ListBox list = new() { Name = "AgentSessions", AccessibleName = L.T("agent_sessions"),
         Dock = DockStyle.Fill, HorizontalScrollbar = true, IntegralHeight = false };
     readonly Button create, device, clear, more;
     readonly ContextMenuStrip menu = new();
@@ -73,8 +73,8 @@ internal sealed class AgentSidebar : UserControl
             }
             e.DrawFocusRectangle();
         };
-        AccessibleName = "Agents directory";
-        Controls.AddRange([list, status, buttons, query, WorkspaceStyle.DirectoryHeading("Sessions")]);
+        AccessibleName = L.T("agent_directory");
+        Controls.AddRange([list, status, buttons, query, WorkspaceStyle.DirectoryHeading(L.T("agent_sessions_heading"))]);
         Button Add(string label, Action click)
         {
             var button = new Button { Text = label, AutoSize = true };
@@ -86,7 +86,7 @@ internal sealed class AgentSidebar : UserControl
         var searchRow = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var submitSearch = Add("Search", () => Search(query.Text));
+        var submitSearch = Add(L.T("common_search"), () => Search(query.Text));
         int searchIndex = Controls.GetChildIndex(query);
         Controls.Add(searchRow);
         Controls.SetChildIndex(searchRow, searchIndex);
@@ -94,10 +94,10 @@ internal sealed class AgentSidebar : UserControl
         query.Dock = DockStyle.None;
         searchRow.Controls.Add(query, 0, 0);
         searchRow.Controls.Add(submitSearch, 1, 0);
-        clear = Add("Clear search", () => { query.Clear(); Search(""); });
-        more = Add("More results", () => Intent?.Invoke(Catalog(Kind.SearchMore)));
-        device = Add("Device", ChooseDevice);
-        create = Add("New session", CreateSession);
+        clear = Add(L.T("agent_clear_search"), () => { query.Clear(); Search(""); });
+        more = Add(L.T("agent_more_results"), () => Intent?.Invoke(Catalog(Kind.SearchMore)));
+        device = Add(L.T("common_device"), ChooseDevice);
+        create = Add(L.T("agent_new_session"), CreateSession);
         query.KeyDown += (_, e) =>
         {
             if (e.KeyData != Keys.Enter) return;
@@ -185,11 +185,11 @@ internal sealed class AgentSidebar : UserControl
                 if (row.Session is not {} session) continue;
                 yield return new(section.Key, $"    {session.Title}    {row.SourceLabel}    {row.LaunchLabel}", Open(session), row);
                 if (row.Expandable)
-                    yield return new(section.Key, row.Expanded ? "      Collapse replies" : "      Expand replies",
+                    yield return new(section.Key, "      " + (row.Expanded ? L.T("agent_collapse_replies") : L.T("agent_expand_replies")),
                         Catalog(Kind.ToggleFamily, row.Key));
             }
             if (section.Expanded && section.HasMore && !section.LoadingMore)
-                yield return new(section.Key, "    Load more", Catalog(Kind.LoadMore, section.Key));
+                yield return new(section.Key, "    " + L.T("agent_load_more"), Catalog(Kind.LoadMore, section.Key));
         }
         if (agents.Sections.Count == 0)
             foreach (var session in agents.Sessions)
@@ -224,10 +224,10 @@ internal sealed class AgentSidebar : UserControl
         bool creating = next.NewSession?.Creating == true;
         create.Visible = next.NewSession is { Devices.Count: > 0 };
         create.Enabled = !creating;
-        create.Text = creating ? "Creating session…" : "New session";
+        create.Text = creating ? L.T("agent_creating_session") : L.T("agent_new_session");
         var notices = next.SearchNotices.Concat(next.Errors).ToList();
-        if (next.Searching) notices.Add("Searching conversations…");
-        else if (next.Loading) notices.Add("Loading sessions…");
+        if (next.Searching) notices.Add(L.T("agent_searching"));
+        else if (next.Loading) notices.Add(L.T("agent_loading_sessions"));
         var message = string.Join(Environment.NewLine, notices);
         if (status.Text != message) status.Text = message;
         status.Visible = message.Length > 0;

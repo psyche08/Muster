@@ -48,6 +48,20 @@ public struct MusterRootView: View {
                 .sheet(isPresented: Binding(get: { model.vm.hasReport }, set: { if !$0 { core.reportClose() } })) {
                     ReportSheet(core: core, report: model.vm.report)
                 }
+                // The phone update reminder (ADR 0417): Rust decides when and
+                // what it says; "Update" has Rust open the download page.
+                // Each button's action runs before the alert's dismissal, so
+                // the trailing LATER finds no reminder and does nothing.
+                .alert(
+                    model.vm.appUpdate.title,
+                    isPresented: Binding(get: { model.vm.hasAppUpdate }, set: { if !$0 { core.appUpdate(.later) } }),
+                    presenting: model.vm.appUpdate
+                ) { prompt in
+                    Button(prompt.openLabel) { core.appUpdate(.open) }
+                    Button(prompt.laterLabel, role: .cancel) { core.appUpdate(.later) }
+                } message: { prompt in
+                    Text(prompt.message)
+                }
             }
         }
         .environment(\.conversationStyle, conversationStyle)

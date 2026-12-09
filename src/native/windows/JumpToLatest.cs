@@ -24,7 +24,7 @@ internal sealed class JumpToLatest : Button
 
     public JumpToLatest()
     {
-        Text = "Jump to latest";
+        Text = L.T("chat_jump_to_latest");
         AutoSize = true;
         Visible = false;
     }

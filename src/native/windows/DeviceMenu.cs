@@ -21,9 +21,9 @@ internal static class DeviceMenu
     }
 
     internal static string Label(DevicePickerView? picker, string selected) =>
-        "Device: " + (selected is "" or "*" ? "All devices"
+        L.F("device_filter", selected is "" or "*" ? L.T("device_all")
             : picker?.Devices.FirstOrDefault(d => d.DeviceId == selected)?.Name ?? selected) +
-        (picker is { Overflow: true } ? $" · {picker.Online}/{picker.Devices.Count} online" : "");
+        (picker is { Overflow: true } ? " · " + L.F("device_online_count", picker.Online, picker.Devices.Count) : "");
 
     internal static ContextMenuStrip Create(DevicePickerView picker, string selected, Action<string> choose)
     {
@@ -35,7 +35,7 @@ internal static class DeviceMenu
             item.Click += (_, _) => choose(id);
             menu.Items.Add(item);
         }
-        Choice("All devices", "*", "", null);
+        Choice(L.T("device_all"), "*", "", null);
         bool? group = null;
         foreach (var device in picker.Devices)
         {
@@ -71,9 +71,9 @@ internal sealed class DevicePickerDialog : Form
         public override string ToString() => Detail.Length == 0 ? Name : $"{Name}, {Detail}";
     }
 
-    readonly TextBox query = new() { Name = "DeviceSearch", AccessibleName = "Search devices",
-        PlaceholderText = "Search devices", Dock = DockStyle.Top };
-    readonly ListBox list = new() { Name = "DeviceChoices", AccessibleName = "Devices", Dock = DockStyle.Fill,
+    readonly TextBox query = new() { Name = "DeviceSearch", AccessibleName = L.T("device_search"),
+        PlaceholderText = L.T("device_search"), Dock = DockStyle.Top };
+    readonly ListBox list = new() { Name = "DeviceChoices", AccessibleName = L.T("device_list"), Dock = DockStyle.Fill,
         IntegralHeight = false, DrawMode = DrawMode.OwnerDrawVariable, BorderStyle = BorderStyle.None };
     readonly DevicePickerView picker;
     readonly string selected;
@@ -83,7 +83,7 @@ internal sealed class DevicePickerDialog : Form
     {
         this.picker = picker;
         this.selected = selected is "" ? "*" : selected;
-        Text = "Devices";
+        Text = L.T("device_list");
         FormBorderStyle = FormBorderStyle.SizableToolWindow;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
@@ -202,16 +202,16 @@ internal sealed class DevicePickerDialog : Form
             d.Detail.Contains(q, StringComparison.CurrentCultureIgnoreCase);
         var matches = picker.Devices.Where(Matches).ToList();
         var rows = new List<Row>();
-        if (q.Length == 0) rows.Add(new("All devices", "Sessions from every device", "*", null));
+        if (q.Length == 0) rows.Add(new(L.T("device_all"), L.T("device_all_detail"), "*", null));
         void Group(string title, List<DeviceChoice> devices)
         {
             if (devices.Count == 0) return;
             rows.Add(new($"{title} · {devices.Count}", "", "", null, Kind.Header));
             rows.AddRange(devices.Select(d => new Row(d.Name, d.Detail, d.DeviceId, d.Online)));
         }
-        Group("Online", matches.Where(d => d.Online).ToList());
-        Group("Offline", matches.Where(d => !d.Online).ToList());
-        if (matches.Count == 0 && q.Length > 0) rows.Add(new($"No device matches “{q}”", "", "", null, Kind.Note));
+        Group(L.T("device_online"), matches.Where(d => d.Online).ToList());
+        Group(L.T("device_offline"), matches.Where(d => !d.Online).ToList());
+        if (matches.Count == 0 && q.Length > 0) rows.Add(new(L.F("device_no_match", q), "", "", null, Kind.Note));
         list.BeginUpdate();
         try
         {
