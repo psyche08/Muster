@@ -442,9 +442,14 @@ pub mod macos {
     /// Decodes a captured flags-changed event from the changed key's virtual
     /// code and the event flags (R21). A side with a device-dependent bit is
     /// down when that bit is set. An event without any device-dependent bit
-    /// (some synthetic or third-party sources) toggles relative to `held`.
-    /// Fn follows SecondaryFn; Caps Lock becomes a `Lock`. `None` for a key
-    /// that is neither a modifier nor Caps Lock.
+    /// (some synthetic or third-party sources) toggles relative to `held`,
+    /// but only while the modifier's device-independent bit is set: with it
+    /// clear no side of that modifier can be down, so the change is an up.
+    /// That is also how hardware reports the last held modifier going up (no
+    /// modifier bits at all), so a `held` set that missed the down cannot
+    /// turn that up into a phantom down. Fn follows SecondaryFn; Caps Lock
+    /// becomes a `Lock`. `None` for a key that is neither a modifier nor
+    /// Caps Lock.
     pub fn decode_flags_changed(vk: u16, event_flags: u64, held: Modifiers) -> Option<FlagsChange> {
         if vk == vk::CAPS_LOCK {
             return Some(FlagsChange::Lock(Locks {
@@ -455,7 +460,9 @@ pub mod macos {
         let modifier = Modifier::from_key_code(code)?;
         let down = match modifier_flags(modifier) {
             (independent, 0) => event_flags & independent != 0,
-            _ if event_flags & flags::DEVICE_MODIFIERS == 0 => !held.contains(modifier),
+            (independent, _) if event_flags & flags::DEVICE_MODIFIERS == 0 => {
+                event_flags & independent != 0 && !held.contains(modifier)
+            }
             (_, dependent) => event_flags & dependent != 0,
         };
         Some(FlagsChange::Modifier {
@@ -809,6 +816,37 @@ mod tests {
             Some(FlagsChange::Modifier {
                 modifier: Modifier::LeftAlt,
                 down: false,
+                ..
+            })
+        ));
+        // Out of sync: the held set missed the down. With the modifier's
+        // device-independent bit clear it is still an up, never a toggle
+        // into a phantom down.
+        for flags_word in [0, flags::NON_COALESCED, flags::COMMAND] {
+            let missed = macos::decode_flags_changed(vk::SHIFT, flags_word, held);
+            assert_eq!(
+                missed,
+                Some(FlagsChange::Modifier {
+                    modifier: Modifier::LeftShift,
+                    code: Modifier::LeftShift.key_code(),
+                    down: false,
+                    mods: Modifiers::EMPTY,
+                }),
+                "{flags_word:#x}"
+            );
+        }
+        // The toggle needs the independent bit: the other side held, this
+        // side's down from a source without device bits.
+        let other_side = macos::decode_flags_changed(
+            vk::SHIFT,
+            flags::SHIFT,
+            Modifiers::EMPTY.with(Modifier::RightShift),
+        );
+        assert!(matches!(
+            other_side,
+            Some(FlagsChange::Modifier {
+                modifier: Modifier::LeftShift,
+                down: true,
                 ..
             })
         ));

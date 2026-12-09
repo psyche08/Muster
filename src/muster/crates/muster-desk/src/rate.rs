@@ -56,7 +56,10 @@ impl TokenBucket {
 }
 
 /// The class of R31 an event is limited in; `None` for events that are
-/// never limited: key and button ups, scroll ends, `ReleaseAll` and `Held`.
+/// never limited: the releases of [`DeskBody::is_release`] (key and button
+/// ups, a scroll that only ends its gesture or its momentum, `ReleaseAll`)
+/// and `Held`. A scroll that also begins or continues something is limited
+/// as a scroll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum RateClass {
@@ -642,6 +645,16 @@ mod tests {
             ),
             50
         );
+        for mixed in [
+            scroll(ScrollPhase::Began, MomentumPhase::End, 1.0),
+            scroll(ScrollPhase::Cancelled, MomentumPhase::Begin, 1.0),
+        ] {
+            assert_eq!(
+                count(&mut limiter, mixed),
+                0,
+                "a scroll that also begins something is not a release: {mixed:?}"
+            );
+        }
         assert_eq!(count(&mut limiter, key(true)), 50);
         assert_eq!(
             count(&mut limiter, button(true)),
@@ -669,6 +682,7 @@ mod tests {
             assert_eq!(count(&mut limiter, release), 1_000, "{release:?}");
         }
         assert_eq!(limiter.limited(RateClass::Motion), 900);
+        assert_eq!(limiter.limited(RateClass::Scroll), 2_950);
         assert_eq!(limiter.limited(RateClass::Down), 1_950);
         assert_eq!(limiter.limited(RateClass::Lock), 995);
     }

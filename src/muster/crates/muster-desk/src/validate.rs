@@ -61,6 +61,9 @@ pub enum DropReason {
     ButtonNotHeld,
     /// Item 6: a scroll delta out of bounds.
     ScrollOutOfRange,
+    /// Item 6: a scroll with both a gesture phase and a momentum phase
+    /// ([`DeskBody::mixes_scroll_phases`]).
+    ScrollPhaseMixed,
     /// Item 6: `Changed`, `Ended` or `Cancelled` without an open gesture.
     ScrollGestureNotOpen,
     /// Item 6: momentum `Continue` or `End` without open momentum.
@@ -90,7 +93,7 @@ pub enum DropReason {
 }
 
 impl DropReason {
-    pub const ALL: [DropReason; 27] = [
+    pub const ALL: [DropReason; 28] = [
         DropReason::TooLarge,
         DropReason::NotAuthenticated,
         DropReason::NotInDesk,
@@ -105,6 +108,7 @@ impl DropReason {
         DropReason::ButtonAlreadyHeld,
         DropReason::ButtonNotHeld,
         DropReason::ScrollOutOfRange,
+        DropReason::ScrollPhaseMixed,
         DropReason::ScrollGestureNotOpen,
         DropReason::MomentumNotOpen,
         DropReason::UnknownKey,
@@ -130,6 +134,15 @@ impl DropReason {
 /// The facts validation needs that the engine owns elsewhere: the PeerLink
 /// connection and grant (R28 item 1) and this Mac's policy state (item 10).
 /// Every field must be true for input to be injected.
+///
+/// The policy gates apply to every event, releases, `Held` and `ReleaseAll`
+/// included: R28 item 10 has no release exception, and R91 injects nothing
+/// into a locked, asleep or Locked-Use-covered Mac. Nothing stays stuck
+/// because the engine releases what a stream holds on this Mac before it
+/// reports a gate closed: lock, sleep, display sleep, a resigned session and
+/// Locked Use are triggers of R96, and any other refusal is a local exit
+/// trigger of R97. It calls `release_all` (whose ups the shim posts even on
+/// a locked console, R62, R63) and then [`StreamState::clear_held`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gates {
     /// The connection the event arrived on is authenticated.
@@ -401,22 +414,20 @@ impl StreamState {
             Err(_) if event.body.is_release() && self.holds_target_of(&event.body) => true,
             Err(reason) => return Err(reason),
         };
-        // Item 10. Releases and keepalives pass: neither can act on the Mac,
-        // and the shim lets ups of held input through a locked console too
-        // (R63), so nothing stays stuck.
-        if !event.body.is_release() && event.body != DeskBody::Held {
-            if !gates.console_unlocked {
-                return Err(DropReason::PolicyLocked);
-            }
-            if !gates.displays_awake {
-                return Err(DropReason::PolicyAsleep);
-            }
-            if !gates.no_locked_use {
-                return Err(DropReason::PolicyLockedUse);
-            }
-            if event.body.is_keyboard() && !gates.keyboard_allowed {
-                return Err(DropReason::PolicyKeyboard);
-            }
+        // Item 10, for every event, releases included: the engine has
+        // already released what the stream held when a gate closed (see
+        // [`Gates`]).
+        if !gates.console_unlocked {
+            return Err(DropReason::PolicyLocked);
+        }
+        if !gates.displays_awake {
+            return Err(DropReason::PolicyAsleep);
+        }
+        if !gates.no_locked_use {
+            return Err(DropReason::PolicyLockedUse);
+        }
+        if event.body.is_keyboard() && !gates.keyboard_allowed {
+            return Err(DropReason::PolicyKeyboard);
         }
         // Item 9.
         let (t_source, t_source_clamped) = match self.last_t {
@@ -706,6 +717,9 @@ fn check_values(body: &DeskBody) -> Result<(), DropReason> {
         DeskBody::Scroll {
             at, lines, pixels, ..
         } => {
+            if body.mixes_scroll_phases() {
+                return Err(DropReason::ScrollPhaseMixed);
+            }
             point_ok(at)?;
             for value in [lines.dx, lines.dy, pixels.dx, pixels.dy] {
                 if !value.is_finite() {
@@ -1033,6 +1047,7 @@ mod tests {
     use crate::event::{Delta, KeyboardType, LayoutClass, Locks};
     use crate::geometry::Rect;
     use crate::keymap::{PAGE_KEYBOARD, macos::vk};
+    use crate::rate::RateClass;
     use muster_core::DeviceId;
 
     const EPOCH: Epoch = Epoch([7; 16]);
@@ -1296,6 +1311,10 @@ mod tests {
             h.send(scroll(ScrollPhase::Ended, MomentumPhase::None)),
             Err(DropReason::ScrollGestureNotOpen)
         );
+        assert_eq!(
+            h.send(scroll(ScrollPhase::Began, MomentumPhase::Begin)),
+            Err(DropReason::ScrollPhaseMixed)
+        );
 
         // Item 7: code in the reverse table, repeat only while held, no
         // second down, no up of a free key, the engine's mods win.
@@ -1385,25 +1404,34 @@ mod tests {
         later.t_source = SourceTime(6_000);
         assert!(!h.send_event(later, 64).unwrap().t_source_clamped);
 
-        // Item 10: policy gates; releases and keepalives still pass.
+        // Item 10: policy gates, for every event. Releases, keepalives and
+        // `ReleaseAll` are dropped too; what the stream held when the gate
+        // closed is released by the engine (`release_all`, R96), which
+        // `clear_held` stands for here.
         let mut h = H::new();
         assert!(h.send(letter(true)).is_ok());
+        assert!(h.send(button(Button::Left, true, 150.0)).is_ok());
         h.gates.console_unlocked = false;
-        assert_eq!(h.send(motion(150.0, 50.0)), Err(DropReason::PolicyLocked));
-        assert_eq!(
-            h.send(button(Button::Left, true, 150.0)),
-            Err(DropReason::PolicyLocked)
-        );
-        assert!(h.send(DeskBody::Held).is_ok());
-        assert!(
-            h.send(letter(false)).is_ok(),
-            "an up of a held key passes a locked console"
-        );
+        for body in [
+            motion(150.0, 50.0),
+            button(Button::Right, true, 150.0),
+            letter(false),
+            button(Button::Left, false, 150.0),
+            DeskBody::Held,
+            DeskBody::ReleaseAll,
+        ] {
+            assert_eq!(h.send(body), Err(DropReason::PolicyLocked), "{body:?}");
+        }
+        assert_eq!(h.state.counters().dropped(DropReason::PolicyLocked), 6);
+        assert!(h.state.held_keys().contains(key_code("kVK_ANSI_A")));
+        h.state.clear_held();
+        assert!(!h.state.holds_anything());
         h.gates = Gates {
             displays_awake: false,
             ..Gates::OPEN
         };
         assert_eq!(h.send(motion(150.0, 50.0)), Err(DropReason::PolicyAsleep));
+        assert_eq!(h.send(DeskBody::ReleaseAll), Err(DropReason::PolicyAsleep));
         h.gates = Gates {
             no_locked_use: false,
             ..Gates::OPEN
@@ -1412,6 +1440,7 @@ mod tests {
             h.send(motion(150.0, 50.0)),
             Err(DropReason::PolicyLockedUse)
         );
+        assert_eq!(h.send(DeskBody::Held), Err(DropReason::PolicyLockedUse));
         h.gates = Gates {
             keyboard_allowed: false,
             ..Gates::OPEN
@@ -1427,6 +1456,17 @@ mod tests {
             h.send(motion(150.0, 50.0)).is_ok(),
             "pointer input is not keyboard"
         );
+        // With every gate open the same kinds of event pass.
+        h.gates = Gates::OPEN;
+        for body in [
+            letter(true),
+            letter(false),
+            button(Button::Left, true, 150.0),
+            DeskBody::Held,
+            DeskBody::ReleaseAll,
+        ] {
+            assert!(h.send(body).is_ok(), "{body:?}");
+        }
 
         // Item 11: the encoded message is at most 512 bytes.
         let mut h = H::new();
@@ -1480,6 +1520,70 @@ mod tests {
             Err(DropReason::StaleSequence)
         );
         assert_eq!(h.state.counters().late_releases, 2);
+    }
+
+    /// R28 item 6 and R31: a scroll with both a gesture phase and a
+    /// momentum phase is dropped whatever the stream holds. It is not a
+    /// release, so it gets neither the rate-limit exemption nor the late
+    /// release of item 2, and it cannot alternate between opening one half
+    /// and closing the other to scroll without limit.
+    #[test]
+    fn mixed_scroll_phases_are_dropped() {
+        for (i, reason) in DropReason::ALL.iter().enumerate() {
+            assert_eq!(reason.index(), i, "{reason:?}");
+        }
+        let mut h = H::new();
+        assert!(
+            h.send(scroll(ScrollPhase::Began, MomentumPhase::None))
+                .is_ok()
+        );
+        assert!(
+            h.send(scroll(ScrollPhase::None, MomentumPhase::Begin))
+                .is_ok()
+        );
+        let cycle = |dy: f64| {
+            [
+                (ScrollPhase::Began, MomentumPhase::End),
+                (ScrollPhase::Cancelled, MomentumPhase::Begin),
+            ]
+            .map(|(phase, momentum)| DeskBody::Scroll {
+                at: p(150.0, 50.0),
+                continuous: true,
+                lines: Delta::ZERO,
+                pixels: Delta { dx: 0.0, dy },
+                phase,
+                momentum,
+            })
+        };
+        for _ in 0..100 {
+            for body in cycle(10_000.0) {
+                assert_eq!(RateClass::of(&body), Some(RateClass::Scroll));
+                assert_eq!(h.send(body), Err(DropReason::ScrollPhaseMixed));
+            }
+        }
+        assert!(h.state.gesture_open() && h.state.momentum_open());
+        assert_eq!(
+            h.state.counters().dropped(DropReason::ScrollPhaseMixed),
+            200
+        );
+        // Not a late release with a stale sequence while momentum is open.
+        let stale = ev(h.state.last_sequence(), cycle(0.0)[0]);
+        assert_eq!(h.send_event(stale, 64), Err(DropReason::ScrollPhaseMixed));
+        assert_eq!(h.state.counters().late_releases, 0);
+        // Not through a closed gate either.
+        h.gates.console_unlocked = false;
+        assert_eq!(h.send(cycle(0.0)[1]), Err(DropReason::ScrollPhaseMixed));
+        // The pure forms still end each half.
+        h.gates = Gates::OPEN;
+        assert!(
+            h.send(scroll(ScrollPhase::Cancelled, MomentumPhase::None))
+                .is_ok()
+        );
+        assert!(
+            h.send(scroll(ScrollPhase::None, MomentumPhase::End))
+                .is_ok()
+        );
+        assert!(!h.state.holds_anything());
     }
 
     #[test]

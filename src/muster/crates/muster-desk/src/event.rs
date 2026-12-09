@@ -155,7 +155,9 @@ impl ScrollPhase {
         )
     }
 
-    /// Phases that end a gesture: a release in the sense of R31.
+    /// Phases that end a gesture. A scroll in one of them is a release in
+    /// the sense of R31 only without a momentum phase
+    /// ([`DeskBody::is_release`]).
     pub fn ends_gesture(self) -> bool {
         matches!(self, ScrollPhase::Ended | ScrollPhase::Cancelled)
     }
@@ -451,18 +453,39 @@ impl DeskBody {
     }
 
     /// A release in the sense of R31: a key up, a button up, a scroll that
-    /// ends a gesture or its momentum, or `ReleaseAll`. Releases are never
-    /// rate limited and survive a stale sequence while what they release is
-    /// held (R28 item 2, R31).
+    /// ends a gesture or its momentum and begins or continues nothing, or
+    /// `ReleaseAll`. Releases are never rate limited and survive a stale
+    /// sequence while what they release is held (R28 item 2, R31). A scroll
+    /// that carries both a gesture phase and a momentum phase is never a
+    /// release, so it cannot borrow either exemption; validation drops it
+    /// (R28 item 6, [`DeskBody::mixes_scroll_phases`]).
     pub fn is_release(&self) -> bool {
         match *self {
             DeskBody::Key { down, .. } | DeskBody::Button { down, .. } => !down,
             DeskBody::Scroll {
                 phase, momentum, ..
-            } => phase.ends_gesture() || momentum == MomentumPhase::End,
+            } => matches!(
+                (phase, momentum),
+                (
+                    ScrollPhase::Ended | ScrollPhase::Cancelled,
+                    MomentumPhase::None
+                ) | (ScrollPhase::None, MomentumPhase::End)
+            ),
             DeskBody::ReleaseAll => true,
             DeskBody::Motion { .. } | DeskBody::Lock { .. } | DeskBody::Held => false,
         }
+    }
+
+    /// A scroll that carries both a gesture phase and a momentum phase
+    /// (R28 item 6). A scroll belongs to a gesture or to the momentum after
+    /// it, never to both: such an event would close one state and open the
+    /// other in one step, so validation drops it.
+    pub fn mixes_scroll_phases(&self) -> bool {
+        matches!(
+            *self,
+            DeskBody::Scroll { phase, momentum, .. }
+                if phase != ScrollPhase::None && momentum != MomentumPhase::None
+        )
     }
 
     /// Whether this is keyboard input in the sense of the policy gate of
@@ -554,8 +577,26 @@ mod tests {
             phase,
             momentum,
         };
+        assert!(scroll(ScrollPhase::Ended, MomentumPhase::None).is_release());
         assert!(scroll(ScrollPhase::Cancelled, MomentumPhase::None).is_release());
         assert!(scroll(ScrollPhase::None, MomentumPhase::End).is_release());
         assert!(!scroll(ScrollPhase::Changed, MomentumPhase::None).is_release());
+        assert!(!scroll(ScrollPhase::None, MomentumPhase::Begin).is_release());
+        // A scroll that ends one half and begins or continues the other is
+        // not a release (R31), and is a mixed scroll (R28 item 6).
+        for (phase, momentum) in [
+            (ScrollPhase::Began, MomentumPhase::End),
+            (ScrollPhase::Cancelled, MomentumPhase::Begin),
+            (ScrollPhase::Ended, MomentumPhase::Continue),
+            (ScrollPhase::Ended, MomentumPhase::End),
+            (ScrollPhase::MayBegin, MomentumPhase::End),
+        ] {
+            let mixed = scroll(phase, momentum);
+            assert!(!mixed.is_release(), "{mixed:?}");
+            assert!(mixed.mixes_scroll_phases(), "{mixed:?}");
+        }
+        assert!(!scroll(ScrollPhase::Ended, MomentumPhase::None).mixes_scroll_phases());
+        assert!(!scroll(ScrollPhase::None, MomentumPhase::End).mixes_scroll_phases());
+        assert!(!DeskBody::ReleaseAll.mixes_scroll_phases());
     }
 }
