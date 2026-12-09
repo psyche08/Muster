@@ -36,6 +36,10 @@ mod diagnostics;
 mod directories;
 mod idle_compact;
 mod inspection;
+// Display brightness through the monitors helper (ADR 0432). It runs on
+// macOS only; elsewhere its OS-free actor is built for its tests.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod monitors;
 #[cfg(target_os = "macos")]
 mod plugin_install;
 
@@ -272,8 +276,12 @@ pub struct Daemon {
     #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
     desktop_confirmation: desktop_session::confirmation::Confirmation,
     blackout: Option<blackout::Blackout>,
+    /// This Mac's display brightness (ADR 0432): a Desktop that listens.
+    monitors: Option<monitors::Monitors>,
+    /// Holds the monitors helper stopped while the privacy cover is up.
+    privacy_monitors: Mutex<Option<monitors::CoverHold>>,
     /// Sleep, wake, lock and session signals on their own run-loop thread
-    /// (ADR 0427). Logged only, for now.
+    /// (ADR 0427), logged and fed to the monitors actor.
     #[cfg(target_os = "macos")]
     session_signals: Option<muster_platform::macos::session_signals::SessionSignals>,
     multica: multica::Manager,
@@ -547,8 +555,13 @@ impl Daemon {
         let scheduler = scheduler::Scheduler::load(&store);
         let dispatch = dispatch::Dispatch::load(&store);
         #[cfg(target_os = "macos")]
+        let monitors = (config.listen && kind == DeviceKind::Desktop)
+            .then(|| monitors::Monitors::start(store.clone()));
+        #[cfg(not(target_os = "macos"))]
+        let monitors: Option<monitors::Monitors> = None;
+        #[cfg(target_os = "macos")]
         let blackout = if config.listen && kind == DeviceKind::Desktop {
-            Some(blackout::Blackout::start(&store)?)
+            Some(blackout::Blackout::start(&store, monitors.clone())?)
         } else {
             None
         };
@@ -556,7 +569,7 @@ impl Daemon {
         let blackout = None;
         #[cfg(target_os = "macos")]
         let session_signals = if config.listen && kind == DeviceKind::Desktop {
-            start_session_signals()
+            start_session_signals(monitors.clone())
         } else {
             None
         };
@@ -573,6 +586,8 @@ impl Daemon {
             #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
             desktop_confirmation: Default::default(),
             blackout,
+            monitors,
+            privacy_monitors: Mutex::new(None),
             #[cfg(target_os = "macos")]
             session_signals,
             #[cfg(windows)]
@@ -1147,6 +1162,26 @@ impl Daemon {
         self.covered.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// This Mac's display brightness, on a Desktop that listens (ADR 0432).
+    pub(crate) fn monitors(&self) -> Option<&monitors::Monitors> {
+        self.monitors.as_ref()
+    }
+
+    /// Raises or lowers the privacy cover. The monitors helper stops before
+    /// it goes up and restarts after it comes down (§7.4, ADR 0432).
+    pub(crate) async fn set_privacy_cover(&self, on: bool) {
+        if let Some(monitors) = &self.monitors {
+            if on {
+                let hold = monitors.raise(monitors::Cover::Privacy).await;
+                self.privacy_monitors.lock().unwrap().replace(hold);
+            }
+        }
+        self.set_cover(on);
+        if !on {
+            self.privacy_monitors.lock().unwrap().take();
+        }
+    }
+
     pub fn set_cover(&self, on: bool) {
         self.covered.store(on, std::sync::atomic::Ordering::Relaxed);
         log::info!("privacy cover {}", if on { "up" } else { "down" });
@@ -1247,6 +1282,10 @@ impl Daemon {
         if let Some(signals) = &self.session_signals {
             signals.stop();
         }
+        self.privacy_monitors.lock().unwrap().take();
+        if let Some(monitors) = &self.monitors {
+            monitors.shutdown().await;
+        }
         self.locked_use.shutdown();
         // Drop the listening endpoint before a replacement daemon binds the same name.
         let tasks = std::mem::take(&mut *self.tasks.lock().unwrap());
@@ -1266,14 +1305,27 @@ impl Daemon {
     }
 }
 
-/// Starts the session signals thread, which logs each signal (ADR 0427).
-/// Without it musterd runs on; nothing consumes the signals yet.
+/// Starts the session signals thread, which logs each signal (ADR 0427)
+/// and feeds the monitors actor's quiet rules (ADR 0432). Without it musterd
+/// runs on.
 #[cfg(target_os = "macos")]
-fn start_session_signals() -> Option<muster_platform::macos::session_signals::SessionSignals> {
+fn start_session_signals(
+    monitors: Option<monitors::Monitors>,
+) -> Option<muster_platform::macos::session_signals::SessionSignals> {
     use muster_platform::macos::session_signals::SessionSignals;
-    match SessionSignals::start(|signal| log::info!("session signal: {}", signal.name())) {
+    let sink = monitors.clone();
+    let started = SessionSignals::start(move |signal| {
+        log::info!("session signal: {}", signal.name());
+        if let Some(monitors) = &sink {
+            monitors.session(signal);
+        }
+    });
+    match started {
         Ok(signals) => {
             if let Some(now) = signals.current() {
+                if let Some(monitors) = &monitors {
+                    monitors.observed(now);
+                }
                 log::info!(
                     "session signals: watching; on console {}, login done {}, locked {}, screens asleep {}",
                     now.on_console,

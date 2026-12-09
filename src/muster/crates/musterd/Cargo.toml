@@ -42,6 +42,8 @@ muster-rpc = { path = "../muster-rpc" }
 muster-terminal = { path = "../muster-terminal" }
 muster-agent = { path = "../muster-agent" }
 muster-platform = { path = "../muster-platform" }
+# Display brightness rules (ADR 0432).
+muster-monitors = { path = "../muster-monitors" }
 muster-paths = { path = "../muster-paths" }
 muster-logs = { path = "../muster-logs", default-features = false }
 anyhow.workspace = true
@@ -86,6 +88,8 @@ windows-sys = { version = "0.61", features = ["Win32_System_Pipes", "Win32_Syste
 # Tests start daemons without a TPM (ADR 0404).
 muster-platform = { path = "../muster-platform", features = ["linux-soft-key"] }
 futures-util.workspace = true
+# The monitors actor's tests run on tokio's paused clock (ADR 0432).
+tokio = { workspace = true, features = ["test-util"] }
 muster-relay = { path = "../muster-relay" }
 tempfile = "3"
 rcgen.workspace = true

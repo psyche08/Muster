@@ -72,6 +72,155 @@ public nonisolated enum Muster_V1_DesktopAccess: SwiftProtobuf.Enum, Swift.CaseI
 
 }
 
+public nonisolated enum Muster_V1_MonitorMethod: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case none // = 0
+  case displayServices // = 1
+  case ddc // = 2
+
+  /// a gamma scale
+  case software // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .none
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .none
+    case 1: self = .displayServices
+    case 2: self = .ddc
+    case 3: self = .software
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .none: return 0
+    case .displayServices: return 1
+    case .ddc: return 2
+    case .software: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_MonitorMethod] = [
+    .none,
+    .displayServices,
+    .ddc,
+    .software,
+  ]
+
+}
+
+public nonisolated enum Muster_V1_MonitorWrite: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case idle // = 0
+
+  /// queued and free to go, or in flight
+  case pending // = 1
+
+  /// waiting for the DDC quiet window or a cover's release
+  case deferred // = 2
+  case failed // = 3
+
+  /// the DDC level shown was read over a minute ago
+  case stale // = 4
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .idle
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .idle
+    case 1: self = .pending
+    case 2: self = .deferred
+    case 3: self = .failed
+    case 4: self = .stale
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .idle: return 0
+    case .pending: return 1
+    case .deferred: return 2
+    case .failed: return 3
+    case .stale: return 4
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_MonitorWrite] = [
+    .idle,
+    .pending,
+    .deferred,
+    .failed,
+    .stale,
+  ]
+
+}
+
+/// Why nothing can be written to a display now, on this Mac.
+public nonisolated enum Muster_V1_MonitorBlock: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case none // = 0
+
+  /// the console is locking or locked
+  case locked // = 1
+
+  /// the privacy cover, Locked Use or a blackout is up
+  case covered // = 2
+  case asleep // = 3
+
+  /// nothing can change this display
+  case noControl // = 4
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .none
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .none
+    case 1: self = .locked
+    case 2: self = .covered
+    case 3: self = .asleep
+    case 4: self = .noControl
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .none: return 0
+    case .locked: return 1
+    case .covered: return 2
+    case .asleep: return 3
+    case .noControl: return 4
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_MonitorBlock] = [
+    .none,
+    .locked,
+    .covered,
+    .asleep,
+    .noControl,
+  ]
+
+}
+
 public nonisolated struct Muster_V1_Envelope: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1019,6 +1168,15 @@ public nonisolated struct Muster_V1_Request: Sendable {
     set {req = .desk(newValue)}
   }
 
+  /// Local owner only for now: this Mac's display brightness (ADR 0432).
+  public var monitors: Muster_V1_MonitorsRequest {
+    get {
+      if case .monitors(let v)? = req {return v}
+      return Muster_V1_MonitorsRequest()
+    }
+    set {req = .monitors(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Req: Equatable, Sendable {
@@ -1130,6 +1288,8 @@ public nonisolated struct Muster_V1_Request: Sendable {
     case reportSubmit(Muster_V1_ReportSubmitRequest)
     /// Local owner only: keyboard-and-mouse sharing between Macs (ADR 0426).
     case desk(Muster_V1_DeskRequest)
+    /// Local owner only for now: this Mac's display brightness (ADR 0432).
+    case monitors(Muster_V1_MonitorsRequest)
 
   }
 
@@ -1680,6 +1840,14 @@ public nonisolated struct Muster_V1_Response: Sendable {
     set {resp = .desk(newValue)}
   }
 
+  public var monitors: Muster_V1_MonitorsStatus {
+    get {
+      if case .monitors(let v)? = resp {return v}
+      return Muster_V1_MonitorsStatus()
+    }
+    set {resp = .monitors(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Resp: Equatable, Sendable {
@@ -1722,6 +1890,7 @@ public nonisolated struct Muster_V1_Response: Sendable {
     case agentScheduler(Muster_V1_AgentSchedulerStatus)
     case agentDispatch(Muster_V1_AgentDispatchStatus)
     case desk(Muster_V1_DeskStatus)
+    case monitors(Muster_V1_MonitorsStatus)
 
   }
 
@@ -1852,6 +2021,15 @@ public nonisolated struct Muster_V1_Event: Sendable {
     set {ev = .desk(newValue)}
   }
 
+  /// MonitorsRequest.watch: on every change, then Ack on cancel
+  public var monitors: Muster_V1_MonitorsStatus {
+    get {
+      if case .monitors(let v)? = ev {return v}
+      return Muster_V1_MonitorsStatus()
+    }
+    set {ev = .monitors(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Ev: Equatable, Sendable {
@@ -1874,6 +2052,8 @@ public nonisolated struct Muster_V1_Event: Sendable {
     case rpcTiming(Muster_V1_RpcTiming)
     /// DeskRequest.watch: on every change, then Ack on cancel
     case desk(Muster_V1_DeskStatus)
+    /// MonitorsRequest.watch: on every change, then Ack on cancel
+    case monitors(Muster_V1_MonitorsStatus)
 
   }
 
@@ -4031,6 +4211,278 @@ public nonisolated struct Muster_V1_DeskStatus: Sendable {
   public init() {}
 
   fileprivate var _policy: Muster_V1_DeskPolicy? = nil
+}
+
+/// This Mac's display brightness (ADR 0432): DisplayServices, DDC/CI and a
+/// software (gamma) scale, set by musterd's monitors helper. Every operation
+/// is the local owner's for now. Each answers MonitorsStatus, except
+/// `watch: true`, which streams MonitorsStatus on Event.monitors until
+/// cancelled and then answers Ack. Fields 4-10 belong to later monitors
+/// slices (ADR 0433, ADR 0434). Codes and values only, never display text.
+public nonisolated struct Muster_V1_MonitorsRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var op: Muster_V1_MonitorsRequest.OneOf_Op? = nil
+
+  /// false answers the status once
+  public var watch: Bool {
+    get {
+      if case .watch(let v)? = op {return v}
+      return false
+    }
+    set {op = .watch(newValue)}
+  }
+
+  /// re-reads the display list and DisplayServices levels; never DDC
+  public var list: Bool {
+    get {
+      if case .list(let v)? = op {return v}
+      return false
+    }
+    set {op = .list(newValue)}
+  }
+
+  public var setLevel: Muster_V1_MonitorSetLevel {
+    get {
+      if case .setLevel(let v)? = op {return v}
+      return Muster_V1_MonitorSetLevel()
+    }
+    set {op = .setLevel(newValue)}
+  }
+
+  /// a display UUID, or "" for all: list, then DDC reads the quiet rules allow
+  public var refresh: String {
+    get {
+      if case .refresh(let v)? = op {return v}
+      return String()
+    }
+    set {op = .refresh(newValue)}
+  }
+
+  /// the per-display "Use DDC/CI" switch
+  public var setDdc: Muster_V1_MonitorDdc {
+    get {
+      if case .setDdc(let v)? = op {return v}
+      return Muster_V1_MonitorDdc()
+    }
+    set {op = .setDdc(newValue)}
+  }
+
+  /// kv monitors.ask_before_dim
+  public var setAskBeforeDim: Bool {
+    get {
+      if case .setAskBeforeDim(let v)? = op {return v}
+      return false
+    }
+    set {op = .setAskBeforeDim(newValue)}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum OneOf_Op: Equatable, Sendable {
+    /// false answers the status once
+    case watch(Bool)
+    /// re-reads the display list and DisplayServices levels; never DDC
+    case list(Bool)
+    case setLevel(Muster_V1_MonitorSetLevel)
+    /// a display UUID, or "" for all: list, then DDC reads the quiet rules allow
+    case refresh(String)
+    /// the per-display "Use DDC/CI" switch
+    case setDdc(Muster_V1_MonitorDdc)
+    /// kv monitors.ask_before_dim
+    case setAskBeforeDim(Bool)
+
+  }
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_MonitorSetLevel: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var uuid: String = String()
+
+  /// 0..1
+  public var level: Float = 0
+
+  /// false: a preview while dragging. Latest wins; neither recorded nor
+  /// verified; refused for DDC displays, which are written only on release.
+  public var commit: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_MonitorDdc: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var uuid: String = String()
+
+  public var enabled: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// One online display of this Mac, keyed by its UUID.
+public nonisolated struct Muster_V1_MonitorPanel: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var uuid: String {
+    get {_storage._uuid}
+    set {_uniqueStorage()._uuid = newValue}
+  }
+
+  /// the system's name; empty when it has none
+  public var name: String {
+    get {_storage._name}
+    set {_uniqueStorage()._name = newValue}
+  }
+
+  public var builtIn: Bool {
+    get {_storage._builtIn}
+    set {_uniqueStorage()._builtIn = newValue}
+  }
+
+  public var main: Bool {
+    get {_storage._main}
+    set {_uniqueStorage()._main = newValue}
+  }
+
+  public var method: Muster_V1_MonitorMethod {
+    get {_storage._method}
+    set {_uniqueStorage()._method = newValue}
+  }
+
+  public var hasLevel_p: Bool {
+    get {_storage._hasLevel_p}
+    set {_uniqueStorage()._hasLevel_p = newValue}
+  }
+
+  /// the last verified or read level, 0..1
+  public var level: Float {
+    get {_storage._level}
+    set {_uniqueStorage()._level = newValue}
+  }
+
+  public var hasTarget_p: Bool {
+    get {_storage._hasTarget_p}
+    set {_uniqueStorage()._hasTarget_p = newValue}
+  }
+
+  /// the level waiting or in flight
+  public var target: Float {
+    get {_storage._target}
+    set {_uniqueStorage()._target = newValue}
+  }
+
+  public var write: Muster_V1_MonitorWrite {
+    get {_storage._write}
+    set {_uniqueStorage()._write = newValue}
+  }
+
+  public var block: Muster_V1_MonitorBlock {
+    get {_storage._block}
+    set {_uniqueStorage()._block = newValue}
+  }
+
+  /// a desk-wide dim is in effect
+  public var dimmed: Bool {
+    get {_storage._dimmed}
+    set {_uniqueStorage()._dimmed = newValue}
+  }
+
+  public var ddcAvailable: Bool {
+    get {_storage._ddcAvailable}
+    set {_uniqueStorage()._ddcAvailable = newValue}
+  }
+
+  public var ddcEnabled: Bool {
+    get {_storage._ddcEnabled}
+    set {_uniqueStorage()._ddcEnabled = newValue}
+  }
+
+  /// The Settings detail line: points, pixels, refresh rate and physical size
+  /// (0 when unreported).
+  public var pointsW: UInt32 {
+    get {_storage._pointsW}
+    set {_uniqueStorage()._pointsW = newValue}
+  }
+
+  public var pointsH: UInt32 {
+    get {_storage._pointsH}
+    set {_uniqueStorage()._pointsH = newValue}
+  }
+
+  public var pixelsW: UInt32 {
+    get {_storage._pixelsW}
+    set {_uniqueStorage()._pixelsW = newValue}
+  }
+
+  public var pixelsH: UInt32 {
+    get {_storage._pixelsH}
+    set {_uniqueStorage()._pixelsH = newValue}
+  }
+
+  public var refreshHz: Float {
+    get {_storage._refreshHz}
+    set {_uniqueStorage()._refreshHz = newValue}
+  }
+
+  public var widthMm: UInt32 {
+    get {_storage._widthMm}
+    set {_uniqueStorage()._widthMm = newValue}
+  }
+
+  public var heightMm: UInt32 {
+    get {_storage._heightMm}
+    set {_uniqueStorage()._heightMm = newValue}
+  }
+
+  /// when `level` was last read from the display; 0 if never
+  public var readUnixMs: UInt64 {
+    get {_storage._readUnixMs}
+    set {_uniqueStorage()._readUnixMs = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// This Mac's displays. Fields 2 and 4 belong to later monitors slices.
+public nonisolated struct Muster_V1_MonitorsStatus: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// in the order the system lists them
+  public var panels: [Muster_V1_MonitorPanel] = []
+
+  public var askBeforeDim: Bool = false
+
+  /// grows with every change
+  public var rev: UInt64 = 0
+
+  /// Flowbar runs with its brightness sync on, so it changes brightness too:
+  /// musterd makes no automatic write while this holds.
+  public var flowbarBrightnessSync: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// A loopback port on THIS machine standing for `port` on `device`'s loopback,
@@ -7715,6 +8167,18 @@ nonisolated extension Muster_V1_DesktopAccess: SwiftProtobuf._ProtoNameProviding
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESKTOP_ACCESS_NONE\0\u{1}DESKTOP_ACCESS_VIEW\0\u{1}DESKTOP_ACCESS_MOUSE\0")
 }
 
+nonisolated extension Muster_V1_MonitorMethod: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MONITOR_METHOD_NONE\0\u{1}MONITOR_METHOD_DISPLAY_SERVICES\0\u{1}MONITOR_METHOD_DDC\0\u{1}MONITOR_METHOD_SOFTWARE\0")
+}
+
+nonisolated extension Muster_V1_MonitorWrite: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MONITOR_WRITE_IDLE\0\u{1}MONITOR_WRITE_PENDING\0\u{1}MONITOR_WRITE_DEFERRED\0\u{1}MONITOR_WRITE_FAILED\0\u{1}MONITOR_WRITE_STALE\0")
+}
+
+nonisolated extension Muster_V1_MonitorBlock: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MONITOR_BLOCK_NONE\0\u{1}MONITOR_BLOCK_LOCKED\0\u{1}MONITOR_BLOCK_COVERED\0\u{1}MONITOR_BLOCK_ASLEEP\0\u{1}MONITOR_BLOCK_NO_CONTROL\0")
+}
+
 nonisolated extension Muster_V1_Envelope: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Envelope"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}request\0\u{1}response\0\u{1}event\0\u{1}cancel\0\u{1}presence\0\u{1}target\0\u{3}presence_enrollment\0")
@@ -7969,7 +8433,7 @@ nonisolated extension Muster_V1_OpResult.Status: SwiftProtobuf._ProtoNameProvidi
 
 nonisolated extension Muster_V1_Request: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Request"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{a}device_info\0\u{3}device_watch\0\u{3}device_set_relay\0\u{3}device_request_accessibility\0\u{3}device_debug\0\u{3}device_set_cover\0\u{3}locked_use_prepare\0\u{3}locked_use_execute\0\u{3}locked_use_cancel\0\u{3}device_request_automation\0\u{3}network_status\0\u{3}network_create\0\u{3}network_invite\0\u{3}network_join\0\u{3}network_pending\0\u{3}network_decide\0\u{3}network_remove\0\u{3}network_set_scopes\0\u{3}policy_get\0\u{3}policy_set\0\u{3}terminal_sessions\0\u{3}terminal_attach\0\u{3}terminal_input\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}terminal_close\0\u{3}terminal_history\0\u{3}agent_terminal\0\u{3}terminal_run\0\u{3}terminal_runs\0\u{3}agent_list\0\u{3}agent_watch\0\u{3}agent_messages\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_files\0\u{3}agent_file\0\u{3}agent_git\0\u{3}browser_call\0\u{3}browser_setup\0\u{3}agent_chats\0\u{3}agent_chat_open\0\u{3}agent_chat_options\0\u{3}agent_chat_set_options\0\u{3}network_readdress\0\u{3}desktop_update_lease\0\u{3}agent_inspect\0\u{3}diagnostics_upload\0\u{3}locked_use_renew\0\u{3}locked_use_extend\0\u{3}network_refresh\0\u{3}orca_create\0\u{3}agent_complete\0\u{3}device_presence\0\u{3}network_presence\0\u{3}device_install_presence\0\u{3}agent_send_status\0\u{3}forward_open\0\u{1}multica\0\u{3}multica_browse\0\u{3}agent_native_create\0\u{3}agent_confirm_delivered\0\u{1}vision\0\u{3}agent_organize\0\u{3}agent_scheduler\0\u{3}device_request_screen_recording\0\u{3}multica_service\0\u{3}multica_mutation\0\u{3}device_set_blackout\0\u{3}agent_dispatch\0\u{4}E\u{1}network_rename\0\u{3}agent_side_question\0\u{3}network_retry_vnet\0\u{3}desktop_session\0\u{3}network_set_access_mode\0\u{4}z\u{2}voice_input\0\u{1}transcribe\0\u{3}authorize_login_key\0\u{3}directory_list\0\u{3}report_prepare\0\u{3}report_submit\0\u{1}desk\0\u{b}agent_create\0\u{c}.\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{a}device_info\0\u{3}device_watch\0\u{3}device_set_relay\0\u{3}device_request_accessibility\0\u{3}device_debug\0\u{3}device_set_cover\0\u{3}locked_use_prepare\0\u{3}locked_use_execute\0\u{3}locked_use_cancel\0\u{3}device_request_automation\0\u{3}network_status\0\u{3}network_create\0\u{3}network_invite\0\u{3}network_join\0\u{3}network_pending\0\u{3}network_decide\0\u{3}network_remove\0\u{3}network_set_scopes\0\u{3}policy_get\0\u{3}policy_set\0\u{3}terminal_sessions\0\u{3}terminal_attach\0\u{3}terminal_input\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}terminal_close\0\u{3}terminal_history\0\u{3}agent_terminal\0\u{3}terminal_run\0\u{3}terminal_runs\0\u{3}agent_list\0\u{3}agent_watch\0\u{3}agent_messages\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_files\0\u{3}agent_file\0\u{3}agent_git\0\u{3}browser_call\0\u{3}browser_setup\0\u{3}agent_chats\0\u{3}agent_chat_open\0\u{3}agent_chat_options\0\u{3}agent_chat_set_options\0\u{3}network_readdress\0\u{3}desktop_update_lease\0\u{3}agent_inspect\0\u{3}diagnostics_upload\0\u{3}locked_use_renew\0\u{3}locked_use_extend\0\u{3}network_refresh\0\u{3}orca_create\0\u{3}agent_complete\0\u{3}device_presence\0\u{3}network_presence\0\u{3}device_install_presence\0\u{3}agent_send_status\0\u{3}forward_open\0\u{1}multica\0\u{3}multica_browse\0\u{3}agent_native_create\0\u{3}agent_confirm_delivered\0\u{1}vision\0\u{3}agent_organize\0\u{3}agent_scheduler\0\u{3}device_request_screen_recording\0\u{3}multica_service\0\u{3}multica_mutation\0\u{3}device_set_blackout\0\u{3}agent_dispatch\0\u{4}E\u{1}network_rename\0\u{3}agent_side_question\0\u{3}network_retry_vnet\0\u{3}desktop_session\0\u{3}network_set_access_mode\0\u{4}z\u{2}voice_input\0\u{1}transcribe\0\u{3}authorize_login_key\0\u{3}directory_list\0\u{3}report_prepare\0\u{3}report_submit\0\u{1}desk\0\u{1}monitors\0\u{b}agent_create\0\u{c}.\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9056,6 +9520,19 @@ nonisolated extension Muster_V1_Request: SwiftProtobuf.Message, SwiftProtobuf._M
           self.req = .desk(v)
         }
       }()
+      case 347: try {
+        var v: Muster_V1_MonitorsRequest?
+        var hadOneofValue = false
+        if let current = self.req {
+          hadOneofValue = true
+          if case .monitors(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.req = .monitors(v)
+        }
+      }()
       default: break
       }
     }
@@ -9398,6 +9875,10 @@ nonisolated extension Muster_V1_Request: SwiftProtobuf.Message, SwiftProtobuf._M
     case .desk?: try {
       guard case .desk(let v)? = self.req else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 346)
+    }()
+    case .monitors?: try {
+      guard case .monitors(let v)? = self.req else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 347)
     }()
     case nil: break
     }
@@ -9843,7 +10324,7 @@ nonisolated extension Muster_V1_ReportFiled: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_V1_Response: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Response"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}error\0\u{1}ack\0\u{3}op_result\0\u{4}\u{7}device_info\0\u{4}\u{4}debug_text\0\u{4}\u{2}locked_use_challenge\0\u{4}\u{4}network_status\0\u{4}\u{2}invite_text\0\u{4}\u{2}pending_joins\0\u{2}\u{4}policy\0\u{4}\u{2}terminal_sessions\0\u{4}\u{3}terminal_session\0\u{4}\u{3}terminal_lines\0\u{4}\u{2}terminal_runs\0\u{4}\u{2}agent_sessions\0\u{4}\u{2}agent_messages\0\u{4}\u{4}agent_session\0\u{3}file_list\0\u{3}file_content\0\u{3}git_log\0\u{4}\u{2}browser_status\0\u{3}agent_chats\0\u{4}\u{2}agent_chat_options\0\u{3}diagnostics_saved\0\u{3}agent_completion\0\u{4}\u{9}presence_info\0\u{2}\u{5}multica\0\u{3}multica_page\0\u{2}\u{3}vision\0\u{4}\u{2}agent_scheduler\0\u{4}\u{2}multica_service\0\u{4}\u{3}agent_dispatch\0\u{4}F\u{1}agent_side_answer\0\u{4}}\u{2}voice_input\0\u{1}transcript\0\u{3}directory_list\0\u{3}report_prepared\0\u{3}report_filed\0\u{2}\u{2}desk\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}error\0\u{1}ack\0\u{3}op_result\0\u{4}\u{7}device_info\0\u{4}\u{4}debug_text\0\u{4}\u{2}locked_use_challenge\0\u{4}\u{4}network_status\0\u{4}\u{2}invite_text\0\u{4}\u{2}pending_joins\0\u{2}\u{4}policy\0\u{4}\u{2}terminal_sessions\0\u{4}\u{3}terminal_session\0\u{4}\u{3}terminal_lines\0\u{4}\u{2}terminal_runs\0\u{4}\u{2}agent_sessions\0\u{4}\u{2}agent_messages\0\u{4}\u{4}agent_session\0\u{3}file_list\0\u{3}file_content\0\u{3}git_log\0\u{4}\u{2}browser_status\0\u{3}agent_chats\0\u{4}\u{2}agent_chat_options\0\u{3}diagnostics_saved\0\u{3}agent_completion\0\u{4}\u{9}presence_info\0\u{2}\u{5}multica\0\u{3}multica_page\0\u{2}\u{3}vision\0\u{4}\u{2}agent_scheduler\0\u{4}\u{2}multica_service\0\u{4}\u{3}agent_dispatch\0\u{4}F\u{1}agent_side_answer\0\u{4}}\u{2}voice_input\0\u{1}transcript\0\u{3}directory_list\0\u{3}report_prepared\0\u{3}report_filed\0\u{2}\u{2}desk\0\u{1}monitors\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10358,6 +10839,19 @@ nonisolated extension Muster_V1_Response: SwiftProtobuf.Message, SwiftProtobuf._
           self.resp = .desk(v)
         }
       }()
+      case 347: try {
+        var v: Muster_V1_MonitorsStatus?
+        var hadOneofValue = false
+        if let current = self.resp {
+          hadOneofValue = true
+          if case .monitors(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.resp = .monitors(v)
+        }
+      }()
       default: break
       }
     }
@@ -10525,6 +11019,10 @@ nonisolated extension Muster_V1_Response: SwiftProtobuf.Message, SwiftProtobuf._
       guard case .desk(let v)? = self.resp else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 346)
     }()
+    case .monitors?: try {
+      guard case .monitors(let v)? = self.resp else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 347)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -10539,7 +11037,7 @@ nonisolated extension Muster_V1_Response: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Muster_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Event"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{a}device_state\0\u{4}\u{a}network_status\0\u{4}\u{3}join_progress\0\u{2}\u{5}policy\0\u{4}\u{2}terminal_sessions\0\u{3}terminal_frame\0\u{4}\u{a}agent_event\0\u{4}\u{10}desktop_update_ready\0\u{4}\u{b}forward_opened\0\u{3}rpc_timing\0\u{4}T\u{1}desktop_session\0\u{3}desktop_frame\0\u{3}desktop_video\0\u{2}\u{7f}\u{2}desk\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{a}device_state\0\u{4}\u{a}network_status\0\u{4}\u{3}join_progress\0\u{2}\u{5}policy\0\u{4}\u{2}terminal_sessions\0\u{3}terminal_frame\0\u{4}\u{a}agent_event\0\u{4}\u{10}desktop_update_ready\0\u{4}\u{b}forward_opened\0\u{3}rpc_timing\0\u{4}T\u{1}desktop_session\0\u{3}desktop_frame\0\u{3}desktop_video\0\u{2}\u{7f}\u{2}desk\0\u{1}monitors\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10719,6 +11217,19 @@ nonisolated extension Muster_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
           self.ev = .desk(v)
         }
       }()
+      case 347: try {
+        var v: Muster_V1_MonitorsStatus?
+        var hadOneofValue = false
+        if let current = self.ev {
+          hadOneofValue = true
+          if case .monitors(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.ev = .monitors(v)
+        }
+      }()
       default: break
       }
     }
@@ -10785,6 +11296,10 @@ nonisolated extension Muster_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
     case .desk?: try {
       guard case .desk(let v)? = self.ev else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 346)
+    }()
+    case .monitors?: try {
+      guard case .monitors(let v)? = self.ev else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 347)
     }()
     case nil: break
     }
@@ -14313,6 +14828,454 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
     if lhs._policy != rhs._policy {return false}
     if lhs.invites != rhs.invites {return false}
     if lhs.colorSlots != rhs.colorSlots {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_MonitorsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MonitorsRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{1}list\0\u{3}set_level\0\u{2}\u{8}refresh\0\u{3}set_ddc\0\u{3}set_ask_before_dim\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .watch(v)
+        }
+      }()
+      case 2: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .list(v)
+        }
+      }()
+      case 3: try {
+        var v: Muster_V1_MonitorSetLevel?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .setLevel(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .setLevel(v)
+        }
+      }()
+      case 11: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .refresh(v)
+        }
+      }()
+      case 12: try {
+        var v: Muster_V1_MonitorDdc?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .setDdc(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .setDdc(v)
+        }
+      }()
+      case 13: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .setAskBeforeDim(v)
+        }
+      }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    switch self.op {
+    case .watch?: try {
+      guard case .watch(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 1)
+    }()
+    case .list?: try {
+      guard case .list(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+    }()
+    case .setLevel?: try {
+      guard case .setLevel(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
+    case .refresh?: try {
+      guard case .refresh(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 11)
+    }()
+    case .setDdc?: try {
+      guard case .setDdc(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+    }()
+    case .setAskBeforeDim?: try {
+      guard case .setAskBeforeDim(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 13)
+    }()
+    case nil: break
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_MonitorsRequest, rhs: Muster_V1_MonitorsRequest) -> Bool {
+    if lhs.op != rhs.op {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_MonitorSetLevel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MonitorSetLevel"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uuid\0\u{1}level\0\u{1}commit\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.uuid) }()
+      case 2: try { try decoder.decodeSingularFloatField(value: &self.level) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.commit) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.uuid.isEmpty {
+      try visitor.visitSingularStringField(value: self.uuid, fieldNumber: 1)
+    }
+    if self.level.bitPattern != 0 {
+      try visitor.visitSingularFloatField(value: self.level, fieldNumber: 2)
+    }
+    if self.commit != false {
+      try visitor.visitSingularBoolField(value: self.commit, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_MonitorSetLevel, rhs: Muster_V1_MonitorSetLevel) -> Bool {
+    if lhs.uuid != rhs.uuid {return false}
+    if lhs.level != rhs.level {return false}
+    if lhs.commit != rhs.commit {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_MonitorDdc: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MonitorDdc"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uuid\0\u{1}enabled\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.uuid) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.uuid.isEmpty {
+      try visitor.visitSingularStringField(value: self.uuid, fieldNumber: 1)
+    }
+    if self.enabled != false {
+      try visitor.visitSingularBoolField(value: self.enabled, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_MonitorDdc, rhs: Muster_V1_MonitorDdc) -> Bool {
+    if lhs.uuid != rhs.uuid {return false}
+    if lhs.enabled != rhs.enabled {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MonitorPanel"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uuid\0\u{1}name\0\u{3}built_in\0\u{1}main\0\u{1}method\0\u{3}has_level\0\u{1}level\0\u{3}has_target\0\u{1}target\0\u{1}write\0\u{1}block\0\u{1}dimmed\0\u{3}ddc_available\0\u{3}ddc_enabled\0\u{3}points_w\0\u{3}points_h\0\u{3}pixels_w\0\u{3}pixels_h\0\u{3}refresh_hz\0\u{3}width_mm\0\u{3}height_mm\0\u{3}read_unix_ms\0")
+
+  fileprivate class _StorageClass {
+    var _uuid: String = String()
+    var _name: String = String()
+    var _builtIn: Bool = false
+    var _main: Bool = false
+    var _method: Muster_V1_MonitorMethod = .none
+    var _hasLevel_p: Bool = false
+    var _level: Float = 0
+    var _hasTarget_p: Bool = false
+    var _target: Float = 0
+    var _write: Muster_V1_MonitorWrite = .idle
+    var _block: Muster_V1_MonitorBlock = .none
+    var _dimmed: Bool = false
+    var _ddcAvailable: Bool = false
+    var _ddcEnabled: Bool = false
+    var _pointsW: UInt32 = 0
+    var _pointsH: UInt32 = 0
+    var _pixelsW: UInt32 = 0
+    var _pixelsH: UInt32 = 0
+    var _refreshHz: Float = 0
+    var _widthMm: UInt32 = 0
+    var _heightMm: UInt32 = 0
+    var _readUnixMs: UInt64 = 0
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _uuid = source._uuid
+      _name = source._name
+      _builtIn = source._builtIn
+      _main = source._main
+      _method = source._method
+      _hasLevel_p = source._hasLevel_p
+      _level = source._level
+      _hasTarget_p = source._hasTarget_p
+      _target = source._target
+      _write = source._write
+      _block = source._block
+      _dimmed = source._dimmed
+      _ddcAvailable = source._ddcAvailable
+      _ddcEnabled = source._ddcEnabled
+      _pointsW = source._pointsW
+      _pointsH = source._pointsH
+      _pixelsW = source._pixelsW
+      _pixelsH = source._pixelsH
+      _refreshHz = source._refreshHz
+      _widthMm = source._widthMm
+      _heightMm = source._heightMm
+      _readUnixMs = source._readUnixMs
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._uuid) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._name) }()
+        case 3: try { try decoder.decodeSingularBoolField(value: &_storage._builtIn) }()
+        case 4: try { try decoder.decodeSingularBoolField(value: &_storage._main) }()
+        case 5: try { try decoder.decodeSingularEnumField(value: &_storage._method) }()
+        case 6: try { try decoder.decodeSingularBoolField(value: &_storage._hasLevel_p) }()
+        case 7: try { try decoder.decodeSingularFloatField(value: &_storage._level) }()
+        case 8: try { try decoder.decodeSingularBoolField(value: &_storage._hasTarget_p) }()
+        case 9: try { try decoder.decodeSingularFloatField(value: &_storage._target) }()
+        case 10: try { try decoder.decodeSingularEnumField(value: &_storage._write) }()
+        case 11: try { try decoder.decodeSingularEnumField(value: &_storage._block) }()
+        case 12: try { try decoder.decodeSingularBoolField(value: &_storage._dimmed) }()
+        case 13: try { try decoder.decodeSingularBoolField(value: &_storage._ddcAvailable) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._ddcEnabled) }()
+        case 15: try { try decoder.decodeSingularUInt32Field(value: &_storage._pointsW) }()
+        case 16: try { try decoder.decodeSingularUInt32Field(value: &_storage._pointsH) }()
+        case 17: try { try decoder.decodeSingularUInt32Field(value: &_storage._pixelsW) }()
+        case 18: try { try decoder.decodeSingularUInt32Field(value: &_storage._pixelsH) }()
+        case 19: try { try decoder.decodeSingularFloatField(value: &_storage._refreshHz) }()
+        case 20: try { try decoder.decodeSingularUInt32Field(value: &_storage._widthMm) }()
+        case 21: try { try decoder.decodeSingularUInt32Field(value: &_storage._heightMm) }()
+        case 22: try { try decoder.decodeSingularUInt64Field(value: &_storage._readUnixMs) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      if !_storage._uuid.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._uuid, fieldNumber: 1)
+      }
+      if !_storage._name.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._name, fieldNumber: 2)
+      }
+      if _storage._builtIn != false {
+        try visitor.visitSingularBoolField(value: _storage._builtIn, fieldNumber: 3)
+      }
+      if _storage._main != false {
+        try visitor.visitSingularBoolField(value: _storage._main, fieldNumber: 4)
+      }
+      if _storage._method != .none {
+        try visitor.visitSingularEnumField(value: _storage._method, fieldNumber: 5)
+      }
+      if _storage._hasLevel_p != false {
+        try visitor.visitSingularBoolField(value: _storage._hasLevel_p, fieldNumber: 6)
+      }
+      if _storage._level.bitPattern != 0 {
+        try visitor.visitSingularFloatField(value: _storage._level, fieldNumber: 7)
+      }
+      if _storage._hasTarget_p != false {
+        try visitor.visitSingularBoolField(value: _storage._hasTarget_p, fieldNumber: 8)
+      }
+      if _storage._target.bitPattern != 0 {
+        try visitor.visitSingularFloatField(value: _storage._target, fieldNumber: 9)
+      }
+      if _storage._write != .idle {
+        try visitor.visitSingularEnumField(value: _storage._write, fieldNumber: 10)
+      }
+      if _storage._block != .none {
+        try visitor.visitSingularEnumField(value: _storage._block, fieldNumber: 11)
+      }
+      if _storage._dimmed != false {
+        try visitor.visitSingularBoolField(value: _storage._dimmed, fieldNumber: 12)
+      }
+      if _storage._ddcAvailable != false {
+        try visitor.visitSingularBoolField(value: _storage._ddcAvailable, fieldNumber: 13)
+      }
+      if _storage._ddcEnabled != false {
+        try visitor.visitSingularBoolField(value: _storage._ddcEnabled, fieldNumber: 14)
+      }
+      if _storage._pointsW != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._pointsW, fieldNumber: 15)
+      }
+      if _storage._pointsH != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._pointsH, fieldNumber: 16)
+      }
+      if _storage._pixelsW != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._pixelsW, fieldNumber: 17)
+      }
+      if _storage._pixelsH != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._pixelsH, fieldNumber: 18)
+      }
+      if _storage._refreshHz.bitPattern != 0 {
+        try visitor.visitSingularFloatField(value: _storage._refreshHz, fieldNumber: 19)
+      }
+      if _storage._widthMm != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._widthMm, fieldNumber: 20)
+      }
+      if _storage._heightMm != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._heightMm, fieldNumber: 21)
+      }
+      if _storage._readUnixMs != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._readUnixMs, fieldNumber: 22)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_MonitorPanel, rhs: Muster_V1_MonitorPanel) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._uuid != rhs_storage._uuid {return false}
+        if _storage._name != rhs_storage._name {return false}
+        if _storage._builtIn != rhs_storage._builtIn {return false}
+        if _storage._main != rhs_storage._main {return false}
+        if _storage._method != rhs_storage._method {return false}
+        if _storage._hasLevel_p != rhs_storage._hasLevel_p {return false}
+        if _storage._level != rhs_storage._level {return false}
+        if _storage._hasTarget_p != rhs_storage._hasTarget_p {return false}
+        if _storage._target != rhs_storage._target {return false}
+        if _storage._write != rhs_storage._write {return false}
+        if _storage._block != rhs_storage._block {return false}
+        if _storage._dimmed != rhs_storage._dimmed {return false}
+        if _storage._ddcAvailable != rhs_storage._ddcAvailable {return false}
+        if _storage._ddcEnabled != rhs_storage._ddcEnabled {return false}
+        if _storage._pointsW != rhs_storage._pointsW {return false}
+        if _storage._pointsH != rhs_storage._pointsH {return false}
+        if _storage._pixelsW != rhs_storage._pixelsW {return false}
+        if _storage._pixelsH != rhs_storage._pixelsH {return false}
+        if _storage._refreshHz != rhs_storage._refreshHz {return false}
+        if _storage._widthMm != rhs_storage._widthMm {return false}
+        if _storage._heightMm != rhs_storage._heightMm {return false}
+        if _storage._readUnixMs != rhs_storage._readUnixMs {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MonitorsStatus"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}panels\0\u{4}\u{2}ask_before_dim\0\u{2}\u{2}rev\0\u{3}flowbar_brightness_sync\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.panels) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.askBeforeDim) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self.rev) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.flowbarBrightnessSync) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.panels.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.panels, fieldNumber: 1)
+    }
+    if self.askBeforeDim != false {
+      try visitor.visitSingularBoolField(value: self.askBeforeDim, fieldNumber: 3)
+    }
+    if self.rev != 0 {
+      try visitor.visitSingularUInt64Field(value: self.rev, fieldNumber: 5)
+    }
+    if self.flowbarBrightnessSync != false {
+      try visitor.visitSingularBoolField(value: self.flowbarBrightnessSync, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_MonitorsStatus, rhs: Muster_V1_MonitorsStatus) -> Bool {
+    if lhs.panels != rhs.panels {return false}
+    if lhs.askBeforeDim != rhs.askBeforeDim {return false}
+    if lhs.rev != rhs.rev {return false}
+    if lhs.flowbarBrightnessSync != rhs.flowbarBrightnessSync {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

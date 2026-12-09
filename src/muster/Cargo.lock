@@ -2669,6 +2669,7 @@ dependencies = [
  "muster-core",
  "muster-local",
  "muster-logs",
+ "muster-monitors",
  "muster-net",
  "muster-paths",
  "muster-platform",
