@@ -1,0 +1,104 @@
+# The macOS menu bar item and its panel (muster-app-core update/menu_bar.rs;
+# ADR 0435). Count plurals are two keys that Rust chooses by the count, as in
+# timeline.toml.
+
+# The header line and the icon's VoiceOver label.
+[nothing_needs_you]
+en = "Nothing needs you"
+zh-Hans = "没有需要你处理的事项"
+
+[icon_label]
+en = "Muster: {summary}"
+zh-Hans = "Muster 状态：{summary}"
+note = "VoiceOver label and tooltip of the menu bar icon. {summary} is the header line, for example \"2 sessions need you · 1 session working\"."
+
+[session_needs_you]
+en = "{count} session needs you"
+zh-Hans = "{count} 个会话需要你处理"
+note = "{count} is 1."
+
+[sessions_need_you]
+en = "{count} sessions need you"
+zh-Hans = "{count} 个会话需要你处理"
+note = "{count} is 2 or more."
+
+[session_working]
+en = "{count} session working"
+zh-Hans = "{count} 个会话正在工作"
+note = "{count} is 1."
+
+[sessions_working]
+en = "{count} sessions working"
+zh-Hans = "{count} 个会话正在工作"
+note = "{count} is 2 or more."
+
+# The Sessions section.
+[sessions_empty]
+en = "No sessions need you"
+zh-Hans = "没有需要你处理的会话"
+
+[more_in_muster]
+en = "{count} more in Muster"
+zh-Hans = "另有 {count} 项，在 Muster 中查看"
+note = "The last row of a capped list; it opens the main window."
+
+[all_devices]
+en = "All devices…"
+zh-Hans = "所有设备…"
+note = "The last row of the Devices section when it has more devices than it shows."
+
+[untitled_session]
+en = "Untitled session"
+zh-Hans = "未命名会话"
+
+[hint_subagent_waiting]
+en = "A subagent is waiting for your response."
+zh-Hans = "有子智能体正在等待你的回应。"
+
+[host_offline_session]
+en = "{host} is offline · {count} session unconfirmed"
+zh-Hans = "{host} 离线 · {count} 个会话无法确认"
+note = "{host} is a device name. {count} is 1."
+
+[host_offline_sessions]
+en = "{host} is offline · {count} sessions unconfirmed"
+zh-Hans = "{host} 离线 · {count} 个会话无法确认"
+note = "{host} is a device name. {count} is 2 or more."
+
+[dismiss]
+en = "Dismiss"
+zh-Hans = "忽略"
+
+# The service card that replaces the panel's body while the service is not
+# ready.
+[scope_this_mac]
+en = "This Mac"
+zh-Hans = "这台 Mac"
+
+[service_starting]
+en = "Starting Muster…"
+zh-Hans = "正在启动 Muster…"
+
+[service_needs_setup]
+en = "Muster's service needs setup"
+zh-Hans = "Muster 的服务需要设置"
+
+[service_needs_setup_detail]
+en = "musterd needs Accessibility before other devices can use this Mac."
+zh-Hans = "musterd 需要辅助功能权限，其他设备才能使用这台 Mac。"
+
+[service_unreachable]
+en = "Can't reach Muster's service"
+zh-Hans = "无法连接 Muster 的服务"
+
+[service_unreachable_detail]
+en = "musterd did not answer: {error}"
+zh-Hans = "musterd 没有响应：{error}"
+
+[open_muster]
+en = "Open Muster"
+zh-Hans = "打开 Muster"
+
+[restart_service]
+en = "Restart Service"
+zh-Hans = "重启服务"

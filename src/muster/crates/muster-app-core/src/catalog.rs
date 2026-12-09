@@ -281,7 +281,7 @@ pub(crate) fn launch_labels(sessions: &[AgentSession]) -> Vec<String> {
 /// The client a session runs in, named the same on every platform: the
 /// ChatGPT and Claude desktop apps are "Desktop", not a macOS bundle name
 /// (ADR 0382).
-fn client_label(s: &AgentSession) -> &str {
+pub(crate) fn client_label(s: &AgentSession) -> &str {
     match (s.provider.as_str(), s.launch.as_str()) {
         ("chatgpt", _) | ("codex", "desktop") => "ChatGPT Desktop", // i18n: product name
         ("codex", _) if s.mode == "chat" => "ChatGPT Desktop",      // i18n: product name
@@ -315,7 +315,11 @@ fn raw_state<'a>(state: &'a State, s: &AgentSession) -> Option<&'a str> {
         .map(|r| r.state.as_str())
 }
 
-fn list_activity(s: &AgentSession, offline: bool, resumes: bool) -> (&'static str, &'static str) {
+pub(crate) fn list_activity(
+    s: &AgentSession,
+    offline: bool,
+    resumes: bool,
+) -> (&'static str, &'static str) {
     if offline {
         return (
             "unconfirmed",
