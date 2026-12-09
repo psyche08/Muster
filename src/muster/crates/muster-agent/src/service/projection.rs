@@ -209,7 +209,8 @@ impl AgentService {
             id: id.to_string(),
             provider: d.provider.as_str().into(),
             title: meta.title,
-            cwd: meta.cwd.to_string_lossy().into_owned(),
+            // The app may have recorded the verbatim spelling (ADR 0443).
+            cwd: crate::local_path::plain_text(&meta.cwd.to_string_lossy()),
             state: state.as_str().into(),
             process_state: process_state.as_str().into(),
             updated_unix: d.meta.updated_unix,

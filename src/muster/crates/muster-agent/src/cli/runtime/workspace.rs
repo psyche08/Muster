@@ -96,7 +96,7 @@ pub(super) fn worktree(directory: &Path, name: &str) -> Result<PathBuf, Error> {
 }
 
 fn canonical(path: &Path) -> Result<PathBuf, Error> {
-    std::fs::canonicalize(path).map_err(|_| unavailable("Worktree directory unavailable"))
+    crate::local_path::canonicalize(path).map_err(|_| unavailable("Worktree directory unavailable"))
 }
 
 /// The first entry of `git worktree list` is the main checkout; a bare
@@ -119,7 +119,7 @@ fn registered(listed: &str, path: &Path) -> bool {
     listed
         .lines()
         .filter_map(|line| line.strip_prefix("worktree "))
-        .any(|listed| std::fs::canonicalize(listed).is_ok_and(|p| p == path))
+        .any(|listed| crate::local_path::canonicalize(listed).is_ok_and(|p| p == path))
 }
 
 /// Keep the worktrees out of the main checkout's `git status`, the way
