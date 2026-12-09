@@ -32,7 +32,9 @@ this worktree's `muster-platform`; it opened no Flowbar file. Neither part's
 authors opened Flowbar's `Sources/FlowbarInput/`, `LICENSES/`,
 `DeskArranger.swift` or its tests, or `DisplayController*`; any Deskflow,
 Synergy, Barrier or Input Leap source; nor the coordinating session's
-analysis notes, quarantined material or architecture drafts.
+analysis notes, quarantined material or architecture drafts. The review
+fixes recorded below were written from the same sources under the same
+rules.
 
 ## Decision
 
@@ -50,12 +52,44 @@ cursor association and visibility (R67–R71), the read-only queries
 (R80–R90). `Tests/DeskInputTests.m` checks R140 items 1–16 against fake OS
 calls behind `MUSTER_INPUT_TEST_SEAM`, which Rust never declares.
 
+Three rules the first version got wrong, fixed after review:
+
+- **Every gap is reconcilable (R49, R143).** An event that passed locally
+  but found no slot consumes its sequence number and is counted in
+  `dropped_pass`. That now includes the event whose overflow ends
+  suppression (R49 F12): it is passed, so it is a Pass-mode drop like any
+  other. Notices carry `seq` 0. A ring gap is therefore never larger than
+  `dropped_pass`, and the engine's `Liveness` check, which fails the adapter
+  only on a larger gap, treats an overflow as the resumable interruption R87
+  asks for.
+- **No lost wakeup (R51, R55).** T1 decides "empty to non-empty" by the
+  tail as it is after publishing the head, with a sequentially consistent
+  fence between the two; `muster_input_drain` stores its tail, fences, and
+  takes again while the head moved. Either the drain sees the new head or T1
+  sees the drain's tail and wakes the engine, so an engine that drained less
+  than a batch may sleep on the notify. A stress test of 200,000 records
+  between two threads checks that no record waits for the timeout; against
+  the first version it fails.
+- **One console reading (R74).** `Sources/LockedUse/ConsoleSession.h` is a
+  header-only parser of the `CGSessionCopyCurrentDictionary` dictionary
+  that both `muster_console_sample` (Locked Use, `Console.m`) and the input
+  shim call, so the two never disagree. It fails closed: a NULL dictionary
+  or a present key of the wrong type reads as not on console and locked.
+  Flags are CFBoolean or CFNumber; the user id falls back to the literal
+  key name only when the SDK key is absent, as `Console.m` did; the
+  screen-lock key reads unlocked when absent. For `Console.m` this is one
+  change in behavior: a flag of another type (a string, say) no longer
+  reads through `boolValue` but fails closed.
+
 ### Build
 
 `muster-platform/build.rs` compiles `Input/DeskInput.m` into `desk_input.o`
 with the same `clang -mmacosx-version-min=14.0 -fobjc-arc -O2` invocation as
 the other shim objects, archives it into `libmuster_console.a`, and links
-Carbon in addition to the frameworks already linked (R7).
+Carbon in addition to the frameworks already linked (R7). It reruns when
+`Input/DeskInput.h` or `LockedUse/ConsoleSession.h` changes as well as the
+`.m` files, so a header-only change to the ABI cannot leave a stale object
+linked against new Rust mirrors.
 
 ### The binding (`muster-platform::macos::desk_input`, part 2)
 
@@ -94,6 +128,13 @@ Carbon in addition to the frameworks already linked (R7).
   display UUID that is not a terminated printable ASCII string becomes
   empty, so that display never becomes a panel (R72); an absent location is
   passed as NaN (R62, R65).
+- **Adapter failures from any call (R143).** Every status the wrapper
+  converts, and every out-of-contract answer, passes through `latch_fault`,
+  which keeps the first `MI_E_INTERNAL`, `MI_E_THREAD` or unknown status as
+  an `AdapterFailure`. `EngineShim::fault` exposes it, and the engine checks
+  it after every turn and every job. A failure in a call whose error the
+  source or target engine only counts (a post, a mode change, a cursor
+  call) therefore still ends the adapter.
 - **Notify.** The callback adds to an atomic counter and calls
   `Thread::unpark` on the engine thread: no lock, allocation, panic or shim
   call (R55).
@@ -102,22 +143,39 @@ Carbon in addition to the frameworks already linked (R7).
   main thread (R6, R40). On that thread it creates the handle with the
   notify callback, reads the displays (reporting the first panels, R72) and
   polls Secure Input before anything can arm the new source engine (R133),
-  then reports that it started. Its loop runs queued jobs first, so a stop
-  or an inhibit is not delayed by a busy queue (R94), then one
-  `Engine::turn`, then parks until notify, a job or 100 ms pass:
+  then reports that it started. Its loop runs a pass over the job queue
+  first, so an inhibit is not delayed by a busy ring (R94), then one
+  `Engine::turn`, then parks until notify, a job or 100 ms pass. The job
+  queue holds at most 256 jobs (`JOB_CAPACITY`, spec section 5.6);
+  `EngineThread::run` and `call` never block and answer `CallError::Full`
+  when it is full (Locked Use then fails closed, R94). A pass runs at most
+  16 jobs (`JOBS_PER_PASS`) and no further job once a heartbeat is due, and
+  the loop does not park after a pass that stopped early, so jobs cannot
+  hold off the drain and its heartbeat (R83). A stop is a flag and an unpark,
+  not a job: it is never refused and never waits behind other jobs.
   1. `muster_desk::policy::pump` drains in batches of 64 and heartbeats after
      every batch (R51, R83); `MI_E_INTERNAL`, `MI_E_THREAD` or an unknown
      status ends the adapter (R143).
   2. The cadence: Secure Input every 200 ms and displays every second while
      the desk is active (R73, R133); status every second, reported for
      diagnostics (R82) and checked by `Liveness` for a stalled `t1_tick`
-     while a tap runs (R81) and for ring gaps beyond what the shim dropped
-     in mode Pass (R53, R143).
+     while a tap runs (R81) and for ring gaps beyond what the shim counts
+     in `dropped_pass` (R49, R143).
   3. Source keepalives, target timers and reconciliation with arbitration.
-  4. Delivery: `DISPLAYS_CHANGED` re-reads the displays at once and reports
-     only a changed panel set (R73); an escape is forwarded, and
-     `TAP_THREAD_EXITED` also ends the adapter (R143); every other output
-     goes to the desk layer as `EngineEvent::Output`.
+  4. Delivery, in order: an escape is forwarded, and `TAP_THREAD_EXITED`
+     also ends the adapter (R143); every other output goes to the desk
+     layer as `EngineEvent::Output`. A `DISPLAYS_CHANGED` re-reads the
+     displays after the rest of that delivery.
+
+  A display read (the notice, or the 1 s poll while active) that finds a
+  changed usable set pauses this Mac's part of the desk on the engine
+  thread before anything else runs (R73): the source engine is disarmed
+  with `ReleaseTrigger::DisplaysChanged`, which releases its stream on the
+  target and returns a sending cursor home, and the target engine releases
+  every stream that injects here. Those releases are delivered, then
+  `EngineEvent::Panels` reports the new set; the desk layer pauses the
+  desk preserving intent (`Sharing::displays_changed`) and re-arms with a
+  layout for it. The first read finds nothing armed and no stream open.
 
   On a stop or an adapter failure the thread disarms the source engine with
   `ReleaseTrigger::AdapterStopped` (R96), destroys the handle (R41) and
@@ -128,7 +186,12 @@ Carbon in addition to the frameworks already linked (R7).
 - **Readiness helper.** `Engine::prepare` reads the permissions `musterd`
   holds (R102) and, when the Mac may send, starts the filtering session tap
   with `capture_mask` for the running macOS (R43); the capabilities come
-  from the measured mask (R44, R103, R104).
+  from the measured mask (R44, R103, R104). A permissions read that answers
+  with an adapter failure fails readiness (R143). R42 lets `tap_start`
+  block for up to 2 s, longer than the 1 s watchdog of R83, so the engine
+  heartbeats right before it; a start that still takes more than 1 s raises
+  `WATCHDOG_EXPIRED`, which restores local input and reaches the desk as an
+  escape.
 - **Clock.** The engine clock is `CLOCK_UPTIME_RAW`, the clock of every
   record's `t_capture_ns` (R13).
 
@@ -137,9 +200,17 @@ Carbon in addition to the frameworks already linked (R7).
 This slice does not start the adapter in `musterd`. The desk layer that does
 owns: when to spawn `EngineThread` and where its events go; the 5 s
 readiness deadline and its report (R143); the tap retry rule (R87); the
-crash journal file (R144); the Locked Use inhibit (R94); arming, sharing and
-inbound stream delivery to the target engine; and the permission panel
-(R102–R105). It adds no display text.
+crash journal file (R144); the Locked Use inhibit (R94); arming, sharing,
+and re-arming after `Panels`; and the permission panel (R102–R105). It adds
+no display text.
+
+Inbound stream events must not travel one job per event: the job queue is
+bounded by count and refuses when full, while R32 requires that a release
+always fits. The desk layer keeps R32's buffer, one
+`muster_desk::rate::InboundQueue` per stream (256 events, motion merged or
+dropped first, a release always admitted), and moves a stream's events to
+the engine thread with one job when that buffer goes from empty to
+non-empty; the job hands them to `TargetEngine::deliver` and `process`.
 
 ## Alternatives
 
@@ -156,6 +227,16 @@ inbound stream delivery to the target engine; and the permission panel
   is local to this file and `ffi_layout` checks both numberings.
 - **Generated bindings.** A generator would add a build dependency;
   `ffi_layout` gives the same guarantee for hand-written mirrors.
+- **Reconciling gaps against `dropped_pass + overflow_escapes`.** That
+  would change `Liveness` in ADR 0423's crate and make the overflow escape
+  counter carry a second meaning. The overflow event is a Pass-mode drop by
+  definition, so the shim counts it where every other one is counted.
+- **Not consuming a sequence number on overflow.** The event was decided and
+  passed; leaving no gap would hide that it never reached the engine, which
+  the gap and `dropped_pass` together make visible (R82).
+- **A separate control channel.** Two queues would need their own ordering
+  rule; one bounded queue plus a stop flag keeps job order and still lets
+  a stop through when the queue is full.
 
 ## Consequences
 
@@ -169,9 +250,16 @@ inbound stream delivery to the target engine; and the permission panel
   four billion restores in one handle's life.
 - A shim record of unknown kind is treated as a lost record and can end the
   adapter (R143); it cannot reach the engine as input.
-- build.rs reruns when `DeskInput.m` changes, not when only `DeskInput.h`
-  does; a header-only change needs `cargo clean -p muster-platform` until a
-  `rerun-if-changed` line for the header is added.
+- A display change pauses this Mac's part of the desk on the engine thread.
+  Two windows remain: records later in the same drained batch than a
+  `DISPLAYS_CHANGED` notice (at most 63) are still routed with the old
+  geometry, because `muster_desk::policy::pump` handles a whole batch before
+  the binding sees the notice's output; and a change the notice misses is
+  found by the 1 s poll (R73).
+- A job queue that stays full refuses further jobs; a Locked Use inhibit
+  then fails closed (R94), and the desk layer keeps inbound events in its
+  own bounded buffer.
+- `tap_start` that takes longer than 1 s trips the watchdog (above).
 - Manual prerequisites for device acceptance: the Accessibility, Input
   Monitoring and Post Event grants on the Muster bundle (R102).
 
@@ -179,41 +267,79 @@ inbound stream delivery to the target engine; and the permission panel
 
 ### Source and narrow checks — 2026-12-10 (build Mac, serial under the build lock)
 
-- `cargo clean -p muster-platform`, then `cargo check -p muster-platform
-  --tests`: clean.
-- `cargo clippy -p muster-platform --tests -- -D warnings` stopped in
+These are the results after the review fixes; they replace the first
+round's.
+
+- `cargo clean -p` for `muster-platform` and the workspace crates it
+  depends on (`muster-agent`, `muster-core`, `muster-desk`, `muster-paths`,
+  `muster-proto`, `muster-store`), then `cargo check -p muster-platform
+  --tests`: clean. Cleaning only `muster-platform` was not enough: the
+  shared target directory held another worktree's `muster-proto` build
+  script, which failed on a `proto/desk.proto` this worktree does not have.
+- `cargo clippy -p muster-platform --tests -- -D warnings` still stops in
   `muster-agent` before reaching `muster-platform`: `clone_on_copy` at
-  `crates/muster-agent/src/service/projection.rs:240`, a file this slice does
-  not touch. `cargo clippy -p muster-platform --no-deps --tests -- -D
-  warnings`: clean after fixing two `field_reassign_with_default` and one
-  `manual_contains` in the new tests.
-- `rustfmt --edition 2024` on `desk_input.rs`.
-- `cargo test -p muster-platform --lib desk_input`: 16 passed, 65 filtered
-  out. `ffi_layout` and `abi_version_matches_the_engine` (R34, R139 item 25);
-  `records_convert_from_the_c_numbering`, `invalid_c_values_are_refused`,
-  `notices_carry_their_codes_and_restore_ids`,
-  `display_uuids_and_access_values_are_checked` (R11); over the real shim
-  without a tap, `real_shim_delivers_a_watchdog_notice` (R51, R54, R55, R84)
-  and `engine_thread_runs_jobs_and_destroys_the_handle` (R83, R143, R144),
-  both of which ran rather than skipped; over a fake shim,
-  `engine_turn_heartbeats_and_reads_status`,
-  `engine_turn_stops_on_adapter_failures_only`,
-  `engine_detects_a_stalled_tap_thread`,
-  `record_gaps_the_shim_cannot_explain_stop_the_adapter`,
-  `displays_changed_rereads_the_displays`,
-  `tap_thread_exited_stops_the_adapter`,
-  `prepare_measures_capabilities_from_the_tap`; and
-  `uptime_clock_moves_forward`.
-- `ffi_layout`'s check fails as it should: a deliberately wrong
-  `offsetof(mi_event, keycode) == 150` makes clang report `148 == 150`.
+  `crates/muster-agent/src/service/projection.rs:240`, a file this slice
+  does not touch. `cargo clippy -p muster-platform --no-deps --tests -- -D
+  warnings`: clean.
+- `rustfmt --edition 2024 --check` on `desk_input.rs` and `build.rs`: clean.
+- `cargo test -p muster-platform --lib desk_input`: 21 passed, 65 filtered
+  out, in nine runs in a row after the test fix below; the two real-shim
+  tests ran rather than skipped. Besides the 16 tests
+  of the first round:
+  `a_display_change_pauses_before_the_panels_are_reported` (R73, R96: with
+  Mac-A sending to Mac-B and Mac-B's stream open on Mac-A, a changed panel
+  set yields Mac-B's `ReleaseAll` before `Panels`, a disarmed source, the
+  tap back in Pass, one `DisplaysChanged` release on the target, and no
+  routed input afterwards); `faults_in_calls_the_engines_only_count_stop_the_adapter`
+  (R143: `MI_E_INTERNAL`, `MI_E_THREAD` and an unknown status from
+  `set_mode`, in a job and in a turn, stop the adapter; `MI_E_LOCKED` does
+  not); `prepare_fails_on_an_adapter_failure`;
+  `prepare_heartbeats_before_starting_the_tap` (R42, R83);
+  `job_passes_are_bounded` (R83). Changed:
+  `record_gaps_the_shim_cannot_explain_stop_the_adapter` now uses the
+  shim's numbering, converted with `record_from_c`: event records 1 and 3
+  around an `OVERFLOW` notice with `seq` 0, idle with `dropped_pass` 1 and
+  `RecordGap` with 0; `engine_thread_runs_jobs_and_destroys_the_handle`
+  samples the real shim's status every 100 ms for 1.3 s, longer than its
+  1 s watchdog, and requires no watchdog trip and every heartbeat younger
+  than 500 ms, then fills the job queue behind a held job and requires
+  exactly 256 accepted jobs and `CallError::Full` for the next;
+  `real_shim_delivers_a_watchdog_notice` waits for the notify count, which
+  the watchdog thread raises just after the notice becomes visible (it
+  failed once in three runs before; this race was in the test, not the
+  shim).
+- The new engine tests fail without their fixes: with the local pause in
+  `read_displays` and the fault collection disabled,
+  `a_display_change_pauses_before_the_panels_are_reported` and
+  `faults_in_calls_the_engines_only_count_stop_the_adapter` fail.
 - `xcrun clang -fsyntax-only -mmacosx-version-min=14.0 -fobjc-arc` on
-  `DeskInput.m` (with and without `-DMUSTER_INPUT_TEST_SEAM`) and on
-  `DeskInputTests.m` (with it): clean.
-- The standalone shim test as first written, without
-  `-DMUSTER_INPUT_TEST_SEAM`, does not compile by design: `DeskInputTests.m`
-  stops with its `#error` that both files need the seam. With
-  `-DMUSTER_INPUT_TEST_SEAM` added: "desk input shim: all tests passed (55084
-  checks)". Its read-only display query found 0 displays on the build Mac.
+  `DeskInput.m` (with and without `-DMUSTER_INPUT_TEST_SEAM`),
+  `DeskInputTests.m` (with it) and `LockedUse/Console.m`: clean. The
+  `cargo check` above also compiled every shim object through build.rs.
+- The standalone shim test: the command without `-DMUSTER_INPUT_TEST_SEAM`
+  does not compile, by design (`DeskInputTests.m` stops with its `#error`).
+  The command in the test file's header, which passes the flag for both
+  files:
+
+  ```sh
+  mkdir -p "$CARGO_TARGET_DIR/shim-tests" && xcrun clang -mmacosx-version-min=14.0 -fobjc-arc \
+    -DMUSTER_INPUT_TEST_SEAM \
+    src/native/apple/MusterMacShim/Tests/DeskInputTests.m \
+    src/native/apple/MusterMacShim/Sources/Input/DeskInput.m \
+    -framework AppKit -framework ApplicationServices -framework IOKit -framework Carbon \
+    -framework CoreGraphics -o "$CARGO_TARGET_DIR/shim-tests/desk-input" \
+    && "$CARGO_TARGET_DIR/shim-tests/desk-input"
+  ```
+
+  "desk input shim: all tests passed", exit 0 (about 500,000 checks; the
+  count varies with the stress tests). New or changed: the overflow test
+  requires `dropped_pass` 1 after the overflow that ends suppression and a
+  later record's gap equal to `dropped_pass`; "no lost wakeup" runs 200,000
+  records between a producer and a consumer that sleeps on the notify
+  whenever a drain returns less than a batch (40,000 to 67,000 sleeps per
+  run, none missed); the console test covers the shared parser's
+  fallback key. Built against the first version's `DeskInput.m`, the
+  wakeup test fails in three runs out of three.
 - With the files staged: `scripts/check-adr.sh origin/main` (decision
   records present), `python3 scripts/check-public-content.py` (0 findings),
   `python3 scripts/check-i18n.py` (entries follow ADR 0412; this slice adds
@@ -229,10 +355,15 @@ Builds, signing and installation: none in this slice.
   `desk_input` is not compiled; the `muster-agent` clippy finding above.
 - `cargo fmt --all --check`.
 - An app build that links `libmuster_console.a` with Carbon
-  (`scripts/build-ffi.sh`, `xcodebuild`).
-- The combined branch: the ADR index row, the `MODULES.md` lines for
-  `muster-platform::macos::desk_input`, and a `rerun-if-changed` line for
-  `DeskInput.h` in build.rs.
+  (`scripts/build-ffi.sh`, `xcodebuild`), which also compiles `Console.m`
+  with the shared `ConsoleSession.h`.
+- The combined branch: the ADR index row and the `MODULES.md` lines for
+  `muster-platform::macos::desk_input` (the layer-4 row of
+  `muster-platform` lists its macOS adapters; desk input is not among
+  them yet).
+- `muster_desk::policy::pump` could end a batch at a `DISPLAYS_CHANGED`
+  notice, which would close the in-batch window under Consequences; that
+  is a change to ADR 0423's crate, outside this slice.
 
 ### Device acceptance
 
@@ -240,7 +371,10 @@ Nothing here ran on a device with a tap, injection or grants. D1–D25 run in
 later slices on Mac-A, Mac-B and Mac-C with an installed signed build; those
 that exercise this binding directly are D1 (typed permissions, measured
 `effective_mask`, `restart_required`), D5 (the watchdog restores within
-1.1 s when the engine stalls), D14 (`DISPLAYS_CHANGED` and the 1 s poll),
-D16 (a frozen daemon), D18 (callback latency and `CLOCK_UPTIME_RAW`
+1.1 s when the engine stalls), D6 (a tap start or a disabled tap and the
+watchdog), D7 (Locked Use reads the session through the shared parser),
+D14 (`DISPLAYS_CHANGED` and the 1 s poll, now with the local pause before
+the new panels are reported), D16 (a frozen daemon), D18 (callback latency,
+end-to-end latency without wakeup stalls, and `CLOCK_UPTIME_RAW`
 timestamps) and D22 (the orderly destroy path after `launchctl kickstart
 -k`).

@@ -121,10 +121,13 @@ enum {
 };
 
 // R50, R52, R53: one record. Event records carry seq >= 1, increasing by one
-// per record; a Pass-mode drop or an overflow consumes a number without a
-// record, so the gap shows the loss. Notice records (R54) carry seq 0,
-// t_capture_ns of the drain, notice and notice_arg; for MI_NOTICE_RESTORED
-// mode_gen holds the full restore id. Every other field of a notice is 0.
+// per record. An event that passed locally but found no slot consumes a
+// number without a record and is counted in dropped_pass, so every gap is
+// one the engine can reconcile (R143): a drop in mode Pass, and the event
+// whose overflow ended suppression (F12), which passes too. Notice records
+// (R54) carry seq 0, t_capture_ns of the drain, notice and notice_arg; for
+// MI_NOTICE_RESTORED mode_gen holds the full restore id. Every other field
+// of a notice is 0.
 typedef struct {
   uint64_t seq;
   uint64_t t_capture_ns;      // CLOCK_UPTIME_RAW at callback entry (R13, R132)

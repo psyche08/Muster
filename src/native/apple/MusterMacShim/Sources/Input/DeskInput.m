@@ -27,6 +27,8 @@
 // The test build defines MUSTER_INPUT_TEST_SEAM on the command line; the
 // library build does not, so it exports no muster_input_test_* symbol.
 #import "DeskInput.h"
+// R74: the session dictionary reading shared with LockedUse/Console.m.
+#import "../LockedUse/ConsoleSession.h"
 
 // Every OS call with an effect, so that tests can replace them (spec 8.2).
 typedef struct {
@@ -356,45 +358,14 @@ static uint64_t noop_tap_mask(void *ctx, CFMachPortRef t, uint64_t r) { return 0
 
 // MARK: - Console sample (R74)
 
-static bool cf_bool(CFTypeRef v, bool *out) {
-  if (CFGetTypeID(v) == CFBooleanGetTypeID()) {
-    *out = CFBooleanGetValue((CFBooleanRef)v);
-    return true;
-  }
-  if (CFGetTypeID(v) == CFNumberGetTypeID()) {
-    int64_t n = 0;
-    if (!CFNumberGetValue((CFNumberRef)v, kCFNumberSInt64Type, &n)) return false;
-    *out = n != 0;
-    return true;
-  }
-  return false;
-}
-
-// R74: fail closed. NULL, or any present key of the wrong type, reads as not
-// on console and locked. Absent on-console or login-done keys read false; an
-// absent user id cannot match; the screen-lock key (not in the public
-// header, already relied on by Console.m and lock.rs) reads unlocked when
-// absent.
+// R74: one reading of the session dictionary, shared with the Locked Use
+// sampler muster_console_sample (LockedUse/ConsoleSession.h), so the two
+// never disagree. Fail closed: NULL, or any present key of the wrong type,
+// reads as not on console and locked.
 static void mi_console_parse(CFDictionaryRef session, uint32_t uid, mi_console *out) {
-  const mi_console closed = {false, false, true, false};
-  *out = closed;
-  if (!session || CFGetTypeID(session) != CFDictionaryGetTypeID()) return;
-  bool on = false, done = false, locked = false, matches = false;
-  CFTypeRef v = CFDictionaryGetValue(session, kCGSessionOnConsoleKey);
-  if (v && !cf_bool(v, &on)) return;
-  v = CFDictionaryGetValue(session, kCGSessionLoginDoneKey);
-  if (v && !cf_bool(v, &done)) return;
-  v = CFDictionaryGetValue(session, kCGSessionUserIDKey);
-  if (v) {
-    int64_t user = -1;
-    if (CFGetTypeID(v) != CFNumberGetTypeID() ||
-        !CFNumberGetValue((CFNumberRef)v, kCFNumberSInt64Type, &user))
-      return;
-    matches = user == (int64_t)uid;
-  }
-  v = CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked"));
-  if (v && !cf_bool(v, &locked)) return;
-  *out = (mi_console){on, done, locked, matches};
+  muster_console_session s;
+  muster_console_session_parse(session, uid, &s);
+  *out = (mi_console){s.on_console, s.login_done, s.screen_locked, s.uid_matches};
 }
 
 // R63: the sample the gate uses; refreshed when older than max_age_ns (0 =
@@ -594,12 +565,21 @@ static bool t1_record(mi_handle *h, uint32_t type, CGEventRef e, uint8_t disposi
   }
   if (head != start) {
     atomic_store_explicit(&h->head, head, memory_order_release);
-    if (start == tail) mi_wake(h); // empty to non-empty (R51, R55)
+    // R51, R55: wake on empty to non-empty, judged by the tail as it is
+    // after the publish, not by the one read on entry: a drain that ran in
+    // between and left the ring empty would otherwise never hear of these
+    // records, and the engine would sleep until its timeout. The fence
+    // pairs with the one in mi_drain: either that drain's re-check sees
+    // this head, or this load sees its tail.
+    atomic_thread_fence(memory_order_seq_cst);
+    if (atomic_load_explicit(&h->tail, memory_order_relaxed) == start) mi_wake(h);
   }
   return ok;
 }
 
-// A decided event that found no slot: its sequence number becomes a gap.
+// A decided event that passed locally but found no slot: its sequence
+// number becomes a gap counted in dropped_pass, which the engine reconciles
+// (R49, R143).
 static void t1_lost(mi_handle *h) {
   h->next_seq++;
   count(&h->c_dropped_pass);
@@ -843,8 +823,10 @@ static bool t1_decide(mi_handle *h, uint32_t type, CGEventRef e, uint64_t now) {
     return false;
   }
   // Overflow (R53, R54): nothing may be lost while suppressing, so local
-  // input comes back and this event passes.
-  h->next_seq++;
+  // input comes back and this event passes. Having passed without a slot,
+  // it is a Pass-mode drop: its number becomes a gap counted in
+  // dropped_pass like any other (R143: a gap the engine can reconcile).
+  t1_lost(h);
   count(&h->c_overflow_escapes);
   t1_escape(h, MI_NOTICE_OVERFLOW, 0);
   if (type == kCGEventKeyDown && keyed) bit_clear(h->post_keys, key); // its down passes
@@ -1568,11 +1550,20 @@ static mi_status mi_drain(mi_handle *h, mi_event *buf, uint32_t cap, uint32_t *c
     }
     if (keep) atomic_fetch_or(&h->notice_bits, keep);
     uint64_t tail = atomic_load_explicit(&h->tail, memory_order_relaxed);
-    uint64_t head = atomic_load_explicit(&h->head, memory_order_acquire);
-    uint64_t take = head - tail;
-    if (take > cap - n) take = cap - n;
-    for (uint64_t i = 0; i < take; i++) buf[n++] = h->ring[(tail + i) & h->cap_mask];
-    atomic_store_explicit(&h->tail, tail + take, memory_order_release);
+    for (;;) {
+      uint64_t head = atomic_load_explicit(&h->head, memory_order_acquire);
+      uint64_t take = head - tail;
+      if (take > cap - n) take = cap - n;
+      for (uint64_t i = 0; i < take; i++) buf[n++] = h->ring[(tail + i) & h->cap_mask];
+      tail += take;
+      atomic_store_explicit(&h->tail, tail, memory_order_release);
+      // R51, R55: re-check after publishing the tail (the fence pairs with
+      // t1_record's). A drain that returns less than cap therefore saw the
+      // ring empty at a point T1 also sees, so the engine may sleep on the
+      // notify: T1 wakes it for every record published after that point.
+      atomic_thread_fence(memory_order_seq_cst);
+      if (n == cap || atomic_load_explicit(&h->head, memory_order_relaxed) == tail) break;
+    }
   }
   *count_out = n;
   return MI_OK;

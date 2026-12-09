@@ -434,15 +434,25 @@ static void test_ring(void) {
     CHECK(feed(h, hw_key(0x05, true, false, 0))); // passes on overflow
     mi_status_report r = status_of(h);
     CHECK_EQ(r.overflow_escapes, 1);
+    // It passed without a slot: a Pass-mode drop, so its gap is one the
+    // engine can reconcile (R143).
+    CHECK_EQ(r.dropped_pass, 1);
     CHECK(r.latched);
     CHECK_EQ(muster_input_set_mode(h, MI_MODE_SUPPRESS, 1), MI_E_LATCHED);
     CHECK(feed(h, hw_key(0x05, false, false, 0))); // Pass now; its up is not swallowed
+    CHECK_EQ(status_of(h).dropped_pass, 2);         // and finds the ring still full
     muster_input_test_t2_sync(h);
     drained d = drain_all(h);
     CHECK(d.notices & (1u << MI_NOTICE_OVERFLOW));
     CHECK(d.notices & (1u << MI_NOTICE_RESTORED));
     CHECK_EQ(d.n_events, 256);
     for (uint32_t i = 0; i < 256; i++) CHECK_EQ(d.events[i].disposition, MI_DISP_SUPPRESSED);
+    CHECK(feed(h, hw_key(0x06, true, false, 0)));
+    d = drain_all(h);
+    CHECK_EQ(d.n_events, 1);
+    // Every number between the last suppressed record and this one is
+    // accounted for in dropped_pass.
+    CHECK_EQ(d.events[0].seq - 256 - 1, status_of(h).dropped_pass);
     CHECK_EQ(muster_input_destroy(h), MI_OK);
     fake_free(&f);
   }
@@ -1696,6 +1706,17 @@ static void test_console(void) {
   [absent removeObjectForKey:@"kCGSSessionUserIDKey"];
   muster_input_test_console_parse((__bridge CFDictionaryRef)absent, getuid(), &c);
   CHECK(c.on_console && !c.uid_matches);
+  // The reading is the one Locked Use's muster_console_sample uses
+  // (LockedUse/ConsoleSession.h), including its fallback spelling of the
+  // user id key, which applies only when the public key is absent.
+  absent[@"kCGSessionUserIDKey"] = @(getuid());
+  muster_input_test_console_parse((__bridge CFDictionaryRef)absent, getuid(), &c);
+  CHECK(c.on_console && c.uid_matches);
+  NSMutableDictionary *both = [good mutableCopy];
+  both[@"kCGSSessionUserIDKey"] = @(getuid() + 1);
+  both[@"kCGSessionUserIDKey"] = @(getuid());
+  muster_input_test_console_parse((__bridge CFDictionaryRef)both, getuid(), &c);
+  CHECK(!c.uid_matches);
   muster_input_test_console_parse((__bridge CFDictionaryRef) @{}, getuid(), &c);
   CHECK(!c.on_console && !c.login_done && !c.uid_matches);
   puts("ok 16 console fail-closed");
@@ -1771,6 +1792,79 @@ static void test_notify_and_wait(void) {
   puts("ok notify and wait");
 }
 
+// R51, R55: no lost wakeup. The consumer behaves like the Rust engine
+// thread: it drains once and, when that batch came back short, sleeps until
+// the notify callback runs (the engine parks; here a semaphore stands in for
+// the unpark token). A record published before the consumer went to sleep
+// must wake it; one that does not shows as a sleep that times out while
+// such a record waits.
+typedef struct {
+  mi_handle *h;
+  uint32_t n;
+  _Atomic uint32_t published; // callbacks that returned
+  _Atomic uint32_t consumed;
+} wake_args;
+
+static void wake_token(void *ctx) { dispatch_semaphore_signal((__bridge dispatch_semaphore_t)ctx); }
+
+static void *wake_producer(void *arg) {
+  wake_args *a = arg;
+  CGEventRef e = hw_key(0x00, true, false, 0);
+  uint32_t seed = 0x0424;
+  for (uint32_t i = 0; i < a->n; i++) {
+    // Stay well inside the ring, so nothing is dropped.
+    while (i - atomic_load(&a->consumed) >= 128) sched_yield();
+    CGEventSetLocation(e, CGPointMake(i, 0));
+    muster_input_test_callback(a->h, kCGEventKeyDown, e);
+    atomic_store(&a->published, i + 1);
+    // A short, varying pause, so publishes land at every point of a drain.
+    seed = seed * 1103515245u + 12345u;
+    for (volatile uint32_t spin = (seed >> 16) & 1023; spin; spin--) {
+    }
+  }
+  CFRelease(e);
+  return NULL;
+}
+
+static void test_no_lost_wakeup(void) {
+  fake_os f;
+  fake_init(&f);
+  dispatch_semaphore_t token = dispatch_semaphore_create(0);
+  mi_config c = base_config();
+  c.notify = wake_token;
+  c.notify_ctx = (__bridge void *)token;
+  mi_handle *h = make_with(&f, c);
+  wake_args a = {h, 200000, 0, 0};
+  pthread_t t;
+  pthread_create(&t, NULL, wake_producer, &a);
+  mi_event buf[64];
+  uint32_t received = 0, sleeps = 0;
+  while (received < a.n) {
+    uint32_t n = 0;
+    CHECK_EQ(muster_input_drain(h, buf, 64, &n), MI_OK);
+    for (uint32_t i = 0; i < n; i++) {
+      CHECK_EQ(buf[i].kind, MI_REC_EVENT);
+      CHECK_EQ(buf[i].seq, received + i + 1);
+    }
+    received += n;
+    atomic_store(&a.consumed, received);
+    if (n == 64) continue; // the batch was full: drain again at once
+    uint32_t published = atomic_load(&a.published);
+    sleeps++;
+    long slept = dispatch_semaphore_wait(token, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC));
+    // A timeout is fine only while the producer published nothing new;
+    // records published before this sleep that no wakeup announced would
+    // otherwise wait for the engine's idle timeout (100 ms).
+    if (slept != 0) CHECK(published <= received);
+  }
+  pthread_join(t, NULL);
+  CHECK_EQ(status_of(h).dropped_pass, 0);
+  printf("  wakeup stress: %u records, %u sleeps, none missed\n", received, sleeps);
+  CHECK_EQ(muster_input_destroy(h), MI_OK);
+  fake_free(&f);
+  puts("ok no lost wakeup");
+}
+
 static void test_queries(void) {
   mi_display displays[MI_MAX_DISPLAYS];
   uint32_t n = 0;
@@ -1819,6 +1913,7 @@ int main(void) {
     test_console();
     test_origin_handoff();
     test_notify_and_wait();
+    test_no_lost_wakeup();
     test_queries();
     test_fast_path(); // last: it leaves the malloc zones hooked
     printf("desk input shim: all tests passed (%d checks)\n", g_checks);

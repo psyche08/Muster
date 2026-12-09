@@ -10,7 +10,8 @@
 //! - [`DeskInput`], the safe wrapper of one shim handle. It checks the ABI
 //!   version before it creates a handle (R34), implements
 //!   [`muster_desk::Shim`] over the C ABI (R35–R82), is neither `Send` nor
-//!   `Sync` (R37), and destroys the handle when dropped (R41, R144).
+//!   `Sync` (R37), latches the first adapter failure any call answers with
+//!   (R143), and destroys the handle when dropped (R41, R144).
 //! - [`record_from_c`]: shim records and notices in `muster-desk`'s
 //!   numbering. The engine validates every record with `RecordValidator`
 //!   before it uses a field (R11, R50, R54).
@@ -19,8 +20,11 @@
 //!   each turn drains with `muster_desk::policy::pump`, which heartbeats at
 //!   least every 200 ms (R83), and runs the periodic reads of Secure Input,
 //!   status and displays (R73, R82, R133) and the liveness checks (R81,
-//!   R143). Every exit, orderly or after an adapter failure, ends with
-//!   `muster_input_destroy` (R41, R143, R144).
+//!   R143). A change of this Mac's usable displays releases its streams on
+//!   that thread before anything else runs (R73). Jobs from other threads
+//!   wait in a bounded queue (spec section 5.6) and run a bounded number
+//!   per pass (R83). Every exit, orderly or after an adapter failure, ends
+//!   with `muster_input_destroy` (R41, R143, R144).
 //!
 //! Written clean-room from the specification and its allowed sources only
 //! (R1–R3). The shim performs OS calls only (R9); every decision here is
@@ -30,9 +34,9 @@ use std::ffi::c_void;
 use std::marker::{PhantomData, PhantomPinned};
 use std::mem::offset_of;
 use std::ptr::{self, NonNull};
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
+use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::Duration;
 
@@ -598,6 +602,21 @@ fn with_cg(rc: i32, cg_error: i32) -> ShimResult<()> {
     ShimError::from_status(rc, cg_error).map(|_| ())
 }
 
+/// R143: keeps the first adapter failure among shim answers. A shim call
+/// that returns `MI_E_INTERNAL` or `MI_E_THREAD`, a status the header does
+/// not define, or an answer outside the contract (R11) is an adapter
+/// failure whichever call it was, including calls whose errors the engines
+/// only count (posts, mode changes, cursor calls). The result passes
+/// through unchanged.
+pub fn latch_fault<T>(fault: &mut Option<AdapterFailure>, result: ShimResult<T>) -> ShimResult<T> {
+    if let Err(error) = &result {
+        if let Some(failure) = AdapterFailure::from_error(*error) {
+            fault.get_or_insert(failure);
+        }
+    }
+    result
+}
+
 /// R62, R65: NaN asks the shim for the current cursor location.
 fn xy(at: Option<LocalPoint>) -> (f64, f64) {
     at.map_or((f64::NAN, f64::NAN), |p| (p.x, p.y))
@@ -655,6 +674,7 @@ pub struct DeskInput {
     wake: Option<Box<Wake>>,
     scratch: Vec<MiEvent>,
     tap_running: bool,
+    fault: Option<AdapterFailure>,
     _single_thread: PhantomData<*mut ()>,
 }
 
@@ -709,6 +729,7 @@ impl DeskInput {
             wake,
             scratch: Vec::with_capacity(DRAIN_BATCH),
             tap_running: false,
+            fault: None,
             _single_thread: PhantomData,
         })
     }
@@ -732,8 +753,33 @@ impl DeskInput {
         self.tap_running
     }
 
+    /// The first adapter failure any shim call of this handle answered
+    /// with (R143, [`latch_fault`]); it stays until the handle is gone.
+    pub fn fault(&self) -> Option<AdapterFailure> {
+        self.fault
+    }
+
     fn raw(&self) -> *mut MiHandle {
         self.handle.map_or(ptr::null_mut(), NonNull::as_ptr)
+    }
+
+    // Every status of a call with or without the handle goes through one of
+    // these, so that [`DeskInput::fault`] sees it (R143).
+
+    fn latch<T>(&mut self, result: ShimResult<T>) -> ShimResult<T> {
+        latch_fault(&mut self.fault, result)
+    }
+
+    fn done(&mut self, rc: i32) -> ShimResult<Posted> {
+        self.latch(done(rc))
+    }
+
+    fn unit(&mut self, rc: i32) -> ShimResult<()> {
+        self.latch(unit(rc))
+    }
+
+    fn with_cg(&mut self, rc: i32, cg_error: i32) -> ShimResult<()> {
+        self.latch(with_cg(rc, cg_error))
     }
 
     fn destroy_handle(&mut self) -> ShimResult<()> {
@@ -773,12 +819,12 @@ impl Shim for DeskInput {
             TapMode::Suppress => MI_MODE_SUPPRESS,
         };
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_set_mode(self.raw(), mode, generation) })
+        self.unit(unsafe { muster_input_set_mode(self.raw(), mode, generation) })
     }
 
     fn ack_restore(&mut self, restore_id: u64) -> ShimResult<()> {
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_ack_restore(self.raw(), restore_id) })
+        self.unit(unsafe { muster_input_ack_restore(self.raw(), restore_id) })
     }
 
     fn tap_start(
@@ -800,14 +846,14 @@ impl Shim for DeskInput {
         let rc = unsafe {
             muster_input_tap_start(self.raw(), location, option, requested_mask, &mut effective)
         };
-        done(rc)?;
+        self.done(rc)?;
         self.tap_running = true;
         Ok(effective)
     }
 
     fn tap_stop(&mut self) -> ShimResult<()> {
         // SAFETY: see the comment above this impl.
-        let result = unit(unsafe { muster_input_tap_stop(self.raw()) });
+        let result = self.unit(unsafe { muster_input_tap_stop(self.raw()) });
         // A tap thread that did not exit in time still counts as running,
         // so the liveness check of R81 keeps watching it.
         if matches!(result, Ok(()) | Err(ShimError::State)) {
@@ -835,11 +881,11 @@ impl Shim for DeskInput {
                 &mut count,
             )
         };
-        done(rc)?;
+        self.done(rc)?;
         let count = usize::try_from(count).unwrap_or(usize::MAX);
         // R11: never trust a count beyond the buffer.
         if count > cap {
-            return Err(ShimError::Internal);
+            return self.latch(Err(ShimError::Internal));
         }
         for (slot, raw) in out.iter_mut().zip(&self.scratch[..count]) {
             *slot = record_from_c(raw);
@@ -850,18 +896,18 @@ impl Shim for DeskInput {
     fn wait(&mut self, timeout_ms: u32) -> ShimResult<bool> {
         // SAFETY: see the comment above this impl.
         let rc = unsafe { muster_input_wait(self.raw(), timeout_ms) };
-        Ok(done(rc)? == Posted::Done)
+        Ok(self.done(rc)? == Posted::Done)
     }
 
     fn heartbeat(&mut self) -> ShimResult<()> {
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_heartbeat(self.raw()) })
+        self.unit(unsafe { muster_input_heartbeat(self.raw()) })
     }
 
     fn status(&mut self) -> ShimResult<ShimStatusReport> {
         let mut report = MiStatusReport::default();
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_status(self.raw(), &mut report) })?;
+        self.unit(unsafe { muster_input_status(self.raw(), &mut report) })?;
         Ok(status_from_c(&report))
     }
 
@@ -875,7 +921,7 @@ impl Shim for DeskInput {
     ) -> ShimResult<Posted> {
         let drag = drag.map_or(-1, |b| i32::from(b.number()));
         // SAFETY: see the comment above this impl.
-        done(unsafe {
+        self.done(unsafe {
             muster_input_post_motion(
                 self.raw(),
                 at.x,
@@ -898,7 +944,7 @@ impl Shim for DeskInput {
         flags: u64,
     ) -> ShimResult<Posted> {
         // SAFETY: see the comment above this impl.
-        done(unsafe {
+        self.done(unsafe {
             muster_input_post_button(
                 self.raw(),
                 button.number(),
@@ -918,7 +964,7 @@ impl Shim for DeskInput {
         flags: u64,
     ) -> ShimResult<Posted> {
         // SAFETY: see the comment above this impl.
-        done(unsafe {
+        self.done(unsafe {
             muster_input_post_scroll(
                 self.raw(),
                 at.x,
@@ -944,7 +990,7 @@ impl Shim for DeskInput {
         keyboard_type: u8,
     ) -> ShimResult<Posted> {
         // SAFETY: see the comment above this impl.
-        done(unsafe {
+        self.done(unsafe {
             muster_input_post_key(self.raw(), vk, down, autorepeat, flags, keyboard_type)
         })
     }
@@ -953,13 +999,13 @@ impl Shim for DeskInput {
         let (x, y) = xy(at);
         let mut released = 0u32;
         // SAFETY: see the comment above this impl.
-        done(unsafe { muster_input_release_all(self.raw(), x, y, &mut released) })?;
+        self.done(unsafe { muster_input_release_all(self.raw(), x, y, &mut released) })?;
         Ok(released)
     }
 
     fn set_inhibit(&mut self, inhibit: bool) -> ShimResult<()> {
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_set_inhibit(self.raw(), inhibit) })
+        self.unit(unsafe { muster_input_set_inhibit(self.raw(), inhibit) })
     }
 
     fn injected_state(&mut self) -> ShimResult<InjectedState> {
@@ -967,7 +1013,9 @@ impl Shim for DeskInput {
         let mut buttons = 0u32;
         // SAFETY: see the comment above this impl; keys has the 16 bytes
         // of the header's `keys_bitmap[16]`.
-        unit(unsafe { muster_input_injected_state(self.raw(), keys.as_mut_ptr(), &mut buttons) })?;
+        self.unit(unsafe {
+            muster_input_injected_state(self.raw(), keys.as_mut_ptr(), &mut buttons)
+        })?;
         // Byte i holds virtual keys 8i..8i+7, least significant bit first.
         Ok(InjectedState {
             keys: u128::from_le_bytes(keys),
@@ -988,41 +1036,41 @@ impl Shim for DeskInput {
         };
         let (x, y) = xy(at);
         // SAFETY: see the comment above this impl.
-        done(unsafe { muster_input_post_repair_up(self.raw(), kind, code, x, y, flags) })
+        self.done(unsafe { muster_input_post_repair_up(self.raw(), kind, code, x, y, flags) })
     }
 
     fn warp(&mut self, at: LocalPoint, reassociate: bool) -> ShimResult<()> {
         let mut cg_error = 0i32;
         // SAFETY: see the comment above this impl.
         let rc = unsafe { muster_input_warp(self.raw(), at.x, at.y, reassociate, &mut cg_error) };
-        with_cg(rc, cg_error)
+        self.with_cg(rc, cg_error)
     }
 
     fn associate(&mut self, connected: bool) -> ShimResult<()> {
         let mut cg_error = 0i32;
         // SAFETY: see the comment above this impl.
         let rc = unsafe { muster_input_associate(self.raw(), connected, &mut cg_error) };
-        with_cg(rc, cg_error)
+        self.with_cg(rc, cg_error)
     }
 
     fn cursor_hide(&mut self) -> ShimResult<()> {
         let mut cg_error = 0i32;
         // SAFETY: see the comment above this impl.
         let rc = unsafe { muster_input_cursor_hide(self.raw(), &mut cg_error) };
-        with_cg(rc, cg_error)
+        self.with_cg(rc, cg_error)
     }
 
     fn cursor_show(&mut self) -> ShimResult<()> {
         let mut cg_error = 0i32;
         // SAFETY: see the comment above this impl.
         let rc = unsafe { muster_input_cursor_show(self.raw(), &mut cg_error) };
-        with_cg(rc, cg_error)
+        self.with_cg(rc, cg_error)
     }
 
     fn cursor_location(&mut self) -> ShimResult<LocalPoint> {
         let (mut x, mut y) = (0.0f64, 0.0f64);
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_cursor_location(&mut x, &mut y) })?;
+        self.unit(unsafe { muster_input_cursor_location(&mut x, &mut y) })?;
         if !x.is_finite() || !y.is_finite() {
             return Err(ShimError::Cg(0));
         }
@@ -1034,12 +1082,12 @@ impl Shim for DeskInput {
         let mut count = 0u32;
         // SAFETY: see the comment above this impl; buf holds MI_MAX_DISPLAYS
         // entries.
-        unit(unsafe {
+        self.unit(unsafe {
             muster_input_displays(buf.as_mut_ptr(), MI_MAX_DISPLAYS as u32, &mut count)
         })?;
         let count = usize::try_from(count).unwrap_or(usize::MAX);
         if count > MI_MAX_DISPLAYS {
-            return Err(ShimError::Internal);
+            return self.latch(Err(ShimError::Internal));
         }
         Ok(buf[..count].iter().map(display_from_c).collect())
     }
@@ -1047,7 +1095,7 @@ impl Shim for DeskInput {
     fn console(&mut self) -> ShimResult<ConsoleSample> {
         let mut c = MiConsole::default();
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_console(&mut c) })?;
+        self.unit(unsafe { muster_input_console(&mut c) })?;
         Ok(ConsoleSample {
             on_console: c.on_console != 0,
             login_done: c.login_done != 0,
@@ -1059,26 +1107,26 @@ impl Shim for DeskInput {
     fn secure_input(&mut self) -> ShimResult<bool> {
         let mut on = 0u8;
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_secure_input(&mut on) })?;
+        self.unit(unsafe { muster_input_secure_input(&mut on) })?;
         Ok(on != 0)
     }
 
     fn caps_lock(&mut self) -> ShimResult<bool> {
         let mut on = 0u8;
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_caps_lock(self.raw(), &mut on) })?;
+        self.unit(unsafe { muster_input_caps_lock(self.raw(), &mut on) })?;
         Ok(on != 0)
     }
 
     fn set_caps_lock(&mut self, on: bool) -> ShimResult<()> {
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_set_caps_lock(self.raw(), on) })
+        self.unit(unsafe { muster_input_set_caps_lock(self.raw(), on) })
     }
 
     fn double_click_interval_ms(&mut self) -> ShimResult<u32> {
         let mut ms = 0u32;
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_double_click_interval_ms(&mut ms) })?;
+        self.unit(unsafe { muster_input_double_click_interval_ms(&mut ms) })?;
         // R77: outside 100..5000 ms the interval is 500 ms.
         Ok(if (100..=5000).contains(&ms) { ms } else { 500 })
     }
@@ -1086,14 +1134,18 @@ impl Shim for DeskInput {
     fn keyboard_layout_class(&mut self, keyboard_type: u8) -> ShimResult<u32> {
         let mut ostype = 0u32;
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_keyboard_layout_class(u32::from(keyboard_type), &mut ostype) })?;
+        self.unit(unsafe {
+            muster_input_keyboard_layout_class(u32::from(keyboard_type), &mut ostype)
+        })?;
         Ok(ostype)
     }
 
     fn key_state(&mut self, vk: u16) -> ShimResult<HeldState> {
         let (mut down, mut physically_down) = (0u8, 0u8);
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_key_state(self.raw(), vk, &mut down, &mut physically_down) })?;
+        self.unit(unsafe {
+            muster_input_key_state(self.raw(), vk, &mut down, &mut physically_down)
+        })?;
         Ok(HeldState {
             down: down != 0,
             physically_down: physically_down != 0,
@@ -1103,7 +1155,7 @@ impl Shim for DeskInput {
     fn button_state(&mut self, button: Button) -> ShimResult<HeldState> {
         let (mut down, mut physically_down) = (0u8, 0u8);
         // SAFETY: see the comment above this impl.
-        unit(unsafe {
+        self.unit(unsafe {
             muster_input_button_state(self.raw(), button.number(), &mut down, &mut physically_down)
         })?;
         Ok(HeldState {
@@ -1115,7 +1167,7 @@ impl Shim for DeskInput {
     fn idle_seconds(&mut self) -> ShimResult<f64> {
         let mut seconds = 0.0f64;
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_idle_seconds(&mut seconds) })?;
+        self.unit(unsafe { muster_input_idle_seconds(&mut seconds) })?;
         if !seconds.is_finite() || seconds < 0.0 {
             return Err(ShimError::Cg(0));
         }
@@ -1125,8 +1177,9 @@ impl Shim for DeskInput {
     fn permissions(&mut self) -> ShimResult<InputPermissions> {
         let mut p = MiPermissions::default();
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_permissions(&mut p) })?;
-        permissions_from_c(&p)
+        self.unit(unsafe { muster_input_permissions(&mut p) })?;
+        let permissions = permissions_from_c(&p);
+        self.latch(permissions)
     }
 
     fn request(&mut self, which: PermissionRequest) -> ShimResult<InputPermissions> {
@@ -1138,8 +1191,9 @@ impl Shim for DeskInput {
         };
         let mut p = MiPermissions::default();
         // SAFETY: see the comment above this impl.
-        unit(unsafe { muster_input_request(which, &mut p) })?;
-        permissions_from_c(&p)
+        self.unit(unsafe { muster_input_request(which, &mut p) })?;
+        let permissions = permissions_from_c(&p);
+        self.latch(permissions)
     }
 }
 
@@ -1151,11 +1205,21 @@ impl Shim for DeskInput {
 pub trait EngineShim: Shim {
     /// A tap runs, so the reverse liveness check of R81 applies.
     fn tap_running(&self) -> bool;
+
+    /// The first adapter failure any call answered with (R143,
+    /// [`latch_fault`]). The engine checks it after every turn and job, so
+    /// a failure in a call whose error an engine only counts still stops
+    /// the adapter.
+    fn fault(&self) -> Option<AdapterFailure>;
 }
 
 impl EngineShim for DeskInput {
     fn tap_running(&self) -> bool {
         self.tap_running
+    }
+
+    fn fault(&self) -> Option<AdapterFailure> {
+        self.fault
     }
 }
 
@@ -1227,7 +1291,9 @@ pub enum EngineEvent {
     /// Secure Event Input at this Mac changed (R133).
     SecureInput(bool),
     /// This Mac's usable panels, on the first read and on every change
-    /// (R72, R73). Empty means no usable display.
+    /// (R72, R73). Empty means no usable display. A change is reported
+    /// after the engine thread released every stream that touches this Mac
+    /// and disarmed its source engine; the desk layer re-arms it.
     Panels(Vec<Panel>),
     /// A shim status snapshot, about once per second, for diagnostics
     /// (R82): counters only, never key codes.
@@ -1259,13 +1325,33 @@ pub enum Turn {
 /// heartbeats well within the 200 ms of R83 while nothing happens.
 const IDLE_WAIT: Duration = Duration::from_nanos(HEARTBEAT_INTERVAL_NS / 2);
 
+/// At most this many jobs wait for the engine thread; [`EngineThread::run`]
+/// refuses more with [`CallError::Full`], so a stalled engine thread cannot
+/// make its queue grow without bound (spec section 5.6, bounded memory).
+pub const JOB_CAPACITY: usize = 256;
+
+/// At most this many jobs run between two turns, so a burst of jobs cannot
+/// hold off the drain and the heartbeat that follows it (R83).
+pub const JOBS_PER_PASS: usize = 16;
+
 /// Everything the engine thread owns: the shim handle and this Mac's
 /// engines. Jobs sent with [`EngineThread::run`] and [`EngineThread::call`]
 /// get `&mut Engine` on the engine thread, the only thread that uses the
 /// handle (R37); what they leave in [`Engine::out`] is delivered after each
 /// job. The desk layer drives readiness and the tap (R87, R143), arming,
-/// inbound stream events, inhibit (R94) and crash recovery (R144) through
-/// jobs.
+/// opening and closing streams, inhibit (R94) and crash recovery (R144)
+/// through jobs.
+///
+/// Inbound stream events must not travel one job per event: the job queue
+/// is bounded by count ([`JOB_CAPACITY`]) and refuses when full, while R32
+/// bounds the buffer between PeerLink delivery and the engine thread at 256
+/// events per stream, merging or dropping motion first and always admitting
+/// a release. The desk layer keeps that buffer, one
+/// `muster_desk::rate::InboundQueue` per stream, and moves a stream's events
+/// to the engine thread with one job when its buffer goes from empty to
+/// non-empty; the job hands them to `TargetEngine::deliver` and
+/// `TargetEngine::process`. At most one such job per stream is pending; a
+/// refused one leaves the events buffered for the next try.
 pub struct Engine<S = DeskInput, C = UptimeClock> {
     pub shim: S,
     pub source: SourceEngine,
@@ -1328,6 +1414,24 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
         self.failure
     }
 
+    /// R143: records the adapter failure `result` is, if it is one.
+    fn failing<T>(&mut self, result: ShimResult<T>) -> ShimResult<T> {
+        if let Err(error) = &result {
+            if let Some(failure) = AdapterFailure::from_error(*error) {
+                self.fail(failure);
+            }
+        }
+        result
+    }
+
+    /// R143: an adapter failure the shim answered any call with, including
+    /// calls whose errors the engines only count.
+    fn collect_fault(&mut self) {
+        if let Some(failure) = self.shim.fault() {
+            self.fail(failure);
+        }
+    }
+
     /// Before the first turn: the first display read, which reports this
     /// Mac's panels (R72), and the Secure Input state a new source engine
     /// must know before anything arms it (R133).
@@ -1336,15 +1440,24 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
         let now = self.clock.now_ns();
         self.poll_secure_input(now);
         self.deliver();
+        self.collect_fault();
     }
 
     /// Readiness (R103, R104, R143): reads the permissions `musterd` holds
     /// (R102) and, when this Mac may send, starts the filtering session tap
     /// with every type this macOS allows (R43); the capabilities come from
     /// the measured mask (R44). Once per adapter start.
+    ///
+    /// R42 lets `tap_start` block for up to 2 s, longer than the 1 s
+    /// heartbeat timeout of R83, so the engine heartbeats right before it:
+    /// the watchdog then has its whole timeout. A start that takes longer
+    /// still raises `WATCHDOG_EXPIRED` (ADR 0424).
     pub fn prepare(&mut self, capture: bool) -> ShimResult<InputCapabilities> {
-        let permissions = self.shim.permissions()?;
+        let permissions = self.shim.permissions();
+        let permissions = self.failing(permissions)?;
         let tap = capture.then(|| {
+            let now = self.clock.now_ns();
+            let _ = self.cadence.heartbeat(&mut self.shim, now);
             self.shim.tap_start(
                 TapLocation::Session,
                 TapOption::Filter,
@@ -1356,13 +1469,15 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
                 self.fail(failure);
             }
         }
+        self.collect_fault();
         Ok(InputCapabilities::measure(&permissions, tap.as_ref()))
     }
 
     /// One turn of the engine loop: drain and route this Mac's records with
     /// a heartbeat after every batch (R51, R83), the periodic reads that are
     /// due, keepalives and target timers, reconciliation with arbitration,
-    /// then delivery of everything produced.
+    /// then delivery of everything produced. A failure that any shim call
+    /// answered with ends the turn as [`Turn::Failed`] (R143).
     pub fn turn(&mut self) -> Turn {
         let pump = policy::pump(
             &mut self.shim,
@@ -1377,6 +1492,7 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
         if let Some(failure) = pump.error.and_then(AdapterFailure::from_error) {
             self.fail(failure);
         }
+        self.collect_fault();
         if self.failure.is_none() {
             let now = self.clock.now_ns();
             let due = self.cadence.due(now, self.active);
@@ -1395,6 +1511,7 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
                 .sync(&mut self.shim, &mut self.streams, now, &mut self.out);
         }
         self.deliver();
+        self.collect_fault();
         match self.failure {
             Some(failure) => Turn::Failed(failure),
             None if pump.saturated => Turn::Busy,
@@ -1448,32 +1565,60 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
         }
     }
 
-    /// R72, R73: reports the usable panels when they changed.
+    /// R72, R73: re-reads the displays. When the usable set changed, this
+    /// thread pauses this Mac's part of the desk before any geometry is
+    /// used again: the source engine is disarmed, which releases this Mac's
+    /// stream on its target and returns a sending cursor home, and every
+    /// stream on this Mac is released. Only then are the new panels
+    /// reported; the desk layer pauses the desk preserving intent
+    /// (`Sharing::displays_changed`) and re-arms it with a layout for them.
+    /// At the first read nothing is armed and no stream is open, so the
+    /// release does nothing.
     fn read_displays(&mut self) {
-        match self.shim.displays() {
-            Ok(displays) => {
-                if let Some(panels) = self.displays.observe(&self.device, &displays) {
-                    let panels = panels.to_vec();
-                    (self.sink)(EngineEvent::Panels(panels));
-                }
-            }
+        let displays = match self.shim.displays() {
+            Ok(displays) => displays,
             Err(error) => {
                 if let Some(failure) = AdapterFailure::from_error(error) {
                     self.fail(failure);
                 }
+                return;
             }
-        }
+        };
+        let Some(panels) = self
+            .displays
+            .observe(&self.device, &displays)
+            .map(<[Panel]>::to_vec)
+        else {
+            return;
+        };
+        let now = self.clock.now_ns();
+        self.source.disarm(
+            &mut self.shim,
+            &mut self.streams,
+            ReleaseTrigger::DisplaysChanged,
+            now,
+            &mut self.out,
+        );
+        self.target
+            .release_all_streams(&mut self.shim, ReleaseTrigger::DisplaysChanged);
+        // The releases reach the desk layer before the new panels.
+        self.deliver();
+        (self.sink)(EngineEvent::Panels(panels));
     }
 
+    /// Hands what the engines produced to the sink, in order. A
+    /// `DisplaysChanged` re-reads the displays after the rest, so whatever
+    /// was routed before the change goes out before the releases the change
+    /// causes (R73).
     fn deliver(&mut self) {
         if self.out.is_empty() {
             return;
         }
         let mut out = std::mem::take(&mut self.out);
+        let mut displays_changed = false;
         for outgoing in out.drain(..) {
             match outgoing {
-                // R73: re-read at once; only a change reaches the desk.
-                Outgoing::DisplaysChanged => self.read_displays(),
+                Outgoing::DisplaysChanged => displays_changed = true,
                 Outgoing::Escape(escape) => {
                     // R143: TAP_THREAD_EXITED is an adapter failure; the
                     // escape itself still reaches the desk layer.
@@ -1488,44 +1633,81 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
         if self.out.is_empty() {
             self.out = out;
         }
+        if displays_changed {
+            self.read_displays();
+        }
+    }
+
+    /// One pass over the job queue before a turn: at most
+    /// [`JOBS_PER_PASS`] jobs, and no further job once a heartbeat is due,
+    /// so the turn that drains and then heartbeats comes in time (R83).
+    /// Jobs come before the turn so that a stop or a Locked Use inhibit
+    /// does not wait for a busy ring (R94). After each job its output is
+    /// delivered and a shim fault is collected (R143).
+    pub fn run_jobs(&mut self, jobs: &Receiver<Job<S, C>>, stop: &AtomicBool) -> Jobs {
+        for ran in 0..JOBS_PER_PASS {
+            if stop.load(Ordering::Acquire) {
+                return Jobs::Stop;
+            }
+            if ran > 0 {
+                let now = self.clock.now_ns();
+                if self.cadence.heartbeat_due(now) {
+                    return Jobs::More;
+                }
+            }
+            match jobs.try_recv() {
+                Ok(job) => {
+                    job(self);
+                    self.collect_fault();
+                    self.deliver();
+                    if self.failure.is_some() {
+                        return Jobs::Stop;
+                    }
+                }
+                Err(TryRecvError::Empty) => return Jobs::Empty,
+                Err(TryRecvError::Disconnected) => return Jobs::Stop,
+            }
+        }
+        Jobs::More
+    }
+
+    /// The engine loop: a pass over the jobs, one turn, then a wait for the
+    /// shim's notify, a job, or the next heartbeat (R55, R83), unless jobs
+    /// may still be queued. Returns the adapter failure that ended it, or
+    /// `None` for a stop.
+    pub fn serve(
+        &mut self,
+        jobs: &Receiver<Job<S, C>>,
+        stop: &AtomicBool,
+    ) -> Option<AdapterFailure> {
+        loop {
+            let pass = self.run_jobs(jobs, stop);
+            if pass == Jobs::Stop || self.failure.is_some() {
+                return self.failure;
+            }
+            match self.turn() {
+                Turn::Failed(failure) => return Some(failure),
+                Turn::Idle if pass == Jobs::Empty => thread::park_timeout(IDLE_WAIT),
+                Turn::Idle | Turn::Busy => {}
+            }
+        }
     }
 }
 
 /// A job for the engine thread.
-type Job = Box<dyn FnOnce(&mut Engine) + Send>;
+pub type Job<S = DeskInput, C = UptimeClock> = Box<dyn FnOnce(&mut Engine<S, C>) + Send>;
 
-enum Command {
-    Run(Job),
+/// How a pass over the job queue ended ([`Engine::run_jobs`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Jobs {
+    /// The queue is empty: the loop may wait after the turn.
+    Empty,
+    /// The pass stopped at its bound or because a heartbeat is due: turn,
+    /// then come back without waiting.
+    More,
+    /// A stop was asked for, the sender is gone, or an adapter failure
+    /// ended the loop.
     Stop,
-}
-
-impl Engine {
-    /// The engine loop: jobs first, so a stop or a Locked Use inhibit is not
-    /// delayed by a busy queue (R94); then one turn; then wait for the
-    /// shim's notify, a job, or the next heartbeat (R55, R83). Returns the
-    /// adapter failure that ended it, or `None` for a stop.
-    fn serve(&mut self, commands: &Receiver<Command>) -> Option<AdapterFailure> {
-        loop {
-            loop {
-                match commands.try_recv() {
-                    Ok(Command::Run(job)) => {
-                        job(self);
-                        self.deliver();
-                        if self.failure.is_some() {
-                            return self.failure;
-                        }
-                    }
-                    Ok(Command::Stop) | Err(TryRecvError::Disconnected) => return self.failure,
-                    Err(TryRecvError::Empty) => break,
-                }
-            }
-            match self.turn() {
-                Turn::Failed(failure) => return Some(failure),
-                Turn::Busy => {}
-                Turn::Idle => thread::park_timeout(IDLE_WAIT),
-            }
-        }
-    }
 }
 
 /// What [`EngineThread::spawn`] needs.
@@ -1562,6 +1744,9 @@ pub enum StartError {
 pub enum CallError {
     /// The engine thread has stopped.
     Stopped,
+    /// [`JOB_CAPACITY`] jobs are already waiting: the engine thread is
+    /// behind. The job was not queued (R94: Locked Use fails closed).
+    Full,
     /// No answer within the timeout (R94: Locked Use fails closed).
     TimedOut,
 }
@@ -1573,7 +1758,8 @@ pub enum CallError {
 /// the value stops the thread and waits for it, so an orderly `musterd`
 /// exit that drops it restores local input first (R144).
 pub struct EngineThread {
-    commands: Sender<Command>,
+    jobs: SyncSender<Job>,
+    stop: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
 }
 
@@ -1584,16 +1770,19 @@ impl EngineThread {
         config: EngineConfig,
         sink: impl FnMut(EngineEvent) + Send + 'static,
     ) -> Result<EngineThread, StartError> {
-        let (commands, receiver) = mpsc::channel();
+        let (jobs, receiver) = mpsc::sync_channel(JOB_CAPACITY);
+        let stop = Arc::new(AtomicBool::new(false));
         let (started, started_rx) = mpsc::sync_channel(1);
         let sink: Sink = Box::new(sink);
+        let stopping = Arc::clone(&stop);
         let join = thread::Builder::new()
             .name("muster-desk-input".into())
-            .spawn(move || engine_main(config, sink, receiver, started))
+            .spawn(move || engine_main(config, sink, receiver, stopping, started))
             .map_err(StartError::Spawn)?;
         match started_rx.recv() {
             Ok(Ok(())) => Ok(EngineThread {
-                commands,
+                jobs,
+                stop,
                 join: Some(join),
             }),
             Ok(Err(error)) => {
@@ -1607,11 +1796,15 @@ impl EngineThread {
         }
     }
 
-    /// Runs `job` on the engine thread before its next turn.
+    /// Queues `job` to run on the engine thread before its next turn; never
+    /// blocks. [`CallError::Full`] when [`JOB_CAPACITY`] jobs are waiting.
     pub fn run(&self, job: impl FnOnce(&mut Engine) + Send + 'static) -> Result<(), CallError> {
-        self.commands
-            .send(Command::Run(Box::new(job)))
-            .map_err(|_| CallError::Stopped)?;
+        self.jobs
+            .try_send(Box::new(job))
+            .map_err(|error| match error {
+                TrySendError::Full(_) => CallError::Full,
+                TrySendError::Disconnected(_) => CallError::Stopped,
+            })?;
         self.unpark();
         Ok(())
     }
@@ -1637,7 +1830,7 @@ impl EngineThread {
 
     /// Stops the engine thread and waits until it destroyed the handle
     /// (R144). Err when the thread panicked (the handle was destroyed while
-    /// unwinding).
+    /// unwinding). Jobs still queued do not run.
     pub fn stop(mut self) -> thread::Result<()> {
         self.stop_and_join()
     }
@@ -1648,11 +1841,13 @@ impl EngineThread {
         }
     }
 
+    /// The stop is a flag, not a job, so it is never refused by a full
+    /// queue and never waits behind other jobs.
     fn stop_and_join(&mut self) -> thread::Result<()> {
         let Some(join) = self.join.take() else {
             return Ok(());
         };
-        let _ = self.commands.send(Command::Stop);
+        self.stop.store(true, Ordering::Release);
         join.thread().unpark();
         join.join()
     }
@@ -1668,7 +1863,8 @@ impl Drop for EngineThread {
 fn engine_main(
     config: EngineConfig,
     sink: Sink,
-    commands: Receiver<Command>,
+    jobs: Receiver<Job>,
+    stop: Arc<AtomicBool>,
     started: SyncSender<Result<(), StartError>>,
 ) {
     // The drain loop keeps the watchdog fed (R83); like T1 and T2 (R40) it
@@ -1687,7 +1883,7 @@ fn engine_main(
     let mut engine = Engine::new(config.device, config.target, shim, UptimeClock, sink);
     engine.start();
     let _ = started.send(Ok(()));
-    let failure = engine.serve(&commands);
+    let failure = engine.serve(&jobs, &stop);
     engine.shutdown();
     let Engine { shim, mut sink, .. } = engine;
     let destroyed = shim.destroy();
@@ -1704,7 +1900,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
-    use muster_desk::source::EscapeKind;
+    use muster_desk::event::{DeskBody, Epoch};
+    use muster_desk::geometry::Topology;
+    use muster_desk::source::{EscapeKind, Mode};
     use muster_desk::validate::{Checked, RecordValidator};
 
     // -- R139 item 25: Rust and C agree --------------------------------------
@@ -2300,7 +2498,13 @@ mod tests {
                 arg: 0
             }
         );
-        assert!(shim.wakes() >= 1, "notify ran (R55)");
+        // R55: the notify runs on the watchdog thread right after the
+        // notice is visible, so `wait` can return before it has counted.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while shim.wakes() == 0 {
+            assert!(Instant::now() < deadline, "notify ran (R55)");
+            thread::sleep(Duration::from_millis(1));
+        }
         let status = shim.status().unwrap();
         assert_eq!(status.watchdog_trips, 1);
         assert!(!status.latched, "nothing was restored");
@@ -2331,14 +2535,54 @@ mod tests {
             )
             .unwrap();
         assert_eq!(name.as_deref(), Some("muster-desk-input"));
-        thread::sleep(Duration::from_millis(300));
-        let status = engine
-            .call(|e| e.shim.status(), Duration::from_secs(2))
-            .unwrap()
+        // R83: idle, the loop keeps feeding the shim's 1 s watchdog; sample
+        // for longer than that.
+        let started = Instant::now();
+        let mut oldest = 0;
+        while started.elapsed() < Duration::from_millis(1_300) {
+            thread::sleep(Duration::from_millis(100));
+            let status = engine
+                .call(|e| e.shim.status(), Duration::from_secs(2))
+                .unwrap()
+                .unwrap();
+            assert_eq!(status.queue_capacity, 1024);
+            assert_eq!(status.watchdog_trips, 0, "the loop heartbeats (R83)");
+            oldest = oldest.max(status.last_heartbeat_age_ms);
+        }
+        assert!(oldest < 500, "a heartbeat was {oldest} ms old");
+        // Spec section 5.6: the job queue is bounded; a full queue refuses
+        // at once.
+        let (hold, held) = mpsc::sync_channel::<()>(0);
+        let (entered, entered_rx) = mpsc::sync_channel(1);
+        engine
+            .run(move |_| {
+                let _ = entered.send(());
+                let _ = held.recv_timeout(Duration::from_secs(2));
+            })
             .unwrap();
-        assert_eq!(status.queue_capacity, 1024);
-        assert_eq!(status.watchdog_trips, 0, "the loop heartbeats (R83)");
-        assert!(status.last_heartbeat_age_ms < 1000);
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let mut queued = 0;
+        let refused = loop {
+            match engine.run(|_| {}) {
+                Ok(()) => queued += 1,
+                Err(error) => break error,
+            }
+            assert!(queued <= JOB_CAPACITY);
+        };
+        drop(hold);
+        assert_eq!(refused, CallError::Full);
+        assert_eq!(queued, JOB_CAPACITY);
+        // The queued jobs drain in bounded passes, then a call answers.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let answer = loop {
+            match engine.call(|_| 7, Duration::from_secs(2)) {
+                Err(CallError::Full) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                other => break other,
+            }
+        };
+        assert_eq!(answer, Ok(7));
         assert!(engine.stop().is_ok());
         let events = events.lock().unwrap();
         assert!(
@@ -2367,6 +2611,48 @@ mod tests {
         displays: Vec<ShimDisplay>,
         display_reads: u32,
         tap: bool,
+        /// What `set_mode` and the posts answer (R143 tests).
+        call_error: Option<ShimError>,
+        permissions_error: Option<ShimError>,
+        /// The last `set_mode`.
+        mode: Option<(TapMode, u64)>,
+        cursor: LocalPoint,
+        /// The last event `seq` handed out, as the shim numbers (R54).
+        seq: u64,
+        /// Latched like [`DeskInput`] does ([`latch_fault`]).
+        fault: Option<AdapterFailure>,
+        /// The order of heartbeats and tap starts.
+        log: Vec<&'static str>,
+    }
+
+    impl Fake {
+        /// A passed hardware motion to local (x, 50), numbered and stamped
+        /// with the mode generation as the shim does (R50, R54).
+        fn motion(&mut self, x: f64, dx: f64, now: u64) {
+            self.seq += 1;
+            self.cursor = LocalPoint { x, y: 50.0 };
+            self.records.push_back(ShimRecord {
+                seq: self.seq,
+                t_capture_ns: now,
+                mode_gen: self.mode.map_or(0, |(_, generation)| generation),
+                kind: RecordKind::Event as u32,
+                cg_type: 5,
+                x,
+                y: 50.0,
+                dx,
+                origin: Origin::Hardware as u8,
+                disposition: Disposition::Passed as u8,
+                ..ShimRecord::default()
+            });
+        }
+
+        fn answer<T>(&mut self, value: T) -> ShimResult<T> {
+            let result = match self.call_error {
+                Some(error) => Err(error),
+                None => Ok(value),
+            };
+            latch_fault(&mut self.fault, result)
+        }
     }
 
     fn granted() -> InputPermissions {
@@ -2380,13 +2666,15 @@ mod tests {
     }
 
     impl Shim for Fake {
-        fn set_mode(&mut self, _: TapMode, _: u64) -> ShimResult<()> {
-            Ok(())
+        fn set_mode(&mut self, mode: TapMode, generation: u64) -> ShimResult<()> {
+            self.mode = Some((mode, generation));
+            self.answer(())
         }
         fn ack_restore(&mut self, _: u64) -> ShimResult<()> {
             Ok(())
         }
         fn tap_start(&mut self, _: TapLocation, _: TapOption, mask: u64) -> ShimResult<u64> {
+            self.log.push("tap_start");
             self.tap = true;
             Ok(mask)
         }
@@ -2412,6 +2700,7 @@ mod tests {
             Ok(!self.records.is_empty())
         }
         fn heartbeat(&mut self) -> ShimResult<()> {
+            self.log.push("heartbeat");
             self.heartbeats += 1;
             Ok(())
         }
@@ -2427,7 +2716,7 @@ mod tests {
             _: u8,
             _: u64,
         ) -> ShimResult<Posted> {
-            Ok(Posted::Done)
+            self.answer(Posted::Done)
         }
         fn post_button(
             &mut self,
@@ -2437,13 +2726,13 @@ mod tests {
             _: u8,
             _: u64,
         ) -> ShimResult<Posted> {
-            Ok(Posted::Done)
+            self.answer(Posted::Done)
         }
         fn post_scroll(&mut self, _: LocalPoint, _: &ScrollPost, _: u64) -> ShimResult<Posted> {
-            Ok(Posted::Done)
+            self.answer(Posted::Done)
         }
         fn post_key(&mut self, _: u16, _: bool, _: bool, _: u64, _: u8) -> ShimResult<Posted> {
-            Ok(Posted::Done)
+            self.answer(Posted::Done)
         }
         fn release_all(&mut self, _: Option<LocalPoint>) -> ShimResult<u32> {
             Ok(0)
@@ -2476,7 +2765,7 @@ mod tests {
             Ok(())
         }
         fn cursor_location(&mut self) -> ShimResult<LocalPoint> {
-            Ok(LocalPoint::default())
+            Ok(self.cursor)
         }
         fn displays(&mut self) -> ShimResult<Vec<ShimDisplay>> {
             self.display_reads += 1;
@@ -2510,7 +2799,10 @@ mod tests {
             Ok(0.0)
         }
         fn permissions(&mut self) -> ShimResult<InputPermissions> {
-            Ok(granted())
+            match self.permissions_error {
+                Some(error) => latch_fault(&mut self.fault, Err(error)),
+                None => Ok(granted()),
+            }
         }
         fn request(&mut self, _: PermissionRequest) -> ShimResult<InputPermissions> {
             Ok(granted())
@@ -2520,6 +2812,9 @@ mod tests {
     impl EngineShim for Fake {
         fn tap_running(&self) -> bool {
             self.tap
+        }
+        fn fault(&self) -> Option<AdapterFailure> {
+            self.fault
         }
     }
 
@@ -2662,8 +2957,12 @@ mod tests {
         assert_eq!(engine.turn(), Turn::Idle);
     }
 
-    /// R143: a sequence gap beyond what the shim dropped in mode Pass is an
-    /// adapter failure; one it accounts for is not.
+    /// R143, F12: a sequence gap beyond what the shim counts in
+    /// `dropped_pass` is an adapter failure; one it accounts for is not.
+    /// The records are numbered as the shim numbers them: an overflow that
+    /// ends suppression consumes the number of the event it could not
+    /// record, counts it in `dropped_pass`, and raises `OVERFLOW` as a
+    /// notice with `seq` 0.
     #[test]
     fn record_gaps_the_shim_cannot_explain_stop_the_adapter() {
         for (dropped_pass, turn) in [
@@ -2672,11 +2971,227 @@ mod tests {
         ] {
             let mut shim = Fake::default();
             shim.status.dropped_pass = dropped_pass;
-            shim.records.push_back(notice(1, Notice::DisplaysChanged));
-            shim.records.push_back(notice(3, Notice::DisplaysChanged));
+            shim.status.overflow_escapes = 1;
+            for raw in [
+                c_event(1, 10),
+                c_notice(Notice::Overflow, 0),
+                c_event(3, 11),
+            ] {
+                shim.records.push_back(record_from_c(&raw));
+            }
             let (mut engine, _, _) = harness(shim);
             assert_eq!(engine.turn(), turn, "dropped_pass {dropped_pass}");
         }
+    }
+
+    fn desk_panel(device: DeviceId, x: f64) -> Panel {
+        Panel {
+            id: Panel::id_for(&device, &format!("DISPLAY-{x}")),
+            device,
+            name: String::new(),
+            local: Rect::new(0.0, 0.0, 100.0, 100.0),
+            frame: Rect::new(x, 0.0, 100.0, 100.0),
+        }
+    }
+
+    /// R73, R96: a display change while Mac-A sends releases its stream on
+    /// Mac-B, returns the cursor home and releases the stream that injects
+    /// on Mac-A, all on the engine thread and before the new panels are
+    /// reported; nothing routes afterwards until the desk re-arms.
+    #[test]
+    fn a_display_change_pauses_before_the_panels_are_reported() {
+        let mac_a = DeviceId([0xA1; 32]);
+        let mac_b = DeviceId([0xB2; 32]);
+        let (mut engine, events, clock) = harness(Fake {
+            displays: vec![display("DISPLAY-1", 100.0)],
+            ..Fake::default()
+        });
+        engine.start();
+        engine.streams = Streams::new(Topology::new(vec![
+            desk_panel(mac_a, 0.0),
+            desk_panel(mac_b, 100.0),
+        ]));
+        let epoch = Epoch([9; 16]);
+        engine.source.arm(&mut engine.shim, epoch, &engine.streams);
+        let now = engine.now_ns();
+        engine
+            .target
+            .open_stream(&mut engine.shim, &mac_b, epoch, 1, now)
+            .unwrap();
+        // Mac-A's own motion claims, then crosses its right edge.
+        for x in [50.0, 99.0] {
+            clock.advance(MS);
+            let now = engine.now_ns();
+            engine.shim.motion(x, 2.0, now);
+            assert_eq!(engine.turn(), Turn::Idle);
+        }
+        assert_eq!(engine.source.target(), Some(mac_b), "Mac-A sends to Mac-B");
+        assert_eq!(engine.shim.mode.map(|(m, _)| m), Some(TapMode::Suppress));
+        events.lock().unwrap().clear();
+
+        clock.advance(MS);
+        engine.shim.displays = vec![display("DISPLAY-1", 1920.0)];
+        engine
+            .shim
+            .records
+            .push_back(notice(0, Notice::DisplaysChanged));
+        assert_eq!(engine.turn(), Turn::Idle);
+        let seen = std::mem::take(&mut *events.lock().unwrap());
+        let release = seen
+            .iter()
+            .position(|e| {
+                matches!(e, EngineEvent::Output(Outgoing::Release { target, event })
+                    if *target == mac_b && event.body == DeskBody::ReleaseAll)
+            })
+            .expect("Mac-B is told to release");
+        let reported = seen
+            .iter()
+            .position(|e| matches!(e, EngineEvent::Panels(_)))
+            .expect("the new panels are reported");
+        assert!(release < reported, "{seen:?}");
+        assert_eq!(engine.source.mode(), Mode::Disarmed);
+        assert_eq!(
+            engine.shim.mode.map(|(m, _)| m),
+            Some(TapMode::Pass),
+            "the cursor is home and input passes"
+        );
+        assert_eq!(
+            engine.target.counters().releases[ReleaseTrigger::DisplaysChanged.index()],
+            1
+        );
+
+        // Nothing routes on the old geometry.
+        clock.advance(MS);
+        let now = engine.now_ns();
+        engine.shim.motion(99.0, 2.0, now);
+        assert_eq!(engine.turn(), Turn::Idle);
+        assert!(
+            !events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, EngineEvent::Output(Outgoing::Input { .. })))
+        );
+    }
+
+    /// R143: a shim call that answers `MI_E_INTERNAL`, `MI_E_THREAD` or an
+    /// unknown status stops the adapter even when the engine that made it
+    /// only counts the error: in a job and in a turn.
+    #[test]
+    fn faults_in_calls_the_engines_only_count_stop_the_adapter() {
+        for (error, failure) in [
+            (ShimError::Internal, Some(AdapterFailure::Internal)),
+            (ShimError::Thread, Some(AdapterFailure::Thread)),
+            (ShimError::Unknown(-7), Some(AdapterFailure::Internal)),
+            (ShimError::Locked, None),
+        ] {
+            // A job: arming publishes the mode, whose error the source
+            // engine counts.
+            let (mut engine, _, _) = harness(Fake {
+                call_error: Some(error),
+                ..Fake::default()
+            });
+            assert_eq!(engine.turn(), Turn::Idle);
+            let (jobs, queue) = mpsc::sync_channel::<Job<Fake, TestClock>>(1);
+            jobs.send(Box::new(|e| {
+                e.source.arm(&mut e.shim, Epoch([9; 16]), &e.streams);
+            }))
+            .unwrap();
+            let pass = engine.run_jobs(&queue, &AtomicBool::new(false));
+            assert_eq!(engine.failure(), failure, "{error:?}");
+            let expected = if failure.is_some() {
+                Jobs::Stop
+            } else {
+                Jobs::Empty
+            };
+            assert_eq!(pass, expected, "{error:?}");
+
+            // A turn: the crossing's mode change fails.
+            let mac_a = DeviceId([0xA1; 32]);
+            let (mut engine, _, clock) = harness(Fake::default());
+            engine.streams = Streams::new(Topology::new(vec![
+                desk_panel(mac_a, 0.0),
+                desk_panel(DeviceId([0xB2; 32]), 100.0),
+            ]));
+            engine
+                .source
+                .arm(&mut engine.shim, Epoch([9; 16]), &engine.streams);
+            let now = engine.now_ns();
+            engine.shim.motion(50.0, 2.0, now);
+            assert_eq!(engine.turn(), Turn::Idle);
+            engine.shim.call_error = Some(error);
+            clock.advance(MS);
+            let now = engine.now_ns();
+            engine.shim.motion(99.0, 2.0, now);
+            let turn = failure.map_or(Turn::Idle, Turn::Failed);
+            assert_eq!(engine.turn(), turn, "{error:?}");
+        }
+    }
+
+    /// R102, R143: a permissions read that fails with an adapter failure
+    /// fails readiness and starts no tap.
+    #[test]
+    fn prepare_fails_on_an_adapter_failure() {
+        let (mut engine, _, _) = harness(Fake {
+            permissions_error: Some(ShimError::Thread),
+            ..Fake::default()
+        });
+        assert_eq!(engine.prepare(true).err(), Some(ShimError::Thread));
+        assert_eq!(engine.failure(), Some(AdapterFailure::Thread));
+        assert!(!engine.shim.tap);
+    }
+
+    /// R83: a pass runs at most `JOBS_PER_PASS` jobs and stops early
+    /// once a heartbeat is due; a stop is seen before the next job.
+    #[test]
+    fn job_passes_are_bounded() {
+        let (mut engine, _, clock) = harness(Fake::default());
+        assert_eq!(engine.turn(), Turn::Idle);
+        let ran = Arc::new(AtomicU64::new(0));
+        let (jobs, queue) = mpsc::sync_channel::<Job<Fake, TestClock>>(JOB_CAPACITY);
+        for _ in 0..JOBS_PER_PASS + 3 {
+            let ran = Arc::clone(&ran);
+            jobs.send(Box::new(move |_| {
+                ran.fetch_add(1, Ordering::Relaxed);
+            }))
+            .unwrap();
+        }
+        let stop = AtomicBool::new(false);
+        assert_eq!(engine.run_jobs(&queue, &stop), Jobs::More);
+        assert_eq!(ran.load(Ordering::Relaxed), JOBS_PER_PASS as u64);
+        assert_eq!(engine.run_jobs(&queue, &stop), Jobs::Empty);
+        assert_eq!(ran.load(Ordering::Relaxed), JOBS_PER_PASS as u64 + 3);
+
+        // A job that takes a heartbeat interval ends the pass.
+        for _ in 0..2 {
+            let clock = clock.clone();
+            jobs.send(Box::new(move |_| clock.advance(HEARTBEAT_INTERVAL_NS)))
+                .unwrap();
+        }
+        for _ in 0..2 {
+            assert_eq!(engine.run_jobs(&queue, &stop), Jobs::More);
+            assert_eq!(engine.turn(), Turn::Idle);
+        }
+        assert_eq!(engine.run_jobs(&queue, &stop), Jobs::Empty);
+
+        // A stop runs no further job.
+        let late = Arc::clone(&ran);
+        jobs.send(Box::new(move |_| {
+            late.fetch_add(1, Ordering::Relaxed);
+        }))
+        .unwrap();
+        stop.store(true, Ordering::Release);
+        assert_eq!(engine.run_jobs(&queue, &stop), Jobs::Stop);
+        assert_eq!(ran.load(Ordering::Relaxed), JOBS_PER_PASS as u64 + 3);
+    }
+
+    /// R42, R83: the engine heartbeats right before the tap start, which
+    /// may block for up to 2 s.
+    #[test]
+    fn prepare_heartbeats_before_starting_the_tap() {
+        let (mut engine, _, _) = harness(Fake::default());
+        engine.prepare(true).unwrap();
+        assert_eq!(engine.shim.log, ["heartbeat", "tap_start"]);
     }
 
     /// R72, R73: the first read reports the panels; `DISPLAYS_CHANGED`
