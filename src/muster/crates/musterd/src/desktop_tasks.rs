@@ -75,6 +75,8 @@ impl DesktopTasks {
 
     /// The turn at once, or `None` while another task holds it or waits for
     /// it: background work that must never delay a person's operation.
+    /// Only the macOS composer-suggestion reader uses it (ADR 0442).
+    #[cfg(any(test, target_os = "macos"))]
     pub(crate) fn try_enter(&self) -> Option<Turn> {
         if self.has_waiters() {
             return None;
