@@ -323,7 +323,7 @@ fn item_status(v: &Value) -> &'static str {
 /// output (`tool: output`, `tool (error): …`): its text parts, a
 /// placeholder for each image, audio or resource part, and the error of a
 /// failed call. `None` while there is nothing to show.
-fn mcp_result(v: &Value, tool: &str) -> Option<String> {
+pub(crate) fn mcp_result(v: &Value, tool: &str) -> Option<String> {
     let parts: Vec<String> = v["result"]["content"]
         .as_array()
         .into_iter()
@@ -368,7 +368,7 @@ fn mcp_result(v: &Value, tool: &str) -> Option<String> {
 /// (`diff --git` per file, as the timeline's diff reader splits files).
 /// Paths under the thread's directory are shown relative to it. `None` for
 /// a malformed item.
-fn file_change(v: &Value, cwd: Option<&Path>) -> Option<(String, String)> {
+pub(crate) fn file_change(v: &Value, cwd: Option<&Path>) -> Option<(String, String)> {
     let shown = |path: &str| -> String {
         cwd.and_then(|cwd| Path::new(path).strip_prefix(cwd).ok())
             .filter(|p| !p.as_os_str().is_empty())

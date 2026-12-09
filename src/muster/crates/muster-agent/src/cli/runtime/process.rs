@@ -128,7 +128,11 @@ impl Process {
                         let Some(p) = weak.upgrade() else { break; };
                         if p.deliver(&frame) { continue; }
                         if let Some(runtime) = owner.upgrade() {
-                            if runtime.event(&session, &p.generation, &frame).is_err() { break; }
+                            match runtime.event(&session, &p.generation, &frame) {
+                                Ok(Some(reply)) => { let _ = p.write(reply).await; }
+                                Ok(None) => {}
+                                Err(_) => break,
+                            }
                         } else { break; }
                     }
                     _ = child.wait() => break,

@@ -171,7 +171,7 @@ pub fn has_content(content: &Value, types: &[&str]) -> bool {
 /// A tool result's text: the texts of its parts, else the value itself.
 /// Parts that load tool definitions (`tool_reference`, a tool search's
 /// result) name the tools they loaded.
-fn output_text(value: &Value) -> String {
+pub(crate) fn output_text(value: &Value) -> String {
     match value {
         Value::Array(parts) => {
             let mut texts: Vec<String> = parts
