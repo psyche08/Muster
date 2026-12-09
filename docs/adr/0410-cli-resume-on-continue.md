@@ -185,7 +185,14 @@ The gaps were:
   missing ID, `--bare` with a private `CLAUDE_CONFIG_DIR`, and Codex
   `thread/resume` with and without `excludeTurns`. They ran the CLIs
   directly, not through a Muster build.
-- **Linux CI steps (m4mini container).** Recorded in the pull request.
+- **Linux CI steps (m4mini `muster-linux-build` container).**
+  `scripts/check-layers.py`, `cargo clippy --workspace --tests` and
+  `cargo clippy -p musterd -p muster-platform` passed. Their warnings are
+  pre-existing and in other crates. `cargo test -p muster-agent` did not
+  finish: the host's container service stopped during the run. Restarted
+  from an ssh session, the service could not share the build volume, which
+  the container needs (`Operation not permitted`). It must be restarted from
+  a logged-in session on that host before the Linux tests can run again.
 - **Not verified.** GitHub Actions is disabled for this repository, so no
   hosted CI ran. A signed installed host, and a phone sending to a resumed
   CLI session end to end, are still pending acceptance.
