@@ -46,8 +46,8 @@ use muster_desk::run::{RunError, RunMerge, RunReason, Transition, mint_epoch};
 use muster_desk::validate::Gates;
 use muster_desk::wire::{self, Features, Incoming, ProtocolErrors, Rights, StreamRole};
 use muster_desk::{
-    Delivery, Inventory, Panel, Refusal, ReleaseTrigger, Replica, Stamp, TargetConfig,
-    TargetEngine, Tile,
+    Delivery, DeskDoc, Inventory, Panel, Refusal, ReleaseTrigger, Replica, Shim, Stamp,
+    TargetConfig, TargetEngine, Tile,
 };
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
@@ -86,6 +86,8 @@ const RETIRED: usize = 8;
 const PARKED: usize = 4;
 /// `Invite` per peer (§4.7).
 const INVITE_EVERY: Duration = Duration::from_secs(60);
+/// `Inventory` and `DeskDoc` application per peer (§4.7).
+const APPLY_EVERY: Duration = Duration::from_millis(100);
 /// How long after a lost link this Mac goes back to the Mac it was on, once
 /// the link returns (§4.6 step 5). Until the adapter's capture tells
 /// whether the person still pushes into that Mac's tile (S9), this window
@@ -155,6 +157,80 @@ struct PeerState {
     errors: u32,
     /// The last invite kept from the peer, for the rate limit.
     invited: Option<(Instant, u64)>,
+    /// The peer's `Inventory` and `DeskDoc` waiting for their turn.
+    applying: Applying,
+}
+
+/// One peer's `Inventory` and `DeskDoc` application (§4.7): at most one
+/// turn every [`APPLY_EVERY`]. A frame that arrives before the peer's next
+/// turn waits for it, and a later frame of its kind takes its place, so the
+/// latest wins. A turn applies the waiting `Inventory` first, then the
+/// waiting `DeskDoc`, the order a `Hello` sends them in, so a document is
+/// never judged against displays older than the ones sent before it.
+#[derive(Default)]
+struct Applying {
+    last: Option<Instant>,
+    /// The latest inventory and the link session it came on.
+    inventory: Option<(u64, Inventory)>,
+    /// The latest document and the link it came on, which hears the answer.
+    doc: Option<(u64, DeskDoc)>,
+    /// Turns taken, for the tests.
+    turns: u32,
+}
+
+/// What one turn applies.
+type Turn = (Option<(u64, Inventory)>, Option<(u64, DeskDoc)>);
+
+impl Applying {
+    /// Keeps `next` unless the waiting inventory is newer: one from a later
+    /// link session, or a higher `rev` on the same one (the replica would
+    /// drop a lower one there as a duplicate anyway).
+    fn offer_inventory(&mut self, session: u64, next: Inventory) {
+        self.inventory = Some(match self.inventory.take() {
+            Some((kept, waiting))
+                if kept > session || (kept == session && waiting.rev > next.rev) =>
+            {
+                (kept, waiting)
+            }
+            _ => (session, next),
+        });
+    }
+
+    /// Keeps the latest of each register: the layout with the higher layout
+    /// stamp and the run with the higher run stamp, as the replica's merge
+    /// of both would, so a document that arrived first on the peer's other
+    /// link is not lost to an older one that arrives after it.
+    fn offer_doc(&mut self, link: u64, next: DeskDoc) {
+        let doc = match self.doc.take() {
+            None => next,
+            Some((_, mut kept)) => {
+                if next.layout >= kept.layout {
+                    kept.layout = next.layout;
+                    kept.tiles = next.tiles;
+                    kept.applied = next.applied;
+                }
+                if next.run.stamp >= kept.run.stamp {
+                    kept.run = next.run;
+                }
+                kept
+            }
+        };
+        self.doc = Some((link, doc));
+    }
+
+    /// The waiting frames, once the peer's turn has come.
+    fn turn(&mut self, now: Instant) -> Option<Turn> {
+        let waiting = self.inventory.is_some() || self.doc.is_some();
+        let ready = self
+            .last
+            .is_none_or(|at| now.saturating_duration_since(at) >= APPLY_EVERY);
+        if !waiting || !ready {
+            return None;
+        }
+        self.last = Some(now);
+        self.turns = self.turns.saturating_add(1);
+        Some((self.inventory.take(), self.doc.take()))
+    }
 }
 
 enum Source {
@@ -202,6 +278,8 @@ pub(crate) struct Engine {
     diagnostics: Diagnostics,
     /// The document changed since it was last persisted.
     dirty: bool,
+    /// Members whose last inventory changed since it was last persisted.
+    unsaved: BTreeSet<DeviceId>,
     /// The Mac this Mac was sending to when its link was lost, and until
     /// when to go back to it (§4.6 step 5).
     resume: Option<(DeviceId, Instant)>,
@@ -291,6 +369,7 @@ impl Engine {
             last_revoke: None,
             diagnostics: Diagnostics::new(0, super::now_ms()),
             dirty: true,
+            unsaved: BTreeSet::new(),
             resume: None,
             invites: HashMap::new(),
             enabled,
@@ -630,6 +709,20 @@ impl Engine {
         // The target's `Status` follows from the next tick.
     }
 
+    /// Closes link `id` without waiting for its writer: a writer that is
+    /// stuck, a peer that stopped reading or answering, or one that broke
+    /// the protocol gets no more frames, and the control stream is reset at
+    /// once, even in the middle of a write.
+    fn abort_link(&mut self, id: u64, code: u32, why: &str) {
+        if let Some(link) = self.links.get(&id) {
+            link.control.abort(code);
+        }
+        self.close_link(id, code, why);
+    }
+
+    /// Closes link `id` in order: its writer sends what is queued, then
+    /// finishes the control stream (resets it for any code but
+    /// [`CLOSE_CODE`]).
     fn close_link(&mut self, id: u64, code: u32, why: &str) {
         let Some(link) = self.links.remove(&id) else {
             return;
@@ -644,7 +737,8 @@ impl Engine {
             link.peer.short()
         );
         link.control.close(code);
-        // The writer finishes what is queued; the rest stops now.
+        // The writer finishes what is queued, unless the link was aborted;
+        // the rest stops now.
         for task in link.tasks.iter().skip(1) {
             task.abort();
         }
@@ -718,7 +812,7 @@ impl Engine {
             let (peer, dir) = (link.peer, link.dir);
             self.diagnostics
                 .dropped(peer, dir.direction(), v1::DeskDropBucket::ControlFull);
-            self.close_link(id, CLOSE_CODE, "its control queue is full");
+            self.abort_link(id, CLOSE_CODE, "its control queue is full");
         }
     }
 
@@ -738,7 +832,7 @@ impl Engine {
         }
         if close {
             log::warn!("desk: {} sent too many malformed frames", peer.short());
-            self.close_link(id, PROTOCOL_CODE, "protocol errors");
+            self.abort_link(id, PROTOCOL_CODE, "protocol errors");
         }
     }
 
@@ -826,7 +920,8 @@ impl Engine {
     }
 
     /// An `Inventory` from `peer`: authoritative about the connection peer
-    /// only, whatever the frame says (§4.8).
+    /// only, whatever the frame says (§4.8). A malformed one is a protocol
+    /// error at once; a valid one waits for the peer's turn (§4.7).
     fn inventory(
         &mut self,
         daemon: &Arc<Daemon>,
@@ -841,19 +936,95 @@ impl Engine {
                 return;
             }
         };
-        let session = self.peers.get(&peer).map_or(0, |p| p.session);
+        let state = self.peers.entry(peer).or_default();
+        let session = state.session;
+        state.applying.offer_inventory(session, inventory);
+        self.apply_turn(daemon, peer, Instant::now());
+    }
+
+    /// A `DeskDoc` from `peer`: only from a Mac this Mac holds an entry for
+    /// (§4.1); stamps never say who sent it. Like an `Inventory` it waits
+    /// for the peer's turn (§4.7).
+    fn doc(&mut self, daemon: &Arc<Daemon>, id: u64, peer: DeviceId, doc: proto::DeskDoc) {
+        if !self.doc_allowed(daemon, id, peer) {
+            return;
+        }
+        let doc = match wire::doc_from_wire(&doc) {
+            Ok(doc) => doc,
+            Err(error) => {
+                self.protocol_error(id, &error);
+                return;
+            }
+        };
+        self.peers
+            .entry(peer)
+            .or_default()
+            .applying
+            .offer_doc(id, doc);
+        self.apply_turn(daemon, peer, Instant::now());
+    }
+
+    /// Whether a document from `peer` counts here; one that does not is
+    /// dropped and counted (`DOC_WITHOUT_ENTRY`).
+    fn doc_allowed(&mut self, daemon: &Arc<Daemon>, id: u64, peer: DeviceId) -> bool {
+        if policy::entry(&daemon.policy().read().unwrap(), &peer) {
+            return true;
+        }
+        let dir = self.links.get(&id).map_or(Dir::In, |l| l.dir);
+        self.diagnostics
+            .dropped(peer, dir.direction(), v1::DeskDropBucket::DocWithoutEntry);
+        log::debug!(
+            "desk: ignored a desk document from {}: no entry here",
+            peer.short()
+        );
+        false
+    }
+
+    /// Applies what `peer` sent if its turn has come (§4.7).
+    fn apply_turn(&mut self, daemon: &Arc<Daemon>, peer: DeviceId, now: Instant) {
+        let Some((inventory, doc)) = self
+            .peers
+            .get_mut(&peer)
+            .and_then(|state| state.applying.turn(now))
+        else {
+            return;
+        };
+        if let Some((session, inventory)) = inventory {
+            self.apply_inventory(daemon, peer, session, inventory);
+        }
+        if let Some((id, doc)) = doc {
+            // The entry may have gone while the document waited.
+            if self.doc_allowed(daemon, id, peer) {
+                self.apply_doc(id, peer, doc);
+            }
+        }
+    }
+
+    /// Every peer whose turn came while its frames waited.
+    fn apply_waiting(&mut self, daemon: &Arc<Daemon>, now: Instant) {
+        let waiting: Vec<DeviceId> = self
+            .peers
+            .iter()
+            .filter(|(_, state)| state.applying.inventory.is_some() || state.applying.doc.is_some())
+            .map(|(peer, _)| *peer)
+            .collect();
+        for peer in waiting {
+            self.apply_turn(daemon, peer, now);
+        }
+    }
+
+    fn apply_inventory(
+        &mut self,
+        daemon: &Arc<Daemon>,
+        peer: DeviceId,
+        session: u64,
+        inventory: Inventory,
+    ) {
         match self.replica.receive_inventory(peer, session, inventory) {
             Ok(InventoryMerge::Applied) => {
-                // Kept for the peer's tiles while it is disconnected (§9).
-                if let Some(latest) = self.replica.cached_inventory(&peer) {
-                    let latest = wire::inventory_to_wire(latest);
-                    let edit = daemon.desk.edit();
-                    if let Err(error) =
-                        DeskStore::new(daemon.store()).put_inventory(&edit, &peer, &latest)
-                    {
-                        log::warn!("desk: displays of {} not persisted: {error}", peer.short());
-                    }
-                }
+                // Kept for the peer's tiles while it is disconnected (§9),
+                // written with the next tick.
+                self.unsaved.insert(peer);
                 let entry = policy::entry(&daemon.policy().read().unwrap(), &peer);
                 if entry && !self.placed(&peer) {
                     self.rearrange();
@@ -880,26 +1051,9 @@ impl Engine {
         want == have
     }
 
-    /// A `DeskDoc` from `peer`: only from a Mac this Mac holds an entry for
-    /// (§4.1); stamps never say who sent it.
-    fn doc(&mut self, daemon: &Arc<Daemon>, id: u64, peer: DeviceId, doc: proto::DeskDoc) {
-        if !policy::entry(&daemon.policy().read().unwrap(), &peer) {
-            let dir = self.links.get(&id).map_or(Dir::In, |l| l.dir);
-            self.diagnostics
-                .dropped(peer, dir.direction(), v1::DeskDropBucket::DocWithoutEntry);
-            log::debug!(
-                "desk: ignored a desk document from {}: no entry here",
-                peer.short()
-            );
-            return;
-        }
-        let doc = match wire::doc_from_wire(&doc) {
-            Ok(doc) => doc,
-            Err(error) => {
-                self.protocol_error(id, &error);
-                return;
-            }
-        };
+    /// Merges a document from `peer` that came on link `id`: an older one is
+    /// answered there, a newer one forwarded to every other peer.
+    fn apply_doc(&mut self, id: u64, peer: DeviceId, doc: DeskDoc) {
         let received = match self.replica.receive(peer, doc) {
             Ok(received) => received,
             Err(error) => {
@@ -1081,18 +1235,19 @@ impl Engine {
         if let Some(replaced) = decision.replaced {
             self.ended(replaced);
         }
-        let frame = wire::answer_to_wire(&decision.answer);
-        match decision.answer {
+        let answer = open_admitted(
+            &mut self.seat,
+            &mut self.target,
+            &mut self.adapter,
+            &peer,
+            enter.epoch,
+            decision.answer,
+            local,
+            now_ns,
+        );
+        let frame = wire::answer_to_wire(&answer);
+        match answer {
             Answer::Admit { generation, .. } => {
-                if let Err(refusal) = self.target.open_stream(
-                    &mut self.adapter,
-                    &peer,
-                    enter.epoch,
-                    generation,
-                    now_ns,
-                ) {
-                    log::warn!("desk: stream of {} not opened: {refusal:?}", peer.short());
-                }
                 log::info!("desk: admitted {} (generation {generation})", peer.short());
                 if self.admit_delay.is_zero() {
                     self.push(id, frame);
@@ -1648,6 +1803,9 @@ impl Engine {
             self.push(id, frame);
         }
 
+        // Inventories and documents whose peer's turn has come (§4.7).
+        self.apply_waiting(daemon, now);
+
         for state in self.peers.values_mut() {
             let (expired, waiting) = state
                 .parked
@@ -1715,8 +1873,23 @@ impl Engine {
         self.publish_changes(daemon);
     }
 
-    /// Writes the document to kv `desk.doc` if it changed (§9).
+    /// Writes the members' inventories that changed to kv
+    /// `desk.inventory.<device>`, and the document to kv `desk.doc` if it
+    /// changed (§9).
     fn persist(&mut self, daemon: &Arc<Daemon>) {
+        if !self.unsaved.is_empty() {
+            let edit = daemon.desk.edit();
+            let kv = DeskStore::new(daemon.store());
+            for peer in std::mem::take(&mut self.unsaved) {
+                let Some(latest) = self.replica.cached_inventory(&peer) else {
+                    continue;
+                };
+                if let Err(error) = kv.put_inventory(&edit, &peer, &wire::inventory_to_wire(latest))
+                {
+                    log::warn!("desk: displays of {} not persisted: {error}", peer.short());
+                }
+            }
+        }
         if !self.dirty {
             return;
         }
@@ -1863,8 +2036,10 @@ impl Engine {
                 close.push((*id, "its control queue is full"));
             }
         }
+        // A silent peer reads nothing either, and a blocked or full queue
+        // will not drain: none of them waits for its writer.
         for (id, why) in close {
-            self.close_link(id, CLOSE_CODE, why);
+            self.abort_link(id, CLOSE_CODE, why);
         }
     }
 
@@ -2125,9 +2300,14 @@ impl Engine {
     }
 
     /// This Mac's displays changed: a new inventory to every link at once
-    /// (§4.6 step 4), the visitor sent home if a display it entered under
-    /// changed, and a re-arrange.
+    /// (§4.6 step 4) and a re-arrange. A change in the usable display set,
+    /// any display added, removed, moved or resized in this Mac's own
+    /// coordinates, also ends every stream that touches this Mac before a
+    /// point computed from the old geometry is used again (R73, §5.7): the
+    /// visitor is revoked with `DISPLAY_CHANGED`, and this Mac's own input
+    /// comes home from another Mac, releasing what it held there.
     fn displays_changed(&mut self, daemon: &Arc<Daemon>, displays: Vec<FakeDisplay>) {
+        let before = geometry(&self.inventory);
         self.adapter.set_displays(displays);
         self.inventory = Inventory {
             rev: next_inventory_rev(daemon),
@@ -2141,22 +2321,13 @@ impl Engine {
         for id in ids {
             self.push(id, F::Inventory(frame.clone()));
         }
-        let pinned_gone = self.seat.visitor().is_some_and(|visitor| {
-            visitor
-                .panels()
-                .iter()
-                .filter(|p| p.device == self.me)
-                .any(|p| {
-                    !self.inventory.panels.iter().any(|d| {
-                        Panel::id_for(&self.me, &d.uuid) == p.id
-                            && d.local.width == p.local.width
-                            && d.local.height == p.local.height
-                    })
-                })
-        });
-        if pinned_gone {
+        if geometry(&self.inventory) != before {
             if let Some(ended) = self.seat.revoke(Reason::DisplayChanged) {
                 self.ended(ended);
+            }
+            if !matches!(self.source, Source::Home) {
+                log::info!("desk: this Mac's displays changed; back home");
+                self.go_home(Reason::DisplayChanged, true);
             }
         }
         self.dirty = true;
@@ -2179,6 +2350,10 @@ impl Engine {
             )
         };
         let visitor = self.seat.visitor();
+        // A visitor here outranks this Mac's own input on another Mac: both
+        // hold at once while this Mac sends during a visit (R145), and the
+        // visit is what the person at this Mac must notice (menu-bar-ui
+        // §2.3, desk-and-displays §8.2).
         let mode = if !enabled {
             if interrupted {
                 v1::DeskMode::Interrupted
@@ -2187,14 +2362,14 @@ impl Engine {
             }
         } else if !run_active {
             v1::DeskMode::Stopped
-        } else if matches!(self.source, Source::Sending { .. }) {
-            v1::DeskMode::Sending
         } else if let Some(visitor) = visitor {
             if visitor.pointer_only() {
                 v1::DeskMode::ReceivingPointer
             } else {
                 v1::DeskMode::Receiving
             }
+        } else if matches!(self.source, Source::Sending { .. }) {
+            v1::DeskMode::Sending
         } else if !reasons.is_empty() {
             v1::DeskMode::Unavailable
         } else {
@@ -2336,6 +2511,8 @@ impl Engine {
                     incompatible: state.incompatible_until.is_some_and(|until| now < until),
                     protocol_errors: state.errors,
                     status: state.status.as_ref().map(|s| s.reasons.clone()),
+                    inventory_rev: self.replica.cached_inventory(id).map(|i| i.rev),
+                    turns: state.applying.turns,
                 }
             })
             .collect();
@@ -2356,6 +2533,51 @@ impl Engine {
     }
 }
 
+/// Opens the stream of a visitor the seat admitted in the target engine.
+/// If the engine cannot take it, the admission ends before the source hears
+/// of it, and the source is refused instead: an `Admit` with no stream
+/// behind it would drop every event the source sends and hold the seat
+/// until its silence ran out.
+#[allow(clippy::too_many_arguments)]
+fn open_admitted<S: Shim + ?Sized>(
+    seat: &mut Seat,
+    target: &mut TargetEngine,
+    shim: &mut S,
+    peer: &DeviceId,
+    epoch: Epoch,
+    answer: Answer,
+    local: Option<LocalUse>,
+    now_ns: u64,
+) -> Answer {
+    let Answer::Admit {
+        request,
+        generation,
+        ..
+    } = answer
+    else {
+        return answer;
+    };
+    let Err(refusal) = target.open_stream(shim, peer, epoch, generation, now_ns) else {
+        return answer;
+    };
+    let reason = match refusal {
+        Refusal::TooManyStreams => Reason::Busy,
+        _ => Reason::AdapterDown,
+    };
+    log::warn!(
+        "desk: stream of {} not opened ({refusal:?}); refused",
+        peer.short()
+    );
+    // Nothing was opened for it, so nothing is released, and the source,
+    // which never learned the generation, is sent no `Revoke`.
+    let _ = seat.revoke(reason);
+    Answer::Refuse {
+        request,
+        reason,
+        occupancy: seat.occupancy(local, now_ns),
+    }
+}
+
 /// The reconnect backoff: 1, 2, 4, then 8 s (§4.6).
 fn backoff(attempts: u32) -> Duration {
     Duration::from_secs(1 << attempts.min(3))
@@ -2363,6 +2585,18 @@ fn backoff(attempts: u32) -> Duration {
 
 fn reason(code: i32) -> Reason {
     wire::reason_from_wire(code).unwrap_or(Reason::None)
+}
+
+/// This Mac's usable display set as R73 compares it: each display's UUID
+/// and its rectangle in this Mac's own coordinates.
+fn geometry(inventory: &Inventory) -> Vec<(String, muster_desk::Rect)> {
+    let mut panels: Vec<(String, muster_desk::Rect)> = inventory
+        .panels
+        .iter()
+        .map(|p| (p.uuid.clone(), p.local))
+        .collect();
+    panels.sort_by(|a, b| a.0.cmp(&b.0));
+    panels
 }
 
 /// Bumps the persisted `Inventory.rev` counter (§4.6, §9).
@@ -2467,11 +2701,115 @@ fn frame_name(frame: &F) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use muster_desk::admission::{Conditions, Granted};
+    use muster_desk::target::MAX_STREAMS;
+    use muster_desk::{Rect, Topology};
+
     use super::*;
+
+    const MAC_A: DeviceId = DeviceId([1; 32]);
+    const MAC_B: DeviceId = DeviceId([2; 32]);
 
     #[test]
     fn reconnect_backoff_doubles_to_eight_seconds() {
         let delays: Vec<u64> = (0..6).map(|n| backoff(n).as_secs()).collect();
         assert_eq!(delays, vec![1, 2, 4, 8, 8, 8]);
+    }
+
+    /// An admission whose stream the target engine cannot open ends at
+    /// once, and the source is refused instead of admitted: the seat is
+    /// free for the next Mac, and nothing was injected.
+    #[test]
+    fn admission_without_a_stream_is_refused() {
+        let display = FakeDisplay::new("A-display", 1000.0, 700.0);
+        let mut adapter = FakeAdapter::ready(vec![display.clone()]);
+        let topology = Topology::new(vec![Panel {
+            id: Panel::id_for(&MAC_A, &display.uuid),
+            device: MAC_A,
+            name: String::new(),
+            local: display.bounds,
+            frame: Rect::new(0.0, 0.0, 1000.0, 700.0),
+        }]);
+        let conditions = Conditions {
+            adapter: adapter.readiness(),
+            enabled: true,
+            run_active: true,
+            ..Conditions::default()
+        };
+        let facts = Facts {
+            peer: MAC_B,
+            link: 7,
+            link_current: true,
+            candidate: true,
+            entry: true,
+            path: Path::Direct,
+            allow_relay: false,
+            run_epoch: Epoch([0; 16]),
+            layout: Stamp::ZERO,
+            topology: &topology,
+            granted: Granted {
+                input: true,
+                pointer_placement: false,
+            },
+            conditions: &conditions,
+            local: None,
+            now_ns: 1,
+        };
+        let enter = Enter {
+            request: 9,
+            epoch: Epoch([0; 16]),
+            layout: Stamp::ZERO,
+            at: DeskPoint { x: 10.0, y: 10.0 },
+            pointer_only: false,
+        };
+        // The target engine already holds as many streams as it takes.
+        let mut target = TargetEngine::new(MAC_A, TargetConfig::default());
+        for n in 0..MAX_STREAMS {
+            let other = DeviceId([u8::try_from(n + 10).unwrap(); 32]);
+            target
+                .open_stream(&mut adapter, &other, Epoch([0; 16]), 1, 1)
+                .unwrap();
+        }
+        let mut seat = Seat::new(MAC_A);
+        let decision = seat.enter(&facts, &enter);
+        assert!(matches!(decision.answer, Answer::Admit { .. }));
+        let answer = open_admitted(
+            &mut seat,
+            &mut target,
+            &mut adapter,
+            &MAC_B,
+            enter.epoch,
+            decision.answer,
+            None,
+            1,
+        );
+        assert_eq!(
+            answer,
+            Answer::Refuse {
+                request: 9,
+                reason: Reason::Busy,
+                occupancy: Occupancy::Free,
+            }
+        );
+        assert!(seat.visitor().is_none());
+        assert!(adapter.log().lock().unwrap().is_empty());
+
+        // With room in the target engine the same Enter is admitted, and
+        // its stream is open.
+        let mut target = TargetEngine::new(MAC_A, TargetConfig::default());
+        let decision = seat.enter(&facts, &enter);
+        let answer = open_admitted(
+            &mut seat,
+            &mut target,
+            &mut adapter,
+            &MAC_B,
+            enter.epoch,
+            decision.answer,
+            None,
+            1,
+        );
+        assert_eq!(answer, decision.answer);
+        assert!(matches!(answer, Answer::Admit { .. }));
+        assert_eq!(seat.visitor().map(|v| v.source()), Some(MAC_B));
     }
 }

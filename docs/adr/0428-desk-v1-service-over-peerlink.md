@@ -36,14 +36,14 @@ keeps a signed roster. So the desk needs:
 This slice builds all of it against a fake input adapter. Real capture and
 injection, availability from the session signals, and permissions are S9.
 
-The slice landed in three commits:
+The slice landed in three commits and a review round:
 
 1. the protocol, framing and admission;
 2. the musterd service with the fake adapter;
-3. this one: replication, invites, the owner's requests, diagnostics and
-   the CLI.
+3. replication, invites, the owner's requests, diagnostics and the CLI;
+4. the fixes from two reviews (the last section of the Decision).
 
-This record covers all three.
+This record covers all of them.
 
 ## Decision
 
@@ -78,7 +78,11 @@ This record covers all three.
   7. the entry point.
 
   An admission pins the panels it entered under until it ends, so an Apply
-  never moves a pointer that is already in use (§5.10).
+  never moves a pointer that is already in use (§5.10). If the target
+  engine cannot open the admitted stream, the admission ends before the
+  source hears of it, and the source gets `Refuse` (`BUSY` when the engine
+  holds all the streams it takes, `ADAPTER_DOWN` otherwise) instead of an
+  `Admit` with no stream behind it.
 
   An admission ends on any of:
   - `Leave` or `ReleaseAll`;
@@ -107,7 +111,9 @@ This record covers all three.
   - An input stream that arrives first waits up to 500 ms, then closes.
   - A new control `Hello` ends the old slot's admission first.
 - **Old peers.** A peer that takes the stream and drops it before the
-  `Hello` reply is marked incompatible for 60 s.
+  `Hello` reply is marked incompatible for 60 s. A reply that does not
+  come within 2 s is retried with the reconnect backoff instead (see
+  Departures).
 - **Liveness and timing:**
   - Heartbeats every 250 ms while entering or admitted, and every 1 s
     otherwise.
@@ -116,12 +122,28 @@ This record covers all three.
     answered with `ReleaseAll` and `Leave`.
   - At most 20 `Enter`s a second are accepted.
   - Reconnect backoff doubles to 8 s.
-- **Bounded outboxes:**
+- **Bounded queues (§4.7):**
   - A link closes with more than 64 queued control frames, or with a
     writer stuck for over 1 s.
   - The source's input queue holds 256 events per link. When it is full,
-    motion coalesces into the motion before it, and any other event that
-    does not fit is counted.
+    motion coalesces into the motion before it. A discrete event that does
+    not fit is counted (`INPUT_OVERLOADED`), and the source sends
+    `ReleaseAll` and `Leave` on the control stream and goes Home with
+    `OVERLOADED`, so the target releases everything it held.
+  - Each peer's `Inventory` and `DeskDoc` frames are applied at most once
+    every 100 ms. A malformed frame is a protocol error at once, and a
+    `DeskDoc` from a Mac without an entry is dropped and counted at once; a
+    valid frame that arrives before the peer's next turn waits for it. The
+    latest wins: a waiting inventory is replaced by a newer one (a later
+    link, or a higher `rev` on the same link), and a waiting document keeps
+    the newer layout and the newer run of the two. A turn applies the
+    inventory first, then the document, in the order a `Hello` sends them.
+    Inventories are written to kv on the next tick, not per frame.
+- **Closing a link.** An orderly close lets the control writer send what
+  is queued and then finish the stream. A close for a full or blocked
+  queue, 3 s of silence or protocol errors does not wait: the writer drops
+  its queue and resets the stream at once, even in the middle of a write
+  to a peer that does not read.
 - **One task owns the desk.** The engine owns:
   - the seat;
   - the replica;
@@ -131,7 +153,10 @@ This record covers all three.
 
   The service only moves bytes into and out of it.
 - **The fake adapter.** It is the only adapter in this slice, and `desk.v1`
-  is advertised only while it runs (in tests).
+  is advertised only while it runs (in tests). Starting the service again
+  first stops the running engine and waits for its last writes (the
+  document, the inventories, the run register's flag), so two engines never
+  run on one daemon.
 
 ### 3. Replication, invites, the owner's requests and diagnostics (this commit)
 
@@ -152,8 +177,13 @@ This record covers all three.
 **Displays.**
 - A display change bumps this Mac's inventory revision, which is persisted,
   and sends the new inventory on every link.
-- It revokes with `DISPLAY_CHANGED` an admission whose pinned panel is gone
-  or resized, and re-arranges when due.
+- A change in the usable display set (a display added, removed, moved or
+  resized in this Mac's own coordinates) ends every stream that touches
+  this Mac before the old geometry is used again (R73, §5.7). The visitor
+  is revoked with `DISPLAY_CHANGED`, and this Mac's own input, if it is on
+  another Mac, comes home with `ReleaseAll` and `Leave` (`DISPLAY_CHANGED`).
+  Then the desk re-arranges when due. The pause "preserving intent" that
+  R73 adds needs the adapter's availability and arrives with S9.
 - The applied layer brings a hand-placed display back to its place when it
   is plugged in again (§5.10).
 
@@ -189,13 +219,16 @@ This record covers all three.
 - `reset_diagnostics`: starts a new diagnostics window.
 
 **Status.** `DeskStatus` carries codes and values only:
-- `mode`, with the menu-bar-ui precedence:
+- `mode`, with the menu-bar-ui precedence (§2.3; desk-and-displays §8.2):
   - off → paused, or interrupted when `stopped_reason` is `interrupted`;
   - not running → stopped;
-  - sending;
   - receiving, or receiving the pointer only;
+  - sending;
   - unavailable;
   - ready.
+
+  Receiving outranks sending: both hold while this Mac sends during a
+  visit (R145), and the visit is what the person at this Mac must notice.
 - `reasons`.
 - `peers`: entry, links each way, incompatibility, availability, occupancy,
   the rights the peer reports, path and RTT.
@@ -249,6 +282,43 @@ times are microseconds.
 (`ets/proto/muster.{js,d.ts}`) bindings are regenerated with the pinned
 generators.
 
+### 4. Review fixes
+
+Two reviews of the three commits found these, now fixed:
+- the §4.7 limit on `Inventory` and `DeskDoc` application was missing, so
+  a candidate streaming inventories forced a kv write per frame on the
+  engine task (Bounded queues, above);
+- a display that moved without changing size kept its pinned panel, and
+  this Mac's own input stayed on another Mac (Displays);
+- `DeskStatus.mode` put sending before receiving (Status);
+- a link closed for a blocked writer or protocol errors waited for that
+  writer (Closing a link);
+- a late `Hello` reply marked a compatible peer incompatible for a minute
+  (Old peers);
+- an admission whose stream did not open was still answered with `Admit`
+  (Admission);
+- starting the service again ran the new engine beside the old one's
+  shutdown (The fake adapter).
+
+### Departures from the design
+
+- **A late `Hello` reply** (§4.1 says: no reply within 2 s marks the peer
+  incompatible). Before it answers, the peer's gate may fetch this Mac's
+  `DeviceInfo` with a 3 s timeout, so a compatible peer on a slow path or
+  with a cold advert cache can answer late. An old peer drops the stream
+  at once, and only that marks it incompatible; a late reply is retried
+  with the reconnect backoff.
+- **Phone builds** (§2.3 excludes `musterd::desk` from iOS, Android and
+  HarmonyOS with
+  `#[cfg(not(any(target_os = "ios", target_os = "android", target_env = "ohos")))]`).
+  This slice does not gate it, as ADR 0432 did not gate
+  `musterd::monitors`: the service, the engine, the fake adapter, the
+  diagnostics, `desk_testing`, `Daemon::start_desk` and the `RemoteService`
+  desk branch compile on every target, and the service never starts
+  outside tests. Gating needs the phone builds to verify it (X+ios and the
+  Android and HarmonyOS builds), which slice authors do not run; it is
+  left to the coordinator or a later slice.
+
 ### Proto numbers
 
 These numbers are new. On 2026-12-10, `origin/main` (`0517ea64`) and every
@@ -294,7 +364,10 @@ ref defined any of the new names.
   that was in use, and only while the person still pushes.
 - **Driving the diagnostics test through the network.** Rejected: real
   timing makes exact percentiles flaky. The test drives the recorder on
-  muster-desk's simulated clock, and the network tests check that it is fed.
+  muster-desk's simulated clock. `take_back_revokes_with_released` checks
+  over the network that the engines feed it: a crossing and its
+  `Enter`-to-`Admit` time with an `ADMITTED` record on the source, a
+  one-way sample on the target, and both RTTs.
 
 ## Consequences
 
@@ -312,9 +385,18 @@ ref defined any of the new names.
   start it at the edge.
 - No display text is added. musterd and muster-cli are outside
   `check-i18n` scope, and `DeskStatus` carries codes only.
-- Ported tests carry the MIT notice for Flowbar's
-  `UniversalControlTests.swift`. The pure muster-desk modules listed as
+- **Provenance.** `muster-desk` `wire.rs` ports its frame reassembly from
+  Flowbar's MIT `Universal/DeskWire.swift` (`DeskFramer`); its header cites
+  `docs/third-party/flowbar-MIT.txt`, and this slice added the S8 entry
+  for it to that notice. The ported tests in `desk_service.rs` carry the
+  notice for Flowbar's `UniversalControlTests.swift` (UC 15, 18 and 20);
+  `invite_never_grants` replaces UC 23 rather than porting it, because
+  Muster has no pairing code. The pure muster-desk modules listed as
   clean-room are unchanged.
+- `late_admit_after_enter_timeout_frees_seat` checks that the seat is free
+  and the next `Enter` admitted. The `desktop_occupancy` part of its §11
+  definition arrives with S10's `Desk` occupant kind; this slice keeps no
+  such marker.
 
 ## Verification
 
@@ -368,6 +450,33 @@ the tree of commit 3 and cover all three.
 - `scripts/check-adr.sh origin/main`, `scripts/check-public-content.py`,
   `scripts/check-i18n.py` and `src/muster/scripts/check-layers.py`: pass.
 
+After the review fixes, on their tree, in one build lock after the same
+`cargo clean -p`:
+- `cargo check -p muster-proto -p muster-desk -p musterd -p muster-cli
+  --tests`: pass, no warnings.
+- `cargo clippy` on the same packages with `--tests`: no warning in a
+  changed file. With `-- -D warnings` it stops at the same `muster-agent`
+  `projection.rs:240` warning.
+- `cargo fmt --check` on the four packages: only the untouched
+  `musterd/examples/local-dev.rs` and `desktop_session/occupancy.rs`
+  differ, as before.
+- `cargo test -p muster-desk`: 170 pass.
+- `cargo test -p musterd --test desk_service`: 25 pass, with these 3 new:
+  - `receiving_outranks_sending`
+  - `display_change_ends_streams_on_this_mac`
+  - `inventory_and_doc_bursts_coalesce`
+
+  `late_admit_after_enter_timeout_frees_seat` now also enters again, and
+  `take_back_revokes_with_released` checks the diagnostics are fed. The
+  built suite then passed three more runs: four of four.
+- `cargo test -p musterd --lib desk::`: 20 pass, with these 2 new:
+  - `desk::engine::tests::admission_without_a_stream_is_refused`;
+  - `desk::service::tests::late_hello_reply_is_retried_not_incompatible`.
+- `cargo test -p muster-cli desk::tests`: 2 pass.
+- `gen-protos.sh` for Swift and HarmonyOS: no change (no proto changed);
+  `swift build --target MusterCore`: pass.
+- The four repository scripts above: pass.
+
 ### Coordinator checks still to run
 
 The full checks for S8 in the desk plan:
@@ -381,7 +490,9 @@ The full checks for S8 in the desk plan:
 
 None of these were run here. Whole-crate tests of crates other than
 muster-desk, `cargo test --workspace`, `swift test` and `xcodebuild` were
-out of scope for this slice.
+out of scope for this slice. The Android and HarmonyOS builds, which
+compile `musterd::desk` ungated (Departures), are not in S8's list and were
+not run either.
 
 ### Only devices can show
 

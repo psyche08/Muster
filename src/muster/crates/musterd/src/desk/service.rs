@@ -45,8 +45,10 @@ pub const UNBOUND_CODE: u32 = 0x6465_0003;
 
 /// How long a stream may take to send its `Hello`.
 const FIRST_FRAME: Duration = Duration::from_secs(5);
-/// How long the opener waits for the `Hello` reply before it takes the
-/// peer for an old one (§4.1).
+/// How long the opener waits for the `Hello` reply (§4.1). A peer that
+/// does not answer in time is tried again with the reconnect backoff: the
+/// peer's gate may first fetch this Mac's advert, which can take longer. An
+/// old peer drops the stream instead, which is what marks it incompatible.
 pub(crate) const HELLO_REPLY: Duration = Duration::from_secs(2);
 /// How long an old peer is left alone.
 pub(crate) const INCOMPATIBLE_FOR: Duration = Duration::from_secs(60);
@@ -88,9 +90,12 @@ pub(crate) enum Failure {
     NotAdvertised,
     /// The peer's desk gate refused this Mac.
     Refused,
-    /// The service was accepted and then dropped, or nothing answered the
-    /// `Hello`: a peer without the desk service (§4.1).
+    /// The service was accepted and then dropped before the `Hello` reply:
+    /// a peer without the desk service (§4.1).
     Incompatible,
+    /// Nothing answered the `Hello` within [`HELLO_REPLY`]: a slow path, or
+    /// a peer still checking this Mac at its gate. Retried with the backoff.
+    NoReply,
 }
 
 /// What the stream tasks tell the engine.
@@ -395,6 +400,9 @@ struct ControlState {
 pub(crate) struct Outbox {
     state: Mutex<ControlState>,
     notify: Notify,
+    /// Cancelled by [`Outbox::abort`]: the writer stops, even in the middle
+    /// of a write, and resets the stream.
+    aborted: CancellationToken,
 }
 
 impl Outbox {
@@ -446,6 +454,18 @@ impl Outbox {
         self.notify.notify_one();
     }
 
+    /// The writer drops what is queued and resets the stream with `code` at
+    /// once, even while a write is blocked on a peer that does not read.
+    pub(crate) fn abort(&self, code: u32) {
+        self.lock().closed.get_or_insert(code);
+        self.aborted.cancel();
+        self.notify.notify_one();
+    }
+
+    fn code(&self) -> u32 {
+        self.lock().closed.unwrap_or(CLOSE_CODE)
+    }
+
     fn drain(&self) -> (Vec<Vec<u8>>, Option<u32>) {
         let mut state = self.lock();
         let frames: Vec<Vec<u8>> = state.queue.drain(..).map(|(_, bytes)| bytes).collect();
@@ -468,17 +488,33 @@ pub(crate) async fn write_control(
     tx: mpsc::Sender<Event>,
 ) {
     loop {
+        if outbox.aborted.is_cancelled() {
+            let _ = send.reset(VarInt::from_u32(outbox.code()));
+            return;
+        }
         let (frames, closed) = outbox.drain();
         let idle = frames.is_empty();
         for frame in frames {
-            if send.write_all(&frame).await.is_err() {
-                let _ = tx
-                    .send(Event::StreamEnded {
-                        link,
-                        role: StreamRole::Control,
-                    })
-                    .await;
-                return;
+            let written = tokio::select! {
+                biased;
+                _ = outbox.aborted.cancelled() => None,
+                written = send.write_all(&frame) => Some(written),
+            };
+            match written {
+                None => {
+                    let _ = send.reset(VarInt::from_u32(outbox.code()));
+                    return;
+                }
+                Some(Err(_)) => {
+                    let _ = tx
+                        .send(Event::StreamEnded {
+                            link,
+                            role: StreamRole::Control,
+                        })
+                        .await;
+                    return;
+                }
+                Some(Ok(())) => {}
             }
         }
         outbox.written();
@@ -491,7 +527,10 @@ pub(crate) async fn write_control(
             return;
         }
         if idle {
-            outbox.notify.notified().await;
+            tokio::select! {
+                _ = outbox.notify.notified() => {}
+                _ = outbox.aborted.cancelled() => {}
+            }
         }
     }
 }
@@ -795,18 +834,28 @@ pub(crate) async fn connect(
         }
     })
     .await;
-    let event = match reply {
-        Ok(Reply::Hello(reply)) if reply.role == StreamRole::Control => Event::LinkUp {
+    let event = match answered(reply.ok()) {
+        Ok(reply) => Event::LinkUp {
             peer,
             hello: reply,
             stream: Stream { send, recv, reader },
         },
-        Ok(Reply::Refused) => failed(Failure::Refused),
-        Ok(Reply::Dropped) | Err(_) => failed(Failure::Incompatible),
-        Ok(Reply::Lost) => failed(Failure::Unreachable),
-        Ok(Reply::Hello(_) | Reply::Invalid) => failed(Failure::Refused),
+        Err(failure) => failed(failure),
     };
     let _ = tx.send(event).await;
+}
+
+/// What the answer to this Mac's control `Hello` says; `None` when nothing
+/// came within [`HELLO_REPLY`]. Only a stream the peer took and dropped
+/// marks it incompatible (§4.1); silence is retried.
+fn answered(reply: Option<Reply>) -> Result<wire::Hello, Failure> {
+    match reply {
+        Some(Reply::Hello(reply)) if reply.role == StreamRole::Control => Ok(reply),
+        Some(Reply::Refused | Reply::Hello(_) | Reply::Invalid) => Err(Failure::Refused),
+        Some(Reply::Dropped) => Err(Failure::Incompatible),
+        Some(Reply::Lost) => Err(Failure::Unreachable),
+        None => Err(Failure::NoReply),
+    }
 }
 
 /// Whether the first frame in `bytes` is a `Refuse`: the desk gate's answer.
@@ -881,6 +930,11 @@ pub struct PeerView {
     pub protocol_errors: u32,
     /// The reasons of the peer's last `Status` to this Mac.
     pub status: Option<Vec<muster_desk::admission::Reason>>,
+    /// The `rev` of the peer's inventory this Mac holds.
+    pub inventory_rev: Option<u64>,
+    /// How many times this Mac applied the peer's `Inventory` and `DeskDoc`
+    /// frames (§4.7: at most once every 100 ms).
+    pub turns: u32,
 }
 
 /// The desk engine's state, for tests.
@@ -1072,5 +1126,47 @@ impl DeskHandle {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `Hello` reply that is late is retried with the backoff; only a
+    /// stream taken and dropped marks the peer incompatible for a minute.
+    #[test]
+    fn late_hello_reply_is_retried_not_incompatible() {
+        assert_eq!(answered(None).unwrap_err(), Failure::NoReply);
+        assert_eq!(
+            answered(Some(Reply::Dropped)).unwrap_err(),
+            Failure::Incompatible
+        );
+        assert_eq!(
+            answered(Some(Reply::Lost)).unwrap_err(),
+            Failure::Unreachable
+        );
+        assert_eq!(
+            answered(Some(Reply::Refused)).unwrap_err(),
+            Failure::Refused
+        );
+        let hello = wire::Hello {
+            version: wire::VERSION,
+            role: StreamRole::Input,
+            link_nonce: 3,
+            inventory_rev: 1,
+            layout: Stamp::ZERO,
+            run: Stamp::ZERO,
+            features: wire::Features::NONE,
+        };
+        assert_eq!(
+            answered(Some(Reply::Hello(hello))).unwrap_err(),
+            Failure::Refused
+        );
+        let control = wire::Hello {
+            role: StreamRole::Control,
+            ..hello
+        };
+        assert_eq!(answered(Some(Reply::Hello(control))).unwrap(), control);
     }
 }

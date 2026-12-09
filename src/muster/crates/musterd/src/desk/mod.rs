@@ -45,6 +45,9 @@ pub(crate) struct Desk {
     run_active: AtomicBool,
     /// The running `desk.v1` service, if any.
     service: Mutex<Option<Arc<service::DeskService>>>,
+    /// Held while a service starts or stops, so a new engine never runs
+    /// beside the one it replaces.
+    lifecycle: tokio::sync::Mutex<()>,
 }
 
 /// One desk write in progress. The kv writers in [`store`] take it, so
@@ -104,20 +107,27 @@ impl Desk {
 }
 
 /// Starts the `desk.v1` service with `adapter`, replacing a running one.
-pub(crate) fn start_service(
+/// The running one stops first: its engine's last writes (the document,
+/// the inventories, the run register's flag) land before the new engine
+/// reads the store, and never after it starts.
+pub(crate) async fn start_service(
     daemon: &Arc<Daemon>,
     adapter: fake::FakeAdapter,
 ) -> service::DeskHandle {
-    let service = service::DeskService::start(daemon, adapter);
-    if let Some(previous) = daemon.desk.replace_service(Some(service.clone())) {
+    let _lifecycle = daemon.desk.lifecycle.lock().await;
+    if let Some(previous) = daemon.desk.replace_service(None) {
         previous.stop();
+        previous.stopped().await;
     }
+    let service = service::DeskService::start(daemon, adapter);
+    daemon.desk.replace_service(Some(service.clone()));
     service::DeskHandle::new(service)
 }
 
 /// Stops the `desk.v1` service; its links close and this Mac stops
 /// advertising it.
 pub(crate) async fn stop_service(daemon: &Daemon) {
+    let _lifecycle = daemon.desk.lifecycle.lock().await;
     if let Some(service) = daemon.desk.replace_service(None) {
         service.stop();
         service.stopped().await;

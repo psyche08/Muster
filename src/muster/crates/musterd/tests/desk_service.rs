@@ -2,11 +2,12 @@
 // Tests/FlowbarTests/UniversalControlTests.swift
 // (twoMacsUseActualEncryptedTransportForBidirectionalInputAndPause,
 // threeMacsRouteInterleavedMonitorsAndRearrangeOnHotplug,
-// lockWakeReconnectAndDisplayChangesResumeOnlyThePreviouslyActiveDesk,
-// relaunchRestoresSharingButRemembersManualPauseAndDisconnect and
-// wrongPairingCodeNeverRegistersAPeerOrArmsInput) under the MIT License;
-// the copyright notice and license text are in
-// docs/third-party/flowbar-MIT.txt.
+// lockWakeReconnectAndDisplayChangesResumeOnlyThePreviouslyActiveDesk and
+// relaunchRestoresSharingButRemembersManualPauseAndDisconnect) under the
+// MIT License; the copyright notice and license text are in
+// docs/third-party/flowbar-MIT.txt. `invite_never_grants` replaces
+// wrongPairingCodeNeverRegistersAPeerOrArmsInput rather than porting it:
+// Muster has no pairing code.
 
 //! The `desk.v1` service over a real PeerLink (ADR 0428): the desk gate,
 //! stream binding, liveness and per-target admission, the replicated
@@ -229,12 +230,13 @@ fn display(uuid: &str, x: f64, width: f64, height: f64) -> FakeDisplay {
     }
 }
 
-fn desk(mac: &Mac, name: &str) -> DeskHandle {
+async fn desk(mac: &Mac, name: &str) -> DeskHandle {
     mac.start_desk(FakeAdapter::ready(vec![FakeDisplay::new(
         &format!("{name}-display"),
         1000.0,
         700.0,
     )]))
+    .await
 }
 
 async fn wait(what: &str, check: impl Fn() -> bool) {
@@ -502,7 +504,7 @@ async fn non_member_stream_refused() {
     let macs = network(&[("Mac-A", "desktop"), ("Mac-C", "desktop")]).await;
     let (a, c) = (&macs[0], &macs[1]);
     share(a, true);
-    let a_desk = desk(a, "A");
+    let a_desk = desk(a, "A").await;
     assert_refused_at_hello(c, a.id()).await;
     let snapshot = a_desk.snapshot().await;
     assert!(
@@ -519,7 +521,7 @@ async fn phone_hello_refused() {
     let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "phone")]).await;
     let (a, phone) = (&macs[0], &macs[1]);
     share(a, true);
-    let _a_desk = desk(a, "A");
+    let _a_desk = desk(a, "A").await;
     assert_refused_at_hello(phone, a.id()).await;
     a.shutdown().await;
     phone.shutdown().await;
@@ -532,8 +534,8 @@ async fn controlled_only_hello_refused() {
     let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "server")]).await;
     let (a, server) = (&macs[0], &macs[1]);
     share(a, true);
-    let _a_desk = desk(a, "A");
-    let _server_desk = desk(server, "B");
+    let _a_desk = desk(a, "A").await;
+    let _server_desk = desk(server, "B").await;
     assert_refused_at_hello(server, a.id()).await;
     a.shutdown().await;
     server.shutdown().await;
@@ -548,8 +550,8 @@ async fn payload_identity_ignored() {
     let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
     let (a, b) = (&macs[0], &macs[1]);
     share(a, true);
-    let a_desk = desk(a, "A");
-    let _b_desk = desk(b, "B");
+    let a_desk = desk(a, "A").await;
+    let _b_desk = desk(b, "B").await;
     let before = until("Mac-A's layout", &a_desk, |s| !s.panels.is_empty()).await;
 
     let mut raw = Raw::link(b, a.id(), 11).await;
@@ -600,8 +602,8 @@ async fn raw_fixture() -> (Vec<Mac>, DeskHandle, DeskHandle, DeskSnapshot) {
     let (a, b) = (&macs[0], &macs[1]);
     share(a, true);
     add(a, b.id(), true).await;
-    let a_desk = desk(a, "A");
-    let b_desk = desk(b, "B");
+    let a_desk = desk(a, "A").await;
+    let b_desk = desk(b, "B").await;
     let snapshot = until("Mac-A's layout to place both Macs", &a_desk, |s| {
         s.panels.len() == 2 && s.run_active
     })
@@ -710,8 +712,8 @@ async fn old_peer_ack_then_drop_marks_incompatible() {
     let (a, c) = (&macs[0], &macs[1]);
     share(a, true);
     add(a, c.id(), true).await;
-    let a_desk = desk(a, "A");
-    let _c_desk = desk(c, "C");
+    let a_desk = desk(a, "A").await;
+    let _c_desk = desk(c, "C").await;
     until("Mac-A's link to Mac-C", &a_desk, |s| {
         s.peer(&c.id()).is_some_and(|p| p.outbound)
     })
@@ -738,8 +740,8 @@ async fn pair() -> (Vec<Mac>, DeskHandle, DeskHandle, DeskSnapshot) {
     share(b, true);
     add(a, b.id(), true).await;
     add(b, a.id(), true).await;
-    let a_desk = desk(a, "A");
-    let b_desk = desk(b, "B");
+    let a_desk = desk(a, "A").await;
+    let b_desk = desk(b, "B").await;
     let desk_view = paired(&a_desk, a.id(), &b_desk, b.id()).await;
     (macs, a_desk, b_desk, desk_view)
 }
@@ -773,7 +775,10 @@ async fn stale_generation_heartbeat_ends_admission() {
 
 /// An `Admit` that arrives after the `Enter` timeout is answered with
 /// `ReleaseAll` and `Leave`, which free the target's seat at once rather
-/// than after a second of silence.
+/// than after a second of silence, and the next `Enter` is admitted under
+/// a newer generation. (desk-and-displays §11 also names the target's
+/// `desktop_occupancy` marker, which arrives with S10's `Desk` occupant
+/// kind; this slice keeps no such marker.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn late_admit_after_enter_timeout_frees_seat() {
     let (macs, a_desk, b_desk, _) = pair().await;
@@ -795,6 +800,15 @@ async fn late_admit_after_enter_timeout_frees_seat() {
         "{freed:#?}"
     );
     assert_eq!(a_desk.snapshot().await.source, SourceView::Home);
+
+    // The next Enter finds the seat free.
+    b_desk.delay_admits(Duration::ZERO).await;
+    let next = a_desk.enter(b.id()).await.expect("admitted next time");
+    assert!(next > freed.seat_generation, "{next} {freed:#?}");
+    until("Mac-A on Mac-B", &b_desk, |s| {
+        s.visitor == Some((a.id(), next))
+    })
+    .await;
     a.shutdown().await;
     b.shutdown().await;
 }
@@ -1076,7 +1090,7 @@ async fn three_nodes_layout_converges() {
     .await;
     let (a, b, c) = (&macs[0], &macs[1], &macs[2]);
     mesh(&[a, b, c]).await;
-    let (a_desk, b_desk, c_desk) = (desk(a, "A"), desk(b, "B"), desk(c, "C"));
+    let (a_desk, b_desk, c_desk) = (desk(a, "A").await, desk(b, "B").await, desk(c, "C").await);
     let desks = [(&a_desk, a.id()), (&b_desk, b.id()), (&c_desk, c.id())];
     let first = converge("three Macs", &desks, |s| s.panels.len() == 3).await;
 
@@ -1232,8 +1246,8 @@ async fn restart_restores_enabled_and_sticky_stop() {
         .into_iter();
     let (a, b) = (macs.next().unwrap(), macs.next().unwrap());
     mesh(&[&a, &b]).await;
-    let a_desk = desk(&a, "A");
-    let b_desk = desk(&b, "B");
+    let a_desk = desk(&a, "A").await;
+    let b_desk = desk(&b, "B").await;
     let original = converge("the pair", &[(&a_desk, a.id()), (&b_desk, b.id())], |s| {
         s.panels.len() == 2
     })
@@ -1241,7 +1255,7 @@ async fn restart_restores_enabled_and_sticky_stop() {
 
     let a = restart(a).await;
     assert!(a.policy().read().unwrap().desk.enabled);
-    let a_desk = desk(&a, "A");
+    let a_desk = desk(&a, "A").await;
     let restored = a_desk.snapshot().await;
     assert_eq!(restored.layout, original.layout);
     assert_eq!(restored.panels, original.panels);
@@ -1259,7 +1273,7 @@ async fn restart_restores_enabled_and_sticky_stop() {
     assert!(b_desk.chord().await);
     until("Mac-A stopped", &a_desk, |s| !s.run_active).await;
     let a = restart(a).await;
-    let a_desk = desk(&a, "A");
+    let a_desk = desk(&a, "A").await;
     assert!(!a_desk.snapshot().await.run_active);
     converge(
         "the stopped pair",
@@ -1281,7 +1295,7 @@ async fn restart_restores_enabled_and_sticky_stop() {
         a.store().set_policy(&policy).unwrap();
     }
     let a = restart(a).await;
-    let _a_desk = desk(&a, "A");
+    let _a_desk = desk(&a, "A").await;
     let shown = status(&a).await;
     assert_eq!(shown.mode, v1::DeskMode::Interrupted as i32);
     let policy = shown.policy.unwrap();
@@ -1314,7 +1328,7 @@ async fn invite_never_grants() {
     for mac in &macs {
         share(mac, true);
     }
-    let (a_desk, b_desk, c_desk) = (desk(a, "A"), desk(b, "B"), desk(c, "C"));
+    let (a_desk, b_desk, c_desk) = (desk(a, "A").await, desk(b, "B").await, desk(c, "C").await);
     add(a, b.id(), true).await;
     add(c, b.id(), true).await;
     let started = Instant::now();
@@ -1419,7 +1433,7 @@ async fn invite_from_candidate_without_entry_kept_pending() {
     let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
     let (a, b) = (&macs[0], &macs[1]);
     share(a, true);
-    let (_a_desk, _b_desk) = (desk(a, "A"), desk(b, "B"));
+    let (_a_desk, _b_desk) = (desk(a, "A").await, desk(b, "B").await);
     // Mac-B's owner has not turned sharing on and holds no entry.
     add(a, b.id(), true).await;
     let started = Instant::now();
@@ -1479,7 +1493,7 @@ async fn resume_only_previous_target_after_reconnect() {
     .await;
     let (a, b, c) = (&macs[0], &macs[1], &macs[2]);
     mesh(&[a, b, c]).await;
-    let (a_desk, b_desk, c_desk) = (desk(a, "A"), desk(b, "B"), desk(c, "C"));
+    let (a_desk, b_desk, c_desk) = (desk(a, "A").await, desk(b, "B").await, desk(c, "C").await);
     let desks = [(&a_desk, a.id()), (&b_desk, b.id()), (&c_desk, c.id())];
     converge("three Macs", &desks, |s| s.panels.len() == 3).await;
     let drop_link = |to: DeviceId| {
@@ -1539,8 +1553,8 @@ async fn hand_split_display_returns_after_replug() {
         display("A-main", 0.0, 1000.0, 700.0),
         display("A-side", 1000.0, 800.0, 600.0),
     ];
-    let a_desk = a.start_desk(FakeAdapter::ready(both.clone()));
-    let b_desk = desk(b, "B");
+    let a_desk = a.start_desk(FakeAdapter::ready(both.clone())).await;
+    let b_desk = desk(b, "B").await;
     let desks = [(&a_desk, a.id()), (&b_desk, b.id())];
     let arranged = converge("the pair", &desks, |s| s.panels.len() == 3).await;
 
@@ -1725,6 +1739,43 @@ async fn take_back_revokes_with_released() {
     assert!(a_desk.send(vec![key(0x04, true)]).await);
     wait("the key down", || keys(&b_desk.injected()).len() == 1).await;
 
+    // The engines feed the diagnostics: Mac-A's crossing on its link, the
+    // key's batch arriving on Mac-B, and each link's RTT.
+    let started = Instant::now();
+    let (source, target) = loop {
+        let source = link(&status(a).await, b.id(), false);
+        let target = link(&status(b).await, a.id(), true);
+        if source.rtt_us > 0 && target.rtt_us > 0 {
+            break (source, target);
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "no RTT measured: {source:#?} {target:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(
+        source.crossing.as_ref().is_some_and(|c| c.samples >= 1),
+        "{source:#?}"
+    );
+    assert!(
+        source.enter_admit.as_ref().is_some_and(|c| c.samples >= 1),
+        "{source:#?}"
+    );
+    assert!(
+        source.last_crossings.iter().any(|c| {
+            c.result == v1::DeskCrossingResult::Admitted as i32 && c.generation == first
+        }),
+        "{source:#?}"
+    );
+    assert!(
+        target
+            .one_way_variation
+            .as_ref()
+            .is_some_and(|o| o.samples >= 1),
+        "{target:#?}"
+    );
+
     let taken = owner(b, Op::Release(true)).await.expect("taken back");
     assert!(taken.policy.as_ref().unwrap().enabled, "sharing stays on");
     let home = until("Mac-A sent home", &a_desk, |s| s.source == SourceView::Home).await;
@@ -1751,6 +1802,182 @@ async fn take_back_revokes_with_released() {
 
     let again = a_desk.enter(b.id()).await.expect("admitted again");
     assert!(again > first);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// While this Mac sends to another Mac and a visitor is here, `DeskStatus`
+/// says RECEIVING: both hold at once (R145), and the visit is what the
+/// person at this Mac must notice (menu-bar-ui §2.3).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn receiving_outranks_sending() {
+    let (macs, a_desk, b_desk, _) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a_desk.enter(b.id()).await.expect("Mac-B admits Mac-A");
+    assert_eq!(status(a).await.mode, v1::DeskMode::Sending as i32);
+    assert_eq!(status(b).await.mode, v1::DeskMode::Receiving as i32);
+
+    // Mac-B sends to Mac-A while Mac-A is on Mac-B.
+    let generation = b_desk.enter(a.id()).await.expect("Mac-A admits Mac-B");
+    until("Mac-B on Mac-A", &a_desk, |s| {
+        s.visitor == Some((b.id(), generation))
+    })
+    .await;
+    assert!(
+        matches!(a_desk.snapshot().await.source, SourceView::Sending { target, .. } if target == b.id())
+    );
+    assert_eq!(status(a).await.mode, v1::DeskMode::Receiving as i32);
+    assert_eq!(status(b).await.mode, v1::DeskMode::Receiving as i32);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A change in this Mac's usable display set ends every stream that
+/// touches it (R73): a display that only moved in this Mac's own
+/// coordinates sends the visitor home with `DISPLAY_CHANGED` and releases
+/// what it held, and brings this Mac's own input home from the Mac it was
+/// on, releasing what it held there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn display_change_ends_streams_on_this_mac() {
+    let (macs, a_desk, b_desk, _) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let desks = [(&a_desk, a.id()), (&b_desk, b.id())];
+    a_desk.enter(b.id()).await.expect("Mac-B admits Mac-A");
+    assert!(a_desk.send(vec![key(0x04, true)]).await);
+    wait("the key down on Mac-B", || {
+        keys(&b_desk.injected()).len() == 1
+    })
+    .await;
+
+    // Mac-B's display keeps its UUID and size, and moves.
+    b_desk
+        .set_displays(vec![display("B-display", 200.0, 1000.0, 700.0)])
+        .await;
+    let home = until("Mac-A sent home", &a_desk, |s| s.source == SourceView::Home).await;
+    assert_eq!(home.last_revoke, Some(Reason::DisplayChanged));
+    let revoked = b_desk.snapshot().await;
+    assert_eq!(revoked.visitor, None);
+    assert_eq!(
+        revoked.last_end,
+        Some(EndCause::Revoked(Reason::DisplayChanged))
+    );
+    assert!(b_desk.injected().contains(&Injected::ReleaseAll));
+
+    // Mac-B holds a key on Mac-A when its display moves back: its input
+    // comes home and the key is released on Mac-A.
+    let moved = b_desk.snapshot().await;
+    converge("the moved display", &desks, |s| s.layout == moved.layout).await;
+    b_desk.enter(a.id()).await.expect("Mac-A admits Mac-B");
+    assert!(b_desk.send(vec![key(0x05, true)]).await);
+    wait("the key down on Mac-A", || {
+        keys(&a_desk.injected()).len() == 1
+    })
+    .await;
+    b_desk
+        .set_displays(vec![display("B-display", 0.0, 1000.0, 700.0)])
+        .await;
+    assert_eq!(b_desk.snapshot().await.source, SourceView::Home);
+    let left = until("Mac-A free", &a_desk, |s| s.visitor.is_none()).await;
+    assert_eq!(
+        left.last_end,
+        Some(EndCause::ReleasedAll(Reason::DisplayChanged))
+    );
+    assert!(a_desk.injected().contains(&Injected::ReleaseAll));
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// `Inventory` and `DeskDoc` application is limited per peer (§4.7): a
+/// burst of either, written at once, is applied at most once every 100 ms,
+/// and the latest frame wins.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn inventory_and_doc_bursts_coalesce() {
+    const BURST: u64 = 50;
+    let (macs, a_desk, _b_desk, desk_view) = raw_fixture().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let mut control = Raw::link(b, a.id(), 61).await;
+    let turns = |s: &DeskSnapshot| s.peer(&b.id()).map_or(0, |p| p.turns);
+    let encode =
+        |frame: F| wire::encode(&proto::Frame { f: Some(frame) }, StreamRole::Control).unwrap();
+    // At most one turn per 100 ms, and the one that may start a burst.
+    let bounded = |turns: u32, took: Duration| u128::from(turns) <= 2 + took.as_millis() / 100;
+
+    // Inventories with ever higher revisions.
+    let before = turns(&a_desk.snapshot().await);
+    let mut burst = Vec::new();
+    for k in 1..=BURST {
+        let inventory = muster_desk::Inventory {
+            rev: 1_000 + k,
+            panels: vec![muster_desk::doc::InventoryPanel {
+                uuid: "B-display".into(),
+                name: String::new(),
+                local: muster_desk::Rect::new(0.0, 0.0, 1000.0 + k as f64, 700.0),
+                built_in: false,
+            }],
+        };
+        burst.extend(encode(F::Inventory(wire::inventory_to_wire(&inventory))));
+    }
+    let sent = Instant::now();
+    control.send.write_all(&burst).await.unwrap();
+    let applied = until("the last inventory", &a_desk, |s| {
+        s.peer(&b.id()).and_then(|p| p.inventory_rev) == Some(1_000 + BURST)
+    })
+    .await;
+    let took = sent.elapsed();
+    let count = turns(&applied) - before;
+    assert!(
+        count >= 1 && bounded(count, took),
+        "{count} turns in {took:?}"
+    );
+
+    // Documents with ever newer run stamps, which Mac-A adopts because it
+    // holds an entry for Mac-B.
+    let before = turns(&a_desk.snapshot().await);
+    let mut burst = Vec::new();
+    for k in 1..=BURST {
+        let doc = muster_desk::DeskDoc {
+            layout: Stamp::ZERO,
+            tiles: Vec::new(),
+            applied: Vec::new(),
+            run: muster_desk::Run {
+                stamp: Stamp {
+                    lamport: 1_000 + k,
+                    author: b.id(),
+                },
+                active: true,
+                epoch: desk_view.epoch,
+                reason: muster_desk::run::RunReason::None,
+            },
+        };
+        burst.extend(encode(F::Doc(wire::doc_to_wire(&doc))));
+    }
+    let sent = Instant::now();
+    control.send.write_all(&burst).await.unwrap();
+    let started = Instant::now();
+    let (count, took) = loop {
+        let lamport = status(a)
+            .await
+            .doc
+            .and_then(|d| d.run)
+            .and_then(|r| r.stamp)
+            .map(|s| s.lamport);
+        if lamport == Some(1_000 + BURST) {
+            let count = turns(&a_desk.snapshot().await) - before;
+            break (count, sent.elapsed());
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "the last document never applied: {lamport:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(
+        count >= 1 && bounded(count, took),
+        "{count} turns in {took:?}"
+    );
+    let after = a_desk.snapshot().await;
+    assert!(after.run_active);
+    assert_eq!(after.epoch, desk_view.epoch);
     a.shutdown().await;
     b.shutdown().await;
 }

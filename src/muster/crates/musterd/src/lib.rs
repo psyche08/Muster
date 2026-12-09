@@ -1240,15 +1240,16 @@ impl Daemon {
     pub fn vnet(&self) -> Option<Arc<Vnet>> {
         self.vnet.lock().unwrap().clone()
     }
-    /// Starts the `desk.v1` service with the fake input adapter (ADR 0428).
-    /// Tests only: no shipped build starts it until the macOS adapter is
-    /// wired, and only a ready adapter advertises `desk.v1`.
+    /// Starts the `desk.v1` service with the fake input adapter (ADR 0428),
+    /// after a running one has stopped. Tests only: no shipped build starts
+    /// it until the macOS adapter is wired, and only a ready adapter
+    /// advertises `desk.v1`.
     #[doc(hidden)]
-    pub fn start_desk(
+    pub async fn start_desk(
         self: &Arc<Self>,
         adapter: desk_testing::FakeAdapter,
     ) -> desk_testing::DeskHandle {
-        desk::start_service(self, adapter)
+        desk::start_service(self, adapter).await
     }
 
     /// Stops the `desk.v1` service; this Mac stops advertising it.
