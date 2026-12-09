@@ -1,7 +1,7 @@
 # ADR 0418: Update a Windows MSI installation with signed patches from the shared updater
 
 - Date: 2026-12-09
-- Status: Accepted; source, packaging and unit tests verified on the build Mac, Windows builds, signing and installed acceptance pending
+- Status: Accepted; source, unit tests and WiX 3.14 MSI and patch builds verified, signing and installed acceptance pending
 - Related: implements [0360](0360-windows-installer-signed-patches.md); builds on [0417](0417-hourly-desktop-updates-and-phone-update-reminder.md), [0088](0088-unattended-desktop-updates.md), [0310](0310-windows-elevated-release-updates.md), [0233](0233-windows-desktop-msi.md), [0359](0359-commit-derived-desktop-version.md); [DESKTOP_UPDATES](../DESKTOP_UPDATES.md)
 
 ## Context
@@ -64,9 +64,11 @@ Applying starts one detached waiter (Windows PowerShell with an encoded command,
 
 - WiX 3.14.1 `light` rejected the first authoring with ICE43 and ICE57 errors. The shortcut was in a component keyed by an HKLM value. It also warned about ICE69 (the shortcut target and the browser-host value referenced other components' files) and CNDL1150 (ServiceConfig).
 - With the component layout above, WiX 3.14.1 built the 1.6.1 baseline MSI and the 1.6.1→1.6.2 patch (`torch -p -xi`, `pyro`) with no ICE errors or warnings. Build only: nothing was installed. `MinorUpdateTargetRTM` was added after this build.
+- With `MinorUpdateTargetRTM` and the fixes above, WiX 3.14.1 built the 1.6.1 baseline MSI and two cumulative patches from it, 1.6.1→1.6.2 and 1.6.1→1.6.3, with no ICE errors or warnings. Each patch's `MsiPatchMetadata` has `MinorUpdateTargetRTM` = 1. The payload was synthetic and unsigned. Build only: nothing was installed.
+- On the same PC, `cargo clippy` and the library tests of the changed crates show no new failures against the base, including the 1618 hold test. The installed portable releases up to 1.6.4 carry no Authenticode signature, so the channel needs a code-signing certificate before installed acceptance.
 
 ### Not verified
 
-- A WiX 3.14 patch build with `MinorUpdateTargetRTM`. `Install-MsiChannel.ps1` (including the reinstall of a newer baseline over an installed one) and `package-windows-msi.ps1` have not run. The waiter has not run on Windows.
+- `Install-MsiChannel.ps1` (including the reinstall of a newer baseline over an installed one) and `package-windows-msi.ps1` have not run. The waiter has not run on Windows.
 - Signing with the release token, SignTool verification and publishing the feed.
 - Installed acceptance on Windows, as ADR 0360 requires: a signed per-machine baseline installed with `Install-MsiChannel.ps1` on an enrolled desktop. Then an hourly unattended update by a standard user with no UAC prompt, rejection of a patch from an unauthorized signer, recovery after an interrupted update, and the running node, services, console worker and device identity after the restart. The start of `MusterStream` at first install, before the worker task exists, is part of this check. So is a second cumulative patch from the same baseline (1.6.1→1.6.2, then 1.6.1→1.6.3), which `MinorUpdateTargetRTM` should let Windows Installer accept.
