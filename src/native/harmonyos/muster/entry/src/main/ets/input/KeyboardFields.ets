@@ -1,6 +1,7 @@
 // Text fields that type with the in-app keyboard (or the system IME when
 // Settings asks for it). The owner keeps the text: edits come back through
 // onChange, Enter through onSubmit.
+import { KeyCode } from '@kit.InputKit';
 import { FieldEditor, KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from './Keyboard';
 
 let nextField = 0;
