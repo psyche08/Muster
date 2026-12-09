@@ -35,8 +35,9 @@ pub(crate) mod desk;
 /// adapter is wired.
 #[doc(hidden)]
 pub mod desk_testing {
+    pub use crate::desk::clip::{CLIP_ABORTED_CODE, CLIP_REFUSED_CODE, ClipView};
     pub use crate::desk::diagnostics::{Crossing, Diagnostics, Direction};
-    pub use crate::desk::fake::{FakeAdapter, FakeDisplay, Injected};
+    pub use crate::desk::fake::{FakeAdapter, FakeDisplay, FakePasteboard, Injected};
     pub use crate::desk::service::{
         CLOSE_CODE, DeskHandle, DeskSnapshot, PROTOCOL_CODE, PeerView, SourceView, UNBOUND_CODE,
         UNKNOWN_ROLE_CODE,
@@ -1264,7 +1265,19 @@ impl Daemon {
         self: &Arc<Self>,
         adapter: desk_testing::FakeAdapter,
     ) -> desk_testing::DeskHandle {
-        desk::start_service(self, adapter).await
+        desk::start_service(self, adapter, None).await
+    }
+
+    /// [`Daemon::start_desk`] with clipboard sharing over `pasteboard`, a
+    /// board in memory behind a stand-in for the pasteboard helper (ADR
+    /// 0431). Without one this Mac never declares CLIP. Tests only.
+    #[doc(hidden)]
+    pub async fn start_desk_with_pasteboard(
+        self: &Arc<Self>,
+        adapter: desk_testing::FakeAdapter,
+        pasteboard: desk_testing::FakePasteboard,
+    ) -> desk_testing::DeskHandle {
+        desk::start_service(self, adapter, Some(pasteboard.launcher())).await
     }
 
     /// Stops the `desk.v1` service; this Mac stops advertising it.

@@ -57,6 +57,9 @@ pub(crate) enum DeskCommand {
         follow_locks: Option<Switch>,
         #[arg(long)]
         relay: Option<Switch>,
+        /// Send this Mac's clipboard to shared Macs that let it in
+        #[arg(long)]
+        send_clipboard: Option<Switch>,
     },
     /// Print the layout as JSON, or apply one from a JSON file (- for stdin)
     Layout {
@@ -100,6 +103,19 @@ async fn call(client: &Client, op: Op) -> anyhow::Result<v1::DeskStatus> {
     {
         Resp::Desk(status) => Ok(status),
         other => anyhow::bail!("unexpected desk response: {other:?}"),
+    }
+}
+
+/// `set_options` with only the switches given; the others keep their value.
+fn options(
+    follow_locks: Option<Switch>,
+    relay: Option<Switch>,
+    send_clipboard: Option<Switch>,
+) -> v1::DeskOptions {
+    v1::DeskOptions {
+        follow_desk_locks: follow_locks.map(Switch::on),
+        allow_relay: relay.map(Switch::on),
+        send_clipboard: send_clipboard.map(Switch::on),
     }
 }
 
@@ -174,13 +190,11 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
         DeskCommand::Options {
             follow_locks,
             relay,
+            send_clipboard,
         } => {
             call(
                 client,
-                Op::SetOptions(v1::DeskOptions {
-                    follow_desk_locks: follow_locks.map(Switch::on),
-                    allow_relay: relay.map(Switch::on),
-                }),
+                Op::SetOptions(options(follow_locks, relay, send_clipboard)),
             )
             .await?
         }
@@ -276,10 +290,11 @@ async fn print_status(client: &Client, status: &v1::DeskStatus) {
         }
     );
     println!(
-        "sharing: {}  follow desk locks: {}  relay: {}{}",
+        "sharing: {}  follow desk locks: {}  relay: {}  send clipboard: {}{}",
         if policy.enabled { "on" } else { "off" },
         policy.follow_desk_locks,
         policy.allow_relay,
+        policy.send_clipboard,
         if policy.stopped_reason.is_empty() {
             String::new()
         } else {
@@ -373,6 +388,28 @@ mod tests {
         for verb in ["release", "resume"] {
             desk(&[verb]).unwrap();
         }
+    }
+
+    /// `options --send-clipboard` sets the sender's switch alone (ADR 0431).
+    #[test]
+    fn desk_options_send_clipboard_alone() {
+        let DeskCommand::Options {
+            follow_locks,
+            relay,
+            send_clipboard,
+        } = desk(&["options", "--send-clipboard", "on"]).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            options(follow_locks, relay, send_clipboard),
+            v1::DeskOptions {
+                follow_desk_locks: None,
+                allow_relay: None,
+                send_clipboard: Some(true),
+            }
+        );
+        assert!(desk(&["options", "--send-clipboard", "maybe"]).is_err());
     }
 
     /// What `muster desk layout` prints, `--apply` reads back unchanged.

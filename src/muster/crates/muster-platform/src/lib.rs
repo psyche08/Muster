@@ -12,6 +12,10 @@ pub mod locked_use;
 pub mod monitors_wire;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod native_chat;
+// The desk pasteboard helper's protocol and request loop (ADR 0431): OS-free,
+// so it is checked on every host; the helper's pasteboard and its client are
+// macOS-only.
+pub mod pasteboard_wire;
 pub mod probe;
 // The OS-free part of the session signals (ADR 0427). Only macOS has an
 // adapter so far; elsewhere its crate-private parts serve only its tests,

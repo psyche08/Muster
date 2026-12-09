@@ -45,6 +45,7 @@ fn main() {
         ("Vision/Vision.m", "vision.o"),
         ("Process/AppHost.m", "apphost.o"),
         ("Input/DeskInput.m", "desk_input.o"),
+        ("Desk/Pasteboard.m", "pasteboard.o"),
     ] {
         let shim = sources.join(source);
         println!("cargo:rerun-if-changed={}", shim.display());

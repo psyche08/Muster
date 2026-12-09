@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Universal Control's portable desk input model (ADR 0422) and engine (ADR 0423): events, macOS key tables, validation, rate limits, desk geometry, routing, held input, clicks, scroll, safety policy and a desk simulator; arrangement, layout document and run register (ADR 0425); the desk.v1 wire codec and per-target admission (ADR 0428)"
+description = "Universal Control's portable desk input model (ADR 0422) and engine (ADR 0423): events, macOS key tables, validation, rate limits, desk geometry, routing, held input, clicks, scroll, safety policy and a desk simulator; arrangement, layout document and run register (ADR 0425); the desk.v1 wire codec and per-target admission (ADR 0428); clipboard sharing (ADR 0431)"
 
 [dependencies]
 muster-core = { path = "../muster-core" }

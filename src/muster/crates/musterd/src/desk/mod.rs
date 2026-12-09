@@ -9,6 +9,7 @@
 //! per-link measurements. In this slice the service runs only with the
 //! [`fake`] adapter, under tests.
 
+pub(crate) mod clip;
 pub(crate) mod diagnostics;
 pub(crate) mod engine;
 pub(crate) mod fake;
@@ -113,13 +114,14 @@ impl Desk {
 pub(crate) async fn start_service(
     daemon: &Arc<Daemon>,
     adapter: fake::FakeAdapter,
+    launcher: Option<Arc<dyn clip::Launcher>>,
 ) -> service::DeskHandle {
     let _lifecycle = daemon.desk.lifecycle.lock().await;
     if let Some(previous) = daemon.desk.replace_service(None) {
         previous.stop();
         previous.stopped().await;
     }
-    let service = service::DeskService::start(daemon, adapter);
+    let service = service::DeskService::start(daemon, adapter, launcher);
     daemon.desk.replace_service(Some(service.clone()));
     service::DeskHandle::new(service)
 }
@@ -387,6 +389,11 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
             if let Some(on) = options.allow_relay {
                 edited |= desk.allow_relay != on;
                 desk.allow_relay = on;
+            }
+            // The sender's own switch: it never widens a grant (ADR 0431).
+            if let Some(on) = options.send_clipboard {
+                edited |= desk.send_clipboard != on;
+                desk.send_clipboard = on;
             }
             Ok(edited)
         })?,

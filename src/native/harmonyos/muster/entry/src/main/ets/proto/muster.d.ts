@@ -6711,6 +6711,9 @@ export namespace muster {
 
             /** DeskOptions allowRelay */
             allowRelay?: (boolean|null);
+
+            /** DeskOptions sendClipboard */
+            sendClipboard?: (boolean|null);
         }
 
         /** Represents a DeskOptions. */
@@ -6727,6 +6730,9 @@ export namespace muster {
 
             /** DeskOptions allowRelay. */
             public allowRelay?: (boolean|null);
+
+            /** DeskOptions sendClipboard. */
+            public sendClipboard?: (boolean|null);
 
             /**
              * Creates a new DeskOptions instance using the specified properties.

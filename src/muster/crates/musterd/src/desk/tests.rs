@@ -190,6 +190,36 @@ async fn desk_requests_write_grants_and_bump_generation() {
     daemon.shutdown().await;
 }
 
+/// `set_options.send_clipboard` is the sender's own switch (ADR 0431): it is
+/// written and persisted alone, an absent field keeps every other option,
+/// and it grants nobody anything.
+#[tokio::test]
+async fn send_clipboard_option_written_alone() {
+    let f = fixture().await;
+    let daemon = &f.daemon;
+    apply(daemon, Op::AddMember(entry(f.mac_b, true, false, false))).unwrap();
+    let options = |send_clipboard| v1::DeskOptions {
+        follow_desk_locks: None,
+        allow_relay: None,
+        send_clipboard,
+    };
+    let start = daemon.desk.generation();
+    apply(daemon, Op::SetOptions(options(Some(true)))).unwrap();
+    let stored = desk(daemon);
+    assert!(stored.send_clipboard);
+    assert!(!stored.follow_desk_locks && !stored.allow_relay);
+    assert!(!stored.grants[&f.mac_b].clipboard);
+    assert_eq!(daemon.store().policy().unwrap().desk, stored);
+    assert_eq!(daemon.desk.generation(), start + 1);
+    // The same value again, or no value, writes nothing.
+    apply(daemon, Op::SetOptions(options(Some(true)))).unwrap();
+    apply(daemon, Op::SetOptions(options(None))).unwrap();
+    assert_eq!(daemon.desk.generation(), start + 1);
+    apply(daemon, Op::SetOptions(options(Some(false)))).unwrap();
+    assert!(!desk(daemon).send_clipboard);
+    daemon.shutdown().await;
+}
+
 /// Accepting grants the inviting Mac only, under its own rights; an invite
 /// alone grants nothing, and declining drops it.
 #[tokio::test]
@@ -415,6 +445,7 @@ async fn desk_requests_refused_from_a_member() {
         Op::SetOptions(v1::DeskOptions {
             follow_desk_locks: Some(false),
             allow_relay: Some(true),
+            send_clipboard: Some(true),
         }),
         Op::ApplyLayout(v1::DeskLayoutApply::default()),
         Op::ResetDiagnostics(true),

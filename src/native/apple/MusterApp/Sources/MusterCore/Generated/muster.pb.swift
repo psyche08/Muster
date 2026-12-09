@@ -4858,7 +4858,6 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
 }
 
 /// The options this Mac's owner sets; an absent field keeps its value.
-/// send_clipboard (3) belongs to the clipboard slice (ADR 0431).
 public nonisolated struct Muster_V1_DeskOptions: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4882,12 +4881,25 @@ public nonisolated struct Muster_V1_DeskOptions: Sendable {
   /// Clears the value of `allowRelay`. Subsequent reads from it will return its default value.
   public mutating func clearAllowRelay() {self._allowRelay = nil}
 
+  /// "Send this Mac's clipboard to shared Macs": the sender's master switch
+  /// (ADR 0431). It never widens a grant; each receiver's own clipboard
+  /// right still decides.
+  public var sendClipboard: Bool {
+    get {_sendClipboard ?? false}
+    set {_sendClipboard = newValue}
+  }
+  /// Returns true if `sendClipboard` has been explicitly set.
+  public var hasSendClipboard: Bool {self._sendClipboard != nil}
+  /// Clears the value of `sendClipboard`. Subsequent reads from it will return its default value.
+  public mutating func clearSendClipboard() {self._sendClipboard = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _followDeskLocks: Bool? = nil
   fileprivate var _allowRelay: Bool? = nil
+  fileprivate var _sendClipboard: Bool? = nil
 }
 
 /// Apply from the arrangement editor: the whole layout, every display this
@@ -16145,7 +16157,7 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskOptions"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}follow_desk_locks\0\u{3}allow_relay\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{3}send_clipboard\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16155,6 +16167,7 @@ nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobu
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBoolField(value: &self._followDeskLocks) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self._allowRelay) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self._sendClipboard) }()
       default: break
       }
     }
@@ -16171,12 +16184,16 @@ nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobu
     try { if let v = self._allowRelay {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
     } }()
+    try { if let v = self._sendClipboard {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 3)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_DeskOptions, rhs: Muster_V1_DeskOptions) -> Bool {
     if lhs._followDeskLocks != rhs._followDeskLocks {return false}
     if lhs._allowRelay != rhs._allowRelay {return false}
+    if lhs._sendClipboard != rhs._sendClipboard {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
