@@ -1,5 +1,7 @@
 # ADR 0421: Keyboard-and-mouse sharing, display brightness and a menu bar panel move from Flowbar into Muster
 
+> **Clean-room slices S2–S4: do not read on.** Their authors and reviewers work only from their brief and the sources input-spec R3 allows; this record derives from material R3 forbids them.
+
 - Date: 2026-12-09
 - Status: Proposed; design recorded and the pure `muster-monitors` crate added,
   source and narrow checks only; the coordinator's full checks and all device
@@ -34,7 +36,7 @@ This is the umbrella record for slices S1–S21 (ADR 0421–0441). It records th
 design in ADR form; the three architecture parts above hold the detail, and
 each later slice's ADR records what that slice builds and accepts. S1 itself
 adds this record, the design documents, the MIT notice and the pure
-`muster-monitors` crate (commit `27a1909f`).
+`muster-monitors` crate (commit `27a1909f`, revised after review).
 
 Numbering used here: **D1–D12** are the owner's decisions of 2026-12-09 for
 this work (below). They are unrelated to the architecture's decisions D1–D14
@@ -176,9 +178,11 @@ FlowbarInput is not used at all.
   `Refuse{NOT_MEMBER}` and close. Phones are never candidates.
 - **Streams.** A control stream per link, then input and clip streams opened
   only after the target registered the link. Feature bits in `Hello`:
-  `LOCK = 1`, `CLIP = 2`, `MOTION_DATAGRAM = 4`. Heartbeats every 200 ms carry
-  the admission generation; silence or a stale generation ends an admission
-  and releases everything held.
+  `LOCK = 1`, `CLIP = 2`, `MOTION_DATAGRAM = 4`. Heartbeats go every 250 ms
+  each way while a stream is admitted or entering on the link, and every 1 s
+  otherwise (desk-and-displays §4.6). They carry the admission generation;
+  1 s without one carrying the admitted generation, or a stale generation,
+  ends an admission and releases everything held.
 - **Sender identity** is always the connection's peer, never a payload field.
 - The motion datagram (S21, tag 0x02) is built only if device measurements
   miss the latency thresholds.
@@ -227,8 +231,16 @@ Resume.
   level.
 - **DDC rules:** written only on slider release, latest wins, at least 250 ms
   apart, read at most once per display per 60 s outside verification. A
-  circuit breaker backs off 30 s after a failure and switches a display to
-  gamma after three failures in 10 min.
+  circuit breaker backs off 30 s after a failed operation (a write, a read
+  for a row, or a dim's or restore's DDC step) and switches a display to
+  gamma after three failures in 10 min. Nothing asks for DDC during a
+  backoff.
+- **Putting levels back:** a display plugged in while musterd runs gets its
+  desired level; at start and after a gamma revert only software levels go
+  back, since DisplayServices and DDC levels survive restarts; and no stored
+  level is put back on a display whose dim is in effect or whose restore is
+  waiting. When a display leaves gamma, its software scale returns to 1.0
+  before the hardware level is written.
 - **Quiet rules:** no DDC read or write while the console is locking, locked
   or unlocking; until every display has been steady for 3 s after an unlock,
   wake or reconfiguration; while any display sleeps; under a cover; while a
@@ -238,9 +250,11 @@ Resume.
 - **The restore record** is committed before any change, captured only when
   no dim is outstanding (so a second dim never saves black), and cleared only
   by a verified restore. On a locked target, DisplayServices and gamma restore
-  at once and DDC waits for the quiet window. A restore has its own access
-  path (`Access::DeskRestore`) so it reaches a covered target and survives a
-  revoked `displays` right.
+  at once and DDC waits for the quiet window. A person's slider commit drops
+  a restore still waiting (latest wins by arrival). Each persisted entry is
+  decoded on its own, so one unreadable entry loses only itself. A restore
+  has its own access path (`Access::DeskRestore`) so it reaches a covered
+  target and survives a revoked `displays` right.
 - Locked Use's gamma cover is the only gamma writer while it is up; the helper
   stops before it and reapplies 3 s after it drops.
 
@@ -277,6 +291,13 @@ Resume.
   coordinator briefs them with requirement numbers, paths, test names and
   commands only, and makes every shared-registry edit itself
   (desk-plan §0.3).
+- Because those documents are committed, every way into them is marked: a
+  banner under the title of this record and of the three design documents,
+  their rows in `docs/ARCHITECTURE.md`, and the pointers in
+  `flowbar-MIT.txt` all say they are not for S2–S4. When S2 copies the
+  specification, R3's forbidden `design/architecture.md` becomes its
+  committed path and the other committed design documents are named beside
+  it.
 - Ported MIT logic carries a header citing
   [flowbar-MIT.txt](../third-party/flowbar-MIT.txt), which lists every ported
   file by slice. **No Deskflow NOTICE, LICENSES or GPL text ships**, and
@@ -401,13 +422,20 @@ serialized by the build lock).**
 - From `src/muster`: `cargo clean -p muster-monitors && cargo check -p
   muster-monitors --tests && cargo clippy -p muster-monitors --tests -- -D
   warnings && cargo test -p muster-monitors`. Exit 0. Check and clippy are
-  clean. 38 tests passed, 0 failed, 0 ignored: `control` 7, `ddc` 5,
-  `disconnect` 6, `inventory` 2, `outcome` 3, `quiet` 3, `restore` 10, crate
-  root 2. They include the plan's DC 1–3, 6 and DC 7's pure half, DD 2–6, and
-  the new `quiet::no_ddc_near_lock_unlock_wake`, `quiet::no_timer_reads`,
-  `restore::commit_before_change`, `restore::second_dim_keeps_original_level`,
+  clean. After the review fixes, 44 tests passed, 0 failed, 0 ignored:
+  `control` 12, `ddc` 5, `disconnect` 6, `inventory` 2, `outcome` 3, `quiet`
+  3, `restore` 11, crate root 2. They include the plan's DC 1–3, 6 and DC 7's
+  pure half, DD 2–6, the new `quiet::no_ddc_near_lock_unlock_wake`,
+  `quiet::no_timer_reads`, `restore::commit_before_change`,
+  `restore::second_dim_keeps_original_level`,
   `restore::slider_entry_does_not_block_dim_save` and
-  `outcome::locked_refuses_dim_defers_only_ddc_restore`.
+  `outcome::locked_refuses_dim_defers_only_ddc_restore`, and the review's
+  `control::start_puts_back_only_software_levels`,
+  `control::stored_levels_never_undo_a_dim_in_effect`,
+  `control::a_revert_gets_one_answer_per_display`,
+  `control::reads_and_run_steps_share_the_breaker`,
+  `control::leaving_gamma_resets_the_software_scale` and
+  `restore::a_slider_commit_supersedes_a_waiting_restore`.
 - `cargo fmt -p muster-monitors --check`: clean.
 - From the repository root: `scripts/check-adr.sh origin/main` passes;
   `python3 scripts/check-public-content.py`, `python3 scripts/check-i18n.py`

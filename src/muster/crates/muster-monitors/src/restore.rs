@@ -28,10 +28,16 @@
 //! - **Pending restores.** A restore that cannot finish (DDC in its quiet
 //!   window, a cover, an unverified write) keeps the unfinished parts and
 //!   records [`PendingRestore`], so it completes later, across helper and
-//!   musterd restarts.
+//!   musterd restarts. Requests apply in arrival order, so a newer dim or a
+//!   newer slider commit drops a restore that is still waiting.
 //! - **Locked, not covered:** DisplayServices and gamma parts restore at
 //!   once; DDC parts wait ([`DdcReach::Quiet`]). **Covered:** the whole
 //!   restore waits.
+//! - **The record and the controller.** While an entry decides what its
+//!   display shows ([`Entry::decides_level`]: a dim in effect or a restore
+//!   waiting), [`crate::control::Controller`] puts no stored level back on
+//!   that display, at start, on a reconnect or after a revert;
+//!   [`Record::reverted`] says what it needs instead.
 //!
 //! An entry with [`Origin::DeskDim`] always holds a saved value: a run
 //! commits a new dim origin only together with a captured level.
@@ -137,6 +143,12 @@ impl Entry {
         self.hardware.is_some() || self.gamma_scale.is_some()
     }
 
+    /// Whether this entry, not the owner's desired level, decides what the
+    /// display shows: a dim still in effect, or a restore still waiting.
+    pub fn decides_level(&self) -> bool {
+        matches!(self.origin, Origin::DeskDim { .. }) || self.pending_restore.is_some()
+    }
+
     /// Whether the newest dim on this display, still in effect, came from
     /// `device`.
     pub fn dimmed_by(&self, device: &DeviceId) -> bool {
@@ -235,25 +247,35 @@ impl Record {
             .collect()
     }
 
+    /// Whether `uuid`'s entry decides what the display shows
+    /// ([`Entry::decides_level`]).
+    pub fn decides_level(&self, uuid: &str) -> bool {
+        self.entries.get(uuid).is_some_and(Entry::decides_level)
+    }
+
     /// A slider level on `uuid` verified with `method`. Returns whether the
-    /// record changed. An entry with saved values keeps them (Restore still
-    /// returns the level from before the dim) but its dim is no longer in
-    /// effect. A software level below 1.0 is marked so that it is reapplied
-    /// after a revert.
+    /// record changed.
+    ///
+    /// - An entry with saved values keeps them (Restore still returns the
+    ///   level from before the dim), but its dim is no longer in effect.
+    /// - The person's level arrived after any restore still waiting, so that
+    ///   restore is dropped: finishing it later would put the pre-dim level
+    ///   over the newer one.
+    /// - A software level below 1.0 is marked so that it is reapplied after a
+    ///   revert. A hardware level clears the mark: the controller sets any
+    ///   software scale back to 1.0 before it writes one.
     pub fn slider_committed(&mut self, uuid: &str, method: Method, level: f32, at: u64) -> bool {
-        let software = method == Method::Gamma;
+        let applied = method == Method::Gamma && level < 1.0;
         let before = self.entries.get(uuid).copied();
         let after = match before {
             Some(mut entry) => {
                 entry.origin = Origin::Slider;
-                if software {
-                    entry.gamma_applied = level < 1.0;
-                }
+                entry.gamma_applied = applied;
+                entry.pending_restore = None;
                 entry.at = at;
-                (entry.saved() || entry.gamma_applied || entry.pending_restore.is_some())
-                    .then_some(entry)
+                (entry.saved() || entry.gamma_applied).then_some(entry)
             }
-            None if software && level < 1.0 => Some(Entry::marker(at)),
+            None if applied => Some(Entry::marker(at)),
             None => None,
         };
         self.set(uuid, after);
@@ -262,6 +284,10 @@ impl Record {
 
     /// Every gamma table reverted (the helper exited, or a cover was
     /// released). Marks nothing applied and says what each display needs.
+    /// [`crate::control::Controller::reverted`] runs for the same revert and
+    /// skips the displays answered with [`Reapply::Dim`] or
+    /// [`Reapply::Restore`]; [`Reapply::Desired`] needs nothing beyond the
+    /// controller's own reapply.
     pub fn reverted(&mut self) -> Vec<(String, Reapply)> {
         let mut needs = Vec::new();
         for (uuid, entry) in &mut self.entries {
@@ -295,15 +321,22 @@ impl Record {
         serde_json::to_vec(self).unwrap_or_default()
     }
 
-    /// Reads kv `monitors.restore` back. Entries with an invalid UUID or
-    /// level are dropped: a level that cannot be read back cannot be put
-    /// back either. Unreadable text reads as an empty record.
+    /// Reads kv `monitors.restore` back, one entry at a time. An entry that
+    /// does not parse (a variant from a newer build, a `null` level, a hand
+    /// edit) or has an invalid UUID or level is dropped on its own: a level
+    /// that cannot be read back cannot be put back either, and the other
+    /// displays keep theirs. Unreadable text reads as an empty record.
     pub fn decode(bytes: &[u8]) -> Record {
-        let mut record: Record = serde_json::from_slice(bytes).unwrap_or_default();
-        record
-            .entries
-            .retain(|uuid, entry| crate::valid_uuid(uuid) && entry.valid());
-        record
+        let raw: BTreeMap<String, serde_json::Value> =
+            serde_json::from_slice(bytes).unwrap_or_default();
+        let entries = raw
+            .into_iter()
+            .filter_map(|(uuid, value)| {
+                let entry: Entry = serde_json::from_value(value).ok()?;
+                (crate::valid_uuid(&uuid) && entry.valid()).then_some((uuid, entry))
+            })
+            .collect();
+        Record { entries }
     }
 }
 
@@ -317,6 +350,8 @@ pub struct Reach {
     pub gamma: bool,
 }
 
+/// Whether a run may use DDC on a display. musterd takes it from
+/// [`crate::control::Controller::ddc_reach`], which also holds the breaker.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DdcReach {
     /// No DDC channel, "Use DDC/CI" off, or the breaker backing off or
@@ -340,6 +375,16 @@ pub enum Written {
 }
 
 /// The next thing a run needs done. Answer it with [`Answer`].
+///
+/// The display's [`crate::control::Controller`] hears about every step that
+/// reaches the display: a DDC read or write is bracketed by
+/// [`ddc_started`] and [`ddc_finished`] (a write first waits for
+/// [`ddc_write_at`]), and a gamma write is reported with [`gamma_written`].
+///
+/// [`ddc_started`]: crate::control::Controller::ddc_started
+/// [`ddc_finished`]: crate::control::Controller::ddc_finished
+/// [`ddc_write_at`]: crate::control::Controller::ddc_write_at
+/// [`gamma_written`]: crate::control::Controller::gamma_written
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step<O> {
     /// Read the display's current level with DisplayServices or DDC;
@@ -1201,6 +1246,43 @@ pub(crate) mod tests {
         assert!(record.is_empty(), "nothing changed, nothing recorded");
     }
 
+    /// Latest wins by arrival: a person's level that lands while a restore
+    /// waits for the DDC quiet window drops that restore, so the pre-dim
+    /// level never lands over it. An ordinary Restore can still bring the
+    /// pre-dim level back.
+    #[test]
+    fn a_slider_commit_supersedes_a_waiting_restore() {
+        let quiet = Reach {
+            ddc: DdcReach::Quiet,
+            ..DDC_READY
+        };
+        let mut record = Record::default();
+        let mut display = Fake::new(Some(Hardware::Ddc { raw: 70, max: 100 }));
+        display.dim(&mut record, DISPLAY, mac(3), DDC_READY);
+        assert_eq!(
+            display.restore(&mut record, DISPLAY, mac(2), quiet, false),
+            RestoreOutcome::Deferred
+        );
+        assert!(record.pending_restores()[0].1.ddc_only);
+        assert!(record.decides_level(DISPLAY));
+
+        assert!(record.slider_committed(DISPLAY, Method::Ddc, 0.4, 3_000));
+        assert!(record.pending_restores().is_empty());
+        assert!(!record.decides_level(DISPLAY));
+        assert!(record.reverted().is_empty());
+        assert_eq!(record.restore_targets(Scope::All), [DISPLAY]);
+        display.hardware = Some(Hardware::Ddc { raw: 40, max: 100 });
+        display.restore(&mut record, DISPLAY, mac(2), DDC_READY, false);
+        assert_eq!(display.hardware, Some(Hardware::Ddc { raw: 70, max: 100 }));
+
+        // A hardware level clears a software level's mark: nothing is left
+        // to reapply after a revert.
+        let mut record = Record::default();
+        record.slider_committed(OTHER, Method::Gamma, 0.5, 100);
+        assert!(record.slider_committed(OTHER, Method::Ddc, 0.5, 200));
+        assert!(record.is_empty());
+    }
+
     #[test]
     fn record_round_trips_and_drops_bad_entries() {
         let mut record = Record::default();
@@ -1231,6 +1313,19 @@ pub(crate) mod tests {
             }),
         );
         assert_eq!(Record::decode(&bad.encode()), record);
+
+        // Entries that do not parse (a variant from a newer build, a null
+        // level) are dropped one by one; the valid ones stay.
+        let mut text: serde_json::Value = serde_json::from_slice(&record.encode()).unwrap();
+        let entries = text.as_object_mut().unwrap();
+        let mut newer = entries[DISPLAY].clone();
+        newer["origin"] = serde_json::json!({ "Elsewhere": {} });
+        entries.insert("0B000000-0000-4000-8000-00000000000B".into(), newer);
+        let mut null = entries[DISPLAY].clone();
+        null["hardware"] = serde_json::json!({ "DisplayServices": null });
+        entries.insert("0C000000-0000-4000-8000-00000000000C".into(), null);
+        let text = serde_json::to_vec(&text).unwrap();
+        assert_eq!(Record::decode(&text), record);
         assert!(Record::decode(b"{").is_empty());
     }
 }

@@ -117,8 +117,9 @@ pub struct CachedRead {
 pub enum ReadDecision {
     /// Read the display now.
     Read,
-    /// Answer with the cached level; `stale` when DDC is paused or the value
-    /// is older than [`READ_BUDGET`].
+    /// Answer with the cached level; `stale` when DDC is paused (by these
+    /// rules, or by the display's breaker backing off) or the value is older
+    /// than [`READ_BUDGET`].
     Cached { level: f32, stale: bool },
     /// Paused, and nothing was ever read.
     Unknown,
@@ -283,7 +284,8 @@ impl Quiet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::control::{Caps, Controller, Phase, Saved};
+    use crate::control::{Appeared, Caps, Controller, Phase, Saved};
+    use crate::restore::Record;
 
     const A: &str = "0A000000-0000-4000-8000-00000000000A";
     const B: &str = "0B000000-0000-4000-8000-00000000000B";
@@ -428,8 +430,9 @@ mod tests {
             ddc: true,
             gamma: true,
         };
-        control.attach(A, ddc, Saved::default(), at(0.0));
-        control.attach(B, ddc, Saved::default(), at(0.0));
+        let none = Record::default();
+        control.attach(A, ddc, Saved::default(), Appeared::AtStart, &none);
+        control.attach(B, ddc, Saved::default(), Appeared::AtStart, &none);
 
         let mut operations = 0;
         let mut tenth = 0u64;

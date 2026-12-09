@@ -1,5 +1,7 @@
 # Flowbar Universal Control and Displays in Muster: Architecture
 
+> **Clean-room slices S2–S4: do not read on.** Their authors and reviewers work only from their brief and the sources input-spec R3 allows; this document derives from material R3 forbids them.
+
 Part of the [Muster architecture](../ARCHITECTURE.md), §3.6.6. Section numbers are shared across all parts; this part's own sections (§1–§14) are local to it and are cited from elsewhere as "desk-and-displays §*n*" (older citations, including comments in `muster-monitors`, say "architecture §*n*").
 
 - Status: design approved by the owner on 2026-12-09 and recorded in [ADR 0421](../adr/0421-desk-displays-and-menu-bar-design.md). It is a design, not a record of implementation or device acceptance: each slice's ADR records what is built and accepted.
@@ -835,11 +837,19 @@ For each display, the first method that works is used:
 - It is read at most once per display per 60 s outside a verification.
 
 **DDC circuit breaker** (from the latency-first proposal):
-- A failed or unverified DDC operation backs off 30 s.
+- A failed or unverified DDC operation backs off 30 s. Operations are the controller's writes, reads for a row, and a dim's or restore's DDC steps; musterd brackets the last two with `Controller::ddc_started`/`ddc_finished`, and the 250 ms write spacing covers them too.
+- During a backoff no DDC request is sent: a read answers with the cached level marked stale, and a dim or restore sees DDC as unavailable (`Controller::ddc_reach`).
 - Three failures in 10 min switch that display to gamma until the next reconnect.
 - The breaker's state is shown as `unverified` with the reason.
 
 **Desired versus applied.** Each display holds a **desired** level (the owner's last commit) and an **applied** level (the last verified one). Pending, deferred and unverified rows are what the UI shows.
+
+**Putting levels back.** Once the displays have settled:
+- a display plugged in or reconnected while musterd runs gets its desired level, whatever the method;
+- at musterd start and after a gamma revert only software (gamma) levels are put back. DisplayServices and DDC levels survive restarts (§7.8) and may have been changed with the brightness keys or the display's buttons since;
+- no stored level is put back on a display whose restore entry holds a dim in effect or a pending restore. The record answers for it (§7.8).
+
+**One software scale at a time.** When a display's method leaves gamma ("Use DDC/CI" turned back on, a reconnect after the breaker switched it) or a person takes the slider of a hardware display a dim blackened with gamma, its software scale returns to 1.0 just before the hardware level is written, so a gamma level and a hardware level never multiply.
 
 **The DDC worker and deadlines (S12).** IOAV I2C reads, writes and verifies run on one serial DDC worker thread inside `muster-panel --monitors` (Flowbar also ran DDC off the main thread, on its `DeskBrightness` actor). Enumeration, the reconfiguration callback, DisplayServices, gamma and the display configuration stay on the helper's main thread.
 - Each DDC operation has a deadline of about 2 s beyond its own scheduled sleeps. On expiry the operation fails and counts as a breaker failure; the helper is not killed, so gamma dims on other displays survive. A wedged worker marks DDC unavailable for that display until the helper restarts.
@@ -959,8 +969,10 @@ uuid → { hardware: Option<DisplayServices(f32) | Ddc{raw: u16, max: u16}>,
 - **Guarded capture.** `hardware` and `gamma_scale` are written only when the entry holds no outstanding dim (§7.5).
 
 - **Single writer and ordering.** musterd is the only writer, so no `flock` is needed. It commits before it tells the helper to change anything.
-- **Gamma after a revert.** Gamma levels are not durable. After any revert (helper exit, cover release), `gamma_applied = false`, and the level is reapplied when the displays are steady, **except** on a display whose entry has a `pending_restore`: that display is restored instead, so a wake revert is never re-blackened under a lock.
+- **Gamma after a revert.** Gamma levels are not durable. After any revert (helper exit, cover release), `gamma_applied = false`, and the level is reapplied when the displays are steady, **except** on a display whose entry has a `pending_restore`: that display is restored instead, so a wake revert is never re-blackened under a lock. A display whose dim is in effect gets the dim back, not the desired level (§7.2).
 - **DDC and DisplayServices levels survive restarts.** When musterd starts with a non-empty record, it finishes pending restores once the displays are steady (device step M5).
+- **A slider commit supersedes a waiting restore.** Requests apply in arrival order (§7.5), so a person's commit drops the display's `pending_restore`, as a newer dim does. The saved pre-dim level stays, so an ordinary Restore can still return it.
+- **Reading it back.** Each entry is decoded on its own: an entry that does not parse (a variant from a newer build, a hand edit) is dropped without losing the others. `monitors.desired` and `monitors.disconnected` are read the same way.
 
 ---
 

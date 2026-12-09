@@ -121,12 +121,15 @@ pub fn encode(list: &[Disconnected]) -> Vec<u8> {
     serde_json::to_vec(list).unwrap_or_default()
 }
 
-/// Reads kv `monitors.disconnected` back, dropping entries with an invalid
-/// UUID and later repeats of one. Unreadable text reads as empty.
+/// Reads kv `monitors.disconnected` back one entry at a time, dropping only
+/// entries that do not parse, have an invalid UUID or repeat an earlier one,
+/// so one bad entry never strands the other displays. Unreadable text reads
+/// as empty.
 pub fn decode(bytes: &[u8]) -> Vec<Disconnected> {
-    let list: Vec<Disconnected> = serde_json::from_slice(bytes).unwrap_or_default();
+    let list: Vec<serde_json::Value> = serde_json::from_slice(bytes).unwrap_or_default();
     let mut seen = BTreeSet::new();
     list.into_iter()
+        .filter_map(|value| serde_json::from_value::<Disconnected>(value).ok())
         .filter(|d| crate::valid_uuid(&d.uuid) && seen.insert(d.uuid.clone()))
         .collect()
 }
@@ -216,9 +219,16 @@ mod tests {
         let text = format!(
             r#"[{{"uuid":"{D3}","last_id":3,"name":"Display 3","built_in":false}},
                 {{"uuid":"nope","last_id":4,"name":"x","built_in":false}},
-                {{"uuid":"{D3}","last_id":9,"name":"again","built_in":false}}]"#
+                {{"uuid":"{D4}","last_id":"four","name":"x","built_in":false}},
+                {{"uuid":"{D3}","last_id":9,"name":"again","built_in":false}},
+                {{"uuid":"{D5}","last_id":3,"name":"Display 3","built_in":false}}]"#
         );
-        assert_eq!(decode(text.as_bytes()), [remembered(D3, false)]);
+        // The entry that does not parse is dropped on its own.
+        let five = Disconnected {
+            uuid: D5.into(),
+            ..remembered(D3, false)
+        };
+        assert_eq!(decode(text.as_bytes()), [remembered(D3, false), five]);
         assert!(decode(b"[").is_empty());
         assert!(forget(&mut list, D4));
         assert!(!forget(&mut list, D4));

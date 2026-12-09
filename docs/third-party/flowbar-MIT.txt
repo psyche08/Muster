@@ -31,9 +31,14 @@ notice. Flowbar's Sources/FlowbarInput target is not used: none of its code,
 and no third-party notice or licence text that came with it, is part of
 Muster.
 
-Slices S1-S21 are ADR 0421-0441 (docs/architecture/desk-plan.md). Entries for
-slices that have not merged yet are the plan; the slice that does the port
-corrects its entry, and S20 (ADR 0440) records the final list.
+Slices S1-S21 are ADR 0421-0441. Entries for slices that have not merged yet
+are the plan; the slice that does the port corrects its entry, and S20
+(ADR 0440) records the final list.
+
+For authors and reviewers of the clean-room slices S2-S4, this notice is all
+their file headers need. The design documents in docs/architecture
+(desk-plan.md, desk-and-displays.md, menu-bar-ui.md) and ADR 0421 are not for
+them (input-spec R3).
 
 Sources (paths below Flowbar's Sources/Flowbar/)
 
@@ -101,5 +106,5 @@ Tests (paths below Flowbar's Tests/FlowbarTests/)
   DisplayDisconnectTests.swift  S1, S14
   MenuRenderTests.swift         S15, S16, S17
 
-docs/architecture/desk-and-displays.md section 11 maps each Flowbar test to
-its Muster test.
+For open slices only (not S2-S4), docs/architecture/desk-and-displays.md
+section 11 maps each Flowbar test to its Muster test.

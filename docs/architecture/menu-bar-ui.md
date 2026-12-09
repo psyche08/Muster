@@ -1,5 +1,7 @@
 # Muster Menu Bar, Keyboard-and-Mouse Sharing and Displays: UI Design
 
+> **Clean-room slices S2–S4: do not read on.** Their authors and reviewers work only from their brief and the sources input-spec R3 allows; this document derives from material R3 forbids them.
+
 Part of the [Muster architecture](../ARCHITECTURE.md), §3.6.7. Section numbers are shared across all parts; this part's own sections (§1–§13) are local to it and are cited from elsewhere as "menu-bar-ui §*n*".
 
 - Status: design approved by the owner on 2026-12-09 and recorded in [ADR 0421](../adr/0421-desk-displays-and-menu-bar-design.md). It is a design, not a record of implementation or device acceptance.

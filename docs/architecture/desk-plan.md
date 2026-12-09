@@ -1,5 +1,7 @@
 # Flowbar Universal Control and Displays in Muster: Implementation Plan
 
+> **Clean-room slices S2–S4: do not read on.** Their authors and reviewers work only from their brief and the sources input-spec R3 allows; this plan derives from material R3 forbids them.
+
 Part of the [Muster architecture](../ARCHITECTURE.md), §3.6.8. Section numbers are shared across all parts; this part's own sections (§0–§3) are local to it and are cited from elsewhere as "desk-plan §*n*".
 
 - Status: plan for the owner and the coordinator, approved on 2026-12-09 and recorded in [ADR 0421](../adr/0421-desk-displays-and-menu-bar-design.md). It is canonical for slice scope, order, ADR numbers and checks. [desk-and-displays.md](desk-and-displays.md) §12 and [menu-bar-ui.md](menu-bar-ui.md) §10 summarize it.
@@ -158,6 +160,7 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
     - the disconnect reconcile, inventory refresh coalescing, the per-display outcome codes, and the Settings detail-line rendering (kind, size, main, resolution, refresh).
 - **Files:**
   - `docs/adr/0421-*.md` and `docs/adr/README.md`;
+  - the design documents: `docs/architecture/desk-and-displays.md`, `docs/architecture/menu-bar-ui.md` and this plan, `docs/architecture/desk-plan.md`, each with a clean-room banner under its title, and their rows 3.6.6–3.6.8 in `docs/ARCHITECTURE.md`, each marked as not for clean-room slices S2–S4;
   - `docs/third-party/flowbar-MIT.txt`: the MIT text, "Copyright (c) 2026 Sheng", and the full planned list (`DeskTopology.swift` → `geometry.rs`, `DeskLock.swift` → `policy.rs`, `DeskArranger.swift` → `arrange.rs`);
   - `C:muster-monitors/{Cargo.toml, src/{lib,control,ddc,quiet,restore,disconnect,inventory,outcome}.rs}`;
   - `src/muster/Cargo.toml` (workspace member);
@@ -165,7 +168,8 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
 - **Flowbar tests ported:**
   - DC 1 (replacement `control::new_display_gets_desired_level_when_steady`), DC 2 (replacement `restore::entry_cleared_only_on_verify`), DC 3, 6, and DC 7's pure half (`inventory::describes_builtin_and_external_alike`, name and detail line);
   - DD 2–6;
-  - new: `quiet::no_ddc_near_lock_unlock_wake`, `quiet::no_timer_reads`, `restore::commit_before_change`, `outcome::locked_refuses_dim_defers_only_ddc_restore`, `restore::second_dim_keeps_original_level` (hardware and gamma paths), `restore::slider_entry_does_not_block_dim_save`.
+  - new: `quiet::no_ddc_near_lock_unlock_wake`, `quiet::no_timer_reads`, `restore::commit_before_change`, `outcome::locked_refuses_dim_defers_only_ddc_restore`, `restore::second_dim_keeps_original_level` (hardware and gamma paths), `restore::slider_entry_does_not_block_dim_save`;
+  - new after review: `control::start_puts_back_only_software_levels`, `control::stored_levels_never_undo_a_dim_in_effect`, `control::a_revert_gets_one_answer_per_display`, `control::reads_and_run_steps_share_the_breaker`, `control::leaving_gamma_resets_the_software_scale`, `restore::a_slider_commit_supersedes_a_waiting_restore`, and per-entry decoding in the three kv round-trip tests.
 - **N:** `cargo check -p muster-monitors --tests`.
 - **Full:** C; R `-p muster-monitors`; L.
 - **Unverified without devices:** framing against a real monitor; timing windows against real lock, unlock and wake signals.
@@ -184,7 +188,7 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
   - `C:muster-desk/{Cargo.toml, src/{lib,event,keymap,validate,rate,geometry}.rs}` (dependency: `muster-core` only);
   - the MIT header in `geometry.rs`, citing `flowbar-MIT.txt` (S1 already lists the file);
   - `docs/adr/0422-*.md`.
-- **Files (coordinator scaffold, §0.3):** `src/muster/Cargo.toml` members; `check-layers.py` (`"muster-desk": {"muster-core"}`) and `docs/MODULES.md`; `docs/adr/README.md`; `docs/DESK_INPUT_SPEC.md`, copied from the approved input spec with local working paths rewritten and nothing else changed.
+- **Files (coordinator scaffold, §0.3):** `src/muster/Cargo.toml` members; `check-layers.py` (`"muster-desk": {"muster-core"}`) and `docs/MODULES.md`; `docs/adr/README.md`; `docs/DESK_INPUT_SPEC.md`, copied from the approved input spec with local working paths rewritten and nothing else changed. In R3 the rewrite turns the forbidden `design/architecture.md` into its committed path, `docs/architecture/desk-and-displays.md`, and names beside it the other committed documents §0.3 forbids: `docs/architecture/menu-bar-ui.md`, `docs/architecture/desk-plan.md` and ADR 0421. The uncommitted `design/arch-*` proposals keep their names.
 - **Brief (requirement IDs only):** R1–R5, R8, R11–R32, R106–R116 (the geometry parts: R109, R12), R139 items 1–7, 10, 11 and the geometry subset of item 22, and Appendix A.
 - **Flowbar tests ported:**
   - UC 1, 5, 6, 7;
@@ -446,7 +450,8 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
   - **In musterd:**
     - supervision of the helper, with a main-thread ping (1 s echo, 2 s deadline; 10 s for display configuration), SIGKILL on a miss and the crash path, the in-flight DDC operation counted as a breaker failure and not replayed;
     - the restore-record writer (`monitors.desired`, the restore record, a per-display DDC switch);
-    - the quiet rules, fed by `session_signals`.
+    - the quiet rules, fed by `session_signals`;
+    - one `muster-monitors::control::Controller` per Mac, told why each display appeared (`Appeared::AtStart` or `Plugged`) and handed the restore record on attach, `set_ddc` and every revert. Every DDC read is bracketed by `ddc_started`/`ddc_finished` so it counts in the breaker.
   - **Covers.** The helper stops before a Locked Use cover or blackout, and its level is reapplied after 3 s steady (desk-and-displays §7.4).
   - **Flowbar brightness sync.** Before automatic or desk-wide writes, musterd reads `followBuiltInBrightness` in the `local.flowbar.Flowbar` preferences domain. While it is true and Flowbar runs, Displays shows a conflict notice ("Flowbar is also changing brightness") and automatic writes are skipped. Flowbar's own sliders write only when moved, so they need only the notice.
   - **Local operations.** `Request`/`Response` 347 `MonitorsRequest` local ops: `watch`, `list`, `set_level` (`commit` false = PREVIEW), `refresh`, `set_ddc`, `set_ask_before_dim` (kv `monitors.ask_before_dim`). `Event.ev` 347 `MonitorsStatus monitors` streams the watch (desk-and-displays §4.4), with the `MonitorPanel` fields of desk-and-displays §4.4.
@@ -479,7 +484,7 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
 - **Scope:**
   - **Remote operations.** `list`, `watch`, `set_level` and `dim` require `Access::Need(Permission::Desk(DeskRight::Displays))` (with `!covered`) and are routed by `Envelope.target`. A remote `set_level` or `dim` on a locked target is refused with `REFUSED_LOCKED`, never queued. **`restore` has its own `Access::DeskRestore`** (desk-and-displays §7.7): an active, non-controlled-only Desktop member that either holds Displays (cover and lock ignored) or is the requester of the outstanding dim it undoes; dispatch returns `DEFERRED` and persists it.
   - **Remote watch.** A remote `watch` streams the target's `MonitorsStatus`, pushes on every record change, and ends when the Displays right is lost or the link drops. Panel open and Refresh send each watched member a `list` that re-reads DisplayServices and never DDC.
-  - **Desk-wide dim and restore.** `dim_desk{targets}` and `restore_desk{targets}` (targets computed by app-core from `KnownHost.services` and the grants) fan out. Targets apply requests in arrival order; the request id is a correlation tag only, and the requester comes from the authenticated principal. An ordinary restore undoes every outstanding entry. Dim captures the pre-dim level only when no dim is outstanding, and `origin` takes the newest dim. On a locked target DisplayServices and gamma restore at once and DDC waits; under a cover the restore is deferred. Each Mac reports its outcome. Restore is never refused locally.
+  - **Desk-wide dim and restore.** `dim_desk{targets}` and `restore_desk{targets}` (targets computed by app-core from `KnownHost.services` and the grants) fan out. Targets apply requests in arrival order; the request id is a correlation tag only, and the requester comes from the authenticated principal. An ordinary restore undoes every outstanding entry. Dim captures the pre-dim level only when no dim is outstanding, and `origin` takes the newest dim. On a locked target DisplayServices and gamma restore at once and DDC waits; under a cover the restore is deferred. Each Mac reports its outcome. Restore is never refused locally. A run's `Reach.ddc` comes from `Controller::ddc_reach`; its DDC steps are bracketed by `ddc_started`/`ddc_finished` (a write first waits for `ddc_write_at`), and its gamma writes are reported with `gamma_written`.
   - **The `"monitors.v1"` capability** (`muster_proto::MONITORS`).
   - **The chord** restores only entries whose origin requester is this Mac (R90, desk-and-displays §7.5).
   - **The CLI.** `muster monitors list|dim|restore`; `restore` is the terminal recovery path.
