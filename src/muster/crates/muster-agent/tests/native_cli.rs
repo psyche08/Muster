@@ -510,6 +510,9 @@ async fn opens_a_pre_cutover_session_and_expires_its_old_prompt() {
     let (events, _) = tokio::sync::broadcast::channel(32);
     let source = Source::new(runtime, events);
     source.discover().await.unwrap();
+    // A turn journaled as running by an earlier daemon has no child here:
+    // it does not hold back an automatic update (ADR 0417).
+    assert_eq!(source.running_turns(), 0);
     let id = "orca:686f73742d61:636c692d61";
     let page = source
         .history(&AgentMessagesRequest {
@@ -526,6 +529,8 @@ async fn opens_a_pre_cutover_session_and_expires_its_old_prompt() {
         .await
         .unwrap();
     wait_prompt(&source, id).await;
+    // The live child's turn waits on the prompt: an update would stop it.
+    assert_eq!(source.running_turns(), 1);
     let requests = std::fs::read_to_string(cwd.path().join("provider-requests.jsonl")).unwrap();
     assert!(requests.contains("thread/resume"));
     assert!(!requests.contains("thread/start"));

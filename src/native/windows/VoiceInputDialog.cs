@@ -16,13 +16,13 @@ internal sealed class VoiceInputDialog : Form
     }
 
     readonly Action<Intent> send;
-    readonly ComboBox preset = new() { Name = "VoicePreset", AccessibleName = "服务", Dock = DockStyle.Fill,
+    readonly ComboBox preset = new() { Name = "VoicePreset", AccessibleName = L.T("voice_service"), Dock = DockStyle.Fill,
         DropDownStyle = ComboBoxStyle.DropDownList };
-    readonly TextBox baseUrl = Field("VoiceBaseUrl", "API 地址"), model = Field("VoiceModel", "模型"),
-        language = Field("VoiceLanguage", "语言"), apiKey = Field("VoiceApiKey", "API Key");
-    readonly CheckBox enabled = new() { Name = "VoiceEnabled", Text = "在输入框显示麦克风", AutoSize = true, Checked = true };
-    readonly Button save = Command("VoiceSave", "保存"), test = Command("VoiceTest", "测试连接"),
-        clearKey = Command("VoiceClearKey", "删除 API Key");
+    readonly TextBox baseUrl = Field("VoiceBaseUrl", L.T("voice_api_url")), model = Field("VoiceModel", L.T("chat_options_model")),
+        language = Field("VoiceLanguage", L.T("voice_language")), apiKey = Field("VoiceApiKey", L.T("voice_api_key"));
+    readonly CheckBox enabled = new() { Name = "VoiceEnabled", Text = L.T("voice_show_microphone"), AutoSize = true, Checked = true };
+    readonly Button save = Command("VoiceSave", L.T("common_save")), test = Command("VoiceTest", L.T("voice_test")),
+        clearKey = Command("VoiceClearKey", L.T("voice_delete_key"));
     readonly Label message = Note("VoiceMessage"), hint = Note("VoiceHint");
     readonly TableLayoutPanel settings = new() { Name = "VoiceSettings", Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
     readonly Control[] openai;
@@ -38,7 +38,7 @@ internal sealed class VoiceInputDialog : Form
     public VoiceInputDialog(VoiceInputStatus? status, Action<Intent> send)
     {
         this.send = send;
-        Text = "语音输入";
+        Text = L.T("voice_title");
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
@@ -48,8 +48,8 @@ internal sealed class VoiceInputDialog : Form
         MinimumSize = new Size(340, 220);
         Padding = new Padding(14);
         apiKey.UseSystemPasswordChar = true;
-        model.PlaceholderText = "语音转文字模型";
-        language.PlaceholderText = "可选，如 zh 或 en；留空自动识别";
+        model.PlaceholderText = L.T("voice_model_placeholder");
+        language.PlaceholderText = L.T("voice_language_placeholder");
         settings.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         Control Row(string label, Control field)
@@ -61,15 +61,15 @@ internal sealed class VoiceInputDialog : Form
             settings.Controls.Add(field, 1, row);
             return caption;
         }
-        Row("服务", preset);
-        Row("API 地址", baseUrl);
-        openai = [Row("模型", model), model, Row("语言", language), language];
-        Row("API Key", apiKey);
+        Row(L.T("voice_service"), preset);
+        Row(L.T("voice_api_url"), baseUrl);
+        openai = [Row(L.T("chat_options_model"), model), model, Row(L.T("voice_language"), language), language];
+        Row(L.T("voice_api_key"), apiKey);
         settings.Controls.Add(enabled, 1, settings.RowCount++);
         var commands = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
         commands.Controls.AddRange([save, test, clearKey]);
         settings.Controls.Add(commands, 1, settings.RowCount++);
-        var done = new Button { Text = "完成", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var done = new Button { Text = L.T("common_done"), AutoSize = true, DialogResult = DialogResult.Cancel };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
         buttons.Controls.Add(done);
         Controls.AddRange([hint, message, settings, buttons]);
@@ -115,7 +115,7 @@ internal sealed class VoiceInputDialog : Form
         try { preset.SelectedIndex = preset.Items.Cast<Choice>().ToList().FindIndex(c => c.Id == chosen); }
         finally { rendering = was; }
         foreach (var control in openai) control.Visible = format == "openai";
-        baseUrl.PlaceholderText = Current is { BaseUrl.Length: > 0 } url ? url.BaseUrl : "https://example.com/v1";
+        baseUrl.PlaceholderText = Current is { BaseUrl.Length: > 0 } url ? url.BaseUrl : "https://example.com/v1"; // i18n: example URL
         hint.Text = Current?.Hint ?? "";
         hint.Visible = hint.Text.Length > 0 && status.Supported;
     }
@@ -170,7 +170,7 @@ internal sealed class VoiceInputDialog : Form
         Restore();
         ShowPreset();
         settings.Visible = status.Supported;
-        apiKey.PlaceholderText = status.KeyStored ? "已保存；留空则保留" : "必填";
+        apiKey.PlaceholderText = status.KeyStored ? L.T("voice_key_saved") : L.T("voice_key_required");
         save.Enabled = !status.Busy;
         test.Enabled = !status.Busy && status.KeyStored && status.BaseUrl.Length > 0;
         clearKey.Visible = status.KeyStored;

@@ -22,10 +22,22 @@ Apple (src/native/apple/MusterApp, Localizable.xcstrings):
     Button("…"), …) and every String(localized: "…") is a catalog key;
   - no other Swift string literal outside tests contains Chinese characters.
 
+Android (values/ + values-zh-rCN/ strings.xml), HarmonyOS (base/ + zh_CN/
+element/string.json) and Windows (Strings.resx + Strings.zh-Hans.resx):
+  - both languages have the same keys, with the same format arguments; the
+    Chinese text has Chinese characters and the English text has none
+    (`core_locale`, the language tag the shell passes to the core, is exempt;
+    Android strings marked translatable="false" and the HarmonyOS module
+    descriptions live in the default language only);
+  - every key is used, and every key the code names exists;
+  - no shell source outside tests carries a Chinese literal, an English
+    literal in a display call (Text("…"), a menu item, a tooltip, …) or an
+    English sentence outside a log or exception call.
+
 A line that must keep its literal says why in a trailing comment that starts
 with `i18n:` (for example `// i18n: protocol` for a status word read from a
-desktop app, `// i18n: verbatim` for text shown as written). Platforms that
-have not adopted the convention yet are reported, not failed.
+desktop app, `// i18n: verbatim` for text shown as written). Work that has
+not adopted the convention yet is reported, not failed.
 """
 
 from __future__ import annotations
@@ -33,7 +45,10 @@ from __future__ import annotations
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 try:
     import tomllib
@@ -80,11 +95,9 @@ SWIFT_SCOPES = [
     APPLE / "Sources/MusterUI",
     APPLE / "Apps",
 ]
-# Platforms still on hardcoded strings: (name, what adopting means).
+NATIVE = ROOT / "src/native"
+# Work still on hardcoded strings: (name, what adopting means).
 PENDING = [
-    ("Android", "values/ + values-zh-rCN/ string resources"),
-    ("HarmonyOS", "base/ + zh_CN/ + en_US/ element/string.json"),
-    ("Windows", "Strings/en-US + Strings/zh-CN .resw resources"),
     ("Rust daemon text", "muster-agent / musterd strings sent over RPC carry keys"),
 ]
 
@@ -408,6 +421,332 @@ def apple_checks(strings: dict[str, dict]) -> None:
                 problem(f"{rel(path)}:{number}", f"hardcoded Chinese literal {literal[:40]!r} (use String(localized:), or mark `// i18n: <why>`)")
 
 
+# --- Android, HarmonyOS, Windows ---------------------------------------------
+
+# The language tag each shell passes to the core; the same text in both.
+CORE_LOCALE = "core_locale"
+# printf-style arguments (Android, HarmonyOS) and .NET composite-format items.
+PRINTF = re.compile(r"%(?:(\d+)\$)?[-+ #0]*\d*(?:\.\d+)?[sdfxXc]")
+COMPOSITE = re.compile(r"(?<!\{)\{(\d+)(?:[,:][^}]*)?\}")
+
+
+@dataclass
+class Shell:
+    name: str
+    english: Path
+    chinese: Path
+    load: Callable[[Path], dict[str, str]]
+    arguments: Callable[[str], list[str]]
+    sources: list[Path]
+    suffixes: tuple[str, ...]
+    language: str  # literal syntax: kotlin, ts or cs
+    # Where the code names a key: pattern with one group, the key.
+    key_use: re.Pattern
+    # Files besides the sources that may name a key (manifests, module.json5).
+    key_files: list[Path]
+    # Calls whose string-literal argument is shown to a person.
+    display_call: re.Pattern
+    # Calls whose string-literal argument is never shown (logs, exceptions).
+    not_display: re.Pattern
+    # Keys that live in the default language only.
+    english_only: Callable[[str], bool] = lambda key: False
+    exclude: tuple[str, ...] = ()
+    english_only_keys: set[str] = field(default_factory=set)
+
+
+def android_strings(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in ET.parse(path).getroot().findall("string"):
+        name = item.get("name", "")
+        text = "".join(item.itertext())
+        out[name] = text
+        if item.get("translatable") == "false":
+            ANDROID_UNTRANSLATABLE.add(name)
+    return out
+
+
+ANDROID_UNTRANSLATABLE: set[str] = set()
+
+
+def harmony_strings(path: Path) -> dict[str, str]:
+    return {item["name"]: item["value"] for item in json.loads(path.read_text()).get("string", [])}
+
+
+def resx_strings(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in ET.parse(path).getroot().findall("data"):
+        if item.get("type") or item.get("mimetype"):
+            continue
+        value = item.find("value")
+        out[item.get("name", "")] = "" if value is None or value.text is None else value.text
+    return out
+
+
+def printf_arguments(text: str) -> list[str]:
+    found = PRINTF.findall(text)
+    return sorted(m or str(i + 1) for i, m in enumerate(found))
+
+
+def composite_arguments(text: str) -> list[str]:
+    return sorted(set(COMPOSITE.findall(text)))
+
+
+ANDROID = NATIVE / "android/muster"
+HARMONY = NATIVE / "harmonyos/muster"
+WINDOWS = NATIVE / "windows"
+
+SHELLS = [
+    Shell(
+        name="Android",
+        english=ANDROID / "app/src/main/res/values/strings.xml",
+        chinese=ANDROID / "app/src/main/res/values-zh-rCN/strings.xml",
+        load=android_strings,
+        arguments=printf_arguments,
+        sources=[ANDROID / "app/src/main/kotlin", ANDROID / "core/src/main/kotlin"],
+        suffixes=(".kt",),
+        language="kotlin",
+        key_use=re.compile(r"\bR\.string\.([A-Za-z0-9_]+)|@string/([A-Za-z0-9_]+)"),
+        key_files=[ANDROID / "app/src/main/AndroidManifest.xml", ANDROID / "app/src/main/res"],
+        display_call=re.compile(
+            r"(?:\b(?:Text|Tab|Button|TextButton|OutlinedButton|DropdownMenuItem|Toast\.makeText\([^,]*,)\(\s*"
+            r"|\b(?:text|label|title|placeholder|contentDescription|supportingText|message|confirmText|dismissText)\s*=\s*"
+            r"|\.(?:setTitle|setMessage|setContentTitle|setContentText|setPositiveButton|setNegativeButton)\(\s*)$"
+        ),
+        not_display=re.compile(
+            r"(?:\bLog\.[vdiwe]\(|\bprintln\(|\brequire\w*\(|\bcheck\w*\(|\berror\(|\bthrow\b|\bassert\w*\(|\bTODO\(|Exception\()"
+        ),
+        english_only=lambda key: key in ANDROID_UNTRANSLATABLE,
+    ),
+    Shell(
+        name="HarmonyOS",
+        english=HARMONY / "entry/src/main/resources/base/element/string.json",
+        chinese=HARMONY / "entry/src/main/resources/zh_CN/element/string.json",
+        load=harmony_strings,
+        arguments=printf_arguments,
+        sources=[HARMONY / "entry/src/main/ets"],
+        suffixes=(".ets", ".ts"),
+        language="ts",
+        key_use=re.compile(r"\bapp\.string\.([A-Za-z0-9_]+)|\$string:([A-Za-z0-9_]+)|getStringByNameSync\(\s*['\"]([A-Za-z0-9_]+)"),
+        key_files=[HARMONY / "entry/src/main/module.json5", HARMONY / "AppScope/app.json5"],
+        display_call=re.compile(
+            r"(?:\b(?:Text|Span|Button|Toggle|Tab|TabContent|MenuItem|Search)\(\s*"
+            r"|\.(?:accessibilityText|accessibilityDescription|tabBar|title|placeholder)\(\s*"
+            r"|\b(?:placeholder|message|title|content|value|text|label|subtitle|primaryTitle|secondaryTitle|confirm|cancel)\s*:\s*)$"
+        ),
+        not_display=re.compile(r"(?:\bhilog\.\w+\(|\bconsole\.\w+\(|\bLogger\.\w+\(|\bthrow\b|\bnew Error\(|\bError\()"),
+        english_only=lambda key: key in ("module_desc", "entry_desc"),
+        exclude=("proto",),
+    ),
+    Shell(
+        name="Windows",
+        english=WINDOWS / "Strings.resx",
+        chinese=WINDOWS / "Strings.zh-Hans.resx",
+        load=resx_strings,
+        arguments=composite_arguments,
+        sources=[WINDOWS],
+        suffixes=(".cs",),
+        language="cs",
+        key_use=re.compile(r"\bL\.[TF]\(\s*\"([A-Za-z0-9_]+)\""),
+        key_files=[],
+        display_call=re.compile(
+            r"(?:\bnew\s+(?:ToolStripMenuItem|ToolStripButton|ToolStripLabel|ColumnHeader|TabPage)\(\s*"
+            r"|\bMessageBox\.Show\([^\"]*"
+            r"|\.(?:SetToolTip|Add)\([^\"]*?"
+            r"|\b(?:Text|Caption|ToolTipText|AccessibleName|AccessibleDescription|PlaceholderText|Title|Description)\s*=\s*)$"
+        ),
+        not_display=re.compile(
+            r"(?:\bDebug\.\w+\(|\bTrace\.\w+\(|\bConsole\.\w+\(|\bthrow\b|Exception\(|\bLog\w*\(|\bnameof\()"
+        ),
+        exclude=("bin", "obj", "installer"),
+    ),
+]
+
+
+def c_literals(text: str, language: str):
+    """(line, column, body) for each string literal outside comments, in
+    Kotlin, TypeScript/ArkTS or C#. Interpolated expressions become \\x00;
+    literals nested in them are not reported. Char literals are skipped."""
+    n = len(text)
+    starts = {
+        "kotlin": ['"""', '"'],
+        "ts": ["'", '"', "`"],
+        "cs": ['$@"', '@$"', '$"""', '"""', '$"', '@"', '"'],
+    }[language]
+    results: list[tuple[int, int, str]] = []
+
+    def skip_expression(i: int, close: str) -> int:
+        """Past an interpolated expression starting at i, up to `close`."""
+        depth = 1
+        while i < n and depth:
+            ch = text[i]
+            if ch in "\"'`" and not (language != "ts" and ch == "'" ):
+                i = read(i, report=False)
+                continue
+            if ch == "{" or (close == ")" and ch == "("):
+                depth += 1
+            elif ch == close or (close == "}" and ch == "}"):
+                depth -= 1
+            i += 1
+        return i
+
+    def read(i: int, report: bool = True) -> int:
+        """Reads the literal starting at i; returns the index past it."""
+        opener = next((s for s in starts if text.startswith(s, i)), None)
+        if opener is None:
+            return i + 1
+        raw = '"""' in opener
+        verbatim = "@" in opener
+        interpolated = (
+            (language == "cs" and "$" in opener)
+            or (language == "kotlin")
+            or (language == "ts" and opener == "`")
+        )
+        close = '"""' if raw else opener[-1]
+        j, body = i + len(opener), []
+        while j < n:
+            if text.startswith(close, j):
+                if verbatim and text.startswith('""', j):
+                    body.append('"')
+                    j += 2
+                    continue
+                j += len(close)
+                break
+            ch = text[j]
+            if ch == "\n" and not (raw or verbatim or opener == "`"):
+                break
+            if ch == "\\" and not (raw or verbatim):
+                body.append(text[j:j + 2])
+                j += 2
+                continue
+            if interpolated and language == "kotlin" and ch == "$":
+                if text.startswith("${", j):
+                    j = skip_expression(j + 2, "}")
+                    body.append("\x00")
+                    continue
+                m = re.match(r"\$[A-Za-z_][A-Za-z0-9_.]*", text[j:])
+                if m:
+                    j += len(m.group(0))
+                    body.append("\x00")
+                    continue
+            if interpolated and language == "ts" and text.startswith("${", j):
+                j = skip_expression(j + 2, "}")
+                body.append("\x00")
+                continue
+            if interpolated and language == "cs" and ch == "{":
+                if text.startswith("{{", j):
+                    body.append("{")
+                    j += 2
+                    continue
+                j = skip_expression(j + 1, "}")
+                body.append("\x00")
+                continue
+            body.append(ch)
+            j += 1
+        if report:
+            line = text.count("\n", 0, i) + 1
+            column = i - (text.rfind("\n", 0, i) + 1)
+            results.append((line, column, "".join(body)))
+        return j
+
+    i = 0
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+        elif c == "'" and language in ("kotlin", "cs"):
+            m = re.match(r"'(\\u[0-9a-fA-F]{4}|\\.|[^\\'])'", text[i:i + 8])
+            i += len(m.group(0)) if m else 1
+        elif any(text.startswith(s, i) for s in starts) and (
+            c not in "$@" or i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")
+        ):
+            i = read(i)
+        else:
+            i += 1
+    return results
+
+
+def shell_catalog(shell: Shell) -> tuple[dict[str, str], dict[str, str]] | None:
+    if not shell.english.exists():
+        problem(rel(shell.english.parent), "missing; see ADR 0412")
+        return None
+    english = shell.load(shell.english)
+    chinese = shell.load(shell.chinese) if shell.chinese.exists() else {}
+    if not shell.chinese.exists():
+        problem(rel(shell.chinese.parent), "missing; see ADR 0412")
+    where_en, where_zh = rel(shell.english), rel(shell.chinese)
+    for key, en in english.items():
+        if HAN.search(en):
+            problem(where_en, f"{key}: English text contains Chinese characters")
+        if shell.english_only(key):
+            if key in chinese:
+                problem(where_zh, f"{key}: lives in the default language only")
+            continue
+        if key not in chinese:
+            problem(where_zh, f"{key}: missing")
+            continue
+        zh = chinese[key]
+        if key != CORE_LOCALE and not HAN.search(zh):
+            problem(where_zh, f"{key}: untranslated {zh[:40]!r}")
+        if shell.arguments(en) != shell.arguments(zh):
+            problem(where_zh, f"{key}: format arguments differ from the English")
+    for key in sorted(set(chinese) - set(english)):
+        problem(where_zh, f"{key}: not in the default language")
+    if english.get(CORE_LOCALE) != "en" or chinese.get(CORE_LOCALE) != "zh-Hans":
+        problem(where_en, f"{CORE_LOCALE} must be `en` in English and `zh-Hans` in Chinese")
+    return english, chinese
+
+
+def shell_sources(shell: Shell):
+    for scope in shell.sources:
+        for path in sorted(scope.rglob("*")):
+            if path.suffix in shell.suffixes and not set(path.relative_to(scope).parts[:-1]) & set(shell.exclude):
+                yield path
+
+
+def shell_checks(shell: Shell, english: dict[str, str]) -> None:
+    used: set[str] = set()
+    key_files = [p for f in shell.key_files for p in ([f] if f.is_file() else sorted(f.rglob("*.xml")) if f.exists() else [])]
+    for path in key_files:
+        for groups in shell.key_use.findall(path.read_text()):
+            used.update(g for g in (groups if isinstance(groups, tuple) else (groups,)) if g)
+    for path in shell_sources(shell):
+        text = path.read_text()
+        lines = text.splitlines()
+        for number, line in enumerate(lines, 1):
+            for groups in shell.key_use.findall(line):
+                for key in (groups if isinstance(groups, tuple) else (groups,)):
+                    if not key:
+                        continue
+                    used.add(key)
+                    if key not in english:
+                        problem(f"{rel(path)}:{number}", f"{key} is not in {shell.english.name}")
+        for number, column, body in c_literals(text, shell.language):
+            line = lines[number - 1] if number - 1 < len(lines) else ""
+            if MARKER.search(line):
+                continue
+            plain = body.replace("\x00", "")
+            if HAN.search(plain):
+                problem(f"{rel(path)}:{number}", f"hardcoded Chinese literal {plain[:40]!r} (use the string catalog, or mark `// i18n: <why>`)")
+                continue
+            before = line[:column]
+            if shell.display_call.search(before) and re.search(r"[A-Za-z]{2}", plain) and not shell.key_use.search(before + '"' + body + '"'):
+                if not shell.not_display.search(before):
+                    problem(f"{rel(path)}:{number}", f"display literal {plain[:40]!r} (use the string catalog, or mark `// i18n: <why>`)")
+                continue
+            if ENGLISH_SENTENCE.match(plain):
+                context = (lines[number - 2] if number >= 2 else "") + " " + before
+                if not shell.not_display.search(context):
+                    problem(f"{rel(path)}:{number}", f"English sentence {plain[:40]!r} (use the string catalog, or mark `// i18n: <why>`)")
+    for key in sorted(set(english) - used - {CORE_LOCALE} - shell.english_only_keys):
+        if shell.english_only(key) and shell.name == "HarmonyOS":
+            continue
+        problem(rel(shell.english), f"{key}: unused")
+
+
 # --- main -------------------------------------------------------------------
 
 
@@ -422,6 +761,12 @@ def main() -> int:
         apple_checks(strings)
     for info in sorted((APPLE / "Apps").glob("*/InfoPlist.xcstrings")):
         apple_catalog(info)
+    counts = []
+    for shell in SHELLS:
+        catalogs = shell_catalog(shell)
+        if catalogs is not None:
+            shell_checks(shell, catalogs[0])
+            counts.append(f"{len(catalogs[0])} {shell.name}")
     if "--list" in sys.argv[1:]:
         for name in sorted(entries):
             print(f"rust {name}")
@@ -434,7 +779,7 @@ def main() -> int:
     if problems:
         print(f"i18n: {len(problems)} problem(s); see ADR 0412", file=sys.stderr)
         return 1
-    print(f"i18n: {len(entries)} Rust entries and {len(strings or {})} Apple entries follow ADR 0412")
+    print(f"i18n: {len(entries)} Rust, {len(strings or {})} Apple, {', '.join(counts)} entries follow ADR 0412")
     return 0
 
 

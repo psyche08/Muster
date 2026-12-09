@@ -121,6 +121,7 @@ message Intent {
     // The display language the shell resolved, as a BCP 47 tag ("en",
     // "zh-Hans"): the system's, or the override in Settings (ADR 0412).
     string set_locale = 360;
+    AppUpdateAction app_update_action = 417; // the phone update reminder (ADR 0417)
   }
 }
 
@@ -158,6 +159,20 @@ message DesktopUpdateView {
   bool can_download = 6;
   bool can_install = 7;
   bool automatic = 8;
+}
+// A phone's reminder that a newer build is published (ADR 0417). Shared
+// Rust checks at launch and decides when it shows: at most once a day, never
+// for a TestFlight installation. The shell shows a dialog with these texts
+// and reports the choice; Rust opens the platform's fixed download page.
+message AppUpdatePrompt {
+  string title = 1;
+  string message = 2;
+  string open_label = 3;
+  string later_label = 4;
+}
+message AppUpdateAction {
+  enum Action { LATER = 0; OPEN = 1; }
+  Action action = 1;
 }
 message DesktopSetupAction {
   // Terminal Automation left this dialog for the Terminals page: 3 was ITERM.
@@ -903,6 +918,7 @@ message ViewModel {
   SessionLoadMarker session_load = 38; // opaque, Rust-owned diagnostic marker
   FileGuardView file_guard = 320; // macOS desktop only (ADR 0378)
   ReportView report = 346; // the open problem report (ADR 0391); absent when closed
+  AppUpdatePrompt app_update = 417; // phones only (ADR 0417); absent when hidden
 }
 
 // What the selected device's page offers, decided by Shared Rust from the

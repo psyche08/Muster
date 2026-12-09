@@ -28,6 +28,11 @@ impl Drop for Reservation {
 }
 
 impl Occupancy {
+    /// A member is viewing or driving this desktop right now.
+    pub(crate) fn occupied(&self) -> bool {
+        self.0.lock().unwrap().is_some()
+    }
+
     pub(super) fn reserve(
         self: &Arc<Self>,
         peer: DeviceId,

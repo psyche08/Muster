@@ -80,6 +80,12 @@ message OpResult {
   // receipt: its token. The user may check the desktop app and release it
   // with AgentSendRequest.release_unconfirmed.
   string unconfirmed = 4;
+  // REJECTED or UNKNOWN by a desktop Accessibility failure: what the person
+  // can do next, as a stable key (ADR 0414 D5): retry, wait_for_app,
+  // check_app_before_retry, unlock_mac, toggle_accessibility, show_window,
+  // show_window_space, leave_input_idle or check_app_view. Clients render
+  // their own text for it and ignore a key they do not know. Empty otherwise.
+  string recovery = 5;
   DisplayText text = 20; // `message` as catalog text, when the daemon wrote it
 }
 
@@ -368,7 +374,12 @@ message RpcTiming {
 
 message DeviceInfoRequest {}
 // Local only: wait for console operations to drain, then hold the update fence.
-message DesktopUpdateLeaseRequest {}
+message DesktopUpdateLeaseRequest {
+  // The automatic updater asks (ADR 0417): refuse with BUSY, leaving the
+  // daemon running, while work is in progress here (a CLI agent turn, a
+  // remote desktop). The Settings button leaves it false.
+  bool unattended = 1;
+}
 // All members must support this signed roster operation before migration.
 // A changed live vnet stops; restart desktop daemons to apply the new route.
 // The local user refreshed: members found offline or unreachable get one

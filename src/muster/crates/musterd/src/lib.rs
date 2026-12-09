@@ -1143,6 +1143,18 @@ impl Daemon {
     pub fn agent(&self) -> Option<&Arc<AgentService>> {
         self.agent.as_ref()
     }
+
+    /// Work a daemon restart would interrupt, if any: the automatic updater
+    /// waits for it to finish instead (ADR 0417). Console writes are drained
+    /// by the update lease itself.
+    pub(crate) fn update_deferral(&self) -> Option<String> {
+        #[cfg(any(windows, target_os = "macos"))]
+        if self.desktop_occupancy.occupied() {
+            return Some("a remote desktop session is open".into());
+        }
+        let turns = self.agent.as_ref().map_or(0, |a| a.cli_turns_running());
+        (turns > 0).then(|| format!("{turns} CLI agent turn(s) running"))
+    }
     pub fn terminal(&self) -> Option<&Arc<Terminal>> {
         self.terminal.as_ref()
     }

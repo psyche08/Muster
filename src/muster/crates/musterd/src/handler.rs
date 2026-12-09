@@ -246,6 +246,25 @@ fn op_result_keyed(status: Status, keyed: muster_agent::display_text::Keyed, res
     result
 }
 
+/// A rejected or undecidable result names what the person can do next when
+/// an Accessibility failure ended the operation (ADR 0414 D5). The key is
+/// taken only when that failure's error is the one the result reports.
+fn with_recovery(
+    mut result: Resp,
+    delivery: Option<&muster_agent::control_guard::Delivery>,
+) -> Resp {
+    if let (Resp::OpResult(r), Some(delivery)) = (&mut result, delivery)
+        && matches!(
+            Status::try_from(r.status),
+            Ok(Status::Rejected | Status::Unknown)
+        )
+        && let Some(recovery) = delivery.recovery_for(&r.message)
+    {
+        r.recovery = recovery.key().to_owned();
+    }
+    result
+}
+
 fn rejected(message: String, unconfirmed: Option<String>) -> Resp {
     let mut result = op_result(Status::Rejected, message, "");
     if let (Resp::OpResult(r), Some(token)) = (&mut result, unconfirmed) {
@@ -1073,6 +1092,7 @@ where
             Settled::Rejected(message, unconfirmed) => rejected(message, unconfirmed),
             Settled::Unknown(message) => op_result(Status::Unknown, message, ""),
         };
+        let result = with_recovery(result, tracked.then_some(&delivery));
         log_outcome(kind, "-", &subject, &result);
         return Ok(result);
     }
@@ -1105,7 +1125,7 @@ where
                 run.await
             };
             interrupted.settled = true;
-            match settle(outcome, tracked.then_some(&delivery)) {
+            let result = match settle(outcome, tracked.then_some(&delivery)) {
                 Settled::Applied(id) => {
                     ledger.confirm(
                         op_id,
@@ -1121,7 +1141,8 @@ where
                     ledger.reject(op_id, message.as_bytes())?;
                     rejected(message, unconfirmed)
                 }
-            }
+            };
+            with_recovery(result, tracked.then_some(&delivery))
         }
         Begin::Duplicate(result) => {
             let text = result
@@ -1183,7 +1204,10 @@ fn settle(
 /// The failure reason otherwise reaches only the requester and the ledger.
 fn log_outcome(kind: &str, op_id: &str, subject: &str, result: &Resp) {
     let Resp::OpResult(r) = result else { return };
-    let message: String = r.message.chars().take(240).collect();
+    let mut message: String = r.message.chars().take(240).collect();
+    if !r.recovery.is_empty() {
+        message = format!("{message} (recovery={})", r.recovery);
+    }
     match Status::try_from(r.status) {
         Ok(Status::Applied) => log::info!("ledger {kind} op={op_id} target={subject}: applied"),
         Ok(Status::Duplicate) => {
@@ -1396,7 +1420,16 @@ async fn dispatch(
                 Resp::Ack(v1::Ack {})
             }
         }
-        Req::DesktopUpdateLease(_) => daemon.locked_use.update_lease(events).await?,
+        Req::DesktopUpdateLease(r) => {
+            // The automatic updater never interrupts work in progress; it
+            // asks again a minute later (ADR 0417).
+            if r.unattended
+                && let Some(reason) = daemon.update_deferral()
+            {
+                return Err(Error::Busy(reason));
+            }
+            daemon.locked_use.update_lease(events).await?
+        }
         Req::LockedUsePrepare(r) => {
             let Principal::Remote(peer) = ctx.principal else {
                 return Err(Error::Unauthorized(
@@ -4664,5 +4697,50 @@ mod interrupt_settle_tests {
             stop_press(&Delivery::default(), INVALID_ELEMENT, 1).await,
             Settled::Rejected(..)
         ));
+    }
+
+    /// The result `ledgered` returns for `settled`, without a ledger.
+    fn result_of(settled: Settled, delivery: &Delivery) -> v1::OpResult {
+        let result = match settled {
+            Settled::Applied(id) => op_result(Status::Applied, "", id),
+            Settled::Rejected(message, unconfirmed) => rejected(message, unconfirmed),
+            Settled::Unknown(message) => op_result(Status::Unknown, message, ""),
+        };
+        match with_recovery(result, Some(delivery)) {
+            Resp::OpResult(r) => r,
+            _ => unreachable!("an op result"),
+        }
+    }
+
+    /// ADR 0414 D5: the result names the recovery of the Accessibility
+    /// failure that ended the operation, and nothing for other errors.
+    #[tokio::test]
+    async fn a_failed_press_carries_its_recovery_key() {
+        let unknown = Delivery::default();
+        let settled = stop_press(&unknown, CANNOT_COMPLETE, 3).await;
+        let r = result_of(settled, &unknown);
+        assert_eq!(r.status, Status::Unknown as i32);
+        assert_eq!(r.recovery, "check_app_before_retry");
+
+        let vanished = Delivery::default();
+        let settled = stop_press(&vanished, INVALID_ELEMENT, 1).await;
+        let r = result_of(settled, &vanished);
+        assert_eq!(r.status, Status::Rejected as i32);
+        assert_eq!(r.recovery, "retry");
+
+        let other = Delivery::default();
+        let outcome = other
+            .scope(async {
+                control_guard::delivery_enter(true);
+                Err::<String, _>(Error::Unavailable("no window".into()))
+            })
+            .await;
+        let r = result_of(settle(outcome, Some(&other)), &other);
+        assert_eq!(r.status, Status::Rejected as i32);
+        assert!(r.recovery.is_empty());
+
+        let applied = Delivery::default();
+        let r = result_of(Settled::Applied("m".into()), &applied);
+        assert!(r.recovery.is_empty());
     }
 }

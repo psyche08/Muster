@@ -15,6 +15,11 @@ export MUSTER_WINDOWS_VERSION="$version"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 cargo build --manifest-path src/muster/Cargo.toml --release --locked --target x86_64-pc-windows-gnu -p musterd -p muster-cli -p muster-ffi -p muster-browser -p muster-vnet -p muster-secure-surface
 dotnet publish "$source_dir/Muster.csproj" -c Release -r win-x64 -p:Version="$version" -o "$stage/gui"
+# Only Muster.exe ships, so its Chinese strings must be inside the single-file bundle.
+if [[ -e "$stage/gui/zh-Hans/Muster.resources.dll" ]]; then
+  echo "zh-Hans/Muster.resources.dll was left beside Muster.exe instead of bundled" >&2
+  exit 1
+fi
 mkdir -p "$stage/cli" "$stage/AgentHaloBrowser"
 cp "$stage/gui/Muster.exe" "$stage/Muster.exe"
 bin="$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release"

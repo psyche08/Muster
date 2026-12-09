@@ -6,6 +6,7 @@ import argparse
 import re
 from datetime import datetime, timezone
 import hashlib
+import json
 import html
 from pathlib import Path
 import plistlib
@@ -195,6 +196,12 @@ def main():
     page = render_page(info, profile, base, published_at, manifest_name, ipa_name, args.mac_version)
     (args.output / "index.html").write_text(page)
     (args.output / "SHA256SUMS").write_text(f"{checksum}  {ipa_name}\n{checksum}  Muster.ipa\n")
+    # The installed app's update reminder reads this (ADR 0417): the build
+    # number it compares with its own CFBundleVersion, and the version shown.
+    (args.output / "version.json").write_text(json.dumps({
+        "build": int(info["CFBundleVersion"]),
+        "version": info.get("CFBundleShortVersionString", ""),
+    }) + "\n")
     expiry = profile["ExpirationDate"].strftime("%Y-%m-%d")
     print(f"Prepared {args.output}; {len(profile['ProvisionedDevices'])} registered devices; profile expires {expiry}")
 

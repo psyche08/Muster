@@ -9,7 +9,7 @@
 //! between reading and writing; nothing is retried after a write that may
 //! have taken effect. Locked-screen operation depends on the P0 check.
 
-use muster_agent::ax_engine::failure::Class;
+use muster_agent::ax_engine::failure::{self, Class};
 use muster_agent::ax_engine::settle;
 use muster_agent::ax_engine::surface::Look;
 use std::sync::{Arc, Mutex};
@@ -3243,8 +3243,8 @@ impl Controller for NativeAppController {
             took_foreground(self.pid, front)
         ));
         if outcome == settle::Outcome::SuspectedNoop {
-            return Err(Error::UnknownOutcome(
-                "The approval was pressed but its card still shows the same options; check the app before answering again".into(),
+            return Err(failure::unknown_outcome(
+                "The approval was pressed but its card still shows the same options; check the app before answering again",
             ));
         }
         trace.finish();
@@ -3320,7 +3320,7 @@ impl Controller for NativeAppController {
                 if !matches!(error, Error::UnknownOutcome(_))
                     && self.question_writes.load(Ordering::SeqCst) != writes =>
             {
-                Err(Error::UnknownOutcome(format!(
+                Err(failure::unknown_outcome(format!(
                     "{error}; question actions were already performed, so the answer may have been submitted. Check the native conversation before retrying"
                 )))
             }
@@ -3411,8 +3411,8 @@ impl Controller for NativeAppController {
             took_foreground(self.pid, front)
         ));
         if outcome == settle::Outcome::SuspectedNoop {
-            return Err(Error::UnknownOutcome(
-                "Stop was pressed but the turn still shows running; check the app before pressing it again".into(),
+            return Err(failure::unknown_outcome(
+                "Stop was pressed but the turn still shows running; check the app before pressing it again",
             ));
         }
         trace.finish();

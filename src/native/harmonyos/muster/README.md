@@ -88,6 +88,36 @@ values from the Codex chat palette (`ChatStyle.swift`): user bubbles,
 composer, code blocks, borders, links and the blue stop button; selection
 highlights are a tint of the accent.
 
+## Strings and language
+
+The shell's display text is English and Simplified Chinese (ADR 0412). It
+lives in `entry/src/main/resources/base/element/string.json` (English, the
+fallback for every other language) and `resources/zh_CN/element/string.json`
+with the same keys; only `module_desc` and `entry_desc` are base-only.
+`AppScope` holds only the brand name. Text that comes from the Rust core
+(statuses, errors, hints, the notices in a conversation) is already in the
+user's language and is shown as it arrives; the shell never compares it.
+
+To add a string, add the key to both files (snake_case, prefixed by area:
+`chat_`, `network_`, `settings_`, `keyboard_`, ...; `%s`/`%d`, or `%1$s`
+when there is more than one, with the same placeholders in both) and use it
+as `$r('app.string.key')` or `$r('app.string.key', arg)` in a component.
+Code that needs a plain string (a menu item with a check mark, an error kept
+in state) calls `str($r('app.string.key'), ...args)` from `core/Strings.ets`;
+pure helpers take the resolved text as a parameter so the host tests need no
+resources. A literal that stays in code (brand and product names, key caps,
+symbols, wire text, errors answered to the core) carries a trailing
+`// i18n: <why>` comment.
+
+Settings → General → Language offers System, English and 简体中文. A language
+is set with `i18n.System.setAppPreferredLanguage` and the resources switch at
+once; System (`'default'`) applies at the next start. The choice is kept as
+`appLanguage` in `muster-display` Preferences so Settings can tell System from
+an explicit choice of the same language. The core is told the language the
+catalog resolved, `core_locale` (`en` or `zh-Hans`): in `MusterConfig.locale`
+at start, then through `setLocale` after a choice and on a configuration
+update.
+
 ## Keys
 
 - Device key: HUKS ECC P-256, `HUKS_AUTH_STORAGE_LEVEL_ECE`, signs without
@@ -117,6 +147,10 @@ debug HAP:
   system back gesture.
 - Host tests: `tests/fold-workspace.test.cjs` (14) and
   `tests/markdown.test.cjs` (9) pass.
+
+The English and Chinese string catalogs and the Language setting (2026-12-09)
+have not been built or run yet: the catalogs parse and every `app.string`
+reference resolves, nothing more.
 
 ### Testing against a fake desktop
 
@@ -270,7 +304,7 @@ words the user picks. Space takes the first candidate; Enter types the
 letters. The terminal's keyboard types straight into the session, and on
 the Remote screen each key goes to the remote computer as it is pressed
 (`RemoteType` text or named keys; copy and paste are the host's commands).
-Settings →
+Settings → General →
 Muster keyboard off returns every field to the system IME; a terminal has
 its own switch, Muster keyboard in terminals (`terminalSystemKeyboard`, on
 by default as well), since the IME has no Esc, F-keys, Ctrl or Alt.
@@ -307,7 +341,7 @@ font to fit the window's columns instead of sending a resize.
 ### Choosing the layout
 
 The foldable-screen button in the title bar (on the workspace lists, a
-conversation and a terminal) and Settings → Half-fold workspace offer
+conversation and a terminal) and Settings → General → Half-fold workspace offer
 Automatic, Top and bottom, Side by side and Single pane. The preference is local
 display state, persisted in `muster-display` Preferences (`always` keeps its
 stored name for top and bottom). Automatic follows the OS half-fold posture and

@@ -141,6 +141,12 @@ final class MusterCoreTests: XCTestCase {
         phone.version = "1.0 (16)"
         let phoneJSON = try JSONSerialization.jsonObject(with: phone.json()) as? [String: Any]
         XCTAssertEqual(phoneJSON?["version"] as? String, "1.0 (16)")
+        // The update reminder's installation source (ADR 0417): absent off a
+        // device, "testflight" under the key Rust reads.
+        XCTAssertNil(phoneJSON?["install_source"] as? String)
+        phone.installSource = "testflight"
+        let testflight = try JSONSerialization.jsonObject(with: phone.json()) as? [String: Any]
+        XCTAssertEqual(testflight?["install_source"] as? String, "testflight")
         // The display language Rust renders in: one the catalog has (ADR 0412).
         XCTAssertTrue(["en", "zh-Hans"].contains(json?["locale"] as? String ?? ""))
     }

@@ -6,26 +6,26 @@ internal sealed class RemoteWorkspace : UserControl
 {
     sealed record Device(string Id, string Name, bool Online)
     {
-        public override string ToString() => Online ? Name : $"{Name} · offline";
+        public override string ToString() => Online ? Name : L.F("remote_device_offline", Name);
     }
 
-    readonly ComboBox devices = new() { AccessibleName = "Paired desktop", DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
-    readonly Button settings = new() { Text = "Stream settings", AutoSize = true };
-    readonly Button connect = new() { Text = "Connect", AutoSize = true };
-    readonly Button disconnect = new() { Text = "Disconnect", AutoSize = true };
+    readonly ComboBox devices = new() { AccessibleName = L.T("remote_paired_desktop"), DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+    readonly Button settings = new() { Text = L.T("stream_settings"), AutoSize = true };
+    readonly Button connect = new() { Text = L.T("common_connect"), AutoSize = true };
+    readonly Button disconnect = new() { Text = L.T("common_disconnect"), AutoSize = true };
     readonly Label status = new() { AutoSize = true, Anchor = AnchorStyles.Left, UseMnemonic = false };
     readonly Label occupant = new() { AutoSize = true, Anchor = AnchorStyles.Left, MaximumSize = new Size(460, 0), UseMnemonic = false };
     readonly FlowLayoutPanel choice = new() { Dock = DockStyle.Top, AutoSize = true, Visible = false };
-    internal Panel Surface { get; } = new() { Dock = DockStyle.Fill, BackColor = Color.Black, AccessibleName = "Remote desktop" };
+    internal Panel Surface { get; } = new() { Dock = DockStyle.Fill, BackColor = Color.Black, AccessibleName = L.T("remote_desktop") };
     internal event Action<Intent>? Intent;
     RemoteWorkspaceView? current;
 
     internal RemoteWorkspace()
     {
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 3, 0, 6) };
-        bar.Controls.AddRange([new Label { Text = "Device", AutoSize = true, Anchor = AnchorStyles.Left }, devices, settings, connect, disconnect, status]);
-        var keep = new Button { Text = "Keep current session", AutoSize = true };
-        var replace = new Button { Text = "Disconnect and connect", AutoSize = true };
+        bar.Controls.AddRange([new Label { Text = L.T("common_device"), AutoSize = true, Anchor = AnchorStyles.Left }, devices, settings, connect, disconnect, status]);
+        var keep = new Button { Text = L.T("remote_keep_session"), AutoSize = true };
+        var replace = new Button { Text = L.T("remote_take_over"), AutoSize = true };
         foreach (var b in new[] { settings, connect, disconnect, keep, replace }) WorkspaceStyle.StyleButton(b);
         choice.Controls.AddRange([occupant, keep, replace]);
         Controls.Add(Surface);
@@ -80,10 +80,10 @@ internal sealed class RemoteWorkspace : UserControl
         connect.Visible = !open;
         connect.Enabled = vm?.CanConnect == true;
         disconnect.Visible = open;
-        status.Text = vm?.Status.Length > 0 ? vm.Status : rows.Length == 0 ? "No paired desktops" : "";
+        status.Text = vm?.Status.Length > 0 ? vm.Status : rows.Length == 0 ? L.T("remote_no_paired_desktops") : "";
         choice.Visible = vm?.Takeover != null;
         if (vm?.Takeover is {} prompt)
-            occupant.Text = $"{prompt.Controller} is using this desktop. Disconnect it and connect this device?";
+            occupant.Text = L.F("remote_takeover_prompt", prompt.Controller);
         Surface.Visible = open && vm?.Takeover == null;
     }
 }

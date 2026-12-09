@@ -31,6 +31,11 @@ The **Power** menu controls idle sleep while the desktop runs. **Keep Awake**
 is on by default. Enable **Keep Screen On** to keep the display awake as well.
 The desktop remembers both choices for the current Windows user.
 
+Choose **Tools → Language** to show Muster in English or Simplified Chinese,
+or to follow the Windows display language (**System**, the default). Text that
+comes from the Muster core switches at once; the window's own labels switch
+after Muster reopens. The choice is kept for the current Windows user.
+
 The desktop opens maximized with its normal title bar. Reopening the shortcut
 activates the current window. Close the GUI and reopen the shortcut to pick
 up new UI code. The daemon and tunnel can continue running. A daemon update
@@ -137,6 +142,23 @@ a message before displaying a development window.
 
 All development modes accept -Release to reuse a release build.
 Starting a real Wintun adapter requires Windows administrator approval.
+
+## Display strings
+
+The desktop's own text lives in [Strings.resx](Strings.resx) (English, also
+the fallback for any other language) and
+[Strings.zh-Hans.resx](Strings.zh-Hans.resx) (Simplified Chinese), as
+[ADR 0412](../../../docs/adr/0412-display-strings-in-english-and-chinese.md)
+describes. To add a string, add the same snake_case key, prefixed by its area
+(`chat_…`, `settings_…`, `common_…` for shared words), to both files with the
+same `{0}` placeholders, then show it with `L.T("key")` or
+`L.F("key", values…)`. Name the key in the call itself so
+`scripts/check-i18n.py` can match it. Text that Rust supplies is already
+localized and stays as it is; a literal that must stay, such as a product name
+or a protocol value, carries a trailing `// i18n: <why>` comment. `core_locale`
+is the language tag passed to the core and is `en` or `zh-Hans`. The Chinese
+strings build into `zh-Hans/Muster.resources.dll`, which the published
+single-file `Muster.exe` carries inside it.
 
 ## Build
 

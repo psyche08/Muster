@@ -12,6 +12,8 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { MusterConfig, MusterCore, MusterKeys, SoftwareKeys, ViewModel, Effect } from './MusterCore';
 import { HuksKeys, localAuthenticate } from './Keys';
+import { languagePrefs } from './Language';
+import { str } from './Strings';
 import { muster as pb } from '../proto/muster';
 
 const DOMAIN = 0x4841;
@@ -30,12 +32,15 @@ export class MusterModel {
   keys: MusterKeys = new SoftwareKeys();
   private context: common.UIAbilityContext | null = null;
   private netConnection: connection.NetConnection | null = null;
+  /** The `core_locale` the core last heard: in its config, then through setLocale. */
+  private coreLocale: string = '';
 
   async start(context: common.UIAbilityContext): Promise<void> {
     if (this.core !== null) return;
     this.context = context;
     this.display.open(context);
     keyboardPrefs.open(context);
+    languagePrefs.open(context);
     try {
       this.keys = await HuksKeys.open();
     } catch (e) {
@@ -46,6 +51,8 @@ export class MusterModel {
     config.dir = context.filesDir + '/muster';
     config.name = deviceInfo.marketName;
     config.version = appVersion();
+    config.locale = str($r('app.string.core_locale'));
+    this.coreLocale = config.locale;
     try {
       MusterCore.initLogging(3);
       this.core = new MusterCore(config, this.keys,
@@ -68,6 +75,18 @@ export class MusterModel {
 
   clearWindow(): void { this.display.detach(); }
 
+  /**
+   * Tells the core the language the catalog resolves to now, when it differs
+   * from what the core has: after the Settings choice, and on a configuration
+   * update (the system language, or the choice applied a moment later).
+   */
+  syncLocale(): void {
+    const tag = str($r('app.string.core_locale'));
+    if (tag === '' || tag === this.coreLocale || this.core === null) return;
+    this.coreLocale = tag;
+    this.core.setLocale(tag);
+  }
+
   stop(): void {
     this.clearWindow();
     this.netConnection?.unregister((): void => {});
@@ -81,7 +100,7 @@ export class MusterModel {
     if (effect.scanQr) {
       try {
         const context = this.context;
-        if (context === null) throw new Error('no ability context to scan with');
+        if (context === null) throw new Error('no ability context to scan with'); // i18n: effect error for the core
         const options: scanBarcode.ScanOptions = { scanTypes: [scanCore.ScanType.QR_CODE], enableMultiMode: false, enableAlbum: true };
         const result: scanBarcode.ScanResult = await scanBarcode.startScanForResult(context, options);
         core.answer(id, true, '', new Uint8Array(0), result.originalValue);
@@ -103,7 +122,7 @@ export class MusterModel {
         id: Math.floor(Math.random() * 1000000),
         content: {
           notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-          normal: { title: effect.notify.title ?? 'Muster', text: effect.notify.body ?? '' },
+          normal: { title: effect.notify.title ?? 'Muster', text: effect.notify.body ?? '' }, // i18n: brand fallback
         },
       };
       notificationManager.publish(request).catch((): void => {});
@@ -130,9 +149,9 @@ export class MusterModel {
       }
     } else if (effect.cover) {
       // A phone has no screen cover; the core only asks a desktop's own shell.
-      core.answer(id, false, 'no cover on this platform');
+      core.answer(id, false, 'no cover on this platform'); // i18n: effect error for the core
     } else {
-      core.answer(id, false, 'unknown effect');
+      core.answer(id, false, 'unknown effect'); // i18n: effect error for the core
     }
   }
 }
@@ -154,7 +173,7 @@ function appVersion(): string {
  * network up. No bytes are sent, and readiness is never a trust decision.
  */
 async function activateNetwork(address: string, port: number, timeoutMs: number): Promise<void> {
-  if (port <= 0 || port > 65535) throw new Error('Invalid activation port');
+  if (port <= 0 || port > 65535) throw new Error('Invalid activation port'); // i18n: effect error for the core
   const tcp = socket.constructTCPSocketInstance();
   try {
     const target: socket.NetAddress = { address: address, port: port, family: address.indexOf(':') >= 0 ? 2 : 1 };

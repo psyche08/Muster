@@ -3,9 +3,10 @@
 // to the host as it is typed, as from a desktop viewer, and the core turns it
 // into the host's key transitions (ADR 0389).
 import { MusterCore } from '../core/MusterCore';
-import { KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from '../input/Keyboard';
+import { EnterAction, KeyboardTarget, MusterKeyboard, focusField, keyboardPrefs } from '../input/Keyboard';
 import { muster as pb } from '../proto/muster';
 import { RemoteSurface } from './RemoteSurface';
+import { plain, str } from '../core/Strings';
 
 const REMOTE_INPUT = 'muster-remote-input';
 /**
@@ -82,11 +83,11 @@ export struct RemoteView {
     }
   }
   @Builder
-  iconButton(label: string, icon: Resource, tint: ResourceColor, background: ResourceColor, action: () => void) {
+  iconButton(label: ResourceStr, icon: Resource, tint: ResourceColor, background: ResourceColor, action: () => void) {
     Button({ type: ButtonType.Normal }) {
       SymbolGlyph(icon).fontSize(20).fontColor([tint])
     }.width(44).height(44).padding(0).borderRadius(12).backgroundColor(background)
-      .accessibilityText(label).onClick(action)
+      .accessibilityText(plain(label)).onClick(action)
   }
 
   @Builder
@@ -97,9 +98,10 @@ export struct RemoteView {
           SymbolGlyph($r('sys.symbol.computer')).fontSize(23).fontColor([$r('sys.color.font_primary')])
         }.width(44).height(44).borderRadius(12).backgroundColor($r('sys.color.comp_background_primary'))
         Column({ space: 3 }) {
-          Text(device.name || 'Desktop').fontSize(17).fontWeight(FontWeight.Medium)
+          Text(device.name || $r('app.string.remote_desktop_fallback')).fontSize(17).fontWeight(FontWeight.Medium)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(device.connected ? 'Online' : 'Offline').fontSize(13).fontColor($r('sys.color.font_secondary'))
+          Text(device.connected ? $r('app.string.common_online') : $r('app.string.common_offline'))
+            .fontSize(13).fontColor($r('sys.color.font_secondary'))
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         if (device.deviceId === this.workspace.selectedDevice) {
           SymbolGlyph($r('sys.symbol.checkmark_circle_fill')).fontSize(21).fontColor([$r('app.color.accent')])
@@ -108,7 +110,9 @@ export struct RemoteView {
     }.width('100%').height('auto').padding(0).borderRadius(16)
       .backgroundColor(device.deviceId === this.workspace.selectedDevice ? $r('app.color.accent_faint') : $r('app.color.composer'))
       .border({ width: 1, color: device.deviceId === this.workspace.selectedDevice ? $r('app.color.accent') : $r('app.color.border') })
-      .accessibilityText((device.name || 'Desktop') + (device.connected ? ', online' : ', offline'))
+      .accessibilityText(device.connected ?
+        $r('app.string.remote_device_online_a11y', device.name || str($r('app.string.remote_desktop_fallback'))) :
+        $r('app.string.remote_device_offline_a11y', device.name || str($r('app.string.remote_desktop_fallback'))))
       .accessibilitySelected(device.deviceId === this.workspace.selectedDevice)
       .onClick((): void => this.core.send({ openRemote: { deviceId: device.deviceId } }))
   }
@@ -118,11 +122,11 @@ export struct RemoteView {
     Scroll() {
       Column({ space: 16 }) {
         Row({ space: 12 }) {
-          Text('Remote desktop').fontSize(30).fontWeight(FontWeight.Bold).layoutWeight(1)
-          this.iconButton('Stream settings', $r('sys.symbol.gearshape'), $r('sys.color.font_primary'),
+          Text($r('app.string.remote_title')).fontSize(30).fontWeight(FontWeight.Bold).layoutWeight(1)
+          this.iconButton($r('app.string.remote_stream_settings'), $r('sys.symbol.gearshape'), $r('sys.color.font_primary'),
             $r('app.color.composer'), (): void => { this.settingsOpen = true; })
         }.width('100%').margin({ bottom: 12 })
-        Text('Paired desktops').fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_secondary'))
+        Text($r('app.string.remote_paired_desktops')).fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_secondary'))
         if (this.workspace.devices?.length) {
           Column({ space: 8 }) {
             Repeat<pb.app.IRemoteDevice>(this.workspace.devices ?? []).each((device: RepeatItem<pb.app.IRemoteDevice>): void => {
@@ -131,14 +135,14 @@ export struct RemoteView {
           }.width('100%')
           Button({ type: ButtonType.Normal }) {
             Row({ space: 10 }) {
-              Text('Connect').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_on_primary'))
+              Text($r('app.string.common_connect')).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_on_primary'))
               SymbolGlyph($r('sys.symbol.arrow_right')).fontSize(16).fontColor([$r('sys.color.font_on_primary')])
             }
           }.width('100%').height(48).borderRadius(12).backgroundColor($r('sys.color.font_primary'))
-            .accessibilityText('Connect').enabled(this.workspace.canConnect === true)
+            .accessibilityText($r('app.string.common_connect')).enabled(this.workspace.canConnect === true)
             .onClick((): void => this.core.send({ desktopSession: { device: this.workspace.selectedDevice, viewNative: 1 } }))
         } else {
-          Text('No paired desktops').fontSize(16).fontColor($r('sys.color.font_secondary'))
+          Text($r('app.string.remote_no_paired')).fontSize(16).fontColor($r('sys.color.font_secondary'))
             .width('100%').padding(20).borderRadius(16).backgroundColor($r('app.color.composer'))
         }
       }.width('100%').constraintSize({ maxWidth: 560 }).padding({ left: 20, right: 20, top: 28, bottom: 24 })
@@ -151,7 +155,8 @@ export struct RemoteView {
     Row({ space: 8 }) {
       SymbolGlyph($r('sys.symbol.computer')).fontSize(20).fontColor(['#C3BCB4'])
       Column({ space: 1 }) {
-        Text(this.workspace.devices?.find((d): boolean => d.deviceId === this.workspace.selectedDevice)?.name || 'Remote desktop')
+        Text(this.workspace.devices?.find((d): boolean => d.deviceId === this.workspace.selectedDevice)?.name ||
+          $r('app.string.remote_title'))
           .fontSize(16).fontWeight(FontWeight.Medium).fontColor(Color.White).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.workspace.status) {
@@ -159,16 +164,16 @@ export struct RemoteView {
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (this.workspace.keyboard && !this.workspace.takeover) {
-        this.iconButton(this.typing ? 'Hide keyboard' : 'Keyboard', $r('sys.symbol.keyboard'),
+        this.iconButton(this.typing ? $r('app.string.keyboard_hide') : $r('app.string.keyboard_show'), $r('sys.symbol.keyboard'),
           this.typing ? '#221D1B' : Color.White, this.typing ? '#EAC5B4' : '#363330', (): void => this.toggleTyping())
       }
-      this.iconButton('Disconnect', $r('sys.symbol.power'), '#FFC1B9', '#40302E', (): void => this.disconnect())
+      this.iconButton($r('app.string.remote_disconnect'), $r('sys.symbol.power'), '#FFC1B9', '#40302E', (): void => this.disconnect())
     }.width('100%').padding({ left: 16, right: 8, top: 4, bottom: 4 }).backgroundColor('#252321')
   }
 
   @Builder
   keyboard() {
-    MusterKeyboard({ target: this.remoteTarget(), enterLabel: '回车' })
+    MusterKeyboard({ target: this.remoteTarget(), enterAction: EnterAction.Return })
   }
 
   /**
@@ -182,7 +187,7 @@ export struct RemoteView {
   keyCatcher() {
     // The caret sits at the start; the hint stays clear of it at the end.
     Stack({ alignContent: Alignment.End }) {
-      Text('Typing goes to the desktop').fontSize(13).fontColor('#C3BCB4').padding({ right: 12 })
+      Text($r('app.string.remote_typing_hint')).fontSize(13).fontColor('#C3BCB4').padding({ right: 12 })
       if (keyboardPrefs.terminalSystemKeyboard) {
         TextArea({ text: CATCHER, controller: this.inputController })
           .id(REMOTE_INPUT).width('100%').height(40).backgroundColor(Color.Transparent)
@@ -221,9 +226,9 @@ export struct RemoteView {
         this.sessionBar()
         if (this.workspace.takeover) {
           Column({ space: 12 }) {
-            Text((this.workspace.takeover.controller ?? '') + ' is using this desktop.').fontSize(18)
-            Button('Keep current session').onClick((): void => this.disconnect())
-            Button('Disconnect and connect').onClick((): void => this.core.send({ desktopSession: {
+            Text($r('app.string.remote_in_use', this.workspace.takeover.controller ?? '')).fontSize(18)
+            Button($r('app.string.remote_keep_session')).onClick((): void => this.disconnect())
+            Button($r('app.string.remote_take_over')).onClick((): void => this.core.send({ desktopSession: {
               device: this.workspace.selectedDevice, confirmTakeover: this.workspace.takeover?.confirmation } }))
           }.padding(20)
         } else {
@@ -258,28 +263,30 @@ struct RemoteSettings {
     this.cursor = this.settings.showCursor ?? false;
   }
   @Builder
-  choice(label: string, values: number[], value: number, change: (value: number) => void) {
+  choice(label: Resource, values: number[], value: number, change: (value: number) => void) {
     Row() {
       Text(label).layoutWeight(1)
-      Select(values.map((v: number): SelectOption => ({ value: v === 0 ? 'Unlimited' : v.toString() })))
-        .value(value === 0 ? 'Unlimited' : value.toString()).onSelect((i: number): void => change(values[i]))
+      Select(values.map((v: number): SelectOption => ({ value: v === 0 ? $r('app.string.remote_unlimited') : v.toString() })))
+        .value(value === 0 ? $r('app.string.remote_unlimited') : value.toString()).onSelect((i: number): void => change(values[i]))
     }
   }
   build() {
     Scroll() {
       Column({ space: 12 }) {
-        Text('Stream settings').fontSize(24).fontWeight(FontWeight.Bold).padding({ bottom: 8 })
-        this.choice('Longest edge (px)', [640, 1280, 1920, 2560], this.edge, (n: number): void => { this.edge = n; })
-        this.choice('Frame rate (fps)', [5, 10, 15, 30, 60], this.fps, (n: number): void => { this.fps = n; })
-        this.choice('Bitrate (kbps)', [0, 1000, 3000, 5000, 10000, 20000, 50000], this.rate, (n: number): void => { this.rate = n; })
-        this.choice('Quality (%)', [45, 65, 85], this.quality, (n: number): void => { this.quality = n; })
+        Text($r('app.string.remote_stream_settings')).fontSize(24).fontWeight(FontWeight.Bold).padding({ bottom: 8 })
+        this.choice($r('app.string.remote_longest_edge'), [640, 1280, 1920, 2560], this.edge,
+          (n: number): void => { this.edge = n; })
+        this.choice($r('app.string.remote_frame_rate'), [5, 10, 15, 30, 60], this.fps, (n: number): void => { this.fps = n; })
+        this.choice($r('app.string.remote_bitrate'), [0, 1000, 3000, 5000, 10000, 20000, 50000], this.rate,
+          (n: number): void => { this.rate = n; })
+        this.choice($r('app.string.remote_quality'), [45, 65, 85], this.quality, (n: number): void => { this.quality = n; })
         Row() {
-          Text('Show host cursor').layoutWeight(1)
+          Text($r('app.string.remote_show_cursor')).layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.cursor }).onChange((on: boolean): void => { this.cursor = on; })
         }
         Row({ space: 12 }) {
-          Button('Cancel').backgroundColor($r('app.color.composer')).fontColor($r('sys.color.font_primary')).onClick((): void => this.close())
-          Button('Save').backgroundColor($r('sys.color.font_primary')).fontColor($r('sys.color.font_on_primary')).onClick((): void => this.save({ longEdge: this.edge, fps: this.fps, bitrateKbps: this.rate,
+          Button($r('app.string.common_cancel')).backgroundColor($r('app.color.composer')).fontColor($r('sys.color.font_primary')).onClick((): void => this.close())
+          Button($r('app.string.common_save')).backgroundColor($r('sys.color.font_primary')).fontColor($r('sys.color.font_on_primary')).onClick((): void => this.save({ longEdge: this.edge, fps: this.fps, bitrateKbps: this.rate,
             jpegQuality: this.quality, showCursor: this.cursor }))
         }
       }.alignItems(HorizontalAlign.Start).padding(24).width('100%').constraintSize({ maxWidth: 560 })

@@ -2,6 +2,7 @@
 // within Agents and Terminals, which device. The core owns both choices;
 // these only render them and send the intent.
 import { MusterCore, ViewModel } from '../core/MusterCore';
+import { plain, str } from '../core/Strings';
 import { muster as pb } from '../proto/muster';
 
 /** The tab the core says the screen belongs to (Home counts as Agents). */
@@ -12,15 +13,15 @@ function selectedWorkspace(vm: ViewModel): pb.app.Screen {
 }
 
 class WorkspaceTab {
-  label: string;
+  label: Resource;
   screen: pb.app.Screen;
-  constructor(label: string, screen: pb.app.Screen) { this.label = label; this.screen = screen; }
+  constructor(label: Resource, screen: pb.app.Screen) { this.label = label; this.screen = screen; }
 }
 
 const workspaceTabs: WorkspaceTab[] = [
-  new WorkspaceTab('Agents', pb.app.Screen.AGENTS),
-  new WorkspaceTab('Terminals', pb.app.Screen.TERMINALS),
-  new WorkspaceTab('Remote', pb.app.Screen.REMOTE),
+  new WorkspaceTab($r('app.string.workspace_agents'), pb.app.Screen.AGENTS),
+  new WorkspaceTab($r('app.string.workspace_terminals'), pb.app.Screen.TERMINALS),
+  new WorkspaceTab($r('app.string.workspace_remote'), pb.app.Screen.REMOTE),
 ];
 
 @ComponentV2
@@ -51,7 +52,7 @@ export struct WorkspaceSwitcher {
           .accessibilityText(tab.label)
           .accessibilitySelected(selectedWorkspace(this.vm) === tab.screen)
           .onClick((): void => { if (selectedWorkspace(this.vm) !== tab.screen) this.open(tab.screen); })
-      }, (tab: WorkspaceTab): string => tab.label)
+      }, (tab: WorkspaceTab): string => `${tab.screen}`)
     }
     .padding(2).borderRadius(16).backgroundColor($r('sys.color.comp_background_tertiary'))
   }
@@ -102,7 +103,7 @@ export struct DeviceTabs {
         Row({ space: 8 }) {
           // With many devices and one chosen, "All devices" shrinks to its
           // icon so the chosen device and the list button both fit.
-          this.chip('All devices', '*', false, false, this.overflow() && this.current() !== undefined)
+          this.chip($r('app.string.devices_all'), '*', false, false, this.overflow() && this.current() !== undefined)
           if (this.overflow()) {
             if (this.current() !== undefined) {
               this.chip(this.current()?.name ?? '', this.selected, true, this.current()?.online === true, false)
@@ -119,16 +120,16 @@ export struct DeviceTabs {
       if (this.overflow()) {
         Button({ type: ButtonType.Normal }) {
           Row({ space: 4 }) {
-            Text(`${this.picker().online ?? 0}/${(this.picker().devices ?? []).length}`)
+            Text(`${this.picker().online ?? 0}/${(this.picker().devices ?? []).length}`) // i18n: online/total counts
               .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary'))
             SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(12).fontColor([$r('sys.color.font_secondary')])
           }
         }
         .height(34).padding({ left: 12, right: 10 }).borderRadius(17)
         .backgroundColor($r('sys.color.comp_background_tertiary'))
-        .accessibilityText(`Choose a device, ${this.picker().online ?? 0} of ${(this.picker().devices ?? []).length} online`)
+        .accessibilityText($r('app.string.devices_choose_a11y', this.picker().online ?? 0, (this.picker().devices ?? []).length))
         .onClick((): void => { this.listing = true; })
-        .bindSheet($$this.listing, this.deviceList(), { height: '70%', title: { title: 'Devices' } })
+        .bindSheet($$this.listing, this.deviceList(), { height: '70%', title: { title: $r('app.string.devices_title') } })
       }
     }
     .width('100%').padding({ right: this.overflow() ? 12 : 0 }).flexShrink(0)
@@ -142,7 +143,7 @@ export struct DeviceTabs {
   }
 
   @Builder
-  chip(name: string, id: string, dot: boolean, online: boolean, compact: boolean) {
+  chip(name: ResourceStr, id: string, dot: boolean, online: boolean, compact: boolean) {
     Row({ space: 6 }) {
       if (id === '*') {
         AllDevicesGlyph(this.selected === id ? Color.White : $r('sys.color.font_primary'))
@@ -158,7 +159,7 @@ export struct DeviceTabs {
     }
     .padding({ left: 12, right: 12, top: 7, bottom: 7 }).borderRadius(16)
     .backgroundColor(this.selected === id ? $r('app.color.accent') : $r('sys.color.comp_background_tertiary'))
-    .accessibilityText(name)
+    .accessibilityText(plain(name))
     .accessibilitySelected(this.selected === id)
     .onClick((): void => { this.select(id); })
     .gesture(LongPressGesture().onAction((): void => { if (id !== '*') this.details(id); }))
@@ -186,28 +187,30 @@ struct DevicePickerList {
 
   build() {
     Column() {
-      Search({ value: this.query, placeholder: 'Search devices' })
+      Search({ value: this.query, placeholder: $r('app.string.devices_search') })
         .onChange((q: string): void => { this.query = q; })
         .height(40).borderRadius(10).margin({ left: 16, right: 16, bottom: 8 })
       List() {
         if (this.query === '') {
-          ListItem() { this.row('All devices', 'Sessions from every device', '*', false, false) }
+          ListItem() {
+            this.row(str($r('app.string.devices_all')), str($r('app.string.devices_all_detail')), '*', false, false)
+          }
         }
         if (this.online().length > 0) {
-          ListItem() { SectionHeader(`Online · ${this.online().length}`) }
+          ListItem() { SectionHeader($r('app.string.devices_online_count', this.online().length)) }
           ForEach(this.online(), (choice: pb.app.IDeviceChoice): void => {
             ListItem() { this.row(choice.name ?? '', choice.detail ?? '', choice.deviceId ?? '', true, true) }
           }, (choice: pb.app.IDeviceChoice): string => `online-${choice.deviceId}-${choice.name}-${choice.detail}`)
         }
         if (this.offline().length > 0) {
-          ListItem() { SectionHeader(`Offline · ${this.offline().length}`) }
+          ListItem() { SectionHeader($r('app.string.devices_offline_count', this.offline().length)) }
           ForEach(this.offline(), (choice: pb.app.IDeviceChoice): void => {
             ListItem() { this.row(choice.name ?? '', choice.detail ?? '', choice.deviceId ?? '', true, false) }
           }, (choice: pb.app.IDeviceChoice): string => `offline-${choice.deviceId}-${choice.name}-${choice.detail}`)
         }
         if (this.matches().length === 0) {
           ListItem() {
-            Text(`No device matches “${this.query.trim()}”`).fontSize(14).fontColor($r('sys.color.font_secondary')).padding(16)
+            Text($r('app.string.devices_no_match', this.query.trim())).fontSize(14).fontColor($r('sys.color.font_secondary')).padding(16)
           }
         }
       }
@@ -239,7 +242,7 @@ struct DevicePickerList {
       }
     }
     .width('100%').constraintSize({ minHeight: 48 }).padding({ left: 16, right: 16, top: 6, bottom: 6 })
-    .accessibilityText(`${name}, ${detail}`)
+    .accessibilityText(name).accessibilityDescription(detail)
     .accessibilitySelected(this.selected === id)
     .onClick((): void => { this.choose(id); })
     .gesture(LongPressGesture().onAction((): void => { if (id !== '*') this.details(id); }))
@@ -251,16 +254,16 @@ export function capitalized(text: string): string {
   return text.length === 0 ? text : text.charAt(0).toUpperCase() + text.substring(1);
 }
 
-/** A byte count as "512 B", "1.5 KB" or "2.0 MB". */
+/** A byte count as "512 B", "1.5 KB" or "2.0 MB"; the units read the same in both languages. */
 export function bytesText(v: number): string {
-  if (v < 1024) return `${v} B`;
-  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
-  return `${(v / 1024 / 1024).toFixed(1)} MB`;
+  if (v < 1024) return `${v} B`; // i18n: unit symbol
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`; // i18n: unit symbol
+  return `${(v / 1024 / 1024).toFixed(1)} MB`; // i18n: unit symbol
 }
 
 /** A caption row inside a list, like a section header. */
 @Builder
-export function SectionHeader(title: string) {
+export function SectionHeader(title: ResourceStr) {
   Text(title).fontSize(13).opacity(0.7).padding({ left: 16, right: 16, top: 12, bottom: 4 })
 }
 

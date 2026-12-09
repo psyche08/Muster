@@ -5,13 +5,13 @@ namespace Muster.Windows;
 
 internal sealed class DesktopChatSidebar : UserControl
 {
-    readonly ComboBox provider = new() { Name = "Provider", AccessibleName = "Chat app",
+    readonly ComboBox provider = new() { Name = "Provider", AccessibleName = L.T("desktop_chat_app"),
         DropDownStyle = ComboBoxStyle.DropDownList, DisplayMember = nameof(ChatProvider.Label), Dock = DockStyle.Top };
     readonly FlowLayoutPanel bar = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-    readonly Button create = new() { Name = "NewChat", Text = "New chat", AutoSize = true };
-    readonly Button switchMode = new() { Name = "SwitchMode", Text = "Switch to Chat mode", AutoSize = true };
+    readonly Button create = new() { Name = "NewChat", Text = L.T("desktop_chat_new"), AutoSize = true };
+    readonly Button switchMode = new() { Name = "SwitchMode", Text = L.T("desktop_chat_switch_mode"), AutoSize = true };
     readonly Label status = new() { Name = "CatalogStatus", Dock = DockStyle.Top, AutoSize = true };
-    readonly ListBox chats = new() { Name = "Conversations", AccessibleName = "Conversations", Dock = DockStyle.Fill,
+    readonly ListBox chats = new() { Name = "Conversations", AccessibleName = L.T("desktop_chat_conversations"), Dock = DockStyle.Fill,
         DisplayMember = nameof(AgentChat.Title), HorizontalScrollbar = true, IntegralHeight = false };
     DesktopChatsView? view;
     string shown = "";
@@ -20,7 +20,7 @@ internal sealed class DesktopChatSidebar : UserControl
 
     public DesktopChatSidebar()
     {
-        AccessibleName = "Desktop chats";
+        AccessibleName = L.T("desktop_chats");
         BackColor = WorkspaceStyle.Sidebar;
         Padding = new Padding(12, 12, 12, 10);
         chats.BorderStyle = BorderStyle.None;
@@ -29,7 +29,7 @@ internal sealed class DesktopChatSidebar : UserControl
         WorkspaceStyle.StyleButton(create);
         WorkspaceStyle.StyleButton(switchMode);
         bar.Controls.AddRange([create, switchMode]);
-        Controls.AddRange([chats, status, bar, provider, WorkspaceStyle.DirectoryHeading("Conversations")]);
+        Controls.AddRange([chats, status, bar, provider, WorkspaceStyle.DirectoryHeading(L.T("desktop_chat_conversations"))]);
         Resize += (_, _) => status.MaximumSize = new Size(Math.Max(1, ClientSize.Width - Padding.Horizontal), 0);
         provider.SelectedIndexChanged += (_, _) =>
         {
@@ -117,11 +117,11 @@ internal sealed class DesktopChatSidebar : UserControl
             chats.SelectedIndex = Index(selected);
         shown = selected;
         var lines = new List<string>();
-        if (next is { DeviceName.Length: > 0 }) lines.Add("Through " + next.DeviceName);
-        if (next?.Loading == true) lines.Add("Updating conversations…");
-        if (next is { Opening.Length: > 0 }) lines.Add("Opening conversation…");
+        if (next is { DeviceName.Length: > 0 }) lines.Add(L.F("desktop_chat_through", next.DeviceName));
+        if (next?.Loading == true) lines.Add(L.T("desktop_chat_updating"));
+        if (next is { Opening.Length: > 0 }) lines.Add(L.T("desktop_chat_opening"));
         if (next is { Error.Length: > 0 }) lines.Add(next.Error);
-        else if (next is { Loading: false, Catalog: { ChatMode: true, Chats.Count: 0 } }) lines.Add("No conversations");
+        else if (next is { Loading: false, Catalog: { ChatMode: true, Chats.Count: 0 } }) lines.Add(L.T("desktop_chat_none"));
         status.Text = string.Join(Environment.NewLine, lines);
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -60,7 +61,7 @@ fun selectedWorkspace(vm: ViewModel): Screen = when (vm.workspace) {
     else -> Screen.AGENTS
 }
 
-private val workspaceTabs = listOf("Agents" to Screen.AGENTS, "Terminals" to Screen.TERMINALS)
+private val workspaceTabs = listOf(R.string.workspace_agents to Screen.AGENTS, R.string.workspace_terminals to Screen.TERMINALS)
 
 @Composable
 fun WorkspaceSwitcher(core: MusterCore, vm: ViewModel) {
@@ -69,7 +70,7 @@ fun WorkspaceSwitcher(core: MusterCore, vm: ViewModel) {
         workspaceTabs.forEach { (label, screen) ->
             val on = selected == screen
             Text(
-                label,
+                stringResource(label),
                 Modifier.clip(RoundedCornerShape(14.dp))
                     .background(if (on) MaterialTheme.colorScheme.surface else Color.Transparent)
                     .clickable {
@@ -98,6 +99,7 @@ fun DeviceTabs(vm: ViewModel, selected: String, select: (String) -> Unit, detail
     val picker = vm.devicePicker
     val current = picker.devicesList.firstOrNull { it.deviceId == selected }
     var listing by remember { mutableStateOf(false) }
+    val allDevices = stringResource(R.string.device_picker_all)
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         LazyRow(
             Modifier.weight(1f),
@@ -106,7 +108,7 @@ fun DeviceTabs(vm: ViewModel, selected: String, select: (String) -> Unit, detail
         ) {
             // With many devices and one chosen, "All devices" shrinks to its
             // icon so the chosen device and the list button both fit.
-            item(key = "*") { DeviceTab("All devices", "*", null, selected == "*", picker.overflow && current != null, select, details) }
+            item(key = "*") { DeviceTab(allDevices, "*", null, selected == "*", picker.overflow && current != null, select, details) }
             if (picker.overflow) {
                 if (current != null) item(key = current.deviceId) { DeviceTab(current.name, current.deviceId, current.online, true, false, select, details) }
             } else {
@@ -116,10 +118,11 @@ fun DeviceTabs(vm: ViewModel, selected: String, select: (String) -> Unit, detail
             }
         }
         if (picker.overflow) {
+            val choose = stringResource(R.string.device_picker_choose, picker.online, picker.devicesCount)
             Row(
                 Modifier.padding(end = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { listing = true }.padding(horizontal = 10.dp, vertical = 7.dp)
-                    .semantics { contentDescription = "Choose a device, ${picker.online} of ${picker.devicesCount} online" },
+                    .semantics { contentDescription = choose },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -189,25 +192,25 @@ private fun DevicePickerSheet(picker: DevicePickerView, selected: String, onDism
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (selected == id) Icon(Icons.Default.Check, "Selected", tint = MaterialTheme.colorScheme.primary)
+            if (selected == id) Icon(Icons.Default.Check, stringResource(R.string.common_selected), tint = MaterialTheme.colorScheme.primary)
         }
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text("Devices", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
-        MusterTextField(query, { query = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), placeholder = "Search devices", singleLine = true)
+        Text(stringResource(R.string.device_picker_title), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
+        MusterTextField(query, { query = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), placeholder = stringResource(R.string.device_picker_search), singleLine = true)
         LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.7f)) {
-            if (q.isEmpty()) item(key = "*") { row("All devices", "Sessions from every device", "*", null) }
+            if (q.isEmpty()) item(key = "*") { row(stringResource(R.string.device_picker_all), stringResource(R.string.device_picker_all_detail), "*", null) }
             if (online.isNotEmpty()) {
-                item(key = "online") { SectionHeader("Online · ${online.size}") }
+                item(key = "online") { SectionHeader(stringResource(R.string.device_picker_online, online.size)) }
                 items(online, key = { it.deviceId }) { row(it.name, it.detail, it.deviceId, true) }
             }
             if (offline.isNotEmpty()) {
-                item(key = "offline") { SectionHeader("Offline · ${offline.size}") }
+                item(key = "offline") { SectionHeader(stringResource(R.string.device_picker_offline, offline.size)) }
                 items(offline, key = { it.deviceId }) { row(it.name, it.detail, it.deviceId, false) }
             }
             if (matches.isEmpty()) {
                 item(key = "none") {
-                    Text("No device matches “$q”", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.device_picker_no_match, q), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

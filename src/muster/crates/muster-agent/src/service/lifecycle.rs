@@ -4,6 +4,11 @@ use crate::service::watch::watch_homes;
 use crate::*;
 
 impl AgentService {
+    /// CLI agent turns in progress in this daemon (ADR 0417).
+    pub fn cli_turns_running(&self) -> usize {
+        self.cli.as_ref().map_or(0, |cli| cli.running_turns())
+    }
+
     pub fn start(config: AgentConfig) -> Arc<Self> {
         let (events, _) = broadcast::channel(1024);
         let (ctl_tx, ctl_rx) = mpsc::channel(256);

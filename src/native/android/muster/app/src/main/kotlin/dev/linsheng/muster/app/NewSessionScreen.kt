@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,7 +82,7 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
     val device = form.devicesList.firstOrNull { it.deviceId == form.deviceId }
     val provider = device?.providersList?.firstOrNull { it.id == form.provider }
     val cli = provider?.kind == "cli"
-    val deviceName = device?.name ?: "the device"
+    val deviceName = device?.name ?: stringResource(R.string.new_session_the_device)
     val ready = provider != null && !form.creating && directory.isNotBlank() &&
         (!provider.needsPrompt || prompt.isNotBlank()) && (!catboss || model.isNotBlank())
 
@@ -107,66 +108,67 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = close) { Text("Cancel") }
-            Text("New session", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = close) { Text(stringResource(R.string.common_cancel)) }
+            Text(stringResource(R.string.agent_new_session), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton(
                 onClick = {
                     core.createSession(form.deviceId, form.provider, directory.trim(), model.trim(), prompt, cli && catboss)
                     close()
                 },
                 enabled = ready,
-            ) { Text("Create") }
+            ) { Text(stringResource(R.string.common_create)) }
         }
         HorizontalDivider()
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp, 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Choice("Device", device?.let { if (it.isSelf) "${it.name} (this device)" else it.name } ?: "") { dismiss ->
+            val selected = stringResource(R.string.common_selected)
+            Choice(stringResource(R.string.new_session_device), device?.let { if (it.isSelf) stringResource(R.string.new_session_this_device_named, it.name) else it.name } ?: "") { dismiss ->
                 form.devicesList.forEach { d ->
                     DropdownMenuItem(
-                        text = { Text(if (d.isSelf) "${d.name} (this device)" else d.name) },
-                        trailingIcon = { if (d.deviceId == form.deviceId) Icon(Icons.Default.Check, "Selected") },
+                        text = { Text(if (d.isSelf) stringResource(R.string.new_session_this_device_named, d.name) else d.name) },
+                        trailingIcon = { if (d.deviceId == form.deviceId) Icon(Icons.Default.Check, selected) },
                         onClick = { dismiss(); core.newSessionSelect(d.deviceId) },
                     )
                 }
             }
-            Choice("Provider", provider?.label ?: "") { dismiss ->
+            Choice(stringResource(R.string.new_session_provider), provider?.label ?: "") { dismiss ->
                 device?.providersList?.forEach { p ->
                     DropdownMenuItem(
                         text = { Text(p.label) },
                         leadingIcon = { Icon(if (p.kind == "app") Icons.Default.Web else Icons.Default.Terminal, null) },
-                        trailingIcon = { if (p.id == form.provider) Icon(Icons.Default.Check, "Selected") },
+                        trailingIcon = { if (p.id == form.provider) Icon(Icons.Default.Check, selected) },
                         onClick = { dismiss(); core.newSessionSelect(form.deviceId, p.id) },
                     )
                 }
             }
 
-            SectionHeader("Folder")
-            MusterTextField(directory, { directory = it }, Modifier.fillMaxWidth(), label = "Absolute folder on $deviceName",
+            SectionHeader(stringResource(R.string.new_session_folder))
+            MusterTextField(directory, { directory = it }, Modifier.fillMaxWidth(), label = stringResource(R.string.new_session_absolute_folder, deviceName),
                 singleLine = true, monospace = true)
             if (form.canBrowse) {
                 OutlinedButton(onClick = { browsing = true }) {
                     Icon(Icons.Default.Folder, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Browse folders on $deviceName", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.new_session_browse_folders, deviceName), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (form.placesList.isNotEmpty()) {
-                SectionHeader("Recent, projects and environments")
+                SectionHeader(stringResource(R.string.new_session_places))
                 form.placesList.forEach { place -> PlaceRow(place, directory == place.path) { directory = place.path } }
             }
 
-            SectionHeader("Model")
+            SectionHeader(stringResource(R.string.chat_options_model))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MusterTextField(model, { model = it }, Modifier.weight(1f),
-                    label = if (catboss) "CatBoss model ID" else "Model (provider default)", singleLine = true)
+                    label = stringResource(if (catboss) R.string.new_session_catboss_model else R.string.new_session_model_default), singleLine = true)
                 if (form.modelsList.isNotEmpty() && !catboss) {
                     var open by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { open = true }) { Icon(Icons.Default.ArrowDropDown, "Choose a model") }
+                        IconButton(onClick = { open = true }) { Icon(Icons.Default.ArrowDropDown, stringResource(R.string.new_session_choose_model)) }
                         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                            DropdownMenuItem(text = { Text("Provider default") }, onClick = { open = false; model = "" })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.new_session_provider_default)) }, onClick = { open = false; model = "" })
                             form.modelsList.forEach { name ->
                                 DropdownMenuItem(text = { Text(name) }, onClick = { open = false; model = name })
                             }
@@ -176,21 +178,20 @@ fun NewSessionScreen(core: MusterCore, form: NewSessionView, draft: NativeCreate
             }
             if (cli) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Use the CatBoss gateway", Modifier.weight(1f))
+                    Text(stringResource(R.string.new_session_use_catboss), Modifier.weight(1f))
                     Switch(checked = catboss, onCheckedChange = { catboss = it })
                 }
             }
             Text(
-                if (catboss) "The session runs through the CatBoss gateway on that device with this model."
-                else "Leave empty for the provider's own default. The list shows models this provider offered before.",
+                stringResource(if (catboss) R.string.new_session_catboss_hint else R.string.new_session_model_hint),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             if (provider?.needsPrompt == true) {
-                SectionHeader("First message")
+                SectionHeader(stringResource(R.string.new_session_first_message))
                 MusterTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), minHeight = 100.dp)
                 Text(
-                    "Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.",
+                    stringResource(R.string.new_session_first_message_hint),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -234,7 +235,7 @@ private fun PlaceRow(place: NewSessionPlace, chosen: Boolean, choose: () -> Unit
             Text(place.path, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (chosen) Icon(Icons.Default.Check, "Chosen", tint = MaterialTheme.colorScheme.primary)
+        if (chosen) Icon(Icons.Default.Check, stringResource(R.string.common_selected), tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -246,8 +247,8 @@ private fun FolderBrowser(core: MusterCore, deviceId: String, browser: NewSessio
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text(if (browser.path.isEmpty()) "Folders" else folderName(browser.path), Modifier.weight(1f),
+            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back)) }
+            Text(if (browser.path.isEmpty()) stringResource(R.string.new_session_folders) else folderName(browser.path), Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         HorizontalDivider()
@@ -266,7 +267,7 @@ private fun FolderBrowser(core: MusterCore, deviceId: String, browser: NewSessio
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, Modifier.size(20.dp))
-                        Text("Up to ${folderName(browser.parent)}")
+                        Text(stringResource(R.string.new_session_up_to, folderName(browser.parent)))
                     }
                 }
                 items(browser.entriesList, key = { "entry-${it.path}" }) { entry ->
@@ -277,7 +278,7 @@ private fun FolderBrowser(core: MusterCore, deviceId: String, browser: NewSessio
                         Icon(Icons.Default.Folder, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                         Text(entry.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (entry.repository) {
-                            Text("git", Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                            Text("git", Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant) // i18n: product name
                                 .padding(horizontal = 6.dp, vertical = 1.dp),
                                 style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                         }
@@ -287,11 +288,11 @@ private fun FolderBrowser(core: MusterCore, deviceId: String, browser: NewSessio
                     }
                 }
                 if (browser.truncated) item(key = "truncated") {
-                    Text("Only the first 500 folders are shown; type the path to go further.", Modifier.padding(16.dp, 8.dp),
+                    Text(stringResource(R.string.new_session_folders_truncated), Modifier.padding(16.dp, 8.dp),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (browser.entriesList.isEmpty() && !browser.loading && browser.error.isEmpty() && browser.path.isNotEmpty()) {
-                    item(key = "empty") { Text("No sub-folders", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    item(key = "empty") { Text(stringResource(R.string.new_session_no_subfolders), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
             if (browser.loading && browser.entriesList.isEmpty()) CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -305,12 +306,12 @@ private fun FolderBrowser(core: MusterCore, deviceId: String, browser: NewSessio
                         TextButton(onClick = { core.newSessionBrowse(deviceId, "") }) {
                             Icon(Icons.Default.Home, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Home")
+                            Text(stringResource(R.string.new_session_home_folder))
                         }
                     }
                     Spacer(Modifier.weight(1f))
                     Button(onClick = { choose(browser.path) }, enabled = browser.path.isNotEmpty() && !browser.loading) {
-                        Text("Use this folder")
+                        Text(stringResource(R.string.new_session_use_folder))
                     }
                 }
             }

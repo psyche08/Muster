@@ -44,17 +44,18 @@ export struct AgentsView {
   @Builder
   header() {
     Row({ space: 8 }) {
-      Text('Sessions').fontSize(28).fontWeight(FontWeight.Bold).layoutWeight(1)
+      Text($r('app.string.agents_sessions')).fontSize(28).fontWeight(FontWeight.Bold).layoutWeight(1)
       if ((this.vm.agents?.newSession?.devices ?? []).length > 0) {
         Button({ type: ButtonType.Normal }) {
           Row({ space: 6 }) {
             SymbolGlyph($r('sys.symbol.plus')).fontSize(15).fontColor([$r('sys.color.font_on_primary')])
-            Text(this.vm.agents?.newSession?.creating ? 'Creating session…' : 'New session')
+            Text(this.vm.agents?.newSession?.creating ? $r('app.string.agents_creating_session') : $r('app.string.agents_new_session'))
               .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_on_primary'))
           }
         }.height(44).padding({ left: 14, right: 14 }).borderRadius(12)
           .backgroundColor($r('sys.color.font_primary'))
-          .accessibilityText(this.vm.agents?.newSession?.creating ? 'Creating session' : 'New session')
+          .accessibilityText(this.vm.agents?.newSession?.creating ? $r('app.string.agents_creating_session_a11y') :
+            $r('app.string.agents_new_session'))
           .enabled(!this.vm.agents?.newSession?.creating).opacity(this.vm.agents?.newSession?.creating ? 0.5 : 1)
           .onClick((): void => { this.creating = true; })
       }
@@ -68,7 +69,7 @@ export struct AgentsView {
         select: (device: string): void => this.core.openAgents(device),
         details: (device: string): void => this.core.selectDevice(device) })
       Column() {
-        Search({ value: this.vm.agents?.query ?? '', placeholder: 'Search titles and conversations' })
+        Search({ value: this.vm.agents?.query ?? '', placeholder: $r('app.string.agents_search') })
           .onChange((q: string): void => this.catalog(pb.app.AgentCatalogAction.Kind.SEARCH, q))
           .height(40).borderRadius(10)
       }.width('100%').padding({ left: 16, right: 16, bottom: 10 })
@@ -80,11 +81,13 @@ export struct AgentsView {
           if (this.vm.agents?.loading || this.vm.agents?.searching) {
             ListItem() { LoadingProgress().width(32).height(32).margin(12) }
           } else if (!(this.vm.agents?.sections ?? []).some((s): boolean => (s.count ?? 0) > 0)) {
-            ListItem() { Text(this.vm.agents?.query ? 'No matches' : 'No sessions').padding(16) }
+            ListItem() {
+              Text(this.vm.agents?.query ? $r('app.string.common_no_matches') : $r('app.string.agents_no_sessions')).padding(16)
+            }
           }
           if (this.vm.agents?.searchHasMore) {
             ListItem() {
-              Button('Search more conversations').buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.vm.agents?.searching)
+              Button($r('app.string.agents_search_more')).buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.vm.agents?.searching)
                 .onClick((): void => this.catalog(pb.app.AgentCatalogAction.Kind.SEARCH_MORE))
             }
           }
@@ -108,7 +111,7 @@ export struct AgentsView {
               }, (rowKey: string): string => rowKey)
               if (this.sectionsByKey.get(key)?.expanded && this.sectionsByKey.get(key)?.hasMore) {
                 ListItem() {
-                  Button(this.sectionsByKey.get(key)?.loadingMore ? 'Loading…' : 'Load more')
+                  Button(this.sectionsByKey.get(key)?.loadingMore ? $r('app.string.common_loading') : $r('app.string.common_load_more'))
                     .buttonStyle(ButtonStyleMode.TEXTUAL).enabled(!this.sectionsByKey.get(key)?.loadingMore)
                     .onClick((): void => this.catalog(pb.app.AgentCatalogAction.Kind.LOAD_MORE, key))
                 }
@@ -138,7 +141,9 @@ struct CatalogSectionHeader {
       Text((this.section.count ?? 0).toString()).fontSize(13).fontColor($r('sys.color.font_secondary'))
     }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 12, right: 14, top: 6, bottom: 6 })
       .backgroundColor($r('app.color.composer')).borderRadius(10)
-      .accessibilityText((this.section.title ?? '') + ', ' + (this.section.count ?? 0) + (this.section.expanded ? ', expanded' : ', collapsed'))
+      .accessibilityText(this.section.expanded ?
+        $r('app.string.agents_section_expanded_a11y', this.section.title ?? '', this.section.count ?? 0) :
+        $r('app.string.agents_section_collapsed_a11y', this.section.title ?? '', this.section.count ?? 0))
       .enabled(this.toggleEnabled)
       .onClick((): void => this.toggle())
   }
@@ -157,14 +162,15 @@ struct CatalogSessionRow {
   private actions(row: pb.app.IAgentCatalogRow): MenuElement[] {
     const items: MenuElement[] = [];
     if (row.canOrganize && !row.organizing) {
-      items.push({ value: row.session?.pinned ? 'Unpin' : 'Pin', action: (): void =>
+      items.push({ value: row.session?.pinned ? $r('app.string.agents_unpin') : $r('app.string.agents_pin'), action: (): void =>
         this.organize(row, row.session?.pinned ? pb.v1.AgentOrganizeRequest.Action.UNPIN : pb.v1.AgentOrganizeRequest.Action.PIN) });
     }
     if (row.canArchive && !row.organizing) {
-      items.push({ value: 'Archive', action: (): void => this.organize(row, pb.v1.AgentOrganizeRequest.Action.ARCHIVE) });
+      items.push({ value: $r('app.string.agents_archive'),
+        action: (): void => this.organize(row, pb.v1.AgentOrganizeRequest.Action.ARCHIVE) });
     }
     if (row.session?.parentSessionId) {
-      items.push({ value: row.session.parentTitle || 'Parent conversation',
+      items.push({ value: row.session.parentTitle || $r('app.string.agents_parent_conversation'),
         action: (): void => this.core.openAgent(row.session?.parentSessionId ?? '', row.session?.deviceId ?? '') });
     }
     return items;
@@ -180,13 +186,15 @@ struct CatalogSessionRow {
         Button({ type: ButtonType.Normal }) {
           SymbolGlyph(this.row.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right')).fontSize(14)
             .fontColor([$r('sys.color.font_secondary')])
-        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.row.expanded ? 'Collapse children' : 'Expand children')
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent)
+          .accessibilityText(this.row.expanded ? $r('app.string.agents_collapse_children') : $r('app.string.agents_expand_children'))
           .onClick((): void => this.toggleFamily())
       }
       if (this.actions(this.row).length > 0) {
         Button({ type: ButtonType.Normal }) {
-          Text('···').fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_secondary'))
-        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('Session actions').bindMenu(this.actions(this.row))
+          Text('···').fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_secondary')) // i18n: symbol
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent)
+          .accessibilityText($r('app.string.agents_session_actions')).bindMenu(this.actions(this.row))
       }
     }.width('100%').padding({ left: Math.min(this.row.depth ?? 0, 4) * 10 })
     .border({ width: { bottom: 0.5 }, color: $r('app.color.border') })
@@ -222,15 +230,16 @@ export struct SessionRow {
   }
 }
 
-const activityLabels = new Map<string, string>([
-  ['active', 'Active'],
-  ['waiting_approval', 'Needs you'],
-  ['completed', 'Last turn completed'],
-  ['interrupted', 'Last turn interrupted'],
-  ['failed', 'Last turn failed'],
-  ['idle', 'Idle'],
-  ['ended', 'Ended'],
-  ['unconfirmed', 'Unconfirmed']
+/** Labels for the core's activity ids (`AgentCatalogRow.activity`); the hint beside them is Rust's. */
+const activityLabels = new Map<string, Resource>([
+  ['active', $r('app.string.activity_active')],
+  ['waiting_approval', $r('app.string.activity_waiting_approval')],
+  ['completed', $r('app.string.activity_completed')],
+  ['interrupted', $r('app.string.activity_interrupted')],
+  ['failed', $r('app.string.activity_failed')],
+  ['idle', $r('app.string.activity_idle')],
+  ['ended', $r('app.string.activity_ended')],
+  ['unconfirmed', $r('app.string.activity_unconfirmed')]
 ]);
 
 @ComponentV2
@@ -239,7 +248,7 @@ struct ActivityBadge {
   @Param @Require hint: string;
 
   build() {
-    Text(activityLabels.get(this.activity) ?? 'Unknown').fontSize(12)
+    Text(activityLabels.get(this.activity) ?? $r('app.string.common_unknown')).fontSize(12)
       .fontColor(this.activity === 'active' ? $r('sys.color.font_emphasize') :
         (this.activity === 'waiting_approval' || this.activity === 'failed' ? $r('app.color.accent') : $r('sys.color.font_secondary')))
       .accessibilityDescription(this.hint)
@@ -247,16 +256,16 @@ struct ActivityBadge {
 }
 
 /** "now", "5 min. ago", "3 hr. ago", "2 days ago" or a date. */
-export function relativeTime(unix: number): string {
+export function relativeTime(unix: number): ResourceStr {
   if (unix <= 0) return '';
   const seconds = Math.max(0, Math.floor(Date.now() / 1000) - unix);
-  if (seconds < 60) return 'now';
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min. ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} hr. ago`;
+  if (seconds < 60) return $r('app.string.time_now');
+  if (seconds < 3600) return $r('app.string.time_minutes_ago', Math.floor(seconds / 60));
+  if (seconds < 86400) return $r('app.string.time_hours_ago', Math.floor(seconds / 3600));
   if (seconds < 7 * 86400) {
     const days = Math.floor(seconds / 86400);
-    return days === 1 ? '1 day ago' : `${days} days ago`;
+    return days === 1 ? $r('app.string.time_one_day_ago') : $r('app.string.time_days_ago', days);
   }
   const d = new Date(unix * 1000);
-  return `${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, '0')}-${d.getDate().toString().padStart(2, '0')}`;
+  return `${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, '0')}-${d.getDate().toString().padStart(2, '0')}`; // i18n: ISO date
 }

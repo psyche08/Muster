@@ -8,6 +8,7 @@ import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -96,6 +97,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -140,20 +142,26 @@ import kotlin.math.min
 // draws them and collects the user's input. Options shown for an interaction
 // are exactly what the provider offered (SECURITY I7).
 
-/** "Mon DD HH:MM:SS" in local time. */
-fun stamp(unix: Long): String = SimpleDateFormat("MMM d HH:mm:ss", Locale.US).format(Date(unix * 1000))
+/**
+ * "Mon DD HH:MM:SS" in local time. [pattern] is the catalog's
+ * `chat_stamp_pattern` ("12月9日 14:03:22" in Chinese); its last space
+ * separates the time from the day.
+ */
+fun stamp(unix: Long, pattern: String = "MMM d HH:mm:ss"): String = SimpleDateFormat(pattern, Locale.US).format(Date(unix * 1000))
 
 private fun grouped(n: Long): String = NumberFormat.getIntegerInstance(Locale.US).format(n)
 
 /** "now", "5 min. ago", "3 hr. ago", "2 days ago" or a date. */
+@Composable
 fun relativeTime(unix: Long): String {
     if (unix <= 0) return ""
     val seconds = max(0L, System.currentTimeMillis() / 1000 - unix)
     return when {
-        seconds < 60 -> "now"
-        seconds < 3600 -> "${seconds / 60} min. ago"
-        seconds < 86400 -> "${seconds / 3600} hr. ago"
-        seconds < 7 * 86400 -> (seconds / 86400).let { if (it == 1L) "1 day ago" else "$it days ago" }
+        seconds < 60 -> stringResource(R.string.time_now)
+        seconds < 3600 -> stringResource(R.string.time_minutes_ago, seconds / 60)
+        seconds < 86400 -> stringResource(R.string.time_hours_ago, seconds / 3600)
+        seconds < 2 * 86400 -> stringResource(R.string.time_one_day_ago)
+        seconds < 7 * 86400 -> stringResource(R.string.time_days_ago, seconds / 86400)
         else -> SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(unix * 1000))
     }
 }
@@ -183,7 +191,7 @@ fun AgentsScreen(core: MusterCore, vm: ViewModel) {
                         TextButton(onClick = { creating = true }, enabled = !agents.newSession.creating, modifier = Modifier.padding(horizontal = 8.dp)) {
                             Icon(Icons.Default.Add, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (agents.newSession.creating) "Creating session…" else "New session")
+                            Text(stringResource(if (agents.newSession.creating) R.string.agent_creating_session else R.string.agent_new_session))
                         }
                     }
                 }
@@ -193,7 +201,7 @@ fun AgentsScreen(core: MusterCore, vm: ViewModel) {
                         if (agents.loading) {
                             CircularProgressIndicator(Modifier.padding(24.dp))
                         } else {
-                            Text("Codex and Claude sessions on the selected devices show up here.", Modifier.padding(24.dp),
+                            Text(stringResource(R.string.agent_list_empty), Modifier.padding(24.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -229,7 +237,7 @@ fun SessionRow(session: AgentSession, modifier: Modifier = Modifier, launch: Str
             Column(horizontalAlignment = Alignment.End) {
                 StateBadge(session.state)
                 if (session.processState == "running" && session.state == "unknown") {
-                    Text("process alive", style = MaterialTheme.typography.labelSmall, color = secondary)
+                    Text(stringResource(R.string.agent_process_alive), style = MaterialTheme.typography.labelSmall, color = secondary)
                 }
             }
         }
@@ -252,12 +260,26 @@ fun SessionRow(session: AgentSession, modifier: Modifier = Modifier, launch: Str
 @Composable
 fun StateBadge(state: String) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    // `state` is the session's state id; only the words beside it are the shell's.
     when (state) {
-        "running" -> Text("● working", style = MaterialTheme.typography.labelSmall, color = Color(0xFF43A047))
-        "waiting_approval" -> Text("✋ needs you", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFB8C00))
-        "idle", "ended" -> Text(state, style = MaterialTheme.typography.labelSmall, color = secondary)
-        else -> Text("unknown", style = MaterialTheme.typography.labelSmall, color = secondary)
+        "running" -> Text("● " + stringResource(R.string.agent_state_working), style = MaterialTheme.typography.labelSmall, color = Color(0xFF43A047))
+        "waiting_approval" -> Text("✋ " + stringResource(R.string.agent_state_needs_you), style = MaterialTheme.typography.labelSmall, color = Color(0xFFFB8C00))
+        "idle" -> Text(stringResource(R.string.agent_state_idle), style = MaterialTheme.typography.labelSmall, color = secondary)
+        "ended" -> Text(stringResource(R.string.agent_state_ended), style = MaterialTheme.typography.labelSmall, color = secondary)
+        else -> Text(stringResource(R.string.agent_state_unknown), style = MaterialTheme.typography.labelSmall, color = secondary)
     }
+}
+
+/** The conversation's content tabs; Conversation is labelled Chat. */
+private enum class ChatContentTab(@StringRes val label: Int) {
+    CONVERSATION(R.string.chat_tab_chat), ACTIVITY(R.string.chat_tab_activity), TERMINAL(R.string.chat_tab_terminal),
+}
+
+/** The Activity tab's views; `empty` is shown when a session list has no rows. */
+private enum class ChatActivityTab(@StringRes val label: Int, @StringRes val empty: Int) {
+    TRACING(R.string.chat_activity_tracing, R.string.chat_no_trace_events),
+    SUBAGENTS(R.string.chat_activity_subagents, R.string.chat_no_subagents),
+    SESSIONS(R.string.chat_activity_sessions, R.string.chat_no_sessions),
 }
 
 @Composable
@@ -270,9 +292,9 @@ fun ChatScreen(core: MusterCore, vm: ViewModel) {
     // (every Mac shows the same conversation).
     val sessionKey = if (chat.session.mode == "chat") "chat:${chat.session.id}" else "${chat.deviceId}:${chat.session.id}"
     var atLatest by remember(sessionKey) { mutableStateOf(true) }
-    var contentTab by remember(sessionKey) { mutableStateOf("Conversation") }
-    var activityTab by remember(sessionKey) { mutableStateOf("Tracing") }
-    CodePreviewDialog(chat, core) { contentTab = "Terminal" }
+    var contentTab by remember(sessionKey) { mutableStateOf(ChatContentTab.CONVERSATION) }
+    var activityTab by remember(sessionKey) { mutableStateOf(ChatActivityTab.TRACING) }
+    CodePreviewDialog(chat, core) { contentTab = ChatContentTab.TERMINAL }
     val leading = (if (chat.loading && chat.messageCount == 0) 1 else 0) +
         (if (chat.loadError.isNotEmpty()) 1 else 0) +
         (if (!chat.loading && chat.messageCount == 0 && chat.loadError.isEmpty()) 1 else 0) +
@@ -294,60 +316,61 @@ fun ChatScreen(core: MusterCore, vm: ViewModel) {
     }
     Column(Modifier.fillMaxSize()) {
         if (chat.session.parentSessionId.isNotEmpty()) {
-            TextButton(onClick = { core.openAgent(chat.session.parentSessionId, chat.deviceId) }) { Text("Parent session") }
+            TextButton(onClick = { core.openAgent(chat.session.parentSessionId, chat.deviceId) }) { Text(stringResource(R.string.chat_parent_session)) }
         }
         Text("${chat.providerLabel} · ${chat.session.deviceName}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp)).padding(4.dp)) {
-            listOf("Conversation", "Activity", "Terminal").forEach { tab ->
-                TextButton(modifier = Modifier.weight(1f).background(if (contentTab == tab) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, RoundedCornerShape(10.dp)), enabled = tab != "Terminal" || chat.terminal.available, onClick = {
+            ChatContentTab.entries.forEach { tab ->
+                TextButton(modifier = Modifier.weight(1f).background(if (contentTab == tab) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, RoundedCornerShape(10.dp)), enabled = tab != ChatContentTab.TERMINAL || chat.terminal.available, onClick = {
                     if (tab != contentTab) {
-                        if (tab == "Terminal") core.sessionTerminal(0)
-                        else if (contentTab == "Terminal") core.sessionTerminal(3)
+                        if (tab == ChatContentTab.TERMINAL) core.sessionTerminal(0)
+                        else if (contentTab == ChatContentTab.TERMINAL) core.sessionTerminal(3)
                         contentTab = tab
                     }
                 }) {
-                    Text(if (tab == "Conversation") "Chat" else tab, maxLines = 1, fontWeight = if (contentTab == tab) FontWeight.Bold else FontWeight.Normal)
+                    Text(stringResource(tab.label), maxLines = 1, fontWeight = if (contentTab == tab) FontWeight.Bold else FontWeight.Normal)
                 }
             }
         }
-        if (contentTab == "Terminal") {
+        if (contentTab == ChatContentTab.TERMINAL) {
             CodeRunHistory(chat, core)
             Text(chat.terminal.cwd, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(8.dp))
             Row {
-                TextButton(enabled = !chat.terminal.busy && !chat.terminal.attached && chat.terminal.available, onClick = { core.sessionTerminal(0) }) { Text("Start") }
-                TextButton(enabled = chat.terminal.canEnd, onClick = { core.sessionTerminal(1) }) { Text("End") }
-                TextButton(enabled = chat.terminal.canRestart, onClick = { core.sessionTerminal(2) }) { Text("Restart") }
+                TextButton(enabled = !chat.terminal.busy && !chat.terminal.attached && chat.terminal.available, onClick = { core.sessionTerminal(0) }) { Text(stringResource(R.string.chat_terminal_start)) }
+                TextButton(enabled = chat.terminal.canEnd, onClick = { core.sessionTerminal(1) }) { Text(stringResource(R.string.chat_terminal_end)) }
+                TextButton(enabled = chat.terminal.canRestart, onClick = { core.sessionTerminal(2) }) { Text(stringResource(R.string.chat_terminal_restart)) }
             }
-            if (chat.terminal.busy) Text("Starting terminal…")
+            if (chat.terminal.busy) Text(stringResource(R.string.chat_terminal_starting))
             if (chat.terminal.error.isNotEmpty()) Text(chat.terminal.error, color = MaterialTheme.colorScheme.error)
             if (chat.terminal.attached || vm.terminal.ended) TerminalScreen(core, vm)
-            else if (!chat.terminal.busy) Text("Terminal stopped")
+            else if (!chat.terminal.busy) Text(stringResource(R.string.chat_terminal_stopped))
             return@Column
         }
-        if (contentTab == "Activity") {
+        if (contentTab == ChatContentTab.ACTIVITY) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf("Tracing", "Subagents", "Sessions").forEach { tab ->
-                    TextButton(onClick = { activityTab = tab }) { Text(tab, fontWeight = if (activityTab == tab) FontWeight.Bold else FontWeight.Normal) }
+                ChatActivityTab.entries.forEach { tab ->
+                    TextButton(onClick = { activityTab = tab }) { Text(stringResource(tab.label), fontWeight = if (activityTab == tab) FontWeight.Bold else FontWeight.Normal) }
                 }
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (activityTab == "Tracing") {
-                    item { Text("Execution trace · durations are approximate", style = MaterialTheme.typography.labelMedium) }
-                    if (chat.hasEarlier) item { TextButton(onClick = { core.agentLoadEarlier() }) { Text("Load earlier events") } }
-                    if (chat.traceList.isEmpty()) item { Text("No execution events yet") }
+                if (activityTab == ChatActivityTab.TRACING) {
+                    item { Text(stringResource(R.string.chat_trace_caption), style = MaterialTheme.typography.labelMedium) }
+                    if (chat.hasEarlier) item { TextButton(onClick = { core.agentLoadEarlier() }) { Text(stringResource(R.string.chat_load_earlier_events)) } }
+                    if (chat.traceList.isEmpty()) item { Text(stringResource(activityTab.empty)) }
                     items(chat.traceList, key = { it.id }) { span ->
                         var expanded by remember(span.id) { mutableStateOf(false) }
                         Column {
                             TextButton(onClick = { expanded = !expanded }) {
-                                Text(span.title + " · " + span.status + if (span.durationKnown) " · ≈ ${span.durationSeconds} s" else "")
+                                val duration = if (span.durationKnown) stringResource(R.string.chat_trace_duration, span.durationSeconds) else ""
+                                Text(listOf(span.title, span.status, duration).filter { it.isNotEmpty() }.joinToString(" · "))
                             }
                             if (span.startedUnix > 0) Text(relativeTime(span.startedUnix), style = MaterialTheme.typography.labelSmall)
                             if (expanded) Text(span.detail, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 } else {
-                    val sessions = if (activityTab == "Subagents") chat.session.subagentsList else chat.session.subsessionsList
-                    if (sessions.isEmpty()) item { Text("No ${activityTab.lowercase()}") }
+                    val sessions = if (activityTab == ChatActivityTab.SUBAGENTS) chat.session.subagentsList else chat.session.subsessionsList
+                    if (sessions.isEmpty()) item { Text(stringResource(activityTab.empty)) }
                     items(sessions, key = { it.id }) { child ->
                         TextButton(onClick = { core.openAgent(child.id, chat.deviceId) }) {
                             Column(Modifier.weight(1f)) { Text(child.title.ifEmpty { child.id }); Text(child.relationship, style = MaterialTheme.typography.labelSmall) }
@@ -368,18 +391,18 @@ fun ChatScreen(core: MusterCore, vm: ViewModel) {
                     item(key = "loading") {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                            Text("Loading conversation…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.chat_loading_conversation), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
                 if (chat.loadError.isNotEmpty()) item(key = "load-error") { ErrorLine(chat.loadError) }
                 if (!chat.loading && chat.messageCount == 0 && chat.loadError.isEmpty()) {
-                    item(key = "empty") { Text("No messages yet", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    item(key = "empty") { Text(stringResource(R.string.chat_no_messages), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                if (chat.hasNewer) item { TextButton(onClick = { core.agentLoadEarlier(newer = true) }, enabled = !chat.loading) { Text("Load newer") } }
+                if (chat.hasNewer) item { TextButton(onClick = { core.agentLoadEarlier(newer = true) }, enabled = !chat.loading) { Text(stringResource(R.string.chat_load_newer)) } }
                 if (chat.hasEarlier) {
                     item(key = "earlier") {
-                        TextButton(onClick = { atLatest = false; core.agentLoadEarlier() }, Modifier.fillMaxWidth()) { Text("Load earlier") }
+                        TextButton(onClick = { atLatest = false; core.agentLoadEarlier() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.chat_load_earlier)) }
                     }
                 }
                 items(chat.timelineList, key = { it.id }) { block -> BlockView(block, core) }
@@ -398,7 +421,7 @@ fun ChatScreen(core: MusterCore, vm: ViewModel) {
                 SmallFloatingActionButton(
                     onClick = { core.agentLoadEarlier(latest = true); scope.launch { atLatest = true; toLatest() } },
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-                ) { Icon(Icons.Default.KeyboardArrowDown, "Jump to latest") }
+                ) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.chat_jump_to_latest)) }
             }
         }
         // Top and bottom: the composer, actions and cards scroll on their own below the crease.
@@ -413,7 +436,7 @@ fun ChatScreen(core: MusterCore, vm: ViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     Text(chat.lockedUseStatus, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    if (chat.canCancelLockedUse) TextButton(onClick = { core.cancelLockedUse() }) { Text("Cancel") }
+                    if (chat.canCancelLockedUse) TextButton(onClick = { core.cancelLockedUse() }) { Text(stringResource(R.string.common_cancel)) }
                 }
             }
             // Rust names why this conversation takes no new message; the reason
@@ -467,7 +490,7 @@ private fun QueuedMessagesCard(queue: QueuedMessagesView, respond: (String, Stri
         Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("待发消息 · ${queue.messagesCount}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.chat_queue_title, queue.messagesCount), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
             queue.messagesList.forEachIndexed { index, message ->
                 if (index > 0) HorizontalDivider()
@@ -477,9 +500,9 @@ private fun QueuedMessagesCard(queue: QueuedMessagesView, respond: (String, Stri
                     // Each option the core offers, under its own name; Delete is a trash icon.
                     val enabled = !queue.submitting && !queue.outcomeUnknown
                     message.optionsList.forEach { option ->
-                        if (option == "Delete") {
+                        if (option == "Delete") { // i18n: protocol: the queue action muster-agent sends (ADR 0412, slice 3)
                             IconButton(onClick = { respond(message.id, option) }, enabled = enabled) {
-                                Icon(Icons.Filled.Delete, contentDescription = option)
+                                Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.chat_queue_delete))
                             }
                         } else {
                             OutlinedButton(onClick = { respond(message.id, option) }, enabled = enabled) {
@@ -502,7 +525,7 @@ private fun displayName(context: Context, uri: Uri): String {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotEmpty() }?.let { return it }
     }
-    return uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+    return uri.lastPathSegment?.substringAfterLast('/') ?: "file" // i18n: file name sent with the attachment
 }
 
 private fun mimeType(context: Context, uri: Uri, name: String): String =
@@ -510,8 +533,8 @@ private fun mimeType(context: Context, uri: Uri, name: String): String =
         ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
         ?: "application/octet-stream"
 
-/** At most `limit + 1` bytes, so an oversized file is refused without being held whole. */
-private fun readUpTo(context: Context, uri: Uri, limit: Int): ByteArray =
+/** At most `limit + 1` bytes, so an oversized file is refused without being held whole; null when it cannot be opened. */
+private fun readUpTo(context: Context, uri: Uri, limit: Int): ByteArray? =
     context.contentResolver.openInputStream(uri)?.use { stream ->
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
@@ -523,7 +546,7 @@ private fun readUpTo(context: Context, uri: Uri, limit: Int): ByteArray =
             remaining -= n
         }
         out.toByteArray()
-    } ?: throw IllegalStateException("cannot read the file")
+    }
 
 /**
  * The draft and its attachments. Sending hands both to the core with a
@@ -555,6 +578,7 @@ fun ChatComposer(
     val empty = text.isBlank() && attachments.isEmpty()
     /** Rust sets the limit to zero where attachments are not offered (desktop chats). */
     val acceptsAttachments = chat.attachmentCountLimit > 0
+    val followUp = stringResource(R.string.chat_follow_up)
 
     // The draft the core issued for this conversation, read with every intent
     // sent while this composer is on screen. The key is the core's, never a
@@ -591,8 +615,9 @@ fun ChatComposer(
         val used = current.sumOf { it.value.data.size().toLong() }
         val name = displayName(context, uri)
         val data = readUpTo(context, uri, bytesLimit.coerceAtMost(Int.MAX_VALUE.toLong() - 1).toInt())
+            ?: throw IllegalStateException(context.getString(R.string.chat_attachment_unreadable))
         if (current.size >= countLimit || used + data.size > bytesLimit) {
-            throw IllegalStateException("Up to $countLimit files, ${bytesText(bytesLimit)} total.")
+            throw IllegalStateException(context.getString(R.string.chat_attachment_limit, countLimit, bytesText(bytesLimit)))
         }
         val type = mimeType(context, uri, name)
         val value = agentAttachment { this.name = name; mediaType = type; this.data = ByteString.copyFrom(data) }
@@ -611,7 +636,7 @@ fun ChatComposer(
                         attachments = current + picked
                         error = ""
                     } catch (failure: Exception) {
-                        error = failure.message ?: "cannot read the file"
+                        error = failure.message ?: context.getString(R.string.chat_attachment_unreadable)
                     }
                 }
             } finally {
@@ -661,7 +686,7 @@ fun ChatComposer(
                         modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
                             event.key == Key.Tab && event.type == KeyEventType.KeyDown && acceptSuggestion()
                         },
-                        placeholder = chat.composerPlaceholder.ifEmpty { "Follow up" },
+                        placeholder = chat.composerPlaceholder.ifEmpty { followUp },
                         enabled = !busy,
                         outlined = false,
                         maxLines = 8,
@@ -674,10 +699,11 @@ fun ChatComposer(
                         ),
                     )
                     if (suggesting) {
+                        val useSuggestion = stringResource(R.string.chat_use_suggestion)
                         TextButton(
                             onClick = { acceptSuggestion() }, enabled = !busy,
-                            modifier = Modifier.semantics { contentDescription = "Use suggestion" },
-                        ) { Text("Use") }
+                            modifier = Modifier.semantics { contentDescription = useSuggestion },
+                        ) { Text(stringResource(R.string.chat_use)) }
                     }
                 }
 
@@ -685,13 +711,13 @@ fun ChatComposer(
                     if (acceptsAttachments) {
                         var menu by remember { mutableStateOf(false) }
                         Box {
-                            IconButton(onClick = { menu = true }, enabled = !busy) { Icon(Icons.Default.Add, "Add attachment") }
+                            IconButton(onClick = { menu = true }, enabled = !busy) { Icon(Icons.Default.Add, stringResource(R.string.chat_add_attachment)) }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text("Photo library") }, onClick = {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.chat_photo_library)) }, onClick = {
                                     menu = false
                                     pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                 })
-                                DropdownMenuItem(text = { Text("Add files") }, onClick = { menu = false; pickFiles.launch(arrayOf("*/*")) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.chat_add_files)) }, onClick = { menu = false; pickFiles.launch(arrayOf("*/*")) })
                             }
                         }
                     }
@@ -699,15 +725,15 @@ fun ChatComposer(
                     // Not set up yet: the mic opens the voice settings (recording itself is Apple-only so far).
                     if (chat.voice.setup) {
                         IconButton(onClick = { voiceSetup = true }) {
-                            Icon(Icons.Default.Mic, "Set up voice input", Modifier.alpha(0.7f))
+                            Icon(Icons.Default.Mic, stringResource(R.string.voice_set_up), Modifier.alpha(0.7f))
                         }
                     }
                     if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     if (chat.canInterrupt && empty && !chat.sending) {
-                        IconButton(onClick = { core.agentInterrupt() }) { Icon(Icons.Default.Stop, "Stop", tint = Color(0xFF3D63ED)) }
+                        IconButton(onClick = { core.agentInterrupt() }) { Icon(Icons.Default.Stop, stringResource(R.string.common_stop), tint = Color(0xFF3D63ED)) }
                     } else {
                         IconButton(onClick = { send() }, enabled = !empty && !busy) {
-                            Icon(Icons.Default.ArrowUpward, "Send message", Modifier.alpha(if (!empty && !busy) 1f else 0.35f))
+                            Icon(Icons.Default.ArrowUpward, stringResource(R.string.chat_send_message), Modifier.alpha(if (!empty && !busy) 1f else 0.35f))
                         }
                     }
                 }
@@ -724,7 +750,7 @@ fun ChatComposer(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(item.value.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                        TextButton(onClick = { preview = null }) { Text("Done") }
+                        TextButton(onClick = { preview = null }) { Text(stringResource(R.string.common_done)) }
                     }
                     val bitmap = remember(item.id) { decode(item.value.data.toByteArray(), 2) }
                     if (bitmap != null) Image(bitmap, item.value.name, Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
@@ -755,7 +781,7 @@ private fun AttachmentChip(item: PickedAttachment, busy: Boolean, onPreview: () 
             Text(bytesText(item.value.data.size().toLong()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         IconButton(onClick = onRemove, Modifier.size(28.dp), enabled = !busy) {
-            Icon(Icons.Default.Close, "Remove ${item.value.name}", Modifier.size(14.dp))
+            Icon(Icons.Default.Close, stringResource(R.string.common_remove_named, item.value.name), Modifier.size(14.dp))
         }
     }
 }
@@ -771,13 +797,13 @@ private fun UnconfirmedCard(refusal: UnconfirmedSend, enabled: Boolean, send: (S
         Modifier.fillMaxWidth().background(Color(0x1FFB8C00), RoundedCornerShape(14.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("上一条消息还没有在 Mac 上确认送达", style = MaterialTheme.typography.titleSmall)
-        Text("请先在 Mac 上查看这个对话。那条消息确实没有出现，再继续发送。", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.chat_unconfirmed_title), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.chat_unconfirmed_body), style = MaterialTheme.typography.bodySmall)
         Text(refusal.message, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(
             onClick = { send(refusal.token) }, enabled = enabled,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFB8C00)),
-        ) { Text("确认未送达，继续发送") }
+        ) { Text(stringResource(R.string.chat_unconfirmed_send)) }
     }
 }
 
@@ -855,7 +881,7 @@ fun InteractionCard(
                 Text("${index + 1} / ${interaction.questionsCount}", style = MaterialTheme.typography.bodySmall, color = secondary)
                 if (question.header.isNotEmpty()) Text(question.header, style = MaterialTheme.typography.bodySmall, color = secondary)
                 Spacer(Modifier.weight(1f))
-                Text(if (question.multiSelect) "Select all that apply" else "Select one", style = MaterialTheme.typography.bodySmall, color = secondary)
+                Text(stringResource(if (question.multiSelect) R.string.chat_question_select_all else R.string.chat_question_select_one), style = MaterialTheme.typography.bodySmall, color = secondary)
             }
             Text(question.prompt, fontWeight = FontWeight.Medium)
             question.optionsList.forEach { option ->
@@ -865,12 +891,12 @@ fun InteractionCard(
             }
             if (question.allowText) {
                 if (question.optionsList.isNotEmpty()) {
-                    choice(question.multiSelect, question.id in custom, "Other", "输入自己的回答") { toggleOther(question) }
+                    choice(question.multiSelect, question.id in custom, stringResource(R.string.chat_question_other), stringResource(R.string.chat_question_other_detail)) { toggleOther(question) }
                 }
                 if (writes(question)) {
                     MusterTextField(
                         answers[question.id] ?: "", { answers[question.id] = it }, Modifier.fillMaxWidth(),
-                        placeholder = "Your answer", enabled = enabled, minHeight = 60.dp,
+                        placeholder = stringResource(R.string.chat_question_your_answer), enabled = enabled, minHeight = 60.dp,
                     )
                 }
             }
@@ -884,7 +910,11 @@ fun InteractionCard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                if (interaction.optional) "可选回答" else if (interaction.kind == "question") "Your input is needed" else "Approval needed",
+                stringResource(
+                    if (interaction.optional) R.string.chat_optional_answer
+                    else if (interaction.kind == "question") R.string.chat_input_needed
+                    else R.string.chat_approval_needed,
+                ),
                 style = MaterialTheme.typography.titleMedium,
             )
             if (interaction.questionsList.isEmpty()) {
@@ -898,13 +928,16 @@ fun InteractionCard(
             } else {
                 interaction.questionsList.forEachIndexed { index, question -> key(question.id) { questionView(question, index) } }
                 Button(onClick = { submit() }, Modifier.fillMaxWidth(), enabled = enabled) {
-                    if (submitting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                    Text(if (submitting) "  Submitting…" else "Submit answers")
+                    if (submitting) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(stringResource(if (submitting) R.string.chat_submitting else R.string.chat_submit_answers))
                 }
             }
             if (error.isNotEmpty()) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (outcomeUnknown) {
-                Text("Check the answer in the desktop app before trying again.", style = MaterialTheme.typography.bodySmall,
+                Text(stringResource(R.string.chat_check_answer_on_desktop), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -913,7 +946,7 @@ fun InteractionCard(
     if (interaction.optional) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("可选回答", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.chat_optional_answer), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Chevron(expanded)
             }
             if (expanded) card()
@@ -1018,12 +1051,12 @@ private fun WorkDetails(block: ChatBlock, core: MusterCore?) {
             if (block.details == "unloaded") LaunchedEffect(block.id) { core?.agentLoadWork(block.id) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                Text("Loading steps…", style = MaterialTheme.typography.bodySmall, color = secondary)
+                Text(stringResource(R.string.chat_loading_steps), style = MaterialTheme.typography.bodySmall, color = secondary)
             }
         }
         "failed" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(block.detailsError, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = secondary, maxLines = 3)
-            TextButton(onClick = { core?.agentLoadWork(block.id) }) { Text("Retry") }
+            TextButton(onClick = { core?.agentLoadWork(block.id) }) { Text(stringResource(R.string.common_retry)) }
         }
     }
 }
@@ -1038,7 +1071,7 @@ fun ActivityGroup(block: ChatBlock) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("⌘", Modifier.width(20.dp), style = MaterialTheme.typography.bodyMedium, color = secondary)
-            Text(block.title.ifEmpty { "Tool activity" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1)
+            Text(block.title.ifEmpty { stringResource(R.string.chat_tool_activity) }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1)
             Chevron(expanded)
         }
         // Shared Rust gives every activity group its rows (calls paired with output).
@@ -1065,15 +1098,15 @@ fun ToolActivityRow(row: muster.app.ChatActivityRow) {
                 Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(if (row.category == "shell") "Shell" else row.toolName, style = MaterialTheme.typography.bodySmall, color = secondary)
+                Text(if (row.category == "shell") "Shell" else row.toolName, style = MaterialTheme.typography.bodySmall, color = secondary) // i18n: the tool's name, the same in both languages
                 Text(row.detail, Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                     fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 if (row.output.isNotEmpty()) {
-                    Text("Output", style = MaterialTheme.typography.bodySmall, color = secondary)
+                    Text(stringResource(R.string.chat_tool_output), style = MaterialTheme.typography.bodySmall, color = secondary)
                     Text(row.output, Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                         fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 }
-                Text(if (row.isResult) "Output received" else "Arguments", Modifier.fillMaxWidth(),
+                Text(stringResource(if (row.isResult) R.string.chat_tool_output_received else R.string.chat_tool_arguments), Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.labelSmall, color = secondary, textAlign = TextAlign.End)
             }
         }
@@ -1094,12 +1127,12 @@ fun TurnChanges(message: AgentMessage, open: (String) -> Unit) {
     ) {
         Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${changes.size} changed files", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(stringResource(R.string.chat_changed_files, changes.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             Chevron(expanded)
         }
         if (expanded) {
             if (message.usage.changesIncomplete) {
-                Text("Some recorded changes could not be displayed", style = MaterialTheme.typography.bodySmall, color = secondary)
+                Text(stringResource(R.string.chat_changes_incomplete), style = MaterialTheme.typography.bodySmall, color = secondary)
             }
             changes.forEach { change ->
                 key(change.path) {
@@ -1111,14 +1144,14 @@ fun TurnChanges(message: AgentMessage, open: (String) -> Unit) {
                             Text(change.openPath.ifEmpty { change.path }, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (change.previousPath.isNotEmpty()) {
-                                Text("From ${change.previousPath}", style = MaterialTheme.typography.labelSmall, color = secondary)
+                                Text(stringResource(R.string.chat_change_from, change.previousPath), style = MaterialTheme.typography.labelSmall, color = secondary)
                             }
                         }
                         if (change.countsKnown) {
                             Text("+${change.additions}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = Color(0xFF43A047))
                             Text("−${change.deletions}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC62828))
                         } else {
-                            Text(capitalized(change.kind), style = MaterialTheme.typography.bodySmall, color = secondary)
+                            Text(changeKindLabel(change.kind), style = MaterialTheme.typography.bodySmall, color = secondary)
                         }
                     }
                 }
@@ -1127,19 +1160,31 @@ fun TurnChanges(message: AgentMessage, open: (String) -> Unit) {
     }
 }
 
+/** A recorded change's kind (add | update | delete | rename), as words; a kind from a newer core shows as it came. */
+@Composable
+private fun changeKindLabel(kind: String): String = when (kind) {
+    "add" -> stringResource(R.string.chat_change_add)
+    "update" -> stringResource(R.string.chat_change_update)
+    "delete" -> stringResource(R.string.chat_change_delete)
+    "rename" -> stringResource(R.string.chat_change_rename)
+    else -> capitalized(kind)
+}
+
 @Composable
 fun TurnFooter(message: AgentMessage) {
     var details by remember(message.id) { mutableStateOf(false) }
     val usage = message.usage
     val expiry = if (usage.hasCacheExpiry()) usage.cacheExpiry else null
+    val stampPattern = stringResource(R.string.chat_stamp_pattern)
 
     /** Input, output and cache hit for the whole turn. */
     val tokens = run {
-        val counts = "input ${grouped(usage.inputTokens)} · Output ${grouped(usage.outputTokens)}"
+        val counts = stringResource(R.string.chat_usage_counts, grouped(usage.inputTokens), grouped(usage.outputTokens))
         when {
-            usage.tokensKnown -> "Turn $counts · Cache hit " + (if (usage.cacheHitKnown) "%.1f%%".format(usage.cacheHitPercent) else "unavailable")
-            usage.requestCount > 0 -> "Partial turn $counts · Cache hit unavailable"
-            else -> "Token usage unavailable"
+            usage.tokensKnown && usage.cacheHitKnown -> stringResource(R.string.chat_usage_turn, counts, "%.1f%%".format(usage.cacheHitPercent))
+            usage.tokensKnown -> stringResource(R.string.chat_usage_turn_no_hit, counts)
+            usage.requestCount > 0 -> stringResource(R.string.chat_usage_partial_turn, counts)
+            else -> stringResource(R.string.chat_usage_unavailable)
         }
     }
 
@@ -1148,43 +1193,49 @@ fun TurnFooter(message: AgentMessage) {
         if (expiry == null) return ""
         val turnDay = { text: String -> text.substringBeforeLast(' ') }
         val clock = { unix: Long ->
-            val full = stamp(unix)
+            val full = stamp(unix, stampPattern)
             val time = full.substringAfterLast(' ')
             val shown = if (seconds) time else time.substringBeforeLast(':')
-            if (turnDay(full) == turnDay(stamp(message.tsUnix))) shown else "${turnDay(full)} $shown"
+            if (turnDay(full) == turnDay(stamp(message.tsUnix, stampPattern))) shown else "${turnDay(full)} $shown"
         }
         return if (expiry.untilUnix > expiry.fromUnix) "${clock(expiry.fromUnix)}–${clock(expiry.untilUnix)}" else clock(expiry.fromUnix)
     }
 
     /** The core's TTL estimate and, to the minute, when it lapses. */
     val cache = when {
-        expiry == null -> "Cache TTL unavailable"
+        expiry == null -> stringResource(R.string.chat_cache_ttl_unavailable)
         expiry.fromUnix <= 0 -> expiry.label
-        else -> "${expiry.label} · until ${ends(false)}"
+        else -> stringResource(R.string.chat_cache_until, expiry.label, ends(false))
     }
 
     val detailLines = buildList {
-        add("${usage.requestCount} requests · " + if (usage.tokensKnown) {
-            "Read ${grouped(usage.cacheReadTokens)} · Write ${grouped(usage.cacheWriteTokens)} tokens"
-        } else {
-            "Token breakdown unavailable"
-        })
-        if (expiry != null && expiry.fromUnix > 0) add("Estimated expiry ${ends(true)}")
-        if (usage.firstRequestCacheHitKnown) add("First request hit %.1f%%".format(usage.firstRequestCacheHitPercent))
+        add(
+            if (usage.tokensKnown) {
+                stringResource(R.string.chat_usage_requests, usage.requestCount, grouped(usage.cacheReadTokens), grouped(usage.cacheWriteTokens))
+            } else {
+                stringResource(R.string.chat_usage_requests_no_breakdown, usage.requestCount)
+            },
+        )
+        if (expiry != null && expiry.fromUnix > 0) add(stringResource(R.string.chat_cache_estimated_expiry, ends(true)))
+        if (usage.firstRequestCacheHitKnown) add(stringResource(R.string.chat_cache_first_request_hit, "%.1f%%".format(usage.firstRequestCacheHitPercent)))
         val gap = expiry?.observedGapSeconds ?: 0L
-        if (gap > 0) add("Observed gap before first request: ${grouped(gap)} seconds. Hits and misses do not prove a TTL.")
-        if (expiry == null) add("No expiry data received") else if (expiry.detail.isNotEmpty()) add(expiry.detail)
-        add("Turn hit rate = cached reads ÷ all input across this turn's requests. Input includes cache reads and writes.")
+        if (gap > 0) add(stringResource(R.string.chat_cache_observed_gap, grouped(gap)))
+        if (expiry == null) add(stringResource(R.string.chat_cache_no_expiry)) else if (expiry.detail.isNotEmpty()) add(expiry.detail)
+        add(stringResource(R.string.chat_cache_hit_rate_note))
     }
 
-    val cost = if (!usage.costKnown) "Cost unavailable"
-        else "${if (usage.costSource == "recorded") "Recorded" else "Estimated"} $%.5f USD".format(usage.costUsd)
+    // cost_source is an id: recorded | estimated | unavailable.
+    val cost = when {
+        !usage.costKnown -> stringResource(R.string.chat_cost_unavailable)
+        usage.costSource == "recorded" -> stringResource(R.string.chat_cost_recorded, usage.costUsd)
+        else -> stringResource(R.string.chat_cost_estimated, usage.costUsd)
+    }
 
     val small = MaterialTheme.typography.labelSmall
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).alpha(0.6f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         HorizontalDivider()
         Row(Modifier.fillMaxWidth()) {
-            Text(if (message.tsUnix > 0) stamp(message.tsUnix) else "End time unavailable", Modifier.weight(1f), style = small)
+            Text(if (message.tsUnix > 0) stamp(message.tsUnix, stampPattern) else stringResource(R.string.chat_end_time_unavailable), Modifier.weight(1f), style = small)
             Text(usage.model, style = small, maxLines = 1)
         }
         Text(tokens, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1201,7 +1252,7 @@ fun CompactContext(message: AgentMessage, core: MusterCore?) {
     var expanded by remember(message.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Compact context", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.chat_compact_context), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Chevron(expanded)
         }
         if (expanded) ChatMarkdown(message.text, core)
@@ -1216,7 +1267,7 @@ fun MessageBubble(message: AgentMessage, core: MusterCore?, parts: List<muster.a
             message.previewJpegsList.forEach { jpeg ->
                 val bitmap = remember(jpeg) { decode(jpeg.toByteArray(), 1) }
                 if (bitmap != null) {
-                    Image(bitmap, "Image preview", Modifier.widthIn(max = 320.dp).heightIn(max = 260.dp),
+                    Image(bitmap, stringResource(R.string.chat_image_preview), Modifier.widthIn(max = 320.dp).heightIn(max = 260.dp),
                         contentScale = ContentScale.Fit)
                 }
             }

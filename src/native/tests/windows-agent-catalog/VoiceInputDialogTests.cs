@@ -55,7 +55,7 @@ internal static class VoiceInputDialogTests
                 Check(sent.Single().VoiceInput.Action == VoiceAction.Get, "read the settings on open");
                 Check(preset.Text == "DeepSeek" && url.Text == "https://api.example.com" && !model.Visible &&
                       Find<Label>("VoiceHint").Text == "Fixture DeepSeek hint", "nothing saved starts on the first preset");
-                Check(key.UseSystemPasswordChar && key.PlaceholderText == "必填" && !test.Enabled && !clear.Visible,
+                Check(key.UseSystemPasswordChar && key.PlaceholderText == L.T("voice_key_required") && !test.Enabled && !clear.Visible,
                       "a key is required before testing");
                 preset.SelectedIndex = 1;
                 Check(model.Visible && model.Text == "fixture-transcribe" && url.Text == "https://api.example.net/v1",
@@ -71,7 +71,7 @@ internal static class VoiceInputDialogTests
                 saved.BaseUrl = "https://api.example.net/v1";
                 saved.Message = "Fixture saved";
                 dialog.Display(saved, false);
-                Check(test.Enabled && clear.Visible && key.PlaceholderText == "已保存；留空则保留" && message.Text == "Fixture saved" &&
+                Check(test.Enabled && clear.Visible && key.PlaceholderText == L.T("voice_key_saved") && message.Text == "Fixture saved" &&
                       model.Text == "fixture-transcribe", "a stored key enables testing; typed fields stay");
                 test.PerformClick();
                 Check(sent[^1].VoiceInput.Action == VoiceAction.Test, "test");

@@ -20,10 +20,25 @@ public struct MusterConfig: Codable, Equatable {
     public var version: String?
     /// The display language for Rust-made text, "en" or "zh-Hans" (ADR 0412).
     public var locale: String? = nil
+    /// Where this app was installed from, an OS fact for the update reminder
+    /// (ADR 0417): "testflight", or nil for the OTA page and development.
+    public var installSource: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case dir, mode, relay, name, kind, socket, bind, version, locale
         case allowLoopback = "allow_loopback"
+        case installSource = "install_source"
+    }
+
+    /// A device build without a provisioning profile came from TestFlight:
+    /// the OTA page and Xcode install development-signed builds, which carry
+    /// `embedded.mobileprovision`; TestFlight's are re-signed without one.
+    public static var installSource: String? {
+        #if os(iOS) && !targetEnvironment(simulator)
+        Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") == nil ? "testflight" : nil
+        #else
+        nil
+        #endif
     }
 
     /// This bundle's "1.0 (16)": marketing version and build number.
@@ -39,7 +54,7 @@ public struct MusterConfig: Codable, Equatable {
         MusterConfig(
             dir: dir.path, mode: .embedded, relay: relay, name: name, kind: "phone",
             socket: nil, bind: "0.0.0.0:0", allowLoopback: false, version: bundleVersion,
-            locale: AppLanguage.launchTag
+            locale: AppLanguage.launchTag, installSource: installSource
         )
     }
 

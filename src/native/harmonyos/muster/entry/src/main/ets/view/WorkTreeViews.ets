@@ -18,12 +18,12 @@ export struct FilesView {
     List() {
       if (this.vm.files?.loading) { ListItem() { LoadingProgress().width(28).height(28).margin(16) } }
       if ((this.vm.files?.path ?? '') !== '') {
-        ListItem() { Text('..').padding(16) }.onClick((): void => { this.core.openFiles(this.parent(this.vm.files?.path ?? '')); })
+        ListItem() { Text('..').padding(16) }.onClick((): void => { this.core.openFiles(this.parent(this.vm.files?.path ?? '')); }) // i18n: path name
       }
       ForEach(this.vm.files?.entries ?? [], (entry: pb.v1.IFileEntry): void => {
         ListItem() {
           Row({ space: 10 }) {
-            Text(entry.dir ? '📁' : '📄')
+            Text(entry.dir ? '📁' : '📄') // i18n: symbol
             Text(entry.name ?? '').layoutWeight(1)
             if (!entry.dir) { Text(bytesText(uint64(entry.size))).fontSize(12).opacity(0.7) }
           }
@@ -60,12 +60,13 @@ export struct FileView {
     Column() {
       Row({ space: 8 }) {
         Column({ space: 2 }) {
-          Text(this.file().isDiff ? 'Recorded turn changes' : 'Current file contents').fontSize(12).opacity(0.7)
-          if (this.file().truncated) { Text('Preview truncated').fontSize(12).fontColor('#FB8C00') }
+          Text(this.file().isDiff ? $r('app.string.file_recorded_changes') : $r('app.string.file_current_contents'))
+            .fontSize(12).opacity(0.7)
+          if (this.file().truncated) { Text($r('app.string.file_preview_truncated')).fontSize(12).fontColor('#FB8C00') }
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1)
         if (this.file().isDiff && (this.file().currentPath ?? '') !== '') {
-          Button('Current file').buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14)
+          Button($r('app.string.file_current')).buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(14)
             .onClick((): void => { this.core.openFile(this.file().currentPath ?? ''); })
         }
       }
@@ -73,9 +74,9 @@ export struct FileView {
       if (this.file().loading) {
         LoadingProgress().width(28).height(28).margin(16)
       } else if ((this.file().error ?? '') !== '') {
-        Text(`Preview unavailable: ${this.file().error}`).fontSize(14).opacity(0.7).padding(16)
+        Text($r('app.string.file_preview_unavailable', this.file().error ?? '')).fontSize(14).opacity(0.7).padding(16)
       } else if (this.text() === null) {
-        Text(`Binary file: ${bytesText((this.file().content ?? new Uint8Array(0)).length)} of binary data`).fontSize(14).opacity(0.7).padding(16)
+        Text($r('app.string.file_binary', bytesText((this.file().content ?? new Uint8Array(0)).length))).fontSize(14).opacity(0.7).padding(16)
       } else {
         SourcePreview({ text: this.text() ?? '', diff: this.file().isDiff === true }).layoutWeight(1)
       }
@@ -157,7 +158,7 @@ export struct GitView {
             ListItem() {
               Column({ space: 2 }) {
                 Text(commit.subject ?? '').fontWeight(FontWeight.Medium).maxLines(2)
-                Text(`${(commit.hash ?? '').substring(0, 8)} · ${commit.author}`).fontSize(12).opacity(0.7)
+                Text(`${(commit.hash ?? '').substring(0, 8)} · ${commit.author}`).fontSize(12).opacity(0.7) // i18n: hash and author
               }
               .alignItems(HorizontalAlign.Start).width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
             }

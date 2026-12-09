@@ -30,26 +30,47 @@ pub fn startup() {
 pub struct Lease {
     call: Option<muster_rpc::Call>,
 }
+
+/// Why no lease was granted. Either way the daemon keeps running.
+#[derive(Debug)]
+pub enum LeaseError {
+    /// An unattended request found work in progress (a CLI turn, a remote
+    /// desktop); the next tick asks again (ADR 0417). Not an error to show.
+    Busy(String),
+    Failed(String),
+}
+
 impl Lease {
-    pub async fn acquire(client: muster_rpc::Client) -> Result<Self, String> {
+    /// `unattended` asks the daemon to refuse while work is in progress
+    /// instead of interrupting it; the Settings button leaves it false.
+    pub async fn acquire(client: muster_rpc::Client, unattended: bool) -> Result<Self, LeaseError> {
         use muster_proto::v1::{self, event::Ev, request::Req};
         let call = client
-            .start(Req::DesktopUpdateLease(v1::DesktopUpdateLeaseRequest {}))
+            .start(Req::DesktopUpdateLease(v1::DesktopUpdateLeaseRequest {
+                unattended,
+            }))
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| LeaseError::Failed(e.to_string()))?;
         let mut lease = Self { call: Some(call) };
         let event = tokio::time::timeout(
             Duration::from_secs(22),
             lease.call.as_mut().unwrap().events.recv(),
         )
         .await
-        .map_err(|_| t!(desktop_update::LEASE_TIMEOUT))?;
+        .map_err(|_| LeaseError::Failed(t!(desktop_update::LEASE_TIMEOUT)))?;
         match event {
             Some(Ev::DesktopUpdateReady(_)) => Ok(lease),
-            Some(_) => Err(t!(desktop_update::LEASE_INVALID)),
+            Some(_) => Err(LeaseError::Failed(t!(desktop_update::LEASE_INVALID))),
             None => match lease.call.take().unwrap().finish().await {
-                Err(e) => Err(t!(desktop_update::LEASE_FAILED, error = e)),
-                Ok(_) => Err(t!(desktop_update::LEASE_UNSUPPORTED)),
+                Err(muster_rpc::Error::Remote {
+                    code: v1::error::Code::Busy,
+                    message,
+                }) if unattended => Err(LeaseError::Busy(message)),
+                Err(e) => Err(LeaseError::Failed(t!(
+                    desktop_update::LEASE_FAILED,
+                    error = e
+                ))),
+                Ok(_) => Err(LeaseError::Failed(t!(desktop_update::LEASE_UNSUPPORTED))),
             },
         }
     }
@@ -296,6 +317,8 @@ mod tests {
     };
     struct LeaseServer {
         ready: bool,
+        /// Work is in progress: an unattended request is refused as busy.
+        busy: bool,
         released: std::sync::Arc<tokio::sync::Notify>,
     }
     impl muster_rpc::Handler for LeaseServer {
@@ -307,7 +330,15 @@ mod tests {
         ) -> muster_rpc::HandlerFuture<'_> {
             Box::pin(async move {
                 use muster_proto::v1::{self, request::Req, response::Resp};
-                assert!(matches!(request, Req::DesktopUpdateLease(_)));
+                let Req::DesktopUpdateLease(request) = request else {
+                    panic!("unexpected request");
+                };
+                if self.busy && request.unattended {
+                    return Resp::Error(v1::Error {
+                        code: v1::error::Code::Busy as i32,
+                        message: "a CLI turn is running".into(),
+                    });
+                }
                 if !self.ready {
                     return Resp::Error(v1::Error {
                         code: v1::error::Code::Conflict as i32,
@@ -334,11 +365,12 @@ mod tests {
                 muster_rpc::Principal::Local,
                 std::sync::Arc::new(LeaseServer {
                     ready,
+                    busy: false,
                     released: released.clone(),
                 }),
             ));
             let client = muster_rpc::Client::new(a);
-            let result = Lease::acquire(client.clone()).await;
+            let result = Lease::acquire(client.clone(), false).await;
             assert_eq!(result.is_ok(), ready);
             if ready {
                 assert!(
@@ -354,6 +386,34 @@ mod tests {
             client.close();
             server.await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn an_unattended_lease_is_deferred_while_work_is_in_progress() {
+        let (a, b) = tokio::io::duplex(4096);
+        let released = std::sync::Arc::new(tokio::sync::Notify::new());
+        let server = tokio::spawn(muster_rpc::serve(
+            b,
+            muster_rpc::Principal::Local,
+            std::sync::Arc::new(LeaseServer {
+                ready: true,
+                busy: true,
+                released: released.clone(),
+            }),
+        ));
+        let client = muster_rpc::Client::new(a);
+        // The unattended updater waits for the work to finish ...
+        let deferred = Lease::acquire(client.clone(), true).await;
+        assert!(matches!(deferred, Err(LeaseError::Busy(ref m)) if m.contains("CLI turn")));
+        // ... while the Settings button is not refused for it.
+        let attended = Lease::acquire(client.clone(), false).await;
+        assert!(attended.is_ok());
+        drop(attended);
+        tokio::time::timeout(Duration::from_secs(1), released.notified())
+            .await
+            .unwrap();
+        client.close();
+        server.await.unwrap();
     }
 
     #[test]

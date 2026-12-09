@@ -18,6 +18,7 @@ internal sealed class ServiceGrantsDialog : Form
         _ => null,
     };
 
+    // title: the window title, such as "Agents access rules".
     public ServiceGrantsDialog(string title, string wholeScope, string placeholder,
                                IEnumerable<MemberView> members, GrantSet? initial)
     {
@@ -25,7 +26,7 @@ internal sealed class ServiceGrantsDialog : Form
         this.placeholder = placeholder;
         this.members = members.ToArray();
         rules = initial?.Rules.Select(rule => rule.Clone()).ToList() ?? [];
-        Text = title + " access rules";
+        Text = title;
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(500, 520);
         MinimumSize = new Size(425, 300);
@@ -35,15 +36,16 @@ internal sealed class ServiceGrantsDialog : Form
         layout.RowStyles.Add(new(SizeType.AutoSize));
         layout.RowStyles.Add(new(SizeType.Percent, 100));
         layout.RowStyles.Add(new(SizeType.AutoSize));
-        audience.AccessibleName = "Allow access for";
-        audience.Items.AddRange(["Existing policy", wholeScope == "desktop.mouse" ? "All paired desktops" : "All paired devices", "Assigned devices"]);
+        audience.AccessibleName = L.T("sharing_allow_access_for");
+        audience.Items.AddRange([L.T("sharing_existing_policy"),
+            wholeScope == "desktop.mouse" ? L.T("sharing_all_paired_desktops") : L.T("sharing_all_paired_devices"), L.T("sharing_assigned_devices")]);
         audience.SelectedIndex = initial == null ? 0 : initial.AllDevices ? 1 : 2;
         audience.SelectedIndexChanged += (_, _) => RenderRules();
         layout.Controls.Add(audience, 0, 0);
         layout.Controls.Add(rows, 0, 1);
         var buttons = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, WrapContents = false };
-        var save = new Button { Text = "Save", AutoSize = true, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var save = new Button { Text = L.T("common_save"), AutoSize = true, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = L.T("common_cancel"), AutoSize = true, DialogResult = DialogResult.Cancel };
         buttons.Controls.Add(save);
         buttons.Controls.Add(cancel);
         layout.Controls.Add(buttons, 0, 2);
@@ -61,7 +63,7 @@ internal sealed class ServiceGrantsDialog : Form
         {
             foreach (var rule in rules.Where(rule => placeholder.Length > 0 || rule.Scope == wholeScope))
                 AddRuleRow(rule);
-            var add = new Button { Text = "Add rule", AutoSize = true };
+            var add = new Button { Text = L.T("sharing_add_rule"), AutoSize = true };
             add.Click += (_, _) =>
             {
                 rules.Add(new DeviceGrant { Scope = wholeScope });
@@ -77,10 +79,10 @@ internal sealed class ServiceGrantsDialog : Form
         var group = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown,
             WrapContents = false, Padding = new Padding(4, 8, 4, 8) };
         if (placeholder.Length == 0)
-            group.Controls.Add(new Label { Text = "Whole network", AutoSize = true });
+            group.Controls.Add(new Label { Text = L.T("sharing_whole_network"), AutoSize = true });
         else
         {
-            var selector = new ComboBox { AccessibleName = "Service selector", Width = 365,
+            var selector = new ComboBox { AccessibleName = L.T("sharing_service_selector"), Width = 365,
                 DropDownStyle = wholeScope is "desktop.mouse" or "terminals" ? ComboBoxStyle.DropDownList : ComboBoxStyle.DropDown };
             string[] choices = wholeScope switch
             {
@@ -100,7 +102,7 @@ internal sealed class ServiceGrantsDialog : Form
                 // desktop.mouse is control: mouse and keyboard together.
                 rule.Keyboard = false;
                 group.Controls.Add(new Label { AutoSize = true,
-                    Text = "desktop.mouse grants control: mouse and keyboard on an unlocked desktop" });
+                    Text = L.F("sharing_desktop_mouse_note", "desktop.mouse") });
             }
         }
         foreach (var member in members)
@@ -114,7 +116,7 @@ internal sealed class ServiceGrantsDialog : Form
             };
             group.Controls.Add(box);
         }
-        var remove = new Button { Text = "Remove rule", AutoSize = true };
+        var remove = new Button { Text = L.T("sharing_remove_rule"), AutoSize = true };
         remove.Click += (_, _) =>
         {
             rules.Remove(rule);

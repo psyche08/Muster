@@ -1,0 +1,24 @@
+# The phone update reminder (ADR 0417): a dialog shown at most once a day
+# when a newer build is published on the download page.
+
+[title]
+en = "Update available"
+zh-Hans = "有新版本"
+
+[message]
+en = "Muster {version} is available. Open the download page to install it?"
+zh-Hans = "Muster {version} 已发布，是否打开下载页面安装？"
+note = "{version} is a version such as 1.6.2 (190), or a build number."
+
+[build]
+en = "build {build}"
+zh-Hans = "构建 {build}"
+note = "Stands in for {version} in the message when the page names no version."
+
+[open]
+en = "Update"
+zh-Hans = "去更新"
+
+[later]
+en = "Later"
+zh-Hans = "稍后"

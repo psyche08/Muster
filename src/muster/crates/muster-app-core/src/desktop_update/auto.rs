@@ -1,16 +1,16 @@
-//! Unattended update policy. The shell only stores the owner's on/off choice;
-//! this decides when to check, download and install, reusing the same signed
-//! feed, verified package and daemon lease as the manual buttons.
+//! Unattended update policy (ADR 0088, cadence and install timing from
+//! ADR 0417). The shell only stores the owner's on/off choice; this decides
+//! when to check, download and install, reusing the same signed feed,
+//! verified package and daemon lease as the manual buttons.
 use std::time::{Duration, Instant};
 
 /// Delay before the first check, so startup and reconnects settle first.
 pub const FIRST_CHECK: Duration = Duration::from_secs(120);
-/// Between feed checks.
-pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
-/// How often a downloaded update looks for a quiet moment to install.
-pub const TICK: Duration = Duration::from_secs(300);
-/// Nobody has touched this Mac's keyboard or pointer for this long.
-pub const IDLE_BEFORE_INSTALL: Duration = Duration::from_secs(15 * 60);
+/// Between feed checks: every hour (ADR 0417).
+pub const CHECK_EVERY: Duration = Duration::from_secs(3600);
+/// How often a downloaded update looks again for a moment with no work in
+/// progress. Short, so the restart follows the end of that work closely.
+pub const TICK: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Default)]
 pub struct Schedule {
@@ -34,14 +34,18 @@ pub struct Observed {
     pub can_check: bool,
     pub can_download: bool,
     pub can_install: bool,
-    /// The core's own guards: no send, terminal, Locked Use or cover.
+    /// The core's own guards: no send, terminal, Locked Use or cover. Work
+    /// running in the daemon (a CLI turn, a remote desktop) is the daemon's
+    /// to report: it refuses the unattended lease, and the next tick retries.
     pub quiet: bool,
-    pub idle: Duration,
 }
 
+/// A downloaded update installs as soon as nothing is in progress; nobody
+/// has to leave the keyboard alone first (ADR 0417 replaces ADR 0088's
+/// 15-minute idle wait).
 pub fn step(schedule: &Schedule, now: Instant, seen: &Observed) -> Step {
     if seen.can_install && !schedule.install_failed {
-        return if seen.quiet && seen.idle >= IDLE_BEFORE_INSTALL {
+        return if seen.quiet {
             Step::Install
         } else {
             Step::Wait
@@ -56,31 +60,6 @@ pub fn step(schedule: &Schedule, now: Instant, seen: &Observed) -> Step {
     Step::Wait
 }
 
-/// Time since the last local keyboard, pointer or scroll event. Remote
-/// control through Accessibility does not count as local input.
-#[cfg(target_os = "macos")]
-pub fn user_idle() -> Duration {
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGEventSourceSecondsSinceLastEventType(state_id: i32, event_type: u32) -> f64;
-    }
-    const HID_SYSTEM_STATE: i32 = 1;
-    // kCGAnyInputEventType
-    const ANY_INPUT: u32 = u32::MAX;
-    // SAFETY: CoreGraphics scalar query with constant arguments.
-    let seconds = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT) };
-    if seconds.is_finite() && seconds >= 0.0 {
-        Duration::from_secs_f64(seconds.min(86400.0))
-    } else {
-        Duration::ZERO
-    }
-}
-/// No idle observation yet: never install unattended.
-#[cfg(not(target_os = "macos"))]
-pub fn user_idle() -> Duration {
-    Duration::ZERO
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,12 +70,12 @@ mod tests {
             can_download: false,
             can_install: false,
             quiet: true,
-            idle: Duration::ZERO,
         }
     }
 
     #[test]
-    fn checks_only_when_due() {
+    fn checks_every_hour_and_only_when_due() {
+        assert_eq!(CHECK_EVERY, Duration::from_secs(3600));
         let now = Instant::now();
         let mut schedule = Schedule::default();
         assert_eq!(step(&schedule, now, &seen()), Step::Wait);
@@ -122,27 +101,37 @@ mod tests {
     }
 
     #[test]
-    fn installs_only_when_quiet_and_idle() {
+    fn installs_at_once_unless_work_is_in_progress() {
         let schedule = Schedule::default();
         let now = Instant::now();
         let ready = Observed {
             can_install: true,
-            idle: IDLE_BEFORE_INSTALL,
             ..seen()
         };
+        // No idle period: a downloaded update installs on the next tick.
         assert_eq!(step(&schedule, now, &ready), Step::Install);
-        let touched = Observed {
-            idle: IDLE_BEFORE_INSTALL - Duration::from_secs(1),
+        let busy = Observed {
+            quiet: false,
             ..ready
         };
-        assert_eq!(step(&schedule, now, &touched), Step::Wait);
-        let busy = Observed {
-            can_install: true,
-            idle: IDLE_BEFORE_INSTALL,
-            quiet: false,
-            ..seen()
-        };
         assert_eq!(step(&schedule, now, &busy), Step::Wait);
+        // A busy Mac keeps the downloaded update instead of checking again.
+        let later = Schedule {
+            next_check: Some(now),
+            ..Default::default()
+        };
+        assert_eq!(
+            step(
+                &later,
+                now,
+                &Observed {
+                    can_install: true,
+                    quiet: false,
+                    ..seen()
+                }
+            ),
+            Step::Wait
+        );
     }
 
     #[test]
@@ -155,7 +144,6 @@ mod tests {
         };
         let ready = Observed {
             can_install: true,
-            idle: IDLE_BEFORE_INSTALL,
             ..seen()
         };
         assert_eq!(step(&schedule, now, &ready), Step::Wait);
