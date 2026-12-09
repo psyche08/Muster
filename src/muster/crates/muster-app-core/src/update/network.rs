@@ -909,7 +909,7 @@ pub(super) fn msg_update_checked(
     state.desktop_update.can_check = true;
     match result {
         Ok(Some(candidate)) => {
-            state.desktop_update.version = candidate.version().into();
+            state.desktop_update.version = candidate.version();
             state.desktop_update.status = "available".into();
             state.desktop_update.can_download = true;
             state.update_candidate = Some(candidate);

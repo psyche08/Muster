@@ -60,3 +60,25 @@ zh-Hans = "更新服务返回 {status}"
 [feed_too_large]
 en = "The update feed is too large"
 zh-Hans = "更新清单过大"
+
+# The Windows Installer servicing channel (ADR 0418).
+
+[msi_wrong_product]
+en = "The Windows update feed is for a different Muster installation"
+zh-Hans = "Windows 更新清单不属于这个 Muster 安装"
+
+[msi_no_patch_for_baseline]
+en = "Muster {version} cannot be installed as an update on this PC, which was set up from the {baseline} installer. An administrator needs to install the {version} MSI once."
+zh-Hans = "这台电脑由 {baseline} 安装包安装，无法直接更新到 Muster {version}。需要管理员安装一次 {version} 的 MSI。"
+
+[msi_apply_failed]
+en = "Windows Installer did not apply this update (code {code}). Details: {log}"
+zh-Hans = "Windows Installer 未能应用此更新（代码 {code}）。详情：{log}"
+
+[msi_unreadable]
+en = "Could not read the Windows Installer registration of this Muster installation"
+zh-Hans = "无法读取此 Muster 安装的 Windows Installer 登记信息"
+
+[msi_waiter_failed]
+en = "Could not start the Windows Installer update: {error}"
+zh-Hans = "无法启动 Windows Installer 更新：{error}"
