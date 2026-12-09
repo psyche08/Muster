@@ -15,19 +15,20 @@ use std::time::{Duration, Instant};
 use muster_core::DeviceId;
 use muster_desk::event::{DeskBody, DeskEvent, Epoch};
 use muster_desk::wire::{self, Incoming, Reader, StreamRole, WireError};
-use muster_desk::{Panel, Stamp};
+use muster_desk::{Panel, Stamp, Tile};
 use muster_net::node::Node;
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
+use muster_proto::v1;
 use quinn::{RecvStream, SendStream, VarInt};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::engine::Engine;
-use super::fake::{FakeAdapter, Injected};
+use super::fake::{FakeAdapter, FakeDisplay, Injected};
 use super::policy::{self, Advert};
-use crate::Daemon;
+use crate::{Daemon, Error};
 
 /// The muster-net service version of `desk.v1`.
 pub(crate) const VERSION: u32 = wire::VERSION;
@@ -132,7 +133,7 @@ pub(crate) enum Event {
         link: u64,
         role: StreamRole,
     },
-    Test(TestCommand),
+    Command(Command),
 }
 
 /// The running service: the engine task and what the stream tasks share.
@@ -245,9 +246,13 @@ impl DeskService {
             .await;
     }
 
-    async fn ask<T>(&self, command: impl FnOnce(oneshot::Sender<T>) -> TestCommand) -> Option<T> {
+    /// Asks the engine; `None` once it stopped.
+    pub(crate) async fn ask<T>(
+        &self,
+        command: impl FnOnce(oneshot::Sender<T>) -> Command,
+    ) -> Option<T> {
         let (reply, answer) = oneshot::channel();
-        self.tx.send(Event::Test(command(reply))).await.ok()?;
+        self.tx.send(Event::Command(command(reply))).await.ok()?;
         answer.await.ok()
     }
 }
@@ -922,8 +927,24 @@ impl DeskSnapshot {
     }
 }
 
-pub(crate) enum TestCommand {
+/// What the engine's state looks like to `DeskStatus`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct EngineStatus {
+    pub mode: v1::DeskMode,
+    pub reasons: Vec<i32>,
+    pub peers: Vec<v1::DeskPeerStatus>,
+    pub doc: Option<v1::DeskDocSummary>,
+    pub diagnostics: Option<v1::DeskDiagnostics>,
+}
+
+/// What the local owner's requests and the tests ask of the engine.
+pub(crate) enum Command {
     Snapshot(oneshot::Sender<DeskSnapshot>),
+    /// The engine's half of `DeskStatus`, with the diagnostics if asked.
+    Status {
+        diagnostics: bool,
+        reply: oneshot::Sender<EngineStatus>,
+    },
     Enter {
         target: DeviceId,
         reply: oneshot::Sender<Result<u64, String>>,
@@ -936,7 +957,27 @@ pub(crate) enum TestCommand {
     Leave(oneshot::Sender<()>),
     LocalInput(oneshot::Sender<()>),
     Chord(oneshot::Sender<bool>),
-    Resume(oneshot::Sender<bool>),
+    /// `DeskRequest.resume`.
+    Resume(oneshot::Sender<Result<(), Error>>),
+    /// `DeskRequest.release` (Take Back); whether a visitor was sent home.
+    Release(oneshot::Sender<bool>),
+    /// `DeskRequest.apply_layout`.
+    ApplyLayout {
+        tiles: Vec<Tile>,
+        base: Option<Stamp>,
+        force: bool,
+        reply: oneshot::Sender<Result<(), Error>>,
+    },
+    /// `DeskRequest.reset_diagnostics`.
+    ResetDiagnostics(oneshot::Sender<()>),
+    /// `DeskRequest.add_member` stored an entry for `peer`: send it an
+    /// `Invite` once this Mac's link to it is up.
+    Invite {
+        peer: DeviceId,
+        reply: oneshot::Sender<()>,
+    },
+    /// The fake adapter's displays changed.
+    SetDisplays(Vec<FakeDisplay>, oneshot::Sender<()>),
     AdmitDelay(Duration, oneshot::Sender<()>),
 }
 
@@ -954,7 +995,7 @@ impl DeskHandle {
 
     pub async fn snapshot(&self) -> DeskSnapshot {
         self.service
-            .ask(TestCommand::Snapshot)
+            .ask(Command::Snapshot)
             .await
             .unwrap_or_default()
     }
@@ -962,7 +1003,7 @@ impl DeskHandle {
     /// Asks `target` to admit this Mac's input; the generation, or why not.
     pub async fn enter(&self, target: DeviceId) -> Result<u64, String> {
         self.service
-            .ask(|reply| TestCommand::Enter { target, reply })
+            .ask(|reply| Command::Enter { target, reply })
             .await
             .unwrap_or_else(|| Err("stopped".into()))
     }
@@ -970,7 +1011,7 @@ impl DeskHandle {
     /// Queues events on the admitted stream; false when there is none.
     pub async fn send(&self, bodies: Vec<DeskBody>) -> bool {
         self.service
-            .ask(|reply| TestCommand::Send {
+            .ask(|reply| Command::Send {
                 epoch: None,
                 bodies,
                 reply,
@@ -982,7 +1023,7 @@ impl DeskHandle {
     /// Like [`DeskHandle::send`], under another epoch.
     pub async fn send_in_epoch(&self, epoch: Epoch, bodies: Vec<DeskBody>) -> bool {
         self.service
-            .ask(|reply| TestCommand::Send {
+            .ask(|reply| Command::Send {
                 epoch: Some(epoch),
                 bodies,
                 reply,
@@ -992,28 +1033,35 @@ impl DeskHandle {
     }
 
     pub async fn leave(&self) {
-        self.service.ask(TestCommand::Leave).await;
+        self.service.ask(Command::Leave).await;
     }
 
     /// This Mac's own keyboard or mouse was used.
     pub async fn local_input(&self) {
-        self.service.ask(TestCommand::LocalInput).await;
+        self.service.ask(Command::LocalInput).await;
     }
 
     /// The release chord on this Mac: the desk stops.
     pub async fn chord(&self) -> bool {
-        self.service.ask(TestCommand::Chord).await.unwrap_or(false)
+        self.service.ask(Command::Chord).await.unwrap_or(false)
     }
 
     /// Resume in a new epoch.
     pub async fn resume(&self) -> bool {
-        self.service.ask(TestCommand::Resume).await.unwrap_or(false)
+        matches!(self.service.ask(Command::Resume).await, Some(Ok(())))
+    }
+
+    /// The fake adapter's displays change, as a hotplug would.
+    pub async fn set_displays(&self, displays: Vec<FakeDisplay>) {
+        self.service
+            .ask(|reply| Command::SetDisplays(displays, reply))
+            .await;
     }
 
     /// Holds back each `Admit` this Mac sends.
     pub async fn delay_admits(&self, delay: Duration) {
         self.service
-            .ask(|reply| TestCommand::AdmitDelay(delay, reply))
+            .ask(|reply| Command::AdmitDelay(delay, reply))
             .await;
     }
 

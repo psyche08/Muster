@@ -34,6 +34,7 @@ pub(crate) mod desk;
 /// adapter is wired.
 #[doc(hidden)]
 pub mod desk_testing {
+    pub use crate::desk::diagnostics::{Crossing, Diagnostics, Direction};
     pub use crate::desk::fake::{FakeAdapter, FakeDisplay, Injected};
     pub use crate::desk::service::{
         CLOSE_CODE, DeskHandle, DeskSnapshot, PROTOCOL_CODE, PeerView, SourceView, UNBOUND_CODE,

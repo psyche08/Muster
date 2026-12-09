@@ -1,7 +1,8 @@
-//! The desk's kv records (ADR 0426). Grants are not here: they live in the
-//! local policy (`LocalPolicy.desk`). This module keeps what the policy does
-//! not: pending invites, the members' identity colour slots and this Mac's
-//! inventory counter.
+//! The desk's kv records (ADR 0426, ADR 0428). Grants are not here: they
+//! live in the local policy (`LocalPolicy.desk`). This module keeps what the
+//! policy does not: pending invites, the members' identity colour slots,
+//! this Mac's inventory counter, the last desk document and the other Macs'
+//! inventories (desk-and-displays §9).
 //!
 //! Each record is one JSON value that a write reads, changes and writes
 //! back, so every writer takes an [`Edit`], the desk's one write lock: two
@@ -23,6 +24,11 @@ pub(crate) const COLOR_SLOTS: &str = "desk.color_slots";
 /// This Mac's own `Inventory.rev` counter (ADR 0428): persisted, so a
 /// restarted daemon never sends a lower one on a new link.
 pub(crate) const INVENTORY_REV: &str = "desk.inventory_rev";
+/// The last desk document with what restores it (`Replica::stored`).
+pub(crate) const DOC: &str = "desk.doc";
+/// Each Mac's last inventory, for its tiles while it is disconnected:
+/// `desk.inventory.<device id>`.
+pub(crate) const INVENTORY_PREFIX: &str = "desk.inventory.";
 /// An invite nobody answers is gone after a day.
 pub(crate) const INVITE_TTL_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -42,6 +48,17 @@ impl Invite {
     fn live(&self, now_ms: u64) -> bool {
         now_ms < self.expires_unix_ms()
     }
+}
+
+/// What `desk.doc` holds: the replica's [`muster_desk::Stored`] in its wire
+/// form, which the store reads back through the same bounds checks as a
+/// received document.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct StoredDoc {
+    pub doc: muster_proto::desk::v1::DeskDoc,
+    pub own_basis: Option<muster_proto::desk::v1::Inventory>,
+    /// Who delivered the run value: `here`, a device id, or `unknown`.
+    pub run_delivery: String,
 }
 
 pub(crate) struct DeskStore<'a> {
@@ -85,7 +102,6 @@ impl<'a> DeskStore<'a> {
     /// replaces the older. It arrives now, so the invites that expired by
     /// its arrival are dropped. Who may invite, and how often, is the
     /// caller's.
-    #[cfg_attr(not(test), allow(dead_code))] // the desk service receives invites (ADR 0428)
     pub(crate) fn put_invite(
         &self,
         edit: &Edit<'_>,
@@ -113,6 +129,36 @@ impl<'a> DeskStore<'a> {
             self.write(edit, INVITES, &invites)?;
         }
         Ok(taken)
+    }
+
+    /// The stored desk document, if any.
+    pub(crate) fn doc(&self) -> Result<Option<StoredDoc>, Error> {
+        self.read(DOC)
+    }
+
+    pub(crate) fn put_doc(&self, edit: &Edit<'_>, doc: &StoredDoc) -> Result<(), Error> {
+        self.write(edit, DOC, &Some(doc))
+    }
+
+    /// `device`'s cached inventory, if any.
+    pub(crate) fn inventory(
+        &self,
+        device: &DeviceId,
+    ) -> Result<Option<muster_proto::desk::v1::Inventory>, Error> {
+        self.read(&format!("{INVENTORY_PREFIX}{}", device.to_hex()))
+    }
+
+    pub(crate) fn put_inventory(
+        &self,
+        edit: &Edit<'_>,
+        device: &DeviceId,
+        inventory: &muster_proto::desk::v1::Inventory,
+    ) -> Result<(), Error> {
+        self.write(
+            edit,
+            &format!("{INVENTORY_PREFIX}{}", device.to_hex()),
+            &Some(inventory),
+        )
     }
 
     pub(crate) fn color_slots(&self) -> Result<BTreeMap<DeviceId, u32>, Error> {

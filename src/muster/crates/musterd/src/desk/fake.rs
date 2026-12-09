@@ -3,9 +3,10 @@
 //!
 //! It builds on every target. It records what the target engine posts, so
 //! tests can see a visitor's input arrive, and reports the displays it was
-//! given. A *ready* adapter (tests only) lets the desk run; a *down* one
-//! answers `Status{UNAVAILABLE, [ADAPTER_DOWN]}` and every `Enter` is refused.
-//! No shipped build starts the desk service in this slice, and `desk.v1` is
+//! given, which a test can change as a hotplug would. A *ready* adapter
+//! (tests only) lets the desk run; a *down* one answers
+//! `Status{UNAVAILABLE, [ADAPTER_DOWN]}` and every `Enter` is refused. No
+//! shipped build starts the desk service in this slice, and `desk.v1` is
 //! advertised only while a ready fake adapter runs.
 
 use std::sync::{Arc, Mutex};
@@ -140,6 +141,11 @@ impl FakeAdapter {
                 built_in: d.built_in,
             })
             .collect()
+    }
+
+    /// A display was plugged in or unplugged, or changed size.
+    pub(crate) fn set_displays(&mut self, displays: Vec<FakeDisplay>) {
+        self.displays = displays;
     }
 
     pub(crate) fn log(&self) -> Arc<Mutex<Vec<Injected>>> {

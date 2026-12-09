@@ -1947,10 +1947,12 @@ async fn dispatch(
                 crate::desk::watch(daemon, &events).await?;
                 Resp::Ack(v1::Ack {})
             }
-            Some(v1::desk_request::Op::Watch(false)) => Resp::Desk(crate::desk::status(daemon)?),
+            Some(v1::desk_request::Op::Watch(false)) => {
+                Resp::Desk(crate::desk::full_status(daemon, true).await?)
+            }
             Some(op) => {
-                crate::desk::apply(daemon, op)?;
-                Resp::Desk(crate::desk::status(daemon)?)
+                crate::desk::request(daemon, op).await?;
+                Resp::Desk(crate::desk::full_status(daemon, true).await?)
             }
             None => return Err(Error::Invalid("desk operation is required".into())),
         },

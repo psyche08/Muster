@@ -847,25 +847,272 @@ message DeskInvite {
   uint64 expires_unix_ms = 3;
 }
 
-// Every operation is the local owner's. Each answers DeskStatus, except
-// `watch: true`, which streams DeskStatus on Event.desk until cancelled and
-// then answers Ack. Fields 2 and 8 onwards belong to later desk slices.
+// Every operation is the local owner's (LocalOnly). Each answers DeskStatus,
+// except `watch: true`, which streams DeskStatus on Event.desk until
+// cancelled and then answers Ack. Fields 12-14 belong to later desk slices
+// (ADR 0429, ADR 0430).
 message DeskRequest {
   oneof op {
-    bool watch = 1;              // false answers the status once
-    DeskGrant add_member = 3;    // stores this Mac's entry; replaces an existing one
-    DeskGrant set_rights = 4;    // an existing entry's rights; its pairing is kept
-    string remove_member = 5;    // device id
-    DeskGrant accept_invite = 6; // grants the inviting Mac only
-    string decline_invite = 7;   // device id
+    bool watch = 1;                  // false answers the status once, with diagnostics
+    bool set_enabled = 2;            // "Share keyboard and mouse on this Mac"; on clears stopped_reason
+    DeskGrant add_member = 3;        // stores this Mac's entry, replacing one, and sends Invite
+    DeskGrant set_rights = 4;        // an existing entry's rights; its pairing is kept
+    string remove_member = 5;        // device id
+    DeskGrant accept_invite = 6;     // grants the inviting Mac only
+    string decline_invite = 7;       // device id
+    bool release = 8;                // Take Back: the visitor goes home (RELEASED); sharing stays on
+    bool resume = 9;                 // after a stop: the desk runs again in a new epoch; needs sharing on
+    DeskOptions set_options = 10;
+    DeskLayoutApply apply_layout = 11;
+    bool reset_diagnostics = 15;     // starts a new diagnostics window
   }
+}
+
+// The options this Mac's owner sets; an absent field keeps its value.
+// send_clipboard (3) belongs to the clipboard slice (ADR 0431).
+message DeskOptions {
+  optional bool follow_desk_locks = 1;
+  optional bool allow_relay = 2;
+}
+
+// Apply from the arrangement editor: the whole layout, every display this
+// Mac must show placed exactly once. musterd checks it against the
+// displays each Mac reported and publishes it one revision above every
+// layout seen. A stream already admitted keeps the layout it entered under.
+message DeskLayoutApply {
+  repeated DeskTile tiles = 1;  // desk coordinates; `local` is ignored
+  DeskStamp base = 2;           // the layout the draft started from; absent: not checked
+  bool force = 3;               // apply even if the layout changed since `base`
+}
+
+message DeskRect {
+  double x = 1;
+  double y = 2;
+  double width = 3;
+  double height = 4;
+}
+
+// One display of one Mac on the desk.
+message DeskTile {
+  string device_id = 1;
+  string uuid = 2;       // the display's UUID on that Mac
+  DeskRect frame = 3;    // desk coordinates
+  DeskRect local = 4;    // applied tiles only: the display's own rectangle at Apply
+}
+
+// A layout or run revision: a lamport count and the Mac that wrote it.
+message DeskStamp {
+  uint64 lamport = 1;
+  string author = 2;     // device id; not authenticated, a tie-break only
+}
+
+// Where this Mac's desk stands, most specific first. Codes only: the
+// shells render text from them.
+enum DeskMode {
+  DESK_MODE_OFF = 0;               // no desk service runs
+  DESK_MODE_READY = 1;
+  DESK_MODE_SENDING = 2;           // this Mac's keyboard and pointer are on another Mac
+  DESK_MODE_POINTING = 3;          // ... pointer only, the other Mac is locked
+  DESK_MODE_RECEIVING = 4;         // another Mac's keyboard and pointer are here
+  DESK_MODE_RECEIVING_POINTER = 5; // ... pointer only, this Mac is locked
+  DESK_MODE_PAUSED = 6;            // sharing is off on this Mac
+  DESK_MODE_INTERRUPTED = 7;       // sharing stopped by itself (stopped_reason)
+  DESK_MODE_NEEDS_PERMISSION = 8;
+  DESK_MODE_UNAVAILABLE = 9;       // see DeskStatus.reasons
+  DESK_MODE_STOPPED = 10;          // a release chord stopped the desk; Resume restarts it
+}
+
+// Why a Mac is unavailable or an admission ended: the desk.v1 reason codes.
+enum DeskReason {
+  DESK_REASON_NONE = 0;
+  DESK_REASON_LOCKED = 1;
+  DESK_REASON_ASLEEP = 2;
+  DESK_REASON_SCREENS_ASLEEP = 3;
+  DESK_REASON_NOT_ON_CONSOLE = 4;
+  DESK_REASON_NO_DISPLAYS = 5;
+  DESK_REASON_COVERED = 6;
+  DESK_REASON_LOCKED_USE = 7;
+  DESK_REASON_BLACKOUT = 8;
+  DESK_REASON_REMOTE_CONTROLLED = 9;
+  DESK_REASON_ADAPTER_DOWN = 10;
+  DESK_REASON_PREPARING = 11;
+  DESK_REASON_PAUSED = 12;
+  DESK_REASON_STOPPED = 13;
+  DESK_REASON_NOT_GRANTED = 14;
+  DESK_REASON_RELAY_PATH = 15;
+  DESK_REASON_NOT_MEMBER = 16;
+  DESK_REASON_BUSY = 17;
+  DESK_REASON_STALE_GEOMETRY = 18;
+  DESK_REASON_STALE_EPOCH = 19;
+  DESK_REASON_RATE_LIMITED = 20;
+  DESK_REASON_LOCAL_INPUT = 21;
+  DESK_REASON_SILENCE = 22;
+  DESK_REASON_OVERLOADED = 23;
+  DESK_REASON_GRANT_REVOKED = 24;
+  DESK_REASON_RELEASED = 25;
+  DESK_REASON_DISPLAY_CHANGED = 26;
+  DESK_REASON_CHORD = 27;
+  DESK_REASON_SECURE_INPUT = 28;
+  DESK_REASON_INTERRUPTED = 29;
+  DESK_REASON_INCOMPATIBLE = 30;
+}
+
+enum DeskAvailability {
+  DESK_AVAILABILITY_UNKNOWN = 0;
+  DESK_AVAILABILITY_AVAILABLE = 1;
+  DESK_AVAILABILITY_POINTER_ONLY = 2;  // locked: the pointer may be placed, nothing typed
+  DESK_AVAILABILITY_UNAVAILABLE = 3;
+}
+
+enum DeskOccupancy {
+  DESK_OCCUPANCY_FREE = 0;
+  DESK_OCCUPANCY_LOCAL_ACTIVE = 1;     // its own keyboard or mouse is in use
+  DESK_OCCUPANCY_REMOTE = 2;           // another Mac's stream holds it
+}
+
+// The PeerLink path to a Mac.
+enum DeskPath {
+  DESK_PATH_UNKNOWN = 0;
+  DESK_PATH_DIRECT = 1;
+  DESK_PATH_RELAY = 2;
+}
+
+// What another Mac lets this Mac do there, as it last said (informational;
+// that Mac decides each Enter).
+message DeskRights {
+  bool input = 1;
+  bool clipboard = 2;
+  bool displays = 3;
+  bool relay = 4;      // it admits over a relayed path
+}
+
+// Another Mac this desk links with, holds an entry for, or invited.
+message DeskPeerStatus {
+  string device_id = 1;
+  bool entry = 2;                     // this Mac holds an entry for it
+  bool linked_out = 3;                // this Mac's link to it is up (this Mac is the source)
+  bool linked_in = 4;                 // its link to this Mac is up (this Mac is the target)
+  bool incompatible = 5;              // it took desk.v1 and dropped it: an older Muster
+  DeskAvailability availability = 6;  // from its last Status to this Mac
+  repeated DeskReason reasons = 7;
+  DeskOccupancy occupancy = 8;
+  DeskRights rights_for_you = 9;
+  bool accepts_placement = 10;
+  DeskPath path = 11;
+  uint32 rtt_us = 12;                 // from the desk heartbeats; 0 when not measured
+}
+
+// The replicated desk document as this Mac holds it.
+message DeskDocSummary {
+  DeskStamp layout = 1;
+  repeated DeskTile tiles = 2;        // the layout
+  repeated DeskTile applied = 3;      // every tile as the last Apply placed it
+  DeskRun run = 4;
+  repeated string offline = 5;        // members whose tiles are shown from the cache
+}
+
+// The run register: whether the desk runs, and in which epoch.
+message DeskRun {
+  DeskStamp stamp = 1;
+  bool active = 2;
+  string epoch = 3;          // hex
+  DeskReason reason = 4;     // CHORD after a release chord
+  string delivered_by = 5;   // the connection peer that delivered it; "" when this Mac wrote it or unknown
+}
+
+// Per-link measurements since the window started (ADR 0428). Codes and
+// numbers only. Times are microseconds.
+message DeskDiagnostics {
+  repeated DeskLinkDiagnostics links = 1;  // per peer and direction
+  uint64 window_started_unix_ms = 2;       // reset by `muster desk status --json --reset`
+}
+
+message DeskLinkDiagnostics {
+  string peer = 1;
+  uint32 rtt_us = 2;                        // from the desk heartbeats
+  DeskPath path = 3;
+  DeskPercentiles crossing = 4;             // source: a crossing's start to its Admit
+  DeskPercentiles enter_admit = 5;          // source: Enter queued to Admit
+  DeskPercentiles motion_interarrival = 6;  // target: between motion batches of one admission while the source moved
+  DeskPercentiles one_way_variation = 7;    // target: arrival - t_source - the window's minimum of it
+  repeated DeskCrossing last_crossings = 8; // the last 32, oldest first
+  repeated DeskHistoryEvent history = 9;    // the last 64 pause, interruption, lock, revoke, stop and resume events
+  repeated DeskDropCount drops = 10;        // per bucket, nonzero only
+  bool inbound = 11;                        // the peer's link: this Mac is its target
+  repeated uint64 motion_histogram = 12;    // inter-arrival counts: <2, <4, <8, <16, <32, <64, >=64 ms
+}
+
+// Nearest-rank percentiles of the last 4096 samples; max and samples cover
+// the whole window.
+message DeskPercentiles {
+  uint32 p50_us = 1;
+  uint32 p99_us = 2;
+  uint32 max_us = 3;
+  uint64 samples = 4;
+}
+
+enum DeskCrossingResult {
+  DESK_CROSSING_RESULT_UNKNOWN = 0;
+  DESK_CROSSING_RESULT_ADMITTED = 1;
+  DESK_CROSSING_RESULT_REFUSED = 2;
+  DESK_CROSSING_RESULT_TIMED_OUT = 3;   // no answer within max(300 ms, 2 x RTT)
+  DESK_CROSSING_RESULT_LATE_ADMIT = 4;  // an Admit after the timeout, answered with ReleaseAll and Leave
+  DESK_CROSSING_RESULT_ABANDONED = 5;   // the link closed or another crossing replaced it
+}
+
+message DeskCrossing {
+  uint64 at_unix_ms = 1;
+  DeskCrossingResult result = 2;
+  DeskReason reason = 3;         // REFUSED only
+  uint32 took_us = 4;            // start to answer
+  uint64 generation = 5;         // ADMITTED and LATE_ADMIT
+}
+
+enum DeskHistoryKind {
+  DESK_HISTORY_KIND_UNKNOWN = 0;
+  DESK_HISTORY_KIND_PAUSE = 1;         // sharing turned off on this Mac
+  DESK_HISTORY_KIND_INTERRUPTION = 2;  // a stream ended because its link did
+  DESK_HISTORY_KIND_LOCK = 3;
+  DESK_HISTORY_KIND_REVOKE = 4;        // an admission ended by its target
+  DESK_HISTORY_KIND_STOP = 5;          // the run register stopped the desk
+  DESK_HISTORY_KIND_RESUME = 6;
+}
+
+message DeskHistoryEvent {
+  uint64 at_unix_ms = 1;
+  DeskHistoryKind kind = 2;
+  DeskReason reason = 3;
+}
+
+// Where frames and events were dropped or a link was closed (§4.7).
+enum DeskDropBucket {
+  DESK_DROP_BUCKET_UNKNOWN = 0;
+  DESK_DROP_BUCKET_CONTROL_FULL = 1;        // over 64 queued control frames: the link closed
+  DESK_DROP_BUCKET_CONTROL_BLOCKED = 2;     // a writer stuck for over 1 s: the link closed
+  DESK_DROP_BUCKET_INPUT_OVERLOADED = 3;    // a discrete event did not fit the source's input queue
+  DESK_DROP_BUCKET_INPUT_REFUSED = 4;       // the target's validation or rate limit dropped an event
+  DESK_DROP_BUCKET_ENTER_RATE_LIMITED = 5;  // over 20 Enter a second
+  DESK_DROP_BUCKET_INVITE = 6;              // over one invite a minute, or from a Mac already added
+  DESK_DROP_BUCKET_PROTOCOL_ERROR = 7;
+  DESK_DROP_BUCKET_UNKNOWN_FRAME = 8;
+  DESK_DROP_BUCKET_DOC_WITHOUT_ENTRY = 9;   // a desk document from a Mac this Mac holds no entry for
+}
+
+message DeskDropCount {
+  DeskDropBucket bucket = 1;
+  uint64 count = 2;
 }
 
 message DeskStatus {
   DeskPolicy policy = 1;
-  repeated DeskInvite invites = 5;     // pending, oldest first
-  map<string, uint32> color_slots = 9; // device id -> identity colour slot
-  // Fields 2-4 and 6-8 belong to later desk slices.
+  DeskMode mode = 2;
+  repeated DeskReason reasons = 3;      // why this Mac is not fully available, in the admission order
+  repeated DeskPeerStatus peers = 4;
+  repeated DeskInvite invites = 5;      // pending, oldest first
+  DeskDocSummary doc = 6;
+  DeskDiagnostics diagnostics = 8;      // one-shot answers only, never on the watch stream
+  map<string, uint32> color_slots = 9;  // device id -> identity colour slot
+  // Field 7 (permissions) belongs to a later desk slice (ADR 0429).
 }
 
 // --------------------------------------------------------------- monitors

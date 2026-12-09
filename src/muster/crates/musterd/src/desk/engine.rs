@@ -19,7 +19,16 @@
 //! **Source.** This Mac's own side is kept minimal until the adapter's
 //! capture is wired (S9): enter a Mac, send events, leave. It keeps every
 //! rule of the link: the `Enter` timeout of max(300 ms, 2 × RTT), the
-//! `ReleaseAll` + `Leave` answer to a late `Admit`, Home on silence.
+//! `ReleaseAll` + `Leave` answer to a late `Admit`, Home on silence, and
+//! after a lost link a new `Enter` to the Mac it was on and to no other
+//! (§4.6 step 5).
+//!
+//! **Document.** The replica merges each `DeskDoc` from a Mac this Mac holds
+//! an entry for, publishes local writes (a re-arrange, an Apply, the chord,
+//! Resume) to every link, and is persisted in kv `desk.doc` with the other
+//! Macs' inventories, so a restarted daemon starts from the last document
+//! (§5.9, §9). `Invite`s go out after an Add and are kept pending here,
+//! granting nothing (§6.5).
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
@@ -27,29 +36,35 @@ use std::time::{Duration, Instant};
 
 use muster_core::DeviceId;
 use muster_desk::admission::{
-    Answer, EndCause, Ended, Enter, Facts, LocalUse, Reason, Screen, Seat, SeatStatus,
+    Answer, Availability, EndCause, Ended, Enter, Facts, LocalUse, Occupancy, Path, Reason, Screen,
+    Seat, SeatStatus,
 };
-use muster_desk::doc::{InventoryMerge, LayoutMerge};
+use muster_desk::doc::{DocError, InventoryMerge, LayoutMerge, Stored};
 use muster_desk::event::{DeskBody, DeskEvent, DeskPoint, Epoch, SourceTime};
 use muster_desk::policy::ReadinessState;
-use muster_desk::run::{RunMerge, Transition, mint_epoch};
+use muster_desk::run::{RunError, RunMerge, RunReason, Transition, mint_epoch};
 use muster_desk::validate::Gates;
 use muster_desk::wire::{self, Features, Incoming, ProtocolErrors, Rights, StreamRole};
-use muster_desk::{Inventory, Panel, ReleaseTrigger, Replica, TargetConfig, TargetEngine};
+use muster_desk::{
+    Delivery, Inventory, Panel, Refusal, ReleaseTrigger, Replica, Stamp, TargetConfig,
+    TargetEngine, Tile,
+};
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
+use muster_proto::v1;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
-use super::fake::FakeAdapter;
+use super::diagnostics::{self, Crossing, Diagnostics, Direction};
+use super::fake::{FakeAdapter, FakeDisplay};
 use super::policy;
 use super::service::{
-    self, Adverts, CLOSE_CODE, DeskSnapshot, Event, Failure, InputOutbox, Outbox, PARK,
-    PROTOCOL_CODE, PeerView, Pushed, SourceView, Stream, TestCommand, UNBOUND_CODE,
+    self, Adverts, CLOSE_CODE, Command, DeskSnapshot, EngineStatus, Event, Failure, InputOutbox,
+    Outbox, PARK, PROTOCOL_CODE, PeerView, Pushed, SourceView, Stream, UNBOUND_CODE,
 };
-use super::store::DeskStore;
-use crate::Daemon;
+use super::store::{DeskStore, Invite, StoredDoc};
+use crate::{Daemon, Error};
 
 /// The engine's tick.
 const TICK: Duration = Duration::from_millis(50);
@@ -69,6 +84,13 @@ const ENTERS_PER_SECOND: usize = 20;
 const RETIRED: usize = 8;
 /// Parked input streams per peer.
 const PARKED: usize = 4;
+/// `Invite` per peer (§4.7).
+const INVITE_EVERY: Duration = Duration::from_secs(60);
+/// How long after a lost link this Mac goes back to the Mac it was on, once
+/// the link returns (§4.6 step 5). Until the adapter's capture tells
+/// whether the person still pushes into that Mac's tile (S9), this window
+/// stands in for it.
+const RESUME_WINDOW: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Dir {
@@ -76,6 +98,15 @@ enum Dir {
     In,
     /// This Mac's link: this Mac is its source.
     Out,
+}
+
+impl Dir {
+    fn direction(self) -> Direction {
+        match self {
+            Dir::In => Direction::Inbound,
+            Dir::Out => Direction::Outbound,
+        }
+    }
 }
 
 struct Link {
@@ -122,6 +153,8 @@ struct PeerState {
     status: Option<wire::PeerStatus>,
     enters: VecDeque<Instant>,
     errors: u32,
+    /// The last invite kept from the peer, for the rate limit.
+    invited: Option<(Instant, u64)>,
 }
 
 enum Source {
@@ -131,6 +164,9 @@ enum Source {
         link: u64,
         request: u64,
         deadline: Instant,
+        /// When the crossing started and its `Enter` was queued.
+        started_ns: u64,
+        enter_ns: u64,
         reply: Option<oneshot::Sender<Result<u64, String>>>,
     },
     Sending {
@@ -163,6 +199,18 @@ pub(crate) struct Engine {
     delayed: Vec<(Instant, u64, F)>,
     last_end: Option<EndCause>,
     last_revoke: Option<Reason>,
+    diagnostics: Diagnostics,
+    /// The document changed since it was last persisted.
+    dirty: bool,
+    /// The Mac this Mac was sending to when its link was lost, and until
+    /// when to go back to it (§4.6 step 5).
+    resume: Option<(DeviceId, Instant)>,
+    /// Invites to send, by peer, once this Mac's link to it is up.
+    invites: HashMap<DeviceId, u64>,
+    /// `DeskPolicy.enabled` at the last tick, to see a pause.
+    enabled: bool,
+    /// The last status published to `daemon.changed`, without RTTs.
+    published: Option<EngineStatus>,
 }
 
 impl Engine {
@@ -173,24 +221,53 @@ impl Engine {
         adverts: Arc<Adverts>,
     ) -> Engine {
         let me = daemon.device_id();
-        let rev = {
-            let edit = daemon.desk.edit();
-            DeskStore::new(daemon.store())
-                .next_inventory_rev(&edit)
-                .unwrap_or_else(|error| {
-                    log::warn!("desk: inventory counter not persisted: {error}");
-                    1
-                })
-        };
         let inventory = Inventory {
-            rev,
+            rev: next_inventory_rev(daemon),
             panels: adapter.inventory_panels(),
         };
-        let mut replica = Replica::new(me);
+        // A restarted daemon starts from the last document and the other
+        // Macs' last inventories (§5.9 "Restart and wake", §9).
+        let kv = DeskStore::new(daemon.store());
+        let mut replica = match kv.doc() {
+            Ok(Some(stored)) => restore(me, &stored).unwrap_or_else(|error| {
+                log::warn!("desk: the stored desk document was refused: {error}");
+                Replica::new(me)
+            }),
+            Ok(None) => Replica::new(me),
+            Err(error) => {
+                log::warn!("desk: the stored desk document was not read: {error}");
+                Replica::new(me)
+            }
+        };
+        let candidates: Vec<DeviceId> = {
+            let roster = daemon.roster().read().unwrap();
+            roster
+                .state()
+                .active_members()
+                .map(|m| m.record.device_id)
+                .filter(|id| policy::roster_candidate(roster.state(), &me, id).is_ok())
+                .collect()
+        };
+        for device in candidates {
+            let cached = kv
+                .inventory(&device)
+                .ok()
+                .flatten()
+                .and_then(|i| wire::inventory_from_wire(&i).ok());
+            if let Some(cached) = cached {
+                if let Err(error) = replica.restore_cache(device, cached) {
+                    log::debug!(
+                        "desk: cached displays of {} refused: {error}",
+                        device.short()
+                    );
+                }
+            }
+        }
         if let Err(error) = replica.set_own_inventory(inventory.clone()) {
             log::warn!("desk: this Mac's displays were refused: {error}");
         }
-        Engine {
+        let enabled = daemon.policy().read().unwrap().desk.enabled;
+        let mut engine = Engine {
             daemon: Arc::downgrade(daemon),
             me,
             tx,
@@ -212,7 +289,16 @@ impl Engine {
             delayed: Vec::new(),
             last_end: None,
             last_revoke: None,
-        }
+            diagnostics: Diagnostics::new(0, super::now_ms()),
+            dirty: true,
+            resume: None,
+            invites: HashMap::new(),
+            enabled,
+            published: None,
+        };
+        engine.refresh_members(daemon);
+        engine.publish_run();
+        engine
     }
 
     pub(crate) async fn run(mut self, mut rx: mpsc::Receiver<Event>, cancel: CancellationToken) {
@@ -258,6 +344,7 @@ impl Engine {
             }
         }
         if let Some(daemon) = self.daemon.upgrade() {
+            self.persist(&daemon);
             daemon.desk.set_run_active(false);
         }
         log::info!("desk service stopped");
@@ -307,7 +394,7 @@ impl Engine {
                 // A closed input stream reopens the whole link (§4.2).
                 self.close_link(link, CLOSE_CODE, &format!("its {role:?} stream ended"))
             }
-            Event::Test(command) => self.test(command),
+            Event::Command(command) => self.command(daemon, command),
         }
     }
 
@@ -501,6 +588,7 @@ impl Engine {
         let id = self.new_link(peer, Dir::Out, hello.link_nonce, send);
         self.peers.entry(peer).or_default().outbound = Some(id);
         self.after_hello(id, &hello);
+        self.send_invite(peer);
         self.start_reader(id, StreamRole::Control, recv, reader);
         // The input stream opens only after the `Hello` reply (§4.2).
         let input = self.hello(StreamRole::Input, hello.link_nonce);
@@ -601,9 +689,21 @@ impl Engine {
                     self.ended(ended);
                 }
             }
-            // The source returns Home (step 2).
+            // The source returns Home (step 2), and goes back to the same
+            // Mac once the link returns (step 5).
             Dir::Out => {
                 if self.source_link() == Some(id) {
+                    if let Source::Sending { target, .. } = self.source {
+                        self.resume = Some((target, now + RESUME_WINDOW));
+                    }
+                    let now_ns = self.now_ns();
+                    self.diagnostics.history(
+                        link.peer,
+                        Direction::Outbound,
+                        now_ns,
+                        v1::DeskHistoryKind::Interruption,
+                        Reason::Interrupted,
+                    );
                     self.go_home(Reason::Interrupted, false);
                 }
             }
@@ -615,6 +715,9 @@ impl Engine {
             return;
         };
         if link.control.push(frame) == Pushed::Full {
+            let (peer, dir) = (link.peer, link.dir);
+            self.diagnostics
+                .dropped(peer, dir.direction(), v1::DeskDropBucket::ControlFull);
             self.close_link(id, CLOSE_CODE, "its control queue is full");
         }
     }
@@ -627,7 +730,9 @@ impl Engine {
             return;
         };
         let close = link.errors.record(error);
-        let peer = link.peer;
+        let (peer, dir) = (link.peer, link.dir);
+        self.diagnostics
+            .dropped(peer, dir.direction(), v1::DeskDropBucket::ProtocolError);
         if let Some(state) = self.peers.get_mut(&peer) {
             state.errors = state.errors.saturating_add(1);
         }
@@ -650,6 +755,8 @@ impl Engine {
         match incoming {
             Incoming::Hello(_) => {}
             Incoming::Ignored { first } => {
+                self.diagnostics
+                    .dropped(peer, dir.direction(), v1::DeskDropBucket::UnknownFrame);
                 if first {
                     log::info!("desk: ignored an unknown frame from {}", peer.short());
                 }
@@ -682,10 +789,11 @@ impl Engine {
                 }
             }
             (Dir::Out, F::Admit(admit)) => self.source_admitted(id, peer, admit),
-            (Dir::Out, F::Refuse(refuse)) => self.source_refused(id, refuse),
-            (Dir::Out, F::Revoke(revoke)) => self.source_revoked(id, revoke),
-            // Lock-together is S10's, invites the next part's.
-            (_, F::Lock(_) | F::Invite(_)) => {}
+            (Dir::Out, F::Refuse(refuse)) => self.source_refused(id, peer, refuse),
+            (Dir::Out, F::Revoke(revoke)) => self.source_revoked(id, peer, revoke),
+            (Dir::In, F::Invite(invite)) => self.invited(daemon, peer, invite),
+            // Lock-together is S10's.
+            (_, F::Lock(_)) => {}
             (dir, frame) => log::debug!(
                 "desk: {} sent {} on its {dir:?} link",
                 peer.short(),
@@ -702,8 +810,11 @@ impl Engine {
         link.peer_seq = heartbeat.seq;
         if heartbeat.echo != 0 {
             if let Some(at) = link.sent.iter().position(|(seq, _)| *seq == heartbeat.echo) {
-                link.rtt = Some(now.saturating_duration_since(link.sent[at].1));
+                let rtt = now.saturating_duration_since(link.sent[at].1);
+                link.rtt = Some(rtt);
                 link.sent.drain(..=at);
+                let rtt_us = u64::try_from(rtt.as_micros()).unwrap_or(u64::MAX);
+                self.diagnostics.rtt(peer, dir.direction(), rtt_us);
             }
         }
         if dir == Dir::In {
@@ -733,6 +844,16 @@ impl Engine {
         let session = self.peers.get(&peer).map_or(0, |p| p.session);
         match self.replica.receive_inventory(peer, session, inventory) {
             Ok(InventoryMerge::Applied) => {
+                // Kept for the peer's tiles while it is disconnected (§9).
+                if let Some(latest) = self.replica.cached_inventory(&peer) {
+                    let latest = wire::inventory_to_wire(latest);
+                    let edit = daemon.desk.edit();
+                    if let Err(error) =
+                        DeskStore::new(daemon.store()).put_inventory(&edit, &peer, &latest)
+                    {
+                        log::warn!("desk: displays of {} not persisted: {error}", peer.short());
+                    }
+                }
                 let entry = policy::entry(&daemon.policy().read().unwrap(), &peer);
                 if entry && !self.placed(&peer) {
                     self.rearrange();
@@ -763,6 +884,9 @@ impl Engine {
     /// (§4.1); stamps never say who sent it.
     fn doc(&mut self, daemon: &Arc<Daemon>, id: u64, peer: DeviceId, doc: proto::DeskDoc) {
         if !policy::entry(&daemon.policy().read().unwrap(), &peer) {
+            let dir = self.links.get(&id).map_or(Dir::In, |l| l.dir);
+            self.diagnostics
+                .dropped(peer, dir.direction(), v1::DeskDropBucket::DocWithoutEntry);
             log::debug!(
                 "desk: ignored a desk document from {}: no entry here",
                 peer.short()
@@ -819,8 +943,11 @@ impl Engine {
         }
     }
 
-    /// Sends the document to every linked peer but `except`, once each.
+    /// Sends the document to every linked peer but `except`, once each,
+    /// and persists it with the next tick: every change of the document is
+    /// published.
     fn broadcast_doc(&mut self, except: Option<DeviceId>) {
+        self.dirty = true;
         let doc = wire::doc_to_wire(&self.replica.doc());
         let targets: Vec<u64> = self
             .peers
@@ -837,6 +964,15 @@ impl Engine {
     /// (§5.9).
     fn run_changed(&mut self, transition: Transition, reason: Reason) {
         self.publish_run();
+        let now_ns = self.now_ns();
+        if transition.stopped() {
+            self.resume = None;
+            self.diagnostics
+                .history_all(now_ns, v1::DeskHistoryKind::Stop, reason);
+        } else if transition.started() {
+            self.diagnostics
+                .history_all(now_ns, v1::DeskHistoryKind::Resume, Reason::None);
+        }
         if transition.ends_streams() {
             if let Some(ended) = self.seat.revoke(reason) {
                 self.ended(ended);
@@ -898,6 +1034,11 @@ impl Engine {
             .retain(|t| now.saturating_duration_since(*t) < Duration::from_secs(1));
         let link_current = state.inbound == Some(id);
         if state.enters.len() >= ENTERS_PER_SECOND {
+            self.diagnostics.dropped(
+                peer,
+                Direction::Inbound,
+                v1::DeskDropBucket::EnterRateLimited,
+            );
             let occupancy = self.seat.occupancy(local, now_ns);
             let refused = Answer::Refuse {
                 request: enter.request,
@@ -991,6 +1132,25 @@ impl Engine {
             .filter(|v| fresh && v.source() == peer)
             .map(|v| v.panels().to_vec());
         let panels = visitor.clone().unwrap_or_else(|| self.own_panels());
+        if visitor.is_some() {
+            let first = batch.events.iter().find_map(|e| e.as_ref().ok());
+            if let Some((first, _)) = first {
+                let motion = batch.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        Ok((
+                            DeskEvent {
+                                body: DeskBody::Motion { .. },
+                                ..
+                            },
+                            _
+                        ))
+                    )
+                });
+                self.diagnostics
+                    .batch(peer, now_ns, batch.generation, first.t_source.0, motion);
+            }
+        }
         for event in batch.events {
             // A conversion failure is counted by the codec, never a protocol
             // error (§4.2).
@@ -1004,7 +1164,7 @@ impl Engine {
             };
             match screen {
                 Screen::Inject => {
-                    let _ = self.target.receive(
+                    let received = self.target.receive(
                         &mut self.adapter,
                         &gates,
                         &panels,
@@ -1013,6 +1173,13 @@ impl Engine {
                         size,
                         now_ns,
                     );
+                    if fresh && matches!(received, Err(Refusal::Dropped(_))) {
+                        self.diagnostics.dropped(
+                            peer,
+                            Direction::Inbound,
+                            v1::DeskDropBucket::InputRefused,
+                        );
+                    }
                 }
                 Screen::Pointer => {
                     if let Some(at) = event.body.at() {
@@ -1055,6 +1222,24 @@ impl Engine {
         self.target
             .close_stream(&mut self.adapter, &ended.source, trigger);
         self.last_end = Some(ended.cause);
+        let now_ns = self.now_ns();
+        match ended.cause {
+            EndCause::Revoked(reason) => self.diagnostics.history(
+                ended.source,
+                Direction::Inbound,
+                now_ns,
+                v1::DeskHistoryKind::Revoke,
+                reason,
+            ),
+            EndCause::LinkEnded => self.diagnostics.history(
+                ended.source,
+                Direction::Inbound,
+                now_ns,
+                v1::DeskHistoryKind::Interruption,
+                Reason::Interrupted,
+            ),
+            _ => {}
+        }
         log::info!(
             "desk: {} left this Mac (generation {}, {:?})",
             ended.source.short(),
@@ -1108,11 +1293,37 @@ impl Engine {
     }
 
     /// Every exit of the source; it sends `ReleaseAll` and `Leave` first
-    /// when `notify` (§5.4).
+    /// when `notify` (§5.4). A crossing still waiting for its answer is
+    /// recorded as timed out (`Silence` past its deadline) or abandoned.
     fn go_home(&mut self, why: Reason, notify: bool) {
+        let now = Instant::now();
         match std::mem::replace(&mut self.source, Source::Home) {
             Source::Home => {}
-            Source::Entering { reply, .. } => {
+            Source::Entering {
+                target,
+                deadline,
+                started_ns,
+                enter_ns,
+                reply,
+                ..
+            } => {
+                let result = if why == Reason::Silence && deadline <= now {
+                    v1::DeskCrossingResult::TimedOut
+                } else {
+                    v1::DeskCrossingResult::Abandoned
+                };
+                let now_ns = self.now_ns();
+                self.diagnostics.crossing(
+                    target,
+                    now_ns,
+                    Crossing {
+                        started_ns,
+                        enter_ns,
+                        result,
+                        reason: None,
+                        generation: 0,
+                    },
+                );
                 if let Some(reply) = reply {
                     let _ = reply.send(Err(format!("{why:?}")));
                 }
@@ -1150,9 +1361,20 @@ impl Engine {
         );
     }
 
-    fn source_enter(&mut self, target: DeviceId, reply: oneshot::Sender<Result<u64, String>>) {
+    /// A crossing into `target`; `reply` hears the generation, or why not.
+    fn source_enter(
+        &mut self,
+        target: DeviceId,
+        reply: Option<oneshot::Sender<Result<u64, String>>>,
+    ) {
+        let started_ns = self.now_ns();
+        let refuse = |reply: Option<oneshot::Sender<Result<u64, String>>>, why: &str| {
+            if let Some(reply) = reply {
+                let _ = reply.send(Err(why.into()));
+            }
+        };
         let Some(link) = self.peers.get(&target).and_then(|p| p.outbound) else {
-            let _ = reply.send(Err("no link".into()));
+            refuse(reply, "no link");
             return;
         };
         let Some(panel) = self
@@ -1162,7 +1384,7 @@ impl Engine {
             .into_iter()
             .find(|p| p.device == target)
         else {
-            let _ = reply.send(Err("not on the desk".into()));
+            refuse(reply, "not on the desk");
             return;
         };
         // Entering the same Mac again replaces this Mac's admission there;
@@ -1178,13 +1400,10 @@ impl Engine {
                 self.release_and_leave(old, generation, sequence + 1, Reason::None);
             }
         }
-        if let Source::Entering {
-            reply: Some(previous),
-            ..
-        } = std::mem::replace(&mut self.source, Source::Home)
-        {
-            let _ = previous.send(Err("superseded".into()));
+        if matches!(self.source, Source::Entering { .. }) {
+            self.go_home(Reason::None, false);
         }
+        self.source = Source::Home;
         self.next_request += 1;
         let request = self.next_request;
         let enter = Enter {
@@ -1208,11 +1427,14 @@ impl Engine {
             link,
             request,
             deadline: Instant::now() + ENTER_TIMEOUT.max(rtt * 2),
-            reply: Some(reply),
+            started_ns,
+            enter_ns: self.now_ns(),
+            reply,
         };
     }
 
     fn source_admitted(&mut self, id: u64, peer: DeviceId, admit: proto::Admit) {
+        let now_ns = self.now_ns();
         let pending = matches!(
             self.source,
             Source::Entering { link, request, .. } if link == id && request == admit.request
@@ -1225,11 +1447,25 @@ impl Engine {
                 peer.short(),
                 admit.request
             );
+            self.diagnostics.crossing(
+                peer,
+                now_ns,
+                Crossing {
+                    started_ns: now_ns,
+                    enter_ns: now_ns,
+                    result: v1::DeskCrossingResult::LateAdmit,
+                    reason: None,
+                    generation: admit.generation,
+                },
+            );
             self.release_and_leave(id, admit.generation, 1, Reason::None);
             return;
         }
         if let Source::Entering {
-            reply: Some(reply), ..
+            started_ns,
+            enter_ns,
+            reply,
+            ..
         } = std::mem::replace(
             &mut self.source,
             Source::Sending {
@@ -1239,21 +1475,58 @@ impl Engine {
                 sequence: 0,
             },
         ) {
-            let _ = reply.send(Ok(admit.generation));
+            self.diagnostics.crossing(
+                peer,
+                now_ns,
+                Crossing {
+                    started_ns,
+                    enter_ns,
+                    result: v1::DeskCrossingResult::Admitted,
+                    reason: None,
+                    generation: admit.generation,
+                },
+            );
+            if let Some(reply) = reply {
+                let _ = reply.send(Ok(admit.generation));
+            }
         }
     }
 
-    fn source_refused(&mut self, id: u64, refuse: proto::Refuse) {
+    fn source_refused(&mut self, id: u64, peer: DeviceId, refuse: proto::Refuse) {
         let pending = matches!(
             self.source,
             Source::Entering { link, request, .. } if link == id && request == refuse.request
         );
-        if pending {
-            self.go_home(reason(refuse.reason), false);
+        if !pending {
+            return;
+        }
+        let why = reason(refuse.reason);
+        if let Source::Entering {
+            started_ns,
+            enter_ns,
+            reply,
+            ..
+        } = std::mem::replace(&mut self.source, Source::Home)
+        {
+            let now_ns = self.now_ns();
+            self.diagnostics.crossing(
+                peer,
+                now_ns,
+                Crossing {
+                    started_ns,
+                    enter_ns,
+                    result: v1::DeskCrossingResult::Refused,
+                    reason: Some(why),
+                    generation: 0,
+                },
+            );
+            if let Some(reply) = reply {
+                let _ = reply.send(Err(format!("{why:?}")));
+            }
         }
     }
 
-    fn source_revoked(&mut self, id: u64, revoke: proto::Revoke) {
+    fn source_revoked(&mut self, id: u64, peer: DeviceId, revoke: proto::Revoke) {
         let current = matches!(
             self.source,
             Source::Sending { link, generation, .. } if link == id && generation == revoke.generation
@@ -1262,16 +1535,24 @@ impl Engine {
             let why = reason(revoke.reason);
             self.last_revoke = Some(why);
             self.source = Source::Home;
+            let now_ns = self.now_ns();
+            self.diagnostics.history(
+                peer,
+                Direction::Outbound,
+                now_ns,
+                v1::DeskHistoryKind::Revoke,
+                why,
+            );
             log::info!("desk: sent back home: {why:?}");
         }
     }
 
     fn source_send(&mut self, epoch: Option<Epoch>, bodies: Vec<DeskBody>) -> bool {
         let Source::Sending {
+            target,
             link,
             generation,
             sequence,
-            ..
         } = self.source
         else {
             return false;
@@ -1303,9 +1584,47 @@ impl Engine {
         if !fits {
             // A discrete event that does not fit: release and go Home
             // (§4.7).
+            self.diagnostics.dropped(
+                target,
+                Direction::Outbound,
+                v1::DeskDropBucket::InputOverloaded,
+            );
             self.go_home(Reason::Overloaded, true);
         }
         fits
+    }
+
+    /// Goes back to the Mac this Mac was sending to when its link was lost,
+    /// once the link and its input stream are up again, and to no other Mac
+    /// (§4.6 step 5).
+    fn resume_due(&mut self, now: Instant, enabled: bool) {
+        let Some((target, until)) = self.resume else {
+            return;
+        };
+        if now > until || !enabled || !self.replica.run().active() {
+            self.resume = None;
+            return;
+        }
+        if !matches!(self.source, Source::Home) {
+            return;
+        }
+        let ready = self
+            .peers
+            .get(&target)
+            .and_then(|p| p.outbound)
+            .and_then(|l| self.links.get(&l))
+            .is_some_and(|l| l.input_out.is_some());
+        let placed = self
+            .replica
+            .topology()
+            .panels
+            .iter()
+            .any(|p| p.device == target);
+        if ready && placed {
+            self.resume = None;
+            log::info!("desk: back to {} after its link returned", target.short());
+            self.source_enter(target, None);
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -1355,6 +1674,12 @@ impl Engine {
         }
         let status = self.seat.status(&conditions, self.local_use(), now_ns);
         self.publish_status(daemon, &status);
+        if self.enabled && !conditions.enabled {
+            self.resume = None;
+            self.diagnostics
+                .history_all(now_ns, v1::DeskHistoryKind::Pause, Reason::Paused);
+        }
+        self.enabled = conditions.enabled;
 
         // The source: the `Enter` timeout (treated as a `Refuse`, §4.6),
         // silence, Pause.
@@ -1384,7 +1709,49 @@ impl Engine {
             self.rearrange();
         }
         self.connect_due(daemon, now);
+        self.resume_due(now, conditions.enabled);
         self.publish_run();
+        self.persist(daemon);
+        self.publish_changes(daemon);
+    }
+
+    /// Writes the document to kv `desk.doc` if it changed (§9).
+    fn persist(&mut self, daemon: &Arc<Daemon>) {
+        if !self.dirty {
+            return;
+        }
+        self.dirty = false;
+        let Stored {
+            doc,
+            own_basis,
+            run_delivery,
+        } = self.replica.stored();
+        let record = StoredDoc {
+            doc: wire::doc_to_wire(&doc),
+            own_basis: own_basis.as_ref().map(wire::inventory_to_wire),
+            run_delivery: match run_delivery {
+                Delivery::Here => "here".into(),
+                Delivery::Peer(peer) => peer.to_hex(),
+                Delivery::Unknown => "unknown".into(),
+            },
+        };
+        let edit = daemon.desk.edit();
+        if let Err(error) = DeskStore::new(daemon.store()).put_doc(&edit, &record) {
+            log::warn!("desk: the desk document was not persisted: {error}");
+        }
+    }
+
+    /// Tells `DeskRequest.watch` when the engine's half of the status
+    /// changed. Round-trip times alone do not count.
+    fn publish_changes(&mut self, daemon: &Arc<Daemon>) {
+        let mut status = self.status(daemon, false);
+        for peer in &mut status.peers {
+            peer.rtt_us = 0;
+        }
+        if self.published.as_ref() != Some(&status) {
+            self.published = Some(status);
+            let _ = daemon.changed.send(());
+        }
     }
 
     fn refresh_members(&mut self, daemon: &Arc<Daemon>) {
@@ -1424,6 +1791,8 @@ impl Engine {
         {
             self.replica.set_entries(entries.iter().copied());
         }
+        // An invite waits only for a Mac this Mac still holds an entry for.
+        self.invites.retain(|peer, _| entries.contains(peer));
         // A peer that left the roster, or this Mac's entry for it, loses
         // its links.
         let stale: Vec<u64> = self
@@ -1456,6 +1825,11 @@ impl Engine {
             }
             if link.control.blocked(now) || link.input_out.as_ref().is_some_and(|i| i.blocked(now))
             {
+                self.diagnostics.dropped(
+                    link.peer,
+                    link.dir.direction(),
+                    v1::DeskDropBucket::ControlBlocked,
+                );
                 close.push((*id, "blocked for over 1 s"));
                 continue;
             }
@@ -1530,28 +1904,36 @@ impl Engine {
     }
 
     // -----------------------------------------------------------------------
-    // Tests
+    // The owner's requests and the tests
     // -----------------------------------------------------------------------
 
-    fn test(&mut self, command: TestCommand) {
+    fn command(&mut self, daemon: &Arc<Daemon>, command: Command) {
         match command {
-            TestCommand::Snapshot(reply) => {
+            Command::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
             }
-            TestCommand::Enter { target, reply } => self.source_enter(target, reply),
-            TestCommand::Send {
+            Command::Status { diagnostics, reply } => {
+                let _ = reply.send(self.status(daemon, diagnostics));
+            }
+            Command::Enter { target, reply } => {
+                self.resume = None;
+                self.source_enter(target, Some(reply));
+            }
+            Command::Send {
                 epoch,
                 bodies,
                 reply,
             } => {
                 let _ = reply.send(self.source_send(epoch, bodies));
             }
-            TestCommand::Leave(reply) => {
+            Command::Leave(reply) => {
+                self.resume = None;
                 self.go_home(Reason::None, true);
                 let _ = reply.send(());
             }
-            TestCommand::LocalInput(reply) => {
+            Command::LocalInput(reply) => {
                 self.last_local = Some(self.now_ns());
+                self.resume = None;
                 // Own hardware wins while this Mac is Home (§5.6).
                 if matches!(self.source, Source::Home) {
                     if let Some(ended) = self.seat.revoke(Reason::LocalInput) {
@@ -1560,7 +1942,7 @@ impl Engine {
                 }
                 let _ = reply.send(());
             }
-            TestCommand::Chord(reply) => {
+            Command::Chord(reply) => {
                 let done = match self.replica.chord() {
                     Ok(_) => {
                         self.broadcast_doc(None);
@@ -1581,24 +1963,352 @@ impl Engine {
                 };
                 let _ = reply.send(done);
             }
-            TestCommand::Resume(reply) => {
-                let done = match self.replica.resume(mint_epoch(rand::random())) {
-                    Ok(_) => {
-                        self.broadcast_doc(None);
-                        self.publish_run();
+            Command::Resume(reply) => {
+                let _ = reply.send(self.resume_desk(daemon));
+            }
+            Command::Release(reply) => {
+                // Take Back (§5.6 rule 7): sharing stays on.
+                let released = match self.seat.take_back() {
+                    Some(ended) => {
+                        log::info!("desk: took this Mac back from {}", ended.source.short());
+                        self.ended(ended);
                         true
                     }
-                    Err(error) => {
-                        log::warn!("desk: resume not written: {error}");
-                        false
-                    }
+                    None => false,
                 };
-                let _ = reply.send(done);
+                let _ = reply.send(released);
             }
-            TestCommand::AdmitDelay(delay, reply) => {
+            Command::ApplyLayout {
+                tiles,
+                base,
+                force,
+                reply,
+            } => {
+                let _ = reply.send(self.apply_layout(&tiles, base, force));
+            }
+            Command::ResetDiagnostics(reply) => {
+                let now_ns = self.now_ns();
+                self.diagnostics.reset(now_ns, super::now_ms());
+                let _ = reply.send(());
+            }
+            Command::Invite { peer, reply } => {
+                self.invites.insert(peer, rand::random::<u64>() | 1);
+                self.send_invite(peer);
+                let _ = reply.send(());
+            }
+            Command::SetDisplays(displays, reply) => {
+                self.displays_changed(daemon, displays);
+                let _ = reply.send(());
+            }
+            Command::AdmitDelay(delay, reply) => {
                 self.admit_delay = delay;
                 let _ = reply.send(());
             }
+        }
+    }
+
+    /// `DeskRequest.resume`: the desk runs again in a new epoch. Offered on
+    /// every Mac whose sharing is on (§5.9).
+    fn resume_desk(&mut self, daemon: &Arc<Daemon>) -> Result<(), Error> {
+        if !daemon.policy().read().unwrap().desk.enabled {
+            return Err(Error::Unavailable(
+                "keyboard and mouse sharing is off on this Mac".into(),
+            ));
+        }
+        let before = *self.replica.run().run();
+        match self.replica.resume(mint_epoch(rand::random())) {
+            Ok(_) => {
+                self.broadcast_doc(None);
+                self.run_changed(
+                    Transition {
+                        was_active: before.active,
+                        active: true,
+                        epoch_changed: true,
+                    },
+                    Reason::None,
+                );
+                Ok(())
+            }
+            Err(RunError::AlreadyActive) => {
+                Err(Error::Conflict("the desk is already running".into()))
+            }
+            Err(error) => Err(Error::Invalid(format!("resume not written: {error:?}"))),
+        }
+    }
+
+    /// `DeskRequest.apply_layout` (§5.10). A stream already admitted keeps
+    /// the layout it entered under (the seat pinned it).
+    fn apply_layout(
+        &mut self,
+        tiles: &[Tile],
+        base: Option<Stamp>,
+        force: bool,
+    ) -> Result<(), Error> {
+        if let Some(base) = base {
+            if !force && base != self.replica.layout_stamp() {
+                return Err(Error::Conflict(
+                    "the layout changed since this arrangement was drawn".into(),
+                ));
+            }
+        }
+        match self.replica.apply_layout(tiles) {
+            Ok(_) => {
+                log::info!("desk: applied a layout of {} displays", tiles.len());
+                self.broadcast_doc(None);
+                Ok(())
+            }
+            Err(DocError::NotSynced(device)) => Err(Error::Unavailable(format!(
+                "the displays of {} are not known yet",
+                device.short()
+            ))),
+            Err(error) => Err(Error::Invalid(format!("layout refused: {error}"))),
+        }
+    }
+
+    /// Sends `peer` the invite waiting for it, if this Mac's link to it is
+    /// up (§6.5 step 1).
+    fn send_invite(&mut self, peer: DeviceId) {
+        let Some(&id) = self.invites.get(&peer) else {
+            return;
+        };
+        let Some(link) = self.peers.get(&peer).and_then(|p| p.outbound) else {
+            return;
+        };
+        self.invites.remove(&peer);
+        self.push(link, F::Invite(proto::Invite { id }));
+        log::info!("desk: invited {}", peer.short());
+    }
+
+    /// An `Invite` from `peer`, which the gate made a candidate; no entry
+    /// here is needed. Kept pending, one per peer and at most one a minute;
+    /// it grants nothing (§4.7, §6.5).
+    fn invited(&mut self, daemon: &Arc<Daemon>, peer: DeviceId, invite: proto::Invite) {
+        let now = Instant::now();
+        if policy::entry(&daemon.policy().read().unwrap(), &peer) {
+            // This Mac's owner already added it: nothing to answer.
+            self.diagnostics
+                .dropped(peer, Direction::Inbound, v1::DeskDropBucket::Invite);
+            return;
+        }
+        let state = self.peers.entry(peer).or_default();
+        if state.invited.is_some_and(|(_, id)| id == invite.id) {
+            return;
+        }
+        if state
+            .invited
+            .is_some_and(|(at, _)| now.saturating_duration_since(at) < INVITE_EVERY)
+        {
+            self.diagnostics
+                .dropped(peer, Direction::Inbound, v1::DeskDropBucket::Invite);
+            log::debug!("desk: dropped another invite from {}", peer.short());
+            return;
+        }
+        state.invited = Some((now, invite.id));
+        let kept = {
+            let edit = daemon.desk.edit();
+            DeskStore::new(daemon.store()).put_invite(
+                &edit,
+                peer,
+                Invite {
+                    id: invite.id,
+                    received_unix_ms: super::now_ms(),
+                },
+            )
+        };
+        match kept {
+            Ok(()) => {
+                log::info!("desk: {} asks to be added", peer.short());
+                let _ = daemon.changed.send(());
+            }
+            Err(error) => log::warn!("desk: invite of {} not kept: {error}", peer.short()),
+        }
+    }
+
+    /// This Mac's displays changed: a new inventory to every link at once
+    /// (§4.6 step 4), the visitor sent home if a display it entered under
+    /// changed, and a re-arrange.
+    fn displays_changed(&mut self, daemon: &Arc<Daemon>, displays: Vec<FakeDisplay>) {
+        self.adapter.set_displays(displays);
+        self.inventory = Inventory {
+            rev: next_inventory_rev(daemon),
+            panels: self.adapter.inventory_panels(),
+        };
+        if let Err(error) = self.replica.set_own_inventory(self.inventory.clone()) {
+            log::warn!("desk: this Mac's displays were refused: {error}");
+        }
+        let frame = wire::inventory_to_wire(&self.inventory);
+        let ids: Vec<u64> = self.links.keys().copied().collect();
+        for id in ids {
+            self.push(id, F::Inventory(frame.clone()));
+        }
+        let pinned_gone = self.seat.visitor().is_some_and(|visitor| {
+            visitor
+                .panels()
+                .iter()
+                .filter(|p| p.device == self.me)
+                .any(|p| {
+                    !self.inventory.panels.iter().any(|d| {
+                        Panel::id_for(&self.me, &d.uuid) == p.id
+                            && d.local.width == p.local.width
+                            && d.local.height == p.local.height
+                    })
+                })
+        });
+        if pinned_gone {
+            if let Some(ended) = self.seat.revoke(Reason::DisplayChanged) {
+                self.ended(ended);
+            }
+        }
+        self.dirty = true;
+        if self.replica.rearrange_due() {
+            self.rearrange();
+        }
+    }
+
+    /// The engine's half of `DeskStatus` (§4.4).
+    fn status(&self, daemon: &Arc<Daemon>, with_diagnostics: bool) -> EngineStatus {
+        let run_active = self.replica.run().active();
+        let conditions = policy::conditions(daemon, self.readiness(), run_active);
+        let reasons = conditions.reasons();
+        let (enabled, interrupted, entries) = {
+            let policy = daemon.policy().read().unwrap();
+            (
+                policy.desk.enabled,
+                policy.desk.stopped_reason.as_deref() == Some("interrupted"),
+                policy.desk.grants.keys().copied().collect::<BTreeSet<_>>(),
+            )
+        };
+        let visitor = self.seat.visitor();
+        let mode = if !enabled {
+            if interrupted {
+                v1::DeskMode::Interrupted
+            } else {
+                v1::DeskMode::Paused
+            }
+        } else if !run_active {
+            v1::DeskMode::Stopped
+        } else if matches!(self.source, Source::Sending { .. }) {
+            v1::DeskMode::Sending
+        } else if let Some(visitor) = visitor {
+            if visitor.pointer_only() {
+                v1::DeskMode::ReceivingPointer
+            } else {
+                v1::DeskMode::Receiving
+            }
+        } else if !reasons.is_empty() {
+            v1::DeskMode::Unavailable
+        } else {
+            v1::DeskMode::Ready
+        };
+        let now = Instant::now();
+        let known: BTreeSet<DeviceId> = self
+            .peers
+            .keys()
+            .copied()
+            .chain(entries.iter().copied())
+            .collect();
+        let peers = known
+            .into_iter()
+            .map(|peer| {
+                let state = self.peers.get(&peer);
+                let link = |id: Option<u64>| id.and_then(|id| self.links.get(&id));
+                let outbound = link(state.and_then(|s| s.outbound));
+                let inbound = link(state.and_then(|s| s.inbound));
+                let rtt = outbound
+                    .and_then(|l| l.rtt)
+                    .or_else(|| inbound.and_then(|l| l.rtt));
+                let status = state.and_then(|s| s.status.as_ref());
+                v1::DeskPeerStatus {
+                    device_id: peer.to_hex(),
+                    entry: entries.contains(&peer),
+                    linked_out: outbound.is_some(),
+                    linked_in: inbound.is_some(),
+                    incompatible: state
+                        .and_then(|s| s.incompatible_until)
+                        .is_some_and(|until| now < until),
+                    availability: status.map_or(v1::DeskAvailability::Unknown, |s| {
+                        availability(s.availability)
+                    }) as i32,
+                    reasons: status.map_or_else(Vec::new, |s| {
+                        s.reasons
+                            .iter()
+                            .map(|r| diagnostics::reason_code(*r))
+                            .collect()
+                    }),
+                    occupancy: status.map_or(v1::DeskOccupancy::Free, |s| occupancy(s.occupancy))
+                        as i32,
+                    rights_for_you: status.map(|s| v1::DeskRights {
+                        input: s.rights.input,
+                        clipboard: s.rights.clipboard,
+                        displays: s.rights.displays,
+                        relay: s.rights.relay,
+                    }),
+                    accepts_placement: status.is_some_and(|s| s.accepts_placement),
+                    path: if outbound.is_some() || inbound.is_some() {
+                        path(policy::path(daemon, &peer))
+                    } else {
+                        v1::DeskPath::Unknown
+                    } as i32,
+                    rtt_us: rtt.map_or(0, |rtt| u32::try_from(rtt.as_micros()).unwrap_or(u32::MAX)),
+                }
+            })
+            .collect();
+        let doc = self.replica.doc();
+        let run = self.replica.run();
+        EngineStatus {
+            mode,
+            reasons: reasons
+                .iter()
+                .map(|r| diagnostics::reason_code(*r))
+                .collect(),
+            peers,
+            doc: Some(v1::DeskDocSummary {
+                layout: Some(stamp(&doc.layout)),
+                tiles: doc
+                    .tiles
+                    .iter()
+                    .map(|t| v1::DeskTile {
+                        device_id: t.device.to_hex(),
+                        uuid: t.uuid.clone(),
+                        frame: Some(rect(&t.frame)),
+                        local: None,
+                    })
+                    .collect(),
+                applied: doc
+                    .applied
+                    .iter()
+                    .map(|t| v1::DeskTile {
+                        device_id: t.device.to_hex(),
+                        uuid: t.uuid.clone(),
+                        frame: Some(rect(&t.frame)),
+                        local: Some(rect(&t.local)),
+                    })
+                    .collect(),
+                run: Some(v1::DeskRun {
+                    stamp: Some(stamp(&doc.run.stamp)),
+                    active: doc.run.active,
+                    epoch: hex(&doc.run.epoch.0),
+                    reason: match doc.run.reason {
+                        RunReason::None => 0,
+                        RunReason::Chord => diagnostics::reason_code(Reason::Chord),
+                        RunReason::Other(code) => i32::try_from(code).unwrap_or(0),
+                    },
+                    delivered_by: match run.delivered_by() {
+                        Delivery::Peer(peer) => peer.to_hex(),
+                        Delivery::Here | Delivery::Unknown => String::new(),
+                    },
+                }),
+                offline: self
+                    .replica
+                    .disconnected()
+                    .iter()
+                    .map(DeviceId::to_hex)
+                    .collect(),
+            }),
+            diagnostics: with_diagnostics.then(|| {
+                self.diagnostics
+                    .report(|peer| path(policy::path(daemon, peer)))
+            }),
         }
     }
 
@@ -1653,6 +2363,85 @@ fn backoff(attempts: u32) -> Duration {
 
 fn reason(code: i32) -> Reason {
     wire::reason_from_wire(code).unwrap_or(Reason::None)
+}
+
+/// Bumps the persisted `Inventory.rev` counter (§4.6, §9).
+fn next_inventory_rev(daemon: &Daemon) -> u64 {
+    let edit = daemon.desk.edit();
+    DeskStore::new(daemon.store())
+        .next_inventory_rev(&edit)
+        .unwrap_or_else(|error| {
+            log::warn!("desk: inventory counter not persisted: {error}");
+            1
+        })
+}
+
+/// The replica from kv `desk.doc`, through the bounds a received document
+/// is held to.
+fn restore(me: DeviceId, stored: &StoredDoc) -> Result<Replica, String> {
+    let doc = wire::doc_from_wire(&stored.doc).map_err(|e| e.to_string())?;
+    let own_basis = stored
+        .own_basis
+        .as_ref()
+        .map(wire::inventory_from_wire)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let run_delivery = match stored.run_delivery.as_str() {
+        "here" => Delivery::Here,
+        text => DeviceId::from_hex(text).map_or(Delivery::Unknown, Delivery::Peer),
+    };
+    Replica::restore(
+        me,
+        Stored {
+            doc,
+            own_basis,
+            run_delivery,
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn availability(availability: Availability) -> v1::DeskAvailability {
+    match availability {
+        Availability::Available => v1::DeskAvailability::Available,
+        Availability::PointerOnly => v1::DeskAvailability::PointerOnly,
+        Availability::Unavailable => v1::DeskAvailability::Unavailable,
+    }
+}
+
+fn occupancy(occupancy: Occupancy) -> v1::DeskOccupancy {
+    match occupancy {
+        Occupancy::Free => v1::DeskOccupancy::Free,
+        Occupancy::LocalActive => v1::DeskOccupancy::LocalActive,
+        Occupancy::Remote => v1::DeskOccupancy::Remote,
+    }
+}
+
+fn path(path: Path) -> v1::DeskPath {
+    match path {
+        Path::Direct => v1::DeskPath::Direct,
+        Path::Relay => v1::DeskPath::Relay,
+    }
+}
+
+fn stamp(stamp: &Stamp) -> v1::DeskStamp {
+    v1::DeskStamp {
+        lamport: stamp.lamport,
+        author: stamp.author.to_hex(),
+    }
+}
+
+fn rect(rect: &muster_desk::Rect) -> v1::DeskRect {
+    v1::DeskRect {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn frame_name(frame: &F) -> &'static str {
