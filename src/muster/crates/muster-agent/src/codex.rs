@@ -234,6 +234,66 @@ pub struct CodexHooks;
 
 pub static HOOKS: CodexHooks = CodexHooks;
 
+/// The text a rich-composer record stands for, for comparison only (display
+/// keeps [`display_prompt`]). The composer serializes plain text as Markdown:
+/// a line break is a backslash before LF, ASCII punctuation that could start
+/// a construct is backslash-escaped (a literal backslash before punctuation
+/// is itself escaped), and a space or tab Markdown would drop is a numeric
+/// character reference. Undo exactly these; any other text stays as written.
+pub(crate) fn composer_plain(raw: &str) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+    if !raw.contains(['\\', '&']) {
+        return Cow::Borrowed(raw);
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(at) = rest.find(['\\', '&']) {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        if let Some(after) = tail.strip_prefix('\\') {
+            match after.chars().next() {
+                Some(c) if c == '\n' || c.is_ascii_punctuation() => {
+                    out.push(c);
+                    rest = &after[1..];
+                }
+                _ => {
+                    out.push('\\');
+                    rest = after;
+                }
+            }
+        } else if let Some((c, len)) = numeric_reference(tail) {
+            out.push(c);
+            rest = &tail[len..];
+        } else {
+            out.push('&');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
+
+/// `&#x20;` or `&#32;` at the start of `text`: the character and its length.
+fn numeric_reference(text: &str) -> Option<(char, usize)> {
+    let body = text.strip_prefix("&#")?;
+    let (digits, radix, prefix) = match body.strip_prefix(['x', 'X']) {
+        Some(hex) => (hex, 16, 3),
+        None => (body, 10, 2),
+    };
+    let len = digits
+        .bytes()
+        .take_while(|b| char::from(*b).is_digit(radix))
+        .count();
+    if len == 0 || len > 6 || digits.as_bytes().get(len) != Some(&b';') {
+        return None;
+    }
+    let c = u32::from_str_radix(&digits[..len], radix)
+        .ok()
+        .and_then(char::from_u32)
+        .filter(|c| *c != '\0')?;
+    Some((c, prefix + len + 1))
+}
+
 /// Markdown hard breaks written by the rich-text composer. Leave ambiguous
 /// code, escaped backslashes, and shell continuations verbatim. Only decode
 /// an encoded boundary space beside a break that we actually recognized.
@@ -341,12 +401,15 @@ impl Hooks for CodexHooks {
         .then_some(false)
     }
 
-    /// The composer wraps bare URLs as links and serializes a multiline
-    /// prompt with hard breaks.
+    /// The composer wraps bare URLs as links and serializes its text as
+    /// Markdown: hard breaks, escaped punctuation, encoded edge spaces.
     fn rewritten_prompt(&self, submitted: &str, observed: &str) -> bool {
         let links = crate::receipt::unwrap_url_links(observed);
+        let plain = composer_plain(observed);
         links == submitted
             || display_prompt(&links) == submitted
+            || plain.trim_end() == submitted
+            || crate::receipt::unwrap_url_links(&plain).trim_end() == submitted
             || (submitted.contains('\n')
                 && crate::native_runtime::first_prompt_matches("codex", observed, submitted))
     }
@@ -886,6 +949,79 @@ mod tests {
             plain,
             "第一行\\\nsecond…"
         ));
+    }
+
+    /// Synthetic prompts in the shapes the composer wrote for real sends: a
+    /// steered prompt with code ticks, a list after a blank line, encoded
+    /// edge spaces, escaped literal backslashes and a typed reference.
+    #[test]
+    fn composer_markdown_records_match_only_the_prompt_they_encode() {
+        use crate::receipt::text_matches;
+        let codex = crate::codex::PROVIDER;
+        let encoded = [
+            (
+                "Run `cargo test` in the `fixtures` folder",
+                "Run \\`cargo test\\` in the \\`fixtures\\` folder\n",
+            ),
+            (
+                "Plan:\n\nfirst\n- item\n* star\n# not a heading\n1. one\n> quote\nend.",
+                "Plan:\\\n\\\nfirst\\\n\\- item\\\n\\* star\\\n\\# not a heading\\\n1\\. one\\\n\\> quote\\\nend.\n",
+            ),
+            ("a \n b", "a&#x20;\\\n&#x20;b"),
+            ("tab\there", "tab&#9;here"),
+            ("C:\\*.txt and \\_x", "C:\\\\\\*.txt and \\\\\\_x"),
+            ("Use &#x20; here", "Use \\&#x20; here"),
+            ("[a] <b> _c_ ~d~", "\\[a] \\<b> \\_c\\_ \\~d\\~"),
+            (
+                "open https://example.com/a_b now",
+                "open [https://example.com/a\\_b](https://example.com/a_b) now",
+            ),
+        ];
+        for (prompt, record) in encoded {
+            assert!(text_matches(codex, prompt, record), "{record:?}");
+            assert!(!text_matches(crate::claude::PROVIDER, prompt, record));
+            assert!(crate::queue::display_matches(Some(codex), prompt, record));
+        }
+        for (prompt, record) in [
+            // A different prompt, or one only partly written.
+            ("Run cargo test now", "Run \\`cargo test\\` now"),
+            ("Run `cargo test` now", "Run \\`cargo test\\`…"),
+            // An escape is undone once: literal Markdown stays literal.
+            ("Run `x`", "Run \\\\`x\\\\`"),
+            ("Use   here", "Use \\&#x20; here"),
+            // Only ASCII punctuation, LF and valid references are encodings.
+            ("ab", "a\\b"),
+            ("a 中", "a \\中"),
+            ("x", "&#x78"),
+            ("\0", "&#0;"),
+            ("?", "&#x110000;"),
+            ("x", "&#x0000078;"),
+        ] {
+            assert!(!text_matches(codex, prompt, record), "{record:?}");
+        }
+        for literal in ["a\\b", "&#xZZ;", "&#;", "&", "\\", "& #x20;"] {
+            assert_eq!(composer_plain(literal), literal);
+        }
+        assert!(matches!(
+            composer_plain("plain text"),
+            std::borrow::Cow::Borrowed(_)
+        ));
+
+        // The steered record arrives in the running turn, after the press.
+        let prompt = "Check `ls -la` output\n\n- then report";
+        let record = |text: &str| serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":text}]}});
+        let steered = record("Check \\`ls -la\\` output\\\n\\\n\\- then report\n");
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(file, "{steered}").unwrap();
+        let mut receipt = crate::receipt::Receipt::new(file.path(), codex, prompt).unwrap();
+        assert!(
+            !receipt.confirmed(),
+            "an earlier equal steer is not this send"
+        );
+        writeln!(file, "{}", record("Check \\`ls -la\\` output\n")).unwrap();
+        assert!(!receipt.confirmed(), "a partial prompt is not this send");
+        writeln!(file, "{steered}").unwrap();
+        assert!(receipt.confirmed());
     }
 
     #[test]

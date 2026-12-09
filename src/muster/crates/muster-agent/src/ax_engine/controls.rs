@@ -500,6 +500,54 @@ mod tests {
         assert_eq!(labels, ["Queue"]);
     }
 
+    /// Codex while a turn runs can keep a disabled Send beside its live
+    /// Steer (with a draft) or Stop (without one). The live control decides
+    /// the button; an unknown enabled state still proves nothing.
+    #[test]
+    fn codex_keeps_a_disabled_send_beside_its_working_controls() {
+        fn beside(dump: &str, line: &str, sibling: &str) -> String {
+            let at = dump.find(line).unwrap();
+            let start = dump[..at].rfind('\n').map_or(0, |i| i + 1);
+            let indent = &dump[start..at];
+            format!("{}{sibling}\n{indent}{}", &dump[..at], &dump[at..])
+        }
+        fn index(capture: &Capture, label: &str) -> usize {
+            let found: Vec<_> = (0..capture.tree.nodes.len())
+                .filter(|&i| capture.tree.nodes[i].role == "AXButton")
+                .filter(|&i| capture.tree.nodes[i].title == label)
+                .collect();
+            assert_eq!(found.len(), 1, "{label}");
+            found[0]
+        }
+        let disabled_send = r#"AXButton title="Send" desc="""#;
+        let (controls, draft) = fixture("codex-desktop-running-draft");
+        let draft = draft.replacen(
+            r#"AXButton title="Queue" desc="Queue""#,
+            r#"AXButton title="Steer" desc="Steer""#,
+            1,
+        );
+        let draft = beside(&draft, r#"AXButton title="Steer""#, disabled_send);
+        let [(mut capture, _)] = resolved(controls, &draft).try_into().ok().unwrap();
+        let (send, steer) = (index(&capture, "Send"), index(&capture, "Steer"));
+        capture.facts[send].enabled = Some(false);
+        capture.facts[steer].enabled = Some(true);
+        let found = resolve(controls, &capture);
+        assert_eq!(found.send, [steer]);
+        assert_eq!(found.button, ComposerButton::Submit);
+        capture.facts[send].enabled = None;
+        assert_eq!(resolve(controls, &capture).button, ComposerButton::Other);
+
+        let (_, empty) = fixture("codex-desktop-running");
+        let empty = beside(empty, r#"AXButton title="Stop" desc="Stop""#, disabled_send);
+        let [(mut capture, _)] = resolved(controls, &empty).try_into().ok().unwrap();
+        let (send, stop) = (index(&capture, "Send"), index(&capture, "Stop"));
+        capture.facts[send].enabled = Some(false);
+        capture.facts[stop].enabled = Some(true);
+        assert_eq!(resolve(controls, &capture).button, ComposerButton::Stop);
+        capture.facts[send].enabled = Some(true);
+        assert_eq!(resolve(controls, &capture).button, ComposerButton::Other);
+    }
+
     /// Codex idle with an empty composer shows no submit at all.
     #[test]
     fn codex_idle_has_a_composer_and_nothing_to_press() {
