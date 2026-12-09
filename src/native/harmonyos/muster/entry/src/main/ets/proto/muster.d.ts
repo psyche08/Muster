@@ -7542,6 +7542,9 @@ export namespace muster {
 
             /** AgentSession lastTurnUnix */
             lastTurnUnix?: (number|Long|null);
+
+            /** AgentSession composerSuggestionState */
+            composerSuggestionState?: (string|null);
         }
 
         /** Represents an AgentSession. */
@@ -7642,6 +7645,9 @@ export namespace muster {
 
             /** AgentSession lastTurnUnix. */
             public lastTurnUnix: (number|Long);
+
+            /** AgentSession composerSuggestionState. */
+            public composerSuggestionState: string;
 
             /**
              * Creates a new AgentSession instance using the specified properties.

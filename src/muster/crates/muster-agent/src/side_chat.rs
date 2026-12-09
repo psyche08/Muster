@@ -138,10 +138,36 @@ pub(crate) fn claude_answer<'a>(
     source: &'a Discovered,
     input: &'a str,
 ) -> crate::provider::SideAnswer<'a> {
-    Box::pin(claude(program, &source.id, &source.meta.cwd, input))
+    Box::pin(async move {
+        claude_fork(
+            program,
+            &source.id,
+            &source.meta.cwd,
+            input,
+            INSTRUCTIONS,
+            Duration::from_secs(60),
+        )
+        .await
+        .map_err(|error| match error {
+            Error::Unavailable(message) if message.contains("timed out") => {
+                Error::Unavailable("Claude side question timed out".into())
+            }
+            error => error,
+        })
+    })
 }
 
-async fn claude(program: &Path, parent: &str, cwd: &Path, input: &str) -> Result<String, Error> {
+/// One answer from a fork of a Claude Code session that is never persisted,
+/// runs no tools, MCP servers or slash commands, and answers `input` as its
+/// prompt; side chat and composer predictions (ADR 0413) share it.
+pub(crate) async fn claude_fork(
+    program: &Path,
+    parent: &str,
+    cwd: &Path,
+    input: &str,
+    instructions: &str,
+    deadline: Duration,
+) -> Result<String, Error> {
     let failed = || {
         Error::Unavailable(
             "Claude could not answer in a temporary fork; check the CLI version and sign-in".into(),
@@ -162,7 +188,7 @@ async fn claude(program: &Path, parent: &str, cwd: &Path, input: &str) -> Result
             "--strict-mcp-config",
             "--disable-slash-commands",
             "--append-system-prompt",
-            INSTRUCTIONS,
+            instructions,
         ])
         .env_remove("CLAUDECODE")
         .current_dir(cwd)
@@ -174,7 +200,7 @@ async fn claude(program: &Path, parent: &str, cwd: &Path, input: &str) -> Result
         .map_err(|_| failed())?;
     let mut stdin = child.stdin.take().ok_or_else(failed)?;
     let stdout = child.stdout.take().ok_or_else(failed)?;
-    tokio::time::timeout(Duration::from_secs(60), async {
+    tokio::time::timeout(deadline, async {
         stdin
             .write_all(input.as_bytes())
             .await
@@ -203,7 +229,7 @@ async fn claude(program: &Path, parent: &str, cwd: &Path, input: &str) -> Result
         v["result"].as_str().map(str::to_owned).ok_or_else(failed)
     })
     .await
-    .map_err(|_| Error::Unavailable("Claude side question timed out".into()))?
+    .map_err(|_| Error::Unavailable("Claude fork timed out".into()))?
 }
 
 pub fn parent(id: &str) -> Option<&str> {
@@ -471,10 +497,22 @@ print(json.dumps({"type":"result","subtype":"success","is_error":False,"result":
 "#).unwrap();
         std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
         let parent = "11111111-1111-4111-8111-111111111111";
-        assert_eq!(
-            claude(&fixture, parent, dir.path(), "why").await.unwrap(),
-            "side answer"
-        );
-        assert!(claude(&fixture, parent, dir.path(), "bad").await.is_err());
+        let ask = |q: &'static str| {
+            let fixture = fixture.clone();
+            let dir = dir.path().to_owned();
+            async move {
+                claude_fork(
+                    &fixture,
+                    parent,
+                    &dir,
+                    q,
+                    INSTRUCTIONS,
+                    Duration::from_secs(20),
+                )
+                .await
+            }
+        };
+        assert_eq!(ask("why").await.unwrap(), "side answer");
+        assert!(ask("bad").await.is_err());
     }
 }

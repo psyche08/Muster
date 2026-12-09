@@ -11,7 +11,7 @@ pub(super) struct Process {
     stop: watch::Sender<bool>,
     pub dead: AtomicBool,
     pub generation: String,
-    claude: bool,
+    pub claude: bool,
     /// The CLI's model catalog as it answered (Claude's `initialize`
     /// `models`, Codex's `model/list` pages), once read (ADR 0377).
     pub models: Mutex<Option<Vec<Value>>>,
@@ -23,6 +23,11 @@ pub(super) struct Process {
     /// Held while the thread is started or resumed, so two sends racing on
     /// a new child open one thread.
     pub opening: tokio::sync::Mutex<()>,
+    /// The version the CLI reported when it initialized (Codex's
+    /// `userAgent`, Claude's `claude_code_version`); empty when unknown.
+    pub version: Mutex<String>,
+    /// Claude: started with `--prompt-suggestions` (ADR 0413).
+    pub suggestions: AtomicBool,
     /// Claude: this child was asked to resume a conversation the CLI no
     /// longer has, and said so before exiting (ADR 0410).
     pub resume_missing: AtomicBool,
@@ -95,6 +100,8 @@ impl Process {
             reported: Mutex::new(Default::default()),
             thread: AtomicBool::new(false),
             opening: tokio::sync::Mutex::new(()),
+            version: Mutex::new(String::new()),
+            suggestions: AtomicBool::new(false),
             resume_missing: AtomicBool::new(false),
             ended: watch::channel(false).0,
         });
@@ -224,21 +231,39 @@ impl Process {
         .map_err(|_| unknown())?
     }
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, Error> {
+        self.request_within(method, params, Duration::from_secs(30))
+            .await
+    }
+    pub async fn exchange(&self, key: String, frame: Value) -> Result<Value, Error> {
+        self.exchange_within(key, frame, Duration::from_secs(30))
+            .await
+    }
+    /// [`Self::request`] answered within `limit` rather than 30 seconds.
+    pub async fn request_within(
+        &self,
+        method: &str,
+        params: Value,
+        limit: Duration,
+    ) -> Result<Value, Error> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let key = id.to_string();
         let frame = if self.claude {
-            json!({"type":"control_request","request_id":key,"request":params})
+            json!({"type":"control_request","request_id":id.to_string(),"request":params})
         } else {
             json!({"id":id,"method":method,"params":params})
         };
-        self.exchange(key, frame).await
+        self.exchange_within(id.to_string(), frame, limit).await
     }
-    pub async fn exchange(&self, key: String, frame: Value) -> Result<Value, Error> {
+    async fn exchange_within(
+        &self,
+        key: String,
+        frame: Value,
+        limit: Duration,
+    ) -> Result<Value, Error> {
         let (sender, receiver) = oneshot::channel();
         self.waiting.lock().unwrap().insert(key.clone(), sender);
         let result = async {
             self.write(frame).await?;
-            tokio::time::timeout(Duration::from_secs(30), receiver)
+            tokio::time::timeout(limit, receiver)
                 .await
                 .map_err(|_| unknown())?
                 .map_err(|_| unknown())?
