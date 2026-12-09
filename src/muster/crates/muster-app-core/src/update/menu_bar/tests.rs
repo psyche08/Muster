@@ -2,6 +2,7 @@
 //! shell. Devices are Mac-A (this Mac), Mac-B and Mac-C.
 
 use super::*;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 struct QuietShell;
@@ -19,6 +20,12 @@ impl crate::Shell for QuietShell {
 /// A reducer context. Nothing reads its messages, and the tests never
 /// yield, so the watches it starts do not run.
 async fn context(dir: &Path) -> Ctx {
+    context_and_loop(dir).await.0
+}
+
+/// A reducer context and the loop its tasks send to, for a test that lets
+/// the watches run.
+async fn context_and_loop(dir: &Path) -> (Ctx, tokio::sync::mpsc::UnboundedReceiver<crate::Loop>) {
     let shell = Arc::new(QuietShell);
     let config = crate::AppConfig {
         dir: dir.into(),
@@ -36,13 +43,14 @@ async fn context(dir: &Path) -> Ctx {
             .await
             .unwrap(),
     );
-    let (tx, _) = tokio::sync::mpsc::unbounded_channel();
-    Ctx {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let ctx = Ctx {
         backend,
         shell,
         tx,
         cache: Arc::new(crate::cache::Cache::new(dir.join("cache"))),
-    }
+    };
+    (ctx, rx)
 }
 
 fn member(id: &str, name: &str, presence: &str, is_self: bool) -> v1::MemberView {
@@ -151,6 +159,65 @@ fn page(sessions: Vec<v1::AgentSession>) -> CatalogUpdate {
 
 fn epoch(state: &State, device: &str) -> u64 {
     state.menu_watches[device].epoch
+}
+
+fn epochs(state: &State) -> BTreeMap<String, u64> {
+    state
+        .menu_watches
+        .iter()
+        .map(|(device, watch)| (device.clone(), watch.epoch))
+        .collect()
+}
+
+/// The feed's message from `device`'s current watch.
+fn deliver(state: &mut State, ctx: &Ctx, device: &str, update: CatalogUpdate) {
+    let menu_epoch = epoch(state, device);
+    crate::update::msg(
+        state,
+        ctx,
+        Msg::MenuCatalog {
+            device: device.into(),
+            menu_epoch,
+            update,
+        },
+    );
+}
+
+/// A page as `device`'s watch stamps it.
+fn stamped(device: &str, name: &str, sessions: Vec<v1::AgentSession>) -> CatalogUpdate {
+    page(
+        sessions
+            .into_iter()
+            .map(|s| v1::AgentSession {
+                device_id: device.into(),
+                device_name: name.into(),
+                ..s
+            })
+            .collect(),
+    )
+}
+
+fn setup_action(state: &mut State, ctx: &Ctx, action: app::desktop_setup_action::Action) {
+    crate::update::intent(
+        state,
+        ctx,
+        app::Intent {
+            it: Some(It::DesktopSetupAction(app::DesktopSetupAction {
+                action: action as i32,
+            })),
+        },
+    );
+}
+
+fn open_panel(state: &mut State, ctx: &Ctx, open: bool) {
+    panel(
+        state,
+        ctx,
+        app::MenuPanel {
+            open,
+            status_item_shown: true,
+        },
+    );
 }
 
 fn show_item(state: &mut State, ctx: &Ctx, shown: bool) {
@@ -315,6 +382,74 @@ fn session_rows_put_needs_you_first_then_working() {
     assert_eq!(dismiss.len(), 1);
     assert_eq!(dismiss[0].id, DISMISS);
     assert_eq!(dismiss[0].role(), ActionRole::Secondary);
+}
+
+/// A Claude subsession is a listed row, and its host also raises its wait
+/// on every ancestor. One approval is one row and counts once; a wait the
+/// host raised from a descendant that is not listed still shows on the
+/// parent.
+#[test]
+fn waiting_subsession_counts_once() {
+    let claude = |id: &str, activity: &str, parent: &str, descendants: &str| v1::AgentSession {
+        provider: "claude".into(),
+        parent_session_id: parent.into(),
+        relationship: if parent.is_empty() { "" } else { "subsession" }.into(),
+        descendant_activity: descendants.into(),
+        ..session(id, activity, 1)
+    };
+    let mut state = desktop();
+    feed(
+        &mut state,
+        "mac-b",
+        "Mac-B",
+        vec![
+            // root ← middle ← leaf, and the leaf waits.
+            claude("root", "idle", "", "waiting_approval"),
+            claude("middle", "running", "root", "waiting_approval"),
+            claude("leaf", "waiting_approval", "middle", ""),
+            // A Codex parent whose waiting subagent is not listed.
+            v1::AgentSession {
+                descendant_activity: "waiting_approval".into(),
+                ..session("codex-parent", "idle", 2)
+            },
+        ],
+    );
+    let view = menu(&state);
+    use MenuSessionKind::*;
+    assert_eq!(
+        kinds(&view),
+        [
+            ("Task leaf".into(), MenuSessionNeedsApproval),
+            ("Task codex-parent".into(), MenuSessionSubagentNeedsYou),
+            ("Task middle".into(), MenuSessionWorking),
+        ]
+    );
+    assert_eq!(
+        view.summary,
+        format!(
+            "{} · {}",
+            t!(menu::SESSIONS_NEED_YOU, count = 2),
+            t!(menu::SESSION_WORKING, count = 1)
+        )
+    );
+
+    // Only the subsession's approval: one row, counted once.
+    feed(
+        &mut state,
+        "mac-b",
+        "Mac-B",
+        vec![
+            claude("parent", "idle", "", "waiting_approval"),
+            claude("child", "waiting_approval", "parent", ""),
+        ],
+    );
+    let view = menu(&state);
+    assert_eq!(
+        kinds(&view),
+        [("Task child".into(), MenuSessionNeedsApproval)]
+    );
+    assert_eq!(view.summary, t!(menu::SESSION_NEEDS_YOU, count = 1));
+    assert_eq!(view.badge(), MenuBarBadge::NeedsYou);
 }
 
 /// PROBLEM › NEEDS_YOU › WORKING › NONE, whichever source each comes from.
@@ -600,6 +735,61 @@ fn every_attention_row_has_one_primary_at_most() {
     }
 }
 
+/// ADR 0227: the owner may close the setup page. The card stands for that
+/// page (Open Muster lands on it), so once it is closed the panel is ready
+/// and keeps its sessions; showing the page again brings the card back.
+#[tokio::test]
+async fn closed_setup_page_keeps_the_sessions() {
+    use app::desktop_setup_action::Action;
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(dir.path()).await;
+    let mut state = desktop();
+    let device = |state: &State| state.self_info.as_ref().unwrap().state.clone().unwrap();
+    let mut missing = device(&state);
+    missing.accessibility = "missing".into();
+    state.self_info.as_mut().unwrap().state = Some(missing);
+    feed(
+        &mut state,
+        "mac-b",
+        "Mac-B",
+        vec![session("wait", "waiting_approval", 1)],
+    );
+    let view = menu(&state);
+    assert_eq!(view.service(), ServiceState::ServiceNeedsSetup);
+    assert_eq!(
+        view.attention[0].detail,
+        t!(menu::SERVICE_NEEDS_SETUP_DETAIL)
+    );
+    assert!(crate::render::desktop_setup_visible(&state));
+
+    setup_action(&mut state, &ctx, Action::Dismiss);
+    assert!(!crate::render::desktop_setup_visible(&state));
+    let view = menu(&state);
+    assert_eq!(view.service(), ServiceState::ServiceReady);
+    assert!(view.attention.is_empty());
+    assert_eq!(
+        kinds(&view),
+        [(
+            "Task wait".into(),
+            MenuSessionKind::MenuSessionNeedsApproval
+        )]
+    );
+    assert_eq!(view.badge(), MenuBarBadge::NeedsYou);
+    assert_eq!(view.summary, t!(menu::SESSION_NEEDS_YOU, count = 1));
+
+    setup_action(&mut state, &ctx, Action::Show);
+    assert_eq!(menu(&state).service(), ServiceState::ServiceNeedsSetup);
+
+    // A grant that landed in this session reopens the page to offer its
+    // restart. That is the page's business: the panel is ready.
+    let mut granted = device(&state);
+    granted.accessibility = "granted".into();
+    state.self_info.as_mut().unwrap().state = Some(granted);
+    state.desktop_accessibility_granted = true;
+    assert!(crate::render::desktop_setup_visible(&state));
+    assert_eq!(menu(&state).service(), ServiceState::ServiceReady);
+}
+
 #[tokio::test]
 async fn restart_service_uses_the_gated_restart() {
     let dir = tempfile::tempdir().unwrap();
@@ -651,6 +841,62 @@ async fn service_card_clears_when_the_daemon_answers() {
     assert!(view.attention.is_empty());
     assert_eq!(view.badge(), MenuBarBadge::None);
     assert_eq!(view.summary, t!(menu::NOTHING_NEEDS_YOU));
+}
+
+/// While every window is closed no DeviceInfo call runs. The feed's
+/// watches all go through this Mac's daemon, so a feed error on a closed
+/// connection is enough to show the card; a page from the daemon's own
+/// watch takes it away. A remote host's error alone says nothing about
+/// this Mac's daemon.
+#[tokio::test]
+async fn closed_daemon_connection_shows_unreachable() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(dir.path()).await;
+    let mut state = desktop();
+    show_item(&mut state, &ctx, true);
+    assert!(state.menu_watches["mac-a"].local);
+    assert!(!state.menu_watches["mac-b"].local);
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-b",
+        stamped("mac-b", "Mac-B", vec![session("b", "running", 1)]),
+    );
+
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-b",
+        CatalogUpdate::Page(Err(Error::Unavailable("peer timed out".into()))),
+    );
+    let view = menu(&state);
+    assert_eq!(view.service(), ServiceState::ServiceReady);
+    assert_eq!(view.sessions.len(), 1, "the rows keep their last report");
+
+    ctx.backend.local().close();
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-b",
+        CatalogUpdate::Page(Err(Error::Unavailable("closed".into()))),
+    );
+    let view = menu(&state);
+    assert_eq!(view.service(), ServiceState::ServiceUnreachable);
+    assert_eq!(view.badge(), MenuBarBadge::Problem);
+    assert_eq!(
+        view.attention[0].detail,
+        t!(
+            menu::SERVICE_UNREACHABLE_DETAIL,
+            error = "unavailable: closed"
+        )
+    );
+
+    // The daemon's own watch answers: it is reachable. A remote page does
+    // not say so.
+    deliver(&mut state, &ctx, "mac-b", stamped("mac-b", "Mac-B", vec![]));
+    assert_eq!(menu(&state).service(), ServiceState::ServiceUnreachable);
+    deliver(&mut state, &ctx, "mac-a", stamped("mac-a", "Mac-A", vec![]));
+    assert_eq!(menu(&state).service(), ServiceState::ServiceReady);
 }
 
 // ------------------------------------------------------------- watermark
@@ -868,6 +1114,208 @@ async fn feed_survives_filter_change() {
         kinds(&menu(&state)),
         [("Task c".into(), MenuSessionKind::MenuSessionNeedsApproval)]
     );
+}
+
+/// A host that refuses this viewer: its rows go and count for nothing, its
+/// watch ends, and it is asked again only when the panel opens (or the
+/// network changes). A transient error keeps the rows.
+#[tokio::test]
+async fn refusing_host_drops_its_rows_until_asked_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(dir.path()).await;
+    let mut state = desktop();
+    show_item(&mut state, &ctx, true);
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-b",
+        stamped("mac-b", "Mac-B", vec![session("b", "waiting_approval", 1)]),
+    );
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-b",
+        CatalogUpdate::Page(Err(Error::Rpc("internal".into()))),
+    );
+    assert_eq!(menu(&state).sessions.len(), 1);
+
+    let refused_epoch = epoch(&state, "mac-b");
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-b",
+        CatalogUpdate::Page(Err(Error::Unauthorized("access revoked".into()))),
+    );
+    let view = menu(&state);
+    assert!(view.sessions.is_empty() && view.offline_hosts.is_empty());
+    assert_eq!(view.badge(), MenuBarBadge::None);
+    assert_eq!(view.summary, t!(menu::NOTHING_NEEDS_YOU));
+    assert!(!state.menu_sessions.contains_key("mac-b"));
+    assert!(state.menu_watches["mac-b"].refused);
+
+    // A network status does not ask again; nor does a closed panel.
+    let status = state.network.clone().unwrap();
+    crate::update::msg(&mut state, &ctx, Msg::Network(status));
+    assert_eq!(epoch(&state, "mac-b"), refused_epoch);
+    open_panel(&mut state, &ctx, false);
+    assert_eq!(epoch(&state, "mac-b"), refused_epoch);
+
+    // Opening the panel does, with a new watch; the others keep theirs.
+    let others = (epoch(&state, "mac-a"), epoch(&state, "mac-c"));
+    open_panel(&mut state, &ctx, true);
+    assert_ne!(epoch(&state, "mac-b"), refused_epoch);
+    assert!(!state.menu_watches["mac-b"].refused);
+    assert_eq!((epoch(&state, "mac-a"), epoch(&state, "mac-c")), others);
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-b",
+        stamped("mac-b", "Mac-B", vec![session("b", "waiting_approval", 1)]),
+    );
+    assert_eq!(menu(&state).sessions.len(), 1);
+}
+
+/// `Lifecycle::NetworkChanged` gives every host a new watch, refused ones
+/// included. The rows already known stay until the hosts answer, and a
+/// message from a replaced watch is dropped.
+#[tokio::test]
+async fn network_change_reconnects_every_watch_and_keeps_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(dir.path()).await;
+    let mut state = desktop();
+    show_item(&mut state, &ctx, true);
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-b",
+        stamped("mac-b", "Mac-B", vec![session("b", "waiting_approval", 1)]),
+    );
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-c",
+        CatalogUpdate::Page(Err(Error::Unauthorized(String::new()))),
+    );
+    let before = epochs(&state);
+    let tokens: Vec<_> = state
+        .menu_watches
+        .values()
+        .map(|w| w._watch.token.clone())
+        .collect();
+
+    crate::update::lifecycle(&mut state, &ctx, app::Lifecycle::NetworkChanged);
+    let after = epochs(&state);
+    assert_eq!(
+        after.keys().collect::<Vec<_>>(),
+        before.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        after.iter().all(|(device, epoch)| before[device] < *epoch),
+        "{before:?} → {after:?}"
+    );
+    assert!(tokens.iter().all(|t| t.is_cancelled()));
+    assert!(state.menu_watches.values().all(|w| !w.refused));
+    assert_eq!(
+        kinds(&menu(&state)),
+        [("Task b".into(), MenuSessionKind::MenuSessionNeedsApproval)]
+    );
+
+    // The replaced watch's last words are not the feed's.
+    crate::update::msg(
+        &mut state,
+        &ctx,
+        Msg::MenuCatalog {
+            device: "mac-b".into(),
+            menu_epoch: before["mac-b"],
+            update: stamped("mac-b", "Mac-B", Vec::new()),
+        },
+    );
+    assert_eq!(menu(&state).sessions.len(), 1);
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-b",
+        stamped("mac-b", "Mac-B", Vec::new()),
+    );
+    assert!(menu(&state).sessions.is_empty());
+}
+
+/// An offline host keeps its last report, as one notice, until it leaves
+/// the network; then the feed forgets it.
+#[tokio::test]
+async fn offline_host_keeps_its_report_until_it_leaves() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(dir.path()).await;
+    let mut state = desktop();
+    show_item(&mut state, &ctx, true);
+    deliver(
+        &mut state,
+        &ctx,
+        "mac-c",
+        stamped(
+            "mac-c",
+            "Mac-C",
+            vec![
+                session("wait", "waiting_approval", 1),
+                session("run", "running", 2),
+            ],
+        ),
+    );
+    assert_eq!(menu(&state).sessions.len(), 2);
+
+    let mut status = state.network.clone().unwrap();
+    status.members[2].presence = "offline".into();
+    crate::update::msg(&mut state, &ctx, Msg::Network(status.clone()));
+    assert!(!state.menu_watches.contains_key("mac-c"));
+    assert_eq!(state.menu_sessions["mac-c"].len(), 2);
+    let view = menu(&state);
+    assert!(view.sessions.is_empty());
+    assert_eq!(
+        view.offline_hosts,
+        [app::MenuHostNotice {
+            device_id: "mac-c".into(),
+            text: t!(menu::HOST_OFFLINE_SESSIONS, host = "Mac-C", count = 2),
+        }]
+    );
+
+    status.members.remove(2);
+    crate::update::msg(&mut state, &ctx, Msg::Network(status));
+    assert!(!state.menu_sessions.contains_key("mac-c"));
+    let view = menu(&state);
+    assert!(view.offline_hosts.is_empty() && view.sessions.is_empty());
+    assert_eq!(view.devices.len(), 2);
+}
+
+/// A running feed watch stamps what it sends with its own device and
+/// epoch, so its messages land and a replaced watch's do not. The embedded
+/// test backend refuses the synthetic device IDs at once, which is enough
+/// to see the stamps.
+#[tokio::test]
+async fn spawned_watch_delivers_its_device_and_epoch() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ctx, mut rx) = context_and_loop(dir.path()).await;
+    let mut state = desktop();
+    show_item(&mut state, &ctx, true);
+    let expected = epochs(&state);
+    let mut heard = BTreeMap::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !(heard.contains_key("mac-b") && heard.contains_key("mac-c")) {
+        let next = tokio::time::timeout_at(deadline, rx.recv())
+            .await
+            .expect("both remote watches report")
+            .expect("the loop stays open");
+        let crate::Loop::Msg(msg) = next else {
+            continue;
+        };
+        let Msg::MenuCatalog {
+            device, menu_epoch, ..
+        } = *msg
+        else {
+            continue;
+        };
+        assert_eq!(expected.get(&device), Some(&menu_epoch), "{device}");
+        heard.insert(device, menu_epoch);
+    }
 }
 
 #[tokio::test]

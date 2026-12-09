@@ -84,8 +84,9 @@ en = "Muster's service needs setup"
 zh-Hans = "Muster 的服务需要设置"
 
 [service_needs_setup_detail]
-en = "musterd needs Accessibility before other devices can use this Mac."
-zh-Hans = "musterd 需要辅助功能权限，其他设备才能使用这台 Mac。"
+en = "musterd needs Accessibility to drive this Mac's desktop agent apps. Until then, their sessions are view-only."
+zh-Hans = "musterd 需要辅助功能权限才能操作这台 Mac 上的桌面智能体应用。在此之前，这些会话只能查看。"
+note = "Shown while the main window's setup page is open for a missing Accessibility grant. Desktop agent apps are apps such as Claude and ChatGPT."
 
 [service_unreachable]
 en = "Can't reach Muster's service"

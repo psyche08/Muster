@@ -971,7 +971,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             device,
             menu_epoch,
             update,
-        } => menu_bar::msg_catalog(state, device, menu_epoch, update),
+        } => menu_bar::msg_catalog(state, ctx, device, menu_epoch, update),
         Msg::Chat {
             token,
             device,

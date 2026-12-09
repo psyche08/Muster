@@ -14,7 +14,7 @@
 //! re-stamp their epoch and prune their sessions by the filter. The feed is
 //! kept only while the shell reports the status item shown.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -58,7 +58,8 @@ pub(crate) struct Menu {
     pub panel_open: bool,
     /// Bumped each time the panel opens: where focus goes is applied once.
     pub focus_id: u64,
-    /// The last DeviceInfo call to this Mac's daemon failed.
+    /// This Mac's daemon did not answer: the last DeviceInfo call failed,
+    /// or the connection the feed's watches use has closed.
     pub service_error: Option<String>,
     pub seen: Seen,
 }
@@ -176,7 +177,22 @@ impl Seen {
 pub(crate) struct FeedWatch {
     pub epoch: u64,
     pub _watch: Watch,
+    /// The watch on this Mac's own daemon: a page from it shows the daemon
+    /// answers.
+    pub local: bool,
+    /// The host refused this viewer. The watch has ended (`FEED`); opening
+    /// the panel or a network change asks again.
+    pub refused: bool,
 }
+
+/// The feed runs while every window is closed, so it asks less often than
+/// the main list: an older host without catalog streaming is polled once a
+/// minute, and a host that refuses is not asked again until the panel opens
+/// or the network changes.
+const FEED: super::agents::Pace = super::agents::Pace {
+    snapshot_secs: 60,
+    stop_on_refusal: true,
+};
 
 fn active(state: &State) -> bool {
     state.menu.supported && state.menu.status_item_shown
@@ -218,8 +234,8 @@ pub(super) fn sync(state: &mut State, ctx: &Ctx) {
     }
 }
 
-/// New connections for every feed watch (after a network change). The rows
-/// already known stay until the hosts answer.
+/// New connections for every feed watch (after a network change), refused
+/// ones included. The rows already known stay until the hosts answer.
 pub(super) fn restart(state: &mut State, ctx: &Ctx) {
     state.menu_watches.clear();
     sync(state, ctx);
@@ -229,13 +245,6 @@ fn open_watch(state: &mut State, ctx: &Ctx, member: v1::MemberView) {
     state.menu_epoch += 1;
     let epoch = state.menu_epoch;
     let (watch, token) = state.new_watch();
-    state.menu_watches.insert(
-        member.device_id.clone(),
-        FeedWatch {
-            epoch,
-            _watch: watch,
-        },
-    );
     // As the main list does: an explicitly local member goes through the
     // local socket even before this device's ID is loaded.
     let self_id = if member.is_self {
@@ -243,6 +252,15 @@ fn open_watch(state: &mut State, ctx: &Ctx, member: v1::MemberView) {
     } else {
         state.self_id.clone()
     };
+    state.menu_watches.insert(
+        member.device_id.clone(),
+        FeedWatch {
+            epoch,
+            _watch: watch,
+            local: member.device_id == self_id,
+            refused: false,
+        },
+    );
     let device = member.device_id.clone();
     super::agents::spawn_catalog_watch(
         ctx,
@@ -251,6 +269,7 @@ fn open_watch(state: &mut State, ctx: &Ctx, member: v1::MemberView) {
         self_id,
         Vec::new(),
         token,
+        FEED,
         move |update| Msg::MenuCatalog {
             device: device.clone(),
             menu_epoch: epoch,
@@ -259,21 +278,50 @@ fn open_watch(state: &mut State, ctx: &Ctx, member: v1::MemberView) {
     );
 }
 
-pub(super) fn msg_catalog(state: &mut State, device: String, epoch: u64, update: CatalogUpdate) {
-    if !state
+pub(super) fn msg_catalog(
+    state: &mut State,
+    ctx: &Ctx,
+    device: String,
+    epoch: u64,
+    update: CatalogUpdate,
+) {
+    let Some(local) = state
         .menu_watches
         .get(&device)
-        .is_some_and(|watch| watch.epoch == epoch)
-    {
+        .filter(|watch| watch.epoch == epoch)
+        .map(|watch| watch.local)
+    else {
         return;
-    }
+    };
     match update {
         CatalogUpdate::Page(Ok(page)) => {
+            if local {
+                daemon_answered(state);
+            }
             let sessions = super::agents::visible_agents(page.sessions);
             state.menu_sessions.insert(device, sessions);
         }
-        // The rows keep their last report while the watch reconnects.
-        CatalogUpdate::Page(Err(error)) => log::debug!("menu bar feed for {device}: {error}"),
+        // A definitive refusal: this viewer may no longer read the host's
+        // sessions, so they neither show nor count. Its watch has ended.
+        CatalogUpdate::Page(Err(Error::Unauthorized(reason))) => {
+            log::debug!("menu bar feed for {device}: refused: {reason}");
+            if let Some(watch) = state.menu_watches.get_mut(&device) {
+                watch.refused = true;
+            }
+            state.menu_sessions.remove(&device);
+        }
+        CatalogUpdate::Page(Err(error)) => {
+            log::debug!("menu bar feed for {device}: {error}");
+            // On a desktop every feed watch goes through this Mac's daemon,
+            // over one connection the core never reopens. Once it has
+            // closed, the daemon is gone, whether or not a DeviceInfo call
+            // has run since.
+            if ctx.backend.local().is_closed() {
+                state.menu.service_error = Some(error.to_string());
+            }
+            // Otherwise the rows keep their last report while the watch
+            // reconnects.
+        }
         CatalogUpdate::Unavailable(removed) => {
             if let Some(rows) = state.menu_sessions.get_mut(&device) {
                 rows.retain(|s| !removed.contains(&s.id));
@@ -287,8 +335,8 @@ pub(super) fn observe_info(state: &mut State, result: &Result<v1::DeviceInfo, Er
     state.menu.service_error = result.as_ref().err().map(|e| e.to_string());
 }
 
-/// The daemon spoke on its device watch: it is reachable again, even
-/// before the next DeviceInfo call.
+/// The daemon spoke on its device watch or answered the feed's watch on
+/// this Mac: it is reachable again, even before the next DeviceInfo call.
 pub(super) fn daemon_answered(state: &mut State) {
     state.menu.service_error = None;
 }
@@ -301,6 +349,8 @@ pub(super) fn panel(state: &mut State, ctx: &Ctx, panel: app::MenuPanel) {
     }
     if panel.open && !state.menu.panel_open {
         state.menu.focus_id += 1;
+        // The person is looking: a host that refused is asked again.
+        state.menu_watches.retain(|_, watch| !watch.refused);
     }
     state.menu.panel_open = panel.open;
     state.menu.status_item_shown = panel.status_item_shown;
@@ -478,14 +528,16 @@ fn service_state(state: &State) -> ServiceState {
     let Some(info) = &state.self_info else {
         return ServiceState::ServiceStarting;
     };
-    // A missing Accessibility grant is what opens the main window's setup
-    // page by itself (ADR 0227); the card sends the person there.
-    if info.platform == "macos"
-        && info
-            .state
-            .as_ref()
-            .is_some_and(|device| device.accessibility == "missing")
-    {
+    // The card stands for the main window's setup page while that page is
+    // open for a missing Accessibility grant (ADR 0227), so Open Muster
+    // always lands on it. A page the owner closed is closed here too, and
+    // the panel keeps its sessions. A grant that landed and waits for its
+    // restart is the page's business; it does not hide the panel's body.
+    let missing = info
+        .state
+        .as_ref()
+        .is_some_and(|device| device.accessibility == "missing");
+    if missing && crate::render::desktop_setup_visible(state) {
         return ServiceState::ServiceNeedsSetup;
     }
     ServiceState::ServiceReady
@@ -563,11 +615,16 @@ struct Feed {
 
 /// What a session shows in the panel, if anything. Waiting is never working
 /// (ADR 0411): only the host's `running` makes a row WORKING, and process
-/// liveness alone makes none.
-fn session_kind(session: &v1::AgentSession, seen: Option<u64>) -> Option<MenuSessionKind> {
+/// liveness alone makes none. `child_row_waits` says that a waiting
+/// descendant is a row of its own, so this session does not repeat it.
+fn session_kind(
+    session: &v1::AgentSession,
+    seen: Option<u64>,
+    child_row_waits: bool,
+) -> Option<MenuSessionKind> {
     Some(if session.state == "waiting_approval" {
         MenuSessionKind::MenuSessionNeedsApproval
-    } else if session.descendant_activity == "waiting_approval" {
+    } else if session.descendant_activity == "waiting_approval" && !child_row_waits {
         MenuSessionKind::MenuSessionSubagentNeedsYou
     } else if session.state == "running" {
         MenuSessionKind::MenuSessionWorking
@@ -578,6 +635,39 @@ fn session_kind(session: &v1::AgentSession, seen: Option<u64>) -> Option<MenuSes
     } else {
         return None;
     })
+}
+
+/// The sessions of one host whose waiting descendant is itself listed: a
+/// Claude subsession is a catalog row, and its host also raises the wait
+/// on every ancestor's `descendant_activity`. The child's NEEDS_APPROVAL
+/// says it once; its ancestors do not say it again. The walk is the
+/// host's (muster-agent `descendant_activity`): up through subagent and
+/// subsession links, within one provider, stopping at a cycle. A wait the
+/// host raised from a descendant that is not listed (a Codex subagent)
+/// still shows on the ancestor, unless a listed descendant waits too: the
+/// host reports one value, so the two cannot be told apart.
+fn ancestors_of_waiting_rows(sessions: &[v1::AgentSession]) -> HashSet<(&str, &str)> {
+    let by_id: HashMap<(&str, &str), &v1::AgentSession> = sessions
+        .iter()
+        .map(|s| ((s.provider.as_str(), s.id.as_str()), s))
+        .collect();
+    let nested =
+        |s: &v1::AgentSession| matches!(s.relationship.as_str(), "subagent" | "subsession");
+    let mut covered = HashSet::new();
+    for child in sessions.iter().filter(|s| s.state == "waiting_approval") {
+        let mut at = child;
+        while nested(at) {
+            let Some(parent) = by_id.get(&(at.provider.as_str(), at.parent_session_id.as_str()))
+            else {
+                break;
+            };
+            if !covered.insert((parent.provider.as_str(), parent.id.as_str())) {
+                break;
+            }
+            at = parent;
+        }
+    }
+    covered
 }
 
 fn kind_rank(kind: MenuSessionKind) -> u8 {
@@ -614,10 +704,14 @@ fn sessions(state: &State) -> Feed {
         // ADR 0366: an offline host's activity cannot be confirmed. Its
         // sessions are counted in one notice, never shown as working.
         let host_offline = state.offline(device);
+        let covered = ancestors_of_waiting_rows(sessions);
         let mut unconfirmed = 0;
         for session in sessions {
             let key = session_key(device, session);
-            let Some(kind) = session_kind(session, state.menu.seen.get(&key)) else {
+            let child_row_waits =
+                covered.contains(&(session.provider.as_str(), session.id.as_str()));
+            let Some(kind) = session_kind(session, state.menu.seen.get(&key), child_row_waits)
+            else {
                 continue;
             };
             if host_offline {

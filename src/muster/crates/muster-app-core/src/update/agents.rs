@@ -260,6 +260,7 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
             self_id,
             visible_sessions,
             token,
+            MAIN_LIST,
             move |update| match update {
                 CatalogUpdate::Page(result) => Msg::Agents {
                     epoch,
@@ -283,11 +284,29 @@ pub(crate) enum CatalogUpdate {
     Unavailable(Vec<String>),
 }
 
+/// How a catalog watch paces itself between connections.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Pace {
+    /// Seconds to wait after an older host answered with an `AgentList`
+    /// snapshot. Such a host pushes nothing, so this is its poll interval.
+    pub snapshot_secs: u64,
+    /// A refusal (`Unauthorized`) ends the watch after it is delivered,
+    /// instead of being asked again every 15 s.
+    pub stop_on_refusal: bool,
+}
+
+/// The main list's watches, which run only while it is shown.
+pub(super) const MAIN_LIST: Pace = Pace {
+    snapshot_secs: 3,
+    stop_on_refusal: false,
+};
+
 /// One catalog watch on `device`, reconnecting with backoff until `token`
 /// is cancelled. `deliver` turns each update into the message its owner
 /// expects: the main list's `Msg::Agents`, or the menu bar feed's
-/// `Msg::MenuCatalog` (ADR 0435). Sessions and sections are stamped with
-/// the device and its name.
+/// `Msg::MenuCatalog` (ADR 0435), and `pace` says how often each asks
+/// again. Sessions and sections are stamped with the device and its name.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_catalog_watch<F>(
     ctx: &Ctx,
     device: String,
@@ -295,6 +314,7 @@ pub(super) fn spawn_catalog_watch<F>(
     self_id: String,
     visible_sessions: Vec<String>,
     token: CancellationToken,
+    pace: Pace,
     deliver: F,
 ) where
     F: Fn(CatalogUpdate) -> Msg + Send + Sync + 'static,
@@ -403,7 +423,7 @@ pub(super) fn spawn_catalog_watch<F>(
                 .map_err(|_| Error::Unavailable("catalog snapshot timed out".into()))??;
                 if let Resp::AgentSessions(page) = snapshot {
                     let _ = tx.send(loop_message(deliver(CatalogUpdate::Page(Ok(stamp(page))))));
-                    retry = 3;
+                    retry = pace.snapshot_secs;
                     return Ok(());
                 }
                 Err(unexpected())
@@ -417,7 +437,11 @@ pub(super) fn spawn_catalog_watch<F>(
             }
             let Some(result) = result else { break };
             if let Err(error) = result {
+                let refused = matches!(error, Error::Unauthorized(_));
                 let _ = tx.send(loop_message(deliver(CatalogUpdate::Page(Err(error)))));
+                if refused && pace.stop_on_refusal {
+                    break;
+                }
             }
             tokio::select! {
                 _ = token.cancelled() => break,

@@ -42,9 +42,10 @@ dont_ask}`). The shared vocabulary is typed: `Tone`, `ActionRole`, `Confirm`,
 `MenuBarMode`, `MenuBarBadge`, `ServiceState`, `AttentionKind`,
 `DeskRightCode`, `MenuSessionKind` and `DeviceKindCode`. The messages
 `MenuAttentionRow`, `RightOption`, `AllowForm`, `MenuSessionRow`,
-`MenuHostNotice` and `MenuDeviceRow` follow ui-design §9.3. Shells branch
-on enums and `presentation`, never on text or action ids. All three field
-numbers were checked as unused on every local and `origin` branch.
+`MenuHostNotice` and `MenuDeviceRow` carry the typed menu bar projection
+that ADR 0421 records. Shells branch on enums and `presentation`, never on
+text or action ids. All three field numbers were checked as unused on every
+local and `origin` branch.
 
 **Gating.** `MenuBarView` exists only in a non-embedded core built for macOS
 (`Menu::supported`). Elsewhere `ViewModel.menu_bar` is absent and both
@@ -54,7 +55,7 @@ intents are ignored.
 `State::menu_watches`, one per reachable service device. It reuses the main
 list's watch loop (`agents::spawn_catalog_watch`, factored out of
 `load_catalog` with the same request, page bound, timeout, backoff and
-`AgentList` fallback). Its events arrive as
+`AgentList` fallback), at its own pace (below). Its events arrive as
 `Msg::MenuCatalog{device, menu_epoch, update}` and land in
 `State::menu_sessions`, never in `Msg::Agents`, `agents_epoch` or
 `state.agents.sessions`. Each watch gets a new `menu_epoch` value, and a
@@ -69,12 +70,32 @@ message from a replaced or dropped watch is ignored. The feed:
 - ends, and forgets its rows, when the shell reports the status item hidden,
   and on `cancel_all`.
 
-An offline host keeps its last report until it leaves the network.
+An offline host keeps its last report until it leaves the network. A
+transient error keeps a host's rows while its watch reconnects. A refusal
+(`Unauthorized`, for example when the host revoked this viewer's access) is
+definitive: the host's rows are dropped and count for nothing, and its
+watch ends. It is asked again when the panel opens or on
+`Lifecycle::NetworkChanged`.
+
+The feed paces itself for a process that runs while every window is
+closed (`agents::Pace`). The main list keeps its own pace, unchanged. An
+older host that has no catalog streaming answers with an `AgentList`
+snapshot and pushes nothing. The main list asks such a host again after
+3 s while it is shown; the feed asks once a minute. The feed never asks a
+host that refused it again by itself.
 
 **Sessions.** A session shows in the panel as:
 
 - NEEDS_APPROVAL when its state is `waiting_approval`;
-- SUBAGENT_NEEDS_YOU when its descendants are waiting;
+- SUBAGENT_NEEDS_YOU when its host reports a waiting descendant and no
+  listed descendant waits. A Claude subsession is listed in the catalog,
+  and its host also raises its wait on every ancestor's
+  `descendant_activity`. App-core walks the same links as the host
+  (subagent and subsession, within one provider). One approval is then one
+  row, the child's NEEDS_APPROVAL, and counts once; its ancestors show
+  only for their own state. The host reports one value per session, so an
+  ancestor with both a listed and an unlisted waiting descendant shows
+  only the listed one;
 - WORKING only when the host reports `running`;
 - FAILED_UNSEEN when its last turn failed after the viewer's watermark.
 
@@ -97,14 +118,31 @@ state directory, so it is per viewer and per Mac. It keeps at most 500
 entries, dropping the least recently set, and never moves an entry back in
 time.
 
-**Service.** The service is UNREACHABLE after a failed DeviceInfo call until
-the daemon speaks again (DeviceInfo, a network status or a device state),
-STARTING before the first DeviceInfo, NEEDS_SETUP while a Mac reports
-Accessibility missing (ADR 0227), and READY otherwise. A service card
-(`ATTENTION_SERVICE`, tone FAILED) offers Open Muster (PRIMARY,
-`RAISE_MAIN_WINDOW`). When the service is unreachable it also offers
-Restart Service, which goes through the existing gated desktop restart
-(`can_restart_desktop()`, ADR 0417) and shows its disabled reason.
+**Service.** The service is:
+
+- UNREACHABLE after a failed DeviceInfo call, or after a feed watch fails
+  while this Mac's daemon connection has closed. On a desktop every feed
+  watch goes through that one connection, which the core never reopens,
+  so the feed notices a stopped daemon while every window is closed and
+  no DeviceInfo call runs. It stays UNREACHABLE until the daemon speaks
+  again: DeviceInfo, a network status, a device state, or a page from the
+  feed's watch on this Mac;
+- STARTING before the first DeviceInfo;
+- NEEDS_SETUP while the main window's setup page is open for a missing
+  Accessibility grant (ADR 0227), by the same rule the main window uses
+  (`render::desktop_setup_visible`). Once the owner closes that page, the
+  panel is READY and keeps its sessions; showing the page again brings
+  the card back. A grant that landed and waits for its restart reopens the
+  page but does not hide the panel's body;
+- READY otherwise.
+
+A service card (`ATTENTION_SERVICE`, tone FAILED) offers Open Muster
+(PRIMARY, `RAISE_MAIN_WINDOW`), which therefore always lands on the open
+setup page. Its NEEDS_SETUP detail says what Accessibility enables:
+musterd drives this Mac's desktop agent apps with it, and their sessions
+are view-only until then. When the service is unreachable the card also
+offers Restart Service, which goes through the existing gated desktop
+restart (`can_restart_desktop()`, ADR 0417) and shows its disabled reason.
 
 **Header, badge and devices.**
 
@@ -133,15 +171,26 @@ as in `timeline.toml`.
 - **Keep the watermark in the daemon.** The daemon would have to share it
   between viewers, but whether a failure was seen is a per-viewer fact.
   Kept in the app's state directory.
-- **Project the section order in Rust.** The order is fixed presentation
-  (ui-design §3.1). Rust orders the rows within a section; Swift keeps the
-  sections in order.
+- **Project the section order in Rust.** The section order is fixed
+  presentation in the shell (ADR 0421; drawn by ADR 0437). Rust orders and
+  caps the rows within each section.
+- **Keep Accessibility out of the service state** and show it only as a
+  permission row (ADR 0436). The card would then not point at the main
+  window's setup page, which the main window opens by itself for that
+  grant. Rejected for now; the card follows the page's own rule, so it
+  never hides the sessions once the owner closed the page.
 
 ## Consequences
 
 - While the status item is shown, a desktop core holds one more catalog
   watch per reachable host, also while every window is closed. Each is
-  bounded by the main list's page size.
+  bounded by the main list's page size. A current host pushes changes
+  only. An older host without catalog streaming costs one `AgentList`
+  page per minute, so its panel rows can be up to a minute old. A host
+  that refused the viewer costs nothing until the panel opens.
+- `agents::spawn_catalog_watch` takes a `Pace`. The main list's
+  (`MAIN_LIST`: 3 s after a snapshot, refusals retried with the usual
+  backoff) is what it did before.
 - `agents::load_catalog` now spawns through `spawn_catalog_watch`. The main
   list's messages, epoch and fallback are unchanged.
 - `catalog::client_label` and `catalog::list_activity` are crate-visible so
@@ -158,7 +207,8 @@ as in `timeline.toml`.
 ### Source and narrow checks (this Mac, serial, under the build lock)
 
 Each check ran in one `lockf` invocation after `cargo clean -p` on the
-workspace crates `muster-app-core` depends on. The shared target directory
+workspace crates `muster-app-core` depends on. They ran again after the
+review fixes, with the results below. The shared target directory
 had carried other worktrees' builds of `muster-core` and `muster-proto`.
 
 - `cargo check -p muster-proto -p muster-app-core -p muster-i18n --tests`:
@@ -167,9 +217,10 @@ had carried other worktrees' builds of `muster-core` and `muster-proto`.
   no warnings in the changed code. Earlier warnings remain in `muster-agent`
   (`clone_on_copy`), `musterd` (two) and `muster-app-core`'s
   `desktop_startup.rs` test.
-- `cargo test -p muster-app-core --lib menu_bar::`: 19 passed:
+- `cargo test -p muster-app-core --lib menu_bar::`: 26 passed:
   - `caps_rows_and_counts_more`;
   - `session_rows_put_needs_you_first_then_working`;
+  - `waiting_subsession_counts_once`;
   - `badge_priority_over_every_combination`: 4 × 4 badge sources, then
     four session mixes against four service states;
   - `waiting_has_no_progress_and_running_does`;
@@ -177,13 +228,19 @@ had carried other worktrees' builds of `muster-core` and `muster-proto`.
   - `offline_host_gives_one_notice_and_no_rows`;
   - `devices_follow_presence_order`;
   - `every_attention_row_has_one_primary_at_most`;
+  - `closed_setup_page_keeps_the_sessions`;
   - `restart_service_uses_the_gated_restart`;
   - `service_card_clears_when_the_daemon_answers`;
+  - `closed_daemon_connection_shows_unreachable`;
   - `dismissed_failure_stays_hidden_until_a_newer_one`;
   - `watermark_keeps_the_newest_500`;
   - `ambient_watch_survives_background`;
   - `feed_survives_background_while_main_list_watches_all`;
   - `feed_survives_filter_change`;
+  - `refusing_host_drops_its_rows_until_asked_again`;
+  - `network_change_reconnects_every_watch_and_keeps_rows`;
+  - `offline_host_keeps_its_report_until_it_leaves`;
+  - `spawned_watch_delivers_its_device_and_epoch`;
   - `open_feed_only_session_opens_chat`;
   - `open_after_background_opens_chat`;
   - `open_from_panel_uses_same_draft_key`;
@@ -200,7 +257,11 @@ had carried other worktrees' builds of `muster-core` and `muster-proto`.
 The tests live in `src/update/menu_bar/tests.rs`, not the planned
 `tests/menu_bar.rs`. The projection and the feed are crate-private, and the
 feed tests drive the reducer with an embedded test backend and synthetic
-devices (Mac-A, Mac-B, Mac-C). The watches they open are never polled.
+devices (Mac-A, Mac-B, Mac-C). The watches they open are never polled,
+except in `spawned_watch_delivers_its_device_and_epoch`. That test reads
+the loop while the watches run: the backend refuses the synthetic remote
+device IDs at once, and each refusal arrives as `Msg::MenuCatalog` with
+its watch's device and epoch.
 
 ### Coordinator checks still to run
 
@@ -214,7 +275,12 @@ devices (Mac-A, Mac-B, Mac-C). The watches they open are never polled.
 ### Not verified
 
 - Catalog volume when several hosts each report a full page, and hosts on
-  older Muster versions, which take the `AgentList` fallback.
+  older Muster versions, which take the `AgentList` fallback (now polled
+  once a minute by the feed). No test runs a watch against a host that
+  answers, refuses, or takes the fallback.
+- A real musterd stopping. In `muster-rpc`, end of file on the socket
+  closes the client, which is what the feed checks; the test closes the
+  client itself.
 - The HarmonyOS proto module, not regenerated in this slice.
 - Device acceptance: none in this slice, which has no UI. U2 runs with
   ADR 0437.
