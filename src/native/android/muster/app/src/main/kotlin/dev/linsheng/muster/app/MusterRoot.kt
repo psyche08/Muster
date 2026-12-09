@@ -56,6 +56,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,7 +64,7 @@ import dev.linsheng.muster.app.display.FlexPreference
 import dev.linsheng.muster.app.display.FoldDisplay
 import dev.linsheng.muster.app.display.WorkspaceArea
 import dev.linsheng.muster.app.display.WorkspaceLayout
-import dev.linsheng.muster.app.display.title
+import dev.linsheng.muster.app.display.titleRes
 import dev.linsheng.muster.app.display.workspaceLayout
 import dev.linsheng.muster.app.input.KeyboardHost
 import dev.linsheng.muster.app.input.KeyboardPrefs
@@ -153,12 +154,12 @@ fun MusterRoot(model: MusterModel) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
-                        Text(activeSettingsGroup?.title ?: title(vm), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(activeSettingsGroup?.let { stringResource(it.title) } ?: title(vm), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
                     if (showsBack) {
-                        IconButton(onClick = navigateBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                        IconButton(onClick = navigateBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back)) }
                     }
                 },
                 actions = {
@@ -166,14 +167,14 @@ fun MusterRoot(model: MusterModel) {
                     if (showsLayout) LayoutMenu(model.display, preference)
                     when (vm.screen) {
                         Screen.CHAT -> ChatActions(core, vm) { chatOptions = true }
-                        Screen.TERMINAL -> IconButton(onClick = { core.closeTerminal() }) { Icon(Icons.Default.Close, "Close") }
+                        Screen.TERMINAL -> IconButton(onClick = { core.closeTerminal() }) { Icon(Icons.Default.Close, stringResource(R.string.common_close)) }
                         else -> {}
                     }
                     // Settings holds invites and join approvals; the badge says one waits.
                     if (atRoot) {
                         IconButton(onClick = { core.navigate(Screen.SETTINGS) }) {
                             BadgedBox(badge = { if (vm.pendingList.isNotEmpty()) Badge() }) {
-                                Icon(Icons.Default.Settings, if (vm.pendingList.isNotEmpty()) "Settings, a device is waiting to join" else "Settings")
+                                Icon(Icons.Default.Settings, stringResource(if (vm.pendingList.isNotEmpty()) R.string.settings_join_waiting else R.string.settings_title))
                             }
                         }
                     }
@@ -183,7 +184,7 @@ fun MusterRoot(model: MusterModel) {
         // The in-app keyboard sits below the content like an IME would, so the
         // workspace shrinks above it and the half-fold layout counts its height.
         bottomBar = {
-            keyboardSession?.let { session -> MusterKeyboard(session.target, session.enterLabel, session.compact) }
+            keyboardSession?.let { session -> MusterKeyboard(session.target, session.enter, session.compact) }
         },
     ) { padding ->
         Box(
@@ -240,18 +241,20 @@ private fun ScreenContent(core: MusterCore, vm: ViewModel, model: MusterModel, s
         Screen.FILES -> FilesScreen(core, vm)
         Screen.FILE -> FileScreen(core, vm)
         Screen.GIT -> GitScreen(core, vm)
-        else -> Text("Unknown screen", Modifier.padding(24.dp))
+        else -> Text(stringResource(R.string.common_unknown_screen), Modifier.padding(24.dp))
     }
 }
 
 /** The right pane of a split workspace before anything is chosen. */
 @Composable
 private fun WorkspaceWelcome(workspace: Screen) {
-    val text = when (workspace) {
-        Screen.TERMINALS -> "Choose a terminal on the left to watch it and type into it."
-        Screen.DESKTOP_CHATS -> "Choose a conversation on the left, or start a new one. It is shown in the desktop app on a Mac, and its replies are read from there."
-        else -> "Choose a Claude or Codex session on the left to follow it and send it messages."
-    }
+    val text = stringResource(
+        when (workspace) {
+            Screen.TERMINALS -> R.string.workspace_welcome_terminals
+            Screen.DESKTOP_CHATS -> R.string.workspace_welcome_desktop_chats
+            else -> R.string.workspace_welcome_agents
+        },
+    )
     Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(Icons.Default.ViewAgenda, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(text, Modifier.padding(top = 12.dp).widthIn(max = 420.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -262,11 +265,11 @@ private fun WorkspaceWelcome(workspace: Screen) {
 @Composable
 private fun LayoutMenu(display: FoldDisplay, preference: FlexPreference) {
     var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) { Icon(Icons.Default.ViewAgenda, "Layout") }
+    IconButton(onClick = { open = true }) { Icon(Icons.Default.ViewAgenda, stringResource(R.string.display_layout)) }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         FlexPreference.entries.forEach { option ->
             DropdownMenuItem(
-                text = { Text(option.title) },
+                text = { Text(stringResource(option.titleRes)) },
                 leadingIcon = { if (option == preference) Icon(Icons.Default.Check, null) },
                 onClick = { open = false; display.select(option) },
             )
@@ -274,22 +277,23 @@ private fun LayoutMenu(display: FoldDisplay, preference: FlexPreference) {
     }
 }
 
+@Composable
 private fun title(vm: ViewModel): String = when (vm.screen) {
-    Screen.ONBOARDING -> "Welcome"
-    Screen.INVITE -> "Invite a device"
-    Screen.JOIN -> "Joining"
-    Screen.DEVICE -> vm.network.membersList.firstOrNull { it.deviceId == vm.selectedDevice }?.name ?: "Device"
-    Screen.AGENTS, Screen.HOME -> "Agents"
-    Screen.CHAT -> vm.chat.session.title.ifEmpty { "Chat" }
-    Screen.DESKTOP_CHATS -> "Chat"
-    Screen.TERMINALS -> "Terminals"
-    Screen.TERMINAL -> if (vm.terminal.session.isEmpty()) "Terminal" else "${vm.terminal.source} · ${vm.terminal.session.take(8)}"
-    Screen.BROWSER -> "Agent Halo Browser"
-    Screen.SETTINGS -> "Settings"
-    Screen.FILES -> vm.files.path.ifEmpty { "Files" }
+    Screen.ONBOARDING -> stringResource(R.string.title_welcome)
+    Screen.INVITE -> stringResource(R.string.title_invite_device)
+    Screen.JOIN -> stringResource(R.string.title_joining)
+    Screen.DEVICE -> vm.network.membersList.firstOrNull { it.deviceId == vm.selectedDevice }?.name ?: stringResource(R.string.title_device)
+    Screen.AGENTS, Screen.HOME -> stringResource(R.string.workspace_agents)
+    Screen.CHAT -> vm.chat.session.title.ifEmpty { stringResource(R.string.title_chat) }
+    Screen.DESKTOP_CHATS -> stringResource(R.string.title_chat)
+    Screen.TERMINALS -> stringResource(R.string.workspace_terminals)
+    Screen.TERMINAL -> if (vm.terminal.session.isEmpty()) stringResource(R.string.title_terminal) else "${vm.terminal.source} · ${vm.terminal.session.take(8)}"
+    Screen.BROWSER -> "Agent Halo Browser" // i18n: product name, the same in both languages
+    Screen.SETTINGS -> stringResource(R.string.settings_title)
+    Screen.FILES -> vm.files.path.ifEmpty { stringResource(R.string.title_files) }
     Screen.FILE -> vm.file.path
-    Screen.GIT -> if (vm.git.diffCommit.isEmpty()) "Git log" else vm.git.diffCommit.take(8)
-    else -> "Muster"
+    Screen.GIT -> if (vm.git.diffCommit.isEmpty()) stringResource(R.string.title_git_log) else vm.git.diffCommit.take(8)
+    else -> "Muster" // i18n: brand
 }
 
 /** A conversation's actions, as the Apple shells offer them. */
@@ -298,17 +302,17 @@ private fun ChatActions(core: MusterCore, vm: ViewModel, options: () -> Unit) {
     val chat = vm.chat
     if (!chat.canChooseModel && !chat.canBrowseFiles && !chat.canInterrupt) return
     var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "Conversation actions") }
+    IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.chat_actions)) }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         if (chat.canChooseModel) {
-            DropdownMenuItem(text = { Text("Model and effort") }, onClick = { open = false; options() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.chat_model_and_effort)) }, onClick = { open = false; options() })
         }
         if (chat.canBrowseFiles) {
-            DropdownMenuItem(text = { Text("Files") }, onClick = { open = false; core.openFiles() })
-            DropdownMenuItem(text = { Text("Git") }, onClick = { open = false; core.openGit() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.title_files)) }, onClick = { open = false; core.openFiles() })
+            DropdownMenuItem(text = { Text("Git") }, onClick = { open = false; core.openGit() }) // i18n: product name
         }
         if (chat.canInterrupt) {
-            DropdownMenuItem(text = { Text("Stop") }, onClick = { open = false; core.agentInterrupt() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.common_stop)) }, onClick = { open = false; core.agentInterrupt() })
         }
     }
 }

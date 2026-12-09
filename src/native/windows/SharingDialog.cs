@@ -4,19 +4,19 @@ namespace Muster.Windows;
 
 internal sealed class SharingDialog : Form
 {
-    readonly CheckBox agent = Option("Share agent sessions and chats");
-    readonly CheckBox terminal = Option("Share terminals");
-    readonly CheckBox tasks = Option("Accept external scheduler tasks");
-    readonly CheckBox locked = Option("Allow control while the screen is locked");
-    readonly CheckBox clearPorts = Option("Clear saved local open ports");
-    readonly TextBox origin = new() { Width = 400, AccessibleName = "Shared web origin", PlaceholderText = "https://example.org" };
+    readonly CheckBox agent = Option(L.T("sharing_share_agents"));
+    readonly CheckBox terminal = Option(L.T("sharing_share_terminals"));
+    readonly CheckBox tasks = Option(L.T("sharing_accept_tasks"));
+    readonly CheckBox locked = Option(L.T("sharing_allow_locked"));
+    readonly CheckBox clearPorts = Option(L.T("sharing_clear_ports"));
+    readonly TextBox origin = new() { Width = 400, AccessibleName = L.T("sharing_web_origin_label"), PlaceholderText = "https://example.org" }; // i18n: example URL
     readonly TextBox apps = new() { Multiline = true, Width = 400, Height = 84,
-        AccessibleName = "Allowed application identifiers", ScrollBars = ScrollBars.Vertical };
+        AccessibleName = L.T("sharing_app_identifiers"), ScrollBars = ScrollBars.Vertical };
     static CheckBox Option(string text) => new() { AutoSize = true, Text = text };
 
     public SharingDialog(Policy original, bool basic)
     {
-        Text = "Local service permissions";
+        Text = L.T("sharing_permissions_title");
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(470, 440);
         var fields = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true,
@@ -28,18 +28,18 @@ internal sealed class SharingDialog : Form
         origin.Text = original.WebWindow?.Origin ?? "";
         apps.Lines = original.AxAllowlist.ToArray();
         fields.Controls.AddRange([agent, terminal, tasks, locked,
-            new Label { Text = "Shared web origin (empty to close)", AutoSize = true }, origin,
-            new Label { Text = "Allowed application identifiers, one per line", AutoSize = true }, apps]);
+            new Label { Text = L.T("sharing_web_origin_hint"), AutoSize = true }, origin,
+            new Label { Text = L.T("sharing_app_identifiers_hint"), AutoSize = true }, apps]);
         if (basic && original.OpenPorts.Count > 0)
         {
-            fields.Controls.Add(new Label { Text = "Saved open ports: " + string.Join(", ", original.OpenPorts),
+            fields.Controls.Add(new Label { Text = L.F("sharing_saved_ports", string.Join(", ", original.OpenPorts)),
                 AutoSize = true, MaximumSize = new Size(400, 0) });
             fields.Controls.Add(clearPorts);
         }
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true,
             FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
-        var save = new Button { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+        var save = new Button { Text = L.T("common_save"), DialogResult = DialogResult.OK, AutoSize = true };
+        var cancel = new Button { Text = L.T("common_cancel"), DialogResult = DialogResult.Cancel, AutoSize = true };
         buttons.Controls.AddRange([save, cancel]);
         Controls.Add(fields);
         Controls.Add(buttons);

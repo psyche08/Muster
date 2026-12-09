@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,17 +67,17 @@ fun FileScreen(core: MusterCore, vm: ViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(if (file.isDiff) "Recorded turn changes" else "Current file contents", style = MaterialTheme.typography.bodySmall, color = secondary)
-                if (file.truncated) Text("Preview truncated", style = MaterialTheme.typography.bodySmall, color = Color(0xFFFB8C00))
+                Text(stringResource(if (file.isDiff) R.string.file_recorded_changes else R.string.file_current_contents), style = MaterialTheme.typography.bodySmall, color = secondary)
+                if (file.truncated) Text(stringResource(R.string.file_preview_truncated), style = MaterialTheme.typography.bodySmall, color = Color(0xFFFB8C00))
             }
             if (file.isDiff && file.currentPath.isNotEmpty()) {
-                TextButton(onClick = { core.openFile(file.currentPath) }) { Text("Current file") }
+                TextButton(onClick = { core.openFile(file.currentPath) }) { Text(stringResource(R.string.file_current_file)) }
             }
         }
         when {
             file.loading -> CircularProgressIndicator(Modifier.padding(16.dp))
-            file.error.isNotEmpty() -> Text("Preview unavailable: ${file.error}", Modifier.padding(16.dp), color = secondary)
-            !file.content.isValidUtf8 -> Text("Binary file: ${bytesText(file.content.size().toLong())} of binary data", Modifier.padding(16.dp), color = secondary)
+            file.error.isNotEmpty() -> Text(stringResource(R.string.file_preview_unavailable, file.error), Modifier.padding(16.dp), color = secondary)
+            !file.content.isValidUtf8 -> Text(stringResource(R.string.file_binary, bytesText(file.content.size().toLong())), Modifier.padding(16.dp), color = secondary)
             else -> SourcePreview(file.content.toStringUtf8(), file.isDiff, Modifier.weight(1f))
         }
     }

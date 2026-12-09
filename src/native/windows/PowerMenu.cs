@@ -14,8 +14,8 @@ internal sealed class PowerMenu : MenuStrip
     [DllImport("kernel32.dll")]
     static extern uint SetThreadExecutionState(uint flags);
 
-    readonly ToolStripMenuItem awake = new("Keep Awake");
-    readonly ToolStripMenuItem display = new("Keep Screen On");
+    readonly ToolStripMenuItem awake = new(L.T("power_keep_awake"));
+    readonly ToolStripMenuItem display = new(L.T("power_keep_screen_on"));
     readonly ToolStripMenuItem error = new() { Enabled = false, Visible = false };
     readonly string key;
     int choice = SystemFlag;
@@ -24,7 +24,7 @@ internal sealed class PowerMenu : MenuStrip
     internal PowerMenu(string key)
     {
         this.key = key;
-        var power = new ToolStripMenuItem("&Power");
+        var power = new ToolStripMenuItem(L.T("power_menu"));
         Items.Add(power);
         power.DropDownItems.AddRange([awake, display, error]);
         awake.Click += (_, _) => Apply(choice ^ SystemFlag, save: true);
@@ -37,7 +37,7 @@ internal sealed class PowerMenu : MenuStrip
         }
         catch (Exception ex) when (IsPreferenceError(ex))
         {
-            ShowError("Could not read power preference: " + ex.Message);
+            ShowError(L.F("power_read_failed", ex.Message));
         }
         Apply(choice, save: false);
     }
@@ -56,7 +56,7 @@ internal sealed class PowerMenu : MenuStrip
         uint previous = SetThreadExecutionState(Continuous | (keepAwake ? (uint)next : 0));
         if (previous == 0)
         {
-            ShowError("Windows could not apply the power request.");
+            ShowError(L.T("power_apply_failed"));
             display.Enabled = awake.Checked;
             return;
         }
@@ -73,7 +73,7 @@ internal sealed class PowerMenu : MenuStrip
         }
         catch (Exception ex) when (IsPreferenceError(ex))
         {
-            ShowError("Applied for this run. Could not save power preference: " + ex.Message);
+            ShowError(L.F("power_save_failed", ex.Message));
         }
     }
 

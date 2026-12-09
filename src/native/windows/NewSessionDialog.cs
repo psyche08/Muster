@@ -15,44 +15,43 @@ internal sealed class NewSessionDialog : Form
     }
     sealed record Folder(string Name, string Path, bool Repository)
     {
-        public override string ToString() => Repository ? Name + "    git" : Name;
+        public override string ToString() => Repository ? Name + "    git" : Name; // i18n: git marks a repository
     }
 
     readonly Action<Intent> send;
-    readonly ComboBox device = Picker("Device"), provider = Picker("Provider");
+    readonly ComboBox device = Picker("Device", L.T("common_device")), provider = Picker("Provider", L.T("new_session_provider"));
     readonly Label folderLabel = Caption("");
     readonly TextBox directory = new() { Name = "Directory", Dock = DockStyle.Fill };
     readonly Button browse = new() { Name = "Browse", AutoSize = true };
-    readonly Label placesLabel = Caption("Recent, projects and environments");
-    readonly ListView places = new() { Name = "Places", AccessibleName = "Recent, projects and environments",
+    readonly Label placesLabel = Caption(L.T("new_session_places"));
+    readonly ListView places = new() { Name = "Places", AccessibleName = L.T("new_session_places"),
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false,
         HeaderStyle = ColumnHeaderStyle.Nonclickable, Height = 120 };
     readonly TextBox model = new() { Name = "Model", Dock = DockStyle.Fill };
-    readonly Button models = new() { Name = "Models", Text = "Choose ▾", AccessibleName = "Choose a model", AutoSize = true };
-    readonly CheckBox catboss = new() { Name = "CatBoss", Text = "Use the CatBoss gateway", AutoSize = true };
+    readonly Button models = new() { Name = "Models", Text = L.T("new_session_choose") + " ▾", AccessibleName = L.T("new_session_choose_model"), AutoSize = true };
+    readonly CheckBox catboss = new() { Name = "CatBoss", Text = L.T("new_session_use_catboss"), AutoSize = true };
     readonly Label modelHelp = Caption("");
-    readonly Label promptLabel = Caption("First message"), promptHelp = Caption(
-        "Opens a new session in the app on that Mac and sends this message. Muster checks your Locked Use permission when that Mac is locked.");
-    readonly TextBox prompt = new() { Name = "Prompt", AccessibleName = "First message", Dock = DockStyle.Fill,
+    readonly Label promptLabel = Caption(L.T("new_session_first_message")), promptHelp = Caption(L.T("new_session_prompt_help"));
+    readonly TextBox prompt = new() { Name = "Prompt", AccessibleName = L.T("new_session_first_message"), Dock = DockStyle.Fill,
         Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, MinimumSize = new Size(0, 80) };
-    readonly Button create = new() { Name = "Create", Text = "Create", AutoSize = true };
-    readonly Button cancel = new() { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+    readonly Button create = new() { Name = "Create", Text = L.T("new_session_create"), AutoSize = true };
+    readonly Button cancel = new() { Text = L.T("common_cancel"), DialogResult = DialogResult.Cancel, AutoSize = true };
     readonly Panel fields = new() { Name = "NewSessionFields", Dock = DockStyle.Fill };
     readonly Panel folders = new() { Name = "FolderBrowser", Dock = DockStyle.Fill, Visible = false };
     readonly Label folderPath = new() { Name = "FolderPath", Dock = DockStyle.Top, AutoEllipsis = true,
         Font = WorkspaceStyle.SecondaryFont, Padding = new Padding(0, 0, 0, 6) };
     readonly Label folderNotice = new() { Name = "FolderNotice", Dock = DockStyle.Top, AutoSize = true,
         ForeColor = WorkspaceStyle.Muted, Padding = new Padding(0, 4, 0, 4), MaximumSize = new Size(440, 0) };
-    readonly ListBox entries = new() { Name = "Folders", AccessibleName = "Sub-folders", Dock = DockStyle.Fill,
+    readonly ListBox entries = new() { Name = "Folders", AccessibleName = L.T("new_session_sub_folders"), Dock = DockStyle.Fill,
         IntegralHeight = false };
-    readonly Button up = new() { Name = "Up", AutoSize = true }, home = new() { Name = "Home", Text = "Home", AutoSize = true };
-    readonly Button use = new() { Name = "UseFolder", Text = "Use this folder", AutoSize = true };
-    readonly Button back = new() { Name = "BackToForm", Text = "Back", AutoSize = true };
+    readonly Button up = new() { Name = "Up", AutoSize = true }, home = new() { Name = "Home", Text = L.T("new_session_home_folder"), AutoSize = true };
+    readonly Button use = new() { Name = "UseFolder", Text = L.T("new_session_use_folder"), AutoSize = true };
+    readonly Button back = new() { Name = "BackToForm", Text = L.T("common_back"), AutoSize = true };
     NewSessionView form;
     bool rendering;
 
-    static ComboBox Picker(string name) => new()
-        { Name = name, AccessibleName = name, Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
+    static ComboBox Picker(string name, string label) => new()
+        { Name = name, AccessibleName = label, Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     static Label Caption(string text) => new() { Text = text, AutoSize = true, MaximumSize = new Size(440, 0) };
 
     public NewSessionDialog(NewSessionView form, NativeCreate? draft, Action<Intent> send)
@@ -60,7 +59,7 @@ internal sealed class NewSessionDialog : Form
         SuspendLayout();
         this.form = form;
         this.send = send;
-        Text = "New session";
+        Text = L.T("agent_new_session");
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
@@ -96,23 +95,24 @@ internal sealed class NewSessionDialog : Form
             row.Controls.Add(side, 1, 0);
             return row;
         }
-        Field("Device", device);
-        Field("Provider", provider);
+        Field(L.T("common_device"), device);
+        Field(L.T("new_session_provider"), provider);
         Add(folderLabel);
-        directory.AccessibleName = "Folder";
+        directory.AccessibleName = L.T("new_session_folder");
         Add(directory);
         browse.Anchor = AnchorStyles.Left;
         Add(browse);
         Add(placesLabel);
         Add(places);
-        model.AccessibleName = "Model";
-        Field("Model", Row(model, models));
+        model.AccessibleName = L.T("chat_options_model");
+        Field(L.T("chat_options_model"), Row(model, models));
         Add(catboss);
         Add(modelHelp);
         Add(promptLabel);
         Add(prompt);
         Add(promptHelp);
-        places.Columns.AddRange([new() { Text = "Name" }, new() { Text = "Kind" }, new() { Text = "Folder" }]);
+        places.Columns.AddRange([new() { Text = L.T("device_field_name") }, new() { Text = L.T("device_field_kind") },
+            new() { Text = L.T("new_session_folder") }]);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true,
                                            FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(6) };
         buttons.Controls.AddRange([create, cancel]);
@@ -152,7 +152,7 @@ internal sealed class NewSessionDialog : Form
         models.Click += (_, _) =>
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Provider default", null, (_, _) => model.Text = "");
+            menu.Items.Add(L.T("new_session_provider_default"), null, (_, _) => model.Text = "");
             foreach (string name in this.form.Models)
                 menu.Items.Add(name, null, (_, _) => model.Text = name);
             menu.ShowBelow(models);
@@ -230,11 +230,9 @@ internal sealed class NewSessionDialog : Form
 
     void ShowModel()
     {
-        model.PlaceholderText = catboss.Checked ? "CatBoss model ID" : "Model (provider default)";
+        model.PlaceholderText = catboss.Checked ? L.T("new_session_catboss_model") : L.T("new_session_model_placeholder");
         models.Visible = form.Models.Count > 0 && !catboss.Checked;
-        modelHelp.Text = catboss.Checked
-            ? "The session runs through the CatBoss gateway on that device with this model."
-            : "Leave empty for the provider's own default. The list shows models this provider offered before.";
+        modelHelp.Text = catboss.Checked ? L.T("new_session_catboss_help") : L.T("new_session_model_help");
     }
 
     void MarkPlace()
@@ -286,13 +284,13 @@ internal sealed class NewSessionDialog : Form
         try
         {
             var target = Device;
-            Fill(device, form.Devices.Select(d => new Choice(d.DeviceId, d.IsSelf ? $"{d.Name} (this device)" : d.Name)).ToArray(),
+            Fill(device, form.Devices.Select(d => new Choice(d.DeviceId, d.IsSelf ? L.F("device_name_this_device", d.Name) : d.Name)).ToArray(),
                  c => c.Id == form.DeviceId);
             Fill(provider, target?.Providers.Select(p => new Choice(p.Id, p.Label)).ToArray() ?? [],
                  c => c.Id == form.Provider);
-            string where = target?.Name ?? "the device";
-            folderLabel.Text = $"Absolute folder on {where}";
-            browse.Text = $"Browse folders on {where}";
+            string where = target?.Name ?? L.T("new_session_the_device");
+            folderLabel.Text = L.F("new_session_folder_on", where);
+            browse.Text = L.F("new_session_browse_on", where);
             browse.Visible = form.CanBrowse;
             if (!PlacesEqual(form.Places))
             {
@@ -309,16 +307,16 @@ internal sealed class NewSessionDialog : Form
             promptLabel.Visible = prompt.Visible = promptHelp.Visible = needsPrompt;
 
             var listing = form.Browser ?? new NewSessionBrowser();
-            folderPath.Text = listing.Path.Length == 0 ? "Folders" : listing.Path;
+            folderPath.Text = listing.Path.Length == 0 ? L.T("new_session_folders") : listing.Path;
             up.Visible = listing.Parent.Length > 0;
-            up.Text = "Up to " + FolderName(listing.Parent);
+            up.Text = L.F("new_session_up_to", FolderName(listing.Parent));
             home.Visible = listing.Home.Length > 0 && listing.Home != listing.Path;
             var notices = new List<string>();
             if (listing.Error.Length > 0) notices.Add(listing.Error);
-            if (listing.Loading && listing.Entries.Count == 0) notices.Add("Loading folders…");
-            if (listing.Truncated) notices.Add("Only the first 500 folders are shown; type the path to go further.");
+            if (listing.Loading && listing.Entries.Count == 0) notices.Add(L.T("new_session_loading_folders"));
+            if (listing.Truncated) notices.Add(L.F("new_session_folders_truncated", 500));
             if (listing.Entries.Count == 0 && !listing.Loading && listing.Error.Length == 0 && listing.Path.Length > 0)
-                notices.Add("No sub-folders");
+                notices.Add(L.T("new_session_no_sub_folders"));
             folderNotice.Text = string.Join(Environment.NewLine, notices);
             folderNotice.Visible = notices.Count > 0;
             var rows = listing.Entries.Select(entry => new Folder(entry.Name, entry.Path, entry.Repository)).ToArray();

@@ -2,8 +2,10 @@ package dev.linsheng.muster.app.display
 
 import android.app.Activity
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+import dev.linsheng.muster.app.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -54,10 +56,11 @@ class FoldDisplay(context: Context) {
 }
 
 /** The layout choices as the menu and Settings name them. */
-val FlexPreference.title: String
+@get:StringRes
+val FlexPreference.titleRes: Int
     get() = when (this) {
-        FlexPreference.AUTOMATIC -> "Automatic"
-        FlexPreference.ALWAYS -> "Top and bottom"
-        FlexPreference.SIDE -> "Side by side"
-        FlexPreference.DISABLED -> "Single pane"
+        FlexPreference.AUTOMATIC -> R.string.display_layout_automatic
+        FlexPreference.ALWAYS -> R.string.display_layout_stacked
+        FlexPreference.SIDE -> R.string.display_layout_side
+        FlexPreference.DISABLED -> R.string.display_layout_single
     }

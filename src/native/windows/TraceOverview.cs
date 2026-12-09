@@ -13,7 +13,7 @@ internal sealed class TraceOverview : Control
     public TraceOverview()
     {
         DoubleBuffered = true;
-        AccessibleName = "Trace overview";
+        AccessibleName = L.T("trace_overview");
         SetStyle(ControlStyles.ResizeRedraw, true);
     }
 
@@ -43,7 +43,7 @@ internal sealed class TraceOverview : Control
             double start = byTime ? (double)((s.StartedUnix - first) / (last - first)) : (double)i / records.Length;
             double width = byTime ? (double)((s.DurationKnown ? s.DurationSeconds : 0) / (last - first)) : 1d / records.Length;
             return new Bar(s.Id, s.Kind switch { "reasoning" => 1, "tool" => 2, _ => 0 }, start, width,
-                s.Kind == "turn" && s.Title == "User message");
+                s.Kind == "turn" && s.Title == "User message"); // i18n: protocol literal from muster-app-core trace.rs; TraceSpan has no id for it
         }).ToArray();
     }
 
@@ -66,11 +66,11 @@ internal sealed class TraceOverview : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        string[] labels = ["Turn", "Think", "Tools"];
+        string[] labels = [L.T("trace_lane_turn"), L.T("trace_lane_think"), L.T("trace_lane_tools")];
         for (int i = 0; i < labels.Length; i++)
             TextRenderer.DrawText(e.Graphics, labels[i], Font, new Point(0, Height * i / 3), ForeColor);
         if (noTiming)
-            TextRenderer.DrawText(e.Graphics, "No recorded times", Font, new Point(LogicalToDeviceUnits(50), Height / 3), ForeColor);
+            TextRenderer.DrawText(e.Graphics, L.T("trace_no_times"), Font, new Point(LogicalToDeviceUnits(50), Height / 3), ForeColor);
         foreach (var bar in bars)
         {
             var rect = BoundsOf(bar);

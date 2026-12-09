@@ -24,20 +24,20 @@ internal static class Presence
         if (key.Provider != Provider || key.AlgorithmGroup != CngAlgorithmGroup.ECDsa ||
             key.KeyUsage != CngKeyUsages.Signing || key.ExportPolicy != CngExportPolicies.None ||
             (key.UIPolicy.ProtectionLevel & CngUIProtectionLevels.ForceHighProtection) == 0)
-            throw new CryptographicException("The TPM did not retain mandatory interactive P-256 key protection.");
+            throw new CryptographicException(L.T("presence_tpm_protection_lost"));
         // PCP can reopen an ECDSA_P256 key under the generic ECDSA name.
         using var signer = new ECDsaCng(key);
         var parameters = signer.ExportParameters(false);
         var point = parameters.Q;
         if (parameters.Curve.Oid.Value != "1.2.840.10045.3.1.7" ||
             point.X?.Length != 32 || point.Y?.Length != 32)
-            throw new CryptographicException("The TPM presence key must use the NIST P-256 curve.");
+            throw new CryptographicException(L.T("presence_tpm_curve"));
         using var handle = key.Handle;
         byte[] probe = RandomNumberGenerator.GetBytes(32);
         int result = NCryptSignHash(handle, 0, probe, probe.Length, new byte[64], 64, out _, Silent);
         if (result != SilentContext && result != UiRequired)
-            throw new CryptographicException(result == 0 ? "The TPM permits silent signing with this key." :
-                                            $"Could not verify interactive TPM protection (0x{result:X8}).");
+            throw new CryptographicException(result == 0 ? L.T("presence_tpm_silent_signing") :
+                                            L.F("presence_tpm_unverified", $"0x{result:X8}"));
         return [4, .. point.X, .. point.Y];
     }
 
@@ -62,7 +62,7 @@ internal static class Presence
                 Provider = Provider, KeyUsage = CngKeyUsages.Signing,
                 ExportPolicy = CngExportPolicies.None, ParentWindowHandle = parent,
                 UIPolicy = new CngUIPolicy(CngUIProtectionLevels.ForceHighProtection,
-                    "Muster presence", "Confirm each protected Muster operation.", null, "Muster")
+                    L.T("presence_title"), L.T("presence_key_description"), null, "Muster") // i18n: Muster is the key's creator name
             };
             using var created = CngKey.Create(CngAlgorithm.ECDsaP256, KeyName, parameters);
         }
@@ -73,7 +73,7 @@ internal static class Presence
     public static async Task<string> Register(Form owner, string socket)
     {
         var candidate = await PresencePrompt.RequestAsync(owner,
-            "Register this Windows device’s TPM public key so you can confirm protected Muster operations.", null);
+            L.T("presence_register_reason"), null);
         return await ReadReport(socket, candidate);
     }
 
@@ -81,16 +81,16 @@ internal static class Presence
     {
         var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "cli", "muster.exe"))
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
-        info.ArgumentList.Add("--socket");
+        info.ArgumentList.Add("--socket"); // i18n: CLI argument
         info.ArgumentList.Add(socket);
-        info.ArgumentList.Add("presence");
-        info.ArgumentList.Add("--summary");
+        info.ArgumentList.Add("presence"); // i18n: CLI argument
+        info.ArgumentList.Add("--summary"); // i18n: CLI argument
         if (candidate != null)
         {
-            info.ArgumentList.Add("--register");
+            info.ArgumentList.Add("--register"); // i18n: CLI argument
             info.ArgumentList.Add(Convert.ToBase64String(candidate));
         }
-        using var cli = Process.Start(info) ?? throw new InvalidOperationException("Could not start the Muster CLI.");
+        using var cli = Process.Start(info) ?? throw new InvalidOperationException(L.T("presence_cli_start_failed"));
         var report = cli.StandardOutput.ReadToEndAsync();
         var error = cli.StandardError.ReadToEndAsync();
         await Task.WhenAll(report, error, cli.WaitForExitAsync());
@@ -106,11 +106,11 @@ internal static class Presence
         // The shared core validates and encodes the requested operation, including
         // both RPC presence and domain-separated Locked Use challenges.
         if (string.IsNullOrWhiteSpace(reason) || muster_is_presence_challenge(message, (nuint)message.Length) != 1)
-            throw new CryptographicException("Invalid Muster presence challenge.");
+            throw new CryptographicException(L.T("presence_invalid_challenge"));
         using (var probe = CngKey.Open(KeyName, Provider, CngKeyOpenOptions.Silent)) ValidatedPublicKey(probe);
         using var key = CngKey.Open(KeyName, Provider);
         key.ParentWindowHandle = parent;
-        key.SetProperty(new CngProperty("Use Context", System.Text.Encoding.Unicode.GetBytes(reason + "\0"),
+        key.SetProperty(new CngProperty("Use Context", System.Text.Encoding.Unicode.GetBytes(reason + "\0"), // i18n: CNG property name
                                         CngPropertyOptions.None));
         using var signer = new ECDsaCng(key);
         return signer.SignData(message, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);

@@ -1,6 +1,12 @@
 package dev.linsheng.muster.app
 
+import android.app.LocaleManager
+import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
+import android.os.LocaleList
+import androidx.annotation.RequiresApi
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,7 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import dev.linsheng.muster.app.display.FlexPreference
-import dev.linsheng.muster.app.display.title
+import dev.linsheng.muster.app.display.titleRes
 import dev.linsheng.muster.app.input.KeyboardPrefs
 import dev.linsheng.muster.app.input.MusterTextField
 import dev.linsheng.muster.core.MusterCore
@@ -78,24 +86,24 @@ fun OnboardingScreen(core: MusterCore, vm: ViewModel) {
     var creating by remember { mutableStateOf(false) }
     var pasting by remember { mutableStateOf(false) }
     var editingRelay by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("home") }
+    var name by remember { mutableStateOf("home") } // i18n: the default network name, which the user edits
     var invite by remember { mutableStateOf("") }
-    val relayLabel = if (vm.self.relay.isEmpty()) "Relay: not set" else "Relay: ${vm.self.relay}"
+    val relayLabel = if (vm.self.relay.isEmpty()) stringResource(R.string.network_relay_not_set) else stringResource(R.string.network_relay_value, vm.self.relay)
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Muster", style = MaterialTheme.typography.headlineLarge)
+        Text("Muster", style = MaterialTheme.typography.headlineLarge) // i18n: brand
         Spacer(Modifier.height(8.dp))
         Text(vm.self.name, style = MaterialTheme.typography.titleMedium)
         Text(vm.self.fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(24.dp))
         Button(onClick = { core.join("", vm.self.name, vm.self.kind) }, Modifier.width(260.dp)) {
-            Icon(Icons.Default.QrCode, null); Spacer(Modifier.width(8.dp)); Text("Scan an invite")
+            Icon(Icons.Default.QrCode, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.network_scan_invite))
         }
-        OutlinedButton(onClick = { creating = true }, Modifier.width(260.dp)) { Text("Create a network") }
-        TextButton(onClick = { pasting = true }) { Text("Paste an invite") }
+        OutlinedButton(onClick = { creating = true }, Modifier.width(260.dp)) { Text(stringResource(R.string.network_create)) }
+        TextButton(onClick = { pasting = true }) { Text(stringResource(R.string.network_paste_invite)) }
         // Creating a network and inviting need a relay; joining takes the invite's.
         TextButton(onClick = { editingRelay = true }) { Text(relayLabel, style = MaterialTheme.typography.bodySmall) }
         if (vm.join.phase != "idle") {
@@ -106,20 +114,20 @@ fun OnboardingScreen(core: MusterCore, vm: ViewModel) {
     if (creating) {
         AlertDialog(
             onDismissRequest = { creating = false },
-            title = { Text("New network") },
-            text = { MusterTextField(name, { name = it }, label = "Network name", singleLine = true) },
-            confirmButton = { TextButton(onClick = { core.createNetwork(name.trim()); creating = false }, enabled = name.isNotBlank()) { Text("Create") } },
-            dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel") } },
+            title = { Text(stringResource(R.string.network_new)) },
+            text = { MusterTextField(name, { name = it }, label = stringResource(R.string.network_name), singleLine = true) },
+            confirmButton = { TextButton(onClick = { core.createNetwork(name.trim()); creating = false }, enabled = name.isNotBlank()) { Text(stringResource(R.string.common_create)) } },
+            dismissButton = { TextButton(onClick = { creating = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     if (pasting) {
         AlertDialog(
             onDismissRequest = { pasting = false },
-            title = { Text("Join a network") },
+            title = { Text(stringResource(R.string.network_join_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MusterTextField(invite, { invite = it }, placeholder = "muster1:…", monospace = true, minHeight = 120.dp, maxHeight = 200.dp)
-                    Text("Paste the invite text shown on the admin's device.", style = MaterialTheme.typography.bodySmall)
+                    MusterTextField(invite, { invite = it }, placeholder = "muster1:…", monospace = true, minHeight = 120.dp, maxHeight = 200.dp) // i18n: protocol: an invite's prefix
+                    Text(stringResource(R.string.network_paste_invite_hint), style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
@@ -127,17 +135,17 @@ fun OnboardingScreen(core: MusterCore, vm: ViewModel) {
                     core.join(invite.trim(), vm.self.name, vm.self.kind)
                     invite = ""
                     pasting = false
-                }, enabled = invite.trim().startsWith("muster1:")) { Text("Join") }
+                }, enabled = invite.trim().startsWith("muster1:")) { Text(stringResource(R.string.network_join)) }
             },
-            dismissButton = { TextButton(onClick = { pasting = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pasting = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     if (editingRelay) {
         AlertDialog(
             onDismissRequest = { editingRelay = false },
-            title = { Text("Relay") },
+            title = { Text(stringResource(R.string.network_relay)) },
             text = { RelayEditor(core, vm) },
-            confirmButton = { TextButton(onClick = { editingRelay = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { editingRelay = false }) { Text(stringResource(R.string.common_done)) } },
         )
     }
 }
@@ -148,13 +156,13 @@ fun RelayEditor(core: MusterCore, vm: ViewModel) {
     // Every frame is a new ViewModel; only a changed relay replaces the draft.
     var relay by remember(vm.self.relay) { mutableStateOf(vm.self.relay) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MusterTextField(relay, { relay = it }, Modifier.fillMaxWidth(), placeholder = "relay.example.com:9443", singleLine = true, monospace = true)
+        MusterTextField(relay, { relay = it }, Modifier.fillMaxWidth(), placeholder = "relay.example.com:9443", singleLine = true, monospace = true) // i18n: an example address
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(vm.self.state.relay, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { core.setRelay(relay.trim()) }, enabled = relay.isNotBlank() && relay.trim() != vm.self.relay) { Text("Use this relay") }
+            TextButton(onClick = { core.setRelay(relay.trim()) }, enabled = relay.isNotBlank() && relay.trim() != vm.self.relay) { Text(stringResource(R.string.network_use_relay)) }
         }
         Text(
-            "Where this device registers so members can reach it from anywhere. TCP/TLS and UDP/QUIC share host:port and are selected automatically. Both verify the server certificate. Joining a network switches to the relay in its invite.",
+            stringResource(R.string.network_relay_footer),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -171,7 +179,7 @@ fun HomeScreen(core: MusterCore, vm: ViewModel) {
         AgentsScreen(core, vm)
     }
     deciding?.let { join ->
-        AccessEditor("Approve ${join.name}", vm.joinAccess, onDismiss = { deciding = null }) { scopes, _, _ ->
+        AccessEditor(stringResource(R.string.network_approve_named, join.name), vm.joinAccess, onDismiss = { deciding = null }) { scopes, _, _ ->
             core.decideJoin(join.deviceId, true, scopes); deciding = null
         }
     }
@@ -186,11 +194,11 @@ fun PendingJoinRow(join: PendingJoin, approve: () -> Unit, reject: () -> Unit) {
     ) {
         Icon(Icons.Default.PersonAdd, null, tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("${join.name} wants to join", style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            Text(stringResource(R.string.network_wants_to_join, join.name), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
             Text("${join.kind} · ${join.fingerprint}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
-        Button(onClick = approve) { Text("Approve…") }
-        TextButton(onClick = reject) { Text("Reject", color = MaterialTheme.colorScheme.error) }
+        Button(onClick = approve) { Text(stringResource(R.string.network_approve_ellipsis)) }
+        TextButton(onClick = reject) { Text(stringResource(R.string.network_reject), color = MaterialTheme.colorScheme.error) }
     }
 }
 
@@ -208,8 +216,8 @@ fun MemberRow(member: MemberView, onClick: () -> Unit) {
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(member.name)
-                if (member.isSelf) Text("this device", style = MaterialTheme.typography.labelSmall)
-                if (member.role == "admin") Text("admin", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                if (member.isSelf) Text(stringResource(R.string.network_this_device_badge), style = MaterialTheme.typography.labelSmall)
+                if (member.role == "admin") Text(stringResource(R.string.network_admin_badge), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
         },
         supportingContent = {
@@ -255,11 +263,12 @@ fun AccessEditor(title: String, access: AccessView, onDismiss: () -> Unit, membe
             LazyColumn {
                 if (memberRole != null) {
                     item {
-                        Text("Network role", style = MaterialTheme.typography.labelLarge)
-                        listOf("member" to "Member", "admin" to "Administrator").forEach { (value, label) ->
+                        Text(stringResource(R.string.network_role), style = MaterialTheme.typography.labelLarge)
+                        // The role ids the core takes, with their names.
+                        listOf("member" to R.string.network_role_member, "admin" to R.string.network_role_admin).forEach { (value, label) ->
                             Row(Modifier.fillMaxWidth().clickable { role = value }, verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(selected = role == value, onClick = null)
-                                Text(label, Modifier.padding(8.dp))
+                                Text(stringResource(label), Modifier.padding(8.dp))
                             }
                         }
                     }
@@ -272,7 +281,7 @@ fun AccessEditor(title: String, access: AccessView, onDismiss: () -> Unit, membe
                             row(item, enabled = !item.requiresToggle || section.toggle.scope in selected.value, indent = item.requiresToggle)
                         }
                         if (section.id == "network" && canClearPorts) {
-                            ListItem(headlineContent = { Text("Clear saved port rules") },
+                            ListItem(headlineContent = { Text(stringResource(R.string.network_clear_port_rules)) },
                                 trailingContent = { Switch(checked = clearPorts, onCheckedChange = { clearPorts = it }) })
                         }
                         val prefix = when (section.id) {
@@ -289,7 +298,7 @@ fun AccessEditor(title: String, access: AccessView, onDismiss: () -> Unit, membe
                             var entry by rememberSaveable(section.id) { mutableStateOf("") }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f)) {
-                                    MusterTextField(entry, { entry = it }, label = if (provider) "Provider ID" else "tcp/443",
+                                    MusterTextField(entry, { entry = it }, label = if (provider) stringResource(R.string.network_provider_id) else "tcp/443", // i18n: an example port scope
                                         singleLine = true, monospace = true)
                                 }
                                 TextButton(enabled = enabled && entry.isNotBlank(), onClick = {
@@ -297,7 +306,7 @@ fun AccessEditor(title: String, access: AccessView, onDismiss: () -> Unit, membe
                                     if (scope !in addedScopes && offered.none { it.scope == scope }) addedScopes += scope
                                     selected.value += scope
                                     entry = ""
-                                }) { Text(if (provider) "Add provider" else "Add port") }
+                                }) { Text(stringResource(if (provider) R.string.network_add_provider else R.string.network_add_port)) }
                             }
                         }
                         if (section.footer.isNotEmpty()) Text(section.footer, style = MaterialTheme.typography.bodySmall)
@@ -309,9 +318,9 @@ fun AccessEditor(title: String, access: AccessView, onDismiss: () -> Unit, membe
             TextButton(onClick = {
                 val scopes = (offered.map { it.scope } + addedScopes).filter { it in selected.value }
                 onSave(scopes, role.takeUnless { it == memberRole }.orEmpty(), canClearPorts && clearPorts)
-            }) { Text("Save") }
+            }) { Text(stringResource(R.string.common_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
@@ -330,16 +339,16 @@ fun InviteScreen(core: MusterCore, vm: ViewModel) {
             CircularProgressIndicator()
         } else {
             val bitmap = remember(vm.invite.text) { qrBitmap(vm.invite.text) }
-            Image(bitmap.asImageBitmap(), "Invite QR code", Modifier.size(280.dp))
+            Image(bitmap.asImageBitmap(), stringResource(R.string.network_invite_qr), Modifier.size(280.dp))
             Text(vm.invite.text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 4)
-            Text(if (secondsLeft > 0) "Expires in ${secondsLeft / 60}:${"%02d".format(secondsLeft % 60)}" else "Expired",
+            Text(if (secondsLeft > 0) stringResource(R.string.network_invite_expires, secondsLeft / 60, "%02d".format(secondsLeft % 60)) else stringResource(R.string.network_invite_expired),
                 style = MaterialTheme.typography.bodySmall)
             Row {
-                TextButton(onClick = { clipboard.setText(AnnotatedString(vm.invite.text)) }) { Text("Copy") }
-                TextButton(onClick = { core.showInvite() }) { Text("New invite") }
+                TextButton(onClick = { clipboard.setText(AnnotatedString(vm.invite.text)) }) { Text(stringResource(R.string.common_copy)) }
+                TextButton(onClick = { core.showInvite() }) { Text(stringResource(R.string.network_new_invite)) }
             }
         }
-        Text("Scan on the phone, or paste the text on a desktop. One invite admits one device; approve it here afterwards.",
+        Text(stringResource(R.string.network_invite_hint),
             style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
     }
 }
@@ -357,7 +366,7 @@ fun JoinScreen(core: MusterCore, vm: ViewModel) {
         if (vm.join.phase != "failed" && vm.join.phase != "joined") CircularProgressIndicator()
         Spacer(Modifier.height(16.dp))
         Text(vm.join.message, textAlign = TextAlign.Center)
-        if (vm.join.phase == "failed") TextButton(onClick = { core.back() }) { Text("Back") }
+        if (vm.join.phase == "failed") TextButton(onClick = { core.back() }) { Text(stringResource(R.string.common_back)) }
     }
 }
 
@@ -366,7 +375,7 @@ private enum class PresenceAction { Enroll, Revoke }
 @Composable
 fun DeviceScreen(core: MusterCore, vm: ViewModel) {
     val member = vm.network.membersList.firstOrNull { it.deviceId == vm.selectedDevice }
-    if (member == null) { Text("No such device", Modifier.padding(24.dp)); return }
+    if (member == null) { Text(stringResource(R.string.device_not_found), Modifier.padding(24.dp)); return }
     /** What this page offers for the member, as the core decided it. */
     val actions = vm.deviceActions
     var editing by remember { mutableStateOf(false) }
@@ -375,49 +384,49 @@ fun DeviceScreen(core: MusterCore, vm: ViewModel) {
     var removing by remember { mutableStateOf(false) }
     var ssh by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
-        item { ListItem(headlineContent = { Text("Kind") }, supportingContent = { Text(member.kind) }) }
-        item { ListItem(headlineContent = { Text("Role") }, supportingContent = { Text(member.role) }) }
-        if (member.vip.isNotEmpty()) item { ListItem(headlineContent = { Text("Virtual IP") }, supportingContent = { Text(member.vip) }) }
-        item { ListItem(headlineContent = { Text("Fingerprint") }, supportingContent = { Text(member.fingerprint, fontFamily = FontFamily.Monospace) }) }
-        if (member.link.isNotEmpty()) item { ListItem(headlineContent = { Text("Link") }, supportingContent = { Text(member.link) }) }
+        item { ListItem(headlineContent = { Text(stringResource(R.string.device_kind)) }, supportingContent = { Text(member.kind) }) }
+        item { ListItem(headlineContent = { Text(stringResource(R.string.device_role)) }, supportingContent = { Text(member.role) }) }
+        if (member.vip.isNotEmpty()) item { ListItem(headlineContent = { Text(stringResource(R.string.device_virtual_ip)) }, supportingContent = { Text(member.vip) }) }
+        item { ListItem(headlineContent = { Text(stringResource(R.string.device_fingerprint)) }, supportingContent = { Text(member.fingerprint, fontFamily = FontFamily.Monospace) }) }
+        if (member.link.isNotEmpty()) item { ListItem(headlineContent = { Text(stringResource(R.string.device_link)) }, supportingContent = { Text(member.link) }) }
         // From the link heartbeat; empty until the device reports it.
-        item { ListItem(headlineContent = { Text("Version") }, supportingContent = { Text(member.version.ifEmpty { "not reported" }) }) }
-        item { ListItem(headlineContent = { Text("Commit") }, supportingContent = { Text(member.commit.ifEmpty { "not reported" }, fontFamily = FontFamily.Monospace) }) }
+        item { ListItem(headlineContent = { Text(stringResource(R.string.device_version)) }, supportingContent = { Text(member.version.ifEmpty { stringResource(R.string.device_not_reported) }) }) }
+        item { ListItem(headlineContent = { Text(stringResource(R.string.device_commit)) }, supportingContent = { Text(member.commit.ifEmpty { stringResource(R.string.device_not_reported) }, fontFamily = FontFamily.Monospace) }) }
         val lockedUse = vm.deviceLockedUseList.firstOrNull { it.deviceId == member.deviceId }
         val mask = vm.deviceBlackoutList.firstOrNull { it.deviceId == member.deviceId }
         if (lockedUse != null || mask != null) item { DeviceControlTiles(core, lockedUse, mask) }
         if (vm.selectedDeviceHasServices) {
-            item { SectionHeader("Use") }
-            item { ListItem(modifier = Modifier.clickable { core.openBrowser(member.deviceId) }, headlineContent = { Text("Chrome browser", color = MaterialTheme.colorScheme.primary) }) }
-            item { ListItem(modifier = Modifier.clickable { core.openAgents() }, headlineContent = { Text("Agent sessions", color = MaterialTheme.colorScheme.primary) }) }
-            item { ListItem(modifier = Modifier.clickable { core.openTerminals() }, headlineContent = { Text("Terminals", color = MaterialTheme.colorScheme.primary) }) }
+            item { SectionHeader(stringResource(R.string.device_section_use)) }
+            item { ListItem(modifier = Modifier.clickable { core.openBrowser(member.deviceId) }, headlineContent = { Text(stringResource(R.string.device_chrome_browser), color = MaterialTheme.colorScheme.primary) }) }
+            item { ListItem(modifier = Modifier.clickable { core.openAgents() }, headlineContent = { Text(stringResource(R.string.device_agent_sessions), color = MaterialTheme.colorScheme.primary) }) }
+            item { ListItem(modifier = Modifier.clickable { core.openTerminals() }, headlineContent = { Text(stringResource(R.string.workspace_terminals), color = MaterialTheme.colorScheme.primary) }) }
             if (actions.canCover) {
-                item { ListItem(modifier = Modifier.clickable { core.setCover(true, member.deviceId) }, headlineContent = { Text("Cover its screen", color = MaterialTheme.colorScheme.primary) }) }
-                item { ListItem(modifier = Modifier.clickable { core.setCover(false, member.deviceId) }, headlineContent = { Text("Uncover its screen", color = MaterialTheme.colorScheme.primary) }) }
+                item { ListItem(modifier = Modifier.clickable { core.setCover(true, member.deviceId) }, headlineContent = { Text(stringResource(R.string.device_cover_screen), color = MaterialTheme.colorScheme.primary) }) }
+                item { ListItem(modifier = Modifier.clickable { core.setCover(false, member.deviceId) }, headlineContent = { Text(stringResource(R.string.device_uncover_screen), color = MaterialTheme.colorScheme.primary) }) }
             }
             if (actions.canSsh) {
-                item { ListItem(modifier = Modifier.clickable { ssh = true }, headlineContent = { Text("SSH", color = MaterialTheme.colorScheme.primary) }) }
+                item { ListItem(modifier = Modifier.clickable { ssh = true }, headlineContent = { Text("SSH", color = MaterialTheme.colorScheme.primary) }) } // i18n: protocol name
             }
         }
         if (actions.showAccess) {
-            item { SectionHeader("Access to other devices") }
+            item { SectionHeader(stringResource(R.string.device_access_other)) }
             items(vm.deviceAccess.sectionsList, key = { it.id }) { ListItem(headlineContent = { Text(it.title) }, supportingContent = { Text(it.summary) }) }
         }
         if (actions.canEditAccess) {
-            item { ListItem(modifier = Modifier.clickable { editing = true }, headlineContent = { Text("Change access…", color = MaterialTheme.colorScheme.primary) }) }
+            item { ListItem(modifier = Modifier.clickable { editing = true }, headlineContent = { Text(stringResource(R.string.device_change_access), color = MaterialTheme.colorScheme.primary) }) }
         }
         if (actions.hasPresenceEnrolled()) {
             item {
                 ListItem(
-                    headlineContent = { Text("Presence key") },
-                    supportingContent = { Text(if (actions.presenceEnrolled) "Enrolled" else "Not enrolled") },
+                    headlineContent = { Text(stringResource(R.string.device_presence_key)) },
+                    supportingContent = { Text(stringResource(if (actions.presenceEnrolled) R.string.device_presence_enrolled else R.string.device_presence_not_enrolled)) },
                     trailingContent = {
                         Column {
                             TextButton(onClick = { grantLocked = false; presenceAction = PresenceAction.Enroll }) {
-                                Text(if (actions.presenceEnrolled) "Enroll current key…" else "Enroll…")
+                                Text(stringResource(if (actions.presenceEnrolled) R.string.device_enroll_current_key else R.string.device_enroll_ellipsis))
                             }
                             if (actions.presenceEnrolled) {
-                                TextButton(onClick = { presenceAction = PresenceAction.Revoke }) { Text("Revoke…") }
+                                TextButton(onClick = { presenceAction = PresenceAction.Revoke }) { Text(stringResource(R.string.device_revoke_ellipsis)) }
                             }
                         }
                     },
@@ -425,24 +434,24 @@ fun DeviceScreen(core: MusterCore, vm: ViewModel) {
             }
         }
         if (actions.canRemove) {
-            item { ListItem(modifier = Modifier.clickable { removing = true }, headlineContent = { Text("Remove from the network", color = MaterialTheme.colorScheme.error) }) }
+            item { ListItem(modifier = Modifier.clickable { removing = true }, headlineContent = { Text(stringResource(R.string.device_remove_from_network), color = MaterialTheme.colorScheme.error) }) }
         }
     }
-    if (editing) AccessEditor("Access for ${member.name}", vm.deviceAccess, { editing = false }, member.role) { scopes, role, clearPorts ->
+    if (editing) AccessEditor(stringResource(R.string.device_access_for, member.name), vm.deviceAccess, { editing = false }, member.role) { scopes, role, clearPorts ->
         core.setScopes(member.deviceId, scopes, role, clearPorts); editing = false
     }
     if (presenceAction != null && actions.hasPresenceEnrolled()) {
         val revoke = presenceAction == PresenceAction.Revoke
         AlertDialog(
             onDismissRequest = { presenceAction = null },
-            title = { Text(if (revoke) "Revoke Presence key?" else "Enroll Presence key?") },
+            title = { Text(stringResource(if (revoke) R.string.device_revoke_presence_title else R.string.device_enroll_presence_title)) },
             text = {
                 Column {
                     Text(member.name)
                     if (!revoke) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = grantLocked, onCheckedChange = { grantLocked = it })
-                            Text("Also grant locked control")
+                            Text(stringResource(R.string.device_grant_locked_control))
                         }
                     }
                 }
@@ -450,16 +459,16 @@ fun DeviceScreen(core: MusterCore, vm: ViewModel) {
             confirmButton = { TextButton(onClick = {
                 core.setMemberPresence(member.deviceId, revoke, !revoke && grantLocked)
                 presenceAction = null
-            }) { Text(if (revoke) "Revoke" else "Enroll") } },
-            dismissButton = { TextButton(onClick = { presenceAction = null }) { Text("Cancel") } },
+            }) { Text(stringResource(if (revoke) R.string.device_revoke else R.string.device_enroll)) } },
+            dismissButton = { TextButton(onClick = { presenceAction = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
-        title = { Text("Remove ${member.name}?") },
-        text = { Text("Its links close within two seconds and it cannot rejoin without a new invite.") },
-        confirmButton = { TextButton(onClick = { core.removeDevice(member.deviceId); removing = false }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
+        title = { Text(stringResource(R.string.device_remove_title, member.name)) },
+        text = { Text(stringResource(R.string.device_remove_body)) },
+        confirmButton = { TextButton(onClick = { core.removeDevice(member.deviceId); removing = false }) { Text(stringResource(R.string.common_remove), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { removing = false }) { Text(stringResource(R.string.common_cancel)) } },
     )
     if (ssh) SshDialog({ ssh = false }) { user, port -> core.openSsh(port, user, 80, 24); ssh = false }
 }
@@ -471,22 +480,76 @@ fun SshDialog(onDismiss: () -> Unit, onConnect: (String, Int) -> Unit) {
     var port by remember { mutableStateOf("22") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("SSH") },
+        title = { Text("SSH") }, // i18n: protocol name
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MusterTextField(user, { user = it }, label = "User", singleLine = true, monospace = true)
-                MusterTextField(port, { port = it }, label = "Port", singleLine = true, monospace = true)
-                Text("Signs in with this phone's device key. Configure the Muster SSH login command on the target and grant this phone access to TCP 22.",
-                    style = MaterialTheme.typography.bodySmall)
+                MusterTextField(user, { user = it }, label = stringResource(R.string.ssh_user), singleLine = true, monospace = true)
+                MusterTextField(port, { port = it }, label = stringResource(R.string.ssh_port), singleLine = true, monospace = true)
+                Text(stringResource(R.string.ssh_hint), style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = { onConnect(user.trim(), port.toIntOrNull() ?: 22) }, enabled = user.isNotBlank()) { Text("Connect") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onConnect(user.trim(), port.toIntOrNull() ?: 22) }, enabled = user.isNotBlank()) { Text(stringResource(R.string.ssh_connect)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
-internal enum class SettingsGroup(val title: String) {
-    Permissions("Member permissions"), Display("Display and keyboard"), Network("Network"), Device("This device")
+internal enum class SettingsGroup(@StringRes val title: Int) {
+    Permissions(R.string.settings_group_permissions), Display(R.string.settings_group_display),
+    Network(R.string.settings_group_network), Device(R.string.settings_group_device),
+}
+
+/**
+ * The app's display language (ADR 0412): the system's, or Android 13's
+ * per-app language, which Android Settings › Apps › Muster › Language sets
+ * too. `tag` is what LocaleManager takes; the activity is recreated on a
+ * change and passes the language its resources resolved to the core.
+ */
+private enum class AppLanguage(val tag: String) { SYSTEM(""), ENGLISH("en"), CHINESE("zh-Hans") }
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun appLanguage(context: Context): AppLanguage {
+    val locales = context.getSystemService(LocaleManager::class.java).applicationLocales
+    return when {
+        locales.isEmpty -> AppLanguage.SYSTEM
+        locales[0].language == "zh" -> AppLanguage.CHINESE
+        else -> AppLanguage.ENGLISH
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun setAppLanguage(context: Context, language: AppLanguage) {
+    context.getSystemService(LocaleManager::class.java).applicationLocales =
+        if (language == AppLanguage.SYSTEM) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(language.tag)
+}
+
+/** System, English or 简体中文; the two languages are named in their own language. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun LanguageChoice() {
+    val context = LocalContext.current
+    var current by remember { mutableStateOf(appLanguage(context)) }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        AppLanguage.entries.forEach { option ->
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    if (option != current) { current = option; setAppLanguage(context, option) }
+                }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = option == current, onClick = null)
+                Text(
+                    when (option) {
+                        AppLanguage.SYSTEM -> stringResource(R.string.settings_language_system)
+                        AppLanguage.ENGLISH -> "English" // i18n: a language's own name, the same in every language
+                        AppLanguage.CHINESE -> "简体中文" // i18n: a language's own name, the same in every language
+                    },
+                    Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+        Text(stringResource(R.string.settings_language_footer), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
@@ -498,7 +561,7 @@ internal fun SettingsScreen(core: MusterCore, vm: ViewModel, model: MusterModel,
         when (group) {
             null -> items(SettingsGroup.entries.toList()) { category ->
                 ListItem(
-                    headlineContent = { Text(category.title) },
+                    headlineContent = { Text(stringResource(category.title)) },
                     trailingContent = { Text("›", color = secondary) },
                     modifier = Modifier.clickable { selectGroup(category) },
                 )
@@ -507,12 +570,15 @@ internal fun SettingsScreen(core: MusterCore, vm: ViewModel, model: MusterModel,
                 if (vm.network.accessMode.isNotEmpty()) {
                     item {
                         ListItem(
-                            headlineContent = { Text("Network access mode") },
-                            supportingContent = { Text(if (vm.network.accessMode == "basic") "Basic" else "Advanced") },
+                            headlineContent = { Text(stringResource(R.string.settings_access_mode)) },
+                            // access_mode is an id: basic | advanced.
+                            supportingContent = { Text(stringResource(if (vm.network.accessMode == "basic") R.string.settings_access_basic else R.string.settings_access_advanced)) },
                             trailingContent = {
                                 if (vm.canInvite) {
-                                    val next = if (vm.network.accessMode == "basic") "advanced" else "basic"
-                                    TextButton(onClick = { core.setNetworkAccessMode(next) }) { Text("Use $next") }
+                                    val basic = vm.network.accessMode == "basic"
+                                    TextButton(onClick = { core.setNetworkAccessMode(if (basic) "advanced" else "basic") }) {
+                                        Text(stringResource(if (basic) R.string.settings_use_advanced else R.string.settings_use_basic))
+                                    }
                                 }
                             },
                         )
@@ -528,41 +594,50 @@ internal fun SettingsScreen(core: MusterCore, vm: ViewModel, model: MusterModel,
                     if (lockedUse != null || mask != null) DeviceControlTiles(core, lockedUse, mask)
                 }
                 if (vm.canInvite) {
-                    item { TextButton(onClick = { core.showInvite() }, Modifier.padding(start = 8.dp)) { Icon(Icons.Default.QrCode, null); Text("  Invite device") } }
+                    item {
+                        TextButton(onClick = { core.showInvite() }, Modifier.padding(start = 8.dp)) {
+                            Icon(Icons.Default.QrCode, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.network_invite_device))
+                        }
+                    }
                 }
             }
             SettingsGroup.Display -> {
-                item { SectionHeader("Half-fold workspace") }
+                // Android 13 and later choose an app's language; older versions follow the system.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    item { SectionHeader(stringResource(R.string.settings_language)) }
+                    item { LanguageChoice() }
+                }
+                item { SectionHeader(stringResource(R.string.settings_half_fold)) }
                 item {
                     val preference by model.display.preference.collectAsState()
                     Column(Modifier.padding(horizontal = 16.dp)) {
-                        Text("Top and bottom: read above a horizontal crease, type and respond below it. Side by side: the list beside the conversation or terminal across a vertical crease. Automatic follows how the phone is folded.",
+                        Text(stringResource(R.string.settings_half_fold_hint),
                             style = MaterialTheme.typography.bodySmall, color = secondary)
                         FlexPreference.entries.forEach { option ->
                             Row(Modifier.fillMaxWidth().clickable { model.display.select(option) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(selected = option == preference, onClick = null)
-                                Text(option.title, Modifier.padding(start = 8.dp))
+                                Text(stringResource(option.titleRes), Modifier.padding(start = 8.dp))
                             }
                         }
                     }
                 }
                 item {
                     ListItem(
-                        headlineContent = { Text("Muster keyboard") },
-                        supportingContent = { Text("Pinyin Chinese and English, numbers and symbols in every text field; a MacBook's layout from 560 dp wide. Off, the default, uses the system keyboard.") },
+                        headlineContent = { Text(stringResource(R.string.settings_muster_keyboard)) },
+                        supportingContent = { Text(stringResource(R.string.settings_muster_keyboard_hint)) },
                         trailingContent = { Switch(!KeyboardPrefs.systemKeyboard, { KeyboardPrefs.useSystem(!it) }) },
                     )
                 }
                 item {
                     ListItem(
-                        headlineContent = { Text("Muster keyboard in terminals") },
-                        supportingContent = { Text("On, the default, types straight into the session and adds Esc, F-keys, Ctrl and Alt, which the system keyboard lacks.") },
+                        headlineContent = { Text(stringResource(R.string.settings_terminal_keyboard)) },
+                        supportingContent = { Text(stringResource(R.string.settings_terminal_keyboard_hint)) },
                         trailingContent = { Switch(!KeyboardPrefs.terminalSystemKeyboard, { KeyboardPrefs.useSystemInTerminal(!it) }) },
                     )
                 }
             }
             SettingsGroup.Network -> {
-                item { SectionHeader("Relay") }
+                item { SectionHeader(stringResource(R.string.network_relay)) }
                 item { Box(Modifier.padding(horizontal = 16.dp)) { RelayEditor(core, vm) } }
             }
             SettingsGroup.Device -> {
@@ -570,25 +645,26 @@ internal fun SettingsScreen(core: MusterCore, vm: ViewModel, model: MusterModel,
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(vm.self.name)
                         Text(vm.self.fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = secondary)
-                        Text("Key: ${vm.self.keyLabel}", style = MaterialTheme.typography.bodySmall, color = secondary)
-                        Text("Presence key: ${if (model.keys.presencePublicKey != null) "Android Keystore, biometric" else "none (set a screen lock)"}",
+                        val notReported = stringResource(R.string.device_not_reported)
+                        Text(stringResource(R.string.settings_device_key, vm.self.keyLabel), style = MaterialTheme.typography.bodySmall, color = secondary)
+                        Text(stringResource(if (model.keys.presencePublicKey != null) R.string.settings_presence_key_keystore else R.string.settings_presence_key_none),
                             style = MaterialTheme.typography.bodySmall, color = secondary)
-                        Text("Version: ${vm.self.version.ifEmpty { "not reported" }}", style = MaterialTheme.typography.bodySmall, color = secondary)
-                        Text("Commit: ${vm.self.commit.ifEmpty { "not reported" }}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = secondary)
+                        Text(stringResource(R.string.settings_device_version, vm.self.version.ifEmpty { notReported }), style = MaterialTheme.typography.bodySmall, color = secondary)
+                        Text(stringResource(R.string.settings_device_commit, vm.self.commit.ifEmpty { notReported }), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = secondary)
                     }
                 }
                 core.sshPublicKeyLine()?.let { line ->
                     item {
-                        ListItem(headlineContent = { Text("SSH public key") },
+                        ListItem(headlineContent = { Text(stringResource(R.string.settings_ssh_public_key)) },
                             supportingContent = { Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 3) },
-                            trailingContent = { TextButton(onClick = { clipboard.setText(AnnotatedString(line)) }) { Text("Copy") } })
+                            trailingContent = { TextButton(onClick = { clipboard.setText(AnnotatedString(line)) }) { Text(stringResource(R.string.common_copy)) } })
                     }
                 }
             }
         }
     }
     deciding?.let { join ->
-        AccessEditor("Approve ${join.name}", vm.joinAccess, onDismiss = { deciding = null }) { scopes, _, _ ->
+        AccessEditor(stringResource(R.string.network_approve_named, join.name), vm.joinAccess, onDismiss = { deciding = null }) { scopes, _, _ ->
             core.decideJoin(join.deviceId, true, scopes); deciding = null
         }
     }
@@ -599,12 +675,12 @@ internal fun SettingsScreen(core: MusterCore, vm: ViewModel, model: MusterModel,
 private fun DeviceControlTiles(core: MusterCore, lockedUse: muster.app.DeviceLockedUseView?, mask: muster.app.DeviceBlackoutView?) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         lockedUse?.let { control ->
-            DeviceControlTile("Locked Use", control.status, control.on, control.enabled, busy = false, Modifier.weight(1f)) {
+            DeviceControlTile(stringResource(R.string.device_locked_use), control.status, control.on, control.enabled, busy = false, Modifier.weight(1f)) {
                 core.setDeviceLockedUse(it, control.deviceId)
             }
         }
         mask?.let { control ->
-            DeviceControlTile("强制遮罩", control.status, control.on, control.enabled, control.busy, Modifier.weight(1f)) {
+            DeviceControlTile(stringResource(R.string.device_force_cover), control.status, control.on, control.enabled, control.busy, Modifier.weight(1f)) {
                 core.setBlackout(it, control.deviceId)
             }
         }

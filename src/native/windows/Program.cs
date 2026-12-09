@@ -5,6 +5,8 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // Before any text is produced: the presence worker's errors are shown too.
+        Language.Apply(Language.Read(PowerMenu.PreferenceKey));
         if (args is ["--presence-operation"]) return PresencePrompt.RunWorker();
         ApplicationConfiguration.Initialize();
         Application.SetDefaultFont(WorkspaceStyle.BodyFont);
@@ -25,7 +27,7 @@ internal static class Program
 #endif
         if (args.Length != 0 && !attach && fixture == null)
         {
-            MessageBox.Show("Usage: Muster.exe [--connect-installed]", "Muster");
+            MessageBox.Show(L.F("app_usage", "Muster.exe [--connect-installed]"), "Muster"); // i18n: product name as the title
             return 1;
         }
         var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Muster", "Muster.exe");
@@ -41,10 +43,10 @@ internal static class Program
                 }, installed, activateExisting: fixture == null);
             return !opened && fixture != null ? 2 : 0;
         }
-        catch (TimeoutException ex)
+        catch (TimeoutException)
         {
             if (fixture != null) return 2;
-            MessageBox.Show(ex.Message, "Muster");
+            MessageBox.Show(L.T("app_already_starting"), "Muster"); // i18n: product name as the title
             return 1;
         }
     }

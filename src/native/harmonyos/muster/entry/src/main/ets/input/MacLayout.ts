@@ -67,13 +67,13 @@ function action(id: string, weight: number, top: string, bottom: string, end: bo
  * are the widest keys of the row.
  */
 export const EDIT_ROW: MacKey[] = [
-  key('copy', KeyKind.Edit, 1.5, '', 'copy', false),
-  key('paste', KeyKind.Edit, 1.5, '', 'paste', false),
+  key('copy', KeyKind.Edit, 1.5, '', 'copy', false), // i18n: id; Keyboard.ets shows keyboard_copy_cap
+  key('paste', KeyKind.Edit, 1.5, '', 'paste', false), // i18n: id; Keyboard.ets shows keyboard_paste_cap
   key('gap', KeyKind.Gap, 0.25, '', '', false),
-  key('home', KeyKind.Edit, 1.25, '', 'home', false),
-  key('end', KeyKind.Edit, 1.25, '', 'end', false),
-  key('pageup', KeyKind.Edit, 1.25, '', 'pg up', false),
-  key('pagedown', KeyKind.Edit, 1.25, '', 'pg dn', false),
+  key('home', KeyKind.Edit, 1.25, '', 'home', false), // i18n: MacBook key-cap legend
+  key('end', KeyKind.Edit, 1.25, '', 'end', false), // i18n: MacBook key-cap legend
+  key('pageup', KeyKind.Edit, 1.25, '', 'pg up', false), // i18n: MacBook key-cap legend
+  key('pagedown', KeyKind.Edit, 1.25, '', 'pg dn', false), // i18n: MacBook key-cap legend
   key('gap', KeyKind.Gap, 0.25, '', '', false),
   key('left', KeyKind.Edit, 1.5, '', '←', false),
   key('up', KeyKind.Edit, 1.5, '', '↑', false),
@@ -82,28 +82,28 @@ export const EDIT_ROW: MacKey[] = [
 ];
 
 /** Esc and F1–F12; a MacBook's Touch ID slot is shared out among the F-keys. */
-export const FUNCTION_ROW: MacKey[] = [action('escape', 1.5, '', 'esc', false)].concat(
+export const FUNCTION_ROW: MacKey[] = [action('escape', 1.5, '', 'esc', false)].concat( // i18n: MacBook key-cap legend
   [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n: number): MacKey => key(`f${n}`, KeyKind.Named, 13 / 12, '', `F${n}`, false)));
 
 export const MAC_ROWS: MacKey[][] = [
-  symbols('`~1!2@3#4$5%6^7&8*9(0)-_=+').concat([action('delete', 1.5, '', 'delete', true)]),
-  [action('tab', 1.5, '', 'tab', false)].concat(letters('qwertyuiop'), symbols('[{]}\\|')),
-  [action('caps', 1.75, '', 'caps lock', false)].concat(letters('asdfghjkl'), symbols(';:\'"'),
-    [action('return', 1.75, '', 'return', true)]),
-  [action('shift', 2.25, '⇧', 'shift', false)].concat(letters('zxcvbnm'), symbols(',<.>/?'),
-    [action('shift', 2.25, '⇧', 'shift', true)]),
+  symbols('`~1!2@3#4$5%6^7&8*9(0)-_=+').concat([action('delete', 1.5, '', 'delete', true)]), // i18n: MacBook key-cap legend
+  [action('tab', 1.5, '', 'tab', false)].concat(letters('qwertyuiop'), symbols('[{]}\\|')), // i18n: MacBook key-cap legend
+  [action('caps', 1.75, '', 'caps lock', false)].concat(letters('asdfghjkl'), symbols(';:\'"'), // i18n: MacBook key-cap legend
+    [action('return', 1.75, '', 'return', true)]), // i18n: MacBook key-cap legend
+  [action('shift', 2.25, '⇧', 'shift', false)].concat(letters('zxcvbnm'), symbols(',<.>/?'), // i18n: MacBook key-cap legend
+    [action('shift', 2.25, '⇧', 'shift', true)]), // i18n: MacBook key-cap legend
   // The arrows moved to the edit row: the modifiers either side of the
   // space bar are wider and Control has a right-hand key, as on a desktop
   // keyboard.
   [
-    action('fn', 1, 'fn', '', false),
-    action('control', 1.25, '⌃', 'control', true),
-    action('option', 1.25, '⌥', 'option', true),
-    action('command', 1.5, '⌘', 'command', true),
+    action('fn', 1, 'fn', '', false), // i18n: MacBook key-cap legend
+    action('control', 1.25, '⌃', 'control', true), // i18n: MacBook key-cap legend
+    action('option', 1.25, '⌥', 'option', true), // i18n: MacBook key-cap legend
+    action('command', 1.5, '⌘', 'command', true), // i18n: MacBook key-cap legend
     action('space', 5.5, '', '', false),
-    action('command', 1.5, '⌘', 'command', false),
-    action('option', 1.25, '⌥', 'option', false),
-    action('control', 1.25, '⌃', 'control', false),
+    action('command', 1.5, '⌘', 'command', false), // i18n: MacBook key-cap legend
+    action('option', 1.25, '⌥', 'option', false), // i18n: MacBook key-cap legend
+    action('control', 1.25, '⌃', 'control', false), // i18n: MacBook key-cap legend
   ],
 ];
 

@@ -40,18 +40,18 @@ internal static class WorktreeNavigation
             if (turns.Count > 1)
             {
                 string stamp = Time(message.TsUnix);
-                var group = new ToolStripMenuItem($"{message.Usage.Changes.Count} changed files  {stamp}".TrimEnd());
+                var group = new ToolStripMenuItem((L.F("worktree_changed_files", message.Usage.Changes.Count) + "  " + stamp).TrimEnd());
                 menu.Items.Add(group);
                 items = group.DropDownItems;
             }
             if (message.Usage.ChangesIncomplete)
-                items.Add(new ToolStripMenuItem("Some recorded changes are unavailable") { Enabled = false });
+                items.Add(new ToolStripMenuItem(L.T("worktree_changes_unavailable")) { Enabled = false });
             foreach (var change in message.Usage.Changes)
             {
                 string name = change.OpenPath.Length > 0 ? change.OpenPath : change.Path;
                 string detail = change.CountsKnown ? $"+{change.Additions} −{change.Deletions}" : change.Kind;
                 var item = new ToolStripMenuItem($"{name.Replace("&", "&&")}    {detail}");
-                if (change.PreviousPath.Length != 0) item.ToolTipText = "From " + change.PreviousPath;
+                if (change.PreviousPath.Length != 0) item.ToolTipText = L.F("worktree_renamed_from", change.PreviousPath);
                 item.Click += (_, _) => send(new() { OpenChange = new() { SummaryId = message.Id, Path = change.Path } });
                 items.Add(item);
             }

@@ -12,6 +12,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Muster</AssemblyName>
+    <!-- Strings.resx is English, read from Muster.exe; Strings.zh-Hans.resx becomes zh-Hans/Muster.resources.dll,
+         which PublishSingleFile bundles into Muster.exe (ADR 0412). -->
+    <NeutralLanguage>en</NeutralLanguage>
     <DefineConstants Condition="'$(MusterIsolatedDevelopment)' == 'true'">$(DefineConstants);MUSTER_ISOLATED_DEVELOPMENT</DefineConstants>
     <Version>1.6.1</Version>
   </PropertyGroup>

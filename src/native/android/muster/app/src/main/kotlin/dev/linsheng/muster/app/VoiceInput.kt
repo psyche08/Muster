@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -52,8 +53,8 @@ fun VoiceSetupSheet(core: MusterCore, status: VoiceInputStatus, ready: Boolean, 
     LaunchedEffect(ready) { if (ready) done() }
     ModalBottomSheet(onDismissRequest = done) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("语音输入", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = done) { Text("完成") }
+            Text(stringResource(R.string.voice_title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = done) { Text(stringResource(R.string.common_done)) }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp, 8.dp, 16.dp, 24.dp)) {
             VoiceInputSettings(core, status)
@@ -100,7 +101,7 @@ fun VoiceInputSettings(core: MusterCore, status: VoiceInputStatus) {
     }
 
     if (!status.supported) {
-        Text(status.message.ifEmpty { "Voice input is not available on this device." }, color = secondary)
+        Text(status.message.ifEmpty { stringResource(R.string.voice_unavailable) }, color = secondary)
         return
     }
     val current = status.presetsList.firstOrNull { it.id == preset }
@@ -108,7 +109,7 @@ fun VoiceInputSettings(core: MusterCore, status: VoiceInputStatus) {
         var menu by remember { mutableStateOf(false) }
         Box {
             TextButton(onClick = { menu = true }) {
-                Text("服务：${current?.label ?: preset}")
+                Text(stringResource(R.string.voice_service, current?.label ?: preset))
                 Icon(Icons.Default.ArrowDropDown, null)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -117,22 +118,23 @@ fun VoiceInputSettings(core: MusterCore, status: VoiceInputStatus) {
                 }
             }
         }
-        MusterTextField(baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(), label = "API 地址",
-            placeholder = current?.baseUrl?.ifEmpty { null } ?: "https://example.com/v1", singleLine = true)
+        MusterTextField(baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(), label = stringResource(R.string.voice_api_url),
+            placeholder = current?.baseUrl?.ifEmpty { null } ?: "https://example.com/v1", singleLine = true) // i18n: an example URL
         if (format == "openai") {
-            MusterTextField(model, { model = it }, Modifier.fillMaxWidth(), label = "模型", placeholder = "语音转文字模型", singleLine = true)
-            MusterTextField(language, { language = it }, Modifier.fillMaxWidth(), label = "语言",
-                placeholder = "可选，如 zh 或 en；留空自动识别", singleLine = true)
+            MusterTextField(model, { model = it }, Modifier.fillMaxWidth(), label = stringResource(R.string.chat_options_model),
+                placeholder = stringResource(R.string.voice_model_placeholder), singleLine = true)
+            MusterTextField(language, { language = it }, Modifier.fillMaxWidth(), label = stringResource(R.string.voice_language),
+                placeholder = stringResource(R.string.voice_language_placeholder), singleLine = true)
         }
         // Write-only and kept off the in-app keyboard's suggestions.
         OutlinedTextField(
-            apiKey, { apiKey = it }, Modifier.fillMaxWidth(), label = { Text("API Key") },
-            placeholder = { Text(if (status.keyStored) "已保存；留空则保留" else "必填") }, singleLine = true,
+            apiKey, { apiKey = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.voice_api_key)) },
+            placeholder = { Text(stringResource(if (status.keyStored) R.string.voice_api_key_saved else R.string.voice_api_key_required)) }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("在输入框显示麦克风", Modifier.weight(1f))
+            Text(stringResource(R.string.voice_show_microphone), Modifier.weight(1f))
             Switch(checked = enabled, onCheckedChange = { enabled = it })
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -149,24 +151,24 @@ fun VoiceInputSettings(core: MusterCore, status: VoiceInputStatus) {
                     this.language = language.trim()
                     this.apiKey = key
                 })
-            }, enabled = !status.busy) { Text("保存") }
+            }, enabled = !status.busy) { Text(stringResource(R.string.common_save)) }
             TextButton(
                 onClick = { core.voiceInput(voiceInputRequest { action = VoiceInputRequest.Action.TEST }) },
                 enabled = !status.busy && status.keyStored && status.baseUrl.isNotEmpty(),
-            ) { Text("测试连接") }
+            ) { Text(stringResource(R.string.voice_test_connection)) }
             if (status.keyStored) {
                 TextButton(onClick = {
                     apiKey = ""
                     enabled = false
                     core.voiceInput(voiceInputRequest { action = VoiceInputRequest.Action.CLEAR_KEY })
-                }, enabled = !status.busy) { Text("删除 API Key", color = MaterialTheme.colorScheme.error) }
+                }, enabled = !status.busy) { Text(stringResource(R.string.voice_delete_api_key), color = MaterialTheme.colorScheme.error) }
             }
             if (status.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         }
         if (status.message.isNotEmpty()) Text(status.message, style = MaterialTheme.typography.bodyMedium, color = secondary)
         current?.hint?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
         Text(
-            "点输入框里的麦克风开始录音，最长 120 秒；录音发送到上面的服务转成文字，再接在草稿后面。Muster 不保存录音，也不把录音或 API Key 写进日志。API Key 只写不读，只留在这台设备上。测试连接使用已保存的设置。",
+            stringResource(R.string.voice_footer),
             style = MaterialTheme.typography.bodySmall, color = secondary,
         )
     }

@@ -1,0 +1,1679 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!-- Simplified Chinese for Strings.resx (ADR 0412): the same keys and the same {0} placeholders. -->
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="access_add_port" xml:space="preserve">
+    <value>添加端口</value>
+  </data>
+  <data name="access_add_provider" xml:space="preserve">
+    <value>添加提供方</value>
+  </data>
+  <data name="access_clear_saved_port_rules" xml:space="preserve">
+    <value>清除已保存的端口规则</value>
+  </data>
+  <data name="access_provider_identifier" xml:space="preserve">
+    <value>提供方标识</value>
+  </data>
+  <data name="agent_archive" xml:space="preserve">
+    <value>归档</value>
+  </data>
+  <data name="agent_catalog_status" xml:space="preserve">
+    <value>目录状态</value>
+  </data>
+  <data name="agent_clear_search" xml:space="preserve">
+    <value>清除搜索</value>
+  </data>
+  <data name="agent_collapse_replies" xml:space="preserve">
+    <value>收起回复</value>
+  </data>
+  <data name="agent_creating_session" xml:space="preserve">
+    <value>正在创建会话…</value>
+  </data>
+  <data name="agent_directory" xml:space="preserve">
+    <value>智能体目录</value>
+  </data>
+  <data name="agent_expand_replies" xml:space="preserve">
+    <value>展开回复</value>
+  </data>
+  <data name="agent_load_more" xml:space="preserve">
+    <value>加载更多</value>
+  </data>
+  <data name="agent_loading_sessions" xml:space="preserve">
+    <value>正在加载会话…</value>
+  </data>
+  <data name="agent_more_results" xml:space="preserve">
+    <value>更多结果</value>
+  </data>
+  <data name="agent_new_session" xml:space="preserve">
+    <value>新建会话</value>
+  </data>
+  <data name="agent_pin" xml:space="preserve">
+    <value>置顶</value>
+  </data>
+  <data name="agent_search_sessions" xml:space="preserve">
+    <value>搜索会话</value>
+  </data>
+  <data name="agent_searching" xml:space="preserve">
+    <value>正在搜索对话…</value>
+  </data>
+  <data name="agent_sessions" xml:space="preserve">
+    <value>智能体会话</value>
+  </data>
+  <data name="agent_sessions_heading" xml:space="preserve">
+    <value>会话</value>
+  </data>
+  <data name="agent_unpin" xml:space="preserve">
+    <value>取消置顶</value>
+  </data>
+  <data name="app_already_starting" xml:space="preserve">
+    <value>Muster 已在此会话中启动。</value>
+  </data>
+  <data name="app_usage" xml:space="preserve">
+    <value>用法：{0}</value>
+    <comment>{0} is the command line</comment>
+  </data>
+  <data name="browser_address_copied" xml:space="preserve">
+    <value>地址已复制</value>
+  </data>
+  <data name="browser_check_connection" xml:space="preserve">
+    <value>检查连接</value>
+  </data>
+  <data name="browser_connection_not_reported" xml:space="preserve">
+    <value>未报告连接状态</value>
+  </data>
+  <data name="browser_connection_test" xml:space="preserve">
+    <value>连接测试</value>
+  </data>
+  <data name="browser_copy_extensions_address" xml:space="preserve">
+    <value>复制扩展程序地址</value>
+  </data>
+  <data name="browser_extension_folder" xml:space="preserve">
+    <value>扩展文件夹</value>
+  </data>
+  <data name="browser_extension_title" xml:space="preserve">
+    <value>Chrome 扩展</value>
+  </data>
+  <data name="browser_folder_unavailable" xml:space="preserve">
+    <value>报告的扩展文件夹不可用。请再次检查连接。</value>
+  </data>
+  <data name="browser_list_tabs" xml:space="preserve">
+    <value>列出标签页</value>
+  </data>
+  <data name="browser_load_unpacked" xml:space="preserve">
+    <value>在 Chrome 中，将 {0} 粘贴到地址栏并按 Enter。打开“开发者模式”，选择“加载已解压的扩展程序”，然后选择 {1} 文件夹。</value>
+    <comment>{0} is chrome://extensions/, {1} the extension folder name</comment>
+  </data>
+  <data name="browser_local_chrome" xml:space="preserve">
+    <value>本机 Chrome</value>
+  </data>
+  <data name="browser_register_host" xml:space="preserve">
+    <value>请在解压后的 Muster 安装包中运行 Apply-Update.cmd，以注册本机宿主程序。</value>
+  </data>
+  <data name="browser_remote_chrome" xml:space="preserve">
+    <value>远程 Chrome</value>
+  </data>
+  <data name="browser_remote_setup" xml:space="preserve">
+    <value>请在目标设备上完成 Chrome 扩展设置，然后在这里检查连接。</value>
+  </data>
+  <data name="browser_request" xml:space="preserve">
+    <value>浏览器请求</value>
+  </data>
+  <data name="browser_result" xml:space="preserve">
+    <value>浏览器结果</value>
+  </data>
+  <data name="browser_result_heading" xml:space="preserve">
+    <value>结果</value>
+  </data>
+  <data name="browser_run" xml:space="preserve">
+    <value>运行</value>
+  </data>
+  <data name="browser_run_authenticate" xml:space="preserve">
+    <value>运行并验证身份</value>
+  </data>
+  <data name="browser_setup_needed" xml:space="preserve">
+    <value>需要设置</value>
+  </data>
+  <data name="browser_show_extension_folder" xml:space="preserve">
+    <value>显示扩展文件夹</value>
+  </data>
+  <data name="browser_waiting" xml:space="preserve">
+    <value>正在等待浏览器…</value>
+  </data>
+  <data name="chat_add_attachments" xml:space="preserve">
+    <value>添加附件</value>
+  </data>
+  <data name="chat_add_files" xml:space="preserve">
+    <value>添加文件</value>
+  </data>
+  <data name="chat_answer_questions" xml:space="preserve">
+    <value>回答问题</value>
+  </data>
+  <data name="chat_attachment_byte_limit" xml:space="preserve">
+    <value>所选文件超出了 {0:N0} 字节的附件上限。</value>
+    <comment>{0} is a number of bytes</comment>
+  </data>
+  <data name="chat_attachment_count_limit" xml:space="preserve">
+    <value>此对话最多允许 {0} 个附件。</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="chat_attachment_limits_changed" xml:space="preserve">
+    <value>附件限制已更改。请先移除文件再发送。</value>
+  </data>
+  <data name="chat_attachment_size" xml:space="preserve">
+    <value>{0}（{1:N0} 字节）</value>
+    <comment>{0} is a file name, {1} its size</comment>
+  </data>
+  <data name="chat_attachment_title" xml:space="preserve">
+    <value>对话附件</value>
+  </data>
+  <data name="chat_changed_files" xml:space="preserve">
+    <value>已更改的文件</value>
+  </data>
+  <data name="chat_clipboard_no_image" xml:space="preserve">
+    <value>剪贴板里没有图片。</value>
+  </data>
+  <data name="chat_code_copied" xml:space="preserve">
+    <value>代码已复制</value>
+  </data>
+  <data name="chat_conversation_history" xml:space="preserve">
+    <value>对话记录</value>
+  </data>
+  <data name="chat_copy_code" xml:space="preserve">
+    <value>复制代码</value>
+  </data>
+  <data name="chat_copy_diff" xml:space="preserve">
+    <value>复制差异</value>
+  </data>
+  <data name="chat_copy_null_character" xml:space="preserve">
+    <value>此文本包含空字符，无法作为剪贴板文本复制。</value>
+  </data>
+  <data name="chat_delivery_unconfirmed" xml:space="preserve">
+    <value>上一条消息是否送达尚未确认。</value>
+  </data>
+  <data name="chat_diff_copied" xml:space="preserve">
+    <value>差异已复制</value>
+  </data>
+  <data name="chat_dismiss_delivery_notice" xml:space="preserve">
+    <value>忽略送达提示</value>
+  </data>
+  <data name="chat_earlier_messages" xml:space="preserve">
+    <value>较早的消息</value>
+  </data>
+  <data name="chat_end_side_chat" xml:space="preserve">
+    <value>结束旁聊</value>
+  </data>
+  <data name="chat_end_side_chat_confirm" xml:space="preserve">
+    <value>要结束这个旁聊吗？其记录仍可阅读。</value>
+  </data>
+  <data name="chat_file_diffs" xml:space="preserve">
+    <value>文件差异</value>
+  </data>
+  <data name="chat_file_diffs_menu" xml:space="preserve">
+    <value>文件差异…</value>
+  </data>
+  <data name="chat_image_preview" xml:space="preserve">
+    <value>图片预览</value>
+  </data>
+  <data name="chat_image_preview_unavailable" xml:space="preserve">
+    <value>图片预览不可用</value>
+  </data>
+  <data name="chat_image_too_large" xml:space="preserve">
+    <value>无法在剩余的 {0:N0} 字节内编码此图片。</value>
+    <comment>{0} is a number of bytes</comment>
+  </data>
+  <data name="chat_interrupt" xml:space="preserve">
+    <value>中断</value>
+  </data>
+  <data name="chat_jump_to_latest" xml:space="preserve">
+    <value>跳到最新</value>
+  </data>
+  <data name="chat_model_and_effort" xml:space="preserve">
+    <value>模型与推理强度</value>
+  </data>
+  <data name="chat_newer_messages" xml:space="preserve">
+    <value>较新的消息</value>
+  </data>
+  <data name="chat_open_parent" xml:space="preserve">
+    <value>打开父对话</value>
+  </data>
+  <data name="chat_options_apply" xml:space="preserve">
+    <value>应用所选项</value>
+  </data>
+  <data name="chat_options_choices" xml:space="preserve">
+    <value>模型与推理选项</value>
+  </data>
+  <data name="chat_options_current" xml:space="preserve">
+    <value>当前</value>
+  </data>
+  <data name="chat_options_current_reasoning" xml:space="preserve">
+    <value>当前推理强度：{0}</value>
+    <comment>{0} is an effort level from the provider</comment>
+  </data>
+  <data name="chat_options_description" xml:space="preserve">
+    <value>说明</value>
+  </data>
+  <data name="chat_options_model" xml:space="preserve">
+    <value>模型</value>
+  </data>
+  <data name="chat_options_option" xml:space="preserve">
+    <value>选项</value>
+  </data>
+  <data name="chat_options_reading" xml:space="preserve">
+    <value>正在从宿主读取选项…</value>
+  </data>
+  <data name="chat_options_reasoning" xml:space="preserve">
+    <value>推理</value>
+  </data>
+  <data name="chat_options_selected" xml:space="preserve">
+    <value>是</value>
+  </data>
+  <data name="chat_options_setting" xml:space="preserve">
+    <value>设置项</value>
+  </data>
+  <data name="chat_paste_image" xml:space="preserve">
+    <value>粘贴图片</value>
+  </data>
+  <data name="chat_preview_attachment" xml:space="preserve">
+    <value>预览 {0}</value>
+    <comment>{0} is a file name</comment>
+  </data>
+  <data name="chat_read_suggestion" xml:space="preserve">
+    <value>获取建议</value>
+  </data>
+  <data name="chat_remove_attachment" xml:space="preserve">
+    <value>移除 {0}</value>
+    <comment>{0} is a file name</comment>
+  </data>
+  <data name="chat_retry_draft" xml:space="preserve">
+    <value>重试当前草稿</value>
+  </data>
+  <data name="chat_send" xml:space="preserve">
+    <value>发送</value>
+  </data>
+  <data name="chat_send_message" xml:space="preserve">
+    <value>发送消息</value>
+  </data>
+  <data name="chat_start_side_chat" xml:space="preserve">
+    <value>开始旁聊</value>
+  </data>
+  <data name="chat_title_fallback" xml:space="preserve">
+    <value>对话</value>
+  </data>
+  <data name="chat_use_suggestion" xml:space="preserve">
+    <value>使用建议（Tab）</value>
+  </data>
+  <data name="chat_work_steps" xml:space="preserve">
+    <value>工作步骤</value>
+  </data>
+  <data name="common_agents" xml:space="preserve">
+    <value>智能体</value>
+  </data>
+  <data name="common_back" xml:space="preserve">
+    <value>返回</value>
+  </data>
+  <data name="common_browser" xml:space="preserve">
+    <value>浏览器</value>
+  </data>
+  <data name="common_cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="common_chats" xml:space="preserve">
+    <value>对话</value>
+  </data>
+  <data name="common_clipboard_busy" xml:space="preserve">
+    <value>剪贴板忙，请重试</value>
+  </data>
+  <data name="common_close" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="common_connect" xml:space="preserve">
+    <value>连接</value>
+  </data>
+  <data name="common_connected" xml:space="preserve">
+    <value>已连接</value>
+  </data>
+  <data name="common_continue" xml:space="preserve">
+    <value>继续</value>
+  </data>
+  <data name="common_copied" xml:space="preserve">
+    <value>已复制</value>
+  </data>
+  <data name="common_device" xml:space="preserve">
+    <value>设备</value>
+  </data>
+  <data name="common_disconnect" xml:space="preserve">
+    <value>断开连接</value>
+  </data>
+  <data name="common_done" xml:space="preserve">
+    <value>完成</value>
+  </data>
+  <data name="common_network" xml:space="preserve">
+    <value>网络</value>
+  </data>
+  <data name="common_next_page" xml:space="preserve">
+    <value>下一页</value>
+  </data>
+  <data name="common_none" xml:space="preserve">
+    <value>无</value>
+  </data>
+  <data name="common_not_connected" xml:space="preserve">
+    <value>未连接</value>
+  </data>
+  <data name="common_not_reported" xml:space="preserve">
+    <value>未报告</value>
+  </data>
+  <data name="common_off" xml:space="preserve">
+    <value>关</value>
+  </data>
+  <data name="common_on" xml:space="preserve">
+    <value>开</value>
+  </data>
+  <data name="common_paste" xml:space="preserve">
+    <value>粘贴</value>
+  </data>
+  <data name="common_previous_page" xml:space="preserve">
+    <value>上一页</value>
+  </data>
+  <data name="common_refresh" xml:space="preserve">
+    <value>刷新</value>
+  </data>
+  <data name="common_remote" xml:space="preserve">
+    <value>远程</value>
+  </data>
+  <data name="common_retry" xml:space="preserve">
+    <value>重试</value>
+  </data>
+  <data name="common_save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="common_search" xml:space="preserve">
+    <value>搜索</value>
+  </data>
+  <data name="common_settings" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="common_terminal" xml:space="preserve">
+    <value>终端</value>
+  </data>
+  <data name="common_terminals" xml:space="preserve">
+    <value>终端</value>
+  </data>
+  <data name="common_try_again" xml:space="preserve">
+    <value>再试一次</value>
+  </data>
+  <data name="common_unknown" xml:space="preserve">
+    <value>未知</value>
+  </data>
+  <data name="core_isolated_daemon_unavailable" xml:space="preserve">
+    <value>隔离开发 daemon 不可用。</value>
+  </data>
+  <data name="core_locale" xml:space="preserve">
+    <value>zh-Hans</value>
+    <comment>The language Rust text uses; must match the language of this file. Not shown.</comment>
+  </data>
+  <data name="core_start_failed" xml:space="preserve">
+    <value>Muster 启动失败。</value>
+  </data>
+  <data name="core_start_installed_service" xml:space="preserve">
+    <value>请先启动已安装的 Muster 后台服务，然后重试。</value>
+  </data>
+  <data name="core_unexpected_phase" xml:space="preserve">
+    <value>意外的桌面启动阶段 {0}</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="desktop_chat_app" xml:space="preserve">
+    <value>对话应用</value>
+  </data>
+  <data name="desktop_chat_conversations" xml:space="preserve">
+    <value>对话</value>
+  </data>
+  <data name="desktop_chat_new" xml:space="preserve">
+    <value>新建对话</value>
+  </data>
+  <data name="desktop_chat_none" xml:space="preserve">
+    <value>没有对话</value>
+  </data>
+  <data name="desktop_chat_opening" xml:space="preserve">
+    <value>正在打开对话…</value>
+  </data>
+  <data name="desktop_chat_switch_mode" xml:space="preserve">
+    <value>切换到对话模式</value>
+  </data>
+  <data name="desktop_chat_through" xml:space="preserve">
+    <value>通过 {0}</value>
+    <comment>{0} is the device that hosts the app</comment>
+  </data>
+  <data name="desktop_chat_updating" xml:space="preserve">
+    <value>正在更新对话…</value>
+  </data>
+  <data name="desktop_chats" xml:space="preserve">
+    <value>桌面对话</value>
+  </data>
+  <data name="desktop_connect_failed" xml:space="preserve">
+    <value>Muster 无法连接</value>
+  </data>
+  <data name="desktop_connecting" xml:space="preserve">
+    <value>正在连接 Muster</value>
+  </data>
+  <data name="desktop_current_workspace" xml:space="preserve">
+    <value>当前工作区</value>
+  </data>
+  <data name="desktop_effect_unavailable" xml:space="preserve">
+    <value>此 Windows 客户端不支持 {0}。</value>
+    <comment>{0} is the name of a core request</comment>
+  </data>
+  <data name="desktop_open_link" xml:space="preserve">
+    <value>打开链接</value>
+  </data>
+  <data name="desktop_page_details" xml:space="preserve">
+    <value>{0} 详情</value>
+    <comment>{0} is a screen name</comment>
+  </data>
+  <data name="desktop_service_stopped" xml:space="preserve">
+    <value>Muster 后台服务已停止</value>
+  </data>
+  <data name="desktop_shortcut_tooltip" xml:space="preserve">
+    <value>{0}（快捷键：{1}）</value>
+    <comment>{0} is a command, {1} its keyboard shortcut</comment>
+  </data>
+  <data name="desktop_start_musterd" xml:space="preserve">
+    <value>启动 musterd</value>
+  </data>
+  <data name="desktop_start_musterd_hint" xml:space="preserve">
+    <value>启动 musterd 以连接到你的网络。</value>
+  </data>
+  <data name="desktop_tools" xml:space="preserve">
+    <value>工具</value>
+  </data>
+  <data name="device_access_heading" xml:space="preserve">
+    <value>对其他设备的访问</value>
+  </data>
+  <data name="device_all" xml:space="preserve">
+    <value>所有设备</value>
+  </data>
+  <data name="device_all_detail" xml:space="preserve">
+    <value>来自每台设备的会话</value>
+  </data>
+  <data name="device_details" xml:space="preserve">
+    <value>设备详情</value>
+  </data>
+  <data name="device_edit_access" xml:space="preserve">
+    <value>编辑访问权限</value>
+  </data>
+  <data name="device_field_commit" xml:space="preserve">
+    <value>设备提交</value>
+  </data>
+  <data name="device_field_connection" xml:space="preserve">
+    <value>连接</value>
+  </data>
+  <data name="device_field_fingerprint" xml:space="preserve">
+    <value>指纹</value>
+  </data>
+  <data name="device_field_kind" xml:space="preserve">
+    <value>类型</value>
+  </data>
+  <data name="device_field_link" xml:space="preserve">
+    <value>链路</value>
+  </data>
+  <data name="device_field_name" xml:space="preserve">
+    <value>名称</value>
+  </data>
+  <data name="device_field_role" xml:space="preserve">
+    <value>角色</value>
+  </data>
+  <data name="device_field_version" xml:space="preserve">
+    <value>设备版本</value>
+  </data>
+  <data name="device_field_virtual_ip" xml:space="preserve">
+    <value>虚拟 IP</value>
+  </data>
+  <data name="device_filter" xml:space="preserve">
+    <value>设备：{0}</value>
+    <comment>{0} is a device name or All devices</comment>
+  </data>
+  <data name="device_list" xml:space="preserve">
+    <value>设备</value>
+  </data>
+  <data name="device_name_prompt" xml:space="preserve">
+    <value>设备名称</value>
+  </data>
+  <data name="device_name_this_device" xml:space="preserve">
+    <value>{0}（这台设备）</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="device_no_match" xml:space="preserve">
+    <value>没有与“{0}”匹配的设备</value>
+    <comment>{0} is the search text</comment>
+  </data>
+  <data name="device_not_found" xml:space="preserve">
+    <value>设备不存在</value>
+  </data>
+  <data name="device_offline" xml:space="preserve">
+    <value>离线</value>
+  </data>
+  <data name="device_online" xml:space="preserve">
+    <value>在线</value>
+  </data>
+  <data name="device_online_count" xml:space="preserve">
+    <value>{0}/{1} 在线</value>
+    <comment>{0} online of {1} devices</comment>
+  </data>
+  <data name="device_open_agents" xml:space="preserve">
+    <value>设备上的智能体</value>
+  </data>
+  <data name="device_open_chrome" xml:space="preserve">
+    <value>设备上的 Chrome</value>
+  </data>
+  <data name="device_open_remote" xml:space="preserve">
+    <value>在远程中打开</value>
+  </data>
+  <data name="device_open_terminals" xml:space="preserve">
+    <value>设备上的终端</value>
+  </data>
+  <data name="device_permissions_changed" xml:space="preserve">
+    <value>成员权限已更改。请重新打开编辑器查看。</value>
+  </data>
+  <data name="device_remove" xml:space="preserve">
+    <value>移除设备</value>
+  </data>
+  <data name="device_remove_confirm" xml:space="preserve">
+    <value>要从网络中移除 {0}（{1}）吗？</value>
+    <comment>{0} is the device name, {1} its fingerprint</comment>
+  </data>
+  <data name="device_rename" xml:space="preserve">
+    <value>重命名设备</value>
+  </data>
+  <data name="device_save_access" xml:space="preserve">
+    <value>保存访问权限</value>
+  </data>
+  <data name="device_search" xml:space="preserve">
+    <value>搜索设备</value>
+  </data>
+  <data name="device_this_device_inline" xml:space="preserve">
+    <value>这台设备</value>
+  </data>
+  <data name="diff_hide" xml:space="preserve">
+    <value>隐藏差异</value>
+  </data>
+  <data name="diff_preview_shortened" xml:space="preserve">
+    <value>预览已缩短 · 复制内容包含完整的差异</value>
+  </data>
+  <data name="diff_show" xml:space="preserve">
+    <value>显示差异</value>
+  </data>
+  <data name="files_current_file" xml:space="preserve">
+    <value>当前文件</value>
+  </data>
+  <data name="files_link_prompt" xml:space="preserve">
+    <value>此会话中的文件链接</value>
+  </data>
+  <data name="files_loading_directory" xml:space="preserve">
+    <value>正在加载目录…</value>
+  </data>
+  <data name="files_open_link" xml:space="preserve">
+    <value>打开文件链接</value>
+  </data>
+  <data name="files_open_link_menu" xml:space="preserve">
+    <value>打开文件链接…</value>
+  </data>
+  <data name="files_parent_directory" xml:space="preserve">
+    <value>上级目录</value>
+  </data>
+  <data name="files_title" xml:space="preserve">
+    <value>文件</value>
+  </data>
+  <data name="git_diff" xml:space="preserve">
+    <value>Git 差异</value>
+  </data>
+  <data name="git_history" xml:space="preserve">
+    <value>Git 历史</value>
+  </data>
+  <data name="git_loading_commits" xml:space="preserve">
+    <value>正在加载提交…</value>
+  </data>
+  <data name="git_log" xml:space="preserve">
+    <value>Git 日志</value>
+  </data>
+  <data name="invite_copy" xml:space="preserve">
+    <value>复制邀请</value>
+  </data>
+  <data name="invite_create" xml:space="preserve">
+    <value>创建邀请</value>
+  </data>
+  <data name="invite_expired" xml:space="preserve">
+    <value>已过期</value>
+  </data>
+  <data name="invite_expires_in" xml:space="preserve">
+    <value>{0} 后过期</value>
+    <comment>{0} is minutes:seconds</comment>
+  </data>
+  <data name="invite_expiry_not_reported" xml:space="preserve">
+    <value>未报告过期时间</value>
+  </data>
+  <data name="invite_instructions" xml:space="preserve">
+    <value>在手机上扫码，或在桌面上粘贴。之后批准加入的设备。</value>
+  </data>
+  <data name="invite_join_title" xml:space="preserve">
+    <value>使用邀请加入</value>
+  </data>
+  <data name="invite_new" xml:space="preserve">
+    <value>新邀请</value>
+  </data>
+  <data name="invite_paste_placeholder" xml:space="preserve">
+    <value>在此粘贴邀请文本</value>
+  </data>
+  <data name="invite_preparing" xml:space="preserve">
+    <value>正在准备邀请…</value>
+  </data>
+  <data name="invite_qr_code" xml:space="preserve">
+    <value>网络邀请二维码</value>
+  </data>
+  <data name="invite_qr_unavailable" xml:space="preserve">
+    <value>二维码不可用，请使用邀请文本</value>
+  </data>
+  <data name="invite_text" xml:space="preserve">
+    <value>邀请文本</value>
+  </data>
+  <data name="invite_title" xml:space="preserve">
+    <value>邀请设备</value>
+  </data>
+  <data name="language_menu" xml:space="preserve">
+    <value>语言</value>
+  </data>
+  <data name="language_not_saved" xml:space="preserve">
+    <value>来自 Muster 核心的文字在本次运行中已切换，但无法保存语言设置：{0}</value>
+    <comment>{0} is the system error</comment>
+  </data>
+  <data name="language_reopen" xml:space="preserve">
+    <value>来自 Muster 核心的文字已切换。重新打开 Muster 后，窗口的其余部分也会显示为新语言。</value>
+  </data>
+  <data name="language_system" xml:space="preserve">
+    <value>跟随系统</value>
+  </data>
+  <data name="locked_use" xml:space="preserve">
+    <value>锁屏操作</value>
+  </data>
+  <data name="locked_use_cancel" xml:space="preserve">
+    <value>取消锁屏操作</value>
+  </data>
+  <data name="network_approve_device" xml:space="preserve">
+    <value>批准设备</value>
+  </data>
+  <data name="network_connecting" xml:space="preserve">
+    <value>正在连接…</value>
+  </data>
+  <data name="network_create" xml:space="preserve">
+    <value>创建网络</value>
+  </data>
+  <data name="network_decline_device" xml:space="preserve">
+    <value>拒绝 {0}</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="network_default_name" xml:space="preserve">
+    <value>Muster 网络</value>
+  </data>
+  <data name="network_join_failed" xml:space="preserve">
+    <value>无法加入网络</value>
+  </data>
+  <data name="network_join_with_invite" xml:space="preserve">
+    <value>使用邀请加入</value>
+  </data>
+  <data name="network_joined" xml:space="preserve">
+    <value>已加入</value>
+  </data>
+  <data name="network_joining" xml:space="preserve">
+    <value>正在加入网络</value>
+  </data>
+  <data name="network_name_or_invite" xml:space="preserve">
+    <value>网络名称或邀请</value>
+  </data>
+  <data name="network_review_device" xml:space="preserve">
+    <value>审核 {0}</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="network_role" xml:space="preserve">
+    <value>网络角色</value>
+  </data>
+  <data name="network_role_admin" xml:space="preserve">
+    <value>管理员</value>
+  </data>
+  <data name="network_role_member" xml:space="preserve">
+    <value>成员</value>
+  </data>
+  <data name="network_waiting_approval" xml:space="preserve">
+    <value>等待批准</value>
+  </data>
+  <data name="new_session_browse_on" xml:space="preserve">
+    <value>浏览 {0} 上的文件夹</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="new_session_catboss_help" xml:space="preserve">
+    <value>会话将通过那台设备上的 CatBoss 网关，以这个模型运行。</value>
+  </data>
+  <data name="new_session_catboss_model" xml:space="preserve">
+    <value>CatBoss 模型 ID</value>
+  </data>
+  <data name="new_session_choose" xml:space="preserve">
+    <value>选择</value>
+  </data>
+  <data name="new_session_choose_model" xml:space="preserve">
+    <value>选择模型</value>
+  </data>
+  <data name="new_session_create" xml:space="preserve">
+    <value>创建</value>
+  </data>
+  <data name="new_session_first_message" xml:space="preserve">
+    <value>第一条消息</value>
+  </data>
+  <data name="new_session_folder" xml:space="preserve">
+    <value>文件夹</value>
+  </data>
+  <data name="new_session_folder_on" xml:space="preserve">
+    <value>{0} 上的绝对路径文件夹</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="new_session_folders" xml:space="preserve">
+    <value>文件夹</value>
+  </data>
+  <data name="new_session_folders_truncated" xml:space="preserve">
+    <value>仅显示前 {0} 个文件夹；输入路径可继续深入。</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="new_session_home_folder" xml:space="preserve">
+    <value>主文件夹</value>
+    <comment>The user's home folder</comment>
+  </data>
+  <data name="new_session_loading_folders" xml:space="preserve">
+    <value>正在加载文件夹…</value>
+  </data>
+  <data name="new_session_model_help" xml:space="preserve">
+    <value>留空则使用提供方自己的默认值。列表显示该提供方以前提供过的模型。</value>
+  </data>
+  <data name="new_session_model_placeholder" xml:space="preserve">
+    <value>模型（提供方默认值）</value>
+  </data>
+  <data name="new_session_no_sub_folders" xml:space="preserve">
+    <value>没有子文件夹</value>
+  </data>
+  <data name="new_session_places" xml:space="preserve">
+    <value>最近、项目与环境</value>
+  </data>
+  <data name="new_session_prompt_help" xml:space="preserve">
+    <value>在那台 Mac 上的应用中打开新会话并发送这条消息。若那台 Mac 已锁定，Muster 会检查你的锁屏操作权限。</value>
+  </data>
+  <data name="new_session_provider" xml:space="preserve">
+    <value>提供方</value>
+  </data>
+  <data name="new_session_provider_default" xml:space="preserve">
+    <value>提供方默认值</value>
+  </data>
+  <data name="new_session_sub_folders" xml:space="preserve">
+    <value>子文件夹</value>
+  </data>
+  <data name="new_session_the_device" xml:space="preserve">
+    <value>该设备</value>
+  </data>
+  <data name="new_session_up_to" xml:space="preserve">
+    <value>上一级：{0}</value>
+    <comment>{0} is the parent folder name</comment>
+  </data>
+  <data name="new_session_use_catboss" xml:space="preserve">
+    <value>使用 CatBoss 网关</value>
+  </data>
+  <data name="new_session_use_folder" xml:space="preserve">
+    <value>使用此文件夹</value>
+  </data>
+  <data name="page_file" xml:space="preserve">
+    <value>文件</value>
+  </data>
+  <data name="page_home" xml:space="preserve">
+    <value>首页</value>
+  </data>
+  <data name="page_invite" xml:space="preserve">
+    <value>邀请</value>
+  </data>
+  <data name="page_join" xml:space="preserve">
+    <value>加入</value>
+  </data>
+  <data name="page_onboarding" xml:space="preserve">
+    <value>开始使用</value>
+  </data>
+  <data name="ports_hint" xml:space="preserve">
+    <value>每行一条规则，例如 {0}。</value>
+    <comment>{0} is a rule such as tcp/22</comment>
+  </data>
+  <data name="ports_rules" xml:space="preserve">
+    <value>开放端口规则</value>
+  </data>
+  <data name="power_apply_failed" xml:space="preserve">
+    <value>Windows 无法应用电源请求。</value>
+  </data>
+  <data name="power_keep_awake" xml:space="preserve">
+    <value>保持唤醒</value>
+  </data>
+  <data name="power_keep_screen_on" xml:space="preserve">
+    <value>保持屏幕常亮</value>
+  </data>
+  <data name="power_menu" xml:space="preserve">
+    <value>电源(&amp;P)</value>
+    <comment>&amp; marks the access key</comment>
+  </data>
+  <data name="power_read_failed" xml:space="preserve">
+    <value>无法读取电源偏好设置：{0}</value>
+    <comment>{0} is the system error</comment>
+  </data>
+  <data name="power_save_failed" xml:space="preserve">
+    <value>已在本次运行中应用。无法保存电源偏好设置：{0}</value>
+    <comment>{0} is the system error</comment>
+  </data>
+  <data name="presence_cancels_in" xml:space="preserve">
+    <value>{0} 秒后取消</value>
+    <comment>{0} is a number of seconds</comment>
+  </data>
+  <data name="presence_cli_start_failed" xml:space="preserve">
+    <value>无法启动 Muster CLI。</value>
+  </data>
+  <data name="presence_enroll" xml:space="preserve">
+    <value>登记当前在场确认密钥</value>
+  </data>
+  <data name="presence_enroll_locked_control" xml:space="preserve">
+    <value>登记并允许锁屏控制</value>
+  </data>
+  <data name="presence_enrolled" xml:space="preserve">
+    <value>在场确认密钥：已登记</value>
+  </data>
+  <data name="presence_invalid_challenge" xml:space="preserve">
+    <value>无效的 Muster 在场确认质询。</value>
+  </data>
+  <data name="presence_key" xml:space="preserve">
+    <value>在场确认密钥</value>
+  </data>
+  <data name="presence_key_description" xml:space="preserve">
+    <value>确认每项受保护的 Muster 操作。</value>
+  </data>
+  <data name="presence_key_failed" xml:space="preserve">
+    <value>在场确认密钥请求失败</value>
+  </data>
+  <data name="presence_key_title" xml:space="preserve">
+    <value>Muster 在场确认密钥</value>
+  </data>
+  <data name="presence_not_enrolled" xml:space="preserve">
+    <value>在场确认密钥：未登记</value>
+  </data>
+  <data name="presence_register_candidate" xml:space="preserve">
+    <value>注册在场确认候选密钥</value>
+  </data>
+  <data name="presence_register_reason" xml:space="preserve">
+    <value>注册这台 Windows 设备的 TPM 公钥，以便确认受保护的 Muster 操作。</value>
+  </data>
+  <data name="presence_request_cancelled" xml:space="preserve">
+    <value>在场确认请求已取消。</value>
+  </data>
+  <data name="presence_request_expired" xml:space="preserve">
+    <value>在场确认请求已过期，或其所属窗口已关闭。</value>
+  </data>
+  <data name="presence_request_open" xml:space="preserve">
+    <value>已有另一个在场确认请求处于打开状态。</value>
+  </data>
+  <data name="presence_revoke" xml:space="preserve">
+    <value>撤销在场确认密钥</value>
+  </data>
+  <data name="presence_title" xml:space="preserve">
+    <value>Muster 在场确认</value>
+  </data>
+  <data name="presence_tpm_curve" xml:space="preserve">
+    <value>TPM 在场确认密钥必须使用 NIST P-256 曲线。</value>
+  </data>
+  <data name="presence_tpm_protection_lost" xml:space="preserve">
+    <value>TPM 未保留必需的 P-256 密钥交互式保护。</value>
+  </data>
+  <data name="presence_tpm_silent_signing" xml:space="preserve">
+    <value>TPM 允许使用此密钥静默签名。</value>
+  </data>
+  <data name="presence_tpm_unverified" xml:space="preserve">
+    <value>无法验证 TPM 交互式保护（{0}）。</value>
+    <comment>{0} is an error code</comment>
+  </data>
+  <data name="presence_windows_security" xml:space="preserve">
+    <value>Windows 安全中心将验证这台设备的 Muster 密钥保护。</value>
+  </data>
+  <data name="presence_worker_start_failed" xml:space="preserve">
+    <value>无法启动 Windows 密钥确认。</value>
+  </data>
+  <data name="preview_binary" xml:space="preserve">
+    <value>二进制文件 · 预览中有 {0:N0} 字节</value>
+    <comment>{0} is a number of bytes</comment>
+  </data>
+  <data name="preview_commit" xml:space="preserve">
+    <value>提交 {0}</value>
+    <comment>{0} is a commit hash</comment>
+  </data>
+  <data name="preview_contents" xml:space="preserve">
+    <value>预览内容</value>
+  </data>
+  <data name="preview_current_file" xml:space="preserve">
+    <value>当前文件内容</value>
+  </data>
+  <data name="preview_empty_file" xml:space="preserve">
+    <value>空文件。</value>
+  </data>
+  <data name="preview_loading_commit" xml:space="preserve">
+    <value>正在加载提交…</value>
+  </data>
+  <data name="preview_loading_file" xml:space="preserve">
+    <value>正在加载文件…</value>
+  </data>
+  <data name="preview_no_changes" xml:space="preserve">
+    <value>没有记录的更改。</value>
+  </data>
+  <data name="preview_no_diff" xml:space="preserve">
+    <value>没有可显示的差异。</value>
+  </data>
+  <data name="preview_recorded_changes" xml:space="preserve">
+    <value>本轮记录的更改</value>
+  </data>
+  <data name="preview_truncated" xml:space="preserve">
+    <value>预览已截断</value>
+  </data>
+  <data name="questions_answer_each" xml:space="preserve">
+    <value>请为每个问题选择一个选项或输入回答。</value>
+  </data>
+  <data name="questions_submit" xml:space="preserve">
+    <value>提交回答</value>
+  </data>
+  <data name="questions_your_answer" xml:space="preserve">
+    <value>你的回答</value>
+  </data>
+  <data name="queue_error" xml:space="preserve">
+    <value>队列错误</value>
+  </data>
+  <data name="queue_heading" xml:space="preserve">
+    <value>待发消息（{0}）</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="queue_messages" xml:space="preserve">
+    <value>待发消息</value>
+  </data>
+  <data name="queue_provider_queue" xml:space="preserve">
+    <value>提供方消息队列</value>
+  </data>
+  <data name="queue_selected_message" xml:space="preserve">
+    <value>所选待发消息</value>
+  </data>
+  <data name="related_fork" xml:space="preserve">
+    <value>分叉</value>
+  </data>
+  <data name="related_no_sessions" xml:space="preserve">
+    <value>没有会话</value>
+  </data>
+  <data name="related_no_subagents" xml:space="preserve">
+    <value>没有子智能体</value>
+  </data>
+  <data name="related_read_only" xml:space="preserve">
+    <value>只读</value>
+  </data>
+  <data name="related_relationship" xml:space="preserve">
+    <value>关系</value>
+  </data>
+  <data name="related_sessions" xml:space="preserve">
+    <value>相关会话</value>
+  </data>
+  <data name="related_side_chat" xml:space="preserve">
+    <value>旁聊</value>
+  </data>
+  <data name="related_state" xml:space="preserve">
+    <value>状态</value>
+  </data>
+  <data name="related_sub_session" xml:space="preserve">
+    <value>子会话</value>
+  </data>
+  <data name="related_subagent" xml:space="preserve">
+    <value>子智能体</value>
+  </data>
+  <data name="related_title" xml:space="preserve">
+    <value>标题</value>
+  </data>
+  <data name="relay_address" xml:space="preserve">
+    <value>Relay 地址</value>
+  </data>
+  <data name="relay_address_hint" xml:space="preserve">
+    <value>这台设备的 Relay 地址（host:port）</value>
+  </data>
+  <data name="relay_use" xml:space="preserve">
+    <value>使用此 Relay</value>
+  </data>
+  <data name="remote_desktop" xml:space="preserve">
+    <value>远程桌面</value>
+  </data>
+  <data name="remote_device_offline" xml:space="preserve">
+    <value>{0} · 离线</value>
+    <comment>{0} is a device name</comment>
+  </data>
+  <data name="remote_keep_session" xml:space="preserve">
+    <value>保留当前会话</value>
+  </data>
+  <data name="remote_no_paired_desktops" xml:space="preserve">
+    <value>没有已配对的桌面</value>
+  </data>
+  <data name="remote_paired_desktop" xml:space="preserve">
+    <value>已配对的桌面</value>
+  </data>
+  <data name="remote_take_over" xml:space="preserve">
+    <value>断开并连接</value>
+  </data>
+  <data name="remote_takeover_prompt" xml:space="preserve">
+    <value>{0} 正在使用这个桌面。要断开它并连接这台设备吗？</value>
+    <comment>{0} names the device in control</comment>
+  </data>
+  <data name="run_command" xml:space="preserve">
+    <value>命令</value>
+  </data>
+  <data name="run_delivery" xml:space="preserve">
+    <value>结果送达：{0}</value>
+    <comment>{0} is the delivery state from Rust</comment>
+  </data>
+  <data name="run_directory" xml:space="preserve">
+    <value>目录：{0}</value>
+    <comment>{0} is a path</comment>
+  </data>
+  <data name="run_execution" xml:space="preserve">
+    <value>执行：{0}</value>
+    <comment>{0} is the run state from Rust</comment>
+  </data>
+  <data name="run_execution_result" xml:space="preserve">
+    <value>执行结果</value>
+  </data>
+  <data name="run_exit_code" xml:space="preserve">
+    <value>退出码：{0}</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="run_language" xml:space="preserve">
+    <value>语言：{0}</value>
+    <comment>{0} is a programming language</comment>
+  </data>
+  <data name="run_no_output" xml:space="preserve">
+    <value>未记录输出</value>
+  </data>
+  <data name="run_output_truncated" xml:space="preserve">
+    <value>输出（已截断）</value>
+  </data>
+  <data name="run_recent_runs" xml:space="preserve">
+    <value>最近的执行</value>
+  </data>
+  <data name="run_return_result" xml:space="preserve">
+    <value>将结果返回对话</value>
+  </data>
+  <data name="run_select" xml:space="preserve">
+    <value>选择一次执行以查看其结果。</value>
+  </data>
+  <data name="session_tab_conversation" xml:space="preserve">
+    <value>对话</value>
+  </data>
+  <data name="session_tab_sessions" xml:space="preserve">
+    <value>会话</value>
+  </data>
+  <data name="session_tab_sessions_count" xml:space="preserve">
+    <value>会话（{0}）</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="session_tab_subagents" xml:space="preserve">
+    <value>子智能体</value>
+  </data>
+  <data name="session_tab_subagents_count" xml:space="preserve">
+    <value>子智能体（{0}）</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="session_tab_trace" xml:space="preserve">
+    <value>追踪</value>
+  </data>
+  <data name="session_views" xml:space="preserve">
+    <value>会话视图</value>
+  </data>
+  <data name="settings_access_advanced" xml:space="preserve">
+    <value>高级</value>
+  </data>
+  <data name="settings_access_basic" xml:space="preserve">
+    <value>基础</value>
+  </data>
+  <data name="settings_access_mode" xml:space="preserve">
+    <value>网络访问模式：{0}</value>
+    <comment>{0} is basic or advanced</comment>
+  </data>
+  <data name="settings_assigned_vip" xml:space="preserve">
+    <value>分配的虚拟 IP</value>
+  </data>
+  <data name="settings_categories" xml:space="preserve">
+    <value>设置类别</value>
+  </data>
+  <data name="settings_change_relay" xml:space="preserve">
+    <value>更改本机 Relay</value>
+  </data>
+  <data name="settings_desktop_version" xml:space="preserve">
+    <value>桌面版本</value>
+  </data>
+  <data name="settings_group_device" xml:space="preserve">
+    <value>这台设备</value>
+  </data>
+  <data name="settings_group_members" xml:space="preserve">
+    <value>成员权限</value>
+  </data>
+  <data name="settings_group_sharing" xml:space="preserve">
+    <value>本机共享</value>
+  </data>
+  <data name="settings_local_relay" xml:space="preserve">
+    <value>本机 Relay</value>
+  </data>
+  <data name="settings_local_vnet" xml:space="preserve">
+    <value>本机 vnet</value>
+  </data>
+  <data name="settings_node_commit" xml:space="preserve">
+    <value>本机节点提交</value>
+  </data>
+  <data name="settings_node_version" xml:space="preserve">
+    <value>本机节点版本</value>
+  </data>
+  <data name="settings_relay_none" xml:space="preserve">
+    <value>未配置</value>
+  </data>
+  <data name="settings_relay_registration" xml:space="preserve">
+    <value>Relay 注册</value>
+  </data>
+  <data name="settings_require_locked_use_auth" xml:space="preserve">
+    <value>控制锁定的 Mac 前先在这台电脑上确认</value>
+  </data>
+  <data name="settings_retry_vnet" xml:space="preserve">
+    <value>重试本机 vnet</value>
+  </data>
+  <data name="settings_use_advanced_access" xml:space="preserve">
+    <value>使用高级网络访问</value>
+  </data>
+  <data name="settings_use_basic_access" xml:space="preserve">
+    <value>使用基础网络访问</value>
+  </data>
+  <data name="settings_vnet_down" xml:space="preserve">
+    <value>未启动</value>
+  </data>
+  <data name="settings_vnet_up" xml:space="preserve">
+    <value>已启动</value>
+  </data>
+  <data name="sharing_accept_tasks" xml:space="preserve">
+    <value>接受外部调度任务</value>
+  </data>
+  <data name="sharing_access_rules" xml:space="preserve">
+    <value>{0} 访问规则</value>
+    <comment>{0} is a service such as Agents</comment>
+  </data>
+  <data name="sharing_access_rules_summary" xml:space="preserve">
+    <value>{0} 访问规则：{1}</value>
+    <comment>{0} is a service, {1} its rules</comment>
+  </data>
+  <data name="sharing_add_rule" xml:space="preserve">
+    <value>添加规则</value>
+  </data>
+  <data name="sharing_agent_access" xml:space="preserve">
+    <value>智能体访问：{0}</value>
+    <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_all_paired_desktops" xml:space="preserve">
+    <value>所有已配对的桌面</value>
+  </data>
+  <data name="sharing_all_paired_devices" xml:space="preserve">
+    <value>所有已配对设备</value>
+  </data>
+  <data name="sharing_allow_access_for" xml:space="preserve">
+    <value>允许访问的对象</value>
+  </data>
+  <data name="sharing_allow_locked" xml:space="preserve">
+    <value>允许在锁屏时控制</value>
+  </data>
+  <data name="sharing_allowed_apps" xml:space="preserve">
+    <value>允许的应用：{0}</value>
+    <comment>{0} lists application identifiers</comment>
+  </data>
+  <data name="sharing_app_identifiers" xml:space="preserve">
+    <value>允许的应用标识</value>
+  </data>
+  <data name="sharing_app_identifiers_hint" xml:space="preserve">
+    <value>允许的应用标识，每行一个</value>
+  </data>
+  <data name="sharing_assigned_devices" xml:space="preserve">
+    <value>已分配的设备</value>
+  </data>
+  <data name="sharing_clear_ports" xml:space="preserve">
+    <value>清除已保存的本机开放端口</value>
+  </data>
+  <data name="sharing_desktop_mouse_note" xml:space="preserve">
+    <value>{0} 授予控制权：在未锁定的桌面上使用鼠标和键盘</value>
+    <comment>{0} is the scope desktop.mouse</comment>
+  </data>
+  <data name="sharing_disable_network" xml:space="preserve">
+    <value>停用网络服务</value>
+  </data>
+  <data name="sharing_edit_open_ports" xml:space="preserve">
+    <value>编辑开放端口</value>
+  </data>
+  <data name="sharing_edit_permissions" xml:space="preserve">
+    <value>编辑本机服务权限</value>
+  </data>
+  <data name="sharing_enable_network" xml:space="preserve">
+    <value>启用网络服务</value>
+  </data>
+  <data name="sharing_existing_policy" xml:space="preserve">
+    <value>沿用现有策略</value>
+  </data>
+  <data name="sharing_existing_port_policy" xml:space="preserve">
+    <value>沿用现有端口策略</value>
+  </data>
+  <data name="sharing_locked_control" xml:space="preserve">
+    <value>锁屏控制：{0}</value>
+    <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_network_offer" xml:space="preserve">
+    <value>提供网络服务：{0}</value>
+    <comment>{0} is On, Off or the existing port policy</comment>
+  </data>
+  <data name="sharing_no_assigned_devices" xml:space="preserve">
+    <value>没有已分配设备</value>
+  </data>
+  <data name="sharing_open_ports" xml:space="preserve">
+    <value>开放端口</value>
+  </data>
+  <data name="sharing_open_ports_changed" xml:space="preserve">
+    <value>开放端口已更改。请重新打开编辑器查看当前规则。</value>
+  </data>
+  <data name="sharing_permissions_changed" xml:space="preserve">
+    <value>本机权限已更改。请重新打开编辑器查看。</value>
+  </data>
+  <data name="sharing_permissions_title" xml:space="preserve">
+    <value>本机服务权限</value>
+  </data>
+  <data name="sharing_remove_rule" xml:space="preserve">
+    <value>移除规则</value>
+  </data>
+  <data name="sharing_rules_changed" xml:space="preserve">
+    <value>规则已更改。请重新打开编辑器查看当前规则。</value>
+  </data>
+  <data name="sharing_saved_ports" xml:space="preserve">
+    <value>已保存的开放端口：{0}</value>
+    <comment>{0} lists port rules</comment>
+  </data>
+  <data name="sharing_scheduler_tasks" xml:space="preserve">
+    <value>外部调度任务：{0}</value>
+    <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_scopes_three" xml:space="preserve">
+    <value>{0}、{1} 或 {2}</value>
+    <comment>Scope names, kept as typed</comment>
+  </data>
+  <data name="sharing_scopes_two" xml:space="preserve">
+    <value>{0} 或 {1}</value>
+    <comment>Scope names, kept as typed</comment>
+  </data>
+  <data name="sharing_selector_all" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="sharing_service_desktop" xml:space="preserve">
+    <value>桌面（“全部”包括鼠标和键盘控制）</value>
+  </data>
+  <data name="sharing_service_selector" xml:space="preserve">
+    <value>服务选择器</value>
+  </data>
+  <data name="sharing_share_agents" xml:space="preserve">
+    <value>共享智能体会话和对话</value>
+  </data>
+  <data name="sharing_share_terminals" xml:space="preserve">
+    <value>共享终端</value>
+  </data>
+  <data name="sharing_terminal_access" xml:space="preserve">
+    <value>终端访问：{0}</value>
+    <comment>{0} is On or Off</comment>
+  </data>
+  <data name="sharing_web_origin" xml:space="preserve">
+    <value>共享的网页源：{0}</value>
+    <comment>{0} is an origin or Off</comment>
+  </data>
+  <data name="sharing_web_origin_hint" xml:space="preserve">
+    <value>共享的网页源（留空则关闭）</value>
+  </data>
+  <data name="sharing_web_origin_label" xml:space="preserve">
+    <value>共享的网页源</value>
+  </data>
+  <data name="sharing_whole_network" xml:space="preserve">
+    <value>整个网络</value>
+  </data>
+  <data name="stream_automatic" xml:space="preserve">
+    <value>自动</value>
+  </data>
+  <data name="stream_bitrate" xml:space="preserve">
+    <value>码率上限</value>
+  </data>
+  <data name="stream_frame_rate" xml:space="preserve">
+    <value>帧率上限</value>
+  </data>
+  <data name="stream_longest_edge" xml:space="preserve">
+    <value>最长边</value>
+  </data>
+  <data name="stream_quality" xml:space="preserve">
+    <value>串流质量</value>
+  </data>
+  <data name="stream_settings" xml:space="preserve">
+    <value>串流设置</value>
+  </data>
+  <data name="stream_show_cursor" xml:space="preserve">
+    <value>显示主机光标</value>
+  </data>
+  <data name="terminal_actions_menu" xml:space="preserve">
+    <value>终端操作…</value>
+  </data>
+  <data name="terminal_close" xml:space="preserve">
+    <value>关闭终端</value>
+  </data>
+  <data name="terminal_copy_desktop_command" xml:space="preserve">
+    <value>复制桌面连接命令</value>
+  </data>
+  <data name="terminal_copy_iterm2_command" xml:space="preserve">
+    <value>复制 iTerm2 连接命令</value>
+  </data>
+  <data name="terminal_end" xml:space="preserve">
+    <value>结束终端</value>
+  </data>
+  <data name="terminal_ended" xml:space="preserve">
+    <value>已结束</value>
+  </data>
+  <data name="terminal_grid_description" xml:space="preserve">
+    <value>键入内容即发送到终端。Ctrl+Shift+V 粘贴。Ctrl+Tab 将焦点移到其他控件。</value>
+  </data>
+  <data name="terminal_loading_list" xml:space="preserve">
+    <value>正在加载终端…</value>
+  </data>
+  <data name="terminal_new_source" xml:space="preserve">
+    <value>新建 {0}</value>
+    <comment>{0} is a terminal source such as PowerShell</comment>
+  </data>
+  <data name="terminal_none" xml:space="preserve">
+    <value>没有终端</value>
+  </data>
+  <data name="terminal_open_in" xml:space="preserve">
+    <value>在 {0} 中打开</value>
+    <comment>{0} is an app such as Windows Terminal</comment>
+  </data>
+  <data name="terminal_paste_shortcut" xml:space="preserve">
+    <value>粘贴（Ctrl+Shift+V）</value>
+  </data>
+  <data name="terminal_restart" xml:space="preserve">
+    <value>重启终端</value>
+  </data>
+  <data name="terminal_updating" xml:space="preserve">
+    <value>正在更新终端…</value>
+  </data>
+  <data name="trace_before_first_turn" xml:space="preserve">
+    <value>第一轮之前</value>
+  </data>
+  <data name="trace_collapse_all" xml:space="preserve">
+    <value>全部折叠</value>
+  </data>
+  <data name="trace_details" xml:space="preserve">
+    <value>追踪详情</value>
+  </data>
+  <data name="trace_duration" xml:space="preserve">
+    <value>时长：{0}</value>
+    <comment>{0} is a duration</comment>
+  </data>
+  <data name="trace_duration_equal" xml:space="preserve">
+    <value>时长：等宽</value>
+  </data>
+  <data name="trace_duration_recorded" xml:space="preserve">
+    <value>时长：按记录时间</value>
+  </data>
+  <data name="trace_ended" xml:space="preserve">
+    <value>结束：{0}</value>
+    <comment>{0} is a time</comment>
+  </data>
+  <data name="trace_expand_all" xml:space="preserve">
+    <value>全部展开</value>
+  </data>
+  <data name="trace_kind" xml:space="preserve">
+    <value>类型：{0}</value>
+    <comment>{0} is a record kind from Rust</comment>
+  </data>
+  <data name="trace_lane_think" xml:space="preserve">
+    <value>思考</value>
+  </data>
+  <data name="trace_lane_tools" xml:space="preserve">
+    <value>工具</value>
+  </data>
+  <data name="trace_lane_turn" xml:space="preserve">
+    <value>轮次</value>
+  </data>
+  <data name="trace_loading" xml:space="preserve">
+    <value>正在加载追踪…</value>
+  </data>
+  <data name="trace_no_matches" xml:space="preserve">
+    <value>没有匹配的记录</value>
+  </data>
+  <data name="trace_no_times" xml:space="preserve">
+    <value>没有记录的时间</value>
+  </data>
+  <data name="trace_none" xml:space="preserve">
+    <value>已加载的记录中没有追踪记录</value>
+  </data>
+  <data name="trace_overview" xml:space="preserve">
+    <value>追踪概览</value>
+  </data>
+  <data name="trace_records" xml:space="preserve">
+    <value>追踪记录</value>
+  </data>
+  <data name="trace_search" xml:space="preserve">
+    <value>搜索追踪</value>
+  </data>
+  <data name="trace_seconds" xml:space="preserve">
+    <value>{0} 秒</value>
+    <comment>{0} is a number of seconds</comment>
+  </data>
+  <data name="trace_started" xml:space="preserve">
+    <value>开始：{0}</value>
+    <comment>{0} is a time</comment>
+  </data>
+  <data name="trace_status" xml:space="preserve">
+    <value>状态：{0}</value>
+    <comment>{0} is a status from Rust</comment>
+  </data>
+  <data name="trace_turn" xml:space="preserve">
+    <value>第 {0} 轮</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="transcript_assistant" xml:space="preserve">
+    <value>助手</value>
+  </data>
+  <data name="transcript_code" xml:space="preserve">
+    <value>代码</value>
+  </data>
+  <data name="transcript_context_compacted" xml:space="preserve">
+    <value>上下文已压缩</value>
+  </data>
+  <data name="transcript_copy_code_block" xml:space="preserve">
+    <value>复制代码块</value>
+  </data>
+  <data name="transcript_cost_estimated" xml:space="preserve">
+    <value>估算的等效 API 费用 USD {0:F5}</value>
+    <comment>{0} is an amount in US dollars</comment>
+  </data>
+  <data name="transcript_cost_recorded" xml:space="preserve">
+    <value>记录的等效 API 费用 USD {0:F5}</value>
+    <comment>{0} is an amount in US dollars</comment>
+  </data>
+  <data name="transcript_cost_unavailable" xml:space="preserve">
+    <value>费用不可用</value>
+  </data>
+  <data name="transcript_end_time_unavailable" xml:space="preserve">
+    <value>结束时间不可用</value>
+  </data>
+  <data name="transcript_ended_at" xml:space="preserve">
+    <value>结束于 {0}</value>
+    <comment>{0} is a date and time</comment>
+  </data>
+  <data name="transcript_hide_compacted" xml:space="preserve">
+    <value>隐藏压缩的上下文</value>
+  </data>
+  <data name="transcript_hide_reasoning" xml:space="preserve">
+    <value>隐藏推理</value>
+  </data>
+  <data name="transcript_hide_steps" xml:space="preserve">
+    <value>隐藏步骤</value>
+  </data>
+  <data name="transcript_load_steps" xml:space="preserve">
+    <value>加载步骤</value>
+  </data>
+  <data name="transcript_loading" xml:space="preserve">
+    <value>正在加载对话…</value>
+  </data>
+  <data name="transcript_loading_steps" xml:space="preserve">
+    <value>正在加载步骤…</value>
+  </data>
+  <data name="transcript_no_messages" xml:space="preserve">
+    <value>还没有消息</value>
+  </data>
+  <data name="transcript_output" xml:space="preserve">
+    <value>输出</value>
+  </data>
+  <data name="transcript_partial_turn_tokens" xml:space="preserve">
+    <value>部分轮次输入 {0:N0} · 输出 {1:N0} · 缓存命中不可用</value>
+    <comment>{0} and {1} are token counts</comment>
+  </data>
+  <data name="transcript_pricing_snapshot" xml:space="preserve">
+    <value>价格快照 {0}</value>
+    <comment>{0} is a date</comment>
+  </data>
+  <data name="transcript_retry_steps" xml:space="preserve">
+    <value>重试加载步骤</value>
+  </data>
+  <data name="transcript_show_compacted" xml:space="preserve">
+    <value>显示压缩的上下文</value>
+  </data>
+  <data name="transcript_show_reasoning" xml:space="preserve">
+    <value>显示推理</value>
+  </data>
+  <data name="transcript_show_steps" xml:space="preserve">
+    <value>显示步骤</value>
+  </data>
+  <data name="transcript_tokens_unavailable" xml:space="preserve">
+    <value>token 用量不可用</value>
+  </data>
+  <data name="transcript_turn_tokens" xml:space="preserve">
+    <value>本轮输入 {0:N0} · 输出 {1:N0} · 缓存命中 {2}</value>
+    <comment>{0} and {1} are token counts, {2} a percentage or unavailable</comment>
+  </data>
+  <data name="transcript_unavailable" xml:space="preserve">
+    <value>不可用</value>
+  </data>
+  <data name="transcript_you" xml:space="preserve">
+    <value>你</value>
+  </data>
+  <data name="voice_api_key" xml:space="preserve">
+    <value>API 密钥</value>
+  </data>
+  <data name="voice_api_url" xml:space="preserve">
+    <value>API 地址</value>
+  </data>
+  <data name="voice_delete_key" xml:space="preserve">
+    <value>删除 API 密钥</value>
+  </data>
+  <data name="voice_key_required" xml:space="preserve">
+    <value>必填</value>
+  </data>
+  <data name="voice_key_saved" xml:space="preserve">
+    <value>已保存；留空则保留</value>
+  </data>
+  <data name="voice_language" xml:space="preserve">
+    <value>语言</value>
+    <comment>The spoken language, not the app's</comment>
+  </data>
+  <data name="voice_language_placeholder" xml:space="preserve">
+    <value>可选，如 zh 或 en；留空自动识别</value>
+  </data>
+  <data name="voice_model_placeholder" xml:space="preserve">
+    <value>语音转文字模型</value>
+  </data>
+  <data name="voice_service" xml:space="preserve">
+    <value>服务</value>
+  </data>
+  <data name="voice_set_up" xml:space="preserve">
+    <value>设置语音输入</value>
+  </data>
+  <data name="voice_show_microphone" xml:space="preserve">
+    <value>在输入框显示麦克风</value>
+  </data>
+  <data name="voice_test" xml:space="preserve">
+    <value>测试连接</value>
+  </data>
+  <data name="voice_title" xml:space="preserve">
+    <value>语音输入</value>
+  </data>
+  <data name="welcome_agents_description" xml:space="preserve">
+    <value>在左侧选择一个会话，阅读对话并回复。</value>
+  </data>
+  <data name="welcome_chat_with" xml:space="preserve">
+    <value>与 {0} 对话</value>
+    <comment>{0} is a chat app such as ChatGPT</comment>
+  </data>
+  <data name="welcome_chats_description" xml:space="preserve">
+    <value>在左侧选择一个对话，或开始新对话。</value>
+  </data>
+  <data name="welcome_your_agents" xml:space="preserve">
+    <value>你的智能体</value>
+  </data>
+  <data name="welcome_your_chats" xml:space="preserve">
+    <value>你的对话</value>
+  </data>
+  <data name="worktree_changed_files" xml:space="preserve">
+    <value>{0} 个已更改的文件</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="worktree_changes_unavailable" xml:space="preserve">
+    <value>部分记录的更改不可用</value>
+  </data>
+  <data name="worktree_renamed_from" xml:space="preserve">
+    <value>原路径：{0}</value>
+    <comment>{0} is the file's previous path</comment>
+  </data>
+</root>

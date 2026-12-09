@@ -110,7 +110,7 @@ internal static class WorkspaceLayoutTests
         vm.Screen = Page.Settings;
         form.Render(vm);
         var categories = (ListBox)workspace.Controls.Find("SettingsGroups", true).Single();
-        categories.SelectedItem = "This device";
+        categories.SelectedItem = L.T("settings_group_device");
         if (!confirmation.Visible || confirmation.Checked) throw new Exception("Expected confirmation disabled by default");
         vm.RequireLockedUseAuth = true;
         form.Render(vm);

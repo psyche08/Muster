@@ -27,12 +27,12 @@ export struct DesktopChatsView {
   private picked(): boolean { return (this.view().deviceId ?? '') !== ''; }
   private catalog(): pb.v1.IAgentChatCatalog | null { return this.view().catalog ?? null; }
 
-  private footer(): string {
-    if (this.picked()) {
-      return `Through ${this.view().deviceName}. Every Mac shows the same ${this.appName()} chats; another one is used when this one is busy.`;
-    }
-    return this.view().loading ? `Finding a Mac that can show ${this.appName()} chats…` : '';
+  private footer(): ResourceStr {
+    if (this.picked()) return $r('app.string.desktop_chats_through', this.view().deviceName ?? '', this.appName());
+    return this.view().loading ? $r('app.string.desktop_chats_finding', this.appName()) : '';
   }
+
+  private hasFooter(): boolean { return this.picked() || this.view().loading === true; }
 
   build() {
     Refresh({ refreshing: $$this.refreshing }) {
@@ -54,12 +54,12 @@ export struct DesktopChatsView {
             Button() {
               Row({ space: 6 }) {
                 SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(16).fontColor([$r('sys.color.font_on_primary')])
-                Text('New chat').fontColor($r('sys.color.font_on_primary')).fontSize(15)
+                Text($r('app.string.desktop_chats_new')).fontColor($r('sys.color.font_on_primary')).fontSize(15)
               }
             }
             .width('100%').height(40).enabled(!this.busy() && this.picked())
             .onClick((): void => { this.core.desktopChatOpen(''); })
-            if (this.footer() !== '') {
+            if (this.hasFooter()) {
               Text(this.footer()).fontSize(12).opacity(0.7)
             }
           }
@@ -73,24 +73,24 @@ export struct DesktopChatsView {
             ListItem() {
               Row({ space: 8 }) {
                 LoadingProgress().width(20).height(20)
-                Text('Loading all conversations…').fontSize(13).opacity(0.7)
+                Text($r('app.string.desktop_chats_loading')).fontSize(13).opacity(0.7)
               }
               .padding({ left: 16, top: 4, bottom: 4 })
             }
           }
-          ListItem() { SectionHeader('Conversations') }
+          ListItem() { SectionHeader($r('app.string.desktop_chats_conversations')) }
           if (this.catalog()?.chatMode !== true) {
             ListItem() {
               Column({ space: 8 }) {
-                Text(`${this.appName()} is not in its Chat mode on ${this.view().deviceName}.`).fontSize(14).opacity(0.7)
-                Button(this.view().opening === 'new' ? 'Switching…' : 'Switch to Chat mode')
+                Text($r('app.string.desktop_chats_not_chat_mode', this.appName(), this.view().deviceName ?? '')).fontSize(14).opacity(0.7)
+                Button(this.view().opening === 'new' ? $r('app.string.desktop_chats_switching') : $r('app.string.desktop_chats_switch'))
                   .buttonStyle(ButtonStyleMode.NORMAL).enabled(!this.busy() && this.picked())
                   .onClick((): void => { this.core.desktopChatOpen('', true); })
               }
               .alignItems(HorizontalAlign.Start).width('100%').padding({ left: 16, right: 16, top: 4, bottom: 8 })
             }
           } else if ((this.catalog()?.chats ?? []).length === 0) {
-            ListItem() { Text('No conversations').fontSize(14).opacity(0.7).padding(16) }
+            ListItem() { Text($r('app.string.desktop_chats_none')).fontSize(14).opacity(0.7).padding(16) }
           }
           ForEach(this.catalog()?.chats ?? [], (chat: pb.v1.IAgentChat): void => {
             ListItem() {
@@ -141,7 +141,7 @@ export struct ChatOptionsSheet {
           Button({ type: ButtonType.Circle }) {
             SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(18).fontColor([$r('sys.color.font_primary')])
           }
-          .width(36).height(36).backgroundColor(Color.Transparent).accessibilityText('Refresh')
+          .width(36).height(36).backgroundColor(Color.Transparent).accessibilityText($r('app.string.common_refresh'))
           .onClick((): void => { this.core.chatOptionsLoad(); })
         }
       }
@@ -150,19 +150,19 @@ export struct ChatOptionsSheet {
         if ((this.chat.chatOptionsError ?? '') !== '') {
           ListItem() { ErrorLine(this.chat.chatOptionsError ?? '') }
         }
-        ListItem() { SectionHeader('Model') }
+        ListItem() { SectionHeader($r('app.string.chat_options_model')) }
         if ((this.options().models ?? []).length === 0 && this.chat.chatOptionsBusy) {
           ListItem() { LoadingProgress().width(24).height(24).margin(12) }
         }
         ForEach(this.options().models ?? [], (model: pb.v1.IAgentChatOption): void => {
           ListItem() { this.option(model, (): void => { this.core.chatSetOptions(model.name ?? '', ''); }) }
         }, (model: pb.v1.IAgentChatOption): string => `model-${model.name}`)
-        ListItem() { SectionHeader('Reasoning') }
+        ListItem() { SectionHeader($r('app.string.chat_options_reasoning')) }
         if ((this.options().efforts ?? []).length === 0) {
           ListItem() {
             Row() {
-              Text('Effort').layoutWeight(1)
-              Text(this.options().effort || '—').opacity(0.7)
+              Text($r('app.string.chat_options_effort')).layoutWeight(1)
+              Text(this.options().effort || '—').opacity(0.7) // i18n: placeholder dash
             }
             .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
           }

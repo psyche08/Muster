@@ -7,12 +7,12 @@ internal sealed class QueuedMessages : UserControl
 {
     readonly Label heading = new() { Dock = DockStyle.Top, AutoSize = true };
     readonly TableLayoutPanel body = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-    readonly ListBox list = new() { Name = "QueuedMessageList", AccessibleName = "Queued messages",
+    readonly ListBox list = new() { Name = "QueuedMessageList", AccessibleName = L.T("queue_messages"),
         Dock = DockStyle.Fill, IntegralHeight = false, DisplayMember = nameof(PendingInteraction.Prompt) };
-    readonly TextBox preview = new() { Name = "QueuedPrompt", AccessibleName = "Selected queued message",
+    readonly TextBox preview = new() { Name = "QueuedPrompt", AccessibleName = L.T("queue_selected_message"),
         Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
     readonly FlowLayoutPanel options = new() { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true };
-    readonly TextBox error = new() { Name = "QueueError", AccessibleName = "Queue error", Dock = DockStyle.Bottom,
+    readonly TextBox error = new() { Name = "QueueError", AccessibleName = L.T("queue_error"), Dock = DockStyle.Bottom,
         Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
     (string Device, string Session)? scope;
     QueuedMessagesView? view;
@@ -23,7 +23,7 @@ internal sealed class QueuedMessages : UserControl
     public QueuedMessages()
     {
         Name = "QueuedMessages";
-        AccessibleName = "Provider message queue";
+        AccessibleName = L.T("queue_provider_queue");
         Dock = DockStyle.Bottom;
         Visible = false;
         var detail = new Panel { Dock = DockStyle.Fill };
@@ -60,7 +60,7 @@ internal sealed class QueuedMessages : UserControl
             var origin = scope;
             foreach (var option in selected.Options)
             {
-                var button = new Button { Text = option, AutoSize = true };
+                var button = new Button { Text = option, AutoSize = true }; // Rust supplies the queue actions (protocol literals until ADR 0412 slice 3)
                 button.Click += (_, _) =>
                 {
                     if (origin == scope && view is { Submitting: false, OutcomeUnknown: false } &&
@@ -84,7 +84,7 @@ internal sealed class QueuedMessages : UserControl
         scope = nextScope;
         bool hasMessages = next is { Messages.Count: > 0 };
         bool hasError = next is { Error.Length: > 0 };
-        heading.Text = $"Queued messages ({next?.Messages.Count ?? 0})";
+        heading.Text = L.F("queue_heading", next?.Messages.Count ?? 0);
         error.Text = next?.Error ?? "";
         error.Visible = hasError;
         body.Visible = hasMessages;
