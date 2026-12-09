@@ -459,6 +459,39 @@ impl NativeRuntime {
         if self.stopped.load(Ordering::Acquire) {
             return Err(unavailable("CLI session manager stopped"));
         }
+        // Claude: Muster names the conversation before its first child
+        // starts and journals the name, so every later child — after an
+        // exit, a crash or a restart — resumes it (ADR 0410).
+        let s = self.session(id)?;
+        let mut fresh = false;
+        if s.agent == "claude" && s.provider_id.is_empty() {
+            let named = uuid_v4();
+            self.update(id, |s| s.provider_id = named)?;
+            fresh = true;
+        }
+        let process = match self.start(id, fresh).await? {
+            Some(process) => process,
+            // The CLI no longer has a conversation that answered here: its
+            // history is gone, and a new one would continue without it.
+            None if self.has_conversation(id)? => {
+                return Err(unavailable(
+                    "Claude Code no longer has this conversation's history, so it cannot be resumed; start a new session",
+                ));
+            }
+            // Named, but no message ever reached the CLI: start it under
+            // the same name.
+            None => self
+                .start(id, true)
+                .await?
+                .ok_or_else(|| unavailable("Claude Code did not start the conversation"))?,
+        };
+        running.insert(id.into(), process.clone());
+        Ok(process)
+    }
+    /// One child for the session, initialized. Claude starts its journaled
+    /// conversation under that name when `fresh`, and otherwise resumes it;
+    /// `None` when the CLI says it has no such conversation to resume.
+    async fn start(&self, id: &str, fresh: bool) -> Result<Option<Arc<Process>>, Error> {
         let s = self.session(id)?;
         let program = self.program(&s.agent)?;
         let mode = if s.permission_mode.is_empty() {
@@ -487,8 +520,12 @@ impl NativeRuntime {
             .map(str::to_owned)
             .collect()
         };
-        if s.agent == "claude" && !s.provider_id.is_empty() {
-            args.extend(["--resume".into(), s.provider_id.clone()]);
+        let resume = s.agent == "claude" && !fresh;
+        if s.agent == "claude" {
+            // `--resume` keeps the conversation's ID; `--session-id` refuses
+            // one the CLI already has, so it is used only for a new one.
+            let flag = if resume { "--resume" } else { "--session-id" };
+            args.extend([flag.into(), s.provider_id.clone()]);
         }
         // The journaled choice (ADR 0377); a CatBoss session's gateway names
         // its own model. Values were checked when they were chosen.
@@ -553,11 +590,17 @@ impl NativeRuntime {
         }
         .await;
         if let Err(error) = result {
+            // A resumed Claude child that finds no conversation reports so
+            // and exits; its report is read before its exit is noticed.
+            let missing = resume
+                && tokio::time::timeout(Duration::from_secs(3), process.ended())
+                    .await
+                    .is_ok()
+                && process.resume_missing.load(Ordering::Acquire);
             process.stop();
-            return Err(error);
+            return if missing { Ok(None) } else { Err(error) };
         }
-        running.insert(id.into(), process.clone());
-        Ok(process)
+        Ok(Some(process))
     }
     /// Codex: the session's thread on this child, started or resumed once.
     /// Codex saves a thread only with its first turn, so a thread is started
@@ -595,6 +638,10 @@ impl NativeRuntime {
         } else {
             let mut resume = params.clone();
             resume["threadId"] = json!(s.provider_id);
+            // Muster reads its own journal, not the thread's turns; a long
+            // thread's full history in one reply could pass the 8 MiB line
+            // bound or the request timeout and fail every resume (ADR 0410).
+            resume["excludeTurns"] = json!(true);
             match process.request("thread/resume", resume).await {
                 Ok(reply) => (reply, true),
                 // A thread that never had a turn was not saved ("no rollout
@@ -605,6 +652,11 @@ impl NativeRuntime {
                 Err(Error::Conflict(_)) if !self.has_conversation(id)? => {
                     self.update(id, |s| s.provider_id.clear())?;
                     (process.request("thread/start", params).await?, false)
+                }
+                Err(Error::Conflict(_)) => {
+                    return Err(unavailable(
+                        "Codex could not resume this session's thread; its saved history may have been removed. Start a new session",
+                    ));
                 }
                 Err(error) => return Err(error),
             }
@@ -807,6 +859,21 @@ mod env_tests {
 
 fn random() -> String {
     hex::encode(rand::random::<[u8; 16]>())
+}
+/// A random (version 4) UUID, the form Claude Code takes as a session ID.
+fn uuid_v4() -> String {
+    let mut bytes = rand::random::<[u8; 16]>();
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let h = hex::encode(bytes);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..]
+    )
 }
 fn now() -> u64 {
     std::time::SystemTime::now()
@@ -1060,15 +1127,7 @@ impl NativeRuntime {
                 .await
                 .map(|r| r["turn"]["id"].as_str().is_some())
         } else {
-            let token = random();
-            let uuid = format!(
-                "{}-{}-{}-{}-{}",
-                &token[..8],
-                &token[8..12],
-                &token[12..16],
-                &token[16..20],
-                &token[20..]
-            );
+            let uuid = uuid_v4();
             process.exchange(format!("echo:{uuid}"), json!({"type":"user","uuid":uuid,"session_id":s.provider_id,"message":{"role":"user","content":[{"type":"text","text":text}]},"parent_tool_use_id":null})).await.map(|_| true)
         };
         if !matches!(sent, Ok(true)) {
@@ -1422,15 +1481,152 @@ mod tests {
                     .filter(|m| m.starts_with("thread/") || m == "turn/start")
                     .collect();
             if conversation {
-                assert!(sent.is_err());
+                // ADR 0410: said plainly, not as an unknown outcome.
+                assert!(
+                    matches!(&sent, Err(Error::Unavailable(m)) if m.contains("could not resume")),
+                    "{sent:?}"
+                );
                 assert_eq!(methods, ["thread/resume"]);
                 assert_eq!(runtime.session(&id).unwrap().provider_id, "thread-1");
             } else {
                 sent.unwrap();
                 assert_eq!(methods, ["thread/resume", "thread/start", "turn/start"]);
             }
+            // ADR 0410: a resume never asks for the thread's whole history.
+            let resume = provider_frames(cwd.path())
+                .into_iter()
+                .find(|f| f["method"] == "thread/resume")
+                .unwrap();
+            assert_eq!(resume["params"]["excludeTurns"], true);
+            assert_eq!(resume["params"]["threadId"], "thread-1");
             drop(runtime);
         }
+    }
+
+    fn provider_frames(cwd: &Path) -> Vec<Value> {
+        std::fs::read_to_string(cwd.join("provider-requests.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// The `--session-id`/`--resume` pair each Claude child was started with.
+    fn claude_children(cwd: &Path) -> Vec<(String, String)> {
+        provider_frames(cwd)
+            .iter()
+            .filter_map(|f| f["argv"].as_array())
+            .map(|argv| {
+                let argv: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
+                let pair = argv
+                    .windows(2)
+                    .find(|p| p[0] == "--session-id" || p[0] == "--resume")
+                    .expect("every Claude child names its conversation");
+                (pair[0].to_owned(), pair[1].to_owned())
+            })
+            .collect()
+    }
+
+    fn claude_runtime(journal: &Path) -> Arc<NativeRuntime> {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+        NativeRuntime::with_programs(journal, HashMap::from([("claude".into(), fixture)])).unwrap()
+    }
+
+    fn failed_turns(runtime: &NativeRuntime, id: &str) -> usize {
+        runtime
+            .items(id)
+            .unwrap()
+            .iter()
+            .filter(|i| i["body"]["kind"] == "turn" && i["body"]["state"] == "failed")
+            .count()
+    }
+
+    /// ADR 0410: a Claude session is named, and the name journaled, when
+    /// its first child starts. A child that never got a message left no
+    /// conversation, so the CLI cannot resume it: the next child starts it
+    /// under the same name, and the CLI's report is not journaled as a turn.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_claude_conversation_that_never_got_a_message_starts_under_its_name() {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let runtime = claude_runtime(journal.path());
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "claude",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        // Reading options starts a child and sends it nothing.
+        let first = runtime.process(&id).await.unwrap();
+        let named = runtime.session(&id).unwrap().provider_id;
+        assert_eq!(named.len(), 36);
+        assert_eq!(&named[14..15], "4", "a version 4 UUID: {named}");
+        first.stop();
+        first.ended().await;
+        runtime
+            .apply(&id, "send", Action::Send("hello".into()))
+            .await
+            .unwrap();
+        let flag = |f: &str| (f.to_owned(), named.clone());
+        assert_eq!(
+            claude_children(cwd.path()),
+            [flag("--session-id"), flag("--resume"), flag("--session-id")]
+        );
+        assert_eq!(runtime.session(&id).unwrap().provider_id, named);
+        assert_eq!(failed_turns(&runtime, &id), 0);
+        drop(runtime);
+    }
+
+    /// ADR 0410: once Claude has answered in a session, a conversation the
+    /// CLI no longer has (its transcript was removed) is not silently
+    /// replaced by a new one: the send is refused, saying why, and nothing
+    /// is journaled.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_claude_conversation_whose_history_is_gone_is_not_replaced() {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let runtime = claude_runtime(journal.path());
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "claude",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        let named = "3f0c3a6e-1111-4222-8333-444455556666";
+        runtime
+            .update(&id, |s| s.provider_id = named.into())
+            .unwrap();
+        runtime
+            .item(
+                &id,
+                "earlier",
+                json!({"kind":"message","role":"assistant","blocks":[]}),
+            )
+            .unwrap();
+        let before = runtime.items(&id).unwrap().len();
+        let sent = runtime
+            .apply(&id, "send", Action::Send("hello".into()))
+            .await;
+        assert!(
+            matches!(&sent, Err(Error::Unavailable(m)) if m.contains("no longer has")),
+            "{sent:?}"
+        );
+        assert_eq!(
+            claude_children(cwd.path()),
+            [("--resume".to_owned(), named.to_owned())]
+        );
+        assert_eq!(runtime.session(&id).unwrap().provider_id, named);
+        assert_eq!(runtime.items(&id).unwrap().len(), before);
+        drop(runtime);
     }
 
     /// ADR 0375 with ADR 0377: a Codex turn run on a chosen model is priced
@@ -1634,6 +1830,55 @@ mod tests {
             assert!(!p.dead.load(Ordering::Acquire));
             p.stop();
         }
+        rt.shutdown();
+    }
+    /// ADR 0410 against the installed Claude Code, without inference: a
+    /// conversation named by a child that got no message is not on disk, so
+    /// the CLI refuses `--resume` and the runtime starts it under its name;
+    /// once the session has an answer, the same refusal is reported instead.
+    #[tokio::test]
+    #[ignore = "requires an installed native Claude CLI"]
+    async fn installed_claude_resume_refusal_is_recognized_without_inference() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let rt = NativeRuntime::open(dir.path()).unwrap();
+        let vars = HashMap::from([(
+            "CLAUDE_CONFIG_DIR".to_owned(),
+            home.path().to_str().unwrap().to_owned(),
+        )]);
+        let id = rt
+            .create(
+                cwd.path().to_str().unwrap(),
+                "claude",
+                "claude",
+                &vars,
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        let first = rt.process(&id).await.unwrap();
+        let named = rt.session(&id).unwrap().provider_id;
+        first.stop();
+        first.ended().await;
+        let second = rt
+            .process(&id)
+            .await
+            .unwrap_or_else(|e| panic!("start under the same name: {e}"));
+        assert!(!second.dead.load(Ordering::Acquire));
+        assert_eq!(rt.session(&id).unwrap().provider_id, named);
+        second.stop();
+        second.ended().await;
+        rt.item(
+            &id,
+            "earlier",
+            json!({"kind":"message","role":"assistant","blocks":[]}),
+        )
+        .unwrap();
+        match rt.process(&id).await {
+            Err(Error::Unavailable(m)) if m.contains("no longer has") => {}
+            other => panic!("expected the lost-history refusal, got {:?}", other.err()),
+        }
+        assert_eq!(failed_turns(&rt, &id), 0);
         rt.shutdown();
     }
 }
