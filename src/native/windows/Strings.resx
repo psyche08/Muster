@@ -525,6 +525,70 @@
   <data name="desktop_tools" xml:space="preserve">
     <value>Tools</value>
   </data>
+  <data name="desktop_update_automatic" xml:space="preserve">
+    <value>Automatic updates</value>
+  </data>
+  <data name="desktop_update_automatic_footnote" xml:space="preserve">
+    <value>Checks for a signed update every hour, downloads it, and installs it and restarts Muster as soon as nothing is in progress (a send, a terminal, Locked Use, a CLI turn or a remote desktop), also while the screen is locked.</value>
+  </data>
+  <data name="desktop_update_check" xml:space="preserve">
+    <value>Check for updates</value>
+  </data>
+  <data name="desktop_update_daemon_did_not_stop" xml:space="preserve">
+    <value>The Muster background service did not stop.</value>
+  </data>
+  <data name="desktop_update_download" xml:space="preserve">
+    <value>Download update</value>
+  </data>
+  <data name="desktop_update_install" xml:space="preserve">
+    <value>Install and restart Muster</value>
+  </data>
+  <data name="desktop_update_new_version" xml:space="preserve">
+    <value>New version</value>
+  </data>
+  <data name="desktop_update_not_owner" xml:space="preserve">
+    <value>This window does not own the Muster background service.</value>
+  </data>
+  <data name="desktop_update_restart_failed" xml:space="preserve">
+    <value>Could not restart the Muster background service: {0}</value>
+    <comment>{0} is the error message</comment>
+  </data>
+  <data name="desktop_update_status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="desktop_update_status_available" xml:space="preserve">
+    <value>A new version is available</value>
+  </data>
+  <data name="desktop_update_status_checking" xml:space="preserve">
+    <value>Checking for updates…</value>
+  </data>
+  <data name="desktop_update_status_current" xml:space="preserve">
+    <value>Muster is up to date</value>
+  </data>
+  <data name="desktop_update_status_deferred" xml:space="preserve">
+    <value>Update ready. It installs and restarts Muster when the current work ends</value>
+  </data>
+  <data name="desktop_update_status_downloading" xml:space="preserve">
+    <value>Downloading and verifying the update…</value>
+  </data>
+  <data name="desktop_update_status_error" xml:space="preserve">
+    <value>The update did not finish. You can try again</value>
+  </data>
+  <data name="desktop_update_status_idle" xml:space="preserve">
+    <value>Signed updates from linsheng.dev</value>
+  </data>
+  <data name="desktop_update_status_installing" xml:space="preserve">
+    <value>Installing and restarting…</value>
+  </data>
+  <data name="desktop_update_status_ready" xml:space="preserve">
+    <value>Update ready. Installing briefly interrupts remote connections</value>
+  </data>
+  <data name="desktop_update_status_waiting" xml:space="preserve">
+    <value>Waiting for protection work to finish; the background service keeps running…</value>
+  </data>
+  <data name="desktop_update_unavailable" xml:space="preserve">
+    <value>Updates are not available for this window.</value>
+  </data>
   <data name="device_access_heading" xml:space="preserve">
     <value>Access to other devices</value>
   </data>
@@ -1199,6 +1263,9 @@
   </data>
   <data name="settings_group_sharing" xml:space="preserve">
     <value>Local sharing</value>
+  </data>
+  <data name="settings_group_updates" xml:space="preserve">
+    <value>Updates</value>
   </data>
   <data name="settings_local_relay" xml:space="preserve">
     <value>Local relay</value>

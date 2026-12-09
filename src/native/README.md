@@ -73,7 +73,7 @@ Each shell has `scripts/build-ffi.sh` producing `libmuster_ffi.a` under
 `src/muster/target/<triple>/release`:
 
 - Apple: `aarch64-apple-darwin`, `aarch64-apple-ios`, `aarch64-apple-ios-sim`
-- Android: `aarch64-linux-android`, `x86_64-linux-android` (cargo-ndk)
+- Android: `aarch64-linux-android` (cargo-ndk; arm64-v8a only)
 - HarmonyOS: `aarch64-unknown-linux-ohos` (the OpenHarmony NDK's clang)
 
 cargo also leaves a `libmuster_ffi.dylib`/`.so` beside the archive; the

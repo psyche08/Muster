@@ -1,7 +1,7 @@
 # ADR 0417: Hourly desktop updates that wait only for work in progress, and a daily phone update reminder
 
 - Date: 2026-12-09
-- Status: Accepted; source and unit tests verified, installed-device acceptance pending
+- Status: Accepted; source and unit tests verified, installed-device acceptance pending; Android and HarmonyOS download source superseded by [ADR 0419](0419-android-and-harmonyos-packages-on-github-releases.md)
 - Related: supersedes the cadence and idle rule of [ADR 0088](0088-unattended-desktop-updates.md);
   [ADR 0144](0144-local-release-and-independent-installation.md),
   [ADR 0310](0310-windows-elevated-release-updates.md),
