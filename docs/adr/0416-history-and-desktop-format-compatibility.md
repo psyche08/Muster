@@ -145,6 +145,10 @@ shells draw:
     Command Line Tools 26 and a local rename in `VoiceSettings.ets` that
     origin/main also needs (not part of this change).
   - Windows `dotnet build WindowsWorktree.csproj`: 0 warnings, 0 errors.
+- Windows follow-up: `a_relocated_session_follows_its_new_directory` used a
+  Unix directory, which is not absolute on Windows, so the record was
+  rightly ignored there. The test now writes an absolute directory for the
+  platform and also checks that a relative one is ignored.
 - Not run:
   - The merged branch as a whole (the main session builds and tests the
     combined changes).
