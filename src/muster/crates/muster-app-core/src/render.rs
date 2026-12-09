@@ -123,6 +123,10 @@ fn admitted_block(send: &crate::state::AdmittedSend) -> app::ChatBlock {
     }
 }
 
+/// Every block kind a timeline carries, the list each shell's tests mirror.
+#[cfg(test)]
+mod block_kinds;
+
 fn session_timeline(
     chat: &crate::state::Chat,
     admitted: &[crate::state::AdmittedSend],

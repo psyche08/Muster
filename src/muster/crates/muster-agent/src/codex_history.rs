@@ -319,6 +319,62 @@ fn item_status(v: &Value) -> &'static str {
     }
 }
 
+/// A call to other agents (spawn, send, wait…): the tool and its prompt,
+/// how many agents it addressed, and each agent's state.
+fn collab_call(v: &Value, tool: &str) -> String {
+    fn nonblank(s: &Value) -> Option<&str> {
+        s.as_str().map(str::trim).filter(|s| !s.is_empty())
+    }
+    let mut lines = vec![match nonblank(&v["prompt"]) {
+        Some(prompt) => format!("{tool}: {prompt}"),
+        None => tool.to_owned(),
+    }];
+    match v["receiverThreadIds"].as_array().map_or(0, Vec::len) {
+        0 => {}
+        1 => lines.push("1 agent".into()),
+        n => lines.push(format!("{n} agents")),
+    }
+    for (thread, state) in v["agentsStates"].as_object().into_iter().flatten() {
+        let status = nonblank(&state["status"])
+            .or_else(|| nonblank(state))
+            .unwrap_or("unknown");
+        let agent: String = thread.chars().take(8).collect();
+        lines.push(match nonblank(&state["message"]) {
+            Some(message) => format!("{agent}: {status}, {message}"),
+            None => format!("{agent}: {status}"),
+        });
+    }
+    lines.join("\n")
+}
+
+/// What a web search looked for: its query, else the action's query or
+/// queries, the page it opened, else the kind of action.
+fn web_search(v: &Value) -> String {
+    let nonblank = |s: &Value| {
+        s.as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let action = &v["action"];
+    nonblank(&v["query"])
+        .or_else(|| nonblank(&action["query"]))
+        .or_else(|| {
+            let queries: Vec<String> = v["queries"]
+                .as_array()
+                .or_else(|| action["queries"].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(nonblank)
+                .collect();
+            (!queries.is_empty()).then(|| queries.join("\n"))
+        })
+        .or_else(|| nonblank(&action["url"]))
+        .or_else(|| nonblank(&v["url"]))
+        .or_else(|| nonblank(&action["type"]))
+        .unwrap_or_else(|| "Web search".into())
+}
+
 /// An MCP tool call's result as the reader sees it, like a rollout's tool
 /// output (`tool: output`, `tool (error): …`): its text parts, a
 /// placeholder for each image, audio or resource part, and the error of a
@@ -552,7 +608,18 @@ pub(crate) fn project_all(
                 "shell".into(),
             )
         }
-        "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" => {
+        "collabAgentToolCall" => {
+            let tool = v["tool"].as_str().unwrap_or("agent");
+            status = item_status(v);
+            (
+                Role::Assistant,
+                MessageKind::ToolCall,
+                clip(&collab_call(v, tool)),
+                "".into(),
+                tool.into(),
+            )
+        }
+        "mcpToolCall" | "dynamicToolCall" => {
             let tool = v["tool"].as_str().unwrap_or("tool");
             status = item_status(v);
             if v["type"] == "mcpToolCall" {
@@ -582,10 +649,80 @@ pub(crate) fn project_all(
         "webSearch" => (
             Role::Assistant,
             MessageKind::ToolCall,
-            v["query"].as_str().unwrap_or("").into(),
+            clip(&web_search(v)),
             "".into(),
             "web_search".into(),
         ),
+        // The image's own bytes (`result`) are never read: `read` strips
+        // them, and the preview comes from the file the app saved.
+        "imageGeneration" => {
+            let mut lines = Vec::new();
+            if item_status(v) == "failed" {
+                let failure = v["failure"]
+                    .as_str()
+                    .or_else(|| v["failure"]["message"].as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                lines.push(match failure {
+                    Some(failure) => format!("Image generation failed: {failure}"),
+                    None => "Image generation failed".to_owned(),
+                });
+            } else {
+                lines.push("Generated image".to_owned());
+                if let Some(saved) = v["savedPath"].as_str().filter(|s| !s.is_empty()) {
+                    let preview = crate::codex::home().and_then(|home| {
+                        crate::inline_image::codex_generated(
+                            Path::new(saved),
+                            &home.join("generated_images"),
+                        )
+                    });
+                    if preview.is_none() {
+                        lines.push(crate::inline_image::UNAVAILABLE.to_owned());
+                    }
+                    previews.extend(preview);
+                }
+            }
+            if let Some(prompt) = v["revisedPrompt"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                lines.push(prompt.to_owned());
+            }
+            (
+                Role::System,
+                MessageKind::Text,
+                clip(&lines.join("\n")),
+                String::new(),
+                String::new(),
+            )
+        }
+        "plan" => (
+            Role::Assistant,
+            MessageKind::Text,
+            strip_hidden_blocks(v["text"].as_str()?),
+            "plan".into(),
+            "".into(),
+        ),
+        "enteredReviewMode" | "exitedReviewMode" => {
+            let head = if v["type"] == "enteredReviewMode" {
+                "Review started"
+            } else {
+                "Review finished"
+            };
+            let review = v["review"].as_str().map(str::trim).unwrap_or("");
+            (
+                Role::System,
+                MessageKind::Text,
+                clip(&if review.is_empty() {
+                    head.to_owned()
+                } else {
+                    format!("{head}\n{review}")
+                }),
+                String::new(),
+                String::new(),
+            )
+        }
         "imageView" => {
             let path = v["path"].as_str()?;
             let preview = preview_root.and_then(|root| crate::inline_image::codex(v, Some(root)));
@@ -925,7 +1062,18 @@ fn projection_cursor(db: &Connection, thread: &str) -> Option<(i64, i64)> {
 }
 
 fn read(db: &Connection, d: &Discovered) -> Result<(Vec<Message>, bool), String> {
-    let mut q=db.prepare("SELECT turn_id, item_id, item_json, created_at_ms, length(item_json), item_type FROM thread_items WHERE thread_id=?1 ORDER BY rollout_ordinal DESC, item_id LIMIT 10001").map_err(|e|e.to_string())?;
+    // A generated image's item carries the image itself as base64 (`result`,
+    // megabytes): read the item without it, and measure what remains.
+    let mut q = db
+        .prepare(
+            "SELECT turn_id, item_id, item, created_at_ms, length(item), item_type FROM (\
+             SELECT turn_id, item_id, created_at_ms, item_type, rollout_ordinal, \
+             CASE WHEN item_type='imageGeneration' AND json_valid(item_json) \
+             THEN json_remove(item_json, '$.result') ELSE item_json END AS item \
+             FROM thread_items WHERE thread_id=?1) \
+             ORDER BY rollout_ordinal DESC, item_id LIMIT 10001",
+        )
+        .map_err(|e| e.to_string())?;
     let mut rows = q.query([&d.id]).map_err(|e| e.to_string())?;
     let mut messages = Vec::new();
     let mut count = 0;
@@ -1395,9 +1543,98 @@ mod item_gap_tests {
             ["Check the fixtures", "Comparing both cases.", "Done"]
         );
         assert_eq!(viewer.transcript_notice(), "");
-        insert(&db, 9, "f", &json!({"type":"futureItem","id":"f"}));
+        // Items the reader used to show as "<tool> null", leave out, or
+        // count as unsupported; a generated image's base64 bytes are over
+        // the item limit.
+        let agents = json!({
+            "aaaaaaaa-0000-4000-8000-000000000001": {"status": "running", "message": null},
+            "bbbbbbbb-0000-4000-8000-000000000002": {"status": "completed", "message": "Done"}
+        });
+        let items = [
+            json!({"type":"collabAgentToolCall","id":"c","tool":"wait","status":"completed",
+                "senderThreadId":ID,"receiverThreadIds":[],"prompt":null,"model":null,
+                "reasoningEffort":null,"agentsStates":{}}),
+            json!({"type":"collabAgentToolCall","id":"s","tool":"spawnAgent","status":"completed",
+                "senderThreadId":ID,"receiverThreadIds":["aaaaaaaa-0000-4000-8000-000000000001",
+                "bbbbbbbb-0000-4000-8000-000000000002"],"prompt":"Review the parser",
+                "model":null,"reasoningEffort":null,"agentsStates":agents}),
+            json!({"type":"imageGeneration","id":"g","status":"completed","failure":null,
+                "revisedPrompt":"A watercolor lighthouse","transparentBackground":false,
+                "savedPath":"/workspace/example/generated_images/44444444-4444-4444-8444-444444444444/exec-1.png",
+                "result":"QUJD".repeat(400_000)}),
+            json!({"type":"imageGeneration","id":"h","status":"failed","failure":"Policy refusal",
+                "revisedPrompt":null,"savedPath":null}),
+            json!({"type":"plan","id":"p","text":"1. Read the fixtures\n2. Write the reader"}),
+            json!({"type":"enteredReviewMode","id":"e","review":"current changes"}),
+            json!({"type":"exitedReviewMode","id":"x","review":"No issues found."}),
+            json!({"type":"webSearch","id":"w1","query":"","action":{"type":"openPage","url":"https://example.com/docs"}}),
+            json!({"type":"webSearch","id":"w2","query":"","action":{"type":"search","query":null,"queries":["first query","second query"]}}),
+            json!({"type":"webSearch","id":"w3","query":"","action":{"type":"other"}}),
+        ];
+        assert!(items[2].to_string().len() > 1 << 20);
+        for (i, item) in items.iter().enumerate() {
+            insert(&db, 5 + i, item["id"].as_str().unwrap(), item);
+        }
+        // The poll returns what was appended.
+        let shown = viewer.poll().unwrap().messages;
+        let texts: Vec<_> = shown.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "wait",
+                "spawnAgent: Review the parser\n2 agents\naaaaaaaa: running\nbbbbbbbb: completed, Done",
+                "Generated image\nImage preview unavailable\nA watercolor lighthouse",
+                "Image generation failed: Policy refusal",
+                "1. Read the fixtures\n2. Write the reader",
+                "Review started\ncurrent changes",
+                "Review finished\nNo issues found.",
+                "https://example.com/docs",
+                "first query\nsecond query",
+                "other",
+            ]
+        );
+        assert!(texts.iter().all(|t| !t.trim_end().ends_with("null")));
+        assert_eq!(viewer.transcript_notice(), "");
+        let plan = shown
+            .iter()
+            .find(|m| m.text.starts_with("1. Read"))
+            .unwrap();
+        assert_eq!((plan.role, plan.phase.as_str()), (Role::Assistant, "plan"));
+        assert!(
+            shown
+                .iter()
+                .filter(|m| m.tool_name == "wait" || m.tool_name == "spawnAgent")
+                .all(|m| m.kind == MessageKind::ToolCall && m.tool_status == "completed")
+        );
+        insert(&db, 30, "f", &json!({"type":"futureItem","id":"f"}));
         viewer.poll().unwrap();
         assert!(viewer.transcript_notice().starts_with("Showing available"));
+    }
+
+    #[test]
+    fn generated_image_previews_stay_under_their_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("generated_images");
+        let folder = root.join("44444444-4444-4444-8444-444444444444");
+        std::fs::create_dir_all(&folder).unwrap();
+        let saved = folder.join("exec-1.png");
+        image::RgbImage::new(4, 4).save(&saved).unwrap();
+        std::fs::write(
+            home.path().join("outside.png"),
+            std::fs::read(&saved).unwrap(),
+        )
+        .unwrap();
+        assert!(crate::inline_image::codex_generated(&saved, &root).is_some());
+        for path in [
+            home.path().join("outside.png"),
+            root.join("../outside.png"),
+            PathBuf::from("generated_images/44444444-4444-4444-8444-444444444444/exec-1.png"),
+        ] {
+            assert!(
+                crate::inline_image::codex_generated(&path, &root).is_none(),
+                "{path:?}"
+            );
+        }
     }
 
     #[test]

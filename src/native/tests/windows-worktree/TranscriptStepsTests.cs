@@ -84,7 +84,68 @@ internal static class TranscriptStepsTests
         WorkingProgress();
         CopyCodeBlocks();
         FileDiffs();
+        BlockKinds();
         Console.WriteLine("Passed native work disclosure, lazy loading, retry, context isolation and transcript notices.");
+    }
+
+    // Every block kind the core emits: muster-app-core render/block_kinds.rs
+    // (CHAT_BLOCK_KINDS and WORKING_CHILD_KINDS, ADR 0416).
+    static readonly string[] Kinds = ["message", "working", "activity", "reasoning", "diff", "notice", "summary",
+        "compact_context", "provider_card", "admitted_send"];
+    static readonly string[] ChildKinds = ["message", "reasoning", "activity", "notice"];
+
+    static void BlockKinds()
+    {
+        static void Check(bool yes, string name)
+        {
+            if (!yes) throw new InvalidOperationException(name);
+        }
+        string compacted = string.Join("\n", Enumerable.Repeat("Synthetic compacted context.", 600));
+        // Synthetic blocks shaped as the core emits each kind.
+        ChatBlock Block(string kind, string id) => kind switch
+        {
+            "message" => new() { Id = id, Kind = kind, Message = new() { Id = id, Role = "assistant", Text = $"Synthetic {id}" } },
+            "working" => new() { Id = id, Kind = kind, Title = "Worked", DefaultExpanded = true },
+            "activity" => new() { Id = id, Kind = kind, Title = "1 tool call", DefaultExpanded = true,
+                ActivityRows = { new ChatActivityRow { Id = $"{id}-row", Title = "Read sample", Status = "completed" } } },
+            "reasoning" => new() { Id = id, Kind = kind, Title = "Reasoning",
+                Message = new() { Id = id, Role = "assistant", Text = "Synthetic reasoning" } },
+            "diff" => new() { Id = id, Kind = kind, Title = "File changes", Message = new() { Id = id, Role = "tool", Text = "raw patch" },
+                Diffs = { new ChatDiffFile { Id = $"{id}:0", Path = "sample.txt", Added = 1 } } },
+            "notice" when id.StartsWith("child") => new() { Id = id, Kind = kind, Title = "1 earlier step not shown" },
+            "notice" => new() { Id = id, Kind = kind, Title = "Turn: failed", Message = new() { Id = id, Role = "system", Text = "Turn: failed" } },
+            "summary" => new() { Id = id, Kind = kind, Message = new() { Id = id, Role = "system" } },
+            "compact_context" => new() { Id = id, Kind = kind, Message = new() { Id = id, Role = "user", Text = compacted } },
+            "provider_card" => new() { Id = id, Kind = kind, Title = "Plan", Message = new() { Id = id, Role = "assistant", Text = "Synthetic plan" } },
+            "admitted_send" => new() { Id = id, Kind = kind, Title = "Sending", Message = new() { Id = id, Role = "user", Text = "Synthetic prompt" } },
+            _ => throw new InvalidOperationException($"No synthetic block for {kind}"),
+        };
+        var view = new ChatView { DeviceId = "host", Session = new() { Id = "kinds" }, MessageCount = 12 };
+        foreach (var kind in Kinds) view.Timeline.Add(Block(kind, kind));
+        foreach (var kind in ChildKinds) view.Timeline[1].Children.Add(Block(kind, $"child-{kind}"));
+        var steps = new TranscriptSteps();
+        steps.Display(view);
+        string[] expected = ["Assistant", "Synthetic message",
+            "Worked", "Assistant", "Synthetic child-message", "Reasoning", "1 tool call", "Read sample · completed", "1 earlier step not shown",
+            "1 tool call", "Read sample · completed",
+            "Reasoning",
+            "File changes", "sample.txt    +1 −0",
+            "Turn: failed",
+            "End time unavailable", "Token usage unavailable", "Cost unavailable",
+            "Context compacted",
+            "Plan", "Assistant", "Synthetic plan",
+            "Sending", "You", "Synthetic prompt"];
+        var lines = steps.Lines();
+        Check(lines.SequenceEqual(expected), "Every kind drawn on purpose: " + string.Join("|", lines));
+        using (var menu = steps.Menu(_ => throw new InvalidOperationException("Unexpected request"), () => {}))
+            menu.Items.Cast<ToolStripItem>().Single(item => item.Text!.Contains("Show compacted context")).PerformClick();
+        steps.Display(view.Clone());
+        lines = steps.Lines();
+        int label = lines.IndexOf("Context compacted");
+        Check(lines[label + 1] == compacted && !lines.Contains("system"), "Opened compacted context shows its text without a speaker");
+        using (var menu = steps.Menu(_ => throw new InvalidOperationException("Unexpected request"), () => {}))
+            Check(menu.Items.Cast<ToolStripItem>().Any(item => item.Text!.Contains("Hide compacted context")), "Compacted context folds again");
+        Console.WriteLine("Passed every core block kind, a folded compacted context and a notice without a repeated body.");
     }
 
     static void ReasoningDisclosure()

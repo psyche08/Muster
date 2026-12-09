@@ -529,3 +529,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0413](0413-composer-suggestions-from-every-source.md) | Accepted; source tests and live CLI checks, installed acceptance pending | Show the predicted next prompt for every agent source |
 | [0414](0414-align-accessibility-failures-with-orca-computer-use.md) | Accepted; slices 1 (macOS) and 2 (Windows) source-checked, device acceptance and recovery-key transport pending | Align Accessibility failure handling with Orca computer use |
 | [0415](0415-cli-stream-format-compatibility.md) | Accepted; source tests on the build Mac, Linux checks and installed acceptance pending | Read every frame current Claude Code and Codex CLIs send |
+| [0416](0416-history-and-desktop-format-compatibility.md) | Accepted; source tests on the build Mac per half, combined build, Linux, Android, Windows tests and installed acceptance pending | Read every record current Claude Code and Codex stores keep |

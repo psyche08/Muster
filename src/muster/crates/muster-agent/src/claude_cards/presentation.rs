@@ -7,11 +7,24 @@ use super::*;
 pub struct Presentation {
     calls: std::collections::HashMap<String, (String, Value)>,
     plan: Vec<(String, String)>,
+    /// Claude Code's task list (`TaskCreate`, `TaskUpdate`): id, subject,
+    /// status. Each change shows it as the plan.
+    tasks: Vec<(String, String, String)>,
+}
+/// The most tasks a task list keeps.
+const MAX_TASKS: usize = 100;
+/// The tool a card is shown as: a task tool's card is the plan, so a later
+/// plan card in the turn replaces it.
+pub fn card_name(name: &str) -> &str {
+    match name {
+        TASK_CREATE | TASK_UPDATE => PLAN,
+        other => other,
+    }
 }
 pub fn title(name: &str) -> &'static str {
     match name {
         WRAP => "下一步",
-        PLAN => "计划",
+        PLAN | TASK_CREATE | TASK_UPDATE => "计划",
         START | SPAWN => "任务提议",
         DISMISS => "任务已撤回",
         CHAPTER => "章节",
@@ -49,6 +62,15 @@ impl Presentation {
                 .collect::<Vec<_>>()
                 .join("\n")
         })
+    }
+    /// The task list as the plan: [`Presentation::plan_body`] of its tasks.
+    fn show_tasks(&mut self) -> Option<String> {
+        self.plan = self
+            .tasks
+            .iter()
+            .map(|(_, subject, status)| (subject.clone(), status.clone()))
+            .collect();
+        self.plan_body()
     }
     pub fn call(&mut self, id: &str, name: &str, args: &Value) {
         if !id.is_empty() && !title(name).is_empty() {
@@ -130,6 +152,44 @@ impl Presentation {
                     }
                 }
                 self.plan_body()?
+            }
+            TASK_CREATE => {
+                let id = metadata["task"]["id"]
+                    .as_str()
+                    .or_else(|| metadata["taskId"].as_str())
+                    .filter(|id| !id.is_empty())?;
+                let subject = text(&metadata["task"]["subject"], 160)
+                    .or_else(|| text(&args["subject"], 160))?;
+                if !self.tasks.iter().any(|(known, ..)| known == id) && self.tasks.len() < MAX_TASKS
+                {
+                    self.tasks.push((id.into(), subject, "pending".into()));
+                }
+                self.show_tasks()?
+            }
+            TASK_UPDATE => {
+                if metadata["success"] == false {
+                    return None;
+                }
+                let id = args["taskId"]
+                    .as_str()
+                    .or_else(|| metadata["taskId"].as_str())?;
+                let index = self.tasks.iter().position(|(known, ..)| known == id)?;
+                match args["status"].as_str() {
+                    Some("deleted") => {
+                        self.tasks.remove(index);
+                    }
+                    Some(status @ ("pending" | "in_progress" | "completed")) => {
+                        self.tasks[index].2 = status.into();
+                    }
+                    _ => {}
+                }
+                if let Some(subject) = text(&args["subject"], 160)
+                    && let Some(task) = self.tasks.get_mut(index)
+                    && task.0 == id
+                {
+                    task.1 = subject;
+                }
+                self.show_tasks()?
             }
             CHAPTER => format!(
                 "### {}\n\n{}",

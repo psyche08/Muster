@@ -167,6 +167,15 @@ pub(crate) fn codex(block: &Value, cwd: Option<&Path>) -> Option<Vec<u8>> {
     codex_file(Path::new(block["path"].as_str()?), cwd?)
 }
 
+/// A preview of an image Codex generated and saved, read only from under
+/// `root` (the Codex home's `generated_images`).
+pub(crate) fn codex_generated(path: &Path, root: &Path) -> Option<Vec<u8>> {
+    if !path.is_absolute() {
+        return None;
+    }
+    thumbnail(&read_image(root, path.strip_prefix(root).ok()?)?)
+}
+
 pub(crate) fn claude(block: &Value) -> Option<Vec<u8>> {
     let source = &block["source"];
     if source["type"] != "base64" {

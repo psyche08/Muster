@@ -443,15 +443,20 @@ fun ChatScreen(core: MusterCore, vm: ViewModel) {
 
 @Composable
 private fun BlockView(block: ChatBlock, core: MusterCore) {
-    when (block.kind) {
-        "working" -> WorkingGroup(block, core)
-        "activity" -> ActivityGroup(block)
-        "compact_context" -> CompactContext(block.message, core)
-        "summary" -> Column(Modifier.fillMaxWidth()) {
+    when (blockPresentation(block.kind)) {
+        BlockPresentation.WORKING -> WorkingGroup(block, core)
+        BlockPresentation.ACTIVITY -> ActivityGroup(block)
+        BlockPresentation.REASONING -> ReasoningRow(block, core)
+        BlockPresentation.DIFF -> DiffFiles(block, core)
+        BlockPresentation.NOTICE -> SessionNotice(block)
+        BlockPresentation.COMPACT_CONTEXT -> CompactContext(block.message, core)
+        BlockPresentation.PROVIDER_CARD -> ProviderCard(block, core)
+        BlockPresentation.ADMITTED_SEND -> AdmittedSendRow(block, core)
+        BlockPresentation.SUMMARY -> Column(Modifier.fillMaxWidth()) {
             TurnChanges(block.message) { path -> core.openChange(block.message.id, path) }
             TurnFooter(block.message)
         }
-        else -> MessageBubble(block.message, core, block.partsList)
+        BlockPresentation.MESSAGE -> MessageBubble(block.message, core, block.partsList)
     }
 }
 
@@ -919,7 +924,7 @@ fun InteractionCard(
 }
 
 @Composable
-private fun Chevron(expanded: Boolean) {
+internal fun Chevron(expanded: Boolean) {
     Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp),
         tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -955,9 +960,10 @@ fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
         if (expanded) {
             block.childrenList.forEach { child ->
                 key(child.id) {
-                    when (child.kind) {
-                        "activity" -> ActivityGroup(child)
-                        "notice" -> Text(child.title, style = MaterialTheme.typography.bodySmall, color = secondary)
+                    when (workingChildPresentation(child.kind)) {
+                        BlockPresentation.ACTIVITY -> ActivityGroup(child)
+                        BlockPresentation.REASONING -> ReasoningRow(child, core)
+                        BlockPresentation.NOTICE -> Text(child.title, style = MaterialTheme.typography.bodySmall, color = secondary)
                         else -> MessageBubble(child.message, core, child.partsList)
                     }
                 }

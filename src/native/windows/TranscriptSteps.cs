@@ -25,7 +25,7 @@ internal sealed partial class TranscriptSteps
     static bool HasSteps(ChatBlock b) =>
         b.Kind == "working" && (b.Children.Count > 0 || b.Details.Length > 0)
         || b.Kind == "activity" && b.ActivityRows.Count > 0;
-    public bool HasStepsMenu => VisibleBlocks().Any(e => HasSteps(e.Block) || e.Block.Kind == "reasoning");
+    public bool HasStepsMenu => VisibleBlocks().Any(e => HasSteps(e.Block) || TranscriptKinds.Folds(e.Block.Kind));
 
     // Rust's token label and a running turn's clock beside its Working title
     // (ADR 0411). Rust leaves out what it does not know; only the clock is
@@ -71,9 +71,10 @@ internal sealed partial class TranscriptSteps
         foreach (var (block, work, expanded) in VisibleBlocks())
         {
             if (block.Id.Length > 0) blocks?.Add(new(block.Id, lines.Count, images.Count));
-            if (block.Title.Length > 0) lines.Add(WorkingTitle(block, now));
-            if (block.Kind == "reasoning" && !expanded) continue;
-            if (block.Kind is not ("summary" or "diff") && block.Message is { Role.Length: > 0 } author)
+            string heading = block.Progress is null ? TranscriptKinds.Heading(block) : WorkingTitle(block, now);
+            if (heading.Length > 0) lines.Add(heading);
+            if (TranscriptKinds.Folds(block.Kind) && !expanded) continue;
+            if (TranscriptKinds.Speaker(block.Kind) && block.Message is { Role.Length: > 0 } author)
             {
                 speakers?.Add(lines.Count);
                 lines.Add(author.Role switch { "user" => "You", "assistant" => "Assistant", _ => author.Role });
@@ -81,6 +82,7 @@ internal sealed partial class TranscriptSteps
             if (block.Message is {} message)
                 foreach (var bytes in message.PreviewJpegs)
                     images.Add(new TranscriptImage(lines.Count, bytes));
+            if (!TranscriptKinds.Body(block)) continue;
             foreach (var text in Block(block, work, expanded, lines, links, styles)) lines.Add(text);
         }
     }
@@ -93,7 +95,7 @@ internal sealed partial class TranscriptSteps
 
         IEnumerable<(ChatBlock, string, bool)> Walk(ChatBlock block, string work, bool expanded)
         {
-            if (block.Kind == "reasoning") expanded = IsOpen(block);
+            if (TranscriptKinds.Folds(block.Kind)) expanded = IsOpen(block);
             yield return (block, work, expanded);
             if (expanded)
                 foreach (var child in block.Children)
@@ -185,7 +187,7 @@ internal sealed partial class TranscriptSteps
     {
         foreach (var (block, _, expanded) in VisibleBlocks())
         {
-            if (block.Message == null || (block.Kind == "reasoning" && !expanded)) continue;
+            if (block.Message == null || (TranscriptKinds.Folds(block.Kind) && !expanded)) continue;
             for (int index = 0; index < block.Parts.Count; index++)
                 if (block.Parts[index] is { Kind: not "markdown", Text.Length: > 0 } part)
                     yield return new(block.Message.Id, index, part.Language, part.Text);
@@ -242,12 +244,13 @@ internal sealed partial class TranscriptSteps
         if (chat == null) return menu;
         foreach (var (b, work, visibleBody) in VisibleBlocks())
         {
-            if (b.Kind == "reasoning")
+            if (TranscriptKinds.Folds(b.Kind))
             {
                 string action = visibleBody ? "Hide reasoning" : "Show reasoning";
+                if (b.Kind == "compact_context") action = visibleBody ? "Hide compacted context" : "Show compacted context";
                 menu.Items.Add($"{++ordinal}. {action}" + (prompt.Length > 0 ? $" — {prompt}" : ""), null, (_, _) =>
                 {
-                    if (scope != openedIn || !VisibleBlocks().Any(e => e.Block.Kind == "reasoning" &&
+                    if (scope != openedIn || !VisibleBlocks().Any(e => e.Block.Kind == b.Kind &&
                         e.Block.Id == b.Id && e.Expanded == visibleBody)) return;
                     groups[b.Id] = !visibleBody;
                     redraw();

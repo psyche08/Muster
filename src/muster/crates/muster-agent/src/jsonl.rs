@@ -7,7 +7,7 @@
 //! The engine turns appended records into [`Message`]s with the same ids,
 //! kinds, texts and phases the per-source readers produced before it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -117,6 +117,50 @@ pub trait Hooks: Send + Sync {
     /// A record that is no message but that the reader should see as a
     /// notice line (an API error and its retry, a failed hook).
     fn notice(&self, _record: &Value) -> Option<String> {
+        None
+    }
+    /// A reply the app wrote itself instead of the model's (an API error,
+    /// a rate limit, an empty acknowledgement): `Some(Some(line))` shows it
+    /// as a system line, `Some(None)` hides it. Either way it is no answer,
+    /// and the turn it ends still ends.
+    fn app_reply(&self, _record: &Value) -> Option<Option<String>> {
+        None
+    }
+    /// A record that is no message but the output of a command the person
+    /// ran: the tool name it is shown under, and the output (as
+    /// [`Hooks::command_output`] reads a user text block).
+    fn system_command(&self, _record: &Value) -> Option<(&'static str, String)> {
+        None
+    }
+    /// The phase of every message of a record the app marks itself, such as
+    /// `summary` for the summary that continues a compacted conversation.
+    fn message_phase(&self, _record: &Value) -> Option<&'static str> {
+        None
+    }
+    /// The working directory a record says the session moved to.
+    fn relocated<'a>(&self, _record: &'a Value) -> Option<&'a str> {
+        None
+    }
+    /// A record that reports one of the app's structured items (a command
+    /// it ran, a file it changed): the item's own id, and the messages it
+    /// shows under the session's working directory `cwd`, none for an item
+    /// the grammar's own records already show. `None` for any other record.
+    fn structured_item(
+        &self,
+        _offset: u64,
+        _record: &Value,
+        _cwd: &Path,
+    ) -> Option<(String, Vec<Message>)> {
+        None
+    }
+    /// Whether a tool call only runs code whose effects the app records as
+    /// structured items ([`Hooks::structured_item`]). Once its turn has
+    /// such items, the call and its result are not shown.
+    fn code_call(&self, _call: &Value) -> bool {
+        false
+    }
+    /// The namespace a tool call's name is qualified by (`<namespace>.<name>`).
+    fn tool_namespace<'a>(&self, _call: &'a Value) -> Option<&'a str> {
         None
     }
 }
@@ -240,6 +284,14 @@ pub struct Reader {
     /// Prompts shown from their delivery into the running turn: a user
     /// record with the same text later in that turn is the same prompt.
     delivered: Vec<String>,
+    /// The running turn has structured items ([`Hooks::structured_item`]).
+    turn_items: bool,
+    /// Ids of the running turn's tool calls: a structured item with one of
+    /// them is a call already shown.
+    turn_calls: HashSet<String>,
+    /// Ids of code calls not shown ([`Hooks::code_call`]); their results
+    /// are not shown either.
+    hidden_calls: HashSet<String>,
 }
 
 /// The reader of one JSONL transcript file.
@@ -318,6 +370,9 @@ impl Reader {
             calls: HashMap::new(),
             cards: Default::default(),
             delivered: Vec::new(),
+            turn_items: false,
+            turn_calls: HashSet::new(),
+            hidden_calls: HashSet::new(),
         }
     }
 
@@ -351,6 +406,9 @@ impl Reader {
         self.cards = Default::default();
         self.custom_title = false;
         self.delivered.clear();
+        self.turn_items = false;
+        self.turn_calls.clear();
+        self.hidden_calls.clear();
     }
 
     /// The messages of records appended since the last read, each at its
@@ -426,15 +484,44 @@ impl Reader {
         Self::message_of(at, id, part, format!("{tool}: {}", clip(&output, 16_384)))
     }
 
+    /// A tool call's name, qualified by its namespace if it has one.
+    fn call_name(&self, value: &Value) -> String {
+        let name = field(value, self.records.tool_call.name)
+            .as_str()
+            .unwrap_or("tool");
+        match self.hooks.tool_namespace(value) {
+            Some(namespace) if !namespace.is_empty() => format!("{namespace}.{name}"),
+            _ => name.to_string(),
+        }
+    }
+
+    /// Whether a tool call is code whose effects the running turn's
+    /// structured items already show; its result is then hidden too.
+    fn hides_call(&mut self, value: &Value) -> bool {
+        let call_id = field(value, self.records.tool_call.id)
+            .as_str()
+            .unwrap_or("");
+        if self.turn_items && !call_id.is_empty() && self.hooks.code_call(value) {
+            self.hidden_calls.insert(call_id.to_string());
+            return true;
+        }
+        false
+    }
+
+    /// Whether a tool result belongs to a call [`Reader::hides_call`] hid.
+    fn hides_result(&mut self, value: &Value) -> bool {
+        field(value, self.records.tool_result.id)
+            .as_str()
+            .is_some_and(|id| self.hidden_calls.remove(id))
+    }
+
     fn tool_call(&mut self, value: &Value, id: String, at: &RecordAt<'_>) -> Message {
         let rule = &self.records.tool_call;
-        let name = field(value, rule.name)
-            .as_str()
-            .unwrap_or("tool")
-            .to_string();
+        let name = self.call_name(value);
         let call_id = field(value, rule.id).as_str().unwrap_or("").to_string();
         if !call_id.is_empty() {
             self.calls.insert(call_id.clone(), name.clone());
+            self.turn_calls.insert(call_id.clone());
         }
         let args = first(value, rule.arguments);
         if self.hooks.cards() {
@@ -467,7 +554,7 @@ impl Reader {
                     Part {
                         role: Role::Assistant,
                         kind: MessageKind::ProviderCard,
-                        tool: (&name, &call_id),
+                        tool: (crate::claude_cards::card_name(&name), &call_id),
                     },
                     body,
                 ));
@@ -549,6 +636,13 @@ impl Reader {
         {
             self.meta.cwd = PathBuf::from(cwd);
         }
+        // The session moved: only a different directory changes it.
+        if let Some(cwd) = self.hooks.relocated(record).map(Path::new)
+            && cwd.is_absolute()
+            && cwd != self.meta.cwd
+        {
+            self.meta.cwd = cwd.to_path_buf();
+        }
         if let Some((title, custom)) = self.hooks.title(record) {
             if custom || !self.custom_title {
                 self.meta.title = title;
@@ -568,16 +662,19 @@ impl Reader {
         let id = offset.to_string();
         // The turn phase a message or tool record reports, if the grammar
         // has one; tool records keep the message envelope.
-        let phase = records
-            .message
-            .phase
-            .map(|p| {
-                field(records.message.envelope(record), p)
-                    .as_str()
-                    .unwrap_or("")
-                    .to_string()
-            })
-            .unwrap_or_default();
+        let phase = match self.hooks.message_phase(record) {
+            Some(phase) => phase.to_string(),
+            None => records
+                .message
+                .phase
+                .map(|p| {
+                    field(records.message.envelope(record), p)
+                        .as_str()
+                        .unwrap_or("")
+                        .to_string()
+                })
+                .unwrap_or_default(),
+        };
         let at = RecordAt { ts, phase: &phase };
         let ends = records.turn.ends(record);
         let starts = records
@@ -589,7 +686,12 @@ impl Reader {
         // and a turn end can mark its final answer.
         let mut messages: Vec<Message> = Vec::new();
         let mut user_sent = false;
-        if records.message.when.matches(record) {
+        if let Some(reply) = self.hooks.app_reply(record) {
+            // No answer: never marked final, but its turn still ends.
+            messages.extend(
+                reply.map(|text| Self::message_of(&at, id.clone(), Part::text(Role::System), text)),
+            );
+        } else if records.message.when.matches(record) {
             let envelope = records.message.envelope(record);
             let rule = &records.message;
             let role = field(envelope, rule.role)
@@ -697,9 +799,14 @@ impl Reader {
                                 messages.push(message);
                             }
                         } else if matches!(records.tool_call.at, Where::Block(t) if t == kind) {
-                            let message = self.tool_call(block, block_id(i), &at);
-                            messages.push(message);
+                            if !self.hides_call(block) {
+                                let message = self.tool_call(block, block_id(i), &at);
+                                messages.push(message);
+                            }
                         } else if matches!(records.tool_result.at, Where::Block(t) if t == kind) {
+                            if self.hides_result(block) {
+                                continue;
+                            }
                             if let Some(message) =
                                 self.tool_result(block, &record["toolUseResult"], block_id(i), &at)
                             {
@@ -782,16 +889,30 @@ impl Reader {
             && m.matches(record)
         {
             let envelope = records.message.envelope(record);
-            let message = self.tool_call(envelope, id.clone(), &at);
-            messages.push(message);
+            if !self.hides_call(envelope) {
+                let message = self.tool_call(envelope, id.clone(), &at);
+                messages.push(message);
+            }
         } else if let Where::Record(m) = &records.tool_result.at
             && m.matches(record)
         {
             let envelope = records.message.envelope(record);
-            if let Some(message) = self.tool_result(envelope, &Value::Null, id.clone(), &at) {
-                messages.push(message);
+            if !self.hides_result(envelope) {
+                if let Some(message) = self.tool_result(envelope, &Value::Null, id.clone(), &at) {
+                    messages.push(message);
+                }
+                self.result_images(envelope, &at, &id, &mut messages);
             }
-            self.result_images(envelope, &at, &id, &mut messages);
+        } else if let Some((item, shown)) =
+            self.hooks.structured_item(offset, record, &self.meta.cwd)
+        {
+            self.turn_items = true;
+            // An item that is a tool call the grammar showed is shown once.
+            if !self.turn_calls.contains(&item) {
+                messages.extend(shown);
+            }
+        } else if let Some((tool, output)) = self.hooks.system_command(record) {
+            messages.push(Self::command_message(&at, id.clone(), tool, output));
         } else if let Some(text) = self.hooks.delivered_prompt(record) {
             messages.push(Self::message_of(
                 &at,
@@ -808,6 +929,10 @@ impl Reader {
                 Part::text(Role::System),
                 text,
             ));
+        }
+        if starts || ends {
+            self.turn_items = false;
+            self.turn_calls.clear();
         }
         if starts {
             self.state = SessionState::Running;
