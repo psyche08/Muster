@@ -40,14 +40,19 @@
 //!
 //! Written clean-room from the specification and its allowed sources only
 //! (R1–R3).
+//!
+//! `arrange`, `doc` and `run` are open modules (ADR 0425).
 
+pub mod arrange;
 pub mod click;
+pub mod doc;
 pub mod event;
 pub mod geometry;
 pub mod held;
 pub mod keymap;
 pub mod policy;
 pub mod rate;
+pub mod run;
 pub mod scroll;
 pub mod shim;
 #[cfg(any(test, feature = "sim"))]
@@ -56,12 +61,14 @@ pub mod source;
 pub mod target;
 pub mod validate;
 
+pub use doc::{DeskDoc, Inventory, Replica, Stamp, Stored, Tile};
 pub use event::{
     Button, Delta, DeskBody, DeskEvent, DeskPoint, Epoch, KeyCode, KeyboardType, LayoutClass,
     LocalPoint, Locks, Modifier, Modifiers, MomentumPhase, ScrollPhase, SourceTime,
 };
 pub use geometry::{GeometryError, Panel, Position, Rect, Topology};
 pub use held::ReleaseTrigger;
+pub use run::{Delivery, Run, RunRegister};
 pub use shim::{Posted, Shim, ShimError, ShimResult, TapMode};
 pub use source::{Focus, Mode, Outgoing, RouteInput, Session, SourceEngine, Streams};
 pub use target::{Refusal, TargetConfig, TargetEngine};
