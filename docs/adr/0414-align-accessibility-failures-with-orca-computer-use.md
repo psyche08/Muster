@@ -1,7 +1,7 @@
 # ADR 0414: Align Accessibility failure handling with Orca's computer use
 
 - Date: 2026-12-09
-- Status: Accepted; slice 1 (macOS failure classes, settle, trust, frames) implemented with source tests, installed-device acceptance pending; slice 2 (Windows) and the recovery-key transport pending
+- Status: Accepted; slice 1 (macOS failure classes, settle, trust, frames) and slice 2 (Windows UIA bounds, foreground, disclosure, elevated targets) implemented with source tests, installed-device acceptance pending; the recovery-key transport pending
 - Related: [ADR 0343](0343-snapshot-first-accessibility-engine.md) (D5, D7), [ADR 0017](0017-claude-question-submit-activation.md), [ADR 0098](0098-focused-question-field-deletion.md), [ADR 0115](0115-target-scoped-local-input.md), [ADR 0131](0131-a-locked-screen-explains-the-missing-windows.md), [ADR 0351](0351-covered-lease-skips-foreground-admission.md), [ADR 0412](0412-display-strings-in-english-and-chinese.md) (slice 3)
 - Renumbered from 0401, which `main` had already used
 
@@ -234,21 +234,34 @@ measures how often activation happens.
 
 ### D7. Windows: bounded UIA calls, foreground and patterns (slice 2)
 
-- `IUIAutomation2` gets connection and transaction timeouts (2 s). A `WM_NULL`
-  `SendMessageTimeout` with `SMTO_ABORTIFHUNG` (500 ms) runs on the target
-  window before each walk and each delivering pattern call. A hung window maps
-  to `Kind::AppNotResponding`: Transient before delivery, `UnknownOutcome`
-  after.
-- `GetForegroundWindow` is sampled around the Chat-mode Focus readiness step,
-  which calls `SetFocus`, and is recorded as `took_foreground`. The Focus step
-  is skipped when the target is not in the foreground and no console lease
-  covers the operation. Readiness then times out as "send button not ready"
-  instead of taking the foreground.
-- `press` reads `ExpandCollapseState`. It calls Collapse on an expanded
-  element only when Shared Rust asks for a toggle, and Expand otherwise.
-- `provider::process` reads the target's token integrity level. A target
-  above the daemon's level is a Definite failure ("the app runs as
-  administrator; Muster cannot drive it"), because UIPI drops input to it.
+- `IUIAutomation2` gets connection and transaction timeouts (2 s), so a hung
+  provider no longer holds a call for UIA's default. A `WM_NULL`
+  `SendMessageTimeout` with `SMTO_ABORTIFHUNG` (500 ms), or a window Windows
+  already marks hung, fails the read (`stopped by the hang probe`) or the
+  call with `UIA_E_TIMEOUT` before anything reaches the window. It runs
+  before each tree read and each element call, in Chat mode and in the
+  Codex desktop adapter alike. Chat mode does not use `ax_engine` failure
+  classes yet, so the error keeps today's mapping: unavailable before a
+  delivery attempt, and `UnknownOutcome` for a Stop press after one (D2).
+  Naming it `Kind::AppNotResponding` waits for Chat mode to adopt those
+  classes.
+- The Chat-mode Focus readiness step calls UIA `SetFocus`, which may
+  activate the window. `native_send::may_focus` lets it run only when the
+  target owns the foreground window or a console lease covers the
+  operation. Otherwise the step is skipped and readiness times out as "send
+  button not ready" instead of taking the foreground. A Focus that ran logs
+  `took_foreground` from `GetForegroundWindow` before and after. macOS
+  focuses through `AXFocused` without activating the app, so the rule never
+  skips it there.
+- `press` on an `ExpandCollapse` element toggles it, as `AXPress` does on
+  macOS: Shared Rust's `toggle_disclosure` picks Collapse for an expanded
+  element, Expand for a collapsed or partly expanded one, and refuses a
+  leaf. Windows used to expand whatever the state.
+- Chat mode (`require_chat_process`) and the Codex desktop adapter
+  (`attach_code`) read the target's token integrity level. A target above
+  the daemon's level fails at once ("runs as administrator"), because UIPI
+  drops the input Muster would send it. An unreadable level counts as not
+  elevated, as before.
 
 ### D8. Measured first, then decided
 
@@ -400,5 +413,31 @@ branch on a host with dedicated test conversations:
 - AX-10 (Locked Use), to confirm that a trusted daemon behind the lock is
   still admitted.
 
-Slice 2 (Windows) and the recovery-key transport record their own
-verification when they land.
+Slice 2 (Windows), source and tests, run on m4mini:
+
+- `muster-agent` unit tests: `native_send::may_focus` (no foreground taken
+  without a lease where focus activates the window) and
+  `desktop_chat::toggle_disclosure`.
+- `cargo check` and `cargo clippy --tests` for `muster-platform` and
+  `muster-agent` with `--target x86_64-pc-windows-gnu`. The host has no
+  MinGW, so C dependencies were built with a stub compiler that writes
+  empty objects: the Rust code is type-checked and linted, nothing is
+  linked or run.
+- Native macOS `cargo fmt --check`, `cargo clippy` with tests and the
+  `muster-agent` tests, for the shared Chat-mode changes.
+- GitHub Actions is disabled; the pull request reports no checks.
+
+Windows device acceptance, pending. It needs an installed Windows build of
+this branch:
+
+- AX-09 Chat mode (ChatGPT and Claude) and the Codex desktop rows with the
+  target in front, behind another window with no lease (the send stops at
+  "send button not ready" and the foreground does not change), and under a
+  console lease.
+- A hung target (a debugger break on its UI thread): reads stop with
+  `stopped by the hang probe` within about 0.5 s, and nothing is pressed.
+- Expand and collapse a reasoning disclosure through `press`.
+- The target started as administrator: attach fails with "runs as
+  administrator".
+
+The recovery-key transport records its own verification when it lands.

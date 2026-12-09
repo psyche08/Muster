@@ -5,16 +5,20 @@ use muster_agent::{
     Error,
     desktop_chat::{AxNode, AxTree, ChatApp},
 };
-pub(crate) use provider::{observe_process_start, process, process_start};
+pub(crate) use provider::{elevated, observe_process_start, process, process_start};
 use std::cell::OnceCell;
 use std::time::{Duration, Instant};
 use windows::{
     Win32::{Foundation::HWND, System::Com::*, UI::Accessibility::*},
-    core::{AgileReference, BSTR, Result as WinResult},
+    core::{AgileReference, BSTR, Interface, Result as WinResult},
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
 thread_local! { static CLIENT: OnceCell<IUIAutomation> = const { OnceCell::new() }; }
+/// The longest one UI Automation connection or transaction may wait for
+/// the provider before the call fails (ADR 0414). Without it a hung app
+/// blocks for UIA's default, several seconds per call.
+const UIA_TIMEOUT_MS: u32 = 2000;
 pub(super) fn client() -> WinResult<IUIAutomation> {
     CLIENT.with(|cell| {
         if let Some(c) = cell.get() {
@@ -23,6 +27,10 @@ pub(super) fn client() -> WinResult<IUIAutomation> {
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
             let c: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+            if let Ok(bounded) = c.cast::<IUIAutomation2>() {
+                let _ = bounded.SetConnectionTimeout(UIA_TIMEOUT_MS);
+                let _ = bounded.SetTransactionTimeout(UIA_TIMEOUT_MS);
+            }
             let _ = cell.set(c.clone());
             Ok(c)
         }
@@ -43,6 +51,11 @@ impl PartialEq for Element {
 fn unavailable() -> windows::core::Error {
     windows::core::Error::from_hresult(windows::core::HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32))
 }
+/// The window's thread did not answer the hang probe: nothing was read
+/// from or sent to it (ADR 0414).
+fn not_responding() -> windows::core::Error {
+    windows::core::Error::from_hresult(windows::core::HRESULT(UIA_E_TIMEOUT as i32))
+}
 impl Element {
     pub(crate) fn application(pid: u32) -> Self {
         Self {
@@ -59,6 +72,11 @@ impl Element {
             || console_ready().is_err()
         {
             return Err(unavailable());
+        }
+        // Before every read and pattern call: a hung window would hold
+        // the call until the UIA timeout and may act on it late.
+        if provider::hung(self.hwnd) {
+            return Err(not_responding());
         }
         self.node.as_ref().ok_or_else(unavailable)?.resolve()
     }
@@ -81,7 +99,24 @@ impl Element {
             if let Ok(pattern) = node.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
                 UIA_ExpandCollapsePatternId,
             ) {
-                return pattern.Expand();
+                // A press toggles a disclosure, as AXPress does on macOS:
+                // Shared Rust picks the direction from its state (ADR 0414).
+                use muster_agent::desktop_chat::{Disclosure, toggle_disclosure};
+                let state = pattern.CurrentExpandCollapseState()?;
+                let state = if state == ExpandCollapseState_Expanded {
+                    Disclosure::Expanded
+                } else if state == ExpandCollapseState_PartiallyExpanded {
+                    Disclosure::Partial
+                } else if state == ExpandCollapseState_LeafNode {
+                    Disclosure::Leaf
+                } else {
+                    Disclosure::Collapsed
+                };
+                return match toggle_disclosure(state) {
+                    Some(Disclosure::Collapsed) => pattern.Collapse(),
+                    Some(_) => pattern.Expand(),
+                    None => Err(unavailable()),
+                };
             }
             if let Ok(toggle) =
                 node.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
@@ -162,6 +197,15 @@ pub(crate) fn target_input_generation(_: u32) -> u64 {
     static FAILED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 32);
     FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
+/// Whether focusing a control can bring the app to the front: UIA
+/// `SetFocus` activates the target's window (ADR 0414).
+pub(crate) const FOCUS_TAKES_FOREGROUND: bool = true;
+
+/// Whether `pid` owns the foreground window now.
+pub(crate) fn in_front(pid: u32) -> bool {
+    provider::foreground_pid() == Some(pid)
+}
+
 pub(crate) fn console_ready() -> Result<(), Error> {
     if Windows.locked() {
         Err(Error::Unavailable(
@@ -269,6 +313,10 @@ impl std::fmt::Display for Read {
 
 fn read(root: &Element, stats: &mut Read) -> WinResult<(AxTree, Vec<Element>)> {
     let c = client()?;
+    if provider::hung(root.hwnd) {
+        stats.stopped = Some("hang probe");
+        return Err(not_responding());
+    }
     let started = Instant::now();
     unsafe {
         let cache = c.CreateCacheRequest()?;

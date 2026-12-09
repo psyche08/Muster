@@ -136,6 +136,21 @@ pub(crate) fn process(app: ChatApp) -> Option<(u32, u64)> {
         .find_map(|pid| codesign::process_start(pid).map(|start| (pid, start)))
 }
 
+/// Whether `pid` runs above this daemon's integrity level: a Windows
+/// notion; macOS has no such barrier to Accessibility.
+pub(crate) fn elevated(_pid: u32) -> bool {
+    false
+}
+
+/// Whether focusing a control can bring the app to the front. An AX
+/// `AXFocused` write focuses within the app without activating it.
+pub(crate) const FOCUS_TAKES_FOREGROUND: bool = false;
+
+/// Whether `pid` is the frontmost app now.
+pub(crate) fn in_front(pid: u32) -> bool {
+    super::events::foreground_owner() == muster_agent::local_input::Owner::Process(pid)
+}
+
 pub(crate) fn chat_window(pid: u32) -> Result<Element, Error> {
     let app = Element::application(pid);
     app.enable_manual_accessibility();
