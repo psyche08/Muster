@@ -644,6 +644,22 @@ impl Controller {
         writes
     }
 
+    /// Drops every stored level that waits to be put back (at start, on a
+    /// plug or after a revert) and keeps what a person asked for. musterd
+    /// calls it while another app changes brightness too (Flowbar's
+    /// brightness sync, ADR 0432), so Muster makes no automatic write.
+    /// Returns the displays whose stored level was dropped.
+    pub fn drop_reapplies(&mut self) -> Vec<String> {
+        let mut dropped = Vec::new();
+        for (uuid, panel) in &mut self.panels {
+            if panel.queued.is_some_and(|q| q.cause == Cause::Reapply) {
+                panel.queued = None;
+                dropped.push(uuid.clone());
+            }
+        }
+        dropped
+    }
+
     /// When a waiting write may go if nothing else happens, for one wake-up
     /// timer. `None` when nothing waits, or when only a signal (an unlock, a
     /// wake, a cover's release, the end of a DDC request) can let it go.
@@ -1350,6 +1366,28 @@ mod tests {
         let saved = control.saved(BUILT_IN).unwrap();
         restarted.attach(BUILT_IN, NATIVE, saved, Appeared::AtStart, &none);
         assert!(restarted.next_writes(&quiet, at(10.0)).is_empty());
+    }
+
+    /// While another app changes brightness, stored levels are not put back,
+    /// but a person's level still goes and stays the desired level.
+    #[test]
+    fn dropped_reapplies_keep_a_persons_level() {
+        let quiet = settled(&[SLOW, READY]);
+        let none = Record::default();
+        let mut control = Controller::default();
+        control.attach(SLOW, GAMMA, desired(0.6), Appeared::AtStart, &none);
+        control.attach(READY, DDC, desired(0.4), Appeared::Plugged, &none);
+        control
+            .set_level(SLOW, 0.3, Phase::Commit, at(1.0))
+            .unwrap();
+        // SLOW's stored level was replaced by the person's; only READY's
+        // stored level is dropped.
+        assert_eq!(control.drop_reapplies(), [READY.to_owned()]);
+        assert!(control.drop_reapplies().is_empty());
+        assert_eq!(levels(&control.next_writes(&quiet, at(3.0))), [(SLOW, 0.3)]);
+        assert_eq!(control.next_due(&quiet, at(3.0)), None);
+        assert_eq!(control.saved(READY).unwrap().desired, Some(0.4));
+        assert_eq!(control.saved(SLOW).unwrap().desired, Some(0.3));
     }
 
     /// musterd restarts, or a dimmed display is plugged back in, while a dim
