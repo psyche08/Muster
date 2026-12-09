@@ -24,6 +24,10 @@ claude_model = flag('--model', 'model-a-1')
 claude_effort = flag('--effort', None)
 log = Path('provider-requests.jsonl')
 saved = Path('codex-thread-saved')
+# Like Claude Code: a conversation is named by `--session-id` or resumed by
+# `--resume`, and its transcript is written with its first user message.
+claude_session = flag('--resume', None) or flag('--session-id', None) or 'claude-session-1'
+transcript = Path(f'claude-transcript-{claude_session}')
 def emit(value):
     print(json.dumps(value), flush=True)
 def note(value):
@@ -55,6 +59,15 @@ if '--bare' in sys.argv or 'model_provider="catboss"' in sys.argv:
           'has_openai_key': 'OPENAI_API_KEY' in os.environ,
           'gateway_key': os.environ.get('ANTHROPIC_API_KEY') == 'catboss-muster',
           'base': os.environ.get('ANTHROPIC_BASE_URL') if claude else None})
+if claude and '--resume' in sys.argv and not transcript.exists():
+    emit({'type':'result','subtype':'error_during_execution','is_error':True,'num_turns':0,
+          'session_id':claude_session,'uuid':'startup-failure',
+          'errors':[f'No conversation found with session ID: {claude_session}'],
+          'startup_failure_reason':'resume_target_not_found'})
+    sys.exit(1)
+if claude and '--session-id' in sys.argv and transcript.exists():
+    sys.stderr.write(f'Error: Session ID {claude_session} is already in use.\n')
+    sys.exit(1)
 for line in sys.stdin:
     f = json.loads(line)
     note(f)
@@ -76,7 +89,8 @@ for line in sys.stdin:
                 emit({'type':'result','uuid':'turn-1','is_error':True})
         elif f.get('type') == 'user':
             question = 'question' in str(f)
-            emit({'type':'system','subtype':'init','session_id':'claude-session-1'})
+            transcript.touch()
+            emit({'type':'system','subtype':'init','session_id':claude_session})
             if 'lost receipt' in str(f):
                 sys.exit(0)
             emit(f)

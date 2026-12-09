@@ -195,7 +195,25 @@ async fn rust_runtime_owns_both_cli_protocols_and_persists_sessions() {
         if agent == "codex" {
             assert!(requests.contains("thread/resume"));
         } else {
-            assert!(requests.contains(r#""resume": "claude-session-1""#));
+            // ADR 0410: the first child started the conversation under the
+            // name Muster journaled, and the child after the restart resumed
+            // that same name.
+            let argv: Vec<Vec<String>> = requests
+                .lines()
+                .filter_map(|line| {
+                    let frame: serde_json::Value = serde_json::from_str(line).ok()?;
+                    serde_json::from_value(frame.get("argv")?.clone()).ok()
+                })
+                .collect();
+            let named = |child: &[String], flag: &str| {
+                child
+                    .windows(2)
+                    .find(|pair| pair[0] == flag)
+                    .map(|pair| pair[1].clone())
+            };
+            let first =
+                named(&argv[0], "--session-id").expect("first child names its conversation");
+            assert_eq!(named(argv.last().unwrap(), "--resume"), Some(first));
         }
         source.shutdown();
     }

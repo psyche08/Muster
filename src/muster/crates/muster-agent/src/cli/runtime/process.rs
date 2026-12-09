@@ -28,6 +28,11 @@ pub(super) struct Process {
     pub version: Mutex<String>,
     /// Claude: started with `--prompt-suggestions` (ADR 0413).
     pub suggestions: AtomicBool,
+    /// Claude: this child was asked to resume a conversation the CLI no
+    /// longer has, and said so before exiting (ADR 0410).
+    pub resume_missing: AtomicBool,
+    /// Set once the child's output has been read to its end.
+    ended: watch::Sender<bool>,
 }
 impl Process {
     #[allow(clippy::too_many_arguments)]
@@ -97,6 +102,8 @@ impl Process {
             opening: tokio::sync::Mutex::new(()),
             version: Mutex::new(String::new()),
             suggestions: AtomicBool::new(false),
+            resume_missing: AtomicBool::new(false),
+            ended: watch::channel(false).0,
         });
         let weak = Arc::downgrade(&process);
         tokio::spawn(async move {
@@ -109,9 +116,12 @@ impl Process {
                         .read_line(&mut line)
                         .await
                 };
+                // Output already written is read before an exit is noticed:
+                // a child that reports why it stops and exits at once must
+                // not lose that report (ADR 0410).
                 tokio::select! {
+                    biased;
                     _ = stopped.changed() => break,
-                    _ = child.wait() => break,
                     result = read => {
                         if !matches!(result, Ok(n) if n > 0 && n <= 8 * 1024 * 1024) { break; }
                         let Ok(frame) = serde_json::from_str::<Value>(&line) else { break; };
@@ -121,6 +131,7 @@ impl Process {
                             if runtime.event(&session, &p.generation, &frame).is_err() { break; }
                         } else { break; }
                     }
+                    _ = child.wait() => break,
                 }
             }
             if let Some(p) = weak.upgrade() {
@@ -131,6 +142,7 @@ impl Process {
                 if let Some(runtime) = owner.upgrade() {
                     runtime.exited(&session, &p.generation);
                 }
+                p.ended.send_replace(true);
             }
             // The child remains unreaped until its process group is stopped,
             // avoiding signalling a reused PID. No PID from a state file is used.
@@ -157,6 +169,15 @@ impl Process {
         Ok(process)
     }
     fn deliver(&self, frame: &Value) -> bool {
+        // Not a turn: Claude Code found no conversation to resume and exits
+        // before reading any input. Kept out of the journal (ADR 0410).
+        if self.claude
+            && frame["type"] == "result"
+            && frame["startup_failure_reason"] == "resume_target_not_found"
+        {
+            self.resume_missing.store(true, Ordering::Release);
+            return true;
+        }
         let (key, value, failed) = if self.claude && frame["type"] == "control_response" {
             (
                 frame["response"]["request_id"].as_str().map(str::to_owned),
@@ -253,6 +274,10 @@ impl Process {
     }
     pub fn stop(&self) {
         let _ = self.stop.send(true);
+    }
+    /// Waits until this child's output has been read to its end.
+    pub async fn ended(&self) {
+        let _ = self.ended.subscribe().wait_for(|ended| *ended).await;
     }
 }
 impl Drop for Process {
