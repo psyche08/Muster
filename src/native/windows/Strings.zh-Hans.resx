@@ -525,6 +525,70 @@
   <data name="desktop_tools" xml:space="preserve">
     <value>工具</value>
   </data>
+  <data name="desktop_update_automatic" xml:space="preserve">
+    <value>自动更新</value>
+  </data>
+  <data name="desktop_update_automatic_footnote" xml:space="preserve">
+    <value>每小时检查一次签名更新，有更新就下载，并在没有进行中的工作（发送、终端连接、Locked Use、CLI 回合、远程桌面）时立即安装并重启 Muster，锁屏时也会进行。</value>
+  </data>
+  <data name="desktop_update_check" xml:space="preserve">
+    <value>检查更新</value>
+  </data>
+  <data name="desktop_update_daemon_did_not_stop" xml:space="preserve">
+    <value>Muster 后台服务未能停止。</value>
+  </data>
+  <data name="desktop_update_download" xml:space="preserve">
+    <value>下载更新</value>
+  </data>
+  <data name="desktop_update_install" xml:space="preserve">
+    <value>安装并重启 Muster</value>
+  </data>
+  <data name="desktop_update_new_version" xml:space="preserve">
+    <value>新版本</value>
+  </data>
+  <data name="desktop_update_not_owner" xml:space="preserve">
+    <value>此窗口未管理 Muster 后台服务。</value>
+  </data>
+  <data name="desktop_update_restart_failed" xml:space="preserve">
+    <value>无法重启 Muster 后台服务：{0}</value>
+    <comment>{0} is the error message</comment>
+  </data>
+  <data name="desktop_update_status" xml:space="preserve">
+    <value>状态</value>
+  </data>
+  <data name="desktop_update_status_available" xml:space="preserve">
+    <value>有新版本可用</value>
+  </data>
+  <data name="desktop_update_status_checking" xml:space="preserve">
+    <value>正在检查更新…</value>
+  </data>
+  <data name="desktop_update_status_current" xml:space="preserve">
+    <value>已是最新版本</value>
+  </data>
+  <data name="desktop_update_status_deferred" xml:space="preserve">
+    <value>更新已就绪，当前工作结束后自动安装并重启</value>
+  </data>
+  <data name="desktop_update_status_downloading" xml:space="preserve">
+    <value>正在下载并验证更新…</value>
+  </data>
+  <data name="desktop_update_status_error" xml:space="preserve">
+    <value>更新未完成，可重试</value>
+  </data>
+  <data name="desktop_update_status_idle" xml:space="preserve">
+    <value>从 linsheng.dev 获取签名更新</value>
+  </data>
+  <data name="desktop_update_status_installing" xml:space="preserve">
+    <value>正在安装并重启…</value>
+  </data>
+  <data name="desktop_update_status_ready" xml:space="preserve">
+    <value>更新已就绪，安装将短暂中断远程连接</value>
+  </data>
+  <data name="desktop_update_status_waiting" xml:space="preserve">
+    <value>正在等待保护事务结束，后台服务保持运行…</value>
+  </data>
+  <data name="desktop_update_unavailable" xml:space="preserve">
+    <value>此窗口不支持更新。</value>
+  </data>
   <data name="device_access_heading" xml:space="preserve">
     <value>对其他设备的访问</value>
   </data>
@@ -1199,6 +1263,9 @@
   </data>
   <data name="settings_group_sharing" xml:space="preserve">
     <value>本机共享</value>
+  </data>
+  <data name="settings_group_updates" xml:space="preserve">
+    <value>更新</value>
   </data>
   <data name="settings_local_relay" xml:space="preserve">
     <value>本机 Relay</value>

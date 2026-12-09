@@ -37,6 +37,12 @@ libc.workspace = true
 velopack = { version = "=1.2.158", features = ["public-utils"] }
 p256.workspace = true
 sha2.workspace = true
+# The signed Windows Installer patch feed (ADR 0418).
+serde.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Windows Installer and registry queries for the MSI servicing channel (ADR 0418).
+windows-sys = { version = "0.61", features = ["Win32_System_ApplicationInstallationAndServicing", "Win32_System_Registry"] }
 
 [dev-dependencies]
 # Tests start daemons without a TPM (ADR 0404).

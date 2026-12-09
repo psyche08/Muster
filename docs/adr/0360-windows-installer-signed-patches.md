@@ -1,7 +1,7 @@
 # ADR 0360: Service the Windows desktop with signed Windows Installer patches
 
 - Date: 2026-12-02
-- Status: Accepted for implementation. Production signing and installed acceptance pending.
+- Status: Accepted for implementation; implemented by [ADR 0418](0418-windows-msi-patch-updates.md). Production signing and installed acceptance pending.
 - Related: [0233](0233-windows-desktop-msi.md), [0240](0240-windows-portable-distribution.md), [0310](0310-windows-elevated-release-updates.md), [0359](0359-commit-derived-desktop-version.md)
 
 ## Context

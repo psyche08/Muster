@@ -31,3 +31,6 @@ target_include_directories(muster_jni PRIVATE "${MUSTER_ROOT}/crates/muster-ffi/
 target_link_libraries(muster_jni PRIVATE "${MUSTER_FFI}" log dl m)
 # The Rust archive exports only muster_*; keep the JNI symbols and nothing else.
 target_link_options(muster_jni PRIVATE -Wl,--exclude-libs,ALL)
+# 16 KB pages (ADR 0420): NDK r28+ already links this way; the flag keeps the
+# LOAD segments 16 KB aligned whatever NDK configures the build.
+target_link_options(muster_jni PRIVATE -Wl,-z,max-page-size=16384)
