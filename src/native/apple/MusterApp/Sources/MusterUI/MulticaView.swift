@@ -75,7 +75,7 @@ private struct MulticaInstallationDialog: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(status.installation.log.isEmpty ? "等待安装服务输出…" : status.installation.log)
+                            Text(status.installation.log.isEmpty ? String(localized: "等待安装服务输出…") : status.installation.log)
                                 .font(.system(.caption, design: .monospaced))
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -137,7 +137,7 @@ private struct MulticaRouteRow: View {
         Group {
             Picker(status.title, selection: $draft.kind) {
                 ForEach(status.choices, id: \.kind.rawValue) { choice in
-                    Text(choice.available ? choice.title : choice.title + "（不可用）").tag(choice.kind)
+                    Text(choice.available ? choice.title : String(localized: "\(choice.title)（不可用）")).tag(choice.kind)
                 }
             }
             .accessibilityIdentifier("multica-route-\(status.provider)")
@@ -272,7 +272,7 @@ struct MulticaView: View {
             HStack {
                 Picker("设备", selection: Binding(get: { workspace.selectedDevice }, set: { core.multicaSelect($0) })) {
                     ForEach(workspace.devices, id: \.deviceID) { target in
-                        Text(target.name + (target.connected ? "" : " · 离线")).tag(target.deviceID)
+                        Text(target.connected ? target.name : String(localized: "\(target.name) · 离线")).tag(target.deviceID)
                     }
                 }
                 if let target = workspace.devices.first(where: { $0.deviceID == workspace.selectedDevice }) {
@@ -319,7 +319,7 @@ struct MulticaView: View {
                     .accessibilityIdentifier("multica-migration-warning-tab")
             }
             if workspace.selectedIsLocal && !status.version.isEmpty {
-                Text("Multica 版本：" + status.version)
+                Text("Multica 版本：\(status.version)")
                     .font(.caption).foregroundStyle(.secondary)
                     .accessibilityIdentifier("multica-version")
             }
@@ -397,7 +397,7 @@ struct MulticaView: View {
         if status.installation.busy {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(status.installation.stage.isEmpty ? "正在安装 Multica…" : status.installation.stage)
+                Text(status.installation.stage.isEmpty ? String(localized: "正在安装 Multica…") : status.installation.stage)
                     .font(.callout)
                 Spacer()
                 Button("查看安装过程") { openInstallation() }
@@ -459,7 +459,7 @@ struct MulticaView: View {
                     Text(runtime.name).font(.headline)
                     Text([runtime.provider, runtime.status].filter { !$0.isEmpty }.joined(separator: " · "))
                     if !runtime.deviceInfo.isEmpty { Text(runtime.deviceInfo).font(.caption).foregroundStyle(.secondary) }
-                    if !runtime.lastSeenAt.isEmpty { Text("最近在线：" + runtime.lastSeenAt).font(.caption).foregroundStyle(.secondary) }
+                    if !runtime.lastSeenAt.isEmpty { Text("最近在线：\(runtime.lastSeenAt)").font(.caption).foregroundStyle(.secondary) }
                 }.textSelection(.enabled)
             }
         }
@@ -485,11 +485,11 @@ struct MulticaView: View {
                         HStack {
                             Button("编辑") { editIssue(page.issue) }
                             Menu("任务操作") {
-                                Button("分派智能体") { issueAction(.assign, title: "分派智能体") }
-                                Button("修改状态") { issueAction(.status, title: "修改任务状态") }
-                                Button("添加评论") { issueAction(.comment, title: "添加评论") }
-                                Button("在 DSH App 新建任务会话") { issueAction(.createDshSession, title: "新建 DSH App 任务会话") }
-                                Button("在 DSH App 恢复原会话") { issueAction(.resumeDshSession, title: "恢复 DSH App 原会话") }
+                                Button("分派智能体") { issueAction(.assign, title: String(localized: "分派智能体")) }
+                                Button("修改状态") { issueAction(.status, title: String(localized: "修改任务状态")) }
+                                Button("添加评论") { issueAction(.comment, title: String(localized: "添加评论")) }
+                                Button("在 DSH App 新建任务会话") { issueAction(.createDshSession, title: String(localized: "新建 DSH App 任务会话")) }
+                                Button("在 DSH App 恢复原会话") { issueAction(.resumeDshSession, title: String(localized: "恢复 DSH App 原会话")) }
                             }
                         }.disabled(operationsDisabled)
                     }
@@ -503,7 +503,7 @@ struct MulticaView: View {
                             if !run.failureReason.isEmpty { Text(run.failureReason).font(.caption) }
                             if workspace.selectedIsLocal && run.canCancel {
                                 Button("取消这次执行", role: .destructive) {
-                                    issueAction(.cancel, title: "取消执行", value: run.id)
+                                    issueAction(.cancel, title: String(localized: "取消执行"), value: run.id)
                                 }.disabled(operationsDisabled)
                             }
                         }.padding(.vertical, 4)
@@ -541,7 +541,7 @@ struct MulticaView: View {
                 $0.model = agent.model; $0.maxConcurrentTasks = agent.maxConcurrentTasks
             }
         }
-        editor = MulticaEditor(title: "编辑智能体", request: request)
+        editor = MulticaEditor(title: String(localized: "编辑智能体"), request: request)
     }
     private func editIssue(_ issue: Muster_V1_MulticaIssue) {
         let request = Muster_V1_MulticaMutation.with {
@@ -550,7 +550,7 @@ struct MulticaView: View {
                 $0.id = issue.id; $0.revision = issue.revision; $0.title = issue.title; $0.description_p = issue.description_p
             }
         }
-        editor = MulticaEditor(title: issue.id.isEmpty ? "新建任务" : "编辑任务", request: request)
+        editor = MulticaEditor(title: issue.id.isEmpty ? String(localized: "新建任务") : String(localized: "编辑任务"), request: request)
     }
     private func issueAction(_ kind: Muster_V1_MulticaIssueAction.Kind, title: String, value: String = "") {
         let request = Muster_V1_MulticaMutation.with {

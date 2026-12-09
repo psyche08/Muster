@@ -39332,6 +39332,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.INativeCreate|null} [nativeCreate] Intent nativeCreate
              * @property {muster.app.IAgentLoadWork|null} [agentLoadWork] Intent agentLoadWork
              * @property {muster.app.IFileGuardAction|null} [fileGuard] Intent fileGuard
+             * @property {string|null} [setLocale] Intent setLocale
              */
 
             /**
@@ -40037,17 +40038,25 @@ export const muster = $root.muster = (() => {
              */
             Intent.prototype.fileGuard = null;
 
+            /**
+             * Intent setLocale.
+             * @member {string|null|undefined} setLocale
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.setLocale = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Intent it.
-             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|undefined} it
+             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|undefined} it
              * @memberof muster.app.Intent
              * @instance
              */
             Object.defineProperty(Intent.prototype, "it", {
-                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "vision", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard"]),
+                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "vision", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -40251,6 +40260,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.NewSessionCreate.encode(message.newSessionCreate, writer.uint32(/* id 345, wireType 2 =*/2762).fork(), q + 1).ldelim();
                 if (message.report != null && Object.hasOwnProperty.call(message, "report"))
                     $root.muster.app.ReportAction.encode(message.report, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
+                if (message.setLocale != null && Object.hasOwnProperty.call(message, "setLocale"))
+                    writer.uint32(/* id 360, wireType 2 =*/2882).string(message.setLocale);
                 return writer;
             };
 
@@ -40630,6 +40641,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 320: {
                             message.fileGuard = $root.muster.app.FileGuardAction.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 360: {
+                            message.setLocale = reader.string();
                             break;
                         }
                     default:
@@ -64112,6 +64127,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [details] ChatBlock details
              * @property {string|null} [detailsError] ChatBlock detailsError
              * @property {muster.app.IChatTurnProgress|null} [progress] ChatBlock progress
+             * @property {string|null} [tone] ChatBlock tone
              */
 
             /**
@@ -64247,6 +64263,14 @@ export const muster = $root.muster = (() => {
             ChatBlock.prototype.progress = null;
 
             /**
+             * ChatBlock tone.
+             * @member {string} tone
+             * @memberof muster.app.ChatBlock
+             * @instance
+             */
+            ChatBlock.prototype.tone = "";
+
+            /**
              * Creates a new ChatBlock instance using the specified properties.
              * @function create
              * @memberof muster.app.ChatBlock
@@ -64307,6 +64331,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 13, wireType 2 =*/106).string(message.detailsError);
                 if (message.progress != null && Object.hasOwnProperty.call(message, "progress"))
                     $root.muster.app.ChatTurnProgress.encode(message.progress, writer.uint32(/* id 14, wireType 2 =*/114).fork(), q + 1).ldelim();
+                if (message.tone != null && Object.hasOwnProperty.call(message, "tone"))
+                    writer.uint32(/* id 40, wireType 2 =*/322).string(message.tone);
                 return writer;
             };
 
@@ -64408,6 +64434,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 14: {
                             message.progress = $root.muster.app.ChatTurnProgress.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 40: {
+                            message.tone = reader.string();
                             break;
                         }
                     default:

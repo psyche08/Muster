@@ -1,0 +1,76 @@
+# Devices, the network and administration (ADR 0412): notices from the
+# browser, invitations, joins, desktop updates and diagnostics uploads.
+
+[install_extension_on_target]
+en = "Install the extension on the target Mac"
+zh-Hans = "请在目标 Mac 上安装扩展"
+note = "The browser extension can only be installed on the Mac it runs on."
+
+[finish_before_update]
+en = "Finish the current send, terminal connection or Locked Use before installing the update."
+zh-Hans = "请先结束当前发送、终端连接或 Locked Use，再安装更新。"
+
+[wait_for_operation]
+en = "Wait for the current operation"
+zh-Hans = "请等待当前操作完成"
+
+[choose_browser_device]
+en = "Choose one desktop device for the browser"
+zh-Hans = "请为浏览器选择一台桌面设备"
+
+[admin_only_invite]
+en = "Only an admin device can invite"
+zh-Hans = "只有管理员设备可以邀请"
+
+[unknown_device]
+en = "unknown device"
+zh-Hans = "未知设备"
+
+[uncover_reason]
+en = "Uncover the screen"
+zh-Hans = "解除屏幕遮罩"
+note = "The reason the system authentication prompt shows (Touch ID or password)."
+
+[finish_before_restart]
+en = "Finish the current send, terminal connection or Locked Use before restarting."
+zh-Hans = "请先结束当前发送、终端连接或 Locked Use，再重启。"
+
+[relay_address_required]
+en = "relay: an address is required"
+zh-Hans = "Relay：需要填写地址"
+
+[join_waiting]
+en = "{name} wants to join; approve it on Home"
+zh-Hans = "{name} 请求加入；请在首页批准"
+note = "Home is the app's home screen."
+
+[join_request]
+en = "Join request"
+zh-Hans = "加入请求"
+note = "Notification title."
+
+[join_request_body]
+en = "{name} ({fingerprint}) is waiting for approval"
+zh-Hans = "{name}（{fingerprint}）正在等待批准"
+note = "Notification body; fingerprint identifies the joining device."
+
+[native_window_opened]
+en = "Native window opened on the session’s device"
+zh-Hans = "已在会话所在设备上打开原生窗口"
+
+[log_size_limit]
+en = "Log not sent: it must be 1 byte to {max_mb} MB"
+zh-Hans = "日志未发送：大小必须在 1 字节到 {max_mb} MB 之间"
+
+[upload_timed_out]
+en = "timed out"
+zh-Hans = "超时"
+note = "Why a diagnostics upload failed; shown after “Log not sent to …:”."
+
+[log_sent]
+en = "Log sent to {name}: {path}"
+zh-Hans = "日志已发送到 {name}：{path}"
+
+[log_not_sent]
+en = "Log not sent to {name}: {error}"
+zh-Hans = "日志未发送到 {name}：{error}"

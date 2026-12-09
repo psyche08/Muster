@@ -41,8 +41,8 @@ struct DesktopGateView: View {
 
     private var title: String {
         switch gate {
-        case .start: "启动 Muster 后台服务"
-        case .migrate: "改由系统登录代理运行 musterd"
+        case .start: String(localized: "启动 Muster 后台服务")
+        case .migrate: String(localized: "改由系统登录代理运行 musterd")
         }
     }
 
@@ -54,25 +54,25 @@ struct DesktopGateView: View {
     }
 
     private var lines: [String] {
-        let password = "这一步要把 musterd 的登录代理写入 /Library/LaunchAgents，macOS 会请你输入管理员密码。之后升级 Muster 不再需要密码。"
+        let password = String(localized: "这一步要把 musterd 的登录代理写入 /Library/LaunchAgents，macOS 会请你输入管理员密码。之后升级 Muster 不再需要密码。")
         switch gate {
         case .start(_, managed: false):
-            return ["后台服务 musterd 没有在运行。这是开发构建，不会注册登录代理：请先手动启动 musterd，再点“重试”。"]
+            return [String(localized: "后台服务 musterd 没有在运行。这是开发构建，不会注册登录代理：请先手动启动 musterd，再点“重试”。")]
         case .start(let needsAdmin, managed: true):
-            let first = "后台服务 musterd 没有在运行。Muster 需要它连接你的其他设备、运行会话；启动后才会进入主页面。"
+            let first = String(localized: "后台服务 musterd 没有在运行。Muster 需要它连接你的其他设备、运行会话；启动后才会进入主页面。")
             return needsAdmin ? [first, password] : [first]
         case .migrate(let needsAdmin):
-            let first = "musterd 正在运行，但不是由 /Library/LaunchAgents 中当前版本的登录代理启动的：旧版 Muster 用登录项启动它，或者登录代理已经过时。迁移会更新登录代理，并重启一次 musterd。"
-            let wait = "有正在进行的任务时可以先选“暂不迁移”，下次打开 Muster 会再问。"
+            let first = String(localized: "musterd 正在运行，但不是由 /Library/LaunchAgents 中当前版本的登录代理启动的：旧版 Muster 用登录项启动它，或者登录代理已经过时。迁移会更新登录代理，并重启一次 musterd。")
+            let wait = String(localized: "有正在进行的任务时可以先选“暂不迁移”，下次打开 Muster 会再问。")
             return needsAdmin ? [first, password, wait] : [first, wait]
         }
     }
 
     private var primary: String {
         switch gate {
-        case .start(_, managed: false): "重试"
-        case .start(let needsAdmin, managed: true): needsAdmin ? "安装并启动…" : "启动 musterd"
-        case .migrate(let needsAdmin): needsAdmin ? "迁移…" : "迁移"
+        case .start(_, managed: false): String(localized: "重试")
+        case .start(let needsAdmin, managed: true): needsAdmin ? String(localized: "安装并启动…") : String(localized: "启动 musterd")
+        case .migrate(let needsAdmin): needsAdmin ? String(localized: "迁移…") : String(localized: "迁移")
         }
     }
 }

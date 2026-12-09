@@ -35,7 +35,7 @@ struct NewSessionSheet: View {
                 Section {
                     Picker("Device", selection: Binding(get: { form.deviceID }, set: { core.newSessionSelect(device: $0) })) {
                         ForEach(form.devices, id: \.deviceID) { d in
-                            Text(d.isSelf ? "\(d.name) (this device)" : d.name).tag(d.deviceID)
+                            Text(d.isSelf ? String(localized: "\(d.name) (this device)") : d.name).tag(d.deviceID)
                         }
                     }
                     Picker("Provider", selection: Binding(get: { form.provider }, set: { core.newSessionSelect(device: form.deviceID, provider: $0) })) {
@@ -45,7 +45,7 @@ struct NewSessionSheet: View {
                     }
                 }
                 Section {
-                    TextField("Absolute folder on \(device?.name ?? "the device")", text: $directory)
+                    TextField("Absolute folder on \(device?.name ?? String(localized: "the device"))", text: $directory)
                         .font(.system(.body, design: .monospaced))
                         .autocorrectionDisabled()
                         #if os(iOS)
@@ -54,7 +54,7 @@ struct NewSessionSheet: View {
                         .accessibilityIdentifier("new-session-directory")
                     if form.canBrowse {
                         Button { browsing = true } label: {
-                            Label("Browse folders on \(device?.name ?? "the device")", systemImage: "folder")
+                            Label("Browse folders on \(device?.name ?? String(localized: "the device"))", systemImage: "folder")
                         }
                     }
                 } header: {
@@ -208,7 +208,7 @@ private struct FolderBrowser: View {
             }
         }
         .overlay { if browser.loading && browser.entries.isEmpty { ProgressView() } }
-        .navigationTitle(browser.path.isEmpty ? "Folders" : folderName(browser.path))
+        .navigationTitle(browser.path.isEmpty ? String(localized: "Folders") : folderName(browser.path))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

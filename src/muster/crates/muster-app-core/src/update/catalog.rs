@@ -1,11 +1,12 @@
 //! Debounced cancellable per-host searches, separate from the live catalog.
 use super::*;
+use muster_i18n::t;
 pub(super) fn intent(state: &mut State, ctx: &Ctx, a: app::AgentCatalogAction) {
     use app::agent_catalog_action::Kind;
     match Kind::try_from(a.kind) {
         Ok(Kind::Search) => {
             if a.value.len() > 1024 {
-                state.toast("Search text is too long", true);
+                state.toast(t!(sessions::SEARCH_TOO_LONG), true);
                 return;
             }
             state.agents.query = a.value;
@@ -114,12 +115,10 @@ fn load_more(state: &mut State, ctx: &Ctx, display: String) {
                     }))
                     .await?;
                 let Resp::AgentSessions(mut page) = response else {
-                    return Err(Error::Unavailable("Unexpected catalog page".into()));
+                    return Err(Error::Unavailable(t!(sessions::UNEXPECTED_PAGE)));
                 };
                 if page.groups.len() != 1 || page.groups[0].key != group.key {
-                    return Err(Error::Unavailable(
-                        "This host does not support native group pages".into(),
-                    ));
+                    return Err(Error::Unavailable(t!(sessions::GROUP_PAGES_UNSUPPORTED)));
                 }
                 for s in &mut page.sessions {
                     s.device_id = device.clone();
@@ -129,7 +128,7 @@ fn load_more(state: &mut State, ctx: &Ctx, display: String) {
             };
             let result = tokio::time::timeout(Duration::from_secs(10), run)
                 .await
-                .unwrap_or_else(|_| Err(Error::Unavailable("Group page timed out".into())));
+                .unwrap_or_else(|_| Err(Error::Unavailable(t!(sessions::GROUP_PAGE_TIMED_OUT))));
             let _ = tx.send(loop_message(Msg::CatalogMore {
                 epoch,
                 device,
@@ -163,15 +162,12 @@ pub(super) fn more_result(
             state.agent_catalog_pages.push((device, group, page))
         }
         Ok(_) => {}
-        Err(error) => state.toast(format!("Could not load more: {error}"), true),
+        Err(error) => state.toast(t!(sessions::LOAD_MORE_FAILED, error = error), true),
     }
     if state.agent_catalog_pending.values().all(|n| *n == 0) {
         let stale = commit_catalog_pages(state);
         if stale {
-            state.toast(
-                "Native groups changed while loading; refreshed the list. Load more to continue.",
-                false,
-            );
+            state.toast(t!(sessions::GROUPS_CHANGED), false);
         }
         super::agents::load_catalog(state, ctx);
     }
@@ -296,13 +292,13 @@ fn start_search(state: &mut State, ctx: &Ctx, more: bool) {
                         }
                         Ok(page)
                     }
-                    Resp::AgentSessions(_) => Err(Error::Unavailable(
-                        "This device needs an update to search conversation content".into(),
-                    )),
-                    _ => Err(Error::Unavailable("Unexpected search response".into())),
+                    Resp::AgentSessions(_) => {
+                        Err(Error::Unavailable(t!(sessions::SEARCH_NEEDS_UPDATE)))
+                    }
+                    _ => Err(Error::Unavailable(t!(sessions::UNEXPECTED_SEARCH_RESPONSE))),
                 }
             };
-            let result = tokio::select! {_=token.cancelled()=>None,r=tokio::time::timeout(Duration::from_secs(10),run)=>Some(r.unwrap_or_else(|_|Err(Error::Unavailable("Search timed out".into()))))};
+            let result = tokio::select! {_=token.cancelled()=>None,r=tokio::time::timeout(Duration::from_secs(10),run)=>Some(r.unwrap_or_else(|_|Err(Error::Unavailable(t!(sessions::SEARCH_TIMED_OUT)))))};
             if let Some(result) = result {
                 let _ = tx.send(loop_message(Msg::AgentSearch {
                     epoch,
@@ -331,9 +327,13 @@ pub(super) fn failure_notice(state: &State, device: &str, error: &Error) -> Stri
             // Some peers include the category in the wire message as well as the code.
             let reason = message.strip_prefix("unauthorized: ").unwrap_or(message);
             if reason.is_empty() {
-                format!("{name}: access denied")
+                t!(sessions::ACCESS_DENIED, name = name)
             } else {
-                format!("{name}: access denied ({reason})")
+                t!(
+                    sessions::ACCESS_DENIED_BECAUSE,
+                    name = name,
+                    reason = reason
+                )
             }
         }
         _ => format!("{name}: {error}"),
@@ -398,7 +398,7 @@ pub(super) fn organize(state: &mut State, ctx: &Ctx, a: app::AgentOrganize) {
         .find(|s| crate::catalog::row_key(s) == a.row_key)
         .cloned()
     else {
-        state.toast("Refresh this native source before organizing it", true);
+        state.toast(t!(sessions::REFRESH_BEFORE_ORGANIZING), true);
         return;
     };
     if state.agent_organizing.contains(&a.row_key) {
@@ -459,22 +459,22 @@ pub(super) fn organized(
         {
             state.toast(
                 if muster {
-                    "Archived in Muster; new activity brings it back"
+                    t!(sessions::ARCHIVED_IN_MUSTER)
                 } else {
-                    "Native app updated"
+                    t!(sessions::NATIVE_APP_UPDATED)
                 },
                 false,
             )
         }
         Ok(Resp::OpResult(r)) => state.toast(
             if r.message.is_empty() {
-                "Native result is unconfirmed; refresh before retrying".into()
+                t!(sessions::NATIVE_RESULT_UNCONFIRMED)
             } else {
                 r.message
             },
             true,
         ),
-        Ok(_) => state.toast("Unexpected native organization response", true),
+        Ok(_) => state.toast(t!(sessions::UNEXPECTED_ORGANIZE_RESPONSE), true),
         Err(e) => state.toast(e.to_string(), true),
     }
     super::agents::load_catalog(state, ctx);

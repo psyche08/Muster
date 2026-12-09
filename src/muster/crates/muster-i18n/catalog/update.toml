@@ -1,0 +1,9 @@
+# The reducer's own messages (update/mod.rs, ADR 0412).
+
+[locked_use_preference_not_saved]
+en = "Could not save Locked Use preference: {error}"
+zh-Hans = "无法保存 Locked Use 偏好设置：{error}"
+
+[only_admin_can_invite]
+en = "Only an admin device can invite"
+zh-Hans = "只有管理员设备可以邀请"

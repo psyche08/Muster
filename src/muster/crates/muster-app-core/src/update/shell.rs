@@ -1,6 +1,7 @@
 //! What the shell reports back: effect results and lifecycle events.
 
 use super::*;
+use muster_i18n::t;
 
 pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectResult) {
     let Some(kind) = state.effects.remove(&id) else {
@@ -16,7 +17,7 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
             }
             let text = result.text.trim().to_string();
             if !text.starts_with("muster1:") {
-                state.toast("that is not a Muster invite", true);
+                state.toast(t!(shell::NOT_AN_INVITE), true);
                 return;
             }
             let (name, kind) = state
@@ -40,7 +41,7 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
             if !result.ok {
                 state.toast(
                     if result.error.is_empty() {
-                        "authentication cancelled".into()
+                        t!(shell::AUTHENTICATION_CANCELLED)
                     } else {
                         result.error
                     },
@@ -89,12 +90,12 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
                 }
                 if matches!(pending.request, Req::BrowserCall(_)) {
                     state.browser.busy = false;
-                    state.browser.result = "Authentication cancelled".into();
+                    state.browser.result = t!(shell::AUTHENTICATION_CANCELLED);
                 }
                 cancel_locked(state, ctx, CancelReason::Authentication);
                 state.toast(
                     if result.error.is_empty() {
-                        "authentication cancelled".into()
+                        t!(shell::AUTHENTICATION_CANCELLED)
                     } else {
                         result.error
                     },
@@ -175,7 +176,7 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
                     Msg::UpdateApplied(if result.ok {
                         tokio::task::spawn_blocking(move || {
                             prepared
-                                .ok_or_else(|| "没有已验证的更新包".to_owned())
+                                .ok_or_else(|| t!(shell::NO_VERIFIED_UPDATE))
                                 .and_then(|p| p.apply())
                         })
                         .await
@@ -253,7 +254,7 @@ pub fn lifecycle(state: &mut State, ctx: &Ctx, event: app::Lifecycle) {
                     state.effects.remove(&p.effect_id);
                 }
                 state.browser.busy = false;
-                state.browser.result = "Browser authentication cancelled in background".into();
+                state.browser.result = t!(shell::BROWSER_CANCELLED_IN_BACKGROUND);
             }
             cancel_locked(state, ctx, CancelReason::Background);
             terminals::background_terminal(state);

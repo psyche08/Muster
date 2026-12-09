@@ -31,8 +31,8 @@ struct LocalServiceGrantsView: View {
     }
 
     private var networkOffer: String {
-        guard policy.hasOfferNetwork else { return "Existing port policy" }
-        return policy.offerNetwork ? "On" : "Off"
+        guard policy.hasOfferNetwork else { return String(localized: "Existing port policy") }
+        return policy.offerNetwork ? String(localized: "On") : String(localized: "Off")
     }
 
     private func grants(for service: Service) -> Muster_V1_GrantSet? {
@@ -62,16 +62,16 @@ struct LocalServiceGrantsView: View {
     }
 
     private func summary(_ grants: Muster_V1_GrantSet?, for service: Service) -> String {
-        guard let grants else { return "Existing policy" }
-        if grants.allDevices { return service == .desktop ? "All paired desktops, including control" : "All paired devices" }
+        guard let grants else { return String(localized: "Existing policy") }
+        if grants.allDevices { return service == .desktop ? String(localized: "All paired desktops, including control") : String(localized: "All paired devices") }
         let visible = grants.rules.filter { service != .network || advanced || $0.scope == service.wholeScope }
         let assignments = visible.compactMap { rule -> String? in
             let names = members.filter { rule.deviceIds.contains($0.deviceID) }.map(\.name)
             guard !names.isEmpty else { return nil }
-            let selector = service == .desktop ? (rule.scope == "desktop.mouse" ? "View and control" : "View only") : (rule.scope == service.wholeScope ? "All" : rule.scope)
+            let selector = service == .desktop ? (rule.scope == "desktop.mouse" ? String(localized: "View and control") : String(localized: "View only")) : (rule.scope == service.wholeScope ? String(localized: "All") : rule.scope)
             return "\(selector) → \(names.joined(separator: ", "))"
         }
-        return assignments.isEmpty ? "No assigned devices" : assignments.joined(separator: "\n")
+        return assignments.isEmpty ? String(localized: "No assigned devices") : assignments.joined(separator: "\n")
     }
 }
 
@@ -79,17 +79,31 @@ private enum Service: String, Identifiable, CaseIterable {
     case agents, terminals, network, desktop
 
     var id: Self { self }
-    var title: String { rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .agents: String(localized: "Agents")
+        case .terminals: String(localized: "Terminals")
+        case .network: String(localized: "Network")
+        case .desktop: String(localized: "Desktop")
+        }
+    }
     var wholeScope: String { self == .desktop ? "desktop.view" : self == .network ? "net:*" : rawValue }
 }
 
 private struct ServiceGrantEditor: View {
     enum Audience: String, Identifiable, CaseIterable {
-        case existing = "Existing policy"
-        case all = "All paired devices"
-        case assigned = "Assigned devices"
+        case existing = "Existing policy" // i18n: identity; shown through title
+        case all = "All paired devices" // i18n: identity; shown through title
+        case assigned = "Assigned devices" // i18n: identity; shown through title
 
         var id: Self { self }
+        var title: String {
+            switch self {
+            case .existing: String(localized: "Existing policy")
+            case .all: String(localized: "All paired devices")
+            case .assigned: String(localized: "Assigned devices")
+            }
+        }
     }
 
     let service: Service
@@ -121,7 +135,7 @@ private struct ServiceGrantEditor: View {
             Form {
                 Picker("Allow access for", selection: $audience) {
                     ForEach(Audience.allCases) { option in
-                        Text(service == .desktop && option == .all ? "All paired desktops, including control" : option.rawValue).tag(option)
+                        Text(service == .desktop && option == .all ? String(localized: "All paired desktops, including control") : option.title).tag(option)
                     }
                 }
                 if audience == .assigned {
@@ -178,9 +192,9 @@ private struct ServiceGrantEditor: View {
         case .network where !advanced:
             Text("Whole network")
         case .network:
-            selectorField("Permission (net:* or net:tcp/443)", index)
+            selectorField(String(localized: "Permission (net:* or net:tcp/443)"), index)
         case .agents:
-            selectorField("Permission (agents or agents:codex)", index)
+            selectorField(String(localized: "Permission (agents or agents:codex)"), index)
         }
     }
 

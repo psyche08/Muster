@@ -1,6 +1,7 @@
 //! Shared desktop updater. Velopack owns bundle replacement; Muster owns
 //! network policy, signed-feed validation, downgrade policy and UI state.
 pub mod auto;
+use muster_i18n::t;
 use p256::{
     ecdsa::{Signature, VerifyingKey, signature::Verifier},
     pkcs8::DecodePublicKey,
@@ -42,13 +43,13 @@ impl Lease {
             lease.call.as_mut().unwrap().events.recv(),
         )
         .await
-        .map_err(|_| "等待 Mac 保护事务结束超时，更新未开始。".to_owned())?;
+        .map_err(|_| t!(desktop_update::LEASE_TIMEOUT))?;
         match event {
             Some(Ev::DesktopUpdateReady(_)) => Ok(lease),
-            Some(_) => Err("后台服务未返回有效的更新许可。".into()),
+            Some(_) => Err(t!(desktop_update::LEASE_INVALID)),
             None => match lease.call.take().unwrap().finish().await {
-                Err(e) => Err(format!("无法取得安全更新许可，未停止后台服务：{e}")),
-                Ok(_) => Err("后台服务尚不支持安全更新许可，请安装新版发行包。".into()),
+                Err(e) => Err(t!(desktop_update::LEASE_FAILED, error = e)),
+                Ok(_) => Err(t!(desktop_update::LEASE_UNSUPPORTED)),
             },
         }
     }
@@ -105,14 +106,14 @@ pub fn check() -> Result<Option<Candidate>, String> {
         }),
         None,
     )
-    .map_err(|e| format!("请先安装支持自升级的 Muster 发行版：{e}"))?;
+    .map_err(|e| t!(desktop_update::NOT_UPDATABLE, error = e))?;
     match manager.check_for_updates().map_err(|e| e.to_string())? {
         UpdateCheck::UpdateAvailable(update) => Ok(Some(Candidate {
             manager,
             update: *update,
         })),
         UpdateCheck::NoUpdateAvailable => Ok(None),
-        UpdateCheck::RemoteIsEmpty => Err("尚未发布此平台的更新。".into()),
+        UpdateCheck::RemoteIsEmpty => Err(t!(desktop_update::NO_RELEASE)),
     }
 }
 fn verify_cached(asset: &VelopackAsset) -> Result<(), String> {
@@ -123,7 +124,7 @@ fn verify_cached(asset: &VelopackAsset) -> Result<(), String> {
 fn verify_file(path: &Path, asset: &VelopackAsset) -> Result<(), Error> {
     let mut file = File::open(path)?;
     if file.metadata()?.len() != asset.Size {
-        return Err(Error::Other("更新包大小不符".into()));
+        return Err(Error::Other(t!(desktop_update::SIZE_MISMATCH)));
     }
     let mut hash = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
@@ -137,7 +138,7 @@ fn verify_file(path: &Path, asset: &VelopackAsset) -> Result<(), Error> {
     if hex::encode(hash.finalize()).eq_ignore_ascii_case(&asset.SHA256) {
         Ok(())
     } else {
-        Err(Error::Other("更新包 SHA256 校验失败".into()))
+        Err(Error::Other(t!(desktop_update::CHECKSUM_MISMATCH)))
     }
 }
 fn expected_channel() -> &'static str {
@@ -167,7 +168,7 @@ fn validate_asset(asset: &VelopackAsset) -> Result<(), Error> {
         || asset.SHA256.len() != 64
         || !asset.SHA256.bytes().all(|b| b.is_ascii_hexdigit())
     {
-        return Err(Error::Other("无效的 Muster 更新包信息".into()));
+        return Err(Error::Other(t!(desktop_update::INVALID_PACKAGE)));
     }
     Ok(())
 }
@@ -180,7 +181,7 @@ fn verify_feed(
     let key = VerifyingKey::from_public_key_pem(key).map_err(|e| Error::Other(e.to_string()))?;
     let signature = Signature::from_der(signature).map_err(|e| Error::Other(e.to_string()))?;
     key.verify(&[name.as_bytes(), b"\n", bytes].concat(), &signature)
-        .map_err(|_| Error::Other("更新清单签名无效".into()))?;
+        .map_err(|_| Error::Other(t!(desktop_update::INVALID_SIGNATURE)))?;
     let feed: VelopackAssetFeed = serde_json::from_slice(bytes)?;
     for asset in &feed.Assets {
         validate_asset(asset)?;
@@ -202,7 +203,7 @@ impl UpdateSource for SignedDohSource {
         _: &str,
     ) -> Result<VelopackAssetFeed, Error> {
         if channel != expected_channel() {
-            return Err(Error::Other("无效的更新通道".into()));
+            return Err(Error::Other(t!(desktop_update::INVALID_CHANNEL)));
         }
         let name = format!("releases.{channel}.json");
         let rt = runtime()?;
@@ -227,7 +228,7 @@ impl UpdateSource for SignedDohSource {
             while let Some(chunk) = response.chunk().await.map_err(net_error)? {
                 size += chunk.len() as u64;
                 if size > asset.Size {
-                    return Err(Error::Other("更新包超过声明大小".into()));
+                    return Err(Error::Other(t!(desktop_update::PACKAGE_TOO_LARGE)));
                 }
                 file.write_all(&chunk)?;
             }
@@ -247,7 +248,7 @@ fn net_error(e: impl std::fmt::Display) -> Error {
 }
 async fn request(name: &str) -> Result<reqwest::Response, Error> {
     if !safe_name(name) {
-        return Err(Error::Other("无效的更新文件名".into()));
+        return Err(Error::Other(t!(desktop_update::INVALID_FILE_NAME)));
     }
     let addresses = muster_net::doh::resolve("linsheng.dev", 8443)
         .await
@@ -268,7 +269,10 @@ async fn request(name: &str) -> Result<reqwest::Response, Error> {
         .await
         .map_err(net_error)?;
     if response.status() != reqwest::StatusCode::OK {
-        return Err(Error::Other(format!("更新服务返回 {}", response.status())));
+        return Err(Error::Other(t!(
+            desktop_update::SERVER_STATUS,
+            status = response.status()
+        )));
     }
     Ok(response)
 }
@@ -277,7 +281,7 @@ async fn fetch(name: &str, limit: usize) -> Result<Vec<u8>, Error> {
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(net_error)? {
         if data.len() + chunk.len() > limit {
-            return Err(Error::Other("更新清单过大".into()));
+            return Err(Error::Other(t!(desktop_update::FEED_TOO_LARGE)));
         }
         data.extend_from_slice(&chunk);
     }

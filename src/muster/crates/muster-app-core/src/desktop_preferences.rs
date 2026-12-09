@@ -1,3 +1,4 @@
+use muster_i18n::t;
 use muster_proto::{Message, v1::DesktopStreamSettings};
 use std::{
     io::{self, Write},
@@ -42,7 +43,7 @@ impl Preferences {
         if !settings.valid() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "Unsupported desktop stream settings",
+                t!(desktop_preferences::UNSUPPORTED_SETTINGS),
             ));
         }
         std::fs::create_dir_all(&self.dir)?;

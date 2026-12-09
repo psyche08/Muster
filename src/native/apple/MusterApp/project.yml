@@ -6,6 +6,10 @@
 name: Muster
 options:
   bundleIdPrefix: dev.linsheng
+  # English is the catalogs' source language; zh-Hans is the one other
+  # localization (ADR 0412). Apps/Shared/Localizable.xcstrings holds the UI
+  # strings of both apps; each app's InfoPlist.xcstrings its usage texts.
+  developmentLanguage: en
   deploymentTarget:
     macOS: "14.0"
     iOS: "17.0"
@@ -42,7 +46,7 @@ targets:
   MusterMac:
     type: application
     platform: macOS
-    sources: [Apps/macOS]
+    sources: [Apps/macOS, Apps/Shared]
     dependencies:
       - package: MusterApp
         product: MusterUI
@@ -70,6 +74,7 @@ targets:
     info:
       path: Apps/macOS/Info.plist
       properties:
+        CFBundleLocalizations: [en, zh-Hans]
         CFBundleURLTypes:
           - CFBundleURLName: dev.linsheng.muster.browser
             CFBundleURLSchemes: [muster]
@@ -243,7 +248,7 @@ targets:
   MusteriOS:
     type: application
     platform: iOS
-    sources: [Apps/iOS]
+    sources: [Apps/iOS, Apps/Shared]
     dependencies:
       - package: MusterApp
         product: MusterUI
@@ -263,6 +268,7 @@ targets:
     info:
       path: Apps/iOS/Info.plist
       properties:
+        CFBundleLocalizations: [en, zh-Hans]
         CFBundleDisplayName: Muster
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"

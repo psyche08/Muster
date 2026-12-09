@@ -1,0 +1,26 @@
+# Creating a desktop (Code mode) session in a Mac app (update/native_create.rs,
+# ADR 0150, ADR 0412).
+
+[choose_host_app_directory_message]
+en = "Choose an available Mac, an app, an absolute directory and a first message"
+zh-Hans = "请选择可用的 Mac、应用和绝对路径目录，并填写第一条消息"
+
+[update_for_model_choice]
+en = "Update Muster on this Mac to choose a model when creating"
+zh-Hans = "这台 Mac 需更新 Muster 后才能在创建时选择模型"
+
+[not_created]
+en = "Desktop session not created: {error}"
+zh-Hans = "桌面会话未创建：{error}"
+
+[may_have_started]
+en = "The desktop app may have started the session; it is not submitted again. Check the session list"
+zh-Hans = "桌面应用可能已开始该会话，不会再次提交。请查看会话列表"
+
+[may_have_started_with]
+en = "The desktop app may have started the session; it is not submitted again. Check the session list ({detail})"
+zh-Hans = "桌面应用可能已开始该会话，不会再次提交。请查看会话列表（{detail}）"
+
+[created_appears_shortly]
+en = "Desktop session created; it appears in the session list shortly"
+zh-Hans = "桌面会话已创建，稍后会出现在会话列表中"

@@ -1,0 +1,129 @@
+# The Agents session list: its sections, each row's activity hint, search
+# and organizing (muster-app-core catalog.rs, update/catalog.rs; ADR 0412).
+
+[pin]
+en = "Pin"
+zh-Hans = "置顶"
+note = "Title of the section of pinned sessions."
+
+[recent]
+en = "Recent"
+zh-Hans = "最近"
+note = "Title of the section of all other sessions."
+
+# A row's activity hint.
+[hint_host_offline]
+en = "The host is offline. Current activity cannot be confirmed."
+zh-Hans = "主机离线，无法确认当前活动。"
+
+[hint_waiting]
+en = "This session is waiting for your response."
+zh-Hans = "此会话正在等待你的回应。"
+
+[hint_working]
+en = "The current turn is working."
+zh-Hans = "当前一轮正在工作中。"
+
+[hint_completed]
+en = "The last turn completed."
+zh-Hans = "上一轮已完成。"
+
+[hint_interrupted]
+en = "The last turn was interrupted."
+zh-Hans = "上一轮已中断。"
+
+[hint_failed]
+en = "The last turn failed."
+zh-Hans = "上一轮失败。"
+
+[hint_side_chat_ended]
+en = "This side chat has ended."
+zh-Hans = "此旁聊已结束。"
+
+[hint_resumes]
+en = "The session is not running; sending a message tries to resume it."
+zh-Hans = "会话未在运行；发送消息时会尝试恢复它。"
+
+[hint_update_host]
+en = "Update Muster on the host to resume this session."
+zh-Hans = "在主机上更新 Muster 后即可恢复此会话。"
+
+[hint_idle]
+en = "The session is idle."
+zh-Hans = "会话空闲。"
+
+[hint_process_running]
+en = "The session process is running. Turn activity is unconfirmed."
+zh-Hans = "会话进程正在运行，本轮活动未确认。"
+
+[hint_unconfirmed]
+en = "Current session activity is unconfirmed."
+zh-Hans = "当前会话活动未确认。"
+
+# Loading more and searching.
+[search_too_long]
+en = "Search text is too long"
+zh-Hans = "搜索文本过长"
+
+[unexpected_page]
+en = "Unexpected catalog page"
+zh-Hans = "会话列表返回了意外的分页"
+
+[group_pages_unsupported]
+en = "This host does not support native group pages"
+zh-Hans = "此主机不支持原生分组分页"
+
+[group_page_timed_out]
+en = "Group page timed out"
+zh-Hans = "分组分页超时"
+
+[load_more_failed]
+en = "Could not load more: {error}"
+zh-Hans = "无法加载更多：{error}"
+
+[groups_changed]
+en = "Native groups changed while loading; refreshed the list. Load more to continue."
+zh-Hans = "加载期间原生分组已变化，列表已刷新。再次加载更多即可继续。"
+
+[search_needs_update]
+en = "This device needs an update to search conversation content"
+zh-Hans = "这台设备需要更新后才能搜索会话内容"
+
+[unexpected_search_response]
+en = "Unexpected search response"
+zh-Hans = "意外的搜索响应"
+
+[search_timed_out]
+en = "Search timed out"
+zh-Hans = "搜索超时"
+
+[access_denied]
+en = "{name}: access denied"
+zh-Hans = "{name}：拒绝访问"
+note = "{name} is a device name."
+
+[access_denied_because]
+en = "{name}: access denied ({reason})"
+zh-Hans = "{name}：拒绝访问（{reason}）"
+note = "{name} is a device name; {reason} is the device's own explanation."
+
+# Pinning and archiving.
+[refresh_before_organizing]
+en = "Refresh this native source before organizing it"
+zh-Hans = "请先刷新此原生来源，再进行整理"
+
+[archived_in_muster]
+en = "Archived in Muster; new activity brings it back"
+zh-Hans = "已在 Muster 中归档；有新活动时会重新出现"
+
+[native_app_updated]
+en = "Native app updated"
+zh-Hans = "已更新原生应用"
+
+[native_result_unconfirmed]
+en = "Native result is unconfirmed; refresh before retrying"
+zh-Hans = "原生应用的结果未确认；请刷新后再重试"
+
+[unexpected_organize_response]
+en = "Unexpected native organization response"
+zh-Hans = "原生整理返回了意外的响应"

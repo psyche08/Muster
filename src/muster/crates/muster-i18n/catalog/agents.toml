@@ -1,0 +1,64 @@
+# An agent chat: its draft, sends, answers and history loading
+# (muster-app-core update/agents.rs; ADR 0412).
+
+[draft_too_large]
+en = "Draft is too large to save (1 MiB limit)"
+zh-Hans = "草稿过大，无法保存（上限 1 MiB）"
+
+[draft_not_saved]
+en = "Draft could not be saved: {error}"
+zh-Hans = "无法保存草稿：{error}"
+
+[open_session_first]
+en = "open a session first"
+zh-Hans = "请先打开一个会话"
+
+[session_not_listed]
+en = "session is no longer listed on this device"
+zh-Hans = "此会话已不在这台设备的列表中"
+
+[side_chat_text_only]
+en = "Side chat takes text only and cannot release a main-chat send"
+zh-Hans = "旁聊只接受文本，不能放行主会话中的发送"
+
+[subagent_read_only]
+en = "Subagent transcripts are read-only; use the parent session"
+zh-Hans = "子智能体的记录是只读的；请使用父会话"
+
+[desktop_chat_text_only]
+en = "Desktop chats take text only"
+zh-Hans = "桌面聊天只接受文本"
+
+[option_not_offered]
+en = "This option is not offered"
+zh-Hans = "没有提供这个选项"
+
+[history_changed]
+en = "History changed while loading; reopen the conversation to resynchronize"
+zh-Hans = "加载期间历史已变化；请重新打开会话以重新同步"
+
+[turn_changed]
+en = "This turn changed on the Mac; reopen the conversation to load it"
+zh-Hans = "这一轮已在 Mac 上变化；请重新打开会话来加载"
+
+# The chat's status line when loading failed. {failure} is the error.
+[retry_earlier]
+en = "{failure}. Retry loading earlier messages."
+zh-Hans = "{failure}。请重试加载更早的消息。"
+
+[reconnecting]
+en = "{failure}. Reconnecting…"
+zh-Hans = "{failure}。正在重新连接…"
+
+[member_offline]
+en = "{name} is offline"
+zh-Hans = "{name} 已离线"
+note = "{name} is a device name."
+
+[left_agents]
+en = "The session is no longer in Agents; open it from its Multica task"
+zh-Hans = "会话已不在 Agents 中，请从 Multica 任务打开"
+
+[live_updates_stopped]
+en = "live updates stopped: {error}"
+zh-Hans = "实时更新已停止：{error}"

@@ -101,7 +101,7 @@ struct ReportSheet: View {
                         Image(systemName: chosen.contains(session.id) ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(chosen.contains(session.id) ? Color.accentColor : .secondary)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(session.title.isEmpty ? "Untitled session" : session.title).lineLimit(1)
+                            Text(session.title.isEmpty ? String(localized: "Untitled session") : session.title).lineLimit(1)
                             Text(session.provider).font(.caption).foregroundStyle(.secondary)
                         }
                     }

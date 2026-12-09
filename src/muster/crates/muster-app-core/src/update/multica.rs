@@ -1,4 +1,5 @@
 use super::*;
+use muster_i18n::{k, t};
 
 /// Claims the single in-flight Multica slot. A second intent while one is
 /// outstanding (a status check, a save or an install) must not be dropped
@@ -6,7 +7,7 @@ use super::*;
 /// ownership of the projection.
 fn begin_request(state: &mut State) -> bool {
     if state.multica.busy {
-        state.toast("Multica 正在处理上一个请求，请稍候", true);
+        state.toast(t!(multica::BUSY), true);
         return false;
     }
     state.multica.busy = true;
@@ -21,7 +22,7 @@ pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::MulticaRequest)
     if installing {
         state.multica.installation = Some(v1::MulticaInstallation {
             busy: true,
-            stage: "正在连接安装服务…".into(),
+            stage: t!(multica::CONNECTING_INSTALLER),
             ..Default::default()
         });
     }
@@ -86,7 +87,7 @@ async fn progress(client: &Client) -> Result<v1::MulticaStatus, Error> {
         ),
     )
     .await
-    .map_err(|_| Error::Rpc("Multica progress query timed out".into()))??
+    .map_err(|_| Error::Rpc(t!(multica::PROGRESS_TIMED_OUT)))??
     {
         Resp::Multica(status) => Ok(status),
         _ => Err(unexpected()),
@@ -104,7 +105,7 @@ pub(super) fn apply_result(state: &mut State, result: Result<v1::MulticaStatus, 
                     progress.busy = false;
                     progress.finished = true;
                     progress.succeeded = false;
-                    progress.stage = "连接中断，安装结果尚未确认；请刷新状态，不要重复安装".into();
+                    progress.stage = t!(multica::INSTALL_UNCONFIRMED);
                     progress
                         .log
                         .push_str(&format!("\n{}\n", state.multica.message));
@@ -123,7 +124,7 @@ pub(super) fn browse(state: &mut State, ctx: &Ctx, request: v1::MulticaBrowseReq
             .get(&device)
             .is_some_and(|t| t.connected && t.service.as_ref().is_some_and(|s| s.can_view))
     {
-        clear_page(state, "目标设备离线或没有 Multica 查看权限");
+        clear_page(state, &t!(multica::TARGET_UNAVAILABLE));
         return;
     }
     state.multica_generation = state.multica_generation.wrapping_add(1);
@@ -207,7 +208,7 @@ mod tests {
         );
         let toast = state.toasts.last().expect("a dropped request is visible");
         assert!(toast.error);
-        assert!(toast.text.contains("正在处理上一个请求"));
+        assert_eq!(toast.text, t!(multica::BUSY));
     }
 
     #[test]
@@ -232,7 +233,7 @@ mod tests {
         let progress = state.multica.installation.unwrap();
         assert!(!progress.busy && !progress.succeeded && progress.finished);
         assert!(progress.log.contains("Downloading package"));
-        assert!(progress.stage.contains("尚未确认"));
+        assert_eq!(progress.stage, t!(multica::INSTALL_UNCONFIRMED));
     }
 
     #[test]
@@ -353,7 +354,7 @@ pub(super) fn background(state: &mut State) {
         }
     }
     if state.multica_selected != state.self_id {
-        clear_page(state, "返回前台后重新验证 Multica 权限");
+        clear_page(state, &t!(multica::RECHECK_IN_FOREGROUND));
     }
 }
 
@@ -372,7 +373,7 @@ pub(super) fn discover(state: &mut State, ctx: &Ctx) {
         && !state.multica_targets.contains_key(&state.multica_selected)
         && (!state.multica_page.workspaces.is_empty() || state.multica_page.busy)
     {
-        clear_page(state, "目标设备已移除或停止共享");
+        clear_page(state, &t!(multica::TARGET_REMOVED));
     }
     for target in state.multica_targets.values_mut() {
         if members
@@ -388,7 +389,7 @@ pub(super) fn discover(state: &mut State, ctx: &Ctx) {
         .is_some_and(|t| !t.connected)
         && (!state.multica_page.workspaces.is_empty() || state.multica_page.busy)
     {
-        clear_page(state, "目标设备离线；重新连接后会重新验证权限");
+        clear_page(state, &t!(multica::TARGET_OFFLINE));
     }
     if state.multica_probing {
         return;
@@ -401,7 +402,7 @@ pub(super) fn discover(state: &mut State, ctx: &Ctx) {
         .map(|m| (m.device_id, m.name, false))
         .collect();
     if !embedded {
-        targets.push((own.clone(), "本机".into(), true));
+        targets.push((own.clone(), t!(multica::THIS_DEVICE), true));
     }
     let backend = ctx.backend.clone();
     spawn(ctx, async move {
@@ -427,7 +428,7 @@ pub(super) fn discover(state: &mut State, ctx: &Ctx) {
                     }
                 })
                 .await
-                .unwrap_or_else(|_| Err(Error::Unavailable("Multica 连接超时".into())));
+                .unwrap_or_else(|_| Err(Error::Unavailable(t!(multica::CONNECTION_TIMED_OUT))));
                 (device, name, result)
             });
         }
@@ -497,7 +498,7 @@ pub(super) fn apply_services(
             if after.as_ref().is_some_and(|t| t.connected) {
                 ""
             } else {
-                "Multica 不可用或权限已撤回"
+                muster_i18n::text(k::multica::UNAVAILABLE_OR_REVOKED)
             },
         );
         if state.screen == Screen::Multica && after.as_ref().is_some_and(|t| t.connected) {
@@ -523,7 +524,7 @@ pub(super) fn select(state: &mut State, ctx: &Ctx, device: String) {
 
 pub(super) fn service_request(state: &mut State, ctx: &Ctx, request: v1::MulticaServiceRequest) {
     if state.embedded {
-        state.toast("请在安装 Multica 的设备上管理共享", true);
+        state.toast(t!(multica::MANAGE_ON_HOST), true);
         return;
     }
     let client = ctx.backend.local().clone();
@@ -700,15 +701,15 @@ mod service_tests {
 
 pub(super) fn mutate(state: &mut State, ctx: &Ctx, mut request: v1::MulticaMutation) {
     if state.embedded || !state.is_self(&state.multica_selected) {
-        state.toast("请在提供 Multica 服务的 Mac 上操作", true);
+        state.toast(t!(multica::MUTATE_ON_HOST), true);
         return;
     }
     if state.multica_mutation_busy || state.multica_mutation_uncertain {
-        state.toast("请等待当前操作完成，或先核对未确认的结果", true);
+        state.toast(t!(multica::WAIT_OR_REVIEW), true);
         return;
     }
     if request.workspace_id != state.multica_page.workspace_id || request.workspace_id.is_empty() {
-        state.toast("工作区已改变，请重新打开详情", true);
+        state.toast(t!(multica::WORKSPACE_CHANGED), true);
         return;
     }
     use v1::multica_issue_action::Kind;
@@ -716,7 +717,7 @@ pub(super) fn mutate(state: &mut State, ctx: &Ctx, mut request: v1::MulticaMutat
         if matches!(Kind::try_from(a.kind), Ok(Kind::CreateDshSession | Kind::ResumeDshSession)));
     request.op_id = state.op_id();
     state.multica_mutation_busy = true;
-    state.multica_mutation_message = "正在提交…".into();
+    state.multica_mutation_message = t!(multica::SUBMITTING);
     state.multica_mutation_applied = false;
     let workspace = request.workspace_id.clone();
     let query = state.multica_query.clone();
@@ -758,23 +759,15 @@ pub(super) fn mutation_result(
                 true,
                 false,
                 if app_session {
-                    "DSH App 已确认任务会话；未启动任务执行。".into()
+                    t!(multica::SESSION_CONFIRMED)
                 } else {
-                    "已提交；任务执行结果请查看执行历史和评论".into()
+                    t!(multica::SUBMITTED)
                 },
             )
         }
         Ok(r) if r.status == Status::Rejected as i32 => (false, false, r.message),
-        _ if app_session => (
-            false,
-            true,
-            "会话结果尚未确认。请刷新详情，再使用「恢复原会话」核对；不会自动重新创建。".into(),
-        ),
-        _ => (
-            false,
-            true,
-            "操作结果尚未确认。请刷新详情和执行历史核对；不会自动重试。".into(),
-        ),
+        _ if app_session => (false, true, t!(multica::SESSION_UNCONFIRMED)),
+        _ => (false, true, t!(multica::RESULT_UNCONFIRMED)),
     };
     state.multica_mutation_applied = applied;
     state.multica_mutation_uncertain = uncertain;
@@ -837,7 +830,10 @@ mod mutation_tests {
             Err(Error::Unavailable("lost reply".into())),
         );
         assert!(state.multica_mutation_uncertain && !state.multica_mutation_busy);
-        assert!(state.multica_mutation_message.contains("恢复原会话"));
+        assert_eq!(
+            state.multica_mutation_message,
+            t!(multica::SESSION_UNCONFIRMED)
+        );
         mutate(&mut state, &ctx, request);
         assert_eq!(state.next_op, op, "an ambiguous write is not retried");
         // A late success must not replace another target's selected page.

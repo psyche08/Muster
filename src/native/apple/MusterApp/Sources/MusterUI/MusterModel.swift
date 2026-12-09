@@ -260,7 +260,7 @@ public final class MusterModel: ObservableObject {
                 core.answer(effect: id, ok: ok, error: error)
             }
             #else
-            core.answer(effect: id, ok: false, error: "No network activation adapter on this platform")
+            core.answer(effect: id, ok: false, error: "No network activation adapter on this platform") // i18n: log (Rust only logs it)
             #endif
         case .scanQr:
             #if os(macOS)
@@ -314,7 +314,7 @@ public final class MusterModel: ObservableObject {
                 } catch { core.answer(effect: id, ok: false, error: error.localizedDescription) }
             }
             #else
-            core.answer(effect: id, ok: false, error: "Requires desktop update adapter")
+            core.answer(effect: id, ok: false, error: "Requires desktop update adapter") // i18n: diagnostic; Rust never asks this platform
             #endif
         case .finishDesktopUpdate(let finish):
             #if os(macOS)
@@ -328,7 +328,7 @@ public final class MusterModel: ObservableObject {
                 core.answer(effect: id, ok: true)
             }
             #else
-            core.answer(effect: id, ok: false, error: "Requires desktop update adapter")
+            core.answer(effect: id, ok: false, error: "Requires desktop update adapter") // i18n: diagnostic; Rust never asks this platform
             #endif
         case .restartDesktop:
             #if os(macOS)
@@ -348,7 +348,7 @@ public final class MusterModel: ObservableObject {
                 core.answer(effect: id, ok: false, error: error.localizedDescription)
             }
             #else
-            core.answer(effect: id, ok: false, error: "Requires desktop restart adapter")
+            core.answer(effect: id, ok: false, error: "Requires desktop restart adapter") // i18n: diagnostic; Rust never asks this platform
             #endif
         case .authorizeDesktopHelper:
             #if os(macOS)
@@ -359,7 +359,7 @@ public final class MusterModel: ObservableObject {
                 core.answer(effect: id, ok: false, error: error.localizedDescription)
             }
             #else
-            core.answer(effect: id, ok: false, error: "Requires macOS")
+            core.answer(effect: id, ok: false, error: "Requires macOS") // i18n: diagnostic; Rust never asks this platform
             #endif
         case .fileGuard(let request):
             #if os(macOS)
@@ -367,7 +367,7 @@ public final class MusterModel: ObservableObject {
                 core.answer(effect: id, ok: ok, error: error, data: (try? facts.serializedData()) ?? Data())
             }
             #else
-            core.answer(effect: id, ok: false, error: "Requires macOS")
+            core.answer(effect: id, ok: false, error: "Requires macOS") // i18n: diagnostic; Rust never asks this platform
             #endif
         case .openURL(let open):
             if let url = URL(string: open.url) {
@@ -423,7 +423,7 @@ final class KeepAwake {
             IOPMAssertionCreateWithName(
                 kIOPMAssertionTypeNoIdleSleep as CFString,
                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                "Muster privacy cover" as CFString,
+                "Muster privacy cover" as CFString, // i18n: power assertion name (pmset diagnostics)
                 &self.system
             )
         }

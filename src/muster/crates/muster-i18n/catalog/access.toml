@@ -1,0 +1,132 @@
+# A member's access editor (ADR 0412): section titles, permission names,
+# footers and summaries shown when an admin edits a member's scopes.
+
+[desktop_view]
+en = "View an unlocked desktop"
+zh-Hans = "查看已解锁的桌面"
+
+[desktop_mouse]
+en = "View and control an unlocked desktop (mouse and keyboard)"
+zh-Hans = "查看并控制已解锁的桌面（鼠标和键盘）"
+
+[browser_view]
+en = "Read browser tabs and pages"
+zh-Hans = "读取浏览器标签页和网页"
+
+[browser_control]
+en = "Control browser pages"
+zh-Hans = "控制浏览器网页"
+
+[network_admin]
+en = "Administer the network"
+zh-Hans = "管理网络"
+
+[agent_view]
+en = "View agent sessions, every provider"
+zh-Hans = "查看智能体会话（所有提供方）"
+
+[agent_control]
+en = "Send to agents and approve, every provider"
+zh-Hans = "向智能体发送和批准（所有提供方）"
+
+[terminal_view]
+en = "View terminals"
+zh-Hans = "查看终端"
+
+[terminal_control]
+en = "Type into terminals"
+zh-Hans = "在终端中输入"
+
+[chats]
+en = "Chats"
+zh-Hans = "聊天"
+note = "Module title and its switch: chats shared by desktop chat apps."
+
+[chats_footer]
+en = "Conversations shared by desktop chat providers."
+zh-Hans = "桌面聊天提供方共享的对话。"
+
+[agents]
+en = "Agents"
+zh-Hans = "智能体"
+note = "Module title and its switch: coding-agent sessions."
+
+[agents_footer]
+en = "Coding-agent sessions: view, send, approve and interrupt. Control while the screen is locked also asks for Face ID or Touch ID each time and needs the target to allow it; it covers Chrome and the screen cover too."
+zh-Hans = "编程智能体会话：查看、发送、批准和中断。锁屏时控制每次都要验证 Face ID 或 Touch ID，且需要目标设备允许；它也涵盖 Chrome 和屏幕遮罩。"
+
+[locked_control]
+en = "Control while the screen is locked"
+zh-Hans = "锁屏时控制"
+
+[locked_summary]
+en = "locked control"
+zh-Hans = "锁屏控制"
+note = "Appended to the Agents summary after \" · \" when locked control is granted."
+
+[terminals]
+en = "Terminals"
+zh-Hans = "终端"
+note = "Module title and its switch."
+
+[terminals_footer]
+en = "View and type into every terminal session."
+zh-Hans = "查看所有终端会话并在其中输入。"
+
+[multica_footer]
+en = "Shared workspaces only. Control also requires the provider permission. Join first; all members must be online and upgraded before these permissions can be granted."
+zh-Hans = "仅限共享的工作区。控制还需要提供方权限。请先加入；所有成员都在线并完成升级后，才能授予这些权限。"
+
+[multica_control]
+en = "Control shared task sessions"
+zh-Hans = "控制共享的任务会话"
+
+[network]
+en = "Network"
+zh-Hans = "网络"
+
+[network_footer]
+en = "The receiving device chooses which network services it offers."
+zh-Hans = "由接收方设备决定提供哪些网络服务。"
+
+[network_all]
+en = "All protocols and ports"
+zh-Hans = "所有协议和端口"
+note = "The whole-service network grant in the advanced editor."
+
+[network_access]
+en = "Network access"
+zh-Hans = "网络访问"
+note = "The whole-service network grant in the basic editor."
+
+[other]
+en = "Other"
+zh-Hans = "其他"
+
+[earlier]
+en = "Provider-independent access"
+zh-Hans = "不区分提供方的权限"
+
+[earlier_footer]
+en = "These permissions apply to every provider, independently of module switches."
+zh-Hans = "这些权限适用于所有提供方，不受模块开关影响。"
+
+[off]
+en = "Off"
+zh-Hans = "关"
+note = "Section summary: the module or section grants nothing."
+
+[on]
+en = "On"
+zh-Hans = "开"
+note = "Section summary: the module switch is on (it has no providers)."
+
+[none]
+en = "None"
+zh-Hans = "无"
+note = "Section summary: no permission in the section is granted."
+
+[no_provider]
+en = "No provider"
+zh-Hans = "未选提供方"
+note = "Section summary: the module switch is on but no provider is."

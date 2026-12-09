@@ -1,0 +1,80 @@
+# Desktop Chat mode: the Claude and ChatGPT apps' conversations
+# (update/desktop_chats.rs, ADR 0412).
+
+[choose_app]
+en = "Choose Claude or ChatGPT"
+zh-Hans = "请选择 Claude 或 ChatGPT"
+
+[no_desktop_chats]
+en = "does not offer desktop chats (update Muster there)"
+zh-Hans = "不提供桌面聊天（请在该设备上更新 Muster）"
+note = "Follows a desktop's name: \"Studio: …\"."
+
+[update_for_typed_catalog]
+en = "update Muster on this desktop for the typed ChatGPT catalog"
+zh-Hans = "这台桌面设备需更新 Muster 才能读取 ChatGPT 聊天目录"
+note = "Follows a desktop's name: \"Studio: …\"."
+
+[update_for_chat_control]
+en = "update Muster on this desktop to enable chat control"
+zh-Hans = "这台桌面设备需更新 Muster 才能启用聊天控制"
+note = "Follows a desktop's name: \"Studio: …\"."
+
+[did_not_answer]
+en = "did not answer in time"
+zh-Hans = "未及时响应"
+note = "Follows a desktop's name: \"Studio: …\"."
+
+[no_answer]
+en = "no answer"
+zh-Hans = "无响应"
+note = "Follows a desktop's name: \"Studio: …\"."
+
+[history_timed_out]
+en = "Chat history list timed out; cached conversations are kept"
+zh-Hans = "聊天历史列表加载超时；已保留缓存的对话"
+
+[no_other_mac]
+en = "No other Mac can take this chat now"
+zh-Hans = "目前没有其他 Mac 可以接手这个聊天"
+
+[moved_send_again]
+en = "This chat now goes through {name}; send again"
+zh-Hans = "此聊天现改由 {name} 处理；请重新发送"
+
+[new_chat_title]
+en = "New {app} chat"
+zh-Hans = "新的 {app} 聊天"
+note = "A new conversation's title until the app names it; app is Claude or ChatGPT."
+
+[other_app]
+en = "This conversation belongs to another app"
+zh-Hans = "此对话属于另一个应用"
+
+[open_timed_out]
+en = "opening the conversation timed out"
+zh-Hans = "打开对话超时"
+
+[update_for_options]
+en = "update Muster on {name} to choose models and effort for this session"
+zh-Hans = "{name} 需更新 Muster 后才能为此会话选择模型和推理强度"
+
+[mac_did_not_answer]
+en = "The Mac did not answer in time"
+zh-Hans = "Mac 未及时响应"
+
+[update_for_suggestions]
+en = "Update Muster on the Mac to read native suggestions"
+zh-Hans = "Mac 需更新 Muster 后才能读取原生建议"
+
+[no_suggestion]
+en = "The app has no suggestion for this turn"
+zh-Hans = "应用对这一轮没有建议"
+
+[chats_now_through]
+en = "{name}: {why}; chats now through {device}"
+zh-Hans = "{name}：{why}；聊天现改由 {device} 处理"
+
+[trying_another_mac]
+en = "{why}; trying another Mac"
+zh-Hans = "{why}；正在尝试另一台 Mac"

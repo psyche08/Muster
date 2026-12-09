@@ -52,6 +52,7 @@ public struct MusterRootView: View {
         }
         .environment(\.conversationStyle, conversationStyle)
         .environment(\.conversationRendering, conversationRendering)
+        .modifier(SessionLanguage())
         .onOpenURL { url in
             guard url.scheme == "muster", url.host == "browser" else { return }
             pendingBrowserURL = url

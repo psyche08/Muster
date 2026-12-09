@@ -1,0 +1,6 @@
+# Reading a local Claude permission card (muster-app-core
+# update/approval_cards.rs; ADR 0412).
+
+[unreadable]
+en = "Could not read Claude's permission card: {error}"
+zh-Hans = "无法读取 Claude 的权限卡片：{error}"

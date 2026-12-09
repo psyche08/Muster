@@ -7,6 +7,7 @@
 //! `/Library/LaunchAgents/dev.linsheng.musterd.plist`. Writing that file is
 //! the one step that needs the administrator's password; loading, starting
 //! and stopping the job are the console user's own launchd operations.
+use muster_i18n::t;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -225,7 +226,7 @@ impl Coordinator {
     fn admit(&self) -> Result<Admission<'_>, Error> {
         self.busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| Error::Busy("Desktop startup is already in progress".into()))?;
+            .map_err(|_| Error::Busy(t!(desktop_startup::BUSY)))?;
         Ok(Admission(&self.busy))
     }
 
@@ -351,10 +352,7 @@ fn not_ready(socket: &Path, started: Instant) -> Error {
         "desktop startup: phase=not_ready elapsed_ms={}",
         started.elapsed().as_millis()
     );
-    Error::Unavailable(format!(
-        "Muster background service is not ready at {}. Try again runs service preparation again; a running service was not stopped",
-        socket.display()
-    ))
+    Error::Unavailable(t!(desktop_startup::NOT_READY, socket = socket.display()))
 }
 
 async fn ready(socket: &Path) -> bool {

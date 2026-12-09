@@ -41,7 +41,7 @@ struct ExecutableCodeCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "terminal").chatFont(.caption.weight(.semibold))
-                Text(part.language.isEmpty ? "CODE" : part.language.uppercased())
+                Text(part.language.isEmpty ? String(localized: "CODE") : part.language.uppercased())
                     .chatFont(.badge.weight(.semibold)).tracking(0.8)
                 Spacer()
                 Button { copyToPasteboard(part.text); copied = true } label: {
@@ -142,7 +142,7 @@ struct CodeRunHistory: View {
                             ExecutableCodeCard(part: .with { $0.kind = "code"; $0.language = item.run.language; $0.text = item.run.code })
                             if item.run.exitKnown { Text("Exit code \(item.run.exitCode)").chatFont(.caption.monospaced) }
                             if item.run.truncated { Text("Output truncated").chatFont(.caption).foregroundStyle(.orange) }
-                            Text(item.run.output.isEmpty ? (item.run.state == "completed" ? "No output" : "Waiting for output…") : item.run.output).chatFont(.codeSmall).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(item.run.output.isEmpty ? (item.run.state == "completed" ? String(localized: "No output") : String(localized: "Waiting for output…")) : item.run.output).chatFont(.codeSmall).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                             if !item.error.isEmpty { Text(item.error).chatFont(.caption).foregroundStyle(.orange) }
                             if item.canReturn { Button("Return result to conversation") { send(item.run.id) }.buttonStyle(.borderedProminent) }
                         }.padding(20)
@@ -156,13 +156,13 @@ struct CodeRunHistory: View {
         }
     }
     private func status(_ item: Muster_App_CodeRunView) -> String {
-        if item.delivery == "sent" { return "Returned to conversation" }
-        if item.delivery == "sending" { return "Returning result…" }
-        if item.delivery == "waiting" { return "Waiting for agent to finish…" }
-        if item.delivery == "unknown" { return "Delivery unconfirmed" }
-        if item.delivery == "rejected" { return "Result not delivered" }
-        if item.run.state == "completed" { return item.run.exitCode == 0 ? "Completed" : "Exited with error" }
-        return item.run.state == "running" ? "Running" : "Outcome unavailable"
+        if item.delivery == "sent" { return String(localized: "Returned to conversation") }
+        if item.delivery == "sending" { return String(localized: "Returning result…") }
+        if item.delivery == "waiting" { return String(localized: "Waiting for agent to finish…") }
+        if item.delivery == "unknown" { return String(localized: "Delivery unconfirmed") }
+        if item.delivery == "rejected" { return String(localized: "Result not delivered") }
+        if item.run.state == "completed" { return item.run.exitCode == 0 ? String(localized: "Completed") : String(localized: "Exited with error") }
+        return item.run.state == "running" ? String(localized: "Running") : String(localized: "Outcome unavailable")
     }
     private func icon(_ item: Muster_App_CodeRunView) -> String {
         item.delivery == "sent" ? "arrow.turn.up.left" : item.run.state == "completed" ? "checkmark.circle" : "terminal"

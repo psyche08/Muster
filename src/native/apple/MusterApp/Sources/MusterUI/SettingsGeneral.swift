@@ -48,8 +48,8 @@ struct SettingsAppCard: View {
     }
 
     private var summary: String {
-        var lines = ["Muster \(version.isEmpty ? "—" : version)"]
-        if !device.commit.isEmpty { lines.append("commit \(device.commit)") }
+        var lines = ["Muster \(version.isEmpty ? "—" : version)"] // i18n: build identifier copied for reports
+        if !device.commit.isEmpty { lines.append("commit \(device.commit)") } // i18n: build identifier copied for reports
         return lines.joined(separator: " · ")
     }
 
@@ -147,15 +147,15 @@ struct SettingsUpdateSection: View {
 
 func updateStatusText(_ status: String) -> String {
     switch status {
-    case "checking": "正在检查更新…"
-    case "available": "有新版本可用"
-    case "downloading": "正在下载并验证更新…"
-    case "ready": "更新已就绪，安装将短暂中断远程连接"
-    case "waiting": "正在等待保护事务结束，后台服务保持运行…"
-    case "installing": "正在安装并重启…"
-    case "current": "已是最新版本"
-    case "error": "更新未完成，可重试"
-    default: "从 linsheng.dev 获取签名更新"
+    case "checking": String(localized: "正在检查更新…")
+    case "available": String(localized: "有新版本可用")
+    case "downloading": String(localized: "正在下载并验证更新…")
+    case "ready": String(localized: "更新已就绪，安装将短暂中断远程连接")
+    case "waiting": String(localized: "正在等待保护事务结束，后台服务保持运行…")
+    case "installing": String(localized: "正在安装并重启…")
+    case "current": String(localized: "已是最新版本")
+    case "error": String(localized: "更新未完成，可重试")
+    default: String(localized: "从 linsheng.dev 获取签名更新")
     }
 }
 

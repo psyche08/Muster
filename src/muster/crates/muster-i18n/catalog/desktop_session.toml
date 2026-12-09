@@ -1,0 +1,34 @@
+# Remote desktop sessions (update/desktop_session.rs, update/remote_type.rs,
+# ADR 0412).
+
+[queue_full]
+en = "Desktop input queue full. Reconnect to continue."
+zh-Hans = "桌面输入队列已满。请重新连接以继续。"
+
+[opening]
+en = "Opening desktop session…"
+zh-Hans = "正在打开桌面会话…"
+
+[keyboard_off]
+en = "Viewing desktop · keyboard off. The host was locked when the session started, or runs an older Muster."
+zh-Hans = "正在查看桌面 · 键盘未启用。会话开始时主机处于锁屏状态，或主机上的 Muster 版本较旧。"
+
+[occupied]
+en = "Desktop in use"
+zh-Hans = "桌面正被使用"
+
+[offered]
+en = "Shared with this device · waiting for viewer"
+zh-Hans = "已共享给这台设备 · 等待查看者"
+
+[starting]
+en = "Connecting desktop…"
+zh-Hans = "正在连接桌面…"
+
+[viewing]
+en = "Viewing desktop"
+zh-Hans = "正在查看桌面"
+
+[ended]
+en = "Desktop session ended"
+zh-Hans = "桌面会话已结束"

@@ -17,7 +17,7 @@ struct RemoteWorkspaceView: View {
             })) {
                 Text(workspace.devices.isEmpty ? "No paired desktops" : "Select a desktop").tag("")
                 ForEach(workspace.devices, id: \.deviceID) { device in
-                    Text(device.connected ? device.name : "\(device.name) · offline").tag(device.deviceID)
+                    Text(device.connected ? device.name : String(localized: "\(device.name) · offline")).tag(device.deviceID)
                 }
             }
             .disabled(workspace.sessionOpen || workspace.devices.isEmpty)
@@ -70,8 +70,8 @@ struct RemoteWorkspaceView: View {
         #if os(macOS)
         if workspace.sessionOpen && workspace.keyboard && !workspace.hasTakeover {
             return inputCaptured
-                ? "\(workspace.status) · keyboard and mouse captured — press \(RemoteKeys.releaseChordLabel) (Control+Option+Shift+X) to release"
-                : "\(workspace.status) · click the desktop to capture the keyboard and mouse"
+                ? String(localized: "\(workspace.status) · keyboard and mouse captured — press \(RemoteKeys.releaseChordLabel) (Control+Option+Shift+X) to release")
+                : String(localized: "\(workspace.status) · click the desktop to capture the keyboard and mouse")
         }
         #endif
         return workspace.status
@@ -172,7 +172,7 @@ private struct RemoteKeyCatcher: UIViewRepresentable {
                         chords: true,
                         copy: { [weak self] in self?.type?(.key("copy")) },
                         paste: { [weak self] in self?.pasteClipboard() }
-                    ), enterLabel: "回车", compact: false)
+                    ), enterLabel: "回车", compact: false) // i18n: sentinel, never shown (MusterKeyboard.returnHint)
                 }
                 wanted = keyboard
             }
@@ -297,12 +297,12 @@ private struct StreamSettings: View {
     var body: some View {
         NavigationStack {
             Form {
-                picker("Longest edge", $draft.longEdge, [640, 1280, 1920, 2560]) { "\($0) px" }
-                picker("Frame rate limit", $draft.fps, [5, 10, 15, 30, 60]) { "\($0) fps" }
-                picker("Bitrate limit", $draft.bitrateKbps, [0, 1000, 3000, 5000, 10000, 20000, 50000]) {
-                    $0 == 0 ? "Unlimited" : "\($0 / 1000) Mbps"
+                picker(String(localized: "Longest edge"), $draft.longEdge, [640, 1280, 1920, 2560]) { "\($0) px" }
+                picker(String(localized: "Frame rate limit"), $draft.fps, [5, 10, 15, 30, 60]) { "\($0) fps" }
+                picker(String(localized: "Bitrate limit"), $draft.bitrateKbps, [0, 1000, 3000, 5000, 10000, 20000, 50000]) {
+                    $0 == 0 ? String(localized: "Unlimited") : "\($0 / 1000) Mbps"
                 }
-                picker("Stream quality", $draft.jpegQuality, [45, 65, 85]) { "\($0)%" }
+                picker(String(localized: "Stream quality"), $draft.jpegQuality, [45, 65, 85]) { "\($0)%" }
                 Toggle("Show host cursor", isOn: $draft.showCursor)
             }
             .formStyle(.grouped)

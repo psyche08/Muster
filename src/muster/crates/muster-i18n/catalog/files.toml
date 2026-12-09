@@ -1,0 +1,43 @@
+# A session's files (ADR 0412): file links opened from a conversation and
+# recorded changes.
+
+[invalid_delivered_link]
+en = "Invalid delivered file link"
+zh-Hans = "无效的已交付文件链接"
+
+[directory_unavailable]
+en = "Session directory is unavailable"
+zh-Hans = "会话目录不可用"
+
+[invalid_host]
+en = "Invalid session host"
+zh-Hans = "无效的会话主机"
+
+[invalid_directory]
+en = "Invalid session directory"
+zh-Hans = "无效的会话目录"
+
+[invalid_link]
+en = "Invalid file link"
+zh-Hans = "无效的文件链接"
+
+[unsupported_link]
+en = "Unsupported file link"
+zh-Hans = "不支持的文件链接"
+
+[outside_directory]
+en = "File is outside the session directory"
+zh-Hans = "文件不在会话目录内"
+
+[select_file]
+en = "Select a file to preview"
+zh-Hans = "请选择要预览的文件"
+note = "The link points at the session directory itself, not a file."
+
+[change_not_loaded]
+en = "This recorded change is no longer loaded"
+zh-Hans = "这条记录的改动已不在当前加载的内容中"
+
+[no_diff]
+en = "The provider did not record a diff for this edit."
+zh-Hans = "提供方没有记录这次编辑的差异。"

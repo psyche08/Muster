@@ -2,6 +2,7 @@
 use crate::state::State;
 use muster_agent::route::Capability;
 use muster_agent::session_ref::Domain;
+use muster_i18n::k;
 use muster_proto::{
     app::{AgentCatalogRow, AgentCatalogSection},
     v1::AgentSession,
@@ -89,7 +90,12 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
             .entry(key.clone())
             .or_insert_with(|| AgentCatalogSection {
                 key: key.clone(),
-                title: if g.kind == "pin" { "Pin" } else { "Recent" }.into(),
+                title: if g.kind == "pin" {
+                    muster_i18n::text(k::sessions::PIN)
+                } else {
+                    muster_i18n::text(k::sessions::RECENT)
+                }
+                .into(),
                 kind: if g.kind == "pin" { "pin" } else { "recent" }.into(),
                 expanded: searching || *state.agent_disclosures.get(&key).unwrap_or(&true),
                 loading_more: state
@@ -277,18 +283,18 @@ pub(crate) fn launch_labels(sessions: &[AgentSession]) -> Vec<String> {
 /// (ADR 0382).
 fn client_label(s: &AgentSession) -> &str {
     match (s.provider.as_str(), s.launch.as_str()) {
-        ("chatgpt", _) | ("codex", "desktop") => "ChatGPT Desktop",
-        ("codex", _) if s.mode == "chat" => "ChatGPT Desktop",
-        ("claude", "desktop") => "Claude Desktop",
-        ("claude", _) if s.mode == "chat" => "Claude Desktop",
-        ("codex-cli", _) | ("codex", "cli" | "exec") => "Codex CLI",
-        ("claude-cli", _) | ("claude", "cli" | "exec") => "Claude CLI",
-        ("codex", "sdk") => "Codex SDK",
-        ("claude", "sdk") => "Claude SDK",
+        ("chatgpt", _) | ("codex", "desktop") => "ChatGPT Desktop", // i18n: product name
+        ("codex", _) if s.mode == "chat" => "ChatGPT Desktop",      // i18n: product name
+        ("claude", "desktop") => "Claude Desktop",                  // i18n: product name
+        ("claude", _) if s.mode == "chat" => "Claude Desktop",      // i18n: product name
+        ("codex-cli", _) | ("codex", "cli" | "exec") => "Codex CLI", // i18n: product name
+        ("claude-cli", _) | ("claude", "cli" | "exec") => "Claude CLI", // i18n: product name
+        ("codex", "sdk") => "Codex SDK",                            // i18n: product name
+        ("claude", "sdk") => "Claude SDK",                          // i18n: product name
         ("deepseek", _) => "DSH",
-        ("orca-ide", "orca-codex") => "Orca codex",
-        ("orca-ide", "orca-claude") => "Orca claude",
-        ("orca-ide", "orca-dsh") => "Orca dsh",
+        ("orca-ide", "orca-codex") => "Orca codex", // i18n: product name
+        ("orca-ide", "orca-claude") => "Orca claude", // i18n: product name
+        ("orca-ide", "orca-dsh") => "Orca dsh",     // i18n: product name
         ("catdesk", _) => "CatDesk",
         ("orca", _) => "", // Legacy CLI group without a concrete client.
         (provider, _) => muster_core::apps::source_label(provider).unwrap_or(provider),
@@ -313,44 +319,50 @@ fn list_activity(s: &AgentSession, offline: bool, resumes: bool) -> (&'static st
     if offline {
         return (
             "unconfirmed",
-            "The host is offline. Current activity cannot be confirmed.",
+            muster_i18n::text(k::sessions::HINT_HOST_OFFLINE),
         );
     }
     match s.state.as_str() {
         "waiting_approval" => {
             return (
                 "waiting_approval",
-                "This session is waiting for your response.",
+                muster_i18n::text(k::sessions::HINT_WAITING),
             );
         }
-        "running" => return ("active", "The current turn is working."),
+        "running" => return ("active", muster_i18n::text(k::sessions::HINT_WORKING)),
         _ => {}
     }
     match s.last_turn_outcome.as_str() {
-        "completed" => return ("completed", "The last turn completed."),
-        "interrupted" => return ("interrupted", "The last turn was interrupted."),
-        "failed" => return ("failed", "The last turn failed."),
+        "completed" => return ("completed", muster_i18n::text(k::sessions::HINT_COMPLETED)),
+        "interrupted" => {
+            return (
+                "interrupted",
+                muster_i18n::text(k::sessions::HINT_INTERRUPTED),
+            );
+        }
+        "failed" => return ("failed", muster_i18n::text(k::sessions::HINT_FAILED)),
         _ => {}
     }
     match (s.state.as_str(), s.process_state.as_str()) {
         // Only a side chat ends (ADR 0383). An ordinary session whose process
         // exited is idle: the next message resumes it where its provider can.
-        ("ended", _) | (_, "ended") if muster_agent::side_chat::is_child(&s.id) => {
-            ("ended", "This side chat has ended.")
-        }
-        ("ended", _) | (_, "ended") if resumes => (
-            "idle",
-            "The session is not running; sending a message tries to resume it.",
+        ("ended", _) | (_, "ended") if muster_agent::side_chat::is_child(&s.id) => (
+            "ended",
+            muster_i18n::text(k::sessions::HINT_SIDE_CHAT_ENDED),
         ),
-        ("ended", _) | (_, "ended") => {
-            ("idle", "Update Muster on the host to resume this session.")
+        ("ended", _) | (_, "ended") if resumes => {
+            ("idle", muster_i18n::text(k::sessions::HINT_RESUMES))
         }
-        ("idle", _) => ("idle", "The session is idle."),
+        ("ended", _) | (_, "ended") => ("idle", muster_i18n::text(k::sessions::HINT_UPDATE_HOST)),
+        ("idle", _) => ("idle", muster_i18n::text(k::sessions::HINT_IDLE)),
         (_, "running") => (
             "active",
-            "The session process is running. Turn activity is unconfirmed.",
+            muster_i18n::text(k::sessions::HINT_PROCESS_RUNNING),
         ),
-        _ => ("unconfirmed", "Current session activity is unconfirmed."),
+        _ => (
+            "unconfirmed",
+            muster_i18n::text(k::sessions::HINT_UNCONFIRMED),
+        ),
     }
 }
 fn append(
@@ -613,14 +625,11 @@ mod projection_tests {
         };
         assert_eq!(
             list_activity(&exited, false, true),
-            (
-                "idle",
-                "The session is not running; sending a message tries to resume it."
-            )
+            ("idle", muster_i18n::text(k::sessions::HINT_RESUMES))
         );
         assert_eq!(
             list_activity(&exited, false, false),
-            ("idle", "Update Muster on the host to resume this session.")
+            ("idle", muster_i18n::text(k::sessions::HINT_UPDATE_HOST))
         );
         // A cloud turn that failed or was stopped says so, not "idle".
         let cloud = AgentSession {

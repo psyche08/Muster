@@ -1,0 +1,35 @@
+# The Locked Use switch for a Mac in the device list: a host-owned cover
+# another device turns on explicitly.
+
+[another_device]
+en = "another device"
+zh-Hans = "另一台设备"
+note = "Fills {owner} in held_by when the owning device has no name."
+
+[held_by]
+en = "Locked Use is held by {owner}; end it on that device before turning it on here"
+zh-Hans = "Locked Use 由 {owner} 持有；请先在该设备结束，再从本设备开启"
+
+[switching]
+en = "Switching…"
+zh-Hans = "正在切换…"
+
+[update_mac]
+en = "Update Muster on the Mac"
+zh-Hans = "请更新 Mac 上的 Muster"
+
+[active]
+en = "Stays on under the cover · Locks the screen when turned off or taken over locally"
+zh-Hans = "遮罩下常驻 · 关闭或本地接管后锁屏"
+
+[starting]
+en = "Turning on or locking…"
+zh-Hans = "正在开启或锁屏…"
+
+[idle]
+en = "Independent of Accessibility · Keeps the cover on once on"
+zh-Hans = "独立于 Accessibility · 开启后保持遮罩"
+
+[finish_authentication]
+en = "Finish the current authentication and keep Muster in the foreground"
+zh-Hans = "请先完成当前的验证，并让 Muster 保持在前台"

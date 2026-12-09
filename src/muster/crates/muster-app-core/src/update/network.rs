@@ -1,6 +1,7 @@
 //! Devices, the network, administration, the browser and the desktop app.
 
 use super::*;
+use muster_i18n::t;
 
 pub(super) fn browser_result(response: Resp) -> Result<v1::OpResult, Error> {
     match response {
@@ -14,7 +15,7 @@ pub(super) fn browser_setup(state: &mut State, ctx: &Ctx, install: bool) {
         return;
     }
     if install && !state.browser.local {
-        state.toast("Install the extension on the target Mac", true);
+        state.toast(t!(network::INSTALL_EXTENSION_ON_TARGET), true);
         return;
     }
     state.browser.busy = true;
@@ -207,8 +208,7 @@ pub(super) fn desktop_update_intent(
         }
         Ok(Action::Install) if state.desktop_update.can_install => {
             if !state.can_restart_desktop() {
-                state.desktop_update.error =
-                    "请先结束当前发送、终端连接或 Locked Use，再安装更新。".into();
+                state.desktop_update.error = t!(network::FINISH_BEFORE_UPDATE);
                 return;
             }
             begin_update_install(state, ctx);
@@ -299,7 +299,7 @@ pub(super) fn msg_update_tick(state: &mut State, ctx: &Ctx, generation: u64) {
 
 pub(super) fn intent_open_browser(state: &mut State, ctx: &Ctx, open: app::OpenBrowser) {
     if state.browser.busy || state.presence.is_some() {
-        state.toast("Wait for the current operation", true);
+        state.toast(t!(network::WAIT_FOR_OPERATION), true);
         return;
     }
     let devices = state.service_devices();
@@ -313,7 +313,7 @@ pub(super) fn intent_open_browser(state: &mut State, ctx: &Ctx, open: app::OpenB
         .filter(|m| m.device_id == wanted || m.name == wanted)
         .collect();
     if matches.len() != 1 {
-        state.toast("Choose one desktop device for the browser", true);
+        state.toast(t!(network::CHOOSE_BROWSER_DEVICE), true);
         return;
     }
     let member = matches[0];
@@ -393,7 +393,7 @@ pub(super) fn intent_create_network(state: &mut State, ctx: &Ctx, c: app::Create
 
 pub(super) fn intent_show_invite(state: &mut State, ctx: &Ctx, i: app::ShowInvite) {
     if !state.can_invite() {
-        state.toast("Only an admin device can invite", true);
+        state.toast(t!(network::ADMIN_ONLY_INVITE), true);
         return;
     }
     state.invite = None;
@@ -582,7 +582,7 @@ pub(super) fn intent_select_device(state: &mut State, s: app::SelectDevice) {
             .as_ref()
             .is_some_and(|n| n.members.iter().any(|m| m.device_id == s.device_id));
     if !known {
-        state.toast("unknown device", true);
+        state.toast(t!(network::UNKNOWN_DEVICE), true);
         return;
     }
     state.selected = if state.is_self(&s.device_id) {
@@ -606,7 +606,7 @@ pub(super) fn intent_set_cover(state: &mut State, ctx: &Ctx, c: app::SetCover) {
             ctx,
             EffectKind::Uncover,
             app::effect::Ef::LocalAuth(app::LocalAuth {
-                reason: "Uncover the screen".into(),
+                reason: t!(network::UNCOVER_REASON),
             }),
         );
         return;
@@ -678,8 +678,7 @@ pub(super) fn intent_desktop_setup_action(
             .is_some_and(|info| info.platform == "macos") => {}
         Ok(Action::Restart) => {
             if !state.can_restart_desktop() {
-                state.desktop_setup_error =
-                    "请先结束当前发送、终端连接或 Locked Use，再重启。".into();
+                state.desktop_setup_error = t!(network::FINISH_BEFORE_RESTART);
                 return;
             }
             state.desktop_setup_error.clear();
@@ -844,7 +843,7 @@ pub(super) fn intent_request_screen_recording(state: &mut State, ctx: &Ctx) {
 pub(super) fn intent_set_relay(state: &mut State, ctx: &Ctx, r: app::SetRelay) {
     let relay = r.relay.trim().to_string();
     if relay.is_empty() {
-        state.toast("relay: an address is required", true);
+        state.toast(t!(network::RELAY_ADDRESS_REQUIRED), true);
         return;
     }
     state.busy += 1;
@@ -1112,14 +1111,18 @@ pub(super) fn msg_pending(state: &mut State, ctx: &Ctx, p: Vec<v1::PendingJoin>)
         } else {
             join.name.clone()
         };
-        state.toast(format!("{name} wants to join; approve it on Home"), false);
+        state.toast(t!(network::JOIN_WAITING, name = name), false);
         effect(
             state,
             ctx,
             EffectKind::Other,
             app::effect::Ef::Notify(app::Notify {
-                title: "Join request".into(),
-                body: format!("{name} ({}) is waiting for approval", join.fingerprint),
+                title: t!(network::JOIN_REQUEST),
+                body: t!(
+                    network::JOIN_REQUEST_BODY,
+                    name = name,
+                    fingerprint = join.fingerprint
+                ),
                 session: String::new(),
             }),
         );
@@ -1245,14 +1248,19 @@ pub(super) fn msg_done(
         }
         Ok(None) => {
             if what == "native terminal" {
-                state.toast("Native window opened on the session’s device", false);
+                state.toast(t!(network::NATIVE_WINDOW_OPENED), false);
             }
-            if matches!(what, "relay" | "accessibility" | "Presence enrollment") {
+            if matches!(
+                what,
+                "relay" | "accessibility" | "Presence enrollment" // i18n: operation tag
+            ) {
                 load_basics(state, ctx);
             }
         }
         Err(error) => {
-            if what == "Forced mask" || what == "admin" {
+            if what == "Forced mask" // i18n: operation tag
+                || what == "admin"
+            {
                 super::device_blackout::failed(state, None);
             }
             state.toast(format!("{what}: {error}"), true)
@@ -1290,9 +1298,9 @@ pub(super) fn intent_upload_diagnostics(state: &mut State, ctx: &Ctx, u: app::Up
         .unwrap_or_else(|| u.device_id.chars().take(8).collect());
     if u.data.is_empty() || u.data.len() > muster_proto::MAX_DIAGNOSTICS {
         state.toast(
-            format!(
-                "Log not sent: it must be 1 byte to {} MB",
-                muster_proto::MAX_DIAGNOSTICS / (1024 * 1024)
+            t!(
+                network::LOG_SIZE_LIMIT,
+                max_mb = muster_proto::MAX_DIAGNOSTICS / (1024 * 1024)
             ),
             true,
         );
@@ -1317,7 +1325,7 @@ pub(super) fn intent_upload_diagnostics(state: &mut State, ctx: &Ctx, u: app::Up
             }
         })
         .await
-        .unwrap_or_else(|_| Err(Error::Unavailable("timed out".into())));
+        .unwrap_or_else(|_| Err(Error::Unavailable(t!(network::UPLOAD_TIMED_OUT))));
         Msg::DiagnosticsUploaded { name, result }
     });
 }
@@ -1328,7 +1336,7 @@ pub(super) fn msg_diagnostics_uploaded(
     result: Result<String, Error>,
 ) {
     match result {
-        Ok(path) => state.toast(format!("Log sent to {name}: {path}"), false),
-        Err(error) => state.toast(format!("Log not sent to {name}: {error}"), true),
+        Ok(path) => state.toast(t!(network::LOG_SENT, name = name, path = path), false),
+        Err(error) => state.toast(t!(network::LOG_NOT_SENT, name = name, error = error), true),
     }
 }

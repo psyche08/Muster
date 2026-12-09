@@ -176,7 +176,7 @@ struct InteractionCard: View {
                                         if !question.multiSelect { selections[question.id] = [] }
                                     }
                                 } label: {
-                                    OptionRow(label: "Other", detail: "输入自己的回答",
+                                    OptionRow(label: String(localized: "Other"), detail: String(localized: "输入自己的回答"),
                                               multiSelect: question.multiSelect, selected: selected, palette: palette)
                                 }.buttonStyle(.plain)
                                     .accessibilityLabel("Other，自定义回答")
@@ -224,7 +224,7 @@ extension InteractionCard {
     fileprivate func answerField(for question: Muster_V1_InteractionQuestion) -> some View {
         let binding = Binding(get: { text[question.id, default: ""] }, set: { text[question.id] = $0 })
         #if os(iOS)
-        MusterTextEditor("Your answer", text: binding, minimumHeight: 48, maximumHeight: 180).padding(4)
+        MusterTextEditor(String(localized: "Your answer"), text: binding, minimumHeight: 48, maximumHeight: 180).padding(4)
         #else
         TextField("Your answer", text: binding, axis: .vertical)
             .lineLimit(2...8).textFieldStyle(.plain).padding(12)

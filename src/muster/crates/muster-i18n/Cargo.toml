@@ -1,0 +1,18 @@
+[package]
+name = "muster-i18n"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The display-string catalog (ADR 0412): typed keys compiled from catalog/*.toml, English and Simplified Chinese, and the process's display locale"
+
+[dependencies]
+
+# build.rs compiles catalog/*.toml into the key constants and text tables.
+[build-dependencies]
+serde.workspace = true
+toml = "0.8"
+
+[lints]
+workspace = true

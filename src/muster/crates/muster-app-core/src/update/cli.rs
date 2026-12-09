@@ -1,11 +1,12 @@
 //! Creation uses the same device route and authenticated RPC as every agent action.
 use super::*;
+use muster_i18n::t;
 pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
     if state.agents.creating {
         return;
     }
     let Some(cli) = muster_core::apps::native_cli_request(&input.agent) else {
-        state.toast("Choose a supported CLI provider", true);
+        state.toast(t!(cli::CHOOSE_PROVIDER), true);
         return;
     };
     if !state
@@ -14,7 +15,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
         .any(|d| d.device_id == input.device_id)
         || input.directory.trim().is_empty()
     {
-        state.toast("Choose an available device, CLI agent and directory", true);
+        state.toast(t!(cli::CHOOSE_DEVICE_AGENT_DIRECTORY), true);
         return;
     }
     state.agents.creating = true;
@@ -34,9 +35,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
             if !input.catboss_model.is_empty()
                 && !info.services.iter().any(|s| s == muster_proto::CLI_CATBOSS)
             {
-                return Err(Error::Unavailable(
-                    "Update Muster on this device to use CatBoss CLI sessions".into(),
-                ));
+                return Err(Error::Unavailable(t!(cli::UPDATE_FOR_CATBOSS)));
             }
             if !input.model.is_empty()
                 && !info
@@ -44,16 +43,12 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
                     .iter()
                     .any(|s| s == muster_proto::CLI_CREATE_MODEL)
             {
-                return Err(Error::Unavailable(
-                    "Update Muster on this device to choose a model when creating".into(),
-                ));
+                return Err(Error::Unavailable(t!(cli::UPDATE_FOR_MODEL_CHOICE)));
             }
             let capability = format!("agent.{}.v1", cli.provider);
             let specific = info.services.contains(&capability);
             if !specific && !info.services.iter().any(|s| s == "agent.orca.v1") {
-                return Err(Error::Unavailable(
-                    "Update Muster on this device to use its built-in CLI session manager".into(),
-                ));
+                return Err(Error::Unavailable(t!(cli::UPDATE_FOR_SESSION_MANAGER)));
             }
             let Resp::OpResult(op) = unary(
                 &client,
@@ -78,7 +73,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
                 v1::op_result::Status::Applied | v1::op_result::Status::Duplicate
             ) {
                 return Err(Error::Unavailable(if op.message.is_empty() {
-                    "Creation was not confirmed; refresh before creating again".into()
+                    t!(cli::CREATION_NOT_CONFIRMED)
                 } else {
                     op.message
                 }));
@@ -99,11 +94,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
                 .sessions
                 .into_iter()
                 .find(|s| s.id == op.result_id)
-                .ok_or_else(|| {
-                    Error::Unavailable(
-                        "Session created; refresh the session list to open it".into(),
-                    )
-                })?;
+                .ok_or_else(|| Error::Unavailable(t!(cli::CREATED_REFRESH_TO_OPEN)))?;
             session.device_id = device.clone();
             Ok(session)
         }

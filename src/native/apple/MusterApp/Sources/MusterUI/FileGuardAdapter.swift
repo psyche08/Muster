@@ -42,11 +42,11 @@ final class FileGuardAdapter {
         case .deactivate where facts.embedded:
             submit(.deactivationRequest(forExtensionWithIdentifier: Self.identifier, queue: .main), facts, reply: reply)
         case .activate, .deactivate:
-            reply(false, "This Muster build carries no file protection extension", facts)
+            reply(false, String(localized: "This Muster build carries no file protection extension"), facts)
         case .apply:
             apply(effect.rules, facts, reply: reply)
         case .UNRECOGNIZED(let value):
-            reply(false, "Unknown file protection action \(value)", facts)
+            reply(false, String(localized: "Unknown file protection action \(value)"), facts)
         }
     }
 
@@ -107,7 +107,7 @@ final class FileGuardAdapter {
         request.delegate = delegate
         OSSystemExtensionManager.shared.submitRequest(request)
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-            finish(false, "System Extensions did not answer")
+            finish(false, String(localized: "System Extensions did not answer"))
         }
     }
 
@@ -159,7 +159,7 @@ final class FileGuardAdapter {
         let onMain: Finish = { update in DispatchQueue.main.async { answer(update) } }
         guard let service = Self.machServiceName(), let requirement = Self.extensionRequirement() else {
             answer { facts in
-                facts.error = facts.error.isEmpty ? "This build is not signed with a team" : facts.error
+                facts.error = facts.error.isEmpty ? String(localized: "This build is not signed with a team") : facts.error
                 return (true, "")
             }
             return
@@ -174,20 +174,20 @@ final class FileGuardAdapter {
         link.remoteObjectInterface = NSXPCInterface(with: MusterFileGuardXPC.self)
         // Only Muster's own extension may tell the app what is protected.
         link.setCodeSigningRequirement(requirement)
-        link.interruptionHandler = { unreachable("The file protection extension went away") }
-        link.invalidationHandler = { unreachable("The file protection extension is not running") }
+        link.interruptionHandler = { unreachable(String(localized: "The file protection extension went away")) }
+        link.invalidationHandler = { unreachable(String(localized: "The file protection extension is not running")) }
         connection = link
         link.resume()
         guard let proxy = link.remoteObjectProxyWithErrorHandler({ error in
             unreachable(error.localizedDescription)
         }) as? MusterFileGuardXPC else {
-            unreachable("No file protection service")
+            unreachable(String(localized: "No file protection service"))
             return
         }
         body(proxy, onMain)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             answer { facts in
-                if facts.error.isEmpty { facts.error = "The file protection extension did not answer" }
+                if facts.error.isEmpty { facts.error = String(localized: "The file protection extension did not answer") }
                 return (true, "")
             }
         }

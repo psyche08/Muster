@@ -223,7 +223,7 @@ struct TerminalScreen: View {
             #endif
             if vm.terminal.ended || !vm.terminal.status.isEmpty {
                 HStack {
-                    Text(vm.terminal.ended ? "Ended · \(vm.terminal.status)" : vm.terminal.status)
+                    Text(vm.terminal.ended ? String(localized: "Ended · \(vm.terminal.status)") : vm.terminal.status)
                         .font(.footnote).foregroundStyle(vm.terminal.ended ? .orange : .secondary)
                     Spacer()
                 }
@@ -855,7 +855,7 @@ struct TerminalInputView: UIViewRepresentable {
                     // The edit row's copy and paste: the selection, and the core's paste path.
                     copy: { [weak self] in self?.copy(nil) },
                     paste: { [weak self] in self?.paste(nil) }
-                ), enterLabel: "回车", compact: compact)
+                ), enterLabel: "回车", compact: compact) // i18n: sentinel, never shown (MusterKeyboard.returnHint)
             }
             if customInputView !== keyboard {
                 customInputView = keyboard

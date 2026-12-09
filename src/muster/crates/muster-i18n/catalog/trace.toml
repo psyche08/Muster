@@ -1,0 +1,33 @@
+# The session trace's span titles and details (muster-app-core trace.rs;
+# ADR 0412). "User message" is not here: the shells find a turn's start by
+# that title.
+
+[output]
+en = "Output"
+zh-Hans = "输出"
+note = "Heading above a tool's output in a span's detail."
+
+[unpaired_tool_output]
+en = "Unpaired tool output"
+zh-Hans = "未配对的工具输出"
+
+[turn_failed]
+en = "Turn failed"
+zh-Hans = "本轮失败"
+
+[turn_interrupted]
+en = "Turn interrupted"
+zh-Hans = "本轮已中断"
+
+[turn_completed]
+en = "Turn completed"
+zh-Hans = "本轮已完成"
+
+[turn_status]
+en = "Turn status"
+zh-Hans = "本轮状态"
+
+[usage]
+en = "{model} · input {input} · output {output}"
+zh-Hans = "{model} · 输入 {input} · 输出 {output}"
+note = "{input} and {output} are token counts."

@@ -18,6 +18,7 @@ muster-terminal = { path = "../muster-terminal" }
 muster-core = { path = "../muster-core" }
 muster-net = { path = "../muster-net" }
 muster-fileguard = { path = "../muster-fileguard" }
+muster-i18n = { path = "../muster-i18n" }
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util = { version = "0.7", features = ["rt"] }

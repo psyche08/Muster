@@ -3,6 +3,7 @@
 //! that Mac, run through Locked Use when the Mac is locked, so it goes
 //! through `op_request_from` and settles as OpDone("native_create").
 use super::*;
+use muster_i18n::t;
 
 /// The desktop apps a session can be created in, in the order offered:
 /// the registry's answer, so an app joins by its driver saying so.
@@ -37,10 +38,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
         || !directory.starts_with('/')
         || input.prompt.trim().is_empty()
     {
-        state.toast(
-            "Choose an available Mac, an app, an absolute directory and a first message",
-            true,
-        );
+        state.toast(t!(native::CHOOSE_HOST_APP_DIRECTORY_MESSAGE), true);
         return;
     }
     // A Mac that cannot choose would ignore the model and use its own.
@@ -51,10 +49,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
                 .any(|s| s == "agent.native_create.options.v1")
         })
     {
-        state.toast(
-            "Update Muster on this Mac to choose a model when creating",
-            true,
-        );
+        state.toast(t!(native::UPDATE_FOR_MODEL_CHOICE), true);
         return;
     }
     state.agents.native_creating = true;
@@ -117,24 +112,21 @@ pub(super) fn done(
             open(state, ctx, device, provider, r.result_id);
         }
         Ok(r) if status(&r) == Status::Rejected => {
-            state.toast(format!("Desktop session not created: {}", r.message), true)
+            state.toast(t!(native::NOT_CREATED, error = r.message), true)
         }
         Ok(r) => {
             state.agents.native_create_draft = None;
             super::agents::load_catalog(state, ctx);
             state.toast(
                 if r.message.is_empty() {
-                    "The desktop app may have started the session; it is not submitted again. Check the session list".into()
+                    t!(native::MAY_HAVE_STARTED)
                 } else {
-                    format!(
-                        "The desktop app may have started the session; it is not submitted again. Check the session list ({})",
-                        r.message
-                    )
+                    t!(native::MAY_HAVE_STARTED_WITH, detail = r.message)
                 },
                 true,
             );
         }
-        Err(error) => state.toast(format!("Desktop session not created: {error}"), true),
+        Err(error) => state.toast(t!(native::NOT_CREATED, error = error), true),
     }
 }
 
@@ -162,11 +154,7 @@ fn open(state: &mut State, ctx: &Ctx, device: String, provider: String, session:
                 .sessions
                 .into_iter()
                 .find(|s| s.id == session)
-                .ok_or_else(|| {
-                    Error::Unavailable(
-                        "Desktop session created; it appears in the session list shortly".into(),
-                    )
-                })?;
+                .ok_or_else(|| Error::Unavailable(t!(native::CREATED_APPEARS_SHORTLY)))?;
             found.device_id = device.clone();
             Ok(found)
         }

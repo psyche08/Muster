@@ -25,6 +25,7 @@ members = [
     "crates/muster-ffi",
     "crates/muster-platform",
     "crates/muster-paths",
+    "crates/muster-i18n",
     "crates/muster-secure-surface",
     "crates/muster-fileguard",
     "crates/muster-fileguard-ffi",

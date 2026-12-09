@@ -4,6 +4,7 @@
 //! its chat list and uses one that can show it now.
 
 use muster_agent::desktop_chat::ChatApp;
+use muster_i18n::t;
 use muster_proto::v1;
 
 /// A Mac the client can reach.
@@ -27,7 +28,7 @@ pub fn unusable(app: ChatApp, catalog: &v1::AgentChatCatalog) -> Option<String> 
         ));
     }
     if catalog.busy == "agent" {
-        return Some(format!("{} is in use by an agent operation", app.name()));
+        return Some(t!(chat_hosts::IN_USE_BY_AGENT, app = app.name()));
     }
     None
 }
@@ -65,11 +66,7 @@ pub fn choose(
         return Ok(i);
     }
     if answers.is_empty() {
-        return Err(format!(
-            "No desktop is reachable to show {} chats. Desktop chats run on a desktop with Muster and {} open",
-            app.name(),
-            app.name()
-        ));
+        return Err(t!(chat_hosts::NONE_REACHABLE, app = app.name()));
     }
     let reasons: Vec<String> = answers
         .iter()
@@ -81,10 +78,10 @@ pub fn choose(
             format!("{}: {why}", candidate.name)
         })
         .collect();
-    Err(format!(
-        "No desktop can show {} chats now — {}",
-        app.name(),
-        reasons.join("; ")
+    Err(t!(
+        chat_hosts::NONE_USABLE,
+        app = app.name(),
+        reasons = reasons.join("; ")
     ))
 }
 

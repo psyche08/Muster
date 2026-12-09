@@ -3,6 +3,7 @@
 //! session, which this phone keeps open while the terminal is shown.
 
 use super::*;
+use muster_i18n::{k, t};
 
 pub(super) fn open_terminals(state: &mut State, ctx: &Ctx) {
     state.terminal_creation = None;
@@ -61,7 +62,7 @@ pub(super) fn open_terminals(state: &mut State, ctx: &Ctx) {
                 }
             })
             .await
-            .unwrap_or_else(|_| Err(Error::Unavailable("connection timed out".into())))
+            .unwrap_or_else(|_| Err(Error::Unavailable(t!(terminals::CONNECTION_TIMED_OUT))))
             .map_err(|error| Error::Unavailable(format!("{name}: {error}")));
             Msg::Terminals {
                 epoch,
@@ -101,7 +102,7 @@ pub(super) fn open_terminal(state: &mut State, ctx: &Ctx, session: String) {
         lines: Vec::new(),
         cursor: (0, 0),
         ended: false,
-        status: "attaching".into(),
+        status: t!(terminals::ATTACHING),
         rev: 0,
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
@@ -196,24 +197,22 @@ pub(super) fn msg_terminal_locked(state: &mut State, ctx: &Ctx, device: String, 
         return;
     };
     let refused = if !phone {
-        Some(
-            "The Mac is locked: open this terminal from a phone, which keeps the Mac unlocked under its cover while you use it",
-        )
+        Some(t!(terminals::LOCKED_OPEN_FROM_PHONE))
     } else if !foreground {
-        Some("The Mac is locked")
+        Some(t!(terminals::MAC_LOCKED))
     } else if *leased {
-        Some("The Mac is locked and its terminal session could not be kept open")
+        Some(t!(terminals::LEASE_NOT_KEPT))
     } else {
         None
     };
     if let Some(why) = refused {
         terminal.ended = true;
-        terminal.status = why.into();
+        terminal.status = why;
         return;
     }
     *leased = true;
     *lease = Some(watch);
-    terminal.status = "正在遮罩下解锁 Mac…".into();
+    terminal.status = t!(terminals::UNLOCKING_UNDER_COVER);
     let self_id = state.self_id.clone();
     let backend = ctx.backend.clone();
     let tx = ctx.tx.clone();
@@ -223,7 +222,7 @@ pub(super) fn msg_terminal_locked(state: &mut State, ctx: &Ctx, device: String, 
             let client = backend.client_for(&device, &self_id).await?;
             let signer = backend
                 .signer()
-                .ok_or_else(|| Error::Unavailable("device signing key unavailable".into()))?;
+                .ok_or_else(|| Error::Unavailable(t!(terminals::SIGNING_KEY_UNAVAILABLE)))?;
             let network: [u8; 32] = hex::decode(network.ok_or_else(unexpected)?)
                 .map_err(|_| unexpected())?
                 .try_into()
@@ -356,7 +355,7 @@ pub(super) fn msg_terminal_lease_opened(
     };
     *_attach = Some(watch);
     terminal.ended = false;
-    terminal.status = "Mac 在遮罩下保持解锁 · 离开终端或 10 分钟无输入后锁屏".into();
+    terminal.status = t!(terminals::KEPT_UNLOCKED);
     attach(state, ctx, device, session, token);
 }
 
@@ -375,7 +374,7 @@ pub(super) fn msg_terminal_lease_ended(
             *lease = None;
         }
         terminal.ended = true;
-        terminal.status = format!("The Mac locked again: {error}");
+        terminal.status = t!(terminals::LOCKED_AGAIN, error = error);
     }
 }
 
@@ -390,7 +389,7 @@ pub(super) fn background_terminal(state: &mut State) {
         input.stop();
         *_attach = None;
         terminal.ended = true;
-        terminal.status = "Terminal detached while Muster was in the background".into();
+        terminal.status = t!(terminals::DETACHED_IN_BACKGROUND);
     }
     if let Some(terminal) = state.terminal.as_mut()
         && let TerminalKind::Remote { lease, leased, .. } = &mut terminal.kind
@@ -398,7 +397,7 @@ pub(super) fn background_terminal(state: &mut State) {
     {
         *leased = false;
         terminal.ended = true;
-        terminal.status = "The Mac locked again while Muster was in the background".into();
+        terminal.status = t!(terminals::LOCKED_IN_BACKGROUND);
     }
 }
 
@@ -443,12 +442,8 @@ pub(super) fn terminal_input(state: &mut State, ctx: &Ctx, bytes: Vec<u8>) {
             }
             if bytes.len() > muster_terminal::MAX_PASTE.saturating_sub(input.pending.len()) {
                 input.stop();
-                terminal.status =
-                    "Input stopped: buffer full. Reopen this terminal before typing".into();
-                state.toast(
-                    "Terminal input buffer full; unsent input discarded. Reopen the terminal",
-                    true,
-                );
+                terminal.status = t!(terminals::INPUT_BUFFER_FULL_STATUS);
+                state.toast(t!(terminals::INPUT_BUFFER_FULL), true);
                 return;
             }
             input.pending.extend(bytes);
@@ -525,11 +520,8 @@ pub(super) fn msg_terminal_input_done(
             Err(e) => e.to_string(),
         };
         input.stop();
-        terminal.status = format!("Input stopped: {why}. Reopen this terminal before typing");
-        state.toast(
-            "Terminal input was not confirmed; unsent input discarded. Reopen the terminal",
-            true,
-        );
+        terminal.status = t!(terminals::INPUT_STOPPED, why = why);
+        state.toast(t!(terminals::INPUT_NOT_CONFIRMED), true);
     }
 }
 
@@ -548,10 +540,7 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
     state.detach_session_terminal();
     let device = state.target();
     if !state.embedded || state.is_self(&device) {
-        state.toast(
-            "in-app SSH is for reaching other devices from a phone",
-            true,
-        );
+        state.toast(t!(terminals::SSH_PHONE_ONLY), true);
         return;
     }
     let port = if o.port == 0 { 22 } else { o.port as u16 };
@@ -584,7 +573,7 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
         lines: Vec::new(),
         cursor: (0, 0),
         ended: false,
-        status: "connecting".into(),
+        status: t!(terminals::CONNECTING),
         rev: 0,
         desktop_attach_command: String::new(),
         iterm2_attach_command: String::new(),
@@ -596,7 +585,7 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
     let backend = ctx.backend.clone();
     let tx = ctx.tx.clone();
     let Some(signer) = backend.signer() else {
-        state.toast("no device key for SSH", true);
+        state.toast(t!(terminals::SSH_NO_DEVICE_KEY), true);
         return;
     };
     let store_key = format!("ssh.host.{device}:{port}");
@@ -618,7 +607,7 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
             let verifier = Arc::new(Tofu { expected });
             let mut ssh = tokio::time::timeout_at(deadline, ssh::connect(stream, &config, signer, verifier))
                 .await
-                .map_err(|_| Error::Unavailable("SSH connection timed out after 3 seconds".into()))?
+                .map_err(|_| Error::Unavailable(t!(terminals::SSH_TIMED_OUT)))?
                 .map_err(|e| Error::Unavailable(e.to_string()))?;
             if first_time && let Some(daemon) = backend.daemon() {
                 let _ = daemon.store().kv_set(&store_key, ssh.host_fingerprint.as_bytes());
@@ -638,8 +627,8 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
                     },
                     ev = ssh.next() => match ev {
                         Some(ssh::SshEvent::Output(bytes)) => { let _ = tx.send(loop_message(Msg::SshOutput { session: session.clone(), bytes })); }
-                        Some(ssh::SshEvent::Exit(code)) => { let _ = tx.send(loop_message(Msg::SshEnded { session: session.clone(), status: format!("exited ({code})") })); }
-                        Some(ssh::SshEvent::Closed) | None => { let _ = tx.send(loop_message(Msg::SshEnded { session: session.clone(), status: "closed".into() })); return Ok(()); }
+                        Some(ssh::SshEvent::Exit(code)) => { let _ = tx.send(loop_message(Msg::SshEnded { session: session.clone(), status: t!(terminals::SSH_EXITED, code = code) })); }
+                        Some(ssh::SshEvent::Closed) | None => { let _ = tx.send(loop_message(Msg::SshEnded { session: session.clone(), status: t!(terminals::SSH_CLOSED) })); return Ok(()); }
                     }
                 }
             }
@@ -689,7 +678,7 @@ pub(super) fn apply_frame(terminal: &mut Terminal, frame: v1::TerminalFrame) {
     terminal.rev = frame.rev;
     if frame.ended {
         terminal.ended = true;
-        terminal.status = "ended".into();
+        terminal.status = t!(terminals::ENDED);
     }
 }
 
@@ -709,7 +698,7 @@ pub(super) fn intent_open_terminals(state: &mut State, ctx: &Ctx, r: app::OpenTe
             .iter()
             .any(|m| m.device_id == filter)
     {
-        state.toast("Choose a desktop or server for terminals", true);
+        state.toast(t!(terminals::CHOOSE_DEVICE), true);
         return;
     }
     state.terminals.device_id = filter.clone();
@@ -727,7 +716,7 @@ pub(super) fn intent_open_terminal(state: &mut State, ctx: &Ctx, o: app::OpenTer
             .iter()
             .any(|s| s.id == o.session && s.device_id == o.device_id)
         {
-            state.toast("Terminal is no longer listed on this device", true);
+            state.toast(t!(terminals::NO_LONGER_LISTED), true);
             return;
         }
         state.selected = o.device_id;
@@ -744,10 +733,10 @@ pub(super) fn intent_terminal_paste(state: &mut State, ctx: &Ctx, p: app::Termin
     };
     if p.text.len() > muster_terminal::MAX_PASTE {
         state.toast(
-            format!(
-                "Not pasted: {} KB is more than the {} KB a paste may send",
-                p.text.len().div_ceil(1024),
-                muster_terminal::MAX_PASTE / 1024
+            t!(
+                terminals::PASTE_TOO_LARGE,
+                size_kb = p.text.len().div_ceil(1024),
+                limit_kb = muster_terminal::MAX_PASTE / 1024
             ),
             true,
         );
@@ -781,7 +770,7 @@ pub(super) fn intent_terminal_create(state: &mut State, ctx: &Ctx, c: app::Termi
         (terminal.device.clone(), terminal.session.clone())
     } else {
         if state.terminals.device_id == "*" {
-            state.toast("Select a device before creating a terminal", true);
+            state.toast(t!(terminals::SELECT_DEVICE_TO_CREATE), true);
             return;
         }
         if !c.source.is_empty() && !state.terminals.sources.iter().any(|s| s.source == c.source) {
@@ -833,7 +822,7 @@ async fn create_terminal_request(
 ) -> Result<v1::TerminalSession, Error> {
     let client = tokio::select! {
         biased;
-        _ = token.cancelled() => return Err(Error::Unavailable("creation cancelled".into())),
+        _ = token.cancelled() => return Err(Error::Unavailable(t!(terminals::CREATION_CANCELLED))),
         client = backend.client_for(device, self_id) => client?,
     };
     let mut nonce = None;
@@ -849,9 +838,7 @@ async fn create_terminal_request(
                 .iter()
                 .any(|s| s == "terminal.create.locked.v1")
             {
-                return Err(Error::Unavailable(
-                    "Update Muster on the Mac before creating a Ghostty window".into(),
-                ));
+                return Err(Error::Unavailable(t!(terminals::UPDATE_FOR_GHOSTTY)));
             }
         }
         let response = match client.call(Req::TerminalCreate(request.clone())).await {
@@ -860,9 +847,7 @@ async fn create_terminal_request(
                 ..
             }) => {
                 if !phone {
-                    return Err(Error::Unavailable(
-                        "Create a locked Ghostty window from a foreground phone".into(),
-                    ));
+                    return Err(Error::Unavailable(t!(terminals::GHOSTTY_FROM_PHONE)));
                 }
                 let operation =
                     muster_proto::locked_use::operation(&Req::TerminalCreate(request.clone()))
@@ -898,7 +883,7 @@ async fn create_terminal_request(
                     .map_err(|e| Error::Invalid(e.to_string()))?;
                 let signer = backend
                     .signer()
-                    .ok_or_else(|| Error::Unavailable("device signing key unavailable".into()))?;
+                    .ok_or_else(|| Error::Unavailable(t!(terminals::SIGNING_KEY_UNAVAILABLE)))?;
                 let signature = signer
                     .sign(&message)
                     .map_err(|e| Error::Unauthorized(e.to_string()))?;
@@ -924,7 +909,7 @@ async fn create_terminal_request(
     };
     let result = tokio::select! {
         biased;
-        _ = token.cancelled() => Err(Error::Unavailable("creation cancelled; inspect windows before retrying".into())),
+        _ = token.cancelled() => Err(Error::Unavailable(t!(terminals::CREATION_CANCELLED_INSPECT))),
         result = work => result,
     };
     if let Some(nonce) = nonce {
@@ -1073,8 +1058,8 @@ pub(super) fn msg_terminal_frame(
         && terminal.device == device
         && terminal.session == session
     {
-        if terminal.status == "attaching" {
-            terminal.status = "attached".into();
+        if terminal.status == muster_i18n::text(k::terminals::ATTACHING) {
+            terminal.status = t!(terminals::ATTACHED);
         }
         apply_frame(terminal, frame);
     }
@@ -1089,7 +1074,11 @@ pub(super) fn msg_ssh_connected(
     if let Some(terminal) = &mut state.terminal
         && terminal.session == session
     {
-        terminal.status = format!("connected ({key_type} {fingerprint})");
+        terminal.status = t!(
+            terminals::SSH_CONNECTED,
+            key_type = key_type,
+            fingerprint = fingerprint
+        );
     }
 }
 
@@ -1141,7 +1130,7 @@ pub(super) fn session_terminal_action(
         return;
     };
     if (action.action != 1 && chat.session.cwd.is_empty()) || chat.session.mode == "chat" {
-        state.session_terminal.error = "This session has no working directory".into();
+        state.session_terminal.error = t!(terminals::NO_WORKING_DIRECTORY);
         return;
     }
     let (device, agent) = (chat.device.clone(), chat.session.id.clone());
@@ -1219,7 +1208,7 @@ pub(super) fn session_terminal_ready(
                 lines: Vec::new(),
                 cursor: (0, 0),
                 ended: false,
-                status: "attaching".into(),
+                status: t!(terminals::ATTACHING),
                 rev: 0,
                 desktop_attach_command: String::new(),
                 iterm2_attach_command: String::new(),

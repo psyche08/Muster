@@ -4,6 +4,7 @@
 //! decided here; a shell only draws them and sends the scopes left on.
 
 use muster_core::{Scope, apps};
+use muster_i18n::{Key, k, t};
 use muster_proto::app::{AccessItem, AccessSection, AccessView};
 
 /// What a join is approved with unless the admin changes it.
@@ -21,26 +22,20 @@ const JOIN_DEFAULTS: &[&str] = &[
 ];
 
 /// Offered in "Other" whether held or not, in this order.
-const OTHER: &[(&str, &str)] = &[
-    ("desktop.view", "View an unlocked desktop"),
-    (
-        "desktop.mouse",
-        "View and control an unlocked desktop (mouse and keyboard)",
-    ),
-    ("browser.view", "Read browser tabs and pages"),
-    ("browser.control", "Control browser pages"),
-    ("network.admin", "Administer the network"),
+const OTHER: &[(&str, Key)] = &[
+    ("desktop.view", k::access::DESKTOP_VIEW),
+    ("desktop.mouse", k::access::DESKTOP_MOUSE),
+    ("browser.view", k::access::BROWSER_VIEW),
+    ("browser.control", k::access::BROWSER_CONTROL),
+    ("network.admin", k::access::NETWORK_ADMIN),
 ];
 
 /// Independent legacy permissions accepted by the CLI.
-const EARLIER: &[(&str, &str)] = &[
-    ("agent.view", "View agent sessions, every provider"),
-    (
-        "agent.control",
-        "Send to agents and approve, every provider",
-    ),
-    ("terminal.view", "View terminals"),
-    ("terminal.control", "Type into terminals"),
+const EARLIER: &[(&str, Key)] = &[
+    ("agent.view", k::access::AGENT_VIEW),
+    ("agent.control", k::access::AGENT_CONTROL),
+    ("terminal.view", k::access::TERMINAL_VIEW),
+    ("terminal.control", k::access::TERMINAL_CONTROL),
 ];
 
 pub fn join_defaults(advanced: bool) -> AccessView {
@@ -89,8 +84,8 @@ pub fn view(scopes: &[String], advanced: bool) -> AccessView {
     let chats = module(
         &mut take,
         "chats",
-        "Chats",
-        "Conversations shared by desktop chat providers.",
+        &t!(access::CHATS),
+        &t!(access::CHATS_FOOTER),
         providers(
             scopes,
             &apps::chat_providers(),
@@ -102,10 +97,8 @@ pub fn view(scopes: &[String], advanced: bool) -> AccessView {
     let mut agents = module(
         &mut take,
         "agents",
-        "Agents",
-        "Coding-agent sessions: view, send, approve and interrupt. Control while the screen is \
-         locked also asks for Face ID or Touch ID each time and needs the target to allow it; \
-         it covers Chrome and the screen cover too.",
+        &t!(access::AGENTS),
+        &t!(access::AGENTS_FOOTER),
         providers(
             &normalized,
             &apps::agent_providers(),
@@ -117,18 +110,18 @@ pub fn view(scopes: &[String], advanced: bool) -> AccessView {
     let locked = take("locked.control");
     agents.items.push(AccessItem {
         scope: "locked.control".into(),
-        label: "Control while the screen is locked".into(),
+        label: t!(access::LOCKED_CONTROL),
         granted: locked,
         requires_toggle: false,
     });
     if locked {
-        agents.summary.push_str(" · locked control");
+        agents.summary += &format!(" · {}", t!(access::LOCKED_SUMMARY));
     }
     let terminals = module(
         &mut take,
         "terminals",
-        "Terminals",
-        "View and type into every terminal session.",
+        &t!(access::TERMINALS),
+        &t!(access::TERMINALS_FOOTER),
         Vec::new(),
         "terminals",
     );
@@ -138,23 +131,23 @@ pub fn view(scopes: &[String], advanced: bool) -> AccessView {
         &mut take,
         "multica",
         "Multica",
-        "Shared workspaces only. Control also requires the provider permission. Join first; all members must be online and upgraded before these permissions can be granted.",
+        &t!(access::MULTICA_FOOTER),
         Vec::new(),
         "multica.view",
     );
     multica.items.push(item(
         "multica.control",
-        "Control shared task sessions",
+        &t!(access::MULTICA_CONTROL),
         multica_control,
         true,
     ));
 
     let network_label = if advanced {
-        "All protocols and ports"
+        t!(access::NETWORK_ALL)
     } else {
-        "Network access"
+        t!(access::NETWORK_ACCESS)
     };
-    let mut network_items = vec![item("net:*", network_label, take("net:*"), false)];
+    let mut network_items = vec![item("net:*", &network_label, take("net:*"), false)];
     if advanced {
         network_items.push(item(
             "net:tcp/22",
@@ -165,11 +158,11 @@ pub fn view(scopes: &[String], advanced: bool) -> AccessView {
     }
     let earlier_items: Vec<_> = EARLIER
         .iter()
-        .map(|(scope, label)| item(scope, label, take(scope), false))
+        .map(|(scope, label)| item(scope, muster_i18n::text(*label), take(scope), false))
         .collect();
     let mut other_items: Vec<AccessItem> = OTHER
         .iter()
-        .map(|(scope, label)| item(scope, label, take(scope), false))
+        .map(|(scope, label)| item(scope, muster_i18n::text(*label), take(scope), false))
         .collect();
     for scope in rest {
         if scope.starts_with("net:") {
@@ -186,28 +179,27 @@ pub fn view(scopes: &[String], advanced: bool) -> AccessView {
         terminals,
         AccessSection {
             id: "network".into(),
-            title: "Network".into(),
-            footer: "The receiving device chooses which network services it offers.".into(),
-            summary: granted_labels(&network_items, "Off"),
+            title: t!(access::NETWORK),
+            footer: t!(access::NETWORK_FOOTER),
+            summary: granted_labels(&network_items, &t!(access::OFF)),
             toggle: None,
             items: network_items,
         },
         multica,
         AccessSection {
             id: "other".into(),
-            title: "Other".into(),
+            title: t!(access::OTHER),
             footer: String::new(),
-            summary: granted_labels(&other_items, "None"),
+            summary: granted_labels(&other_items, &t!(access::NONE)),
             toggle: None,
             items: other_items,
         },
     ];
     sections.push(AccessSection {
         id: "earlier".into(),
-        title: "Provider-independent access".into(),
-        footer: "These permissions apply to every provider, independently of module switches."
-            .into(),
-        summary: granted_labels(&earlier_items, "None"),
+        title: t!(access::EARLIER),
+        footer: t!(access::EARLIER_FOOTER),
+        summary: granted_labels(&earlier_items, &t!(access::NONE)),
         toggle: None,
         items: earlier_items,
     });
@@ -256,9 +248,9 @@ fn module(
         })
         .collect();
     let summary = match (on, items.is_empty()) {
-        (false, _) => "Off".to_string(),
-        (true, true) => "On".to_string(),
-        (true, false) => granted_labels(&items, "No provider"),
+        (false, _) => t!(access::OFF),
+        (true, true) => t!(access::ON),
+        (true, false) => granted_labels(&items, &t!(access::NO_PROVIDER)),
     };
     AccessSection {
         id: id.into(),
@@ -381,7 +373,10 @@ mod tests {
         assert_eq!(names.len(), count, "a scope offered twice");
 
         let agents = section(&view, "agents");
-        assert_eq!(agents.summary, "Codex, CatDesk · locked control");
+        assert_eq!(
+            agents.summary,
+            format!("Codex, CatDesk · {}", t!(access::LOCKED_SUMMARY))
+        );
         assert!(agents.items.iter().any(|i| i.scope == "agents:catdesk"));
         assert!(
             agents
@@ -392,17 +387,11 @@ mod tests {
         );
         // A provider without its switch shows as held but the module as off.
         let chats = section(&view, "chats");
-        assert_eq!(chats.summary, "Off");
+        assert_eq!(chats.summary, t!(access::OFF));
         assert!(chats.items.iter().all(|i| i.requires_toggle));
-        assert_eq!(section(&view, "terminals").summary, "Off");
-        assert_eq!(
-            section(&view, "other").summary,
-            "Read browser tabs and pages"
-        );
-        assert_eq!(
-            section(&view, "earlier").summary,
-            "View agent sessions, every provider"
-        );
+        assert_eq!(section(&view, "terminals").summary, t!(access::OFF));
+        assert_eq!(section(&view, "other").summary, t!(access::BROWSER_VIEW));
+        assert_eq!(section(&view, "earlier").summary, t!(access::AGENT_VIEW));
     }
 
     #[test]
@@ -429,9 +418,9 @@ mod tests {
             section(&view, "agents").summary,
             "Codex, Claude Code, CatDesk, DeepSeek Harness, Orca"
         );
-        assert_eq!(section(&view, "terminals").summary, "On");
-        assert_eq!(section(&view, "other").summary, "None");
-        assert_eq!(section(&view, "earlier").summary, "None");
+        assert_eq!(section(&view, "terminals").summary, t!(access::ON));
+        assert_eq!(section(&view, "other").summary, t!(access::NONE));
+        assert_eq!(section(&view, "earlier").summary, t!(access::NONE));
         assert!(all(&view).iter().all(
             |(scope, on)| !on || !matches!(scope.as_str(), "locked.control" | "network.admin")
         ));
@@ -440,7 +429,7 @@ mod tests {
     #[test]
     fn a_switch_with_no_provider_says_so() {
         let view = view(&scopes(&["agents", "chats"]), false);
-        assert_eq!(section(&view, "agents").summary, "No provider");
-        assert_eq!(section(&view, "chats").summary, "No provider");
+        assert_eq!(section(&view, "agents").summary, t!(access::NO_PROVIDER));
+        assert_eq!(section(&view, "chats").summary, t!(access::NO_PROVIDER));
     }
 }

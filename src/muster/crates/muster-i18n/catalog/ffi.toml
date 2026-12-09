@@ -1,0 +1,14 @@
+# Desktop startup answers the C ABI gives the shell's startup page
+# (muster-ffi, ADR 0412).
+
+[allow_background_service]
+en = "Allow the musterd background service in System Settings > General > Login Items & Extensions, then try again"
+zh-Hans = "请在“系统设置 > 通用 > 登录项与扩展”中允许 musterd 后台服务，然后重试"
+
+[admin_password_cancelled]
+en = "Installing the musterd login agent needs an administrator password; it was cancelled."
+zh-Hans = "安装 musterd 登录代理需要管理员密码，已取消。"
+
+[preparation_failed]
+en = "Native service preparation failed ({code}); see desktop startup logs"
+zh-Hans = "原生服务准备失败（{code}）；请查看桌面启动日志"

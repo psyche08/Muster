@@ -1,4 +1,5 @@
 //! Read-only unified patch presentation. Never apply patches or invent ranges.
+use muster_i18n::t;
 use muster_proto::app::{ChatDiffFile, ChatDiffLine};
 
 const DISPLAY_LINES: usize = 1200;
@@ -82,7 +83,7 @@ fn finish(id: &str, file: &mut ChatDiffFile, out: &mut Vec<ChatDiffFile>) {
         return;
     }
     if file.path.is_empty() {
-        file.path = "Changes".into();
+        file.path = t!(timeline::CHANGES);
     }
     file.id = format!("{id}:{}", out.len());
     out.push(std::mem::take(file));

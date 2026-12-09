@@ -32,7 +32,7 @@ depends only on the layers below it, with the two exceptions named in §2.
 
 | Layer | Crates | Owns | Never contains |
 |---|---|---|---|
-| 1 Foundation | `muster-core`, `muster-proto`, `muster-paths`, `muster-fileguard` | Device identity, the signed roster and its fold, scopes, local policy, the one `authorize()`, Locked Use proofs, the desktop app registry (`apps`); protobuf schemas; state-directory paths; file protection rules and their pure evaluation (ADR 0378) | I/O, async, platform code, a dependency on any other workspace crate |
+| 1 Foundation | `muster-core`, `muster-proto`, `muster-paths`, `muster-fileguard`, `muster-i18n` | Device identity, the signed roster and its fold, scopes, local policy, the one `authorize()`, Locked Use proofs, the desktop app registry (`apps`); protobuf schemas; state-directory paths; file protection rules and their pure evaluation (ADR 0378); the English and Simplified Chinese display-string catalog and display locale (ADR 0412) | I/O, async, platform code, a dependency on any other workspace crate |
 | 2 Infrastructure | `muster-store`, `muster-rpc`, `muster-net`, `muster-relay`, `muster-apns`, `muster-logs` | SQLite state and the OperationLedger; muster-rpc envelopes over any byte stream; the QUIC link, paths, gossip, pairing, forwarding, vnet; the dumb relay; the APNs provider; the hourly redacted log upload and its collector (ADR 0228) | Product semantics (what an agent session or a terminal is), authorization decisions beyond what `muster-core` exports |
 | 3 Services | `muster-agent`, `muster-terminal`, `muster-browser`, `muster-web` | Agent Halo: viewers, controllers, Chat mode, question cards, queues, receipts, **app profiles**; the iTerm2 client, VT grid, SSH client; the Chrome native host; the web window onto one foreign origin (ADR 0049) | OS calls (no Accessibility, no Apple Events, no XPC); knowledge of the daemon or the shells |
 | 4 OS adapters | `muster-platform` | Traits for what only the OS provides, and their macOS implementations: Accessibility driving of the profiled apps, lock state, input counter, code signing, Secure Enclave signing, NetHelper XPC, Locked Use console helpers | Business decisions: it executes a profile's strategies and the engine's checks, it does not choose them; a dependency on `musterd` or `muster-app-core` |
@@ -47,6 +47,7 @@ count) and fails CI when a crate depends on one the map does not allow.
 
 ```text
 muster-core      → (none)                     muster-proto → (none)     muster-paths → (none)
+muster-i18n      → (none) (display-string catalog, ADR 0412)
 muster-store     → core                       muster-rpc   → proto, core
 muster-net       → core                       muster-relay → core, net  muster-apns → (none)
 muster-logs      → core
@@ -59,8 +60,8 @@ musterd          → secure-surface, browser, web, core, net, proto, store, rpc,
 muster-acp       → agent, proto, rpc
 muster-cli       → core (desktop app names), proto, rpc, paths, browser, acp
 muster-vnet     → core, net, store (Windows network-only process)
-muster-app-core  → agent, proto, rpc, musterd, terminal, core, net, fileguard
-muster-ffi       → app-core, paths, terminal
+muster-app-core  → agent, proto, rpc, musterd, terminal, core, net, fileguard, i18n
+muster-ffi       → app-core, paths, terminal, i18n
 muster-fileguard → (none)                     muster-fileguard-ffi → fileguard (the system extension's C ABI)
 ```
 

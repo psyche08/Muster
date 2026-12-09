@@ -1,6 +1,7 @@
 //! Agent sessions: the list, a chat, its watch, sending and answering.
 
 use super::*;
+use muster_i18n::t;
 
 pub(super) fn capture_composer(
     state: &mut State,
@@ -17,14 +18,14 @@ pub(super) fn capture_composer(
         return false;
     }
     if draft.text.len() > 1024 * 1024 {
-        state.toast("Draft is too large to save (1 MiB limit)", true);
+        state.toast(t!(agents::DRAFT_TOO_LARGE), true);
         return false;
     }
     let draft = crate::drafts::reconcile(&ctx.cache, draft);
     chat.draft = draft.clone();
     if durable {
         if let Err(error) = ctx.cache.put_durable(draft.key.clone(), &draft) {
-            state.toast(format!("Draft could not be saved: {error}"), true);
+            state.toast(t!(agents::DRAFT_NOT_SAVED, error = error), true);
             return false;
         }
     } else {
@@ -994,7 +995,7 @@ fn watch_agent_traced(
 pub(super) fn chat_target(state: &mut State) -> Option<(String, String)> {
     let target = state.chat_target();
     if target.is_none() {
-        state.toast("open a session first", true);
+        state.toast(t!(agents::OPEN_SESSION_FIRST), true);
     }
     target
 }
@@ -1070,7 +1071,7 @@ pub(super) fn intent_open_agent(state: &mut State, ctx: &Ctx, o: app::OpenAgent)
             .chain(state.agents_search_sessions.iter())
             .any(|s| s.id == o.session && s.device_id == o.device_id)
         {
-            state.toast("session is no longer listed on this device", true);
+            state.toast(t!(agents::SESSION_NOT_LISTED), true);
             return;
         }
         state.selected = o.device_id;
@@ -1098,10 +1099,7 @@ pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentS
         muster_agent::side_chat::command(&s.text).or_else(|| child.then_some(s.text.as_str()))
     {
         if !s.attachments.is_empty() || !s.release_unconfirmed.is_empty() {
-            state.toast(
-                "Side chat takes text only and cannot release a main-chat send",
-                true,
-            );
+            state.toast(t!(agents::SIDE_CHAT_TEXT_ONLY), true);
             return;
         }
         let draft = state
@@ -1151,10 +1149,7 @@ pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentS
         }
     }
     if state.chat.as_ref().is_some_and(|c| c.session.read_only) {
-        state.toast(
-            "Subagent transcripts are read-only; use the parent session",
-            true,
-        );
+        state.toast(t!(agents::SUBAGENT_READ_ONLY), true);
         diagnostic.rejection("read_only");
         return;
     }
@@ -1168,7 +1163,7 @@ pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentS
         .as_ref()
         .is_some_and(|c| c.session.mode == "chat" && !s.attachments.is_empty())
     {
-        state.toast("Desktop chats take text only", true);
+        state.toast(t!(agents::DESKTOP_CHAT_TEXT_ONLY), true);
         diagnostic.rejection("attachments_unsupported");
         return;
     }
@@ -1207,10 +1202,7 @@ pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentS
 
 pub(super) fn intent_agent_respond(state: &mut State, ctx: &Ctx, r: app::AgentRespond) {
     if state.chat.as_ref().is_some_and(|c| c.session.read_only) {
-        state.toast(
-            "Subagent transcripts are read-only; use the parent session",
-            true,
-        );
+        state.toast(t!(agents::SUBAGENT_READ_ONLY), true);
         return;
     }
     let Some(chat) = &mut state.chat else { return };
@@ -1230,7 +1222,7 @@ pub(super) fn intent_agent_respond(state: &mut State, ctx: &Ctx, r: app::AgentRe
             return;
         }
     } else if !interaction.options.contains(&r.option) || !r.answers.is_empty() {
-        chat.response_error = "This option is not offered".into();
+        chat.response_error = t!(agents::OPTION_NOT_OFFERED);
         return;
     }
     chat.responding_interaction = r.interaction.clone();
@@ -1256,10 +1248,7 @@ pub(super) fn intent_agent_respond(state: &mut State, ctx: &Ctx, r: app::AgentRe
 
 pub(super) fn intent_agent_interrupt(state: &mut State, ctx: &Ctx) {
     if state.chat.as_ref().is_some_and(|c| c.session.read_only) {
-        state.toast(
-            "Subagent transcripts are read-only; use the parent session",
-            true,
-        );
+        state.toast(t!(agents::SUBAGENT_READ_ONLY), true);
         return;
     }
     let Some(chat) = &state.chat else { return };
@@ -1364,10 +1353,7 @@ pub(super) fn intent_agent_load_earlier(state: &mut State, ctx: &Ctx, load: app:
                     }
                 }
                 if page.reset {
-                    return Err(Error::Unavailable(
-                        "History changed while loading; reopen the conversation to resynchronize"
-                            .into(),
-                    ));
+                    return Err(Error::Unavailable(t!(agents::HISTORY_CHANGED)));
                 }
                 cache.put_while(key, &page, || !token.is_cancelled());
                 let next = page.messages.first().map(|m| m.id.clone());
@@ -1465,11 +1451,7 @@ pub(super) fn intent_agent_load_work(state: &mut State, ctx: &Ctx, block: &str) 
             else {
                 return Err(unexpected());
             };
-            let changed = || {
-                Error::Unavailable(
-                    "This turn changed on the Mac; reopen the conversation to load it".into(),
-                )
-            };
+            let changed = || Error::Unavailable(t!(agents::TURN_CHANGED));
             if page.reset
                 || !page.outline
                 || page.messages.is_empty()
@@ -1729,9 +1711,9 @@ pub(super) fn msg_chat(
         Err(_) => {
             let failure = failure.unwrap_or_default();
             chat.load_error = if earlier {
-                format!("{failure}. Retry loading earlier messages.")
+                t!(agents::RETRY_EARLIER, failure = failure)
             } else {
-                format!("{failure}. Reconnecting…")
+                t!(agents::RECONNECTING, failure = failure)
             };
         }
     }
@@ -1749,7 +1731,7 @@ pub(super) fn chat_failure(state: &State, device: &str, error: &Error) -> String
         .filter(|name| !name.is_empty());
     let text = error.to_string();
     match name {
-        Some(name) if state.offline(device) => format!("{name} is offline"),
+        Some(name) if state.offline(device) => t!(agents::MEMBER_OFFLINE, name = name),
         Some(name) if !device.is_empty() => text.replace(device, name),
         _ => text,
     }
@@ -1842,7 +1824,7 @@ pub(super) fn remove_unavailable(state: &mut State, ctx: &Ctx, device: &str, ses
             }
         }
         state.go(Screen::Agents);
-        state.toast("会话已不在 Agents 中，请从 Multica 任务打开", false);
+        state.toast(t!(agents::LEFT_AGENTS), false);
     }
     for id in sessions {
         ctx.cache.remove(&cache_key(state, "messages", device, id));
@@ -2013,7 +1995,7 @@ pub(super) fn msg_watch_ended(
             {
                 chat.watch = None;
                 if let Some(error) = error {
-                    state.toast(format!("live updates stopped: {error}"), true);
+                    state.toast(t!(agents::LIVE_UPDATES_STOPPED, error = error), true);
                 }
             }
         }

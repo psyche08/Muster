@@ -1,0 +1,62 @@
+# The desktop self-updater: the daemon's update lease, the signed feed and
+# the downloaded package. Shown in the update section of Settings.
+
+[lease_timeout]
+en = "Timed out waiting for the Mac's protection work to finish; the update did not start."
+zh-Hans = "等待 Mac 保护事务结束超时，更新未开始。"
+
+[lease_invalid]
+en = "The background service did not return a valid update lease."
+zh-Hans = "后台服务未返回有效的更新许可。"
+
+[lease_failed]
+en = "Could not get a safe update lease, so the background service was not stopped: {error}"
+zh-Hans = "无法取得安全更新许可，未停止后台服务：{error}"
+
+[lease_unsupported]
+en = "The background service does not support safe update leases yet. Install the new release package."
+zh-Hans = "后台服务尚不支持安全更新许可，请安装新版发行包。"
+
+[not_updatable]
+en = "Install a Muster release that can update itself first: {error}"
+zh-Hans = "请先安装支持自升级的 Muster 发行版：{error}"
+
+[no_release]
+en = "No update has been published for this platform yet."
+zh-Hans = "尚未发布此平台的更新。"
+
+[size_mismatch]
+en = "The update package size does not match"
+zh-Hans = "更新包大小不符"
+
+[checksum_mismatch]
+en = "The update package failed SHA256 verification"
+zh-Hans = "更新包 SHA256 校验失败"
+
+[invalid_package]
+en = "Invalid Muster update package information"
+zh-Hans = "无效的 Muster 更新包信息"
+
+[invalid_signature]
+en = "The update feed signature is invalid"
+zh-Hans = "更新清单签名无效"
+
+[invalid_channel]
+en = "Invalid update channel"
+zh-Hans = "无效的更新通道"
+
+[package_too_large]
+en = "The update package is larger than declared"
+zh-Hans = "更新包超过声明大小"
+
+[invalid_file_name]
+en = "Invalid update file name"
+zh-Hans = "无效的更新文件名"
+
+[server_status]
+en = "The update service returned {status}"
+zh-Hans = "更新服务返回 {status}"
+
+[feed_too_large]
+en = "The update feed is too large"
+zh-Hans = "更新清单过大"
