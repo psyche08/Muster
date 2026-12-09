@@ -176,7 +176,7 @@ display text; the menu bar slice gives them muster-i18n strings (ADR 0412).
   library without the simulator): clean after fixing one `useless_vec` of
   the first run.
 - `cargo test -p muster-desk` and `cargo test -p muster-desk --features sim`:
-  125 passed each (95 from part 1, 30 from part 2).
+  125 passed each (94 from part 1, 31 from part 2).
   - Part 1 covers R139 items 8 (`release_all_order`,
     `release_triggers_in_state_machine`), 9 (`escape_chord_policy`), 12–14,
     16–21, 23 (`interruptions_stop_after_three_in_sixty_seconds`), 26–31, 34
