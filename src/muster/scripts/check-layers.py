@@ -54,8 +54,9 @@ ALLOWED = {
     "muster-web": {"muster-local"},
     # Universal Control's portable input model, macOS key tables, validation,
     # rate limits and desk geometry (ADR 0422): pure policy, no OS calls; the
-    # macOS shim and its adapter live in muster-platform.
-    "muster-desk": {"muster-core"},
+    # macOS shim and its adapter live in muster-platform. `wire` converts and
+    # bounds the `desk.v1` frames (ADR 0428).
+    "muster-desk": {"muster-core", "muster-proto"},
     # OS adapters: what only the operating system provides, behind traits.
     # The monitors helper and its client (ADR 0432) speak muster-monitors'
     # types; muster-monitors never depends back.

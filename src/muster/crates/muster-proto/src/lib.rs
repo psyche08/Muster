@@ -12,6 +12,15 @@ pub mod app {
     include!(concat!(env!("OUT_DIR"), "/muster.app.rs"));
 }
 
+/// Universal Control's daemon-to-daemon desk protocol (`desk.proto`,
+/// ADR 0428). Only musterd speaks it; framing and bounds are
+/// `muster-desk`'s `wire` module.
+pub mod desk {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/muster.desk.v1.rs"));
+    }
+}
+
 pub use prost::Message;
 pub mod attachments;
 pub mod desktop_settings;
@@ -46,6 +55,9 @@ pub const APP_CONTROL: &str = "agent.app.control.v1";
 /// both as ended (ADR 0383). A client keeps the older read-only gate for a
 /// host it knows lacks this.
 pub const AGENT_SEND_EXITED: &str = "agent.send.exited.v1";
+/// The PeerLink service of Universal Control (`desk::v1`, ADR 0428), and the
+/// DeviceInfo capability a Mac advertises once its input adapter is wired.
+pub const DESK: &str = "desk.v1";
 
 pub const MAX_ENVELOPE: usize = 8 * 1024 * 1024;
 /// The largest diagnostics upload; fits an envelope with room to spare.

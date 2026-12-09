@@ -2346,6 +2346,7 @@ name = "muster-desk"
 version = "0.1.0"
 dependencies = [
  "muster-core",
+ "muster-proto",
  "proptest",
 ]
 

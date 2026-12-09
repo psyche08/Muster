@@ -41,8 +41,11 @@
 //! Written clean-room from the specification and its allowed sources only
 //! (R1–R3).
 //!
-//! `arrange`, `doc` and `run` are open modules (ADR 0425).
+//! `arrange`, `doc` and `run` are open modules (ADR 0425). So are
+//! `admission`, per-target admission of desk visitors, and `wire`, the
+//! `desk.v1` framing and conversions (ADR 0428).
 
+pub mod admission;
 pub mod arrange;
 pub mod click;
 pub mod doc;
@@ -60,6 +63,7 @@ pub mod sim;
 pub mod source;
 pub mod target;
 pub mod validate;
+pub mod wire;
 
 pub use doc::{DeskDoc, Inventory, Replica, Stamp, Stored, Tile};
 pub use event::{
