@@ -1,7 +1,8 @@
-# ADR 0418. Write Windows folders without the verbatim prefix
+# ADR 0443. Write Windows folders without the verbatim prefix
 
 - Date: 2026-12-09
 - Status: Accepted
+- Renumbered from 0418 (main took 0418 for Windows MSI patch updates, and 0421–0442 are reserved)
 - Related: [0323](0323-cli-session-worktree-trust-and-auto-mode.md), [0389](0389-mobile-devices-sessions-voice-and-keyboard.md), [0415](0415-cli-stream-format-compatibility.md) (Windows follow-up for changed paths)
 
 ## Context

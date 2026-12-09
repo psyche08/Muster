@@ -486,7 +486,7 @@ impl NativeRuntime {
                 && s.worktree == wanted.worktree
                 && s.catboss_model == wanted.catboss_model
         });
-        // A create recorded before ADR 0418 kept the verbatim spelling.
+        // A create recorded before ADR 0443 kept the verbatim spelling.
         let same_dir = crate::local_path::plain_text(&dir) == wanted.directory;
         if same_dir && provider == wanted.agent && same_session {
             Ok(Some(id))
@@ -1127,7 +1127,7 @@ impl NativeRuntime {
                     AgentSession {
                         id: self.key(s),
                         title,
-                        // Sessions created before ADR 0418 kept the verbatim spelling.
+                        // Sessions created before ADR 0443 kept the verbatim spelling.
                         cwd: crate::local_path::plain_text(&s.cwd),
                         updated_unix: evidence.map_or(s.created_at, |e| e.updated) / 1000,
                         last_turn_outcome: outcome.to_owned(),
