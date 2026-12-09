@@ -1523,7 +1523,7 @@ async fn dispatch(
                         .await?;
                     last_status = Some(status);
                 }
-                let policy = daemon.policy_view();
+                let policy = daemon.policy_view_for(ctx.principal);
                 if last_policy.as_ref() != Some(&policy) {
                     events.send(v1::event::Ev::Policy(policy.clone())).await?;
                     last_policy = Some(policy);
@@ -1931,7 +1931,7 @@ async fn dispatch(
             daemon.set_network_access_mode(r.mode.parse()?).await?;
             Resp::NetworkStatus(daemon.network_status())
         }
-        Req::PolicyGet(_) => Resp::Policy(daemon.policy_view()),
+        Req::PolicyGet(_) => Resp::Policy(daemon.policy_view_for(ctx.principal)),
         Req::Desk(r) => match r.op {
             Some(v1::desk_request::Op::Watch(true)) => {
                 crate::desk::watch(daemon, &events).await?;
@@ -1952,7 +1952,7 @@ async fn dispatch(
             // A window that cannot be opened is reported to whoever asked for
             // it, but the policy it was asked for stands.
             daemon.sync_web_window().await?;
-            Resp::Policy(daemon.policy_view())
+            Resp::Policy(daemon.policy_view_for(ctx.principal))
         }
 
         // ---------------------------------------------------------- terminal

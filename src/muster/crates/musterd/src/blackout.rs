@@ -55,6 +55,16 @@ impl Blackout {
         *self.desired.lock().unwrap().borrow()
     }
 
+    /// A blackout the owner turned `on` or off, with no panel to supervise.
+    #[cfg(test)]
+    pub(crate) fn fixed(on: bool) -> Self {
+        Self {
+            desired: Mutex::new(watch::channel(on).0),
+            observed: Default::default(),
+            task: Mutex::new(None),
+        }
+    }
+
     pub fn view(&self) -> DisplayBlackout {
         let enabled = *self.desired.lock().unwrap().borrow();
         let observation = self.observed.lock().unwrap();

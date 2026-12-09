@@ -883,6 +883,17 @@ impl Daemon {
         }
     }
 
+    /// The policy as `principal` may read it. This Mac's desk grants are its
+    /// owner's alone (ADR 0426): every other member, a network admin
+    /// included, reads them as absent, as it cannot ask for `DeskStatus`.
+    pub fn policy_view_for(&self, principal: muster_rpc::Principal) -> v1::Policy {
+        let mut view = self.policy_view();
+        if principal != muster_rpc::Principal::Local {
+            view.desk = None;
+        }
+        view
+    }
+
     pub fn set_policy(&self, view: &v1::Policy) -> Result<(), Error> {
         let roster = self.roster().read().unwrap();
         let mut current = self.policy().write().unwrap();

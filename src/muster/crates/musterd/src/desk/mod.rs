@@ -9,6 +9,7 @@
 pub(crate) mod store;
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use muster_core::policy::{DeskGrant, DeskPolicy, DesktopPairing, TargetState};
@@ -16,18 +17,34 @@ use muster_core::{DeviceId, DeviceKind};
 use muster_proto::v1::{self, desk_request::Op};
 use muster_rpc::EventSink;
 
+use crate::blackout::Blackout;
+use crate::locked_use::Owner;
 use crate::{Daemon, Error};
 use store::DeskStore;
 
-/// The desk lease generation. Every desk policy write bumps it, so a lease
-/// resolved before the write no longer matches, as the remote desktop's
-/// grant generation does.
+/// The desk lease generation and the desk's write lock.
 #[derive(Default)]
 pub(crate) struct Desk {
+    /// Every desk policy write bumps it, so a lease resolved before the
+    /// write no longer matches, as the remote desktop's grant generation
+    /// does.
     generation: AtomicU64,
+    /// Held across a whole desk write: the policy entry and the kv records
+    /// that go with it.
+    edits: Mutex<()>,
 }
 
+/// One desk write in progress. The kv writers in [`store`] take it, so
+/// their read-modify-writes never interleave with another write's.
+pub(crate) struct Edit<'a>(#[allow(dead_code)] MutexGuard<'a, ()>);
+
 impl Desk {
+    /// Waits for any other desk write to finish. The lock guards no data,
+    /// so a write that panicked leaves nothing to distrust.
+    pub(crate) fn edit(&self) -> Edit<'_> {
+        Edit(self.edits.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
     /// Bumps the generation and returns the new one.
     fn changed(&self) -> u64 {
         self.generation.fetch_add(1, Ordering::AcqRel) + 1
@@ -49,9 +66,17 @@ impl Desk {
 /// Whether the privacy cover, Locked Use or the blackout is up. Any of them
 /// keeps the desk out of this Mac.
 pub(crate) fn covered(daemon: &Daemon) -> bool {
-    daemon.covered()
-        || daemon.locked_use.active()
-        || daemon.blackout.as_ref().is_some_and(|b| b.enabled())
+    covered_by(
+        daemon.covered(),
+        &daemon.locked_use,
+        daemon.blackout.as_ref(),
+    )
+}
+
+/// [`covered`] from its parts: the privacy cover, Locked Use (open, or
+/// being changed) and the blackout the owner asked for.
+pub(crate) fn covered_by(cover: bool, locked_use: &Owner, blackout: Option<&Blackout>) -> bool {
+    cover || locked_use.active() || blackout.is_some_and(Blackout::enabled)
 }
 
 /// This Mac as authorization sees it, with the screen `locked` as the caller
@@ -146,22 +171,24 @@ pub(crate) async fn watch(daemon: &Daemon, events: &EventSink) -> Result<(), Err
     Ok(())
 }
 
-/// One of the local owner's writes. `Watch` is the caller's.
+/// One of the local owner's writes. `Watch` is the caller's. The whole
+/// operation holds the desk's write lock, so the checks it makes still hold
+/// when it writes.
 pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
+    let edit = daemon.desk.edit();
     let kv = DeskStore::new(daemon.store());
     let edited = match op {
         Op::Watch(_) => return Err(Error::Invalid("watch is not a write".into())),
         Op::AddMember(grant) => {
             let peer = device(&grant.device_id)?;
             let pairing = candidate(daemon, peer)?;
-            write(daemon, |desk| {
-                desk.grants.insert(peer, rights(&grant, pairing));
-                Ok(true)
+            let granted = write(daemon, |desk| {
+                Ok(upsert(desk, peer, rights(&grant, pairing)))
             })?;
-            kv.assign_color_slot(peer)?;
+            let (_, coloured) = kv.assign_color_slot(&edit, peer)?;
             // Adding the Mac answers its invite, if it sent one.
-            kv.take_invite(peer, now_ms())?;
-            true
+            let answered = kv.take_invite(&edit, peer, now_ms())?;
+            granted || coloured || answered
         }
         Op::AcceptInvite(grant) => {
             let peer = device(&grant.device_id)?;
@@ -172,11 +199,11 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
             // Only the inviting Mac: the other Macs it shares with stay out
             // until this Mac's owner adds them one by one.
             write(daemon, |desk| {
-                desk.grants.insert(peer, rights(&grant, pairing));
-                Ok(true)
+                Ok(upsert(desk, peer, rights(&grant, pairing)))
             })?;
-            kv.assign_color_slot(peer)?;
-            kv.take_invite(peer, now_ms())?;
+            kv.assign_color_slot(&edit, peer)?;
+            kv.take_invite(&edit, peer, now_ms())?;
+            // The invite is gone, whatever the entry was.
             true
         }
         Op::SetRights(grant) => {
@@ -196,15 +223,22 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
         Op::RemoveMember(id) => {
             let peer = device(&id)?;
             let removed = write(daemon, |desk| Ok(desk.grants.remove(&peer).is_some()))?;
-            kv.release_color_slot(peer)?;
-            removed
+            let released = kv.release_color_slot(&edit, peer)?;
+            removed || released
         }
-        Op::DeclineInvite(id) => kv.take_invite(device(&id)?, now_ms())?,
+        Op::DeclineInvite(id) => kv.take_invite(&edit, device(&id)?, now_ms())?,
     };
+    drop(edit);
     if edited {
         let _ = daemon.changed.send(());
     }
     Ok(())
+}
+
+/// Stores `next` as `peer`'s entry, answering whether that changed it. An
+/// identical entry, the same rights under the same pairing, is no write.
+fn upsert(desk: &mut DeskPolicy, peer: DeviceId, next: DeskGrant) -> bool {
+    desk.grants.insert(peer, next) != Some(next)
 }
 
 fn device(hex: &str) -> Result<DeviceId, Error> {
@@ -240,7 +274,8 @@ fn candidate(daemon: &Daemon, peer: DeviceId) -> Result<DesktopPairing, Error> {
 
 /// Applies `edit` to the desk policy and, when it changed something,
 /// persists the whole policy and bumps the lease generation. The caller
-/// tells watchers once its other records are written too.
+/// holds the desk's write lock and tells watchers once its other records
+/// are written too.
 fn write(
     daemon: &Daemon,
     edit: impl FnOnce(&mut DeskPolicy) -> Result<bool, Error>,

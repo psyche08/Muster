@@ -770,7 +770,8 @@ message Policy {
   optional bool offer_network = 8; // absent retains the existing open-port offer
   ServiceGrants service_grants = 9;
   // Read-only here: written only through DeskRequest. PolicySetRequest
-  // ignores it and keeps the stored one (ADR 0426).
+  // ignores it and keeps the stored one. Only the local principal sees it;
+  // other members read it as absent (ADR 0426).
   DeskPolicy desk = 10;
 }
 

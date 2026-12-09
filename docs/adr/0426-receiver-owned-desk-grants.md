@@ -95,11 +95,15 @@ adapter arrive in later slices.
   instead of a `locked` flag. `locked_use::Owner::active()` uses `try_lock`,
   so it can be called from code that already holds the Locked Use state and
   reads as covered while that state is being changed (fail-closed for desk;
-  no other permission reads `covered`).
+  no other permission reads `covered`). `desk::covered_by` takes the three
+  covers as parts, so each is tested on its own.
 - `Policy.desk = 10` shows this Mac's desk policy without the pairing
-  binding. **`set_policy` carries the stored `desk` over** whatever the
-  client sends, exactly as it carries remote desktop grants over, and does not
-  bump the desk lease generation.
+  binding, **to the local principal only**. `Daemon::policy_view_for`
+  leaves it out for every other member, a network admin included, in the
+  `DeviceWatch` stream and the `PolicyGet` and `PolicySet` replies: the
+  receiver's grants are read where they are written. **`set_policy` carries
+  the stored `desk` over** whatever the client sends, exactly as it carries
+  remote desktop grants over, and does not bump the desk lease generation.
 - `Request.desk = 346` (`DeskRequest`) answered by `Response.desk = 346`
   (`DeskStatus`); `Event.desk = 346` streams `DeskStatus` while
   `DeskRequest.watch` is `true`, on every change and when an invite expires,
@@ -116,19 +120,31 @@ adapter arrive in later slices.
   - `accept_invite`: needs a pending, unexpired invite from that Mac and
     grants **that Mac only**, with the rights the owner chose;
   - `decline_invite`: deletes the invite and grants nothing.
-- Every desk write persists the whole `LocalPolicy`, bumps the desk lease
-  generation (`desk::Desk`, like the remote desktop's
-  `Permissions::changed`) and fires `daemon.changed`. Unchanged writes do
-  neither.
+- Every desk write that changes an entry persists the whole `LocalPolicy`
+  and bumps the desk lease generation (`desk::Desk`, like the remote
+  desktop's `Permissions::changed`). Unchanged writes do neither: an
+  `add_member` or `accept_invite` with the rights and pairing the entry
+  already has is no policy write, so a repeated Add never revokes a visitor.
+  `daemon.changed` fires when any desk record changed (an entry, a colour
+  slot or an invite).
+- **One desk write at a time.** `desk::Desk` holds a write lock; `apply`
+  takes it for the whole operation (checks, policy write and kv records),
+  and every kv writer in `store.rs` needs its `Edit` token, so S8's invite
+  receiver takes it too. Reads (`status`, the watch) take nothing and never
+  write. Without it, two requests' read-modify-writes of one kv record
+  could lose a colour slot or bring an answered invite back.
 - `musterd/src/desk/store.rs` keeps the kv records that are not grants:
-  `desk.invites` (one per Mac, a newer one replaces it, dropped 24 hours
-  after it arrived) and `desk.color_slots` (the lowest free slot, assigned
-  when a Mac is added and freed only when it is removed, so colours never
-  shift when another Mac joins). Receiving invites is the desk service's
-  (S8); the store already keeps them.
+  `desk.invites` (one per Mac, a newer one replaces it, hidden 24 hours
+  after it arrived and dropped by the next write) and `desk.color_slots`
+  (the lowest free slot, assigned when a Mac is added and freed only when it
+  is removed, so colours never shift when another Mac joins). Receiving
+  invites is the desk service's (S8); the store already keeps them.
 - `DeskStatus` carries values and codes only (no display text). Field
   numbers 2–4 and 6–8 of `DeskStatus` and 2 and 8 onwards of `DeskRequest`
   are left for later desk slices.
+- The Swift (`muster.pb.swift`) and HarmonyOS (`ets/proto/muster.{js,d.ts}`)
+  bindings are regenerated with the pinned generators.
+- `docs/SECURITY.md` §5 states the desk branch of `authorize`.
 
 ### Proto numbers
 
@@ -155,6 +171,12 @@ and `origin` branch (41 refs): `Request`/`Response`/`Event` 346 and
   owner may toggle without noticing the Mac was paired again.
 - **Locking Locked Use's state to read `active()`.** Rejected: some callers
   of `authorize` run while that state is held; `try_lock` cannot deadlock.
+- **Pruning expired invites as they are read.** Rejected: the watch reads on
+  every change, and a read that writes can overwrite a concurrent answer.
+  Reads filter by time instead.
+- **Showing `Policy.desk` to network admins.** Rejected: every
+  `DeskRequest`, its status included, is local-only, and nothing remote
+  needs the grants. A member's admin cannot write them either way.
 
 ## Consequences
 
@@ -163,7 +185,8 @@ and `origin` branch (41 refs): `Request`/`Response`/`Event` 346 and
 - A locked Mac can only receive pointer placement, whatever
   `allow_locked_control` says; a covered Mac receives nothing.
 - The Access page can never drop or forge desk grants. It shows them read
-  only (S18).
+  only (S18), for this Mac only: another Mac's policy reaches the app
+  without them.
 - Until the desk service lands, `run_active` is `false`, so `Input`,
   `Clipboard` and `PointerPlacement` are refused everywhere; `Displays`
   passes only for a held right on an uncovered Mac, and no request asks for
@@ -224,6 +247,36 @@ and `origin` branch (41 refs): `Request`/`Response`/`Event` 346 and
   their workspace dependents, because other worktrees share the target
   directory.
 
+### Run after the review fixes (2026-12-09, macOS build Mac)
+
+- `cargo check -p muster-core -p muster-proto -p musterd --tests`: pass, no
+  warnings. `cargo clippy -p muster-core -p muster-proto -p musterd
+  --tests`: no warnings in the changed code; the same warnings in untouched
+  code as above.
+- `cargo test -p musterd --lib -- desk::
+  locked_use::tests::active_from_challenge_to_end_and_while_being_changed`
+  (13 tests, five runs): pass. Added or extended:
+  `desk::tests::concurrent_desk_writes_keep_every_record` (it fails in its
+  first round when `apply` is given an unshared lock: an answered invite
+  comes back), `desk::tests::desk_watch_pushes_when_an_invite_expires`,
+  `desk::tests::desk_policy_shown_to_the_local_owner_only`,
+  `desk::tests::any_cover_keeps_the_desk_out`,
+  `locked_use::tests::active_from_challenge_to_end_and_while_being_changed`;
+  `desk_requests_write_grants_and_bump_generation` and
+  `accept_invite_grants_the_inviting_mac_only` now assert that an identical
+  add or accept leaves the lease generation alone; the store tests cover
+  the read-only expiry and the `Edit` token.
+- `src/native/harmonyos/muster/scripts/gen-protos.sh` with protobufjs-cli
+  1.3.3 and protobufjs 7: only desk additions and the `Request`, `Response`
+  and `Event` oneof lists changed. The HarmonyOS app was not built.
+- `scripts/gen-protos.sh` (protoc-gen-swift 1.38.1) after the `Policy.desk`
+  comment change: only that comment changed. `swift build --target
+  MusterCore`: pass.
+- `cargo fmt -p muster-core -p muster-proto -p musterd --check`: only the two
+  pre-existing differences. `scripts/check-public-content.py`,
+  `scripts/check-i18n.py`, `src/muster/scripts/check-layers.py` and
+  `scripts/check-adr.sh origin/main`: pass.
+
 ### Coordinator checks still to run
 
 Plan block C (including `cargo clippy --workspace --tests` with
@@ -232,7 +285,9 @@ Plan block C (including `cargo clippy --workspace --tests` with
 `MusterCoreTests`), X+ios and L+swift. The existing tests whose
 `TargetState` literals changed (`policy` locked tests, `web.rs` window
 grants, Locked Use, Multica, remote desktop permissions) were compiled but
-not run here.
+not run here, nor were the existing `DeviceWatch` and `PolicyGet` tests in
+`musterd/tests` and `muster-app-core`. The HarmonyOS build (`hvigor`) with
+the regenerated bindings is not run by any slice author.
 
 ### Devices
 

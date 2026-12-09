@@ -3706,7 +3706,8 @@ public nonisolated struct Muster_V1_Policy: @unchecked Sendable {
   public mutating func clearServiceGrants() {_uniqueStorage()._serviceGrants = nil}
 
   /// Read-only here: written only through DeskRequest. PolicySetRequest
-  /// ignores it and keeps the stored one (ADR 0426).
+  /// ignores it and keeps the stored one. Only the local principal sees it;
+  /// other members read it as absent (ADR 0426).
   public var desk: Muster_V1_DeskPolicy {
     get {_storage._desk ?? Muster_V1_DeskPolicy()}
     set {_uniqueStorage()._desk = newValue}

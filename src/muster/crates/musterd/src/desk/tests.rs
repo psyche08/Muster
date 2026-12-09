@@ -131,9 +131,13 @@ async fn desk_requests_write_grants_and_bump_generation() {
     assert_eq!(daemon.desk.generation(), start + 1);
     // Persisted with the rest of the policy.
     assert_eq!(daemon.store().policy().unwrap().desk, desk(daemon));
-    // Adding it again replaces the entry and keeps its colour.
+    // Adding the same entry again writes nothing, so no lease is revoked.
+    apply(daemon, Op::AddMember(entry(f.mac_b, true, false, true))).unwrap();
+    assert_eq!(daemon.desk.generation(), start + 1);
+    // Adding it with other rights replaces the entry and keeps its colour.
     apply(daemon, Op::AddMember(entry(f.mac_b, true, true, false))).unwrap();
     assert!(desk(daemon).grants[&f.mac_b].clipboard);
+    assert_eq!(daemon.desk.generation(), start + 2);
     apply(daemon, Op::AddMember(entry(f.mac_c, true, false, false))).unwrap();
     let slots = DeskStore::new(daemon.store()).color_slots().unwrap();
     assert_eq!((slots[&f.mac_b], slots[&f.mac_c]), (0, 1));
@@ -192,17 +196,9 @@ async fn desk_requests_write_grants_and_bump_generation() {
 async fn accept_invite_grants_the_inviting_mac_only() {
     let f = fixture().await;
     let daemon = &f.daemon;
-    let kv = DeskStore::new(daemon.store());
     let received_unix_ms = now_ms();
     for (peer, id) in [(f.mac_b, 1), (f.mac_c, 2)] {
-        kv.put_invite(
-            peer,
-            Invite {
-                id,
-                received_unix_ms,
-            },
-        )
-        .unwrap();
+        invite(daemon, peer, id, received_unix_ms);
     }
     assert!(desk(daemon).grants.is_empty());
     assert_eq!(status(daemon).unwrap().invites.len(), 2);
@@ -237,6 +233,58 @@ async fn accept_invite_grants_the_inviting_mac_only() {
     assert!(status(daemon).unwrap().invites.is_empty());
     assert!(!desk(daemon).grants.contains_key(&f.mac_c));
     assert_eq!(daemon.desk.generation(), start + 1);
+
+    // A new invite from a member, accepted with the rights it already has,
+    // answers the invite and leaves the grant and its lease alone.
+    invite(daemon, f.mac_b, 3, now_ms());
+    apply(daemon, Op::AcceptInvite(entry(f.mac_b, true, true, false))).unwrap();
+    assert!(status(daemon).unwrap().invites.is_empty());
+    assert_eq!(daemon.desk.generation(), start + 1);
+    daemon.shutdown().await;
+}
+
+fn invite(daemon: &Daemon, peer: DeviceId, id: u64, received_unix_ms: u64) {
+    DeskStore::new(daemon.store())
+        .put_invite(
+            &daemon.desk.edit(),
+            peer,
+            Invite {
+                id,
+                received_unix_ms,
+            },
+        )
+        .unwrap();
+}
+
+/// Desk writes from concurrent requests never lose each other's records:
+/// each Mac keeps its own colour, and an answered invite stays answered.
+#[tokio::test]
+async fn concurrent_desk_writes_keep_every_record() {
+    let f = fixture().await;
+    let daemon = &f.daemon;
+    for round in 0..20 {
+        invite(daemon, f.mac_b, round, now_ms());
+        invite(daemon, f.mac_c, round, now_ms());
+        std::thread::scope(|threads| {
+            let add =
+                threads.spawn(|| apply(daemon, Op::AddMember(entry(f.mac_b, true, false, false))));
+            let accept = threads
+                .spawn(|| apply(daemon, Op::AcceptInvite(entry(f.mac_c, true, false, false))));
+            let read = threads.spawn(|| status(daemon));
+            add.join().unwrap().unwrap();
+            accept.join().unwrap().unwrap();
+            read.join().unwrap().unwrap();
+        });
+        let shown = status(daemon).unwrap();
+        assert!(shown.invites.is_empty(), "round {round}");
+        let mut slots: Vec<_> = shown.color_slots.values().copied().collect();
+        slots.sort();
+        assert_eq!(slots, [0, 1], "round {round}");
+        assert_eq!(desk(daemon).grants.len(), 2);
+        for peer in [f.mac_b, f.mac_c] {
+            apply(daemon, Op::RemoveMember(peer.to_hex())).unwrap();
+        }
+    }
     daemon.shutdown().await;
 }
 
@@ -322,7 +370,31 @@ async fn desk_watch_streams_changes_and_ends_with_ack() {
     daemon.shutdown().await;
 }
 
-/// Another member cannot read or write this Mac's desk, its watch included.
+/// An invite expiring changes the status with no write: the watch pushes
+/// it without the invite.
+#[tokio::test]
+async fn desk_watch_pushes_when_an_invite_expires() {
+    let f = fixture().await;
+    let daemon = &f.daemon;
+    // Received almost a day ago: it expires about a second from now.
+    invite(daemon, f.mac_b, 1, now_ms() + 1_000 - store::INVITE_TTL_MS);
+    let local = client(daemon, Principal::Local);
+    let mut watch = local.start(request(Op::Watch(true))).await.unwrap();
+    let first = next(&mut watch).await;
+    assert_eq!(first.invites.len(), 1);
+    let generation = daemon.desk.generation();
+    let expired = next(&mut watch).await;
+    assert!(expired.invites.is_empty());
+    assert!(now_ms() >= first.invites[0].expires_unix_ms);
+    assert_eq!(expired.policy, first.policy);
+    assert_eq!(daemon.desk.generation(), generation);
+    watch.cancel().await;
+    assert!(matches!(watch.finish().await, Ok(Resp::Ack(_))));
+    daemon.shutdown().await;
+}
+
+/// Another member cannot read or write this Mac's desk through
+/// `DeskRequest`, its watch included.
 #[tokio::test]
 async fn desk_requests_refused_from_a_member() {
     let f = fixture().await;
@@ -350,6 +422,64 @@ async fn desk_requests_refused_from_a_member() {
     }
     assert!(desk(daemon).grants.is_empty());
     daemon.shutdown().await;
+}
+
+/// The policy shows the desk to this Mac's owner only. Every other member
+/// reads it as absent, in its device watch too; the view does not look at
+/// roles, so a network admin's `PolicyGet` gets the same.
+#[tokio::test]
+async fn desk_policy_shown_to_the_local_owner_only() {
+    let f = fixture().await;
+    let daemon = &f.daemon;
+    apply(daemon, Op::AddMember(entry(f.mac_c, true, false, true))).unwrap();
+    let shown = Some(view(&desk(daemon)));
+    assert_eq!(daemon.policy_view_for(Principal::Local).desk, shown);
+    let remote = daemon.policy_view_for(Principal::Remote(f.mac_b));
+    assert_eq!(remote.desk, None);
+    assert_eq!(
+        v1::Policy {
+            desk: None,
+            ..daemon.policy_view()
+        },
+        remote
+    );
+
+    for (principal, expected) in [
+        (Principal::Local, shown),
+        (Principal::Remote(f.mac_b), None),
+    ] {
+        let mut watch = client(daemon, principal)
+            .start(Req::DeviceWatch(v1::DeviceWatchRequest {}))
+            .await
+            .unwrap();
+        let policy = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match watch.events.recv().await.expect("device stream") {
+                    v1::event::Ev::Policy(policy) => break policy,
+                    _ => continue,
+                }
+            }
+        })
+        .await
+        .expect("policy in time");
+        assert_eq!(policy.desk, expected, "{principal:?}");
+        watch.cancel().await;
+        assert!(matches!(watch.finish().await, Ok(Resp::Ack(_))));
+    }
+    daemon.shutdown().await;
+}
+
+/// Each cover keeps the desk out on its own: the blackout counts as soon as
+/// the owner asks for it. Locked Use's part is in `locked_use::tests`.
+#[test]
+fn any_cover_keeps_the_desk_out() {
+    let idle = crate::locked_use::Owner::new(None);
+    let (on, off) = (Blackout::fixed(true), Blackout::fixed(false));
+    assert!(!covered_by(false, &idle, None));
+    assert!(!covered_by(false, &idle, Some(&off)));
+    assert!(covered_by(false, &idle, Some(&on)));
+    assert!(covered_by(true, &idle, None));
+    assert!(covered_by(true, &idle, Some(&off)));
 }
 
 #[tokio::test]
