@@ -82,8 +82,9 @@ once per local calendar day. TestFlight installations never remind.
   **Update** opens the OTA page. `version` is display only.
   `package-ota.py` writes this file from the packaged `Info.plist`; publish
   it with the manifest and page.
-- **Android and HarmonyOS** list the ten newest releases of
-  `psyche08/Muster` through the GitHub API.
+- **Android and HarmonyOS** read the releases of `psyche08/Muster` through
+  the GitHub API, ten to a page and newest first, until a page carries
+  their package (at most five pages).
   - The newest `v<x.y.z>` release that is neither a draft nor a prerelease
     and carries `Muster-<x.y.z>-android.apk` or
     `Muster-<x.y.z>-harmonyos.hap` is compared with the installed version

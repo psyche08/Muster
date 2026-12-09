@@ -36,15 +36,20 @@ Android and HarmonyOS version names to it).
   - Without `--publish` it only checks and stages.
 - **Android release signing.** The release build type signs with a key read
   from the properties file named by `MUSTER_ANDROID_SIGNING`, which stays on
-  the release Mac outside the repository. Without that file the release APK
-  is unsigned, so the publisher refuses it.
-- **Reminder source.** On Android and HarmonyOS the reminder now lists the
-  repository's ten newest releases through
+  the release Mac outside the repository. A relative `storeFile` is resolved
+  beside that file, not inside the repository. A missing file, keystore or
+  key fails the build with a message naming it. Without the variable the
+  release APK is unsigned, so the publisher refuses it.
+- **Reminder source.** On Android and HarmonyOS the reminder now reads the
+  repository's release list through
   `api.github.com/repos/psyche08/Muster/releases`, using the same DoH,
   verified-HTTPS, no-proxy and no-redirect client as before.
-  - It takes the highest `v<x.y.z>` release that is neither a draft nor a
-    prerelease and whose assets include this platform's package in the
-    `uploaded` state.
+  - It reads pages of ten releases, newest first, until a page carries this
+    platform's package. It stops at the last page, after five pages, or
+    after 1 MiB in all.
+  - On that page it takes the highest `v<x.y.z>` release that is neither a
+    draft nor a prerelease and whose assets include this platform's package
+    in the `uploaded` state.
   - It reminds when that version is higher than the installed version name.
   - **Update** opens `github.com/psyche08/Muster/releases/tag/v<x.y.z>`,
     built from the compiled-in repository and the checked version, never
@@ -96,8 +101,9 @@ Android and HarmonyOS version names to it).
     people who install with `hdc` or DevEco onto a listed phone.
   - Phones the profile does not list need AppGallery distribution, which is
     out of scope here.
-- A release published without a phone package still lets phones find the
-  newest earlier release that has one.
+- A run of releases published without a phone package (Mac-only hotfixes,
+  for example) still lets phones find the newest earlier release that has
+  one, within the newest 50 releases.
 
 ## Verification
 
@@ -105,8 +111,9 @@ Android and HarmonyOS version names to it).
   - `cargo test -p muster-app-core --lib -- app_update update_reminder`
     covers the release-list parser: drafts, prereleases, packages still
     uploading, malformed tags, out-of-order versions and the size limit. It
-    also covers product-version comparison, the page that is opened, and the
-    unchanged iOS path.
+    also covers paging past full pages of Mac-only releases, the shared byte
+    budget, the stop at a short page and at the page limit, product-version
+    comparison, the page that is opened, and the unchanged iOS path.
   - `python3 -m unittest scripts/tests/test_publish_phone_release.py` covers
     tag parsing, asset names (checked against `app_update.rs`), `SHA256SUMS`
     merging and the HAP version name.
@@ -114,7 +121,9 @@ Android and HarmonyOS version names to it).
   resolved `api.github.com` through DoH and parsed the real release list,
   about 50 KiB for ten releases. It reported that no release carries an
   Android or HarmonyOS package yet, which is correct. iOS returned 404,
-  because `ios/version.json` is published with the next iOS OTA release.
+  because `ios/version.json` is published with the next iOS OTA release. A
+  second run with paging read page 1 (ten releases, 51,499 bytes) and an
+  empty page 2, then stopped.
 - **Publisher dry runs** against the existing `v1.6.1` release:
   - It refused a debug-signed APK, a version name that differs from the tag,
     and a missing release.
@@ -123,7 +132,10 @@ Android and HarmonyOS version names to it).
   - Nothing was uploaded.
 - **Gradle.** `./gradlew :app:signingReport` shows no release signing
   config without `MUSTER_ANDROID_SIGNING`. With a stand-in properties file
-  it shows the `release` config. `assembleRelease` was not built.
+  naming a relative `storeFile`, it shows the `release` config with the
+  keystore beside that file. A missing `keyAlias`, keystore or properties
+  file each failed with a message naming it. `assembleRelease` was not
+  built.
 - **HarmonyOS signing.** The integration session reported that on 2026-12-09
   a HAP signed with the owner's release certificate and `internaltesting`
   profile installed with `hdc` and launched on the owner's HarmonyOS phone.

@@ -8,10 +8,20 @@ plugins {
 
 // Release signing (ADR 0419). The keystore and its passwords stay on the
 // release Mac, outside the repository, in a properties file (storeFile,
-// storePassword, keyAlias, keyPassword) named by MUSTER_ANDROID_SIGNING.
-// Without it the release APK is unsigned, and the GitHub publisher refuses it.
+// storePassword, keyAlias, keyPassword) named by MUSTER_ANDROID_SIGNING; a
+// relative storeFile is found beside that file. Without it the release APK
+// is unsigned, and the GitHub publisher refuses it.
+class ReleaseKey(val storeFile: File, val storePassword: String, val keyAlias: String, val keyPassword: String)
+
 val releaseSigning = providers.environmentVariable("MUSTER_ANDROID_SIGNING").orNull?.let { path ->
-    Properties().apply { file(path).inputStream().use { load(it) } }
+    val source = File(path).absoluteFile
+    if (!source.isFile) throw GradleException("MUSTER_ANDROID_SIGNING: $source is not a file")
+    val values = Properties().apply { source.inputStream().use { load(it) } }
+    fun required(key: String): String = values.getProperty(key)?.takeIf { it.isNotBlank() }
+        ?: throw GradleException("MUSTER_ANDROID_SIGNING: $source does not set $key")
+    val store = source.parentFile.resolve(required("storeFile"))
+    if (!store.isFile) throw GradleException("MUSTER_ANDROID_SIGNING: keystore $store is not a file")
+    ReleaseKey(store, required("storePassword"), required("keyAlias"), required("keyPassword"))
 }
 
 android {
@@ -29,10 +39,10 @@ android {
     signingConfigs {
         if (releaseSigning != null) {
             create("release") {
-                storeFile = file(releaseSigning.getProperty("storeFile"))
-                storePassword = releaseSigning.getProperty("storePassword")
-                keyAlias = releaseSigning.getProperty("keyAlias")
-                keyPassword = releaseSigning.getProperty("keyPassword")
+                storeFile = releaseSigning.storeFile
+                storePassword = releaseSigning.storePassword
+                keyAlias = releaseSigning.keyAlias
+                keyPassword = releaseSigning.keyPassword
             }
         }
     }
