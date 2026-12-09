@@ -106,9 +106,17 @@ Sources (paths below Flowbar's Sources/Flowbar/)
     S13  per-Mac dim and restore results
   Universal/DeskArranger.swift
     S5   muster-desk arrange.rs: the deterministic arranger
-  Universal/DeskClipboard.swift, Universal/DeskClipboardWorker.swift
-    S11  muster-desk clipboard.rs and muster-panel --desk-pasteboard: clipboard
-         transfer rules and an isolated pasteboard worker
+  Universal/DeskClipboard.swift
+    S11  muster-desk clipboard.rs: the types a desk sends, the 8 MiB and
+         32-item bounds, in-order reassembly, and the pasteboard watcher
+         that keeps every representation, skips concealed and transient
+         copies and never echoes a remote write
+    S11  MusterMacShim Sources/Desk/Pasteboard.m: reading each item's
+         representations and writing a received clip as new items
+  Universal/DeskClipboardWorker.swift
+    S11  muster-platform macos/pasteboard.rs (muster-panel
+         --desk-pasteboard): every pasteboard call isolated in a child
+         process on its own main thread
   Views/DisplaySectionView.swift, Views/UniversalDeskView.swift,
   Views/MenuContentView.swift
     S16-S18  design ideas only (the display detail line, the desk map, the
@@ -116,7 +124,9 @@ Sources (paths below Flowbar's Sources/Flowbar/)
 
 Tests (paths below Flowbar's Tests/FlowbarTests/)
 
-  UniversalControlTests.swift   S2, S3, S6, S8, S10, S11, S13
+  UniversalControlTests.swift   S2, S3, S6, S8, S10, S11 (muster-desk
+                                clipboard/tests.rs, muster-platform
+                                tests/pasteboard.rs), S13
   DeskArrangerTests.swift       S5
   DisplayControllerTests.swift  S1, S12 (muster-platform
                                 tests/monitors_helper.rs)

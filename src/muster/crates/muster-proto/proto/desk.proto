@@ -111,3 +111,11 @@ message LockRequest { uint64 id = 1; }
 message Invite { uint64 id = 1; }
 message ClipHeader { uint64 id = 1; uint64 total_len = 2; uint32 item_count = 3; bytes epoch = 4; }  // ≤ 8 MiB, ≤ 32 items; epoch = sender's run epoch (§6.3)
 message ClipChunk { uint64 offset = 1; bytes data = 2; bool last = 3; }
+// What a clip stream carries (ADR 0431): its chunks' data, in offset order,
+// is one encoded ClipPayload of exactly `ClipHeader.total_len` bytes with
+// `item_count` items. The 8 MiB bound is on the representations' bytes;
+// `total_len` adds their encoding (at most 64 KiB more). musterd and its
+// pasteboard helper pass clips to each other in the same encoding.
+message ClipPayload { repeated ClipItem items = 1; }
+message ClipItem { repeated ClipRepresentation representations = 1; }  // one pasteboard item, ≤ 6 representations
+message ClipRepresentation { string uti = 1; bytes data = 2; }        // a pasteboard type and its bytes
