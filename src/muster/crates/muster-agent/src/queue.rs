@@ -583,7 +583,11 @@ pub fn display_matches(provider: Option<Provider>, submitted: &str, preview: &st
         return false;
     }
     let links = crate::receipt::unwrap_url_links(preview);
-    matches(&links) || matches(&crate::codex::display_prompt(&links))
+    let plain = crate::codex::composer_plain(preview);
+    matches(&links)
+        || matches(&crate::codex::display_prompt(&links))
+        || matches(&plain)
+        || matches(&crate::receipt::unwrap_url_links(&plain))
 }
 
 pub fn normalize(text: &str) -> String {
@@ -693,6 +697,45 @@ mod tests {
                 "already queued is not newly accepted"
             );
         }
+    }
+
+    /// A prompt queued while a turn runs keeps the composer's Markdown
+    /// escapes in the server queue; only the new item for this thread with
+    /// the same decoded text confirms.
+    #[test]
+    fn an_escaped_server_queue_item_confirms_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = rusqlite::Connection::open(dir.path().join("queue_1.sqlite")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE queued_items (id TEXT, thread_id TEXT, payload_json TEXT, queue_order INTEGER, created_at_ms INTEGER);").unwrap();
+        let home = dir.path().to_owned();
+        let reader = std::sync::Mutex::new(Reader::default());
+        let source: Source =
+            Arc::new(move || read_session(&mut reader.lock().unwrap(), &home, "s"));
+        let text = "Check `ls -la`\n\n- then report";
+        let admission = Admission::new(source.clone(), "codex", text).unwrap();
+        let insert = |id: &str, thread: &str, text: &str| {
+            let payload = serde_json::json!({"input":[{"type":"text","text":text}]}).to_string();
+            db.execute(
+                "INSERT INTO queued_items VALUES (?1,?2,?3,0,0)",
+                [id, thread, payload.as_str()],
+            )
+            .unwrap();
+        };
+        let encoded = "Check \\`ls -la\\`\\\n\\\n\\- then report";
+        insert("other", "t", encoded);
+        assert!(!admission.confirmed(), "another thread cannot confirm");
+        insert("partial", "s", "Check \\`ls -la\\`");
+        assert!(!admission.confirmed(), "a different prompt cannot confirm");
+        insert("new", "s", encoded);
+        assert!(admission.confirmed());
+        let claude = Admission::new(source.clone(), "claude", text).unwrap();
+        insert("again", "s", encoded);
+        assert!(!claude.confirmed(), "Claude text is compared exactly");
+        let baseline = Admission::new(source, "codex", text).unwrap();
+        assert!(
+            !baseline.confirmed(),
+            "already queued is not newly accepted"
+        );
     }
 
     #[test]
