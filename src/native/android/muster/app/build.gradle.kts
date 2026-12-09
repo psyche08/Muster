@@ -24,6 +24,9 @@ android {
         targetSdk = 35
         versionCode = 4
         versionName = "1.6.1"
+        // Only arm64-v8a is shipped; this also drops the other ABIs that
+        // dependencies bring (ADR 0420).
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {

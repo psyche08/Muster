@@ -25,7 +25,8 @@ android {
             }
         }
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            // Only arm64-v8a is shipped (ADR 0420).
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
