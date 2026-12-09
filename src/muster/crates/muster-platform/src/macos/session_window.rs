@@ -3,7 +3,7 @@ use super::{ax::Element, native_app::cli_session_from_url};
 use muster_agent::{
     Error,
     native_navigation::restore::{Inspection, Navigation},
-    native_scan::{inspection_window, preferred_window},
+    native_scan::{inspection_window, merge_windows, preferred_window},
     profile::Controls,
 };
 
@@ -39,12 +39,17 @@ pub(super) fn sole(app: &Element, root: &Element) -> bool {
 
 pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result<Element, Error> {
     // A failed read is kept apart from an empty list (ADR 0343 D5).
-    let (mut windows, read_error) = match app.attribute_result("AXWindows") {
+    let (listed, read_error) = match app.attribute_result("AXWindows") {
         Ok(value) => (Element::elements_of(&value), None),
         Err(code) => (Vec::new(), Some(code)),
     };
     let focused = app.element("AXFocusedWindow");
     let main = app.element("AXMainWindow");
+    // AXWindows leaves out a window on another Space that the app still
+    // names as focused or main (ADR 0414); `sole` counts them too.
+    let mut windows = merge_windows(listed, focused.as_ref(), main.as_ref(), |w| {
+        w.role() == "AXWindow"
+    });
     let eligible = holds_sessions;
     let selected = if let Some(target) = inspection {
         let pid = app
@@ -97,6 +102,13 @@ pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result
         use muster_agent::ax_engine::failure::Context;
         use muster_agent::ax_engine::frame::{FrameState, Windows};
         let usable: Vec<_> = windows.iter().filter(|w| eligible(w)).collect();
+        // The window server's counts tell windows on another Space from
+        // none at all; read only when Accessibility listed nothing.
+        let (on_screen, off_screen) = windows
+            .is_empty()
+            .then(|| app.pid().and_then(super::input::window_server_windows))
+            .flatten()
+            .unwrap_or_default();
         let facts = Windows {
             read_error,
             listed: windows.len(),
@@ -105,18 +117,22 @@ pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result
                 .iter()
                 .filter(|w| w.bool("AXMinimized") == Some(true))
                 .count(),
+            on_screen,
+            off_screen,
         };
         let locked = super::lock::session_state().is_some_and(|s| s.screen_locked || !s.login_done);
         let state = FrameState::of(locked, &facts, inspection.is_some());
         let failure = state.failure();
         // The caller reports the refusal; this records which case it was.
         log::debug!(
-            "{} frame={} windows={} eligible={} minimized={}",
+            "{} frame={} windows={} eligible={} minimized={} on_screen={} off_screen={}",
             failure.line(&Context::default()),
             state.name(),
             facts.listed,
             facts.eligible,
-            facts.minimized
+            facts.minimized,
+            facts.on_screen,
+            facts.off_screen
         );
         failure.into_error(state.message())
     })

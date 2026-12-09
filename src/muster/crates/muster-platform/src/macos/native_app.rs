@@ -9,6 +9,8 @@
 //! between reading and writing; nothing is retried after a write that may
 //! have taken effect. Locked-screen operation depends on the P0 check.
 
+use muster_agent::ax_engine::failure::Class;
+use muster_agent::ax_engine::settle;
 use muster_agent::ax_engine::surface::Look;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -843,9 +845,26 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
         }
         permit.check(self.generation())?;
         muster_agent::native_navigation::restore::dispatch(false);
-        control.press().map_err(|code| {
-            Error::Unavailable(format!("AX navigation failed ({code}); not retried"))
-        })
+        let pressed = control.press_timed();
+        match pressed.failure("navigation_press") {
+            None => Ok(()),
+            // No submission happened either way; the message says whether
+            // the view may have switched.
+            Some(failure) => {
+                log::info!("{}", failure.line(&Default::default()));
+                let code = failure.code.unwrap_or_default();
+                Err(Error::Unavailable(
+                    if failure.class == Class::UnknownOutcome {
+                        format!(
+                            "AX navigation reported status {code} after {} ms and may have switched the view; not retried",
+                            pressed.elapsed.as_millis()
+                        )
+                    } else {
+                        format!("AX navigation failed ({code}); not retried")
+                    },
+                ))
+            }
+        }
     }
     async fn navigate(
         &self,
@@ -906,11 +925,7 @@ pub async fn select_session(
         let mut trace = Trace::new("select", profile.app.provider, &session);
         let start =
             codesign::process_start(pid).ok_or_else(|| Error::NotFound(format!("pid {pid}")))?;
-        if !ax::trusted() || !codesign::process_satisfies(pid, &profile.app.requirement()) {
-            return Err(Error::Unavailable(
-                "desktop Accessibility identity check failed".into(),
-            ));
-        }
+        admission(profile, pid)?;
         let app = Element::application(pid);
         app.enable_manual_accessibility();
         let focus = super::events::foreground_owner();
@@ -1824,6 +1839,41 @@ unsafe impl Send for NativeAppController {}
 unsafe impl Sync for NativeAppController {}
 
 impl NativeAppController {
+    /// The pending card as a settle judges it: present when it is still
+    /// `interaction`, fingerprinted by its id and offered options.
+    fn card_look(&self, interaction: &str, complete: bool) -> settle::Look {
+        use std::hash::{Hash, Hasher};
+        let shared = self.shared.lock().unwrap();
+        let card = shared
+            .interaction
+            .as_ref()
+            .filter(|i| i.id == interaction)
+            .map(|i| {
+                let mut hash = std::collections::hash_map::DefaultHasher::new();
+                i.id.hash(&mut hash);
+                for (title, _) in &shared.options {
+                    title.hash(&mut hash);
+                }
+                hash.finish()
+            });
+        settle::Look {
+            complete,
+            card,
+            ..Default::default()
+        }
+    }
+
+    /// The composer's button as a settle judges it, from one bounded
+    /// capture of `web_area`.
+    fn stop_look(&self, web_area: &Element, budget: Duration) -> settle::Look {
+        let controls = find_controls_with_budget(self.profile, web_area, budget);
+        settle::Look {
+            complete: controls.stop.is_none(),
+            stop_shown: controls.composer_button == ComposerButton::Stop,
+            card: None,
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn attach(
         profile: &'static AppProfile,
@@ -1836,17 +1886,11 @@ impl NativeAppController {
         queue_source: muster_agent::queue::Source,
         runtime: tokio::runtime::Handle,
     ) -> Result<Arc<Self>, Error> {
-        if !ax::trusted() {
-            return Err(Error::Unavailable(
-                "musterd lacks Accessibility permission".into(),
-            ));
-        }
-        if !codesign::process_satisfies(pid, &profile.app.requirement()) {
-            return Err(Error::Invalid(format!(
-                "the process is not the {} desktop app",
-                profile.app.provider
-            )));
-        }
+        // An untrusted reading is read again for up to 1.5 s: off the
+        // async worker.
+        muster_agent::control_guard::spawn_blocking(move || admission(profile, pid))
+            .await
+            .map_err(|_| Error::Unavailable("the Accessibility check stopped".into()))??;
         let start =
             codesign::process_start(pid).ok_or_else(|| Error::NotFound(format!("pid {pid}")))?;
         let app = Element::application(pid);
@@ -2798,8 +2842,14 @@ impl NativeAppController {
             .arm(origin.clone(), Some(receipt), admission)?;
         trace.stage("send_press");
         muster_agent::control_guard::delivery_attempt();
-        let press = send.press();
-        trace.record(format_args!("press_result={press:?}"));
+        let front = super::events::foreground_owner();
+        let pressed = send.press_timed();
+        let press = pressed.status;
+        trace.record(format_args!(
+            "press_result={press:?} {} took_foreground={}",
+            pressed.fields(),
+            took_foreground(self.pid, front)
+        ));
         let working_press = if press.is_ok()
             && working_view.as_ref() == Some(&web_area)
             && before_press.composer.as_slice() == std::slice::from_ref(&composer)
@@ -3149,15 +3199,55 @@ impl Controller for NativeAppController {
                 "Approval control changed or left the conversation; no press sent".into(),
             ));
         }
+        let before = self.card_look(interaction, true);
+        let mut trace = Trace::new("respond", self.profile.app.provider, &self.session);
+        trace.stage("approval_press");
         muster_agent::control_guard::check()?;
         muster_agent::control_guard::delivery_attempt();
-        // AX can report an error after delivering a press: never "not sent".
-        button.press().map_err(|code| {
-            Error::UnknownOutcome(format!(
-                "The approval press reported an error ({code}) and may still have been delivered; check the app before retrying"
-            ))
-        })?;
-        self.observe().await;
+        let front = super::events::foreground_owner();
+        let pressed = button.press_timed();
+        trace.record(format_args!("{}", pressed.fields()));
+        // AX can report an error after delivering a press: only a status
+        // that reached no control is "not sent" (ADR 0414).
+        if let Some(failure) = pressed.failure("approval_press") {
+            log::info!("{}", failure.line(&Default::default()));
+            let code = failure.code.unwrap_or_default();
+            return Err(failure.into_error(if failure.class == Class::UnknownOutcome {
+                format!(
+                    "The approval press reported an error ({code}) and may still have been delivered; check the app before retrying"
+                )
+            } else {
+                format!("The approval control refused the press ({code}); no press was delivered")
+            }));
+        }
+        // The card has no provider receipt: read again until it leaves or
+        // changes, and never press again.
+        trace.stage("settle");
+        let mut settle = settle::Settle::new(settle::Expect::CardResolved, before);
+        let started = std::time::Instant::now();
+        let mut next = settle.start();
+        let outcome = loop {
+            match next {
+                settle::Next::Done(outcome) => break outcome,
+                settle::Next::Read(wait) => {
+                    tokio::time::sleep(wait).await;
+                    let complete = self.observe().await;
+                    next = settle.observe(started.elapsed(), self.card_look(interaction, complete));
+                }
+            }
+        };
+        trace.record(format_args!(
+            "settle={} settle_ms={} took_foreground={}",
+            outcome.name(),
+            started.elapsed().as_millis(),
+            took_foreground(self.pid, front)
+        ));
+        if outcome == settle::Outcome::SuspectedNoop {
+            return Err(Error::UnknownOutcome(
+                "The approval was pressed but its card still shows the same options; check the app before answering again".into(),
+            ));
+        }
+        trace.finish();
         Ok(())
     }
 
@@ -3275,10 +3365,58 @@ impl Controller for NativeAppController {
                 "no turn is running".into()
             }));
         };
-        muster_agent::control_guard::delivery_attempt();
+        // The composer's state from a capture, as the settle compares it
+        // after the press (ADR 0414). A capture that does not show this
+        // Stop as the composer's button leaves the press unjudged.
+        let before = self.stop_look(&web_area, STOP_LOOK_BUDGET);
+        let mut trace = Trace::new("interrupt", self.profile.app.provider, &self.session);
+        trace.stage("stop_press");
         muster_agent::control_guard::check()?;
-        stop.press()
-            .map_err(|code| Error::Unavailable(format!("AX press failed ({code})")))
+        muster_agent::control_guard::delivery_attempt();
+        let front = super::events::foreground_owner();
+        let pressed = stop.press_timed();
+        trace.record(format_args!("{}", pressed.fields()));
+        // A Stop that errored may still have fired: the ledger must keep
+        // it undecided, never "not sent" (ADR 0414).
+        if let Some(failure) = pressed.failure("stop_press") {
+            log::info!("{}", failure.line(&Default::default()));
+            let code = failure.code.unwrap_or_default();
+            return Err(failure.into_error(if failure.class == Class::UnknownOutcome {
+                format!(
+                    "Stop reported status {code} after {} ms and may have taken effect; check the app before pressing it again",
+                    pressed.elapsed.as_millis()
+                )
+            } else {
+                format!("Stop refused the press ({code}); nothing was pressed")
+            }));
+        }
+        trace.stage("settle");
+        let mut settle = settle::Settle::new(settle::Expect::StopGone, before);
+        let started = std::time::Instant::now();
+        let mut next = settle.start();
+        let outcome = loop {
+            match next {
+                settle::Next::Done(outcome) => break outcome,
+                settle::Next::Read(wait) => {
+                    tokio::time::sleep(wait).await;
+                    let look = self.stop_look(&web_area, STOP_LOOK_BUDGET);
+                    next = settle.observe(started.elapsed(), look);
+                }
+            }
+        };
+        trace.record(format_args!(
+            "settle={} settle_ms={} took_foreground={}",
+            outcome.name(),
+            started.elapsed().as_millis(),
+            took_foreground(self.pid, front)
+        ));
+        if outcome == settle::Outcome::SuspectedNoop {
+            return Err(Error::UnknownOutcome(
+                "Stop was pressed but the turn still shows running; check the app before pressing it again".into(),
+            ));
+        }
+        trace.finish();
+        Ok(())
     }
 
     async fn stop(&self) {}
@@ -3286,6 +3424,34 @@ impl Controller for NativeAppController {
 
 fn screen_locked() -> bool {
     super::lock::session_state().is_some_and(|s| s.screen_locked || !s.login_done)
+}
+
+/// The budget of one controls capture a Stop settle reads: the controls
+/// plan keeps the transcript as one node, so a capture is short, but an
+/// incomplete one proves nothing (ADR 0414).
+const STOP_LOOK_BUDGET: Duration = Duration::from_millis(600);
+
+/// Whether the daemon may drive `pid` as `profile`'s app (ADR 0414): the
+/// settled Accessibility trust, explained by the lock first when it says
+/// no, then the code signature. Blocking: an untrusted reading is read
+/// again for up to 1.5 s.
+fn admission(profile: &'static AppProfile, pid: u32) -> Result<(), Error> {
+    use muster_agent::ax_engine::trust::Refusal;
+    let trusted = ax::trusted_settled();
+    let locked = !trusted && screen_locked();
+    let signed = !trusted || codesign::process_satisfies(pid, &profile.app.requirement());
+    match Refusal::of(trusted, locked, signed) {
+        Some(refusal) => Err(refusal.into_error(profile.app.provider)),
+        None => Ok(()),
+    }
+}
+
+/// `1` when the target `pid` is in front now and `before` was another
+/// app: the delivering step brought it forward (ADR 0414). Content-free.
+fn took_foreground(pid: u32, before: muster_agent::local_input::Owner) -> u8 {
+    use muster_agent::local_input::Owner;
+    let target = Owner::Process(pid);
+    u8::from(before != target && super::events::foreground_owner() == target)
 }
 
 #[path = "native_questions.rs"]

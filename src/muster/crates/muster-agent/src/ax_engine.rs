@@ -11,5 +11,7 @@ pub mod plan;
 pub mod port;
 pub mod question;
 pub mod ring;
+pub mod settle;
 pub mod sidebar;
 pub mod surface;
+pub mod trust;

@@ -1612,10 +1612,62 @@ impl ChatDriver {
         let stop = located
             .stop
             .ok_or_else(|| Error::Conflict("no reply is being generated".into()))?;
-        muster_agent::control_guard::delivery_attempt();
         muster_agent::control_guard::check()?;
         self.check_identity()?;
-        press(&elements[stop], "Stop")
+        muster_agent::control_guard::delivery_attempt();
+        // A Stop that reported an error may still have fired: the ledger
+        // keeps it undecided, never "not sent" (ADR 0414).
+        elements[stop].press().map_err(|code| {
+            Error::UnknownOutcome(format!(
+                "Stop reported an error ({code}) and may have taken effect; check the app before pressing it again"
+            ))
+        })?;
+        // Stop has no provider receipt: read the conversation again until
+        // it no longer offers Stop, and never press again.
+        use muster_agent::ax_engine::settle;
+        let before = settle::Look {
+            complete: tree.complete,
+            stop_shown: true,
+            card: None,
+        };
+        let mut settle = settle::Settle::new(settle::Expect::StopGone, before);
+        let started = std::time::Instant::now();
+        let mut next = settle.start();
+        let outcome = loop {
+            match next {
+                settle::Next::Done(outcome) => break outcome,
+                settle::Next::Read(wait) => {
+                    tokio::time::sleep(wait).await;
+                    let look = match os::window(&self.root) {
+                        Ok(root) => {
+                            let (tree, _) = take(&root, false).await;
+                            match self.locate(&agent, &tree, session) {
+                                Ok(located) => settle::Look {
+                                    complete: tree.complete,
+                                    stop_shown: located.stop.is_some(),
+                                    card: None,
+                                },
+                                Err(_) => settle::Look::default(),
+                            }
+                        }
+                        Err(_) => settle::Look::default(),
+                    };
+                    next = settle.observe(started.elapsed(), look);
+                }
+            }
+        };
+        log::info!(
+            "chat interrupt {}: settle={} settle_ms={}",
+            self.app.name(),
+            outcome.name(),
+            started.elapsed().as_millis()
+        );
+        if outcome == settle::Outcome::SuspectedNoop {
+            return Err(Error::UnknownOutcome(
+                "Stop was pressed but the reply still shows as being generated; check the app before pressing it again".into(),
+            ));
+        }
+        Ok(())
     }
 }
 

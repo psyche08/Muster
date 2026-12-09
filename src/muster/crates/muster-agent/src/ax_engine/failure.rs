@@ -7,6 +7,7 @@
 //! its class and kind, maps to the service's `Error` in one place, and
 //! writes one line with the same fields everywhere.
 use std::fmt::Write as _;
+use std::time::Duration;
 
 use crate::Error;
 use crate::native_scan::{SCAN_ATTEMPTS, ScanStop};
@@ -51,11 +52,19 @@ pub enum Kind {
     BindingChanged,
     /// A delivering action was performed and the provider shows no record.
     ReceiptMissing,
-    /// The daemon is not trusted for Accessibility.
+    /// The daemon is not trusted for Accessibility, or its grant is stale:
+    /// the system answers `kAXErrorAPIDisabled` (ADR 0414).
     PermissionMissing,
     /// The app shows a conversation whose session could not be proven
     /// this time. It is not known to be another session.
     IdentityUnproven,
+    /// The app did not answer within the messaging timeout: its main
+    /// thread is busy or hung (ADR 0414). A read may pass later; a
+    /// delivering call may already have reached the app.
+    AppNotResponding,
+    /// The app's windows are on another Space or in full screen, so
+    /// Accessibility lists none of them (ADR 0414).
+    OtherSpace,
 }
 
 impl Kind {
@@ -78,15 +87,44 @@ impl Kind {
             Self::ReceiptMissing => "receipt_missing",
             Self::PermissionMissing => "permission_missing",
             Self::IdentityUnproven => "identity_unproven",
+            Self::AppNotResponding => "app_not_responding",
+            Self::OtherSpace => "other_space",
+        }
+    }
+
+    /// What the person can do about this kind before anything was
+    /// delivered. A failure after a delivery attempt always asks to check
+    /// the app first ([`AxFailure::recovery`]).
+    pub fn recovery(self) -> Recovery {
+        match self {
+            Self::Stale | Self::NodeRead | Self::TreeNotReady | Self::IdentityUnproven => {
+                Recovery::Retry
+            }
+            Self::AppNotResponding => Recovery::WaitForApp,
+            Self::ScreenLocked => Recovery::UnlockMac,
+            Self::PermissionMissing => Recovery::ToggleAccessibility,
+            Self::NoWindows => Recovery::ShowWindow,
+            Self::OtherSpace => Recovery::ShowWindowSpace,
+            Self::LocalInput => Recovery::LeaveInputIdle,
+            Self::ReceiptMissing => Recovery::CheckAppBeforeRetry,
+            Self::NodeLimit
+            | Self::TimeLimit
+            | Self::NotFound
+            | Self::Ambiguous
+            | Self::IncompleteRegion
+            | Self::DraftMismatch
+            | Self::BindingChanged => Recovery::CheckAppView,
         }
     }
 
     /// The class of this kind before anything was delivered.
     fn class(self) -> Class {
         match self {
-            Self::Stale | Self::NodeRead | Self::TreeNotReady | Self::IdentityUnproven => {
-                Class::Transient
-            }
+            Self::Stale
+            | Self::NodeRead
+            | Self::TreeNotReady
+            | Self::IdentityUnproven
+            | Self::AppNotResponding => Class::Transient,
             Self::ReceiptMissing => Class::UnknownOutcome,
             _ => Class::Definite,
         }
@@ -101,6 +139,118 @@ impl Class {
             Self::UnknownOutcome => "unknown_outcome",
         }
     }
+}
+
+/// What the person can do about a failure: a stable key from a fixed
+/// vocabulary that clients render in their own language (ADR 0414). The
+/// key, not the message, is what a client may branch on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recovery {
+    /// Nothing was changed and reading again may pass: try again.
+    Retry,
+    /// The app is busy or hung: wait for it, then try again.
+    WaitForApp,
+    /// Something may have been delivered: check the desktop app before
+    /// trying again.
+    CheckAppBeforeRetry,
+    UnlockMac,
+    /// Accessibility for Muster is off or stale: turn it off and on in
+    /// System Settings.
+    ToggleAccessibility,
+    /// Open or restore a window of the app.
+    ShowWindow,
+    /// Bring the app's window to this Space, or leave full screen, once.
+    ShowWindowSpace,
+    /// Someone is typing or clicking in the app: let it be idle.
+    LeaveInputIdle,
+    /// Open the conversation in the desktop app and look at it.
+    CheckAppView,
+}
+
+impl Recovery {
+    /// Every key, for clients and tests.
+    pub const ALL: [Self; 9] = [
+        Self::Retry,
+        Self::WaitForApp,
+        Self::CheckAppBeforeRetry,
+        Self::UnlockMac,
+        Self::ToggleAccessibility,
+        Self::ShowWindow,
+        Self::ShowWindowSpace,
+        Self::LeaveInputIdle,
+        Self::CheckAppView,
+    ];
+
+    /// The stable key. Clients and log readers match it; never rename one.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Retry => "retry",
+            Self::WaitForApp => "wait_for_app",
+            Self::CheckAppBeforeRetry => "check_app_before_retry",
+            Self::UnlockMac => "unlock_mac",
+            Self::ToggleAccessibility => "toggle_accessibility",
+            Self::ShowWindow => "show_window",
+            Self::ShowWindowSpace => "show_window_space",
+            Self::LeaveInputIdle => "leave_input_idle",
+            Self::CheckAppView => "check_app_view",
+        }
+    }
+}
+
+/// `kAXErrorInvalidUIElement`: the element is gone.
+pub const INVALID_ELEMENT: i32 = -25202;
+/// `kAXErrorCannotComplete`: the call failed or the app did not answer.
+pub const CANNOT_COMPLETE: i32 = -25204;
+/// `kAXErrorActionUnsupported`.
+pub const ACTION_UNSUPPORTED: i32 = -25205;
+/// `kAXErrorAPIDisabled`: the process is not, or no longer, trusted.
+/// Seen with a stale TCC grant after the binary changed (ADR 0414).
+pub const API_DISABLED: i32 = -25211;
+
+/// The share of the messaging timeout a `CANNOT_COMPLETE` call must have
+/// waited to count as "the app did not answer". A call that failed sooner
+/// was refused, not left unanswered (Orca, measured on Electron).
+const NOT_ANSWERING_SHARE: f64 = 0.9;
+
+/// The failure of one AX call that returned `code` after `elapsed`, under
+/// a messaging timeout of `timeout`. `delivering` is whether the call asks
+/// the app to act (a press, a value or focus write) rather than to answer.
+/// `None` for success.
+///
+/// - `API_DISABLED` is the system refusing the call: the trust is missing
+///   or stale, and nothing reached the app.
+/// - `CANNOT_COMPLETE` after at least 90% of the timeout is the app not
+///   answering; sooner it is an ordinary failed read.
+/// - A delivering call that met `INVALID_ELEMENT` or `ACTION_UNSUPPORTED`
+///   did not reach a control that acts. Every other error on a delivering
+///   call reached the app and may have taken effect: its outcome is
+///   unknown and nothing repeats it.
+pub fn classify_status(
+    stage: &'static str,
+    code: i32,
+    elapsed: Duration,
+    timeout: Duration,
+    delivering: bool,
+) -> Option<AxFailure> {
+    if code == 0 {
+        return None;
+    }
+    let not_answering = code == CANNOT_COMPLETE
+        && elapsed.as_secs_f64() >= timeout.as_secs_f64() * NOT_ANSWERING_SHARE;
+    let kind = match code {
+        API_DISABLED => Kind::PermissionMissing,
+        INVALID_ELEMENT => Kind::Stale,
+        ACTION_UNSUPPORTED if delivering => Kind::NotFound,
+        _ if not_answering => Kind::AppNotResponding,
+        _ => Kind::NodeRead,
+    };
+    let failure = AxFailure::new(kind, stage).with_code(code);
+    let refused = matches!(code, API_DISABLED | INVALID_ELEMENT | ACTION_UNSUPPORTED);
+    Some(if delivering && !refused {
+        failure.after_delivery()
+    } else {
+        failure
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +278,7 @@ impl AxFailure {
         let (kind, code) = match stop {
             ScanStop::NodeLimit => (Kind::NodeLimit, None),
             ScanStop::TimeLimit => (Kind::TimeLimit, None),
+            ScanStop::NodeRead(Some(API_DISABLED)) => (Kind::PermissionMissing, Some(API_DISABLED)),
             ScanStop::NodeRead(code) => (Kind::NodeRead, code),
         };
         Self {
@@ -149,6 +300,16 @@ impl AxFailure {
         Self {
             class: Class::UnknownOutcome,
             ..self
+        }
+    }
+
+    /// What the person can do. After a delivery attempt it is always to
+    /// check the app before trying again, whatever the kind.
+    pub fn recovery(self) -> Recovery {
+        if self.class == Class::UnknownOutcome {
+            Recovery::CheckAppBeforeRetry
+        } else {
+            self.kind.recovery()
         }
     }
 
@@ -177,10 +338,11 @@ impl AxFailure {
     /// names from fixed vocabularies only, never text read from the app.
     pub fn line(self, context: &Context) -> String {
         let mut line = format!(
-            "ax_failure stage={} kind={} class={}",
+            "ax_failure stage={} kind={} class={} recovery={}",
             self.stage,
             self.kind.name(),
-            self.class.name()
+            self.class.name(),
+            self.recovery().key()
         );
         let mut field = |name: &str, value: Option<String>| {
             if let Some(value) = value {
@@ -247,6 +409,7 @@ mod tests {
             ScanStop::TimeLimit,
             ScanStop::NodeRead(None),
             ScanStop::NodeRead(Some(-25202)),
+            ScanStop::NodeRead(Some(API_DISABLED)),
         ] {
             for attempts in 1..=SCAN_ATTEMPTS + 1 {
                 assert_eq!(
@@ -294,7 +457,7 @@ mod tests {
         let failure = AxFailure::stopped(ScanStop::NodeLimit, "session_scan");
         assert_eq!(
             failure.line(&Context::default()),
-            "ax_failure stage=session_scan kind=node_limit class=definite"
+            "ax_failure stage=session_scan kind=node_limit class=definite recovery=check_app_view"
         );
         let context = Context {
             provider: Some("codex"),
@@ -306,8 +469,8 @@ mod tests {
         };
         assert_eq!(
             failure.line(&context),
-            "ax_failure stage=session_scan kind=node_limit class=definite provider=codex \
-             session=01234567 nodes=4096 ms=812 web_areas=3"
+            "ax_failure stage=session_scan kind=node_limit class=definite recovery=check_app_view \
+             provider=codex session=01234567 nodes=4096 ms=812 web_areas=3"
         );
         let read = AxFailure::new(Kind::NodeRead, "control_scan").with_code(-25202);
         let context = Context {
@@ -317,7 +480,144 @@ mod tests {
         };
         assert_eq!(
             read.line(&context),
-            "ax_failure stage=control_scan kind=node_read class=transient code=-25202 op=send attempts=3"
+            "ax_failure stage=control_scan kind=node_read class=transient recovery=retry code=-25202 \
+             op=send attempts=3"
+        );
+    }
+
+    const TIMEOUT: Duration = Duration::from_millis(250);
+
+    fn classify(code: i32, elapsed_ms: u64, delivering: bool) -> AxFailure {
+        classify_status(
+            "t",
+            code,
+            Duration::from_millis(elapsed_ms),
+            TIMEOUT,
+            delivering,
+        )
+        .expect("an error status")
+    }
+
+    #[test]
+    fn success_is_no_failure() {
+        assert_eq!(classify_status("t", 0, TIMEOUT, TIMEOUT, true), None);
+    }
+
+    #[test]
+    fn a_cannot_complete_that_waited_out_the_timeout_is_the_app_not_answering() {
+        let read = classify(CANNOT_COMPLETE, 240, false);
+        assert_eq!(
+            (read.kind, read.class, read.code),
+            (
+                Kind::AppNotResponding,
+                Class::Transient,
+                Some(CANNOT_COMPLETE)
+            )
+        );
+        assert_eq!(read.recovery(), Recovery::WaitForApp);
+        // Refused at once: an ordinary failed read.
+        let quick = classify(CANNOT_COMPLETE, 3, false);
+        assert_eq!(
+            (quick.kind, quick.class),
+            (Kind::NodeRead, Class::Transient)
+        );
+        assert_eq!(quick.recovery(), Recovery::Retry);
+        // The boundary is 90% of the timeout.
+        assert_eq!(
+            classify(CANNOT_COMPLETE, 225, false).kind,
+            Kind::AppNotResponding
+        );
+        assert_eq!(classify(CANNOT_COMPLETE, 224, false).kind, Kind::NodeRead);
+    }
+
+    #[test]
+    fn an_unanswered_delivering_call_may_have_taken_effect() {
+        for elapsed in [3, 250] {
+            let press = classify(CANNOT_COMPLETE, elapsed, true);
+            assert_eq!(press.class, Class::UnknownOutcome, "{elapsed} ms");
+            assert_eq!(press.recovery(), Recovery::CheckAppBeforeRetry);
+            assert!(matches!(press.into_error("m"), Error::UnknownOutcome(_)));
+        }
+        assert_eq!(
+            classify(CANNOT_COMPLETE, 250, true).kind,
+            Kind::AppNotResponding
+        );
+        // Any status other than "no such element or action" reached the app.
+        for code in [-25200, -25201, -25203, -25206, -25212] {
+            assert_eq!(
+                classify(code, 1, true).class,
+                Class::UnknownOutcome,
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_delivering_call_the_system_refused_delivered_nothing() {
+        let gone = classify(INVALID_ELEMENT, 1, true);
+        assert_eq!((gone.kind, gone.class), (Kind::Stale, Class::Transient));
+        assert!(matches!(gone.into_error("m"), Error::Unavailable(_)));
+        let unsupported = classify(ACTION_UNSUPPORTED, 1, true);
+        assert_eq!(
+            (unsupported.kind, unsupported.class),
+            (Kind::NotFound, Class::Definite)
+        );
+        let disabled = classify(API_DISABLED, 1, true);
+        assert_eq!(
+            (disabled.kind, disabled.class),
+            (Kind::PermissionMissing, Class::Definite)
+        );
+    }
+
+    #[test]
+    fn a_disabled_api_is_a_permission_problem_not_a_read_to_repeat() {
+        let read = classify(API_DISABLED, 1, false);
+        assert_eq!(
+            (read.kind, read.class, read.code),
+            (Kind::PermissionMissing, Class::Definite, Some(API_DISABLED))
+        );
+        assert!(!read.repeatable(1));
+        assert_eq!(read.recovery(), Recovery::ToggleAccessibility);
+    }
+
+    #[test]
+    fn every_kind_has_a_recovery_key_from_the_fixed_vocabulary() {
+        let kinds = [
+            Kind::Stale,
+            Kind::NodeRead,
+            Kind::NodeLimit,
+            Kind::TimeLimit,
+            Kind::TreeNotReady,
+            Kind::ScreenLocked,
+            Kind::NoWindows,
+            Kind::NotFound,
+            Kind::Ambiguous,
+            Kind::IncompleteRegion,
+            Kind::DraftMismatch,
+            Kind::LocalInput,
+            Kind::BindingChanged,
+            Kind::ReceiptMissing,
+            Kind::PermissionMissing,
+            Kind::IdentityUnproven,
+            Kind::AppNotResponding,
+            Kind::OtherSpace,
+        ];
+        for kind in kinds {
+            assert!(Recovery::ALL.contains(&kind.recovery()), "{kind:?}");
+            let delivered = AxFailure::new(kind, "s").after_delivery();
+            assert_eq!(
+                delivered.recovery(),
+                Recovery::CheckAppBeforeRetry,
+                "{kind:?}"
+            );
+        }
+        let mut keys: Vec<_> = Recovery::ALL.iter().map(|r| r.key()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), Recovery::ALL.len());
+        assert!(
+            keys.iter()
+                .all(|k| k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
         );
     }
 }
