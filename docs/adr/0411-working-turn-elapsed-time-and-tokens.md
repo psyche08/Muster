@@ -1,7 +1,7 @@
 # ADR 0411: Show a running turn's elapsed time and tokens on its Working block
 
 - Date: 2026-12-09
-- Status: Accepted; source and Rust tests verified, shell verification recorded below, installed-device acceptance pending
+- Status: Accepted; source tests recorded below, integration build and installed-device acceptance pending
 - Renumbered from 0398 (0396–0408 were already on main when this landed)
 - Related: [ADR 0160](0160-turn-pages-and-work-on-demand.md), [ADR 0375](0375-turn-usage-for-new-conversations.md), [ADR 0389](0389-mobile-devices-sessions-voice-and-keyboard.md), ADR 0412 (zh/en localization, in progress)
 
