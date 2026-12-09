@@ -21,16 +21,31 @@
 //!
 //! Written clean-room from the specification and its allowed sources only
 //! (R1–R3).
+//!
+//! Open modules (ADR 0425), written outside the clean room on top of the
+//! modules above:
+//!
+//! - [`arrange`]: the deterministic desk arranger, ported from Flowbar's MIT
+//!   `DeskArranger` (notice in `docs/third-party/flowbar-MIT.txt`).
+//! - [`doc`]: the replicated layout document, last-writer-wins on
+//!   `(lamport, author)`, with inventory authority and the applied layer.
+//! - [`run`]: the replicated run register: the release chord stops the desk,
+//!   Resume starts a new epoch.
 
+pub mod arrange;
+pub mod doc;
 pub mod event;
 pub mod geometry;
 pub mod keymap;
 pub mod rate;
+pub mod run;
 pub mod validate;
 
+pub use doc::{DeskDoc, Inventory, Replica, Stamp, Tile};
 pub use event::{
     Button, Delta, DeskBody, DeskEvent, DeskPoint, Epoch, KeyCode, KeyboardType, LayoutClass,
     LocalPoint, Locks, Modifier, Modifiers, MomentumPhase, ScrollPhase, SourceTime,
 };
 pub use geometry::{GeometryError, Panel, Position, Rect, Topology};
+pub use run::{Run, RunRegister};
 pub use validate::{Admission, DropReason, Gates, StreamState};
