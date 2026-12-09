@@ -334,6 +334,11 @@ impl Daemon {
         if cfg!(target_os = "macos") {
             services.push("locked.device.v1".to_string());
         }
+        // Only while the desk service runs with an adapter that takes
+        // visitors: a test adapter in this slice (ADR 0428).
+        if self.desk.advertises() {
+            services.push(muster_proto::DESK.to_string());
+        }
         if self.agent().is_some() {
             services.push("agent".to_string());
             #[cfg(any(unix, windows))]

@@ -44,6 +44,9 @@ muster-agent = { path = "../muster-agent" }
 muster-platform = { path = "../muster-platform" }
 # Display brightness rules (ADR 0432).
 muster-monitors = { path = "../muster-monitors" }
+# Universal Control: the desk.v1 codec, admission, layout replica and the
+# target engine the desk service drives (ADR 0428).
+muster-desk = { path = "../muster-desk" }
 muster-paths = { path = "../muster-paths" }
 muster-logs = { path = "../muster-logs", default-features = false }
 anyhow.workspace = true

@@ -2,14 +2,20 @@
 //! grants (ADR 0426). Each Mac decides who may come in, one Mac at a time;
 //! no roster scope grants a desk right, and the grants never replicate.
 //!
-//! The desk service that uses them arrives later. This module holds what
-//! authorization needs about this Mac ([`target`]) and the local owner's
-//! `DeskRequest` operations.
+//! This module holds what authorization needs about this Mac ([`target`]),
+//! the local owner's `DeskRequest` operations, and the `desk.v1` service
+//! over PeerLink (ADR 0428): [`service`] runs the streams, [`engine`] the
+//! desk, [`policy`] the gate and the admission facts. In this slice the
+//! service runs only with the [`fake`] adapter, under tests.
 
+pub(crate) mod engine;
+pub(crate) mod fake;
+pub(crate) mod policy;
+pub(crate) mod service;
 pub(crate) mod store;
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use muster_core::policy::{DeskGrant, DeskPolicy, DesktopPairing, TargetState};
@@ -32,6 +38,11 @@ pub(crate) struct Desk {
     /// Held across a whole desk write: the policy entry and the kv records
     /// that go with it.
     edits: Mutex<()>,
+    /// The run register's `active` as the desk engine holds it; false while
+    /// no desk service runs.
+    run_active: AtomicBool,
+    /// The running `desk.v1` service, if any.
+    service: Mutex<Option<Arc<service::DeskService>>>,
 }
 
 /// One desk write in progress. The kv writers in [`store`] take it, so
@@ -55,12 +66,61 @@ impl Desk {
         self.generation.load(Ordering::Acquire)
     }
 
-    /// This Mac's run register. It arrives with the desk service; until
-    /// then this Mac never takes part, so keyboard, pointer placement and
-    /// clipboard are refused.
+    /// This Mac's run register. While no desk service runs this Mac never
+    /// takes part, so keyboard, pointer placement and clipboard are refused.
     fn run_active(&self) -> bool {
-        false
+        self.run_active.load(Ordering::Acquire)
     }
+
+    pub(crate) fn set_run_active(&self, active: bool) {
+        self.run_active.store(active, Ordering::Release);
+    }
+
+    pub(crate) fn service(&self) -> Option<Arc<service::DeskService>> {
+        self.service
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn replace_service(
+        &self,
+        next: Option<Arc<service::DeskService>>,
+    ) -> Option<Arc<service::DeskService>> {
+        std::mem::replace(
+            &mut *self.service.lock().unwrap_or_else(PoisonError::into_inner),
+            next,
+        )
+    }
+
+    /// Whether `DeviceInfo.services` lists `desk.v1`: only while the service
+    /// runs with an adapter that can take visitors. No shipped build starts
+    /// it in this slice.
+    pub(crate) fn advertises(&self) -> bool {
+        self.service().is_some_and(|s| s.advertises())
+    }
+}
+
+/// Starts the `desk.v1` service with `adapter`, replacing a running one.
+pub(crate) fn start_service(
+    daemon: &Arc<Daemon>,
+    adapter: fake::FakeAdapter,
+) -> service::DeskHandle {
+    let service = service::DeskService::start(daemon, adapter);
+    if let Some(previous) = daemon.desk.replace_service(Some(service.clone())) {
+        previous.stop();
+    }
+    service::DeskHandle::new(service)
+}
+
+/// Stops the `desk.v1` service; its links close and this Mac stops
+/// advertising it.
+pub(crate) async fn stop_service(daemon: &Daemon) {
+    if let Some(service) = daemon.desk.replace_service(None) {
+        service.stop();
+        service.stopped().await;
+    }
+    daemon.desk.set_run_active(false);
 }
 
 /// Whether the privacy cover, Locked Use or the blackout is up. Any of them

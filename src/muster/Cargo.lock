@@ -2668,6 +2668,7 @@ dependencies = [
  "muster-agent",
  "muster-browser",
  "muster-core",
+ "muster-desk",
  "muster-local",
  "muster-logs",
  "muster-monitors",

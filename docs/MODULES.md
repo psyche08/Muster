@@ -59,7 +59,7 @@ muster-desk      → core, proto (Universal Control input model, engine, arrange
 muster-secure-surface → local (Windows view-only helper, ADR 0397)
 muster-platform  → proto, agent, store, core, monitors, windows-tpm, linux-tpm
 muster-linux-tpm → core (the Linux TPM device key, ADR 0404)
-musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs, monitors
+musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs, monitors, desk
 muster-acp       → agent, proto, rpc
 muster-cli       → core (desktop app names), proto, rpc, paths, browser, acp
 muster-vnet     → core, net, store (Windows network-only process)
@@ -115,6 +115,7 @@ authorization decision to live in Shared Rust. This is where each one is:
 | Universal Control engine: modes, crossing, arbitration, held input, clicks, scroll, safety policy | `muster-desk` (`source`, `target`, `held`, `click`, `scroll`, `policy`, `shim` trait; `sim` for tests) | ADR 0423. Clean-room from the specification; it drives the shim only through the `Shim` trait. `policy`'s lock-together rule is ported from Flowbar's MIT `DeskLock` |
 | Desk arrangement, layout document and run register | `muster-desk` (`arrange`, `doc`, `run`) | ADR 0425. Open modules: last-writer-wins layout with inventory authority and an applied layer; the arranger is ported from Flowbar's MIT `DeskArranger` |
 | Desk protocol codec and seat admission | `muster-desk` (`wire`, `admission`); the schema is `muster-proto/proto/desk.proto` (`muster_proto::desk::v1`) | ADR 0428. Open modules: `desk.v1` framing, frame bounds and the conversion to and from Rust, unknown frames ignored; per-target admission of `Enter` in the design's check order, the admitted generation, its liveness and the layout pinned per admission |
+| Desk service over PeerLink | `musterd::desk` (`service`, `engine`, `policy`, `fake`) | ADR 0428. The `desk.v1` gate at `Hello` (an active `Desktop` member, not this Mac, that advertises `desk.v1`; identity from the connection only), control and input streams bound by `link_nonce`, heartbeats and silence, bounded outboxes, per-target admission and the target engine driving the adapter through `Shim`. Until the macOS adapter is wired (S9) it runs only with the fake adapter under tests, and `desk.v1` is advertised only while it runs |
 | Client state, retries, merging, ViewModels | `muster-app-core::state`, `update/*`, `render` | One module per feature in `update/`; shells never retry or merge |
 
 ## 4. Product Knowledge as Data (the Upper Layer's DSL)

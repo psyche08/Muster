@@ -29,6 +29,17 @@ pub mod voice;
 pub mod web;
 
 pub(crate) mod desk;
+/// The `desk.v1` service's test surface (ADR 0428): the fake input adapter
+/// and a handle that drives this Mac's side of the desk until the macOS
+/// adapter is wired.
+#[doc(hidden)]
+pub mod desk_testing {
+    pub use crate::desk::fake::{FakeAdapter, FakeDisplay, Injected};
+    pub use crate::desk::service::{
+        CLOSE_CODE, DeskHandle, DeskSnapshot, PROTOCOL_CODE, PeerView, SourceView, UNBOUND_CODE,
+        UNKNOWN_ROLE_CODE,
+    };
+}
 mod desktop_session;
 #[cfg(windows)]
 pub use desktop_session::console_worker::run_console_worker;
@@ -1228,6 +1239,23 @@ impl Daemon {
     pub fn vnet(&self) -> Option<Arc<Vnet>> {
         self.vnet.lock().unwrap().clone()
     }
+    /// Starts the `desk.v1` service with the fake input adapter (ADR 0428).
+    /// Tests only: no shipped build starts it until the macOS adapter is
+    /// wired, and only a ready adapter advertises `desk.v1`.
+    #[doc(hidden)]
+    pub fn start_desk(
+        self: &Arc<Self>,
+        adapter: desk_testing::FakeAdapter,
+    ) -> desk_testing::DeskHandle {
+        desk::start_service(self, adapter)
+    }
+
+    /// Stops the `desk.v1` service; this Mac stops advertising it.
+    #[doc(hidden)]
+    pub async fn stop_desk(&self) {
+        desk::stop_service(self).await;
+    }
+
     pub fn subscribe_changes(&self) -> broadcast::Receiver<()> {
         self.changed.subscribe()
     }
@@ -1261,6 +1289,7 @@ impl Daemon {
     pub async fn shutdown(&self) {
         self.closing
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        desk::stop_service(self).await;
         let startup = self.vnet_startup.lock().unwrap().take();
         if let Some(startup) = startup {
             startup.task.abort();
@@ -1380,6 +1409,16 @@ impl ServiceHandler for RemoteService {
                     web::serve(&daemon, peer, send, recv).await;
                 }
                 return;
+            }
+            // Keyboard-and-mouse sharing (ADR 0428), while its service runs.
+            // Without one the stream is dropped below, as an old peer does.
+            if hello.service == muster_proto::DESK {
+                if let Some(daemon) = daemon.upgrade() {
+                    if let Some(desk) = daemon.desk.service() {
+                        desk.accept(&daemon, peer, hello.version, send, recv).await;
+                        return;
+                    }
+                }
             }
             if hello.service != SERVICE || hello.version != SERVICE_VERSION {
                 log::info!(

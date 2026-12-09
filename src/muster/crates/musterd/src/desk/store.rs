@@ -1,6 +1,7 @@
 //! The desk's kv records (ADR 0426). Grants are not here: they live in the
 //! local policy (`LocalPolicy.desk`). This module keeps what the policy does
-//! not: pending invites and the members' identity colour slots.
+//! not: pending invites, the members' identity colour slots and this Mac's
+//! inventory counter.
 //!
 //! Each record is one JSON value that a write reads, changes and writes
 //! back, so every writer takes an [`Edit`], the desk's one write lock: two
@@ -19,6 +20,9 @@ use crate::Error;
 pub(crate) const INVITES: &str = "desk.invites";
 /// Identity colour slots by member.
 pub(crate) const COLOR_SLOTS: &str = "desk.color_slots";
+/// This Mac's own `Inventory.rev` counter (ADR 0428): persisted, so a
+/// restarted daemon never sends a lower one on a new link.
+pub(crate) const INVENTORY_REV: &str = "desk.inventory_rev";
 /// An invite nobody answers is gone after a day.
 pub(crate) const INVITE_TTL_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -60,6 +64,14 @@ impl<'a> DeskStore<'a> {
     fn write<T: Serialize>(&self, _edit: &Edit<'_>, key: &str, value: &T) -> Result<(), Error> {
         let bytes = serde_json::to_vec(value).map_err(|e| Error::Invalid(e.to_string()))?;
         Ok(self.store.kv_set(key, &bytes)?)
+    }
+
+    /// Bumps this Mac's inventory counter and returns the new value.
+    pub(crate) fn next_inventory_rev(&self, edit: &Edit<'_>) -> Result<u64, Error> {
+        let rev: u64 = self.read(INVENTORY_REV)?;
+        let next = rev.saturating_add(1);
+        self.write(edit, INVENTORY_REV, &next)?;
+        Ok(next)
     }
 
     /// Unexpired invites. Expired ones are left for the next write to drop.
