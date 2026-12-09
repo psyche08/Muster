@@ -464,12 +464,13 @@ pub(crate) fn file_change(v: &Value, cwd: Option<&Path>) -> Option<(String, Stri
 /// `path` relative to `root`, comparing them as the platform does. On
 /// Windows a verbatim prefix (`\\?\`, which a canonical session directory
 /// has), `/` separators and letter case do not matter. `None` when `path`
-/// is not strictly under `root`.
+/// is not strictly under `root`. The rest keeps the separators `path`
+/// wrote.
 fn relative_to(path: &str, root: &Path) -> Option<String> {
-    let path = plain_path(path, cfg!(windows));
-    let root = plain_path(&root.to_string_lossy(), cfg!(windows));
-    let mut rest = Path::new(&path).components();
-    for want in Path::new(&root).components() {
+    let plain = plain_path(path, cfg!(windows));
+    let base = plain_path(&root.to_string_lossy(), cfg!(windows));
+    let mut rest = Path::new(&plain).components();
+    for want in Path::new(&base).components() {
         let got = rest.next()?;
         let same = if cfg!(windows) {
             got.as_os_str()
@@ -482,8 +483,19 @@ fn relative_to(path: &str, root: &Path) -> Option<String> {
             return None;
         }
     }
-    let rest = rest.as_path();
-    (!rest.as_os_str().is_empty()).then(|| rest.to_string_lossy().into_owned())
+    let rest = rest.as_path().to_string_lossy();
+    if rest.is_empty() {
+        return None;
+    }
+    // Normalizing rewrote only the prefix and the separators, so the rest
+    // is the same number of bytes at the end of `path`.
+    let start = path.len().checked_sub(rest.len());
+    Some(match start {
+        Some(start) if plain.ends_with(&*rest) && path.is_char_boundary(start) => {
+            path[start..].to_owned()
+        }
+        _ => rest.into_owned(),
+    })
 }
 
 /// A path as `windows` compares it: without a verbatim prefix
@@ -1301,6 +1313,11 @@ mod tests {
             relative_to(&format!("{root_text}{sep}src{sep}a.rs"), &root).as_deref(),
             Some(format!("src{sep}a.rs").as_str())
         );
+        // The rest keeps the separators the path was written with.
+        assert_eq!(
+            relative_to(&format!("{root_text}/src/a.rs"), &root).as_deref(),
+            Some("src/a.rs")
+        );
         assert_eq!(relative_to(&root_text, &root), None);
         assert_eq!(
             relative_to(&format!("{root_text}-other{sep}a"), &root),
@@ -1313,6 +1330,10 @@ mod tests {
             assert_eq!(
                 relative_to(&format!("{lower}/notes.txt"), &verbatim).as_deref(),
                 Some("notes.txt")
+            );
+            assert_eq!(
+                relative_to(&format!(r"\\?\{root_text}\src/a.rs"), &root).as_deref(),
+                Some("src/a.rs")
             );
         }
     }

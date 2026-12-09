@@ -168,7 +168,8 @@ handled defensively.
   sometimes joined with `/`, so a file change showed its full path and
   `codex_tool_outputs_and_file_changes_are_readable` failed there.
   `codex_history::file_change` now compares paths as Windows does
-  (verbatim prefix, separators and letter case ignored);
+  (verbatim prefix, separators and letter case ignored) and keeps the
+  separators the path was written with in what it shows;
   `changed_paths_are_shown_under_the_session_directory` covers the
   normalization on every platform.
 - Not verified: installed-app and paired-device rendering, a live Codex
