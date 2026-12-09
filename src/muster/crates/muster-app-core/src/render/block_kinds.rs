@@ -88,7 +88,7 @@ fn candidates() -> Vec<AgentMessage> {
         }
     }
     out.push(AgentMessage {
-        text: "This session is being continued from a previous conversation that ran out of context.\nSummary".into(),
+        text: "This session is being continued from a previous conversation that ran out of context.\nSummary".into(), // i18n: synthetic corpus
         ..record("candidate", "user", "text")
     });
     out
@@ -119,7 +119,7 @@ fn admitted() -> Vec<AdmittedSend> {
     let send = |op: &str| AdmittedSend {
         user_confirmed: false,
         op_id: op.into(),
-        text: "Synthetic prompt".into(),
+        text: "Synthetic prompt".into(), // i18n: synthetic corpus
         prior_messages: 0,
         prior_queued: 0,
         sending: false,
@@ -137,7 +137,7 @@ fn admitted() -> Vec<AdmittedSend> {
             ..send("confirmed")
         },
         AdmittedSend {
-            error: "Synthetic refusal".into(),
+            error: "Synthetic refusal".into(), // i18n: synthetic corpus
             ..send("refused")
         },
         AdmittedSend {

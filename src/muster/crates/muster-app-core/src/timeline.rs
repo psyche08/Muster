@@ -329,7 +329,11 @@ pub(crate) fn tokens_label(n: u64) -> String {
         999_500..9_950_000 => compact(n as f64 / 1e6, "M"),
         _ => format!("{}M", (n as f64 / 1e6).round() as u64),
     };
-    format!("{count} {}", if n == 1 { "token" } else { "tokens" })
+    if n == 1 {
+        t!(timeline::TURN_TOKEN, count = count)
+    } else {
+        t!(timeline::TURN_TOKENS, count = count)
+    }
 }
 
 fn turn(
