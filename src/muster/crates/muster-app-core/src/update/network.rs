@@ -175,22 +175,7 @@ pub(super) fn desktop_update_intent(
         return;
     }
     match Action::try_from(action.action) {
-        Ok(Action::Check) if state.desktop_update.can_check => {
-            state.desktop_update.error.clear();
-            state.desktop_update.status = "checking".into();
-            state.desktop_update.can_check = false;
-            state.desktop_update.can_install = false;
-            state.desktop_update.can_download = false;
-            state.update_candidate = None;
-            state.update_prepared = None;
-            spawn(ctx, async {
-                Msg::UpdateChecked(
-                    tokio::task::spawn_blocking(crate::desktop_update::check)
-                        .await
-                        .unwrap_or_else(|e| Err(e.to_string())),
-                )
-            });
-        }
+        Ok(Action::Check) if state.desktop_update.can_check => begin_update_check(state, ctx, true),
         Ok(Action::Download) if state.desktop_update.can_download => {
             let Some(candidate) = state.update_candidate.take() else {
                 return;
@@ -229,6 +214,26 @@ pub(super) fn desktop_update_intent(
         }
         _ => {}
     }
+}
+
+/// `attended`: the person pressed Check, so a Windows Installer patch that
+/// failed earlier is offered again (ADR 0418).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn begin_update_check(state: &mut State, ctx: &Ctx, attended: bool) {
+    state.desktop_update.error.clear();
+    state.desktop_update.status = "checking".into();
+    state.desktop_update.can_check = false;
+    state.desktop_update.can_install = false;
+    state.desktop_update.can_download = false;
+    state.update_candidate = None;
+    state.update_prepared = None;
+    spawn(ctx, async move {
+        Msg::UpdateChecked(
+            tokio::task::spawn_blocking(move || crate::desktop_update::check(attended))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string())),
+        )
+    });
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -271,7 +276,7 @@ fn advance_auto_update(state: &mut State, ctx: &Ctx) {
         auto::Step::Check => {
             state.auto_update.next_check = Some(now + auto::CHECK_EVERY);
             state.auto_update.install_failed = false;
-            desktop_update_intent(state, ctx, action(Action::Check));
+            begin_update_check(state, ctx, false);
         }
         auto::Step::Download => desktop_update_intent(state, ctx, action(Action::Download)),
         auto::Step::Install => {

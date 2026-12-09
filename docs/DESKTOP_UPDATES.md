@@ -46,7 +46,10 @@ but stopped iTerm2 remains a distinct observation.
   reopens it. Windows Installer elevates the patch for the standard user only
   if its signer is the certificate the baseline registered in
   MsiPatchCertificate. A refusal is recorded beside the patch with its log and
-  shown instead of retrying every hour.
+  shown instead of retrying every hour, until a newer release or a Check from
+  Settings. A busy Windows Installer (1618) holds the patch back from
+  unattended checks for four hours. The waiter waits for the app however long
+  it takes to exit and reopens it even when a step fails.
 - `releases.CHANNEL.json` and `.json.sig`: P-256/SHA-256 signature over
   `UTF8(filename) + LF + exact JSON bytes`. Public key is compiled in
   `muster-app-core/src/desktop_update/release-public.pem`. The private release
@@ -253,7 +256,9 @@ signatures, writes `msi.win-x64.json` with `msi-feed.py` and signs it with
 payload. Publish the patches and the MSI before the feed and its signature.
 An administrator installs the MSI once with
 `src/native/windows/installer/Install-MsiChannel.ps1 -Msi <msi>` on each
-machine, which also adopts a machine set up from the ZIP.
+machine, which also adopts a machine set up from the ZIP. A newer baseline is
+installed with the same script: every baseline has the same product code, so
+it uninstalls the installed baseline and its patches first.
 
 Publish package files first, then signed feed and signature. A transient
 feed/signature mismatch fails closed and is retryable. Keep the private key
